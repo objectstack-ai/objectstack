@@ -39,6 +39,17 @@ export const StarterTranslationBundle = defineTranslationBundle({
           owner_id: { label: 'Owner' },
         },
       },
+      biz_article: {
+        label: 'Article',
+        pluralLabel: 'Articles',
+        fields: {
+          title: { label: 'Title' },
+          body: { label: 'Body' },
+          category: { label: 'Category' },
+          status: { label: 'Status' },
+          owner_id: { label: 'Owner' },
+        },
+      },
     },
     apps: {
       biz_app: {
@@ -128,6 +139,37 @@ export const StarterTranslationBundle = defineTranslationBundle({
           basic: { label: '基本信息' },
           contact_info: { label: '联系方式' },
           more: { label: '更多' },
+        },
+      },
+      biz_article: {
+        label: '知识文章',
+        pluralLabel: '知识文章',
+        description: '帮助文章：操作指南、常见问题或参考资料。',
+        fields: {
+          title: { label: '标题' },
+          body: { label: '正文' },
+          category: {
+            label: '分类',
+            options: {
+              how_to: '操作指南',
+              faq: '常见问题',
+              reference: '参考资料',
+            },
+          },
+          status: {
+            label: '状态',
+            options: {
+              draft: '草稿',
+              published: '已发布',
+            },
+          },
+          owner_id: { label: '负责人' },
+        },
+        _views: {
+          all: { label: '全部文章' },
+        },
+        _sections: {
+          basic: { label: '文章' },
         },
       },
     },
