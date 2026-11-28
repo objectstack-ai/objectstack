@@ -33,6 +33,8 @@
  * @module
  */
 
+import { chartDrawsEmptyGroups } from '../emptyOptionGroups';
+
 /** One dataset the data-source picker offers. */
 export interface ReportBuilderDataset {
   name: string;
@@ -75,6 +77,19 @@ const NEEDS_GROUPING: ReadonlySet<string> = new Set(['bar', 'line', 'donut']);
  * (`SINGLE_SERIES_CHART_TYPES`, `checkReportChartSeriesSplit`).
  */
 const SPLITS_SERIES: ReadonlySet<string> = new Set(['bar', 'line']);
+/**
+ * The chart types that KEEP an authored `chart.showEmptyGroups` (objectstack#36722)
+ * across an edit: every type the report renderer plots as a series
+ * (`planReportChart`'s `series` plan), so a stored `funnel` or `pie` does not
+ * lose the key to an unrelated measure or grouping pick. Only the single-value
+ * and tabular types drop it. Whether the switch is OFFERED is a narrower
+ * question, `chartDrawsEmptyGroups`: the types with a category axis, the only
+ * ones the renderer fills. `reportBuilder-36374.test.tsx` pins both sets.
+ */
+const KEEPS_EMPTY_GROUPS: ReadonlySet<string> = new Set([
+  'bar', 'column', 'horizontal-bar', 'line', 'area', 'pie', 'donut',
+  'funnel', 'scatter', 'treemap', 'sankey', 'radar', 'combo',
+]);
 /** The chart types a target line is drawn on (`chart.annotations`, a y-axis line). */
 const TAKES_TARGET_LINE: ReadonlySet<string> = new Set(['bar', 'line']);
 /** Dimension types the period chip can window by. */
@@ -187,6 +202,7 @@ function reconcile(
     if (split && SPLITS_SERIES.has(chartType)) chart.seriesBy = split;
     else delete chart.seriesBy;
     if (!TAKES_TARGET_LINE.has(chartType)) delete chart.annotations;
+    if (!KEEPS_EMPTY_GROUPS.has(chartType)) delete chart.showEmptyGroups;
     out.chart = chart;
   }
 
@@ -309,6 +325,24 @@ export function setShowValues(report: ReportDraft, on: boolean): ReportDraft {
   return { ...report, chart: next };
 }
 
+/** Whether the chart shows the groups with no records (`chart.showEmptyGroups`). */
+export function showsEmptyGroups(report: ReportDraft): boolean {
+  return chartOf(report)?.showEmptyGroups === true;
+}
+
+/**
+ * Turn "Show groups with no records" on or off. Off removes the key, so a report that
+ * never turned it on saves exactly the bytes it saved before.
+ */
+export function setShowEmptyGroups(report: ReportDraft, on: boolean): ReportDraft {
+  const chart = chartOf(report);
+  if (!chart) return report;
+  const next = { ...chart };
+  if (on) next.showEmptyGroups = true;
+  else delete next.showEmptyGroups;
+  return { ...report, chart: next };
+}
+
 /** The target line's value, when the chart draws one. */
 export function targetLine(report: ReportDraft): number | undefined {
   const annotations = chartOf(report)?.annotations;
@@ -341,6 +375,33 @@ export function setTargetLine(report: ReportDraft, value: number | undefined, la
 /** Whether the chart in `report` takes a second-layer split. */
 export function chartSplits(chartType: string): boolean {
   return SPLITS_SERIES.has(chartType);
+}
+
+/**
+ * Whether the chart type offers "Show groups with no records": the types with a
+ * category axis, the only ones the renderer fills (`chartDrawsEmptyGroups`).
+ */
+export function chartShowsEmptyGroups(chartType: string): boolean {
+  return chartDrawsEmptyGroups(chartType);
+}
+
+/**
+ * Whether the builder shows the switch for this report: a category-axis chart
+ * type (`chartShowsEmptyGroups`) over an axis that is not a date. A date axis
+ * declares no options, and the executor already answers every bucket of the
+ * report's period, so the switch would change nothing there. The builder does
+ * not read a dimension's options, so a text or lookup axis still shows it.
+ */
+export function offersShowEmptyGroups(report: ReportDraft, members: ReportBuilderMembers | undefined): boolean {
+  if (!chartShowsEmptyGroups(selectedChartType(report))) return false;
+  const axis = chartOf(report)?.xAxis;
+  const xAxis = typeof axis === 'string' && axis ? axis : selectedGrouping(report).first;
+  return !isDateDimension(members, xAxis);
+}
+
+/** Whether an edit keeps an authored `chart.showEmptyGroups` on this chart type: every series type. */
+export function chartKeepsEmptyGroups(chartType: string): boolean {
+  return KEEPS_EMPTY_GROUPS.has(chartType);
 }
 
 /** Whether the chart in `report` takes a target line. */
