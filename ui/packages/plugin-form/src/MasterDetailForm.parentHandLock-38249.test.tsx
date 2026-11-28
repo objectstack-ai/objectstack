@@ -93,7 +93,8 @@ const offered = () => ({
 async function lineLoaded(ds: ReturnType<typeof makeDS>) {
   await waitFor(() => expect(screen.getByDisplayValue('3')).toBeTruthy());
   await waitFor(() => expect(ds.findOne).toHaveBeenCalled());
-  await waitFor(() => expect(screen.getByDisplayValue('SO-1')).toBeTruthy());
+  // A locked header field draws its read face, an open one its input.
+  await waitFor(() => expect(screen.queryByDisplayValue('SO-1') ?? screen.queryByText('SO-1')).toBeTruthy());
 }
 
 const qtyCell = () => screen.getByDisplayValue('3') as HTMLInputElement;
