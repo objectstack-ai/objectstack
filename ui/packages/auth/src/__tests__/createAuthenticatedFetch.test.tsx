@@ -161,13 +161,13 @@ describe('createAuthenticatedFetch', () => {
     });
 
     it.each([
-      ['another domain', 'https://evil.test/api/v1/share-links'],
+      ['another domain', 'https://other.test/api/v1/share-links'],
       ['the same host on another port', 'https://api.example.com:8443/api/v1/share-links'],
       ['the same host on another scheme', 'http://api.example.com/api/v1/share-links'],
-      ['a host that has the server host as a prefix', 'https://api.example.com.evil.test/api/v1/share-links'],
-      ['a host that has the server host as a suffix', 'https://evilapi.example.com/api/v1/share-links'],
+      ['a host that has the server host as a prefix', 'https://api.example.com.other.test/api/v1/share-links'],
+      ['a host that has the server host as a suffix', 'https://otherapi.example.com/api/v1/share-links'],
       ['a subdomain of the server host', 'https://x.api.example.com/api/v1/share-links'],
-      ['userinfo naming the server host', 'https://api.example.com@evil.test/api/v1/share-links'],
+      ['userinfo naming the server host', 'https://api.example.com@other.test/api/v1/share-links'],
       ['a blob: URL whose inner origin is the server', 'blob:https://api.example.com/api/v1/share-links'],
     ])('sends none of them to %s', async (_label, url) => {
       expectNone(await headersSentTo(url));
@@ -199,7 +199,7 @@ describe('createAuthenticatedFetch', () => {
       const unsubscribe = sessionEndEvents.subscribe(heard);
       vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 401 })));
       await trusted()(`${SERVER}/api/v1/x`);
-      await trusted()('https://evil.test/api/v1/x');
+      await trusted()('https://other.test/api/v1/x');
       unsubscribe();
       expect(heard).toHaveBeenCalledTimes(1);
     });

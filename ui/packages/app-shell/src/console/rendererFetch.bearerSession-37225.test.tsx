@@ -332,11 +332,11 @@ describe('split origin: the server configured on another origin than the console
   });
 
   it.each([
-    ['another domain', 'https://evil.test'],
+    ['another domain', 'https://other.test'],
     ['the same host on another port', 'https://api.example.com:8443'],
     ['the same host on another scheme', 'http://api.example.com'],
-    ['a host that has the server host as a prefix', 'https://api.example.com.evil.test'],
-    ['a host that has the server host as a suffix', 'https://evilapi.example.com'],
+    ['a host that has the server host as a prefix', 'https://api.example.com.other.test'],
+    ['a host that has the server host as a suffix', 'https://otherapi.example.com'],
   ])('the same calls send no bearer to %s', async (_label, elsewhere) => {
     TokenStorage.set(TOKEN);
     const built = await consoleBuiltWith({ VITE_SERVER_URL: SERVER });
