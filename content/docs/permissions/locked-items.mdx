@@ -23,8 +23,11 @@ There are three locks. The banner's title tells you which one applies:
 | `no-delete` | This item is locked and cannot be deleted. | Deleting the item |
 | `full` | This item is locked and cannot be edited or deleted. | All of the above |
 
-A refused write answers `403 ITEM_LOCKED`, and the refusal carries the same
-reason the banner shows. The attempt is recorded in the metadata audit trail.
+When the lock is the gate that refuses a write, the answer is
+`403 ITEM_LOCKED`, the refusal carries the same reason the banner shows, and the
+attempt is recorded in the metadata audit trail. The lock is not always the
+first gate, though: an item a package ships can be refused before the lock is
+asked, as [Two other refusals](#two-other-refusals) explains.
 
 ## Why it is locked
 
@@ -55,7 +58,9 @@ have done, without changing the locked item:
 - **Add fields to a locked object.** An
   [object extension](/docs/data-modeling/object-extensions) adds fields,
   validations and indexes to an object another package ships, without editing
-  that object.
+  that object. For the platform's own identity objects this is a developer's
+  route: the extension is declared in a code package, because the platform's
+  packages have no customization package an environment can save into.
 - **Make your own item.** When the item's type can be created at runtime, the
   banner carries a **New** button. Your new item has its own name and is yours to
   change.
@@ -68,12 +73,17 @@ have done, without changing the locked item:
 
 There is no switch that lets an administrator lift a lock in place.
 
-## Two refusals that are not this lock
+## Two other refusals [#two-other-refusals]
 
-- **`403 NOT_OVERRIDABLE`** refuses an in-place edit of a packaged flow, action
-  or permission set because of its *type*, not because of a lock on the item.
-  Each refusal names the route its type has, such as a clone or an on/off
-  switch: see
+- **`403 NOT_OVERRIDABLE`** refuses an in-place edit of an item a package
+  ships because the package, not the environment, owns it. It is asked before
+  the lock, so it is the answer you get first for the platform's own objects and
+  apps: a save that names no package, and the delete of an object, answer
+  `NOT_OVERRIDABLE` even though those items are also locked. A package you
+  installed is customized through its paired customization package instead:
+  see [What a managed install keeps](/docs/deployment/install-modes#what-a-managed-install-keeps).
+  Flows, actions and permission sets name their own routes, such as a clone or
+  an on/off switch: see
   [Packaged flows, actions and permission sets](/docs/concepts/metadata-lifecycle#packaged-flows-actions-and-permission-sets-adr-0126).
 - **`409 RECORD_LOCKED`** refuses an edit of a *record* while an approval holds
   it: see [Approvals](/docs/automation/approvals).
@@ -103,7 +113,9 @@ export const SETUP_APP: App = {
 - The block takes effect when the package is loaded. The metadata API's save
   (`PUT /api/v1/meta/{type}/{name}`) writes items an environment authors, which
   take no package lock, so a body that carries a `protection` block is refused
-  with `400 VALIDATION_ERROR` and nothing is stored.
+  and nothing is stored: `400 VALIDATION_ERROR` on a type whose schema declares
+  the block, and `422 INVALID_METADATA` on one that does not (an `action`, a
+  `hook` or a `page`).
 
 The full list of keys and values is the schema source,
 [`packages/spec/src/shared/protection.zod.ts`](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/src/shared/protection.zod.ts).
