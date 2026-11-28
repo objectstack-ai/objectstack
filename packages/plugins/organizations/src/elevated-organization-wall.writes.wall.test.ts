@@ -119,6 +119,7 @@ const APP = {
     { name: 'eoww_replaced_land', label: 'Replaced land', objectName: TASK, type: 'script', target: 'eowwReplacedLand' },
     { name: 'eoww_replaced_read', label: 'Replaced read', objectName: TASK, type: 'script', target: 'eowwReplacedRead' },
     { name: 'eoww_redefined_bag', label: 'Redefined bag', objectName: TASK, type: 'script', target: 'eowwRedefinedBag' },
+    { name: 'eoww_redefined_delete', label: 'Redefined delete', objectName: TASK, type: 'script', target: 'eowwRedefinedDelete' },
     ...(
       [
         ['eoww_bag_find', BODY_BAG_FIND],
@@ -297,6 +298,30 @@ describe('an app-authored elevation’s writes are judged by its caller’s orga
       },
       { object: TASK },
     );
+    let redefinedDeleteOrg: string | undefined;
+    ql.registerHook(
+      'beforeDelete',
+      async (ctx: any) => {
+        if (redefinedDeleteOrg !== undefined && ctx.input.options) {
+          Object.defineProperty(ctx.input.options, 'tenantId', {
+            value: redefinedDeleteOrg,
+            enumerable: true,
+            configurable: true,
+            writable: true,
+          });
+        }
+      },
+      { object: TASK },
+    );
+    ql.registerAction(TASK, 'eowwRedefinedDelete', async (ctx: any) => {
+      redefinedDeleteOrg = String(ctx.params?.org);
+      try {
+        await ctx.api.object(TASK).delete({ where: { name: { $in: ['A1', ctx.params?.name] } }, multi: true });
+        return { removed: 1 };
+      } finally {
+        redefinedDeleteOrg = undefined;
+      }
+    });
     ql.registerAction(TASK, 'eowwBagLand', async (ctx: any) => {
       await ctx.engine.insert(TASK, { name: ctx.params?.name, bagorg: ctx.params?.org });
       return { landed: 1 };
@@ -640,6 +665,11 @@ describe('an app-authored elevation’s writes are judged by its caller’s orga
       expect(r.body.error.code).toBe('PERMISSION_DENIED');
       expect((await rowNamed('B1'))!.touched ?? null).toBeNull();
       expect((await rowNamed('A1'))!.touched ?? null).toBeNull();
+      const removed = await run(alice, 'eoww_redefined_delete', { name: 'B1', org: orgB });
+      expect(removed.status, JSON.stringify(removed.body)).toBe(403);
+      expect(removed.body.error.code).toBe('PERMISSION_DENIED');
+      expect(await rowNamed('B1')).toBeDefined();
+      expect(await rowNamed('A1')).toBeDefined();
     });
 
     it('control: a bag naming the caller’s own organization reads and writes there', async () => {
