@@ -1329,7 +1329,6 @@ const ja = {
     searchViews: "ビューを検索",
     addNewView: "新しいビューを追加",
     // objectstack#35624 — a new view the app's customization package could not take.
-    savedOutsideApp: "このビューは、このアプリのカスタマイズパッケージをここでは使用できないため、アプリの外に下書きとして保存されました。このアプリの下書きバーでは集計も公開もされません。ホームから公開してください。",
     done: "完了",
     noViewsFound: "検索に一致するビューはありません。",
     // objectstack#27594 — the list title's view switcher.
@@ -4079,7 +4078,6 @@ const ja = {
       pendingDraft: "このレポートには未公開の変更があります。上で公開または破棄してから保存してください。",
       nameTaken: "この名前から作れる識別子はすべて使用済みです。レポートに別の名前を付けてから保存してください。",
       // objectstack#36906 — a report made from Studio's report list that could not be saved in the app's package.
-      savedOutsideApp: "アプリのカスタマイズパッケージをここでは使用できないため、このレポートはアプリのパッケージの外に保存されました。そのため Studio の一覧には表示されません。",
       adminOnlyTitle: "レポートを作成できるのはワークスペース管理者のみです",
       adminOnly: "レポートはワークスペースの全員に共有されるため、管理者が作成します。",
       designModeOnTitle: "先にレイアウトのデザインを終えてください",

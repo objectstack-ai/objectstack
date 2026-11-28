@@ -1356,7 +1356,6 @@ const zhHant = {
     searchViews: '搜尋檢視',
     addNewView: '新建檢視',
     // objectstack#35624 — a new view the app's customization package could not take.
-    savedOutsideApp: '此檢視已作為草稿儲存在本應用之外，因為此處無法使用本應用的定製包。本應用的草稿條不會計入或釋出它：請在首頁釋出。',
     done: '完成',
     noViewsFound: '沒有匹配的檢視。',
     // objectstack#27594 — the list title's view switcher.
@@ -1886,7 +1885,6 @@ const zhHant = {
       pendingDraft: '這張報表有一份還沒釋出的修改。先在上方釋出或丟棄它，再儲存。',
       nameTaken: '由這個名稱生成的標識都已被佔用。請給報表換個名稱再儲存。',
       // objectstack#36906 — a report made from Studio's report list that could not be saved in the app's package.
-      savedOutsideApp: '這份報表沒有存進應用的包：此處無法使用應用的定製包，所以 Studio 列表裡看不到它。',
       adminOnlyTitle: '只有系統管理員能搭建報表',
       adminOnly: '報表對工作區裡所有人生效，所以由系統管理員搭建。',
       designModeOnTitle: '請先完成佈局設計',

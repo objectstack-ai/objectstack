@@ -1329,7 +1329,6 @@ const de = {
     searchViews: "Ansichten suchen",
     addNewView: "Neue Ansicht hinzufügen",
     // objectstack#35624 — a new view the app's customization package could not take.
-    savedOutsideApp: "Diese Ansicht wurde als Entwurf außerhalb dieser App gespeichert, weil das Anpassungspaket der App hier nicht verwendet werden kann. Die Entwurfsleiste dieser App zählt und veröffentlicht sie nicht: Veröffentlichen Sie sie über die Startseite.",
     done: "Fertig",
     noViewsFound: "Keine Ansichten entsprechen Ihrer Suche.",
     // objectstack#27594 — the list title's view switcher.
@@ -4077,7 +4076,6 @@ const de = {
       pendingDraft: "Dieser Bericht hat unveröffentlichte Änderungen. Veröffentlichen oder verwerfen Sie sie oben und speichern Sie dann.",
       nameTaken: "Alle aus diesem Namen gebildeten Kennungen sind bereits vergeben. Geben Sie dem Bericht einen anderen Namen und speichern Sie dann erneut.",
       // objectstack#36906 — a report made from Studio's report list that could not be saved in the app's package.
-      savedOutsideApp: "Dieser Bericht wurde außerhalb des App-Pakets gespeichert, weil das Anpassungspaket der App hier nicht verwendet werden kann. Die Studio-Liste zeigt ihn daher nicht.",
       adminOnlyTitle: "Nur Workspace-Administratoren können Berichte erstellen",
       adminOnly: "Ein Bericht gilt für alle im Workspace, daher erstellt ihn ein Administrator.",
       designModeOnTitle: "Schließen Sie zuerst die Layoutgestaltung ab",

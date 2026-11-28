@@ -1356,7 +1356,6 @@ const zh = {
     searchViews: '搜索视图',
     addNewView: '新建视图',
     // objectstack#35624 — a new view the app's customization package could not take.
-    savedOutsideApp: '此视图已作为草稿保存在本应用之外，因为此处无法使用本应用的定制包。本应用的草稿条不会计入或发布它：请在首页发布。',
     done: '完成',
     noViewsFound: '没有匹配的视图。',
     // objectstack#27594 — the list title's view switcher.
@@ -1886,7 +1885,6 @@ const zh = {
       pendingDraft: '这张报表有一份还没发布的修改。先在上方发布或丢弃它，再保存。',
       nameTaken: '由这个名称生成的标识都已被占用。请给报表换个名称再保存。',
       // objectstack#36906 — a report made from Studio's report list that could not be saved in the app's package.
-      savedOutsideApp: '这份报表没有存进应用的包：此处无法使用应用的定制包，所以 Studio 列表里看不到它。',
       adminOnlyTitle: '只有系统管理员能搭建报表',
       adminOnly: '报表对工作区里所有人生效，所以由系统管理员搭建。',
       designModeOnTitle: '请先完成布局设计',
