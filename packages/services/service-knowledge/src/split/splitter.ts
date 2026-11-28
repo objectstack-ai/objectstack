@@ -379,7 +379,7 @@ function stripNewline(line: string): string {
 function splitTable(text: string, b: Bounds): string[] {
   const rows = splitKeepingNewlines(text);
   let headerRows = 1;
-  if (rows.length > 1 && /^[ \t]*\|?[ \t]*:?-{3,}/.test(rows[1])) headerRows = 2;
+  if (rows.length > 1 && isTableSeparatorRow(rows[1])) headerRows = 2;
   const header = rows.slice(0, headerRows).join('');
   const body = rows.slice(headerRows);
   if (body.length === 0 || !fits(header, b)) return splitDown(text, b, 0);
@@ -404,6 +404,31 @@ function splitTable(text: string, b: Bounds): string[] {
 
 function ensureNewline(s: string): string {
   return s.endsWith('\n') ? s : `${s}\n`;
+}
+
+/**
+ * Whether a table row is a separator row: optional spaces or tabs, an optional
+ * `|` and more optional spaces or tabs, an optional `:`, then at least three
+ * `-`. Read by one scan from the start, so a row of any length costs time
+ * linear in its length.
+ *
+ * @internal exported for its tests only.
+ */
+export function isTableSeparatorRow(row: string): boolean {
+  let at = skipSpacesAndTabs(row, 0);
+  if (row[at] === '|') at = skipSpacesAndTabs(row, at + 1);
+  if (row[at] === ':') at++;
+  return row.startsWith('---', at);
+}
+
+function isSpaceOrTab(c: string | undefined): boolean {
+  return c === ' ' || c === '\t';
+}
+
+function skipSpacesAndTabs(s: string, from: number): number {
+  let at = from;
+  while (isSpaceOrTab(s[at])) at++;
+  return at;
 }
 
 // ── Lines, sentences, clauses, characters ────────────────────────────
@@ -502,8 +527,37 @@ function countLeadingSpace(cps: string[], from: number): number {
 
 // ── markdown ─────────────────────────────────────────────────────────
 
-const HEADING = /^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$/;
 const FENCE = /^[ \t]*(```|~~~)/;
+/** A character that ends a line: a heading line holding one is no heading. */
+const LINE_END_CHAR = /[\n\r\u2028\u2029]/;
+
+/**
+ * An ATX heading line (without its line break), or `null`: one to six `#`,
+ * at least one space or tab, then the text. The text drops a closing run of
+ * `#` and the spaces and tabs around it, but always keeps its first
+ * character; a line of only `#` and spaces or tabs is a heading only when
+ * something follows the first space or tab. Read by scans from both ends, so a
+ * line of any length costs time linear in its length.
+ *
+ * @internal exported for its tests only.
+ */
+export function matchHeading(line: string): { level: number; text: string } | null {
+  let level = 0;
+  while (line[level] === '#') level++;
+  if (level < 1 || level > 6) return null;
+  const start = skipSpacesAndTabs(line, level);
+  if (start === level || LINE_END_CHAR.test(line)) return null;
+  if (start === line.length) {
+    // Spaces or tabs alone: the text is the last of them, and there is none
+    // when there is only one.
+    return start - level >= 2 ? { level, text: line[start - 1] } : null;
+  }
+  let end = line.length;
+  while (end > start && isSpaceOrTab(line[end - 1])) end--;
+  while (end > start && line[end - 1] === '#') end--;
+  while (end > start && isSpaceOrTab(line[end - 1])) end--;
+  return { level, text: line.slice(start, Math.max(end, start + 1)) };
+}
 
 /**
  * The `markdown` strategy: one section per ATX heading outside a code fence;
@@ -532,15 +586,14 @@ export function splitMarkdown(
   for (const line of splitKeepingNewlines(text)) {
     const bare = stripNewline(line);
     if (FENCE.test(bare)) inFence = !inFence;
-    const m = inFence ? null : HEADING.exec(bare);
-    if (!m) {
+    const heading = inFence ? null : matchHeading(bare);
+    if (!heading) {
       body += line;
       continue;
     }
     flush();
-    const level = m[1].length;
-    while (stack.length > 0 && stack[stack.length - 1].level >= level) stack.pop();
-    stack.push({ level, text: m[2] });
+    while (stack.length > 0 && stack[stack.length - 1].level >= heading.level) stack.pop();
+    stack.push(heading);
   }
   flush();
 
