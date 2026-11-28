@@ -429,6 +429,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "记录界面只读条件",
         helpText: "基于记录的 CEL 谓词（例如 record.status in ['confirmed', 'done']）——为 TRUE 时，用户无法在控制台中编辑已有记录的任何字段（编辑对话框、记录页、表格、看板、日历和甘特图拖动、工时表）；新建记录的创建对话框不做判断。自行声明了手动锁定（开启 uiReadonly，或 uiReadonlyWhen）的字段按其自身声明裁决，因此字段上的 uiReadonlyWhen: false 可让它保持可编辑；关闭 uiReadonly 不算，字段仍随此锁定。动作、导入、API 和流程仍可写入每个字段，并由对象的校验规则裁决。读取记录自身的列。代表用户操作的应用内助手暂不遵循此设置。"
       },
+      closedStates: {
+        label: "已关闭状态",
+        helpText: "记录处于已关闭状态的条件：一个映射，键为本对象的单值选择字段，值为使记录关闭的选项值列表，例如 { \"status\": [\"paid\", \"void\"], \"approval_status\": [\"approved\"] }。记录关闭后，除系统外任何人都不能编辑或删除它，也不能新增、编辑、移动或删除它的明细行。每个字段都必须在自身上声明选项；每个值必须是其中之一，且只列一次。这里列出的字段或选项，在从此映射中移除之前不能删除或更改类型。"
+      },
       activityMilestones: {
         label: "活动里程碑",
         helpText: "由字段到达某个值触发的时间线条目（ADR-0052 §5b.2）：当一次更新把被监视的字段变为该值时，审计插件会把该里程碑的摘要写入记录的活动时间线，代替字段变更条目。第一个匹配的里程碑生效。"

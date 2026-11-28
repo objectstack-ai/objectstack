@@ -1355,7 +1355,9 @@ describe('#19403 round 10 — the verdicts, on the live bundles', () => {
       // 866 since #37309: the `knowledge_source` form (ADR-0161 K4 clause 2)
       // — twenty of its section and row labels, authored in all three
       // locales.
-      expect(translated.length, `${locale} positive control`).toBe(866);
+      // 867 since ADR-0162 D1: the object form's `closedStates` row (the
+      // states that close a record), authored in every locale.
+      expect(translated.length, `${locale} positive control`).toBe(867);
     }
     // ⭐ DARK — the blindness, executable. On a synthetic two-locale catalog the
     // all-three predicate returns 0 while the per-locale one returns 1, so the

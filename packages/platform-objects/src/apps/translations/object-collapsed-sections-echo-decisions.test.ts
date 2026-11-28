@@ -970,10 +970,13 @@ describe('#19403 round 8 — the population, DERIVED from the form and a shape',
     // 127 since #37402 gave `advanced` the object's whole-record hand lock
     // (`uiReadonlyWhen`) — a label and a help text, two leaves, all translated
     // leaves authored in every locale by that card. `advanced` reads 112 → 114.
-    expect(PANEL_LEAVES.length).toBe(127);
+    // 129 since ADR-0162 D1 gave `advanced` the object's closed states
+    // (`closedStates`) — a label and a help text, two leaves, all translated
+    // leaves authored in every locale by that card. `advanced` reads 114 → 116.
+    expect(PANEL_LEAVES.length).toBe(129);
     expect(PANEL_LEAVES.every((l) => l.prop === 'label' || l.prop === 'helpText')).toBe(true);
     expect(PANEL_LEAVES.filter((l) => l.section === 'capabilities').length).toBe(13);
-    expect(PANEL_LEAVES.filter((l) => l.section === 'advanced').length).toBe(114);
+    expect(PANEL_LEAVES.filter((l) => l.section === 'advanced').length).toBe(116);
   });
 
   it('⭐ DARK, OUTWARD — the open sections are excluded, and `fields.placeholder` is the one that proves it', () => {
