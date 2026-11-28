@@ -71,6 +71,8 @@ import type { IHttpServer } from '@objectstack/spec/contracts';
 import { HttpDispatcher } from '../http-dispatcher.js';
 import { createDispatcherPlugin } from '../dispatcher-plugin.js';
 import { bindCatalogFromTables } from '../security/security-catalog.testkit.js';
+// Pay the source's dynamic `@objectstack/metadata` load during collection, never inside a clocked case.
+import '@objectstack/metadata';
 
 const PREFIX = '/api/v1';
 const PKG = 'com.acme.crm';

@@ -23,7 +23,7 @@ export const entry: SemanticMigration = {
     + 'The old door rebound every package-less row of the environment with a bare storage update and '
     + 'asked none of the save door\'s questions, so it could adopt into a package nothing installed, '
     + 'adopt an object its target\'s namespace prefix refuses, and leave the runtime serving the old '
-    + 'address until a restart (#37468).',
+    + 'address until a restart.',
   acceptanceCriteria:
     'On a booted stack, POST /api/v1/packages/<an installed writable package>/adopt-orphans answers '
     + '404 and every loose row stays loose; POST /api/v1/packages/<same>/move-in naming a loose flow '

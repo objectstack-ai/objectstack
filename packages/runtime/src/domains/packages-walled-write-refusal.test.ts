@@ -18,6 +18,8 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { HttpDispatcher } from '../http-dispatcher.js';
+// Pay the source's dynamic `@objectstack/metadata` load during collection, never inside a clocked case.
+import '@objectstack/metadata';
 
 const PKG = 'com.example.pkg-a';
 

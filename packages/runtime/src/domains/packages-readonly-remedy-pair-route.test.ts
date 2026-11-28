@@ -39,6 +39,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SchemaRegistry } from '@objectstack/objectql';
 import { HttpDispatcher } from '../http-dispatcher.js';
+// Pay the source's dynamic `@objectstack/metadata` load during collection, never inside a clocked case.
+import '@objectstack/metadata';
 
 /** A code-booted package (registered into `engine.manifests`), as the showcase is. */
 const CODE_LOADED = 'com.acme.helpdesk';
