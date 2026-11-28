@@ -202,7 +202,7 @@ export function useRecordTabsConfig({ objectDef, objects, enabled, canRead, titl
         defaultValue: "This object's package is not listed, so its tabs cannot be saved.",
       }),
       pendingDraft: t('designMode.recordTabs.pendingDraft', {
-        defaultValue: 'This object has unpublished changes in Studio. Publish or discard them there, then save again.',
+        defaultValue: 'This object has unpublished changes in App Studio. Publish or discard them there, then save again.',
       }),
       notWritable: t('designMode.recordTabs.notWritable', {
         defaultValue: "This object's package cannot be written, so its tabs cannot be saved here.",

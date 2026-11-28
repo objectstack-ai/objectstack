@@ -16,7 +16,7 @@ const sentence = (lang: 'en' | 'zh-Hans') =>
 
 describe('the Studio access refusal names who grants it (objectstack#27521)', () => {
   it('en: an administrator, in Setup → Permission Set Assignment', () => {
-    expect(sentence('en')).toMatch(/^You need Studio access to open Studio\./u);
+    expect(sentence('en')).toMatch(/^You need App Studio access to open App Studio\./u);
     expect(sentence('en')).toMatch(/administrator/u);
     expect(sentence('en')).toMatch(/Setup → Permission Set Assignment/u);
   });

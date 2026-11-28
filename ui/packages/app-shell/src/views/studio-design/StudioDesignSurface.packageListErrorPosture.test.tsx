@@ -134,7 +134,7 @@ describe('Studio top bar — package-list fetch failure is reported, not swallow
     // The rest of the chrome survived the failure: the menu toggle and, since
     // objectstack#36899, the left menu that replaced the pillar links.
     expect(screen.getByTestId('studio-menu-toggle')).toBeInTheDocument();
-    expect(screen.getByRole('navigation', { name: 'Studio menu' })).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'App Studio menu' })).toBeInTheDocument();
     // …and its way out still works (objectstack#36501): no app is known, so
     // it goes to the console's landing.
     fireEvent.click(screen.getByTestId('studio-package-back'));
