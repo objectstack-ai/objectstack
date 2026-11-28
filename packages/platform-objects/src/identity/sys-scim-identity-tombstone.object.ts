@@ -26,7 +26,7 @@ export const SysScimIdentityTombstone = ObjectSchema.create({
   protection: {
     lock: 'full',
     reason: 'Identity table managed by better-auth (@better-auth/scim) — see ADR-0134.',
-    docsUrl: 'https://objectstack.ai/docs/references/shared/protection',
+    docsUrl: 'https://objectstack.ai/docs/permissions/locked-items',
   },
   description: 'Tombstones of IdP-deleted SCIM identities, kept so a re-provision is recognized',
   displayNameField: 'external_id',

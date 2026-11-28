@@ -57,7 +57,7 @@ export const SysIdpGroupMapping = ObjectSchema.create({
   protection: {
     lock: 'full',
     reason: 'ObjectStack-owned identity-provider group mapping — written only through the platform-admin SCIM door.',
-    docsUrl: 'https://objectstack.ai/docs/references/shared/protection',
+    docsUrl: 'https://objectstack.ai/docs/permissions/locked-items',
   },
   description: 'Maps an identity provider group to the permission set its members are granted',
   displayNameField: 'permission_set',

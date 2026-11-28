@@ -2,6 +2,7 @@
   "title": "Permissions & Identity",
   "pages": [
     "administrator-guide",
+    "locked-items",
     "authentication",
     "sso",
     "authorization",
