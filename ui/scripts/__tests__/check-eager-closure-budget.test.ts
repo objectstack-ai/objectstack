@@ -2800,7 +2800,7 @@ describe('the prose attached to the baselines (objectui#7046)', () => {
    * squash reds here again, and is re-pinned to two strings the same way.
    * objectstack#37572's back-fill did exactly that: the branch commit
    * `003fde60` and the squash `50b4bf82` that landed it. Its second cut moved
-   * the constant onto the branch commit `483eaa34` and left the one-commit
+   * the constant onto the branch commit `686c9993` and left the one-commit
    * shape again: `squashMerge` null until a back-fill names that merge.
    */
   it('records what each baseline carries as data, so the pin cannot go vacuous', () => {
