@@ -133,8 +133,8 @@ function stateLockBadge(): HTMLElement | null {
 }
 
 /** Mount the console record page and wait for the record read and the header. */
-async function mountRecordPage(record: Record<string, unknown>, fields: Record<string, unknown>) {
-  const objects = [objectDef(fields)];
+async function mountRecordPage(record: Record<string, unknown>, fields: Record<string, unknown>, served?: any[]) {
+  const objects = served ?? [objectDef(fields)];
   const dataSource = makeDataSource(record);
   render(
     <MemoryRouter initialEntries={[`/apps/fin/${OBJECT_NAME}/${RECORD_ID}`]}>
@@ -242,6 +242,51 @@ describe('console record header — a record whose state locks every edit-form f
     await mountRecordPage(APPROVED, LOCKED_FIELDS);
     await waitFor(() => expect(screen.getByTestId('record-approval-tag')).toHaveAttribute('data-record-approval-locked'));
     await waitFor(() => expect(headerEditButton()).toBeNull());
+    expect(stateLockBadge()).toBeNull();
+  });
+});
+
+/**
+ * objectstack#38249 — an object whose whole-record hand lock (`uiReadonlyWhen`)
+ * holds locks its inline lines in the edit form too, so the record page greys
+ * Edit even though its field groups place a child collection — unless a child
+ * field owns a hand lock that could open a line cell.
+ */
+describe('console record header — a hand-locked document with inline lines (objectstack#38249)', () => {
+  const LINE_OBJECT = 'ebqu_claim_line';
+  const parent = {
+    ...objectDef({
+      id: { type: 'text', label: 'Id' },
+      name: { type: 'text', label: 'Title' },
+      status: { type: 'text', label: 'Status' },
+    }),
+    uiReadonlyWhen: "record.status == 'approved'",
+    groupSubforms: [{ childObject: LINE_OBJECT, relationshipField: 'claim' }],
+  };
+  const line = (amount: Record<string, unknown> = {}) => ({
+    name: LINE_OBJECT,
+    label: 'Claim line',
+    fields: {
+      claim: { type: 'master_detail', label: 'Claim', reference: OBJECT_NAME },
+      amount: { type: 'currency', label: 'Amount', ...amount },
+    },
+  });
+
+  it('draws Edit disabled when the object lock holds and no line cell can open', async () => {
+    await mountRecordPage(APPROVED, {}, [parent, line()]);
+    await waitFor(() => expect(headerEditButton()).toBeDisabled());
+    expect(stateLockBadge()).toBeInTheDocument();
+  });
+
+  it("CONTROL: a child field whose own uiReadonlyWhen is 'false' keeps Edit enabled", async () => {
+    await mountRecordPage(APPROVED, {}, [parent, line({ uiReadonlyWhen: 'false' })]);
+    expect(headerEditButton()).not.toBeDisabled();
+    expect(stateLockBadge()).toBeNull();
+  });
+
+  it('CONTROL: a state the object lock does not hold keeps Edit enabled', async () => {
+    await mountRecordPage(DRAFT, {}, [parent, line()]);
+    expect(headerEditButton()).not.toBeDisabled();
     expect(stateLockBadge()).toBeNull();
   });
 });
