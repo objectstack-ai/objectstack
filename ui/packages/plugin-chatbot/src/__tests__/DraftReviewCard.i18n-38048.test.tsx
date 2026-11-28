@@ -62,7 +62,7 @@ describe('objectstack#38048 — the card in the shipped packs', () => {
     renderIn('en', refused(1));
     expect(await screen.findByText('Drafts saved in this turn')).toBeInTheDocument();
     expect(badge()).toHaveTextContent('1 problem');
-    expect(screen.getByRole('link', { name: 'Review the draft close_invoices in Studio' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Review the draft close_invoices in App Studio' })).toBeInTheDocument();
     expect(screen.getByTestId('draft-review-omitted')).toHaveTextContent('+3 more');
   });
 
@@ -70,7 +70,7 @@ describe('objectstack#38048 — the card in the shipped packs', () => {
     renderIn('zh-Hans', refused(2));
     expect(await screen.findByText('本轮保存的草稿')).toBeInTheDocument();
     expect(badge()).toHaveTextContent('2 个问题');
-    expect(screen.getByRole('link', { name: '在 Studio 中审阅并发布包 billing 的草稿' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '在应用搭建中审阅并发布包 billing 的草稿' })).toBeInTheDocument();
   });
 
   it('ru: the few and many forms of the problem count', async () => {

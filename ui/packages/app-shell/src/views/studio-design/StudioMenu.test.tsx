@@ -249,7 +249,7 @@ describe('the current entry and the search', () => {
       expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
     for (const el of order) expect(el.getAttribute('tabindex') ?? '0').not.toBe('-1');
-    expect(screen.getByRole('navigation', { name: 'Studio menu' })).toBe(screen.getByTestId('studio-menu'));
+    expect(screen.getByRole('navigation', { name: 'App Studio menu' })).toBe(screen.getByTestId('studio-menu'));
   });
 });
 

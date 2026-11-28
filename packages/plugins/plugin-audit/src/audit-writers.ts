@@ -363,6 +363,14 @@ const SKIP_OBJECTS = new Set<string>([
   // Not an act anyone performed; the ruling that created the object forbids
   // an audit row per sweep.
   'sys_lifecycle_state',         // sweep watermark (1 write per sweep)
+  // [ADR-0161] Each knowledge source's sync state (one row per source,
+  // `managedBy: 'engine-owned'`, `apiMethods: ['get','list']`), written ONLY
+  // by `@objectstack/service-knowledge` under the system context: its row at
+  // boot, a build's start, its counts every ten seconds while it walks, its
+  // end, each counted sync failure and each reconcile's clear. The object
+  // keeps no run history by contract; audited, every one of those writes
+  // would become one in `sys_audit_log` and `sys_activity`.
+  'sys_knowledge_sync_state',    // per-source build and failure state
   // [#31021] The seed loader's record of which seed rows landed in an
   // organization (`managedBy: 'engine-owned'`, no data API), written ONLY by
   // `SeedLoaderService` under the seed write context, one row per key it
