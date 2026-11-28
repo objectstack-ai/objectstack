@@ -300,6 +300,7 @@ describe('split origin: the server configured on another origin than the console
     ['GET', `${AI}/models`],
     ['GET', `${AI}/pending-actions`],
     ['POST', `${AI}/pending-actions/pa_1/approve`],
+    ['GET', `${AI}/pending-actions/pa_1`],
   ] as const;
   const isShare = (r: SentTo) => r.path.startsWith('/api/v1/share-links');
 
