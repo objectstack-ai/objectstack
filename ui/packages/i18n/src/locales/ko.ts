@@ -2406,12 +2406,8 @@ const ko = {
       suggestionsLabel: '추천 질문',
       discussing: "보는 중: {{target}}",
       focus: {
-        pin: "이 레코드에 대해 계속 질문",
         pinned: "질문 대상: {{target}}",
         remove: "이 레코드에 대한 질문 중지",
-        switchPrompt: "대신 \"{{target}}\"에 대해 질문할까요?",
-        switchAccept: "전환",
-        switchDecline: "유지",
       },
       // objectui#3546 slice four — the AI console surfaces: the /ai chat page's app switcher,
       // connection banner and plan/publish cards, the ChatDock chrome, and the
@@ -5500,8 +5496,6 @@ const ko = {
     openAppNamed: "{{name}} 열기",
     editApp: "앱 편집",
     editAppNamed: "{{name}} 편집",
-    editWithAi: "AI로 편집",
-    editWithAiNamed: "AI로 {{name}} 편집",
     enableApp: "앱 활성화",
     disableApp: "앱 비활성화",
     enableAppNamed: "{{name}} 활성화",

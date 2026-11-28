@@ -4729,8 +4729,8 @@ export const AiAgentCapabilitiesSchema = lazySchema(() => z.object({
   debug: z.boolean().describe('Exposes the build-doctor debug drawer'),
   resume: z.boolean().describe('Turns resume durable multi-step runs (ADR-0013)'),
   focus: z.boolean().optional().describe(
-    'Honours a conversation focus: the chat request\'s `context.focus`, the record the user pinned the '
-    + 'conversation to (`ToolExecutionContext.focus`). A client draws the pin and sends the key only when '
+    'Honours a conversation focus: the chat request\'s `context.focus`, the record the conversation is '
+    + 'about (`ToolExecutionContext.focus`). A client draws the focus chip and sends the key only when '
     + 'this is true; absent reads as false.',
   ),
 }));
@@ -4787,7 +4787,9 @@ export const AiAgentChatRequestSchema = lazySchema(() => z.object({
 // ── HITL pending actions ──────────────────────────────────────────────────
 //
 // The approval queue an embedding app has to render. `objectui` ships a whole
-// approval UI on these four routes over hand-built URLs.
+// approval UI on these four routes over hand-built URLs. They front the
+// pending-confirmation service (`IActionConfirmationService`, contracts), the
+// one store every AI door hands a gated call to.
 
 /**
  * Lifecycle of a proposed action. Mirrors `PendingActionStatus` in contracts.
@@ -4824,9 +4826,9 @@ export const AiPendingActionSchema = lazySchema(() => z.object({
 /**
  * `GET /api/v1/ai/pending-actions` query.
  *
- * Only the three the ROUTE reads. `AIService.listPendingActions` also accepts
- * `objectName`, but the route never forwards it, so declaring it here would
- * type a filter that silently does nothing.
+ * Only the three the ROUTE reads. `IActionConfirmationService.list` also
+ * accepts `objectName`, but the route never forwards it, so declaring it here
+ * would type a filter that silently does nothing.
  */
 export const ListAiPendingActionsRequestSchema = lazySchema(() => z.object({
   status: AiPendingActionStatusSchema.optional().describe('Filter by status'),
