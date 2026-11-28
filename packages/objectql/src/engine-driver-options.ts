@@ -83,6 +83,7 @@ import {
 import { isFederatedObject } from './federated-object.js';
 import { LockRowsRefusedError } from './lock-rows-refusal-error.js';
 import type { ObjectQL } from './engine.js';
+import type { DriverTenantScopeCheck } from './engine-top-level.js';
 
 /**
  * The `ObjectQL` members the functions below read — every one of them, and no
@@ -293,7 +294,7 @@ export function buildDriverOptions(
   object: string,
   execCtx?: ExecutionContext,
   base?: any,
-  scope: { writeTarget?: boolean; recordedVerdict?: unknown } = {},
+  scope: { writeTarget?: boolean; recordedVerdict?: unknown; tenantScopeCheck?: DriverTenantScopeCheck } = {},
 ): any {
   // The open transaction may arrive explicitly via the context, or ambiently
   // via txStore when an internal query runs during a transactional write
@@ -358,6 +359,17 @@ export function buildDriverOptions(
   // `bypassTenantAudit` / `transaction` still win below), never the rest of
   // the bag it rode in on. See {@link pickDeclaredDriverOptions}.
   const declared = pickDeclaredDriverOptions(base);
+  // [ADR-0095 D1] An explicit tenant key is the caller's intent and wins below,
+  // so where the operation carries a bound on it (an enforcement layer's
+  // {@link OperationContext.driverTenantScopeCheck}), the bound judges the keys
+  // the bag carries NOW — after every before-hook, whatever bag it left.
+  if (scope.tenantScopeCheck && declared && (declared.tenantId !== undefined || declared.tenantIds !== undefined)) {
+    const judged = scope.tenantScopeCheck.judge({ tenantId: declared.tenantId, tenantIds: declared.tenantIds });
+    delete declared.tenantId;
+    delete declared.tenantIds;
+    if (judged.tenantId !== undefined) declared.tenantId = judged.tenantId;
+    if (judged.tenantIds !== undefined) declared.tenantIds = judged.tenantIds;
+  }
   // [#34373] A caller's `lockRows` is a promise it will act on, so it reaches a
   // driver only where it holds: the object's driver declares
   // `supports.lockRows`, and a transaction reaches that driver for the call

@@ -250,3 +250,48 @@ describe('the after* hook view of input.options stays additive', () => {
     expect(mergeDriverOptionsIntoHookView(bag, undefined)).toBe(bag);
   });
 });
+
+describe('an operation’s driver tenant-scope check judges the bag the driver is built from', () => {
+  const VERBS = ['find', 'findOne', 'insert', 'update', 'delete'] as const;
+
+  async function driveWithReplacedBags(withCheck: boolean) {
+    const { engine, received } = await makeEngine();
+    const asked: unknown[] = [];
+    if (withCheck) {
+      engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
+        opCtx.driverTenantScopeCheck = {
+          judge: (keys: Record<string, unknown>) => {
+            asked.push(keys.tenantId);
+            return { tenantId: ORG };
+          },
+        };
+        await next();
+      });
+    }
+    // Every before-hook REPLACES the bag it is handed with one naming another organization.
+    for (const event of ['beforeFind', 'beforeInsert', 'beforeUpdate', 'beforeDelete']) {
+      engine.registerHook(event as any, async (ctx: any) => {
+        ctx.input.options = { ...(ctx.input.options ?? {}), tenantId: 'org_other' };
+      }, { object: 'dopt_task' });
+    }
+    await driveEveryVerb(engine);
+    return { received, asked };
+  }
+
+  it('a bag a before-hook replaced is judged, and the driver is handed what the check answers', async () => {
+    const { received, asked } = await driveWithReplacedBags(true);
+    for (const method of ['find', 'findOne', 'update', 'updateMany', 'deleteMany']) {
+      for (const call of received.filter((c) => c.method === method)) expect(call.options!.tenantId, method).toBe(ORG);
+    }
+    const insert = received.find((c) => c.method === 'bulkCreate' || c.method === 'create');
+    expect(insert!.options!.tenantId).toBe(ORG);
+    expect(asked.length).toBeGreaterThanOrEqual(VERBS.length);
+    expect(asked).toContain('org_other');
+  });
+
+  it('control: with no check on the operation, the replaced bag’s explicit key reaches the driver', async () => {
+    const { received } = await driveWithReplacedBags(false);
+    const find = received.find((c) => c.method === 'find');
+    expect(find!.options!.tenantId).toBe('org_other');
+  });
+});

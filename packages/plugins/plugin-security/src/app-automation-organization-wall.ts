@@ -48,11 +48,17 @@
  *   row is judged as one the write sent;
  * - the option bag's tenant keys (`tenantId`, `tenantIds`, which the engine
  *   hands its driver as given) never widen the elevation past the wall: a
- *   write whose bag names an organization the wall does not admit, or clears
- *   the key, is refused, and a read whose bag does is answered by the read
- *   rule — the wall is composed onto its predicate, as the plain door's is. A
- *   before-hook that sets either key on the bag it is handed is held to the
- *   same rule as it sets it;
+ *   write (an insert included) whose bag names an organization the wall does
+ *   not admit, or clears the key, is refused, and a read whose bag does is
+ *   answered by the read rule — the wall is composed onto its predicate, as
+ *   the plain door's is. The bag a before-hook leaves — set, replaced or
+ *   handed back — is judged by the same rule where the engine builds the
+ *   driver's options (`OperationContext.driverTenantScopeCheck`): a write's is
+ *   refused, a read's is narrowed to what the wall admits. Where no verdict
+ *   is worked out for the operation (a caller with an active organization,
+ *   whose wall the engine already projects), that bag is judged against the
+ *   caller's active organization alone — narrower than a `group` member's
+ *   union, never wider;
  * - a caller the wall DENIES — no active organization under `isolated`, an
  *   empty membership set under `group`, a person outside every organization
  *   under `single` (ADR-0093 D8.1, as amended) — reads nothing (zero rows, no
@@ -331,11 +337,12 @@ function admittedOrganizations(verdict: TenantLayer0Verdict): ReadonlySet<string
   return undefined;
 }
 
-/** The verbs whose option bag the engine hands its driver: `find`, `findOne`, `update`, `delete` and `purge`. */
-const BAG_VERBS: ReadonlySet<string> = new Set(['find', 'findOne', 'update', 'delete', 'purge']);
-
-/** The option bag's driver pass-through tenant keys. */
-const BAG_TENANT_KEYS = ['tenantId', 'tenantIds'] as const;
+/**
+ * The verbs whose option bag reaches the driver: `find`, `findOne`, `update`,
+ * `delete` and `purge` hand the bag over as given, and `insert` takes the bag
+ * its before-hooks leave as the landing's scope.
+ */
+const BAG_VERBS: ReadonlySet<string> = new Set(['find', 'findOne', 'insert', 'update', 'delete', 'purge']);
 
 /**
  * What an option bag's tenant keys ask of the driver: the organizations they
@@ -377,43 +384,29 @@ function bagRefusal(source: ElevationSource, object: string, operation: string):
 }
 
 /**
- * Hold a tenant key a before-hook sets on the operation's option bag to the
- * caller's wall, as it is set: `admitted()` answers the organizations the
- * wall admits (`undefined`: no wall). A write's key that reaches past it is
- * refused; a read's is narrowed to what the wall admits — an organization
- * outside it scopes to none, and a key cleared keeps the scope it had.
+ * Judge the tenant keys a driver bag carries against the caller's wall:
+ * `admitted()` answers the organizations the wall admits (`undefined`: no
+ * wall). Keys inside it pass as they are. Past it, `refuse()` answers for a
+ * write, and a read's keys are narrowed to the wall: an organization outside
+ * it scopes to none, and a cleared key is left to the operation's own scope.
  */
-function holdBagTenantKeys(
-  bag: Record<string, unknown>,
-  isRead: boolean,
+function judgeDriverTenantKeys(
+  asked: { tenantId?: unknown; tenantIds?: unknown },
+  narrows: () => boolean,
   admitted: () => ReadonlySet<string> | undefined,
   refuse: () => Error,
-): void {
-  for (const key of BAG_TENANT_KEYS) {
-    let value = bag[key];
-    // Enumerable only while it holds a value, as a plain key would be: the
-    // engine picks the bag's driver keys by enumerability.
-    const define = () =>
-      Object.defineProperty(bag, key, {
-        configurable: true,
-        enumerable: value !== undefined,
-        get: () => value,
-        set: (next: unknown) => {
-          const ask = next === undefined ? undefined : bagTenantAsk({ [key]: next });
-          const wall = admitted();
-          if (!ask || !bagReachesPast(ask, wall)) {
-            value = next;
-          } else if (!isRead) {
-            throw refuse();
-          } else if (!ask.clears) {
-            const inside = ask.organizations.filter((id) => wall!.has(id));
-            value = key === 'tenantId' ? (inside[0] ?? RLS_DENY_FILTER.id) : inside.length > 0 ? inside : [RLS_DENY_FILTER.id];
-          }
-          define();
-        },
-      });
-    define();
-  }
+): { tenantId?: unknown; tenantIds?: unknown } {
+  const ask = bagTenantAsk(asked);
+  if (!ask) return asked;
+  const wall = admitted();
+  if (!bagReachesPast(ask, wall)) return asked;
+  if (!narrows()) throw refuse();
+  const inWall = (id: unknown): id is string => typeof id === 'string' && id !== '' && wall!.has(id);
+  const tenantId =
+    typeof asked.tenantId === 'string' && asked.tenantId !== '' ? (inWall(asked.tenantId) ? asked.tenantId : RLS_DENY_FILTER.id) : undefined;
+  const inside = Array.isArray(asked.tenantIds) ? asked.tenantIds.filter(inWall) : undefined;
+  const tenantIds = inside === undefined ? undefined : inside.length > 0 ? inside : [RLS_DENY_FILTER.id];
+  return { tenantId, tenantIds };
 }
 
 /** Rows of a write payload, each a plain object. */
@@ -442,6 +435,7 @@ export async function applyAppAutomationOrganizationWall(
     ast?: { where?: unknown } | null;
     tenantLayer0Verdict?: unknown;
     postHookWriteImageCheck?: { evaluate(rows: readonly Record<string, unknown>[]): unknown; honoured?: boolean };
+    driverTenantScopeCheck?: { judge(asked: { tenantId?: unknown; tenantIds?: unknown }): { tenantId?: unknown; tenantIds?: unknown } };
   },
   deps: AppAutomationWallDeps,
 ): Promise<void> {
@@ -514,16 +508,22 @@ export async function applyAppAutomationOrganizationWall(
     };
   }
 
-  // A tenant key a before-hook sets on the bag after this point is held to
-  // the wall as it is set: the organizations the verdict admits, or — where
-  // none is worked out — the caller's own active organization alone.
-  if (BAG_VERBS.has(operation) && opCtx.options && typeof opCtx.options === 'object') {
-    holdBagTenantKeys(
-      opCtx.options as Record<string, unknown>,
-      !isWrite,
-      () => (judgedAdmitted !== null ? judgedAdmitted : new Set(ownOrganization !== undefined ? [ownOrganization] : [])),
-      () => bagRefusal(caller.source, object, operation),
-    );
+  // The bag the engine builds the driver's options from — whatever bag the
+  // before-hooks leave, set, replaced or handed back — is judged where the
+  // engine builds them: against the organizations the verdict admits, or —
+  // where none is worked out — the caller's own active organization alone.
+  // A denied caller's delete and purge keep the read rule (they match nothing).
+  let deniedRemoval = false;
+  if (BAG_VERBS.has(operation)) {
+    opCtx.driverTenantScopeCheck = {
+      judge: (asked) =>
+        judgeDriverTenantKeys(
+          asked,
+          () => !isWrite || deniedRemoval,
+          () => (judgedAdmitted !== null ? judgedAdmitted : new Set(ownOrganization !== undefined ? [ownOrganization] : [])),
+          () => bagRefusal(caller.source, object, operation),
+        ),
+    };
   }
 
   // Judged by the wall's own verdict: a federated object, a decided segment
@@ -541,6 +541,7 @@ export async function applyAppAutomationOrganizationWall(
   const layer0 = tenantLayer0Verdict.kind === 'deny' ? (answer.layer0 ?? RLS_DENY_FILTER) : answer.layer0;
   const denied = tenantLayer0Verdict.kind === 'deny';
   judgedAdmitted = admittedOrganizations(tenantLayer0Verdict);
+  deniedRemoval = denied && verb === REMOVAL;
   // A write whose bag reaches past the caller's wall is refused. A denied
   // caller's delete and purge keep the read rule below (they match nothing);
   // a read's bag is bounded by the wall composed onto its predicate below.

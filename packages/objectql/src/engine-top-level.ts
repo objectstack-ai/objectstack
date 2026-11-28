@@ -4174,6 +4174,22 @@ export interface OperationContext {
    */
   tenantLayer0Verdict?: TenantLayer0Verdict;
   /**
+   * [ADR-0095 D1] The bound on the driver's tenant scope that an explicit
+   * `tenantId` / `tenantIds` in this operation's option bag may ask for. An
+   * explicit key wins the driver's scope under every verdict (see
+   * `buildDriverOptions`), and a before-hook can set, replace or hand back
+   * the bag after every middleware has run; so the engine applies this check
+   * itself, at every driver bag it builds for the operation, to the keys the
+   * bag carries at that moment.
+   *
+   * Set by an enforcement layer's middleware, and only by it: the security
+   * plugin sets it for an app-authored elevation that runs for a caller, so
+   * the elevation's driver scope never reaches past that caller's
+   * organization wall. ABSENT is the ordinary state, and the engine never
+   * invents one.
+   */
+  driverTenantScopeCheck?: DriverTenantScopeCheck;
+  /**
    * [commit a016f08b8] The INSERT post-image seam — where an enforcement layer gets to
    * judge the row that will actually be stored.
    *
@@ -4250,6 +4266,18 @@ export interface OperationContext {
  * way out knows its check did not happen, and says so loudly rather than
  * reading an unjudged write as an allowed one.
  */
+/**
+ * [ADR-0095 D1] The judgement {@link OperationContext.driverTenantScopeCheck}
+ * carries. `judge` receives the tenant keys the option bag carries when the
+ * engine builds a driver bag for the operation (called only when the bag
+ * carries at least one of them), and answers the keys the driver is to be
+ * handed in their place: the same, narrowed, or `undefined` for a key the
+ * operation's own scope is to fill. It refuses by throwing.
+ */
+export interface DriverTenantScopeCheck {
+  judge(asked: { tenantId?: unknown; tenantIds?: unknown }): { tenantId?: unknown; tenantIds?: unknown };
+}
+
 export interface PostHookWriteImageCheck {
   evaluate(rows: readonly Record<string, unknown>[]): void | Promise<void>;
   honoured?: boolean;

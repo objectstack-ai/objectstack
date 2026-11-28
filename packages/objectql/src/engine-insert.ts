@@ -77,7 +77,7 @@ import {
   callerInputRefusalLogMeta, writeFailureLogMeta,
 } from './engine-top-level.js';
 import type {
-  AutonumberReaders, IssuedAutonumber, OperationContext, PermissionResolution, StoredExpressionServing,
+  AutonumberReaders, DriverTenantScopeCheck, IssuedAutonumber, OperationContext, PermissionResolution, StoredExpressionServing,
 } from './engine-top-level.js';
 import { ObjectQLStatics as ObjectQL } from './engine.js';
 import type { InsertManyRowOutcome, ObjectQL as ObjectQLClass } from './engine.js';
@@ -318,9 +318,9 @@ export class InsertFacet {
   }
 
   /** The body of `ObjectQL#readUpdatePriorRow`; the method's docblock there is its contract. */
-  static async readUpdatePriorRow(this: Pick<InsertHost, '_registry' | 'buildDriverOptions' | 'getDriver'>, object: string, id: unknown, context: ExecutionContext | undefined, base?: unknown): Promise<Record<string, unknown> | null> {
+  static async readUpdatePriorRow(this: Pick<InsertHost, '_registry' | 'buildDriverOptions' | 'getDriver'>, object: string, id: unknown, context: ExecutionContext | undefined, base?: unknown, tenantScopeCheck?: DriverTenantScopeCheck): Promise<Record<string, unknown> | null> {
     const priorAst: QueryAST = { object, where: { id }, limit: 1 } as QueryAST;
-    const preOpts = this.buildDriverOptions(object, context, base as any);
+    const preOpts = this.buildDriverOptions(object, context, base as any, { tenantScopeCheck });
     return withDeclaredColumnsOnly(
       await this.getDriver(object).findOne(object, priorAst, preOpts) as Record<string, unknown> | null,
       declaredColumnSet(this._registry.getObject(object)),
@@ -1137,8 +1137,10 @@ export class InsertFacet {
           ? { ...(optionsBase && typeof optionsBase === 'object' ? optionsBase : {}), tenantId: derivedOrganizationId }
           : optionsBase,
         // The active organization is where the row LANDS, in every posture —
-        // not a read scope (ADR-0131 D8 leaves the write target alone).
-        { writeTarget: true },
+        // not a read scope (ADR-0131 D8 leaves the write target alone). The
+        // bag a before-hook left is judged where it names the landing; the
+        // organization the engine derives itself is not the bag's.
+        { writeTarget: true, ...(derivedOrganizationId === undefined ? { tenantScopeCheck: opCtx.driverTenantScopeCheck } : {}) },
       );
       // Every driver call below is handed `driverOptions` — the declared driver
       // options and nothing else; the hooks keep their additive view of the bag.

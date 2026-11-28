@@ -412,31 +412,47 @@ describe('an app-authored elevation is judged by its caller’s organization wal
       expect(opCtx.ast.where).toBe(RLS_DENY_FILTER);
     });
 
-    it('a key a before-hook sets later is held as it is set', async () => {
-      const write: any = { object: 'task', operation: 'update', context: member(), options: {}, ast: { object: 'task' } };
-      await applyAppAutomationOrganizationWall(write, depsFor(ORG_A));
-      expect(() => {
-        write.options.tenantId = 'org_b';
-      }).toThrow(/organization/);
-      expect(() => {
-        write.options.tenantId = null;
-      }).toThrow(/organization/);
-      write.options.tenantId = 'org_a';
-      expect(write.options.tenantId).toBe('org_a');
-      const read: any = { object: 'task', operation: 'find', context: member(), options: {}, ast: { object: 'task' } };
-      await applyAppAutomationOrganizationWall(read, depsFor(ORG_A));
-      read.options.tenantId = 'org_b';
-      expect(read.options.tenantId).toBe(RLS_DENY_FILTER.id);
-      read.options.tenantIds = ['org_a', 'org_b'];
-      expect(read.options.tenantIds).toEqual(['org_a']);
+    it('the bag the engine builds the driver’s options from is judged there: a write’s past the wall is refused', async () => {
+      for (const operation of ['insert', 'update', 'delete', 'purge']) {
+        const write: any = { object: 'task', operation, context: member(), options: {}, data: { name: 'x' }, ast: { object: 'task' } };
+        await applyAppAutomationOrganizationWall(write, depsFor(ORG_A));
+        const check = write.driverTenantScopeCheck;
+        for (const asked of [{ tenantId: 'org_b' }, { tenantId: null }, { tenantIds: ['org_a', 'org_b'] }]) {
+          const e = await refusalOf(async () => check.judge(asked));
+          expect([e.code, e.status]).toEqual(['PERMISSION_DENIED', 403]);
+        }
+        expect(check.judge({ tenantId: 'org_a' })).toEqual({ tenantId: 'org_a' });
+      }
     });
 
-    it('a held key the bag does not carry stays out of its keys until set', async () => {
-      const opCtx: any = { object: 'task', operation: 'find', context: member(), options: { where: {} }, ast: { object: 'task' } };
+    it('a read’s bag past the wall is narrowed to it there; a cleared key is left to the operation’s own scope', async () => {
+      const read: any = { object: 'task', operation: 'find', context: member(), options: {}, ast: { object: 'task' } };
+      await applyAppAutomationOrganizationWall(read, depsFor(ORG_A));
+      const check = read.driverTenantScopeCheck;
+      expect(check.judge({ tenantId: 'org_b' })).toEqual({ tenantId: RLS_DENY_FILTER.id, tenantIds: undefined });
+      expect(check.judge({ tenantIds: ['org_a', 'org_b'] })).toEqual({ tenantId: undefined, tenantIds: ['org_a'] });
+      expect(check.judge({ tenantIds: ['org_b'] })).toEqual({ tenantId: undefined, tenantIds: [RLS_DENY_FILTER.id] });
+      expect(check.judge({ tenantId: null })).toEqual({ tenantId: undefined, tenantIds: undefined });
+      expect(check.judge({ tenantId: 'org_a' })).toEqual({ tenantId: 'org_a' });
+    });
+
+    it('where the verdict is worked out, the check judges by it: a union member’s bag inside the union passes', async () => {
+      const opCtx: any = { object: 'task', operation: 'update', context: member(), options: { tenantIds: ['org_a'] }, ast: { object: 'task' } };
+      await applyAppAutomationOrganizationWall(opCtx, depsFor(UNION));
+      expect(opCtx.driverTenantScopeCheck.judge({ tenantIds: ['org_a', 'org_b'] })).toEqual({ tenantIds: ['org_a', 'org_b'] });
+    });
+
+    it('a denied caller’s delete keeps the read rule at the driver too: its bag is narrowed, not refused', async () => {
+      const opCtx: any = { object: 'task', operation: 'delete', context: actionBody(), options: { tenantId: 'org_b' }, ast: { object: 'task' } };
+      await applyAppAutomationOrganizationWall(opCtx, depsFor(DENY));
+      expect(opCtx.driverTenantScopeCheck.judge({ tenantId: 'org_b' })).toEqual({ tenantId: RLS_DENY_FILTER.id, tenantIds: undefined });
+    });
+
+    it('the bag itself is left as the body passed it', async () => {
+      const options = { where: {}, tenantId: 'org_a' };
+      const opCtx: any = { object: 'task', operation: 'find', context: member(), options, ast: { object: 'task' } };
       await applyAppAutomationOrganizationWall(opCtx, depsFor(ORG_A));
-      expect(Object.keys(opCtx.options)).toEqual(['where']);
-      opCtx.options.tenantId = 'org_a';
-      expect(Object.keys(opCtx.options)).toEqual(['where', 'tenantId']);
+      expect(Object.getOwnPropertyDescriptor(options, 'tenantId')).toMatchObject({ value: 'org_a', writable: true, enumerable: true });
     });
 
     it('control: a bag naming an organization the wall admits passes, and a wall with no parts admits any', async () => {
@@ -454,6 +470,7 @@ describe('an app-authored elevation is judged by its caller’s organization wal
       const deps = depsFor(ORG_A);
       await applyAppAutomationOrganizationWall(opCtx, deps);
       expect(Object.getOwnPropertyDescriptor(options, 'tenantId')).toMatchObject({ value: 'org_b', writable: true });
+      expect(opCtx.driverTenantScopeCheck).toBeUndefined();
       expect(deps.callerLayer0).not.toHaveBeenCalled();
     });
   });
