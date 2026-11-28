@@ -196,7 +196,21 @@ const authedFetch = createAuthenticatedFetch();
 // action's target), restrict credential injection to the current page's
 // origin so the platform token never leaks to third-party hosts:
 const sameOriginFetch = createAuthenticatedFetch({ sameOriginOnly: true });
+
+// When the API server is deployed on another origin than the page, name that
+// one origin as well. A cross-origin URL gets the headers only when its origin
+// (scheme, host and port) equals it exactly; every other origin, and a URL
+// that does not parse, still goes out with none of them:
+const serverFetch = createAuthenticatedFetch({
+  sameOriginOnly: true,
+  trustedOrigin: 'https://api.example.com',
+});
 ```
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `sameOriginOnly` | `false` | A URL on another origin than the page goes to the bare global `fetch`, with no `Authorization`, `X-Tenant-ID` or `Accept-Language` |
+| `trustedOrigin` | none | Read only with `sameOriginOnly`: one further origin, spelled as `URL.origin` spells it (`https://api.example.com`), whose http(s) URLs get the headers like the page's own |
 
 A `401` answered to an API request through this wrapper tells a mounted
 `AuthProvider` that the session may have ended on the server. While it holds a
@@ -285,7 +299,7 @@ authorization input, and **not** what scopes rows.
 | Value read from | `ActiveOrganizationStorage` ([`src/ActiveOrganizationStorage.ts`](src/ActiveOrganizationStorage.ts)) — `localStorage`, key `auth-active-organization-id:u:$userId` (per-user since objectui#5664; the bare key is the retired pre-#5664 spelling) |
 | Condition | that storage holds a non-empty value |
 | *Not* conditioned on | the URL being an `/api/` call. `Authorization` and `Accept-Language` are; this is not |
-| Suppressed by | `createAuthenticatedFetch({ sameOriginOnly: true })` for cross-origin URLs — it returns before any header work |
+| Suppressed by | `createAuthenticatedFetch({ sameOriginOnly: true })` for cross-origin URLs other than its `trustedOrigin` — it returns before any header work |
 | Precedence | overwrites an `X-Tenant-ID` the caller passed in `init.headers` |
 
 `ActiveOrganizationStorage` has exactly one writer, [`AuthProvider`](src/AuthProvider.tsx):
