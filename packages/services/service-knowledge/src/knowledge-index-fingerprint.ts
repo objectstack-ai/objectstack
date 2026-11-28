@@ -15,7 +15,7 @@
  * | embedding model (with `variant`, an adapter option that changes stored vectors) | the adapter's `embedding` descriptor: what it reports for the embedder it calls |
  * | dimensions | the same descriptor |
  * | split configuration | the RESOLVED split (`strategy`, `maxChars`, `minChars`, the token budget) — the split that is applied, not the one that is written; absent for an adapter that does not take chunks, which splits for itself |
- * | split algorithm version | {@link SPLIT_ALGORITHM_VERSION}, the splitter's constant |
+ * | split algorithm version | {@link SPLIT_ALGORITHM_VERSION_BY_STRATEGY}, the splitter's constant, read for the resolved strategy: a change to one strategy's passages leaves the other strategies' fingerprints as they were; absent with the split configuration |
  * | content recipe | the source kind, the object, the ordered `content` list, and {@link ASSEMBLY_RULE_VERSION} |
  *
  * Model and dimensions are always what the adapter reports, never what the
@@ -44,7 +44,7 @@ import { createHash } from 'node:crypto';
 import type { AdapterIndexExpectation, IKnowledgeAdapter } from '@objectstack/spec/contracts';
 import type { KnowledgeSource } from '@objectstack/spec/ai';
 import { collectCredentialWriteResponseFields, collectInternalWriteResponseFields } from '@objectstack/core';
-import { SPLIT_ALGORITHM_VERSION, type ResolvedSplit } from './split/index.js';
+import { SPLIT_ALGORITHM_VERSION_BY_STRATEGY, type ResolvedSplit } from './split/index.js';
 import { documentTitleField } from './knowledge-source-admission.js';
 
 /** The fingerprint's prefix; bump it when what the fingerprint covers or how it serializes changes. */
@@ -100,7 +100,7 @@ export function computeIndexFingerprint(input: IndexFingerprintInput): string {
         minChars: split.minChars,
         maxTokens: split.maxTokens ?? null,
       },
-    splitAlgorithm: split === undefined ? null : SPLIT_ALGORITHM_VERSION,
+    splitAlgorithm: split === undefined ? null : SPLIT_ALGORITHM_VERSION_BY_STRATEGY[split.strategy],
     recipe: contentRecipe(input.source),
   });
 }

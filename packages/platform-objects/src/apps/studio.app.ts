@@ -41,7 +41,7 @@ export const STUDIO_APP: App = {
   protection: {
     lock: 'full',
     reason: 'Core developer workbench shipped by @objectstack/platform-objects — see ADR-0010.',
-    docsUrl: 'https://objectstack.ai/docs/references/shared/protection',
+    docsUrl: 'https://objectstack.ai/docs/permissions/locked-items',
   },
   // Studio is the metadata-authoring host, so its ambient copilot is pinned
   // to `build`, the authoring agent. Resolved by the ambient chat endpoint

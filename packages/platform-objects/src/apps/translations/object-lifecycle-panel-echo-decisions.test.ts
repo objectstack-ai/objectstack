@@ -1352,7 +1352,10 @@ describe('#19403 round 10 — the verdicts, on the live bundles', () => {
       // K4), authored in every locale.
       // 846 since #37402: the object form's `uiReadonlyWhen` row (the
       // whole-record hand lock), authored in every locale.
-      expect(translated.length, `${locale} positive control`).toBe(846);
+      // 866 since #37309: the `knowledge_source` form (ADR-0161 K4 clause 2)
+      // — twenty of its section and row labels, authored in all three
+      // locales.
+      expect(translated.length, `${locale} positive control`).toBe(866);
     }
     // ⭐ DARK — the blindness, executable. On a synthetic two-locale catalog the
     // all-three predicate returns 0 while the per-locale one returns 1, so the

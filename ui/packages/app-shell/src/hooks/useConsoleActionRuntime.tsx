@@ -70,6 +70,7 @@ import { actionContextOrg } from '../utils/actionContextOrg.js';
 import { resolveHostAppSegment } from '../utils/appRoute.js';
 import { hostInConsolePath } from '../utils/hostInConsolePath.js';
 import { useNavigationContext } from '../context/NavigationContext.js';
+import { CONFIGURED_SERVER_ORIGIN } from '../console/configuredServerOrigin.js';
 import type { ConsoleActionDispatch } from '../consoleActionDispatch.js';
 
 const FALLBACK_USER = { id: 'current-user', name: 'Demo User', isPlatformAdmin: false };
@@ -458,8 +459,13 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
   // global fetch — no Authorization, X-Tenant-ID, or Accept-Language — matching
   // the renderers' `apiFetch` lane (ConsoleShell). Same-origin actions
   // are unaffected. An off-origin integration that legitimately needs the
-  // platform bearer declares itself explicitly or proxies same-origin.
-  const authFetch = useMemo(() => createAuthenticatedFetch({ sameOriginOnly: true }), []);
+  // platform bearer declares itself explicitly or proxies same-origin. The
+  // configured server's own origin (`trustedOrigin`, from the build-time
+  // `VITE_SERVER_URL`) is treated like the page's.
+  const authFetch = useMemo(
+    () => createAuthenticatedFetch({ sameOriginOnly: true, trustedOrigin: CONFIGURED_SERVER_ORIGIN }),
+    [],
+  );
 
   const openEntitlementDialog = useCallback((spec: EntitlementDialogSpec) => {
     setEntitlementDialog({ open: true, spec });

@@ -50,7 +50,7 @@ export const SysScimConnectionCredential = ObjectSchema.create({
   protection: {
     lock: 'full',
     reason: 'ObjectStack-owned SCIM credential store — see ADR-0134.',
-    docsUrl: 'https://objectstack.ai/docs/references/shared/protection',
+    docsUrl: 'https://objectstack.ai/docs/permissions/locked-items',
   },
   description: 'Bearer credentials (one-way digests) that authenticate SCIM provisioning connections',
   displayNameField: 'connection_id',
