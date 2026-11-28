@@ -41,9 +41,8 @@ import { strictObject } from '../shared/strict-object';
 
 /**
  * The stream part name a verified citation list rides, as a UI-message-stream
- * custom data-part name (the precedent is `BUILD_PROGRESS_FRAME_TYPE`). The
- * producer and every surface that draws the list select the part by exactly
- * this string.
+ * custom data-part name. The producer and every surface that draws the list
+ * select the part by exactly this string.
  */
 export const RECORD_CITATIONS_PART_TYPE = 'data-record-citations';
 

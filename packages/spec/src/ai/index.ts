@@ -24,7 +24,6 @@
  * - Context pack    — the `ai_context` kind and the `get_record_context` tool's input and output (ADR-0160)
  * - Record citation — the citation shape an answer carries, and the body anchor it names (ADR-0160 D9)
  * - Object-query source — the `source` block the Ask data tools answer beside their result
- * - Build Progress  — phase vocabulary for the agent loop's `data-build-progress` frames
  * - Ask question    — the envelope a question tool's result carries, from which the console draws a question card
  * - Draft review    — the `data-draft-review` part listing the drafts an ask turn saved, drawn as a review card
  */
@@ -50,7 +49,6 @@ export * from './object-query-source.zod';
 export * from './knowledge-source.zod';
 export * from './knowledge-document.zod';
 export * from './solution-blueprint.zod';
-export * from './build-progress.zod';
 export * from './ask-question.zod';
 export * from './draft-review.zod';
 

@@ -1405,12 +1405,9 @@ export interface ToolExecutionContext {
      * so handlers must call it optionally (`ctx.onProgress?.(…)`).
      *
      * `type` is a Vercel UI-message-stream custom data-part name (must start
-     * with `data-`, e.g. `data-build-progress`). Pass a stable `id` to RECONCILE
-     * (replace) the part across emits — ideal for a single progress object that
-     * updates in place; omit `id` for append-only events. `data` is the payload.
-     *
-     * Example (apply_blueprint streaming its build tree):
-     *   ctx.onProgress?.({ type: 'data-build-progress', id: 'build', data: { phase, items } });
+     * with `data-`). Pass a stable `id` to RECONCILE (replace) the part across
+     * emits — ideal for a single progress object that updates in place; omit
+     * `id` for append-only events. `data` is the payload.
      */
     onProgress?: (part: { type: string; id?: string; data?: unknown }) => void;
 }

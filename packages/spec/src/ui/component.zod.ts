@@ -5326,10 +5326,8 @@ export const ObjectGridPropsSchema = lazySchema(() => strictObject({
    * `…` in its own describe says authors pass them — which is a wider
    * narrowing than the defect measured above and a different decision. So what
    * narrows is the accept set of a page size; what does NOT narrow is which
-   * keys the bag may carry. `BuildProgressFrameSchema`
-   * (`ai/build-progress.zod.ts`) is the house precedent for a floor-not-ceiling
-   * shape, and `DashboardWidgetConfigSchema` for an open bag with declared
-   * members.
+   * keys the bag may carry. `DashboardWidgetConfigSchema` is the house
+   * precedent for an open bag with declared members.
    *
    * Read points recorded in `liveness/page.json`, row `regions`: the grid
    * reads `(schema.pagination as any)?.pageSize ?? schema.pageSize`,
