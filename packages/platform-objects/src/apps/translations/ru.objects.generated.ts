@@ -4721,6 +4721,10 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       build_finished_at: {
         label: "Сборка завершена"
       },
+      build_pages: {
+        label: "Прочитано страниц",
+        help: "Страниц строк, прочитанных последней сборкой."
+      },
       build_discovered: {
         label: "Прочитано строк",
         help: "Строк, прочитанных последней сборкой."

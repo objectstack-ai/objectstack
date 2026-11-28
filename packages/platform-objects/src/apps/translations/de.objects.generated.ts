@@ -4721,6 +4721,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       build_finished_at: {
         label: "Aufbau beendet am"
       },
+      build_pages: {
+        label: "Gelesene Seiten",
+        help: "Seiten mit Zeilen, die der letzte Aufbau gelesen hat."
+      },
       build_discovered: {
         label: "Gelesene Zeilen",
         help: "Zeilen, die der letzte Aufbau gelesen hat."

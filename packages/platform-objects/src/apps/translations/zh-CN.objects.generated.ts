@@ -4721,6 +4721,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       build_finished_at: {
         label: "构建结束时间"
       },
+      build_pages: {
+        label: "已读取页数",
+        help: "最近一次构建读取的行的页数。"
+      },
       build_discovered: {
         label: "已读取行数",
         help: "最近一次构建读取的行数。"

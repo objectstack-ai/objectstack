@@ -4721,6 +4721,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       build_finished_at: {
         label: "빌드 종료 시각"
       },
+      build_pages: {
+        label: "읽은 페이지",
+        help: "마지막 빌드가 읽은 행 페이지 수."
+      },
       build_discovered: {
         label: "읽은 행",
         help: "마지막 빌드가 읽은 행 수."

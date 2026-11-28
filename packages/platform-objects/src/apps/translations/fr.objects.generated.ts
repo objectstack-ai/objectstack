@@ -4721,6 +4721,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       build_finished_at: {
         label: "Construction terminée le"
       },
+      build_pages: {
+        label: "Pages lues",
+        help: "Pages de lignes lues par la dernière construction."
+      },
       build_discovered: {
         label: "Lignes lues",
         help: "Lignes lues par la dernière construction."

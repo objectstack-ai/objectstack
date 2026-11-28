@@ -4721,6 +4721,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       build_finished_at: {
         label: "ビルド終了日時"
       },
+      build_pages: {
+        label: "読み取ったページ",
+        help: "最後のビルドが読み取った行のページ数。"
+      },
       build_discovered: {
         label: "読み取った行",
         help: "最後のビルドが読み取った行数。"

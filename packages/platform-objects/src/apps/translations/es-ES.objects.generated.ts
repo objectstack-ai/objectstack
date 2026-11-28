@@ -4721,6 +4721,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       build_finished_at: {
         label: "Compilación finalizada el"
       },
+      build_pages: {
+        label: "Páginas leídas",
+        help: "Páginas de filas que leyó la última compilación."
+      },
       build_discovered: {
         label: "Filas leídas",
         help: "Filas que leyó la última compilación."

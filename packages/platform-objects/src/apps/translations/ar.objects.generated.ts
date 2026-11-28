@@ -4721,6 +4721,10 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       build_finished_at: {
         label: "انتهاء البناء في"
       },
+      build_pages: {
+        label: "الصفحات المقروءة",
+        help: "صفحات الصفوف التي قرأها آخر بناء."
+      },
       build_discovered: {
         label: "الصفوف المقروءة",
         help: "الصفوف التي قرأها آخر بناء."

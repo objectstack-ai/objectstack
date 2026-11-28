@@ -4721,6 +4721,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       build_finished_at: {
         label: "Build concluído em"
       },
+      build_pages: {
+        label: "Páginas lidas",
+        help: "Páginas de linhas que o último build leu."
+      },
       build_discovered: {
         label: "Linhas lidas",
         help: "Linhas que o último build leu."
