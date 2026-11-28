@@ -1375,7 +1375,8 @@ the package's published entry at both revs, and D9's predicates 2 and 3. Only pr
 is its own.
 
 **Operands.** `<package>#<Type>.<member>` names a member of a type the package's
-published entry exports, in the canonical spelling D9 fixed, and
+published entry exports, in the canonical spelling D9 fixed (a member of an exported
+value is read too, on that value's type, as D9's reader reads it), and
 `<package>/<subpath>#<Type>.<member>` names one behind a literal subpath key of the
 `exports` map, read as D9's 2026-11-14 amendment reads that key. A member is the only
 operand. `<package>#<Export>` and `<package>#*` are refused by name: the decision is
@@ -1396,9 +1397,14 @@ re-verified on every run and checked by name (`present-at-both-type-differs`,
    compared as text. The Program is compiled with `strictNullChecks`, so `| null` and
    `| undefined` are part of what is compared. Refused, never guessed: a member that is
    gone at HEAD (it was retired, and the refusal names `runtime-export-retired`), a
-   member the diff adds (nothing published was retyped), and a member whose declaration
-   names a type the reader cannot resolve at either rev, since two unresolved names print
-   alike.
+   member the diff adds (nothing published was retyped), and a member whose type rests,
+   at either rev, on what the reader cannot resolve: an unresolved type prints as the
+   name written and an unresolved value as `any`, so SAME and DIFFERS would both be
+   guesses. That is read on the member's own declaration and on the type printed for it
+   (a name that does not resolve, or more `any` than the member's own declarations
+   write, which is how an unresolved value reaches an inferred type, a local alias or a
+   member with no declaration of its own), and an `any` the declaration writes itself is
+   compared as written.
 2. **no-metadata-surface** — D9's predicate 2, asked at **both** revs because the
    operand exists at both: neither the type nor the member is declared in a `*.zod.ts`,
    under `packages/spec/src/contracts/` or in an object definition, the type is not a
@@ -1429,7 +1435,10 @@ prescription refusal.
 
 **D9's deviation carries over with its machinery.** A merge base has no build output,
 so the member is read on the **source** entry that generates the public `.d.ts`, not on
-the `.d.ts` itself.
+the `.d.ts` itself. For D9's question, which names the entry exports, the two agree. For
+a member's type they can part: a `private` class member is on the source type, and its
+type is absent from the published declaration. The gate reads the source and does not
+tell such a member from a public one.
 
 ### The worked example under this category
 
@@ -1437,7 +1446,10 @@ By the decision, PR #37433 lands carrying this category's marker: one marker,
 `runtime-member-retyped @object-ui/auth#AuthClient.updateUser`, and its fix written in a
 shape predicate 3 reads, with `AuthClient.updateUser` on the FROM side. Its body at head
 `ac218b2489` writes the pair as `FROM:` and `TO:` on two lines, which predicate 3 names
-and refuses rather than reads, so that pair becomes one `FROM … TO …` line.
+and refuses rather than reads, so that pair becomes one `FROM … TO …` line. On that line
+every code span between `FROM` and `TO` is read as a FROM operand, so the old type cannot
+stand there in backticks: only `AuthClient.updateUser` does, and both types are written
+after `TO`.
 
 ### What this does not decide
 
@@ -1452,6 +1464,15 @@ printed type. A member that still declares `Promise<AuthUser>` was not retyped w
 
 **Whether the HEAD type is the right type.** As under D8, that is a question about a
 producer, settled by driving it.
+
+**A member whose type reaches outside the package.** The reader resolves the package's
+own files and `lib.es2022`, and of another workspace package only a root entry the
+package re-exports, as D9 reads it. A member whose declaration names a type imported from
+another package, a DOM type or a React type is refused as unprovable, and so is one whose
+type is inferred through a value from outside. On the worked example's own interface,
+`AuthClient.describeDelegableScope` names `DelegableScope` from
+`@objectstack/spec/contracts` and could not be claimed. Resolving such an import at both
+revs waits for its own case.
 
 **An export itself, a wildcard subpath key or a static member.** An exported function or
 constant whose own declared type changed is not a member of an exported type and is not
