@@ -255,10 +255,20 @@
  * (`metadata-form-option-names.test.ts` loads the platform zh-CN forms pack
  * that way). A module a test loads, by import or by that literal, runs its own
  * first-party imports, so each one is a read of that test too:
- * `firstPartyModuleClosure`, the third subject's answer to what a script
- * executes, attributed `TEST (via MODULE)`; an import in it that resolves to
- * nothing is a refusal. That is how `scripts/invoked-as.mjs`, which
- * `scripts/ci-shard-matrix.mjs` imports, is in the population. Each read must be covered, by
+ * `moduleReadClosure`, attributed `TEST (via MODULE)`; an import in it that
+ * resolves to nothing is a refusal. That is how `scripts/invoked-as.mjs`, which
+ * `scripts/ci-shard-matrix.mjs` imports, is in the population. The closure
+ * reads TypeScript modules as TypeScript resolves them (S5): a `.js` specifier
+ * names its `.ts` source when no `.js` file exists, an extensionless one gains
+ * the TS extensions or `/index.ts`, and a type-only `import type` / `export
+ * type` statement, which loads nothing, is not followed. Only a module the
+ * test LOADS is walked: an import, or a `new URL` literal in a test that calls
+ * `import(`. A file a test reads as TEXT (`readFileSync`) is a read, and what
+ * it imports is not. A module reached only through a declared trade-off
+ * inherits it, reported as a trade-off `via` that module: the mcp
+ * `skill-md.ts` trade-off covers `ask-skill.generated.ts` and the
+ * `mcp-http-tools.ts` closure it loads. One that a test also loads directly
+ * needs its own row. Each read must be covered, by
  * the same pure-string rule, by a list the `test-ui` job's `if:` ORs (read
  * back out of it; `ui` must be among them), or be DECLARED a trade-off.
  *
@@ -281,7 +291,11 @@
  * not in the population, exactly as the walker's other callers do not see it.
  * The walker reads each test file's own text; for a module the test loads,
  * only its static relative IMPORTS are followed, never the files it reads from
- * disk or its dynamic imports. So a `readFileSync` inside an imported helper
+ * disk or its dynamic imports, and an import a source spells across lines
+ * with no line-start `import`/`export` or `} from` is not read (the
+ * statement-shaped rule of `first-party-closure.mjs`). A `new URL` literal in
+ * a test that calls `import(` is walked even when the test only reads that
+ * file, the conservative direction. So a `readFileSync` inside an imported helper
  * is not seen, nor is a module loaded by a computed `import()` (the ui
  * selector loads `scripts/check-cross-package-test-inputs.mjs` that way): a
  * reads-group row whose only reader is such a helper is reported as
@@ -356,7 +370,7 @@ const { parse } = await requireDependency('yaml', () => import('yaml'), import.m
 import { collectInvocations } from './check-self-test-wired.mjs';
 import { resolveImportTarget, scanPathExpressions } from './check-cross-package-test-inputs.mjs';
 import { CROSS_PACKAGE_TEST_INPUTS } from './cross-package-test-inputs.mjs';
-import { firstPartyModuleClosure } from './first-party-closure.mjs';
+import { firstPartyImportEdges, firstPartyModuleClosure } from './first-party-closure.mjs';
 import { isEntrypoint } from './invoked-as.mjs';
 
 // ── The self-test's own battery roster and floor (#13489) ──────────────────
@@ -388,7 +402,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '(9) Build Core and the build inputs turbo.json declares': 42,
   '(10) Build Core and the scripts its own steps run': 30,
   '(11) Test Core and the generic test tasks\' root inputs': 18,
-  '(12) Test UI and the files outside ui/ that ui tests read': 43,
+  '(12) Test UI and the files outside ui/ that ui tests read': 48,
   '(13) the ui scheduling pin: the paths-filter input, the ui outputs, the ui rows and every ui job condition': 43,
 });
 
@@ -1048,17 +1062,24 @@ export function uiRootReadsOf(root, listed = null) {
       .map((m) => posix.normalize(posix.join(posix.dirname(rel), m[2])))
       .filter((p) => !insideUiTree(p) && realKindOf(root, p) === 'file');
     const candidates = [...[...scan.files, ...imports, ...escaping].map((p) => [p, 'file']), ...[...scan.dirs].map((p) => [p, 'dir'])];
+    // The modules the test LOADS, whose own imports run with it: its imports,
+    // and a `new URL(literal, import.meta.url)` in a source that calls
+    // `import(` (S5). A file read as text (`readFileSync`) is not loaded, and
+    // what it imports is no read of the test.
+    const loaded = new Set(imports);
+    if (DYNAMIC_IMPORT.test(source)) {
+      for (const m of source.matchAll(URL_LITERAL)) loaded.add(posix.normalize(posix.join(posix.dirname(rel), m[2])));
+    }
     for (const name of new Set(candidates.map(([p]) => p))) {
       if (!name || insideUiTree(name) || name.startsWith('..') || name.startsWith('/') || name.split('/').includes('node_modules')) continue;
       const kind = realKindOf(root, name);
       if (!kind || !candidates.some(([p, k]) => p === name && k === kind)) continue;
       // A module the test loads runs its own first-party imports too, so each
-      // one is a read of this test (S4): `firstPartyModuleClosure`, the one
-      // answer to which modules a script executes, the third subject's too.
+      // one is a read of this test (S4), TypeScript modules included (S5): `moduleReadClosure`.
       let reached = [name];
-      if (kind === 'file' && MODULE_FILE.test(name)) {
+      if (kind === 'file' && loaded.has(name) && MODULE_FILE.test(name)) {
         try {
-          reached = firstPartyModuleClosure(name, { root });
+          reached = moduleReadClosure(name, root);
         } catch (err) {
           return { refusal: `the module ${name}, which the ui test ${rel} loads, has an import that resolves to nothing: ${err?.message ?? err}` };
         }
@@ -1075,8 +1096,56 @@ export function uiRootReadsOf(root, listed = null) {
   return { tests: tests.length, rows: [...byPath.values()].sort((a, b) => a.path.localeCompare(b.path)) };
 }
 
+/**
+ * Every first-party module reachable from `entryRel` by static relative
+ * imports, INCLUDING it, read the way TypeScript resolves them (S5): a `.js`
+ * specifier names its `.ts`/`.tsx` source when no `.js` file exists, and an
+ * extensionless one gains `.ts`/`.tsx`/`.mts` or `/index.ts` -- the same
+ * `resolveImportTarget` that resolves the tests' own imports. The edges are
+ * `firstPartyImportEdges`, the statement-shaped reader that the third
+ * subject's `firstPartyModuleClosure` walks. That walker follows only
+ * `.js`/`.mjs`, because it stages runnable copies, and is left as it is. A
+ * module under `ui/` is not walked (a change there starts the job anyway), nor
+ * is a `.json` or other non-module file. A specifier that resolves to nothing
+ * throws, never a short closure.
+ */
+export function moduleReadClosure(entryRel, root) {
+  const seen = [];
+  const walk = (rel) => {
+    if (seen.includes(rel)) return;
+    seen.push(rel);
+    if (insideUiTree(rel) || !MODULE_FILE.test(rel)) return;
+    for (const spec of runtimeImportEdges(readFileSync(join(root, rel), 'utf8'))) {
+      const target = posix.normalize(posix.join(posix.dirname(rel), spec));
+      const found = resolveImportTarget(target, root) ?? resolveImportTarget(`${target}/index.ts`, root);
+      if (!found) throw new Error(`${rel} imports ${JSON.stringify(spec)}, which resolves to no file under the repo root`);
+      walk(found);
+    }
+  };
+  walk(entryRel);
+  return seen;
+}
+
+/**
+ * `firstPartyImportEdges` less the type-only statements (`import type`,
+ * `export type`), which TypeScript erases: they load nothing when the test
+ * runs. A multi-line statement is judged by its opening keyword line.
+ */
+export function runtimeImportEdges(source) {
+  const text = String(source ?? '');
+  const typeOnly = new Set();
+  for (const m of text.matchAll(/^[ \t]*(?:import|export)[ \t]+type\b[^;]*?from[ \t]*['"](\.[^'"\n]+)['"]/gms)) typeOnly.add(m[1]);
+  const runtime = new Set();
+  for (const m of text.matchAll(/^[ \t]*(?:import|export)(?![ \t]+type\b)[^;'"]*?from[ \t]*['"](\.[^'"\n]+)['"]/gms)) runtime.add(m[1]);
+  return firstPartyImportEdges(text).filter((spec) => runtime.has(spec) || !typeOnly.has(spec));
+}
+
 /** A one-piece relative literal that climbs: `'../x'`, `"../../y/z.ts"`. */
 const ESCAPING_LITERAL = /(['"`])(\.\.\/[A-Za-z0-9._@/-]+)\1/g;
+/** A `new URL('../…', import.meta.url)` literal, the dynamic-import spelling. */
+const URL_LITERAL = /\bnew\s+URL\(\s*(['"`])(\.\.\/[^'"`\n$]+)\1\s*,\s*import\.meta\.url/g;
+/** A dynamic `import(` call. */
+const DYNAMIC_IMPORT = /\bimport\s*\(/;
 /** A file whose first-party imports run when it is loaded. */
 const MODULE_FILE = /\.[cm]?[jt]sx?$/;
 
@@ -1169,6 +1238,17 @@ export function uiReadsGroupOf(raw) {
 }
 
 /**
+ * The declared trade-off a read inherits, or null: a module reached ONLY
+ * through a traded-off module (every reader is `TEST (via MODULE)` with MODULE
+ * traded off) runs under the same reason, since it is what that module loads.
+ */
+function inheritedTradeOff(row, tradeOffs) {
+  const parents = row.from.map((f) => /\(via (.+)\)$/.exec(f)?.[1] ?? null);
+  if (parents.length === 0 || parents.some((p) => !p || !tradeOffs.has(p))) return null;
+  return [...new Set(parents)].sort().join(', ');
+}
+
+/**
  * The verdict on Test UI's scheduling against the files outside `ui/` that ui
  * tests read. Takes ci.yml's SOURCE STRING and the reads (`uiRootReadsOf`'s
  * answer); `{ refusal }` for every state in which the subject was not read.
@@ -1202,6 +1282,7 @@ export function judgeUiReads(source, reads) {
     const verdict = uiCoverage(row, entries);
     if (verdict.covered) covered.push({ ...row, ...verdict });
     else if (group.tradeOffs.has(row.path)) tradedOff.push({ ...row, reason: group.tradeOffs.get(row.path) });
+    else if (inheritedTradeOff(row, group.tradeOffs)) tradedOff.push({ ...row, reason: `imported by the declared trade-off ${inheritedTradeOff(row, group.tradeOffs)}`, via: inheritedTradeOff(row, group.tradeOffs) });
     else uncovered.push({ ...row, ...verdict });
   }
   // The other direction: a reads-group row that no ui test reads any more
@@ -2733,12 +2814,15 @@ export async function selfTest() {
   const TRADE_LINE = `              # ${UI_TRADE_OFF_MARKER} packages/mcp/src/skill-md.ts -- the\n`;
   const tradeDropped = realSource.replace(TRADE_LINE, '');
   assert(
-    realSource.includes(TRADE_LINE) && uiPaths(judgeUiReads(tradeDropped, realUiReads).uncovered).join(',') === 'packages/mcp/src/skill-md.ts',
-    'the checked-in ci.yml with its declared trade-off line dropped reports packages/mcp/src/skill-md.ts uncovered',
+    realSource.includes(TRADE_LINE) &&
+      uiPaths(judgeUiReads(tradeDropped, realUiReads).uncovered).join(',') ===
+        uiPaths(judgeUiReads(realSource, realUiReads).tradedOff).join(',') &&
+      uiPaths(judgeUiReads(tradeDropped, realUiReads).uncovered).includes('packages/mcp/src/skill-md.ts'),
+    'the checked-in ci.yml with its declared trade-off line dropped reports packages/mcp/src/skill-md.ts uncovered, and every module it loads with it',
   );
   const realReason = uiReadsGroupOf(readFilterLists(realSource).raw).tradeOffs?.get('packages/mcp/src/skill-md.ts') ?? '';
   assert(
-    realReason.startsWith('the Console\'s objectstack-skill.test.ts imports it') && realReason.endsWith('through the `crosspkg` row (#31017).'),
+    realReason.startsWith('the Console\'s objectstack-skill.test.ts imports it') && realReason.includes('through the `crosspkg` row (#31017).') && realReason.endsWith('inherit this trade-off.'),
     `a trade-off's reason runs over its continuation comment lines, not just the marker line -- got ${JSON.stringify(realReason)}`,
   );
 
@@ -2768,6 +2852,44 @@ export async function selfTest() {
   assert(typeof uiUrlBroken.refusal === 'string', `a loaded module whose import resolves to nothing refuses, never a clean zero -- got ${JSON.stringify(uiUrlBroken)}`);
   const uiUrlAbsent = uiScratch({ 'ui/packages/p/src/u.test.ts': urlReader }, (r) => r);
   assert(!uiUrlAbsent.refusal && (uiUrlAbsent.rows ?? []).length === 0, '-- and an escaping literal that names nothing on disk is a synthetic path, not a read');
+  // S5: a TypeScript module's imports, resolved as TypeScript resolves them.
+  const TS_MOD = 'packages/t/src/mod.ts';
+  const TS_DEP = 'packages/t/src/dep.ts';
+  const TS_TYPES = 'packages/t/src/types.ts';
+  const tsOnDisk = {
+    [TS_MOD]: "import type { T } from './types.js';\nimport {\n  dep,\n} from './dep.js';\nexport const m: T = dep;\n",
+    [TS_DEP]: 'export const dep = 1;\n',
+    [TS_TYPES]: 'export type T = number;\n',
+  };
+  const tsImporter = "import { m } from '../../../../packages/t/src/mod';\n";
+  const uiTs = uiScratch({ ...tsOnDisk, 'ui/packages/p/src/t.test.ts': tsImporter }, (r) => r);
+  assert(
+    !uiTs.refusal && uiPaths(uiTs.rows).join(',') === `${TS_DEP},${TS_MOD}`,
+    `a .ts module's \`./dep.js\` import is walked to its .ts source, and a type-only import is not -- got ${uiTs.refusal ?? JSON.stringify(uiTs.rows)}`,
+  );
+  const tsTextReader = `${UI_SEED}readFileSync(resolve(HERE, '../../../../packages/t/src/mod.ts'), 'utf8');\n`;
+  const uiTsText = uiScratch({ ...tsOnDisk, 'ui/packages/p/src/t.test.ts': tsTextReader }, (r) => r);
+  assert(uiPaths(uiTsText.rows).join(',') === TS_MOD, `a module read as TEXT is a read, and its imports are not -- got ${JSON.stringify(uiTsText.rows)}`);
+  const inherit = judgeUiReads(uiWorkflow({ tradeOffs: [`${TS_MOD} -- runs elsewhere`] }), uiTs);
+  assert(
+    inherit.uncovered?.length === 0 && uiPaths(inherit.tradedOff).join(',') === `${TS_DEP},${TS_MOD}` &&
+      inherit.tradedOff.find((r) => r.path === TS_DEP)?.via === TS_MOD && inherit.staleTradeOffs?.length === 0,
+    `a module reached only through a traded-off module inherits its trade-off -- got ${JSON.stringify(inherit.tradedOff ?? inherit)}`,
+  );
+  const uiTsBoth = uiScratch(
+    { ...tsOnDisk, 'ui/packages/p/src/t.test.ts': tsImporter, 'ui/packages/p/src/d.test.ts': "import { dep } from '../../../../packages/t/src/dep';\n" },
+    (r) => r,
+  );
+  assert(
+    uiPaths(judgeUiReads(uiWorkflow({ tradeOffs: [`${TS_MOD} -- runs elsewhere`] }), uiTsBoth).uncovered).join(',') === TS_DEP,
+    '-- but not one a test also loads directly, which needs its own row',
+  );
+  const realMcp = judgeUiReads(realSource, realUiReads);
+  assert(
+    (realMcp.tradedOff ?? []).find((r) => r.path === 'packages/mcp/src/ask-skill.generated.ts')?.via === 'packages/mcp/src/skill-md.ts',
+    'on the real tree, skill-md.ts\'s `./ask-skill.generated.js` import is read as its .ts source and inherits the mcp trade-off',
+  );
+
   // On the real tree: the reads the rework names are collected.
   const realUiPaths = uiPaths(realUiReads.rows);
   for (const need of ['packages/platform-objects/src/apps/translations/zh-CN.metadata-forms.generated.ts', 'scripts/invoked-as.mjs']) {
@@ -2836,7 +2958,7 @@ export async function selfTest() {
     (pinOf(realSource.replace(WALKER_ROW, '')).missingRows ?? []).map((r) => r.row).join(',') === 'scripts/check-cross-package-test-inputs.mjs',
     'the row added in the rework round (the walker module) is pinned: dropping it reds',
   );
-  const groupRows = uiReadsGroupOf(realSource).rows ?? [];
+  const groupRows = uiReadsGroupOf(readFilterLists(realSource).raw).rows ?? [];
   assert(groupRows.length > 0 && groupRows.every((r) => !realPin.rows.ui.includes(r)), 'the reads group rows are the fifth subject\'s and are not in the pin');
 
   const TEST_UI_IF = `    if: \${{ ${realPin.conditions[UI_TEST_JOB]} }}\n`;
@@ -2969,7 +3091,10 @@ export async function selfTest() {
       `never a leftover, and each #38133 row and the trade-off rolled back off the real tree observed red), a ` +
       `\`new URL(literal, import.meta.url)\` import outside ui/ read with the module's own first-party imports ` +
       `attributed through it, a directory literal read as nothing, an unresolvable module import refused, and the ` +
-      `platform-objects translation pack and the walker's imported module read on the real tree; ` +
+      `platform-objects translation pack and the walker's imported module read on the real tree, a .ts module's ` +
+      `\`.js\` import walked to its .ts source with a type-only import skipped, a module read as text not walked, ` +
+      `a traded-off module's imports inheriting its trade-off unless a test loads them directly, and the real ` +
+      `\`ask-skill.generated.ts\` inheriting the mcp trade-off; ` +
       `and the ui scheduling pin: the real tree green against it, the condition clauses and their at-least-as-wide ` +
       `relation, and on the real ci.yml a paths-filter input added, the \`ui\` output rewritten, a \`ui\` and a ` +
       `\`ui_consumers\` row dropped, a \`test-ui\` conjunct added, a disjunct dropped and an atom rewritten each observed ` +

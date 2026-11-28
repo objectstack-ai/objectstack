@@ -195,20 +195,20 @@ export const ROOT_CI = path.join('.github', 'workflows', 'ci.yml');
  * `uiFilterGlobs`). Throws on an empty list: an empty reading would admit no
  * out-of-tree document and say nothing.
  */
-export function uiFilterGlobsOf(ci) {
+export function uiFilterGlobsOf(ci, list = 'ui') {
   const lines = String(ci).split('\n');
-  const at = lines.findIndex((line) => /^ +ui:[ \t]*$/.test(line));
-  if (at === -1) throw new Error(`${ROOT_CI}: the paths filter declares no \`ui:\` list`);
+  const at = lines.findIndex((line) => new RegExp(`^ +${list}:[ \\t]*$`).test(line));
+  if (at === -1) throw new Error(`${ROOT_CI}: the paths filter declares no \`${list}:\` list`);
   const indent = lines[at].search(/\S/);
   const globs = [];
   for (const line of lines.slice(at + 1)) {
     if (/^\s*(#.*)?$/.test(line)) continue;
     if (line.search(/\S/) <= indent) break;
     const m = line.match(/^\s+-\s+'([^']+)'\s*$/);
-    if (!m) throw new Error(`${ROOT_CI}: cannot read the \`ui:\` filter entry ${JSON.stringify(line)}`);
+    if (!m) throw new Error(`${ROOT_CI}: cannot read the \`${list}:\` filter entry ${JSON.stringify(line)}`);
     globs.push(m[1]);
   }
-  if (globs.length === 0) throw new Error(`${ROOT_CI}: the \`ui:\` paths filter lists no globs`);
+  if (globs.length === 0) throw new Error(`${ROOT_CI}: the \`${list}:\` paths filter lists no globs`);
   return globs;
 }
 
@@ -222,10 +222,20 @@ export function filterGlobMatches(glob, file) {
   ).test(file);
 }
 
-/** The `ui:` globs of `<monorepoRoot>/.github/workflows/ci.yml`, or null when that file is absent. */
+/**
+ * The globs whose change starts the ui test job: the `ui:` list and the
+ * `ui_consumers:` list the job's `if:` ORs with it (N5), read from a root
+ * `ci.yml` source. A source with no `ui_consumers:` list contributes `ui:` alone.
+ */
+export function uiSchedulingGlobsOf(ci) {
+  const consumers = /^ +ui_consumers:[ \t]*$/m.test(String(ci)) ? uiFilterGlobsOf(ci, 'ui_consumers') : [];
+  return [...uiFilterGlobsOf(ci), ...consumers];
+}
+
+/** The ui scheduling globs of `<monorepoRoot>/.github/workflows/ci.yml`, or null when that file is absent. */
 function uiGlobsAt(monorepoRoot) {
   const file = path.join(monorepoRoot, ROOT_CI);
-  return existsSync(file) ? uiFilterGlobsOf(readFileSync(file, 'utf8')) : null;
+  return existsSync(file) ? uiSchedulingGlobsOf(readFileSync(file, 'utf8')) : null;
 }
 
 /**
@@ -755,6 +765,9 @@ export const ADJUDICATED = new Map([
     'scripts/__tests__/check-doc-links.test.ts',
     {
       reads: ['./*', 'apps/**', '../content/docs/frontend/**', '../skills/objectui/**', 'docs/adr/**', 'docs/audits/**', 'examples/**', 'packages/**'],
+      // A scratch-fixture link (`../packages/core/README.md` from a fixture
+      // `docs/`), which the ui-root base also resolves to the root package.
+      notRead: ['../packages/core/README.md'],
     },
   ],
   [
@@ -1102,13 +1115,20 @@ export function deriveCandidates({ root = REPO_ROOT, roots = SCAN_ROOTS, monorep
       if (!isMarkdown(fragment)) continue;
       if (/[\s*!:?<>|]/.test(fragment)) continue; // a message or a pathspec, not a path
       if (/^\.mdx?$/.test(fragment)) continue; // the bare extension
+      let inTreeHit = false;
       for (const base of bases) {
+        // The monorepo root is a FALLBACK base: a fragment one of the test's
+        // own directories already resolved to a document in this tree means
+        // that document, not a same-named one at the root (the ui
+        // `packages/core/README.md` against the root `packages/core/README.md`).
+        if (base === monorepoRoot && inTreeHit) continue;
         const resolved = path.resolve(base, fragment);
         // A markdown document outside this tree is a candidate too
         // (objectstack#38134): admitting only `content/docs` dropped the root
         // `docs/adr` read of `studioMenuPlacement.test.ts` from the ledger
         // without a word. An out-of-tree read is labelled `../<path>`. It is
-        // admitted only when the root `ci.yml`'s `ui:` filter covers it, so a
+        // admitted only when the root `ci.yml`'s `ui:` or `ui_consumers:` filter
+        // (the two the ui test job ORs) covers it, so a
         // change to it starts the job that runs this ledger's test: a root
         // README or CHANGELOG a test merely names would otherwise tie the
         // ledger to a file whose edit starts no ui job, and red the NEXT ui PR.
@@ -1123,6 +1143,7 @@ export function deriveCandidates({ root = REPO_ROOT, roots = SCAN_ROOTS, monorep
           if (!uiGlobs.some((glob) => filterGlobMatches(glob, monorepoPath))) continue;
         }
         if (existsSync(resolved) && statSync(resolved).isFile()) {
+          if (resolved.startsWith(`${root}${path.sep}`)) inTreeHit = true;
           documents.add(path.relative(root, resolved));
         }
       }

@@ -76,9 +76,11 @@ import {
   auditTree,
   declaredEntries,
   deriveCandidates,
+  filterGlobMatches,
   markdownTestInputsAmong,
   matchesEntry,
   missingDocuments,
+  uiSchedulingGlobsOf,
 } from '../markdown-test-inputs.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -210,6 +212,7 @@ describe('objectstack#38134 — every markdown read outside ui/ reaches the ledg
       const uiRoot = path.join(scratch, 'repo', 'ui');
       write('repo/docs/notes/root-doc.md', '# root\n');
       write('repo/ROADMAP.md', '# roadmap\n');
+      write('repo/packages/spec/guide.md', '# guide\n');
       write(
         'repo/.github/workflows/ci.yml',
         "jobs:\n  filter:\n    steps:\n      - with:\n          filters: |\n            ui:\n              - 'ui/**'\n" +
@@ -217,16 +220,19 @@ describe('objectstack#38134 — every markdown read outside ui/ reaches the ledg
       );
       write(
         'repo/ui/packages/p/src/reads-root.test.ts',
-        "readFileSync(resolve(HERE, '../../../../docs/notes/root-doc.md'));\nconst name = 'ROADMAP.md';\n",
+        "readFileSync(resolve(HERE, '../../../../docs/notes/root-doc.md'));\nconst name = 'ROADMAP.md';\n" +
+          "readFileSync(resolve(HERE, '../../../../packages/spec/guide.md'));\n",
       );
       const candidates = deriveCandidates({ root: uiRoot, roots: ['packages'] });
       // The covered read is admitted; the bare root `ROADMAP.md` (the monorepo
       // root is a base) is not, since editing it starts no ui job.
-      expect(candidates.get('packages/p/src/reads-root.test.ts')?.documents).toEqual(['../docs/notes/root-doc.md']);
+      // A read under a `ui_consumers` row (N5) is admitted too: the job ORs that list.
+      expect(candidates.get('packages/p/src/reads-root.test.ts')?.documents).toEqual(['../docs/notes/root-doc.md', '../packages/spec/guide.md']);
       // The control: with no filter to consult, the same name IS a candidate.
       expect(deriveCandidates({ root: uiRoot, roots: ['packages'], uiGlobs: null }).get('packages/p/src/reads-root.test.ts')?.documents).toEqual([
         '../ROADMAP.md',
         '../docs/notes/root-doc.md',
+        '../packages/spec/guide.md',
       ]);
     } finally {
       rmSync(scratch, { recursive: true, force: true });
@@ -234,15 +240,16 @@ describe('objectstack#38134 — every markdown read outside ui/ reaches the ledg
   });
 
   it('every out-of-tree entry the ledger names is a path whose change starts the ui jobs', () => {
-    const globs = uiFilterGlobs(rootCi());
+    const globs = uiSchedulingGlobsOf(rootCi());
+    expect(globs).toEqual(expect.arrayContaining(uiFilterGlobs(rootCi())));
     const outOfTree = [...ADJUDICATED.values()]
       .flatMap((verdict) => [...(verdict.reads ?? []), ...(verdict.notRead ?? [])])
       .filter((entry) => entry.startsWith('../'));
     expect(outOfTree.length).toBeGreaterThan(0);
     const unscheduled = [...new Set(outOfTree)]
       .map((entry) => entry.slice('../'.length))
-      .filter((file) => !globs.some((glob) => globMatches(glob, file) || globMatches(glob, file.replace(/\*\*$/, 'x'))));
-    expect(unscheduled, 'a ledger entry outside ui/ that no `ui:` row covers ties this test to a diff that never runs it').toEqual([]);
+      .filter((file) => !globs.some((glob) => filterGlobMatches(glob, file) || filterGlobMatches(glob, file.replace(/\*\*$/, 'x'))));
+    expect(unscheduled, 'a ledger entry outside ui/ that no `ui:` or `ui_consumers:` row covers ties this test to a diff that never runs it').toEqual([]);
   });
 });
 
