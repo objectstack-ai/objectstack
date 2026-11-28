@@ -97,7 +97,13 @@
       "Bash(git push -u origin claude/issue-*:**)",
       "Bash(git commit --allow-empty -F * *)",
       "Bash(git push -u origin claude/mailbox-* *)",
-      "Bash(git push -u origin claude/mailbox-*:**)"
+      "Bash(git push -u origin claude/mailbox-*:**)",
+      "Bash(git push -u origin claude/issue-*\\**)",
+      "Bash(git push -u origin claude/mailbox-*\\**)",
+      "Bash(xargs git push -u origin claude/issue-*)",
+      "Bash(xargs git push -u origin claude/mailbox-*)",
+      "Bash(xargs git commit -F *)",
+      "Bash(xargs git commit --allow-empty -F *)"
     ],
     "deny": [
       "mcp__github__issue_write",
