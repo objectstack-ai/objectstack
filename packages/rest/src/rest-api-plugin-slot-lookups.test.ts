@@ -214,6 +214,11 @@ const NON_PROVIDERS_IN_SPAN = [
     label: 'environmentMembership',
     why: '`{ enforced: boolean }` — the host\'s environment-membership switch, a value resolved at boot, not a slot provider; pinned in `rest-environment-membership-door.test.ts`',
   },
+  {
+    index: 24,
+    label: 'classifiedKernelServiceProvider',
+    why: '`(name, environmentId?) => Promise<ClassifiedKernelServiceLookup>` — the same BY-NAME lookup made in the request\'s environment, with its two quiet misses told apart, for the `knowledge_source` save (ADR-0161 K4); names no slot of its own; pinned by its own case below and on real kernels in `rest-environment-scoped-providers.test.ts`',
+  },
 ] as const;
 
 /**
@@ -414,6 +419,19 @@ describe('[#4251 B4] rest-api-plugin slot lookups', () => {
     await expect(byName('approvals', 'platform')).resolves.toBe(services.approvals);
     // A name nothing registers is no service: the object stays absent, no throw.
     await expect(byName('nope-not-registered')).resolves.toBeUndefined();
+  });
+
+  it('answers the classified by-name lookup on the kernel of the environment asked for (ADR-0161 K4)', async () => {
+    const services = allServices();
+    const { args } = await boot(services);
+    const km = services['kernel-manager'] as ReturnType<typeof envKernelManager>;
+    const classified = args[24] as (name: string, environmentId?: string) => Promise<unknown>;
+
+    expect(typeof classified, 'classifiedKernelServiceProvider must be wired at argument 24').toBe('function');
+    await expect(classified('approvals', 'env_1')).resolves.toEqual({ outcome: 'resolved', value: km.occupantOf('env_1', 'approvals') });
+    await expect(classified('approvals')).resolves.toEqual({ outcome: 'resolved', value: services.approvals });
+    await expect(classified('approvals', 'platform')).resolves.toEqual({ outcome: 'resolved', value: services.approvals });
+    await expect(classified('nope-not-registered')).resolves.toEqual({ outcome: 'never-registered' });
   });
 
   it('asks for exactly the slots it declares, and no others', async () => {

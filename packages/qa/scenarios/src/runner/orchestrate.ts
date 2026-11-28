@@ -2157,6 +2157,13 @@ interface VerifiedBuild {
  * another manifest installed in its place (template mode's iterated app,
  * {@link iteratedManifest}); `manifest` is the one the run's install sent.
  */
+/**
+ * Why a template or ask mode installs nothing: this run's from-scratch build
+ * did not pass and no template was supplied. That build's own Build half is
+ * the run's measurement of it ({@link askPhaseNotRun} reads this skip so).
+ */
+export const NO_VERIFIED_BUILD = 'no verified build of this card to install: the from-scratch build did not pass and no template was supplied';
+
 async function withInstalledBuild(
   original: LoadedScenario,
   ops: ProjectOps,
@@ -2171,7 +2178,7 @@ async function withInstalledBuild(
   // The installed copy keeps the TEMPLATE's namespace, which must be the card's own.
   const ns = scenarioNamespace(original.card);
   if (!verified) {
-    mode.skipped = 'no verified build of this card to install: the from-scratch build did not pass and no template was supplied';
+    mode.skipped = NO_VERIFIED_BUILD;
     return;
   }
   const templateNs = namespaceOfArtifact(verified.artifact);
@@ -2434,6 +2441,47 @@ export function askModeRefusal(modes: ReadonlyArray<ModeRun['mode']>, templateSu
   if (!modes.includes('ask') || templateSupplied || modes.includes('scratch')) return undefined;
   return 'ask mode runs the questions and operations on a verified build and authors none: give it one with --template F, or run scratch mode with it (--modes scratch,ask), whose build it installs when that build passes';
 }
+
+/**
+ * Why a card's ask mode measured nothing, or `undefined` when it measured
+ * something or had nothing to measure: the mode planned question, dataset
+ * question and operation turns (the card's, each question turn as many times
+ * as {@link CardRun.askRepeats}) and asked none of them — its host app never
+ * became ready, its build was not installed, or every turn failed before the
+ * driver ran it. Read off the record as written (`counts`, each result's
+ * `turn`), which it leaves as it is. Ask mode alone: every other mode runs an
+ * authoring turn first, whose Build half is a measurement however the rest
+ * goes; and an ask mode skipped because this run's scratch build did not pass
+ * ({@link NO_VERIFIED_BUILD}) leaves that build's fail as the run's result —
+ * when that Build half was measured. A scratch mode that measured no Build half
+ * (its scaffold or namespace skipped it, or its authoring turn did not finish)
+ * leaves the ask mode's 0 of N as the round's whole reading.
+ * The CLI exits {@link NOTHING_MEASURED_EXIT} on one (#37593).
+ */
+export function askPhaseNotRun(card: Pick<Card, 'run'>, run: CardRun): string | undefined {
+  const mode = run.modes.find((m) => m.mode === 'ask');
+  if (!mode) return undefined;
+  // This run's scratch build did not pass: its measured Build half is the result. One that was never measured (a
+  // scaffold or namespace skip, an authoring turn that did not finish) leaves the round with nothing measured.
+  const scratch = run.modes.find((m) => m.mode === 'scratch');
+  if (mode.skipped === NO_VERIFIED_BUILD && scratch?.build !== undefined && scratch.build.notMeasured === undefined && scratch.skipped === undefined) return undefined;
+  const repeats = run.askRepeats ?? 1;
+  const planned = (run.counts.questionTurns + (card.run.datasetQuestions?.length ?? 0)) * repeats + run.counts.operations;
+  if (planned === 0) return undefined;
+  const half = mode.run;
+  const asked = half ? [...half.questions, ...(half.datasetQuestions ?? []), ...half.operations].filter((r) => r.turn !== undefined).length : 0;
+  if (asked > 0) return undefined;
+  const why = mode.skipped ?? half?.error ?? (half ? 'no turn reached the driver' : (mode.findings[0]?.split('\n')[0] ?? 'the host app never became ready'));
+  return `${run.card}: ask mode asked 0 of ${planned} planned turns — ${why}`;
+}
+
+/**
+ * The exit code of a `run-scenarios` round in which a card's ask mode measured
+ * nothing ({@link askPhaseNotRun}): apart from 1 (a thrown error) and 2 (a
+ * refused argument), as `skill-evals` exits 3 when its quota stop left turns
+ * not run. Every record is still written.
+ */
+export const NOTHING_MEASURED_EXIT = 3;
 
 /** Run one card in the requested modes. */
 export async function runCard(scenario: LoadedScenario, driver: AgentDriver, ops: ProjectOps, opts: RunOptions): Promise<CardRun> {
