@@ -361,23 +361,6 @@ export const PackageExportBundleSchema = lazySchema(() => z.object({
 ));
 
 /**
- * `POST /packages/:id/adopt-orphans` — bulk-rebind package-less (orphaned)
- * metadata into this base (ADR-0070 D5); the client method is
- * `packages.adoptOrphans`.
- *
- * Transcribed from `reassignOrphanedMetadata`'s declared return.
- */
-export const ReassignOrphanedMetadataResponseSchema = lazySchema(() => z.object({
-  success: z.boolean().describe('Whether the reassignment ran.'),
-  reassignedCount: z.number().describe('How many orphaned items were adopted.'),
-  reassigned: z.array(z.object({
-    type: z.string().describe('Metadata type of the adopted item.'),
-    name: z.string().describe('Name of the adopted item.'),
-  })).describe('Every item that was adopted.'),
-  targetPackageId: z.string().describe('The package the items were adopted into.'),
-}));
-
-/**
  * One item a move names: the item's metadata type and name, and for a bundled
  * type (an email template's locale) the one member. See
  * {@link MoveIntoPackageRequestSchema}.
@@ -877,9 +860,6 @@ export type PackageExportManifestParsed = z.infer<typeof PackageExportManifestSc
 export type PackageExportBundle = z.input<typeof PackageExportBundleSchema>;
 /** Post-parse shape of {@link PackageExportBundle} — defaults applied, transforms run (ADR-0122). */
 export type PackageExportBundleParsed = z.infer<typeof PackageExportBundleSchema>;
-export type ReassignOrphanedMetadataResponse = z.input<typeof ReassignOrphanedMetadataResponseSchema>;
-/** Post-parse shape of {@link ReassignOrphanedMetadataResponse} — defaults applied, transforms run (ADR-0122). */
-export type ReassignOrphanedMetadataResponseParsed = z.infer<typeof ReassignOrphanedMetadataResponseSchema>;
 export type MoveIntoPackageItem = z.input<typeof MoveIntoPackageItemSchema>;
 /** Post-parse shape of {@link MoveIntoPackageItem} — defaults applied, transforms run (ADR-0122). */
 export type MoveIntoPackageItemParsed = z.infer<typeof MoveIntoPackageItemSchema>;

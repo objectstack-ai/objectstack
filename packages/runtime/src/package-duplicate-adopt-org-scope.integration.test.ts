@@ -4,6 +4,14 @@
 // `protocol.reassignOrphanedMetadata` each scanned `sys_metadata` with a strict
 // `organization_id` equality, so an org-scoped caller could not see any row
 // recorded env-wide (`organization_id IS NULL`).
+//
+// [#38150] `reassignOrphanedMetadata` (the adopt-orphans door) is retired; its
+// half of this suite went with it. The move door that replaced it
+// (`moveIntoPackage`) reads the environment's rows through the same
+// `findEnvironmentRows` and is pinned on a booted stack by
+// `qa/dogfood/test/package-move-in.dogfood.test.ts`. What stays below is the
+// duplicate half, and the measurement that a package-less save writes an
+// env-wide loose row.
 
 import { describe, it, expect, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -257,16 +265,15 @@ describe('#7819 tier 2 — duplicatePackage must copy the source’s env-wide ro
   });
 });
 
-describe('#7819 tier 2 — reassignOrphanedMetadata must see env-wide orphans', () => {
+describe('#7819 tier 2 — a package-less save writes an env-wide loose row', () => {
   it('a package-less saveMetaItem still mints an env-wide orphan TODAY (why this is live, not legacy)', async () => {
     const { engine, protocol } = await boot();
 
-    // The docstring on `reassignOrphanedMetadata` describes orphans as a
-    // pre-package-first residue, and ADR-0070 D1 does reject a new orphan that
-    // names a READ-ONLY package (`WRITABLE_PACKAGE_REQUIRED`). But naming no
-    // package at all is still accepted, and lands both columns NULL — so the
-    // population this method exists to find is still being produced, in exactly
-    // the scope an org-scoped caller could not see. This case is the reason the
+    // ADR-0070 D1 rejects a new loose row that names a READ-ONLY package
+    // (`WRITABLE_PACKAGE_REQUIRED`). But naming no package at all is still
+    // accepted, and lands both columns NULL — the loose population the move
+    // door (`moveIntoPackage`, #38150) reads, in exactly the scope an
+    // org-scoped caller once could not see. This case is the reason the
     // measurement came back live instead of latent.
     const res = await (protocol as any).saveMetaItem({
       type: 'view',
@@ -279,22 +286,5 @@ describe('#7819 tier 2 — reassignOrphanedMetadata must see env-wide orphans', 
     expect((await rowsOf(engine)).map((r) => ({ name: r.name, org: r.org, pkg: r.pkg }))).toEqual([
       { name: 'loose_view', org: null, pkg: null },
     ]);
-  });
-
-  it('leaves OWNED rows alone — an env-wide row bound to a real package is not an orphan', async () => {
-    const { engine, protocol } = await boot();
-    const p = protocol as any;
-    // Env-wide, so the widened scan now RETURNS it; it must still be filtered
-    // out by the orphan test rather than adopted. Widening the scan must not
-    // widen what counts as an orphan.
-    await publish(p, { type: 'view', name: 'iojn_env', packageId: SRC });
-    await p.saveMetaItem({ type: 'view', name: 'orph_env', item: viewBody('orph_env'), mode: 'publish' });
-
-    const res = await p.reassignOrphanedMetadata({
-      targetPackageId: DST,
-    });
-
-    expect(res.reassigned.map((r: any) => r.name)).toEqual(['orph_env']);
-    expect((await rowsOf(engine)).find((r) => r.name === 'iojn_env')?.pkg).toBe(SRC);
   });
 });

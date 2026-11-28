@@ -4,7 +4,7 @@
  * `/packages` domain — extracted dispatcher body (ADR-0076 D11 step ③,
  * PR-5). Package management: list/install/enable/disable, ADR-0033 draft
  * publish/discard, ADR-0067 commit history & rollback, ADR-0070 export /
- * orphan adoption / duplicate, and delete. Since D11 step ② (#3142) the
+ * the move of loose items / duplicate, and delete. Since D11 step ② (#3142) the
  * whole family flows through `dispatch()` (single pipeline), which this
  * extraction preserves — only the body's home changes.
  */
@@ -299,7 +299,6 @@ export type PackagesDomainProtocol =
         listCommits?(request: any): Promise<any>;
         revertCommit?(request: any): Promise<any>;
         rollbackToPackageCommit?(request: any): Promise<any>;
-        reassignOrphanedMetadata?(request: any): Promise<any>;
         moveIntoPackage?(request: { targetPackageId: string; items: ReadonlyArray<{ type: string; name: string; member?: string }>; dryRun?: boolean; actor?: string }): Promise<unknown>;
         duplicatePackage?(request: any): Promise<any>;
         updatePackage?(request: any): Promise<any>;
@@ -342,7 +341,7 @@ export function createPackagesDomain(deps: DomainHandlerDeps): DomainRoute {
  *
  * Every state-changing package route — install, enable/disable, publish,
  * publish-drafts, discard-drafts, the ADR-0067 commit revert / rollback /
- * revert family, adopt-orphans, duplicate, manifest PATCH and DELETE — demands
+ * revert family, move-in, duplicate, manifest PATCH and DELETE — demands
  * the same `manage_metadata` capability the sibling `/meta` writes carry:
  * #6603 gated the REST `PUT /meta/:type/:name` and #7019 its dispatcher
  * transport, and `POST /meta/_migrate-stored` gates on the same key. Promoting
@@ -447,7 +446,7 @@ type KnowledgeSourcePackageReach = 'drafts' | 'items' | 'history';
  * The package doors act on many items at once: publish-drafts makes every
  * pending draft live, discard-drafts and revert drop them, the commit revert
  * and the rollback rewrite items from the timeline, duplicate copies a
- * package's items into a new one, adopt-orphans binds items to it, and enable,
+ * package's items into a new one, move-in binds loose items to it, and enable,
  * disable and delete decide whether its items are served at all. Where one of
  * those items is a knowledge source the verb does to it what a `/meta` write
  * would. So the rule is stated on the package and is the same at every door
@@ -689,7 +688,7 @@ async function refuseDuplicatedKnowledgeSources(
  * doors, so attribution cannot drift from authorization. [#28414] Every
  * package door that stamps history or a commit reads it: `publish-drafts`
  * (and its app re-save), `discard-drafts`, `commits/:commitId/revert`,
- * `rollback`, `adopt-orphans` and `duplicate`, and [#31023] the package
+ * `rollback`, `move-in` and `duplicate`, and [#31023] the package
  * `DELETE`, whose verb credits each metadata delete. A body `actor` is ignored, not
  * refused, so a client still sending one keeps working and is recorded as
  * itself. No caller acts on behalf of another identity through these doors
@@ -849,7 +848,8 @@ function requireCommitTrailReadCapability(deps: DomainHandlerDeps, context: Http
  * `isolated` and `group`: an organization's `manage_metadata` holder (rung
  * `TENANT_ADMIN`) answered `2xx` at all thirteen write doors — create, the
  * manifest `PATCH`, enable, disable, publish, publish-drafts, discard-drafts,
- * revert, rollback, `commits/:commitId/revert`, duplicate, adopt-orphans and
+ * revert, rollback, `commits/:commitId/revert`, duplicate, adopt-orphans
+ * (since retired; `move-in` took its place and asks the same refusal) and
  * delete — on packages carrying no catalog item, and another organization's
  * member read each change (`wall-environment-metadata-refusal.dogfood.test.ts`).
  * W2 and W3 had refused these doors only when the items a verb acted on
@@ -2398,7 +2398,7 @@ const PACKAGE_DELETE_QUERY_PARAMS: readonly string[] = Object.freeze(['keepData'
  * [#26713 · #26857] The closed query set of every other package write door —
  * `PATCH /packages/:id`, `…/enable`, `…/disable`, `POST …/publish`,
  * `…/publish-drafts`, `…/discard-drafts`, `…/revert`, `…/rollback`,
- * `…/commits/:commitId/revert`, `…/adopt-orphans` and `…/duplicate`.
+ * `…/commits/:commitId/revert`, `…/move-in` and `…/duplicate`.
  * **Measured**: EMPTY. Each reads the path, the session and the body (an
  * `actor`, a `commitId`, a target id, a manifest patch); none reads a query
  * parameter, and neither does any helper they call.
@@ -4026,48 +4026,6 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                     handled: true,
                     response: deps.success(await readPackageCustomizations(id, protocol.listServedOverrides.bind(protocol), qlService)),
                 };
-            } catch (e: any) {
-                return { handled: true, response: deps.errorFromThrown(e, 500) };
-            }
-        }
-
-        // POST /packages/:id/adopt-orphans → bulk-rebind package-less (legacy
-        // null / 'sys_metadata') metadata INTO this base (ADR-0070 D5 migration;
-        // lets the env retire the "Local / Custom" scope once it has no orphans).
-        if (parts.length === 2 && parts[1] === 'adopt-orphans' && m === 'POST') {
-            const denied = requireManageMetadata(deps, _context); if (denied) return denied;
-            const id = decodeURIComponent(parts[0]);
-            // [ADR-0131 D12 items 7–8] Under a wall, the platform operator's.
-            const walled = await refuseWalledCatalogPackageWrite(deps, _context, `Adopting orphaned metadata into package "${id}"`);
-            if (walled) return walled;
-            // [ADR-0161 K4, guard one] A package that holds a knowledge source
-            // asks `manage_knowledge_sources` too.
-            const sourceGate = await refuseKnowledgeSourcePackageWrite(deps, _context, {
-                packageId: id, action: `Adopting orphaned metadata into package "${id}"`, reach: ['drafts', 'items'],
-            });
-            if (sourceGate) return sourceGate;
-            const queryRefused = refusePackageWriteDoorQuery(deps, query, PACKAGE_WRITE_NO_QUERY_PARAMS); if (queryRefused) return queryRefused;
-            // [#24813] ADR-0070 D2: a package the deployment ships is not a
-            // base, so nothing is adopted into it. `reassignOrphanedMetadata`
-            // asks no writability question and rebinds every package-less row
-            // to whatever id it is handed, so this door refuses with the answer
-            // install-overwrite, disable, publish, revert, the manifest PATCH
-            // and delete give. Asked BEFORE the protocol is resolved, so a
-            // read-only id answers 422 whether or not this deployment can
-            // adopt. An id nothing installed is writable by the predicate's own
-            // rule, so it still reaches the protocol.
-            const readOnly = requireWritablePackage(deps, qlService, id, 'adopt items into'); if (readOnly) return readOnly;
-            const protocol = await resolveProtocol(deps, _context);
-            if (!protocol || typeof protocol.reassignOrphanedMetadata !== 'function') {
-                return catalogNotImplemented(deps, _context, 'packages_orphan_adoption_unsupported');
-            }
-            try {
-                const actor = resolvePackageWriteActor(_context);
-                const result = await protocol.reassignOrphanedMetadata({
-                    targetPackageId: id,
-                    ...(actor !== undefined ? { actor } : {}),
-                });
-                return { handled: true, response: deps.success(result) };
             } catch (e: any) {
                 return { handled: true, response: deps.errorFromThrown(e, 500) };
             }

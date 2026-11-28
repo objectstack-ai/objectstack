@@ -289,19 +289,26 @@ describe('platform-store calls carry the explicit system opt-in (#21911)', () =>
         await expectSystemOptIn(calls, 'persistPackageCommitRow', () => protocol.persistPackageCommitRow({ id: 'c_1' }));
     });
 
-    it('the package verbs: reassign orphans, duplicate, uninstall', async () => {
+    it('the package verbs: move loose items in (its judging read), duplicate, uninstall', async () => {
         const { engine, calls } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
 
         await protocol.saveMetaItem({
             type: 'view', name: 'orphan_grid', item: viewBody('orphan_grid'), mode: 'publish',
         });
-
-        const reassignCalls = await expectSystemOptIn(calls, 'reassignOrphanedMetadata', async () => {
-            const res = await protocol.reassignOrphanedMetadata({ targetPackageId: 'app.pin' });
-            expect(res.reassignedCount).toBe(1);
+        await protocol.saveMetaItem({
+            type: 'view', name: 'pin_grid', item: viewBody('pin_grid'), packageId: 'app.pin', mode: 'publish',
         });
-        expect(reassignCalls.map((c) => c.verb)).toEqual(['find', 'update']);
+
+        // [#38150] The adopt-orphans door retired; the move door's phase 0 reads
+        // the environment's rows with the same opt-in (a dry run writes nothing).
+        const moveCalls = await expectSystemOptIn(calls, 'moveIntoPackage', async () => {
+            await protocol.moveIntoPackage({
+                targetPackageId: 'app.pin', items: [{ type: 'view', name: 'orphan_grid' }], dryRun: true,
+            });
+        });
+        expect(moveCalls.map((c) => c.verb)).toContain('find');
+        expect(moveCalls.map((c) => c.verb)).not.toContain('update');
 
         await expectSystemOptIn(calls, 'duplicatePackage', async () => {
             await protocol.duplicatePackage({

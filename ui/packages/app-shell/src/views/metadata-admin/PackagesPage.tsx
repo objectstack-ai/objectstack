@@ -24,11 +24,10 @@
  *     Source filter, and in the detail sheet only enable / disable and delete
  *     (with its keep-data choice); New Package lands in Studio on the new
  *     package, and Import sits beside it (objectstack#37139). Publish, revert,
- *     discard drafts, adopt loose items and manifest edit stay on the
- *     development surface.
+ *     discard drafts and manifest edit stay on the development surface.
  *
  * objectstack#37139 — the development face's whole-package actions (Edit,
- * Export, Duplicate, Revert, Adopt loose items) are shared with Studio's 「⋯」
+ * Export, Duplicate, Revert) are shared with Studio's 「⋯」
  * package menu through `packageActions.tsx`.
  */
 
@@ -48,7 +47,6 @@ import {
   AlertTriangle,
   Trash2,
   Copy,
-  Inbox,
   Pencil,
   Eye,
   MoreHorizontal,
@@ -101,12 +99,9 @@ import { useMetadataClient } from './useMetadata.js';
 import { newAppStep } from '../studio-design/newAppDoor.js';
 import { PackageFormDialog } from './PackageFormDialog.js';
 import {
-  AdoptLooseItemsDialog,
   DuplicatePackageForm,
   EditPackageDialog,
   PACKAGES_API,
-  adoptLooseItems,
-  adoptedText,
   exportPackageFile,
   packagesApiJson,
   revertPackage,
@@ -685,8 +680,8 @@ export function PackageDetailSheet({
    * objectstack#36834 — which face of the Packages page opened the sheet. The
    * `admin` face (Setup → Packages) offers the administration actions only:
    * View info, Disable / Enable and Delete, plus "Open in Studio" on an
-   * authored package. Edit, Publish, Revert, Export, Duplicate, Adopt loose
-   * items and the pending changes' Publish / Discard stay on the development
+   * authored package. Edit, Publish, Revert, Export, Duplicate and the
+   * pending changes' Publish / Discard stay on the development
    * face. On the administration face a read-only base also draws what this
    * deployment changed on it (objectstack#36908).
    */
@@ -726,9 +721,7 @@ export function PackageDetailSheet({
   // objectui#11784 — the confirmations this sheet asks are in-app, never
   // `window.confirm` / `window.prompt`: those are blocked or auto-answered in
   // an embedded frame, and the old delete chained two confirms where the
-  // second one's Cancel still deleted. objectui#13339 — Adopt loose items is
-  // the fourth.
-  const [adoptOpen, setAdoptOpen] = React.useState(false);
+  // second one's Cancel still deleted.
   const [deleteOpen, setDeleteOpen] = React.useState(false);
   // Disable takes a package's metadata out of service for every user, so it
   // is confirmed first; Enable restores and runs at once.
@@ -751,7 +744,6 @@ export function PackageDetailSheet({
   React.useEffect(() => {
     setMsg(null);
     setBusy(null);
-    setAdoptOpen(false);
     setDeleteOpen(false);
     setDiscardOpen(false);
     setDupOpen(false);
@@ -825,8 +817,7 @@ export function PackageDetailSheet({
   // `true` is never writable). On a read-only package the server refuses
   // Edit, Publish, Revert and Delete (`WRITABLE_PACKAGE_REQUIRED`) and
   // Duplicate (`DUPLICATE_SOURCE_NOT_A_BASE`: its source must be a writable
-  // base); Adopt orphans would bind loose items into a package the org cannot
-  // author. So none of them is offered there. The reads stay. Disable has its
+  // base). So none of them is offered there. The reads stay. Disable has its
   // own served verdict, `disableable`, below.
   const writable = pkg.writable === true;
   // objectstack#28118 — Disable is offered from the disable door's own served
@@ -847,7 +838,7 @@ export function PackageDetailSheet({
 
   // objectui#13339 — the sheet's one message line answers the action the
   // author started LAST. An action that runs straight away clears it as it
-  // starts (`run`, and the delete / duplicate / adopt calls); one that first
+  // starts (`run`, and the delete / duplicate calls); one that first
   // opens a dialog or a form clears it here, at the press that opens it, so
   // a previous action's answer (a Revert refusal, say) never stands under
   // the next action's form as if it were that action's.
@@ -1105,31 +1096,6 @@ export function PackageDetailSheet({
     }
   };
 
-  // ADR-0070 D5 — adopt every package-less (loose) item in this env INTO this
-  // base. The *Adopt loose items* button opens an in-app confirmation
-  // (objectui#13339); only its confirm runs this, and its Cancel sends nothing.
-  //
-  // The answer reports the server's own count, `reassignedCount`
-  // (`ReassignOrphanedMetadataResponse`), 0 included: the sheet used to say
-  // "Loose items adopted" whatever moved, so an adoption that found nothing
-  // read as one that did. The answer's own `success` is false exactly when
-  // nothing moved (`reassigned.length > 0`); on this door that is a count of
-  // 0, not a failure, so the count is what the author is told.
-  const adoptOrphans = async () => {
-    setAdoptOpen(false);
-    setBusy('adopt');
-    setMsg(null);
-    try {
-      const count = await adoptLooseItems(id);
-      setMsg({ kind: 'ok', text: adoptedText(count, locale) });
-      onChanged();
-    } catch (e: any) {
-      setMsg({ kind: 'err', text: e?.message ?? 'Adopt failed' });
-    } finally {
-      setBusy(null);
-    }
-  };
-
   const toggleEnable = () =>
     run(
       'toggle',
@@ -1360,12 +1326,6 @@ export function PackageDetailSheet({
                 {busy === 'duplicate' ? t('engine.packages.detail.duplicating', locale) : t('engine.packages.detail.duplicate', locale)}
               </Button>
             )}
-            {authoring && writable && (
-              <Button size="sm" variant="outline" onClick={() => startAction(() => setAdoptOpen(true))} disabled={!!busy}>
-                <Inbox className="mr-1.5 h-3.5 w-3.5" />
-                {busy === 'adopt' ? t('engine.packages.detail.adopting', locale) : t('engine.packages.detail.adoptOrphans', locale)}
-              </Button>
-            )}
             {writable && (
               <Button
                 size="sm"
@@ -1572,14 +1532,6 @@ export function PackageDetailSheet({
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
-
-        <AdoptLooseItemsDialog
-          open={adoptOpen}
-          onOpenChange={setAdoptOpen}
-          displayName={displayName}
-          onConfirm={() => void adoptOrphans()}
-          locale={locale}
-        />
 
         <AlertDialog open={discardOpen} onOpenChange={setDiscardOpen}>
           <AlertDialogContent data-testid="pkg-detail-discard-dialog">

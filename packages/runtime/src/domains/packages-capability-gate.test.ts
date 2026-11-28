@@ -93,7 +93,7 @@ function fullProtocol() {
         listCommits: vi.fn().mockResolvedValue([{ id: 'c1' }]),
         revertCommit: vi.fn().mockResolvedValue({ success: true }),
         rollbackToPackageCommit: vi.fn().mockResolvedValue({ success: true }),
-        reassignOrphanedMetadata: vi.fn().mockResolvedValue({ reassigned: 0 }),
+        moveIntoPackage: vi.fn().mockResolvedValue({ outcome: 'moved', targetPackageId: 'pkg-a', moved: [], refused: [] }),
         duplicatePackage: vi.fn().mockResolvedValue({ package: { id: 'pkg-b' } }),
         ensureCustomizationPackage: vi.fn().mockResolvedValue({ basePackageId: 'pkg-a', packageId: 'pkg-a.custom', namespace: 'pkg_custom', dependencyRange: '^1', created: true, writable: true }),
         updatePackage: vi.fn().mockResolvedValue({ package: { manifest: { id: 'com.example.pkg-a' } } }),
@@ -176,7 +176,8 @@ const WRITE_ROUTES: WriteCase[] = [
     { name: 'POST /:id/discard-drafts', path: '/pkg-a/discard-drafts', method: 'POST', target: (p) => p.discardPackageDrafts },
     { name: 'POST /:id/commits/:c/revert', path: '/pkg-a/commits/c1/revert', method: 'POST', target: (p) => p.revertCommit },
     { name: 'POST /:id/rollback', path: '/pkg-a/rollback', method: 'POST', body: { commitId: 'c1' }, target: (p) => p.rollbackToPackageCommit },
-    { name: 'POST /:id/adopt-orphans', path: '/pkg-a/adopt-orphans', method: 'POST', target: (p) => p.reassignOrphanedMetadata },
+    // [#38150] The move door replaced `adopt-orphans` (retired); same gate.
+    { name: 'POST /:id/move-in', path: '/pkg-a/move-in', method: 'POST', body: { items: [{ type: 'flow', name: 'f1' }] }, target: (p) => p.moveIntoPackage },
     { name: 'POST /:id/duplicate', path: '/pkg-a/duplicate', method: 'POST', body: { targetPackageId: 'pkg-b' }, target: (p) => p.duplicatePackage },
     { name: 'POST /:id/ensure-customization', path: '/pkg-a/ensure-customization', method: 'POST', target: (p) => p.ensureCustomizationPackage },
     { name: 'PATCH /:id (manifest)', path: '/pkg-a', method: 'PATCH', body: { name: 'renamed' }, target: (p) => p.updatePackage },

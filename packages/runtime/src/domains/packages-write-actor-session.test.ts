@@ -54,7 +54,6 @@ function boot(caller: Record<string, unknown>) {
         discardPackageDrafts: vi.fn(async (_r: any) => ({ success: true, discardedCount: 1, failedCount: 0, discarded: [], failed: [] })),
         revertCommit: vi.fn(async (_r: any) => ({ success: true })),
         rollbackToPackageCommit: vi.fn(async (_r: any) => ({ success: true, revertedCommits: [], failed: [] })),
-        reassignOrphanedMetadata: vi.fn(async (r: any) => ({ success: true, reassignedCount: 0, reassigned: [], targetPackageId: r.targetPackageId })),
         duplicatePackage: vi.fn(async (r: any) => ({ success: true, copiedCount: 0, failedCount: 0, targetPackageId: r.targetPackageId, copied: [], failed: [] })),
         // [#31023] Its outcome names the runtime's disable-record cleanup, so the
         // door leaves the record to the verb and writes no state file here.
@@ -86,7 +85,9 @@ const DOORS: Door[] = [
     { door: 'POST /packages/:id/discard-drafts', path: `/packages/${PKG}/discard-drafts`, body: {}, act: 'discardPackageDrafts' },
     { door: 'POST /packages/:id/commits/:c/revert', path: `/packages/${PKG}/commits/c_1/revert`, body: {}, act: 'revertCommit' },
     { door: 'POST /packages/:id/rollback', path: `/packages/${PKG}/rollback`, body: { commitId: 'c_1' }, act: 'rollbackToPackageCommit' },
-    { door: 'POST /packages/:id/adopt-orphans', path: `/packages/${PKG}/adopt-orphans`, body: {}, act: 'reassignOrphanedMetadata' },
+    // [#38150] `adopt-orphans` retired. The move door that replaced it records the
+    // session user too, and its strict body refuses an `actor` key outright (400),
+    // so it has no spoof case to run here.
     { door: 'POST /packages/:id/duplicate', path: `/packages/${PKG}/duplicate`, body: { targetPackageId: 'com.acme.copy' }, act: 'duplicatePackage' },
 ];
 

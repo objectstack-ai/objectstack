@@ -45,7 +45,8 @@ import { findPackageHeldSecurityCatalogNames, RESERVED_NAMESPACES, SecurityCatal
 type Stores = Map<string, Map<string, Record<string, unknown>>>;
 
 /**
- * In-memory driver, copied from `protocol-adopt-orphans-object-registry.test.ts`;
+ * In-memory driver, copied from `protocol-adopt-orphans-object-registry.test.ts`
+ * (retired with its door, #38150);
  * equality-only WHERE.
  */
 function makeMemoryDriver(stores: Stores) {

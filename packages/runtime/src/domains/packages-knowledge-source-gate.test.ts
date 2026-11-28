@@ -54,7 +54,7 @@ function make(holding: Holding = {}, knowledge?: unknown) {
         discardPackageDrafts: vi.fn().mockResolvedValue({ success: true, discardedCount: 2 }),
         revertCommit: vi.fn().mockResolvedValue({ success: true }),
         rollbackToPackageCommit: vi.fn().mockResolvedValue({ success: true }),
-        reassignOrphanedMetadata: vi.fn().mockResolvedValue({ reassigned: 0 }),
+        moveIntoPackage: vi.fn().mockResolvedValue({ outcome: 'moved', targetPackageId: 'pkg-a', moved: [], refused: [] }),
         duplicatePackage: vi.fn().mockResolvedValue({ package: { id: 'pkg-b' } }),
         ensureCustomizationPackage: vi.fn().mockResolvedValue({ basePackageId: 'pkg-a', packageId: 'pkg-a.custom', namespace: 'pkg_custom', dependencyRange: '^1', created: true, writable: true }),
         updatePackage: vi.fn().mockResolvedValue({ package: { manifest: { id: 'com.example.pkg-a' } } }),
@@ -121,7 +121,8 @@ const DOORS: Door[] = [
     { name: 'POST /:id/commits/:c/revert', path: '/pkg-a/commits/c1/revert', method: 'POST', target: (s) => s.protocol.revertCommit },
     { name: 'POST /:id/rollback', path: '/pkg-a/rollback', method: 'POST', body: { commitId: 'c1' }, target: (s) => s.protocol.rollbackToPackageCommit },
     { name: 'POST /:id/revert', path: '/pkg-a/revert', method: 'POST', target: (s) => s.protocol.revertStoredPackage },
-    { name: 'POST /:id/adopt-orphans', path: '/pkg-a/adopt-orphans', method: 'POST', target: (s) => s.protocol.reassignOrphanedMetadata },
+    // [#38150] The move door replaced `adopt-orphans` (retired); same guard one.
+    { name: 'POST /:id/move-in', path: '/pkg-a/move-in', method: 'POST', body: { items: [{ type: 'flow', name: 'f1' }] }, target: (s) => s.protocol.moveIntoPackage },
     { name: 'POST /:id/duplicate', path: '/pkg-a/duplicate', method: 'POST', body: { targetPackageId: 'pkg-b' }, target: (s) => s.protocol.duplicatePackage },
     { name: 'PATCH /:id (manifest)', path: '/pkg-a', method: 'PATCH', body: { name: 'renamed' }, target: (s) => s.protocol.updatePackage },
     { name: 'DELETE /:id', path: '/pkg-a', method: 'DELETE', tenantId: 'org_a', target: (s) => s.protocol.deletePackage },

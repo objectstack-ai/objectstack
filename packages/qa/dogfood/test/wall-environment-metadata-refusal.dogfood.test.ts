@@ -269,7 +269,7 @@ for (const posture of ['isolated', 'group'] as const) {
         ['POST', `/packages/${pkg}/rollback`, { commitId: commits[0] }],
         ['POST', `/packages/${pkg}/commits/${commits[0]}/revert`, {}],
         ['POST', `/packages/${pkg}/duplicate`, { targetPackageId: `com.em.${p}.dup` }],
-        ['POST', `/packages/${pkg}/adopt-orphans`, {}],
+        ['POST', `/packages/${pkg}/move-in`, { items: [{ type: 'view', name: `crm_lead.em_${p}_orphan` }] }],
         ['DELETE', `/packages/${pkg}`, undefined],
       ] as const) {
         await refused(await h.stack.apiAs(h.tokA, method, path, body), 'PERMISSION_DENIED');

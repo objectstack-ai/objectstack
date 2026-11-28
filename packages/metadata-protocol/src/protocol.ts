@@ -316,11 +316,6 @@ import type {
     WrittenPackageScope,
     PackagelessWriteOperation,
 } from './protocol-packaged-base-refusal.js';
-// [ADR-0146 D10, #28564] The `__c` extension-field reservation's one judge.
-import {
-    extensionFieldSuffixRefusalError,
-    judgeExtensionFieldSuffix,
-} from './protocol-extension-field-suffix.js';
 // [#25467 cut 14] The publish batch's seed apply and its own pending declarations.
 import { applySeedBodiesOnHost, collectBatchPendingDeclarations } from './protocol-publish-batch.js';
 // [#25467 cut 15] The artifact registry's lookups: an item's artifact, the packages that ship a type, and the lock's artifact layer.
@@ -330,7 +325,7 @@ import {
 // [#25467 cut 16] The stored-overlay row reads: a type's active rows, their parsed entries, the names with a row of their own, and one item's rows.
 import { namesWithOwnStoredRow, readActiveOverlayRows, readItemActiveRows, storedOverlayEntries } from './protocol-stored-overlay-reads.js';
 // [#25467 cut 17] The object-owner verdicts: which contributor kind a stored object row registers as, and handing an adopted object's name to its rebound row.
-import { classifyObjectContribution, releaseAdoptedObjectOwner } from './protocol-object-owner.js';
+import { classifyObjectContribution } from './protocol-object-owner.js';
 // [#25467 cut 18] The flow save's retired-spelling replay verdict (#23903 ruling B′): does a save newly introduce a retired spelling no stored row carries.
 import { flowSaveReplaysRetired } from './protocol-flow-save-replay.js';
 // [#25467 cut 19] A package write's validation scope: the written package and its declared dependency closure, from the registry.
@@ -1354,7 +1349,6 @@ export class ObjectStackProtocolImplementation implements
             registryAllowsOverlay: (...a) => ObjectStackProtocolImplementation.registryAllowsOverlay(...a),
             registryMemberServedAt: (...a) => protocol.registryMemberServedAt(...a),
             registryTakesStoredRows: (...a) => protocol.registryTakesStoredRows(...a),
-            releaseAdoptedObjectOwner: (...a) => protocol.releaseAdoptedObjectOwner(...a),
             reportPageRequiresAbsentAtLoad: (...a) => protocol.reportPageRequiresAbsentAtLoad(...a),
             reportSealedOverlayRows: (...a) => protocol.reportSealedOverlayRows(...a),
             resolveAppPackageIdKey: (...a) => protocol.resolveAppPackageIdKey(...a),
@@ -10581,166 +10575,8 @@ export class ObjectStackProtocolImplementation implements
         return rollBackUnmanagedImport.call(host, cause, context);
     }
 
-    /**
-     * ADR-0070 D5 — adopt orphaned (package-less) metadata into a base. The
-     * pre-package-first stopgaps left runtime-authored items with
-     * `package_id = null` (or the `sys_metadata` sentinel). This bulk-rebinds
-     * every such orphan to `targetPackageId` so the env converges on the
-     * package-first model and the "Local / Custom" migration scope can be
-     * retired. Owned rows (already bound to a real package) are left untouched.
-     *
-     * ## [#23198] An overlay of an artifact item is not an orphan
-     *
-     * ADR-0070's kernel section: "Overlays of artifact items (`intent =
-     * override-artifact`, `allowOrgOverride`) are **unchanged** — they keep
-     * their binding to the packaged item they customise." An orphan is a
-     * runtime-created item. So a package-less row for which
-     * {@link isArtifactBacked} holds — the predicate {@link saveMetaItem} sets
-     * `intent: 'override-artifact'` by — is not adopted, and it stays as
-     * stored. Adopted, a package-less overlay of a packaged view container
-     * expanded under its own name in the base, so the packaged view lost the
-     * customisation and two views were added beside it; an overlay of one
-     * packaged view was served twice under its name. Both took effect at the
-     * next restart, and the registry kept the old answer until then.
-     *
-     * Each view row it does rebind goes through the write-through, with the
-     * binding it left ({@link applyRegistryWriteThrough}, `reboundFrom`), so
-     * the registry follows the row at once: a view container's expansions are
-     * reconciled for the new binding, and the record of the old one moves
-     * with it ({@link reconcileViewExpansions}).
-     *
-     * ## [#23646] …and so does each object row it rebinds
-     *
-     * An object row used to be rebound in storage only. The registry kept the
-     * owner the package-less row had registered (the `'sys_metadata'`
-     * sentinel) and the pre-adoption definition until the next restart, and
-     * every save of the object naming the target package answered success
-     * without going live: the write-through's `own` claim under the target met
-     * the registry's single-owner rule (ADR-0029 D3) and landed in
-     * {@link applyObjectRegistryMutation}'s best-effort warn. Measured over
-     * `POST /api/v1/packages/:id/adopt-orphans` on a booted CRM example: the
-     * data plane refused the saved object's new field with `400 INVALID_FIELD`.
-     * So the sentinel's contribution leaves the registry first
-     * ({@link releaseAdoptedObjectOwner}), and the row registers at its new
-     * binding through the same write-through, in the same request; the next
-     * boot registers the same owner. Only an ACTIVE object row is registered,
-     * the rows the boot registers: an adopted draft is rebound in storage
-     * only, because a draft never reaches the runtime. Rows of other types are
-     * rebound in storage only, as before.
-     *
-     * ## [#23690] The active-only rule holds for a view too
-     *
-     * The view limb admitted a row by its type alone, so an adopted
-     * package-less DRAFT view was registered as live (its draft body, at the
-     * new binding) until the next boot dropped it again, against the
-     * write-through's own rule that a draft never leaks into the runtime
-     * (ADR-0048). One gate before both limbs now admits active rows only.
-     *
-     * ## [ADR-0146 D10, #28735] The `__c` reservation, judged against the target
-     *
-     * A package-unbound row is not judged by the reservation (it is the
-     * environment's own), so the save door admits an object carrying `x__c`
-     * into no package. Rebinding that row makes `x__c` a field the TARGET
-     * package declares on its own object, which case (a) refuses outside a
-     * `.custom` pair. So every active `object` row this adoption would rebind
-     * is judged against the target id with the save door's judge
-     * ({@link judgeExtensionFieldSuffix}) before the first storage update, and
-     * any refused field refuses the adoption whole, with the save door's
-     * envelope ({@link extensionFieldSuffixRefusalError}, `VALIDATION_ERROR` /
-     * 400, `issues[]` locating each field): no row moves and nothing is
-     * written through to the registry. An adopted draft is judged when it is
-     * promoted (the promotion asks the same judge against its binding).
-     *
-     * ## [ADR-0029 D9.9, ADR-0086 D3, #28776] …and the owner judges, first
-     *
-     * The save door asks two owner judges before the suffix judge, and so
-     * does this adoption, in the same order and with their own envelopes,
-     * before the first storage update: any refusal refuses the adoption whole.
-     *
-     *  - An active `object` row whose name ANOTHER package owns in the
-     *    registry ({@link classifyObjectContribution}'s `mismatch`) is refused
-     *    with {@link overlayPackageMismatchError}
-     *    (`OBJECT_OVERLAY_PACKAGE_MISMATCH` / 422). Adopted, it was rebound in
-     *    storage while the registry kept the other owner
-     *    ({@link releaseAdoptedObjectOwner} answers `false`): two rows for one
-     *    object, the shape D9.9 exists to refuse. ⛔ Not the `'sys_metadata'`
-     *    sentinel owner: an orphan object IS the sentinel's registration, the
-     *    owner this adoption hands over, so asked unchanged the judge would
-     *    refuse every object adoption.
-     *  - An active `permission` row whose body `packageId` disagrees with the
-     *    target is refused with {@link permissionSetOwnerBindingRefusal}
-     *    (`VALIDATION_ERROR` / 400, the save door's words).
-     *
-     * The namespace-prefix judge is not asked here ({@link moveIntoPackage}, this door's replacement, asks it); a draft meets both owner judges when promoted.
-     *
-     * ## [#37604] The platform's own record is no orphan
-     *
-     * A package-less row whose body carries the platform's mark is the record
-     * the platform registers at every boot (`isPlatformRecordRow`,
-     * `@objectstack/metadata`), kept beside a package's item of the name in a
-     * slot of its own. It is left as it is stored, as an artifact-backed
-     * overlay is: rebound, it would become the target's item, mark and all.
-     */
-    async reassignOrphanedMetadata(request: {
-        targetPackageId: string;
-        actor?: string;
-    }): Promise<{
-        success: boolean;
-        reassignedCount: number;
-        reassigned: Array<{ type: string; name: string }>;
-        targetPackageId: string;
-    }> {
-        // [#29985 codemod] The body moved to `protocol-package-commits.ts`; it reaches this class through `protocol-host.ts`.
-        return ProtocolPackageCommitsFacet.reassignOrphanedMetadata(protocolHost(this), request);
-    }
-
     async moveIntoPackage(request: MoveIntoPackageRequest) {
         return ProtocolPackageMoveInFacet.moveIntoPackage(protocolHost(this), request);
-    }
-
-    /**
-     * [#23646, ADR-0070 D5] Hand an adopted object's registry name over to its
-     * rebound row: answers whether {@link reassignOrphanedMetadata} registers
-     * the row at its new binding through {@link applyRegistryWriteThrough}.
-     *
-     * An object has ONE owner per name in the registry (ADR-0029 D3), and a
-     * package-less row registers as its owner under the `'sys_metadata'`
-     * sentinel (the save's write-through and the boot's hydration both key a
-     * package-less row so). A registration at the new binding while that owner
-     * stands is a second package's `own` claim, which `registerObject` refuses.
-     * So the sentinel's contribution leaves first, through
-     * `SchemaRegistry.unregisterObject` — the verb
-     * {@link restoreArtifactRegistryView} already hands an object's name to a
-     * remaining row with — and the write-through then registers the row as a
-     * save of it does. Both run before the adoption answers, with no `await`
-     * between them, so no request sees the name unowned. No new registry verb
-     * exists for this, and none is needed.
-     *
-     * | the name's registered owner | answer |
-     * |:--|:--|
-     * | the sentinel (the adopted row's own registration) | unregistered; `true` |
-     * | none | `true`: the row registers as the next boot would register it |
-     * | another package's row | `false`: the adopted row never held the name; the registry keeps that owner, as before, and the next boot judges both rows |
-     *
-     * A code-shipped object is never adopted ({@link isArtifactBacked} filters
-     * it out first), so a packaged owner does not reach this table.
-     *
-     * `unregisterObject` refuses an object another package extends (its
-     * ADR-0029 guard). The registry then keeps the sentinel's owner and the
-     * pre-adoption definition until the next restart while storage says
-     * otherwise, which is why that refusal is logged at `error`, once per
-     * object, with the consequence and the remedy.
-     *
-     * `false` for a registry with no object half (a metadata-only double) and
-     * for a body with no name, which register nothing.
-     */
-    private releaseAdoptedObjectOwner(name: string, item: unknown, targetPackageId: string): boolean {
-        // [#25467 cut 17] The body moved to `protocol-object-owner.ts` (see `ObjectOwnerHost`).
-        const readEngine = () => this.engine;
-        const host: ThisParameterType<typeof releaseAdoptedObjectOwner> = {
-            get engine() { return readEngine(); },
-        };
-        return releaseAdoptedObjectOwner.call(host, name, item, targetPackageId);
     }
 
     // ─────────────────────────────────────────────────────────────────────

@@ -13,8 +13,7 @@
  *
  * Pinned here through the real `PackageDetailSheet`:
  *   (a) a read-only package (`writable: false`, whatever its scope) offers
- *       none of Edit, Publish, Revert, Disable, Duplicate, Adopt loose items or
- *       Delete app; the reads (View info, Export) stay;
+ *       none of Edit, Publish, Revert, Disable, Duplicate or Delete app; the reads (View info, Export) stay;
  *   (b) CONTROL: a writable package offers every one of them, as before;
  *   (c) Duplicate is one of the refused writes: the server answers a read-only
  *       source `422 DUPLICATE_SOURCE_NOT_A_BASE` (its source must be a
@@ -35,7 +34,7 @@ import { t } from './i18n';
 const label = (key: string) => t(`engine.packages.detail.${key}`, 'en');
 
 /** Every write action the sheet offers on a writable package. */
-const WRITES = ['edit', 'publish', 'revert', 'disable', 'duplicate', 'adoptOrphans', 'deletePackage'];
+const WRITES = ['edit', 'publish', 'revert', 'disable', 'duplicate', 'deletePackage'];
 /** The read actions, offered on every package. */
 const READS = ['viewInfo', 'export'];
 

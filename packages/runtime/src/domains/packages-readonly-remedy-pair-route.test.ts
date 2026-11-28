@@ -95,7 +95,8 @@ const WRITABLE_DOORS: Array<{ verb: string; call: (d: HttpDispatcher, id: string
     { verb: 'disable', call: (d, id) => d.handlePackages(`/${id}/disable`, 'PATCH', {}, {}, admin()) },
     { verb: 'publish', call: (d, id) => d.handlePackages(`/${id}/publish`, 'POST', {}, {}, admin()) },
     { verb: 'revert', call: (d, id) => d.handlePackages(`/${id}/revert`, 'POST', {}, {}, admin()) },
-    { verb: 'adopt items into', call: (d, id) => d.handlePackages(`/${id}/adopt-orphans`, 'POST', {}, {}, admin()) },
+    // [#38150] The move door replaced `adopt-orphans` (retired).
+    { verb: 'move items into', call: (d, id) => d.handlePackages(`/${id}/move-in`, 'POST', { items: [{ type: 'flow', name: 'f1' }] }, {}, admin()) },
     { verb: 'edit', call: (d, id) => d.handlePackages(`/${id}`, 'PATCH', { name: 'Renamed' }, {}, admin()) },
     {
         verb: 'overwrite',

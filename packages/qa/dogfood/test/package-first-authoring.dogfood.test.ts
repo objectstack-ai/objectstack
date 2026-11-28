@@ -9,14 +9,15 @@
 //      This is the contract the Studio + AI surfaces rely on.
 //
 //   2. The package is the lifecycle unit (D3/D4/D5) — a base is the unit you
-//      author into, discover by, edit, duplicate, delete (cascade), and adopt
+//      author into, discover by, edit, duplicate, delete (cascade), and move
 //      loose items into. The full chain runs against the live protocol service:
 //        create -> bind -> publish -> editable -> discoverable -> delete-cascade,
-//      plus the D4 "duplicate base" and D5 "adopt orphans" migration gestures.
+//      plus the D4 "duplicate base" and D5 migration gestures (D5 is the move
+//      door now, `moveIntoPackage`: the all-at-once adoption retired, #38150).
 //
 // Reverting D1 (the writable_package_required throw in saveMetaItem) turns the
 // first block red; regressing the package-lifecycle methods (deletePackage,
-// duplicatePackage, reassignOrphanedMetadata) turns the rest red. That is the
+// duplicatePackage, moveIntoPackage) turns the rest red. That is the
 // point of the gate — the manual dogfood in the ADR is now an automated proof.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -24,7 +25,7 @@ import crmStack from '@objectstack/example-crm';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
 
 // sys_metadata is the durable store every lifecycle method (deletePackage,
-// duplicatePackage, reassignOrphanedMetadata) reads from — assertions against it
+// duplicatePackage, moveIntoPackage) reads from — assertions against it
 // are deterministic, unlike registry merges. `name` is what each row keys on.
 async function ownedNames(ql: any, packageId: string): Promise<string[]> {
   const rows = (await ql.find('sys_metadata', { where: { package_id: packageId }, context: { isSystem: true } })) as any[];
@@ -164,7 +165,7 @@ describe('dogfood: the package is the authoring & delete unit (ADR-0070 D3/D4)',
   });
 });
 
-describe('dogfood: adopt orphaned metadata into a base (ADR-0070 D5 migration)', () => {
+describe('dogfood: move loose metadata into a base (ADR-0070 D5 migration, the move door since #38150)', () => {
   let stack: VerifyStack;
   let protocol: any;
   let ql: any;
@@ -180,7 +181,10 @@ describe('dogfood: adopt orphaned metadata into a base (ADR-0070 D5 migration)',
     await stack?.stop?.();
   });
 
-  it('reassignOrphanedMetadata rebinds a legacy package-less row onto a base', async () => {
+  it('moveIntoPackage moves a legacy package-less row into a base', async () => {
+    await protocol.installPackage({
+      manifest: { id: BASE, name: 'Dogfood move-in', version: '0.1.0', type: 'app', namespace: 'dfa' },
+    });
     // Simulate a pre-package-first stopgap leftover: a runtime-authored item with
     // package_id = null (the #2252 coerce-to-null / #1946 "Local / Custom" bucket).
     await ql.insert('sys_metadata', {
@@ -193,11 +197,10 @@ describe('dogfood: adopt orphaned metadata into a base (ADR-0070 D5 migration)',
     // Precondition: it is NOT owned by the base yet.
     expect(await ownedNames(ql, BASE)).not.toContain(ORPHAN);
 
-    // MIGRATE — adopt every loose item in the env into the base.
-    const res = await protocol.reassignOrphanedMetadata({ targetPackageId: BASE });
-    expect(res.success).toBe(true);
-    expect(res.reassignedCount).toBeGreaterThan(0);
-    expect(res.reassigned.map((r: any) => r.name)).toContain(ORPHAN);
+    // MIGRATE — move the loose item, named, into the base.
+    const res = await protocol.moveIntoPackage({ targetPackageId: BASE, items: [{ type: 'object', name: ORPHAN }] });
+    expect(res.outcome, JSON.stringify(res.refused)).toBe('moved');
+    expect(res.moved.map((r: any) => r.name)).toContain(ORPHAN);
 
     // Postcondition: the row is now owned by the base — no longer an orphan.
     expect(await ownedNames(ql, BASE)).toContain(ORPHAN);

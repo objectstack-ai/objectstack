@@ -1711,10 +1711,9 @@ export function createDispatcherPlugin(config: DispatcherPluginConfig = {}): Plu
                 // service): this promotes sys_metadata draft rows via the protocol.
                 mountPackagesRoute('post', '/:id/publish-drafts', (req) => `/${req.params.id}/publish-drafts`);
                 mountPackagesRoute('post', '/:id/revert', (req) => `/${req.params.id}/revert`);
-                // duplicate (ADR-0070 D4), adopt-orphans (D5), discard-drafts, and
+                // duplicate (ADR-0070 D4), discard-drafts, and
                 // the ADR-0067 commit-history / rollback family.
                 mountPackagesRoute('post', '/:id/duplicate', (req) => `/${req.params.id}/duplicate`);
-                mountPackagesRoute('post', '/:id/adopt-orphans', (req) => `/${req.params.id}/adopt-orphans`);
                 // [ADR-0084 amendment 2026-11-26] Move a selection of loose items into the package.
                 mountPackagesRoute('post', '/:id/move-in', (req) => `/${req.params.id}/move-in`);
                 mountPackagesRoute('post', '/:id/discard-drafts', (req) => `/${req.params.id}/discard-drafts`);

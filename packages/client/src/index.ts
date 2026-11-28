@@ -135,7 +135,6 @@ import {
   RollbackToPackageCommitResponse,
   PackageExportManifest,
   PackageExportBundle,
-  ReassignOrphanedMetadataResponse,
   MoveIntoPackageRequest,
   MoveIntoPackageResponse,
   DuplicatePackageResponse,
@@ -3437,8 +3436,8 @@ export class ObjectStackClient {
 
     /**
      * [#12038] The eight methods from here down — `publish`, `discardDrafts`,
-     * `listCommits`, `revertCommit`, `rollback`, `export`, `adoptOrphans`,
-     * `duplicate` — are BOUND under the recorded five-part ruling. The
+     * `listCommits`, `revertCommit`, `rollback`, `export`, `adoptOrphans`
+     * (retired since, #38150; `moveIn` replaced it), `duplicate` — were BOUND under the recorded five-part ruling. The
      * handlers' `(protocol as any)` casts erase types their producers declare
      * completely a few files away, so every one of these annotations is a
      * describe-only transcription of that producer shape, published in
@@ -3617,16 +3616,6 @@ export class ObjectStackClient {
         const route = this.getRoute('packages');
         const res = await this.fetch(`${this.baseUrl}${route}/${encodeURIComponent(id)}/customizations`);
         return this.unwrapResponse<GetPackageCustomizationsResponse>(res);
-    },
-
-    /** ADR-0070 D5: bulk-rebind package-less (orphaned) metadata into this base. */
-    adoptOrphans: async (id: string, opts?: { /** @deprecated Ignored: the server records the signed-in caller, never a name the request supplies. */ actor?: string }): Promise<ReassignOrphanedMetadataResponse> => {
-        const route = this.getRoute('packages');
-        const res = await this.fetch(`${this.baseUrl}${route}/${encodeURIComponent(id)}/adopt-orphans`, {
-            method: 'POST',
-            body: JSON.stringify(opts ?? {}),
-        });
-        return this.unwrapResponse<ReassignOrphanedMetadataResponse>(res);
     },
 
     /**

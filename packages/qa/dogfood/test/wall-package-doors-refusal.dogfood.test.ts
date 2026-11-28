@@ -17,14 +17,15 @@
 //   - `POST /packages/:id/revert` discarded the operator's pending draft
 //     (`POST /packages/:id/discard-drafts` is the same discard, by a second door);
 //   - `POST /packages/:id/adopt-orphans` moved the environment's catalog rows
-//     into A's package.
+//     into A's package. (That door is retired, #38150; its replacement,
+//     `POST /packages/:id/move-in`, is pinned here in its place.)
 //
 // Pinned here, under each walled posture: every one of those answers
 // `403 PERMISSION_DENIED`, nothing moves, and B's resolution stays. The commit
 // revert is judged by the commit's own items, whatever package the URL names.
 // [ADR-0131 D12 items 7–8] A catalog-free package is refused to A the same way
 // (ruling A on #23231 stops special-casing the catalog). CONTROLS: the platform
-// operator runs every door on the catalog-carrying package, adopt-orphans
+// operator runs every door on the catalog-carrying package, move-in
 // included. And under `single` (CONTROL): the same `manage_metadata` holder
 // runs every door on the operator's package as before.
 //
@@ -120,8 +121,8 @@ async function boot(posture: 'isolated' | 'group' | 'single'): Promise<Harness> 
 
   const ok = async (res: Response, status = 200) => expect(res.status, await res.clone().text()).toBe(status);
   await ok(await call(stack, operator, 'POST', '/packages', { id: OP_PKG, name: 'w3 operator', version: '1.0.0', type: 'app' }), 201);
-  // META_AUTHOR lives in the operator's package, so the orphan adoption below
-  // reads ENV_SET alone as the environment's catalog orphan this file adds.
+  // META_AUTHOR lives in the operator's package, so ENV_SET alone is the
+  // environment's loose catalog row this file adds (the move-in cases below).
   await ok(await call(stack, operator, 'PUT', `/meta/permission/${META_AUTHOR}?package=${OP_PKG}`, set(META_AUTHOR, ['manage_metadata'])));
   await ok(await call(stack, operator, 'PUT', `/meta/permission/${OP_SET}?package=${OP_PKG}&mode=draft`, set(OP_SET, [])));
   await ok(await call(stack, operator, 'POST', `/packages/${OP_PKG}/publish-drafts`, {}));
@@ -245,12 +246,12 @@ for (const posture of ['isolated', 'group'] as const) {
       expect(await rowsOf(h, { package_id: 'com.w3.dup' })).toHaveLength(0);
     });
 
-    it('adopt-orphans: A adopting the environment\'s catalog orphans into another package is refused, and the orphan stays unbound', async () => {
+    it('move-in: A moving the environment\'s loose catalog row into another package is refused, and the row stays unbound', async () => {
       // [ADR-0131 D12 items 7–8] A can no longer create a package under a wall,
-      // so the adopting package is the operator's.
+      // so the target package is the operator's.
       const own = await call(h.stack, h.operator, 'POST', '/packages', { id: 'com.w3.a.adopt', name: 'adopt', version: '1.0.0', type: 'app' });
       expect(own.status, await own.clone().text()).toBe(201);
-      await refused(await call(h.stack, h.tokA, 'POST', '/packages/com.w3.a.adopt/adopt-orphans', {}));
+      await refused(await call(h.stack, h.tokA, 'POST', '/packages/com.w3.a.adopt/move-in', { items: [{ type: 'permission', name: ENV_SET }] }));
       const env = await rowsOf(h, { type: 'permission', name: ENV_SET });
       expect(env.map((r) => r.package_id ?? null)).not.toContain('com.w3.a.adopt');
     });
@@ -297,7 +298,8 @@ for (const posture of ['isolated', 'group'] as const) {
       expect((await bGrants()).systemPermissions).not.toContain('manage_users');
       const own = await call(h.stack, h.operator, 'POST', '/packages', { id: 'com.w3.op.oporphans', name: 'adopt', version: '1.0.0', type: 'app' });
       expect(own.status, await own.clone().text()).toBe(201);
-      await ok(await call(h.stack, h.operator, 'POST', '/packages/com.w3.op.oporphans/adopt-orphans', {}));
+      // A dry run: the door is open to the operator, and the loose row stays loose for the cases after this one.
+      await ok(await call(h.stack, h.operator, 'POST', '/packages/com.w3.op.oporphans/move-in', { items: [{ type: 'permission', name: ENV_SET }], dryRun: true }));
     });
   });
 }
@@ -326,6 +328,6 @@ describe('[ADR-0131 D3 · #15204 W3] single (CONTROL): the refusal is inert', ()
     await ok(await call(h.stack, h.operator, 'PUT', `/meta/permission/${OP_SET}?package=${OP_PKG}&mode=draft`, set(OP_SET, ['manage_metadata'])));
     await ok(await call(h.stack, h.tokA, 'POST', `/packages/${OP_PKG}/discard-drafts`, {}));
     expect((await call(h.stack, h.tokA, 'POST', '/packages', { id: 'com.w3.a.adopt', name: 'adopt', version: '1.0.0', type: 'app' })).status).toBe(201);
-    await ok(await call(h.stack, h.tokA, 'POST', '/packages/com.w3.a.adopt/adopt-orphans', {}));
+    await ok(await call(h.stack, h.tokA, 'POST', '/packages/com.w3.a.adopt/move-in', { items: [{ type: 'permission', name: ENV_SET }], dryRun: true }));
   });
 });

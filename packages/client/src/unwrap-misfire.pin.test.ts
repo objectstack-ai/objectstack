@@ -49,7 +49,7 @@ import {
   RollbackToPackageCommitResponseSchema,
   PackageExportManifestSchema,
   PackageExportBundleSchema,
-  ReassignOrphanedMetadataResponseSchema,
+  MoveIntoPackageResponseSchema,
   DuplicatePackageResponseSchema,
 } from '@objectstack/spec/api';
 import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
@@ -75,7 +75,9 @@ const BOUND_PAYLOAD_SCHEMAS: ReadonlyArray<readonly [string, unknown]> = [
   // [#28914] `packages.exportAll` — `{ packages }`, strict; each entry is the
   // export manifest above, so its open half is covered by the plural pin below.
   ['PackageExportBundleSchema', PackageExportBundleSchema],
-  ['ReassignOrphanedMetadataResponseSchema', ReassignOrphanedMetadataResponseSchema],
+  // [#38150] `packages.moveIn` — it replaced `adoptOrphans` (retired) and its
+  // `ReassignOrphanedMetadataResponseSchema` row.
+  ['MoveIntoPackageResponseSchema', MoveIntoPackageResponseSchema],
   ['DuplicatePackageResponseSchema', DuplicatePackageResponseSchema],
 ];
 

@@ -17,10 +17,12 @@
  *   4. Revert to last publish — the development face's Revert, asked first;
  *      greyed on a read-only package and while nothing has changed since the
  *      last publish (the pending-changes count the top bar already reads).
- *   5. Adopt loose items — the development face's confirmation, then its
- *      adoption; greyed on a read-only package.
- *   6. Manage in Setup… — Setup → Packages on this package's row, where it is
+ *   5. Manage in Setup… — Setup → Packages on this package's row, where it is
  *      enabled, disabled or deleted.
+ *
+ * The table's fifth row, Adopt loose items, retired with its door
+ * (objectstack#38150): loose items move by an explicit selection now
+ * (`POST /packages/:id/move-in`).
  *
  * Every request, dialog and form is the development face's own, imported from
  * `metadata-admin/packageActions.tsx`; ⛔ never a second copy. What differs is
@@ -39,7 +41,7 @@
 
 import * as React from 'react';
 import { toast } from 'sonner';
-import { Copy, Download, Inbox, MoreHorizontal, Pencil, Settings, Undo2 } from 'lucide-react';
+import { Copy, Download, MoreHorizontal, Pencil, Settings, Undo2 } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -62,11 +64,8 @@ import {
 } from '@object-ui/components';
 import { t, tFormat } from '../metadata-admin/i18n.js';
 import {
-  AdoptLooseItemsDialog,
   DuplicatePackageForm,
   EditPackageDialog,
-  adoptLooseItems,
-  adoptedText,
   exportPackageFile,
   revertPackage,
 } from '../metadata-admin/packageActions.js';
@@ -75,10 +74,10 @@ import { setupPackagePath } from '../metadata-admin/packageSource.js';
 import { duplicatePackage, fetchListedPackageManifests } from './packages-io.js';
 
 /** The menu's items, in the table's order; each `data-testid` is `studio-package-menu-<item>`. */
-export const STUDIO_PACKAGE_MENU_ITEMS = ['edit', 'export', 'duplicate', 'revert', 'adopt', 'manage'] as const;
+export const STUDIO_PACKAGE_MENU_ITEMS = ['edit', 'export', 'duplicate', 'revert', 'manage'] as const;
 export type StudioPackageMenuItem = (typeof STUDIO_PACKAGE_MENU_ITEMS)[number];
 
-type Busy = 'edit' | 'export' | 'duplicate' | 'revert' | 'adopt' | null;
+type Busy = 'edit' | 'export' | 'duplicate' | 'revert' | null;
 
 const failureText = (e: unknown, locale: string): string =>
   e instanceof Error && e.message ? e.message : t('engine.packages.detail.actionFailed', locale);
@@ -103,7 +102,7 @@ export function StudioPackageMenu({
   /** The open package's pending changes; `null` while unknown greys nothing. */
   pendingCount: number | null;
   locale: string;
-  /** A revert or an adoption changed what the package holds: the host re-reads it. */
+  /** A revert changed what the package holds: the host re-reads it. */
   onChanged: () => void;
   /** The package info was saved under this name. */
   onRenamed: (name: string) => void;
@@ -117,7 +116,6 @@ export function StudioPackageMenu({
   const [dupOpen, setDupOpen] = React.useState(false);
   const [dupRefusal, setDupRefusal] = React.useState<string | null>(null);
   const [revertOpen, setRevertOpen] = React.useState(false);
-  const [adoptOpen, setAdoptOpen] = React.useState(false);
 
   const readOnly = writable === false;
   const readOnlyReason = t('engine.studio.pkg.readonlyHint', locale);
@@ -237,13 +235,6 @@ export function StudioPackageMenu({
             () => setRevertOpen(true),
             revertReason,
           )}
-          {item(
-            'adopt',
-            <Inbox className={iconClass} aria-hidden="true" />,
-            t('engine.packages.detail.adoptOrphans', locale),
-            () => setAdoptOpen(true),
-            readOnly ? readOnlyReason : null,
-          )}
           <DropdownMenuSeparator />
           {item(
             'manage',
@@ -317,21 +308,6 @@ export function StudioPackageMenu({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-
-      <AdoptLooseItemsDialog
-        open={adoptOpen}
-        onOpenChange={setAdoptOpen}
-        displayName={packageName}
-        onConfirm={() => {
-          setAdoptOpen(false);
-          void run('adopt', async () => {
-            const count = await adoptLooseItems(packageId);
-            onChanged();
-            return adoptedText(count, locale);
-          });
-        }}
-        locale={locale}
-      />
     </>
   );
 }

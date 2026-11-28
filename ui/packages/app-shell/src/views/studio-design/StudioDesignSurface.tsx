@@ -209,7 +209,7 @@ function StudioDesignSurfaceBody({ aiSlot, area }: StudioDesignSurfaceProps): Re
   // for a Studio-only author (the same choice as Studio's entry).
   const notFoundExit = studioEntryFallbackPath(useStudioEntryPermissions());
   // objectstack#37139 — the package's 「⋯」 menu (`StudioPackageMenu`) is a
-  // manage_metadata holder's. A revert or an adoption changes what the package
+  // manage_metadata holder's. A revert changes what the package
   // holds: the pillars re-read their baseline, the pending count re-reads (the
   // nonce's effect above), and the other surfaces hear of it. Saved package
   // info renames the bar's package name in place.

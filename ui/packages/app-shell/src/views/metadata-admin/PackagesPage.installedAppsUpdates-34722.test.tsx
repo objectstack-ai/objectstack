@@ -656,7 +656,6 @@ describe('Setup → Packages: the administration face (objectstack#36834)', () =
     'engine.packages.detail.revert',
     'engine.packages.detail.export',
     'engine.packages.detail.duplicate',
-    'engine.packages.detail.adoptOrphans',
   ];
 
   it('the detail sheet offers View info, Disable and Delete, and links an authored package to Studio', async () => {

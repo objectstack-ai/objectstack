@@ -4,9 +4,9 @@
  * [#25467 cut 17] The object-owner verdicts of
  * `ObjectStackProtocolImplementation`: which contributor kind a stored object
  * row registers as against the registry's owner of that name
- * (`classifyObjectContribution`), and handing an adopted object's name from the
- * `'sys_metadata'` sentinel owner to its rebound row
- * (`releaseAdoptedObjectOwner`), moved out of `protocol.ts` whole.
+ * (`classifyObjectContribution`), moved out of `protocol.ts` whole. (The cut
+ * also moved `releaseAdoptedObjectOwner`, which retired with the adopt-orphans
+ * door, #38150.)
  *
  * A MOVE, not a redesign. Each function below is the body of the
  * `ObjectStackProtocolImplementation` method of the same name as it stood,
@@ -79,33 +79,4 @@ export function classifyObjectContribution(
         return { kind: 'mismatch', packageId: binding, ownerPackageId };
     }
     return { kind: 'overlay', packageId: binding || 'sys_metadata' };
-}
-
-/** The body of `ObjectStackProtocolImplementation#releaseAdoptedObjectOwner`; the method's docblock there is its contract. */
-export function releaseAdoptedObjectOwner(
-    this: Pick<ObjectOwnerHost, 'engine'>,
-    name: string, item: unknown, targetPackageId: string,
-): boolean {
-    const registry: any = (this.engine as any)?.registry;
-    if (typeof registry?.registerObject !== 'function') return false;
-    if (!item || typeof item !== 'object' || typeof (item as { name?: unknown }).name !== 'string') return false;
-    const owner: { packageId?: unknown } | undefined = typeof registry.getObjectOwner === 'function'
-        ? registry.getObjectOwner(name)
-        : undefined;
-    if (owner === undefined) return true;
-    if (owner.packageId !== 'sys_metadata' || typeof registry.unregisterObject !== 'function') return false;
-    try {
-        registry.unregisterObject(name);
-        return true;
-    } catch (err: any) {
-        console.error(
-            `[Protocol] reassignOrphanedMetadata: object '${name}' was adopted into package `
-            + `'${targetPackageId}' in sys_metadata, but the registry keeps its package-less definition `
-            + `(owner 'sys_metadata') until the next restart: ${err?.message ?? err}. Until then the data `
-            + `plane serves the pre-adoption definition, and a save of the object naming '${targetPackageId}' `
-            + 'answers success without going live. Fix: restart the server; the boot registers the object '
-            + `under '${targetPackageId}'.`,
-        );
-        return false;
-    }
 }
