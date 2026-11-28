@@ -28,6 +28,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { useHitlInChat } from '@object-ui/plugin-chatbot';
 import { hydratedMessagesToChatMessages } from '../AiChatPage';
+// `ChatPane` (reached through `AiChatPage`) loads the grid plugin lazily; pay
+// that load at collection, never inside a clocked test window.
+import '@object-ui/plugin-grid';
 import {
   aiMessageRowsToServerMessages,
   toUIMessages,
