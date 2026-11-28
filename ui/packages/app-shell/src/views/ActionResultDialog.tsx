@@ -43,7 +43,6 @@ import {
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useActionDialogReturnFocus } from './actionDialogReturnFocus.js';
 import { Copy, Eye, EyeOff, Check } from 'lucide-react';
-import { toCanvas } from 'qrcode';
 // Aliased per PR #4169's convention — app-shell has its OWN `resolveI18nLabel`
 // for the KEYED vocabulary, which does not accept the inline per-locale map
 // this resolves. ⛔ Not `resolveKeyedI18nLabel`: the two are structurally
@@ -421,9 +420,15 @@ function QrcodeBlock({ value, copyName }: { value: string; copyName: string }) {
   const [error, setError] = useState<string | null>(null);
   const canvasRef = (node: HTMLCanvasElement | null) => {
     if (!node || !value) return;
-    toCanvas(node, value, { width: 200, margin: 1 }, (err) => {
-      if (err) setError(err.message);
-    });
+    // `qrcode` loads when a QR block first draws, not with every console page
+    // (objectstack#37572). A failed chunk load falls back like an encoding error.
+    void import('qrcode')
+      .then(({ toCanvas }) =>
+        toCanvas(node, value, { width: 200, margin: 1 }, (err) => {
+          if (err) setError(err.message);
+        }),
+      )
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
   };
   return (
     <div className="space-y-2">
