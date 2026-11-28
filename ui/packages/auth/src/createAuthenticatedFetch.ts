@@ -48,6 +48,19 @@ export interface CreateAuthenticatedFetchOptions {
    * platform bearer token.
    */
   sameOriginOnly?: boolean;
+  /**
+   * One further origin that is treated like the page's own under
+   * `sameOriginOnly`, for a deployment whose API server is configured on
+   * another origin than the page. Spelled the way `URL.origin` spells it:
+   * scheme, host and port, no path and no trailing slash
+   * (`https://api.example.com`, `http://localhost:3000`).
+   *
+   * A cross-origin http(s) URL gets the headers only when its parsed origin
+   * is EXACTLY this string. Any other origin, and a URL that does not parse,
+   * still goes to the bare global fetch. Read only together with
+   * `sameOriginOnly`; without it every URL already gets the headers.
+   */
+  trustedOrigin?: string;
 }
 
 /** True when `url` resolves to a different origin than the current page. */
@@ -57,6 +70,23 @@ function isCrossOrigin(url: string): boolean {
     return new URL(url, window.location.href).origin !== window.location.origin;
   } catch {
     return true;
+  }
+}
+
+/**
+ * True only when `url` is an http(s) URL whose parsed origin equals
+ * `trustedOrigin` exactly. No `trustedOrigin`, no page to resolve against, or
+ * a URL that does not parse: false.
+ */
+function isTrustedOrigin(url: string, trustedOrigin: string | undefined): boolean {
+  if (!trustedOrigin) return false;
+  if (typeof window === 'undefined' || !window.location) return false;
+  try {
+    const target = new URL(url, window.location.href);
+    if (target.protocol !== 'http:' && target.protocol !== 'https:') return false;
+    return target.origin === trustedOrigin;
+  } catch {
+    return false;
   }
 }
 
@@ -86,7 +116,7 @@ export function createAuthenticatedFetch(
   return async (input: RequestInfo | URL, init?: RequestInit) => {
     const headers = new Headers(init?.headers);
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    if (options?.sameOriginOnly && isCrossOrigin(url)) {
+    if (options?.sameOriginOnly && isCrossOrigin(url) && !isTrustedOrigin(url, options.trustedOrigin)) {
       return fetch(input, init);
     }
     const isApiCall = /\/api\//i.test(url);
@@ -127,7 +157,7 @@ export function createAuthenticatedFetch(
     // above — recorded as the behaviour that ships, not endorsed; the
     // asymmetry is reported on objectui#5279 for triage to route. A wrapper
     // built with `sameOriginOnly` short-circuits every cross-origin request
-    // before this line.
+    // other than its `trustedOrigin` before this line.
     //
     // Full contract, including what a reader may and may not assume: this
     // package's README, "The `X-Tenant-ID` edge contract".

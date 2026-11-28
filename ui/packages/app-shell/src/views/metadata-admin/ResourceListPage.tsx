@@ -13,7 +13,7 @@
 
 import * as React from 'react';
 import { Link, Navigate, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router-dom';
-import { Plus, Search, RefreshCw, AlertTriangle, Lock, Copy } from 'lucide-react';
+import { Plus, Search, RefreshCw, AlertTriangle, Lock, Copy, X } from 'lucide-react';
 import {
   Button,
   NeutralIconTile,
@@ -795,6 +795,11 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
     matches: (row, q) => matchesQuery(row.item, q, searchableFields),
     source: sourceOf,
     ...(showCustomizedFilter && !studioList ? { customized: (row: ItemRow) => markOf(row) !== null } : {}),
+    // objectstack#37359 — a type whose rows name the object they serve is
+    // narrowed to one object by `?targetObject=` (the import wizard's Manage).
+    ...(TARGET_OBJECT_TYPES.has(type)
+      ? { targetObject: (row: ItemRow) => (typeof row.item.targetObject === 'string' ? row.item.targetObject : undefined) }
+      : {}),
     // Only a KNOWN state filters: while the ledger is unread or unreadable, no
     // item is either active or inactive to this filter.
     ...(activation
@@ -807,6 +812,22 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
       : {}),
   };
   const filtered = applyListState(scopedItems, listState, rowReader, locale);
+  // objectstack#37359 — the object the list is narrowed to, shown as a chip
+  // whose × shows every object again.
+  const narrowedObject = rowReader.targetObject ? listState.targetObject : undefined;
+  const targetObjectChip = narrowedObject ? (
+    <Button
+      size="sm"
+      variant="secondary"
+      className="h-8 gap-1.5 rounded-full px-3 text-xs"
+      onClick={() => updateListState({ targetObject: undefined })}
+      aria-label={tFormat('engine.list.targetObject.clear', locale, { object: narrowedObject })}
+      data-testid="metadata-list-target-object"
+    >
+      {tFormat('engine.list.targetObject', locale, { object: narrowedObject })}
+      <X className="h-3 w-3" aria-hidden="true" />
+    </Button>
+  ) : null;
   // objectstack#36903 — a host that says what its empty list means (the
   // package-less scope, whose list is its source filter's narrowing of the
   // environment's rows) reads an unsearched, empty list as empty, not as a
@@ -1485,6 +1506,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
           data-testid="metadata-list-search"
         />
       </div>
+      {targetObjectChip}
       {activation && (
         <Select value={statusFilter} onValueChange={(v) => updateListState({ status: v as typeof statusFilter })}>
           <SelectTrigger className="h-8 w-auto gap-1.5 text-sm" data-testid="catalog-status-filter">
@@ -1538,6 +1560,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
               data-testid="metadata-list-search"
             />
           </div>
+          {targetObjectChip}
           <Select value={sourceFilter} onValueChange={(v) => updateListState({ source: v as MetadataListState['source'] })}>
             {/* Under Setup the source select is a filter chip (objectui#12606). */}
             <SelectTrigger
@@ -1916,6 +1939,12 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
 const CHANGED_COLUMN = '__changed';
 const SOURCE_COLUMN = '__source';
 const CONTROLS_COLUMN = '__controls';
+
+/**
+ * objectstack#37359 — the types whose rows name the object they serve in a
+ * `targetObject` key, which `?targetObject=` narrows the list to.
+ */
+const TARGET_OBJECT_TYPES: ReadonlySet<string> = new Set(['mapping']);
 
 /** Rows per page of the list. */
 const LIST_PAGE_SIZE = 50;
