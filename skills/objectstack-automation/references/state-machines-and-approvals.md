@@ -222,11 +222,11 @@ an id that does not exist gets.
 | `department` | A department + all descendant departments |
 | `manager`    | The submitter's manager (`sys_user.manager_id`) |
 | `field`      | User id read from a record field (`value` = field name). Resolved against the record's **live** state at node entry, so a field written mid-flow routes correctly; a multi-select user field fans out into one approver per user |
-| `queue`      | Members of ownership queue `value` at node entry; an empty queue adds nobody. In a packaged flow, see below |
+| `queue`      | Members of ownership queue `value` at node entry; an empty queue adds nobody. A packaged flow: below |
 | `expression` | A **CEL expression** resolved at node entry (`value` = the expression string) — see **Dynamic approvers** below. The optional `resolveAs: 'user'(default) \| 'department' \| 'position' \| 'team'` re-expands each resolved id through the graph |
 
 **A packaged flow's `queue` approver** (ADR-0150 D3) resolves `value` as a
-packaged assignment rule does (SKILL.md § Assignment rules), from the package
+packaged assignment rule does (examples-flows.md § Assignment rules), from the package
 whose flow body runs; a disabled package holds none. `acme.deals` naming
 `acme.crm`'s `crm_finance` declares `dependencies: { 'acme.crm': '^1.0.0' }`.
 Refused (`outside-closure`, `ambiguous-in-closure`), the node opens no request:

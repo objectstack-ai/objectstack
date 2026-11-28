@@ -16,7 +16,11 @@
  *    (`~all`) name the scope; they are not rows of the list (item 3).
  *  - **Read-only** (decision 8). A package the person cannot write to shows a
  *    lock beside its name, and its row says so; the lock's tooltip is the
- *    reason. No list carries a banner for it.
+ *    reason. No list carries a banner for it. The reason is not the tooltip's
+ *    alone (objectstack#37687): it is the lock's accessible name, and the
+ *    trigger's accessible description, which is what a screen reader reads at
+ *    the button (a button's contents are not read one by one). The folded
+ *    column draws no lock, and the trigger says the reason there too.
  *  - **The list.** The packages Studio can open (`fetchPackages`), kernel ones
  *    left out (ADR-0016 §3.8), a `<base>.custom` pair folded under its base
  *    (ADR-0146 D3). A search field filters it. Picking a package opens that
@@ -190,6 +194,8 @@ export function StudioPackageSwitcher({
         packageId);
   const ScopeIcon = scope === 'all' ? KeyRound : Building2;
   const readOnlyHint = t('engine.studio.pkg.readonlyHint', locale);
+  const openReadOnly = packageId !== null && readOnly;
+  const readOnlyReasonId = React.useId();
 
   const pick = (id: string) => {
     setOpen(false);
@@ -225,6 +231,7 @@ export function StudioPackageSwitcher({
           data-testid="studio-pkg-switcher"
           data-package={packageId ?? undefined}
           aria-label={`${t('engine.studio.pkg.switcher', locale)}: ${openLabel}`}
+          aria-describedby={openReadOnly ? readOnlyReasonId : undefined}
           title={openLabel}
           className={cn(
             'flex h-8 min-w-0 items-center gap-2 rounded-md text-left text-sm font-medium text-sidebar-foreground outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[state=open]:bg-sidebar-accent',
@@ -232,16 +239,23 @@ export function StudioPackageSwitcher({
           )}
         >
           {mark}
+          {/* objectstack#37687 — the trigger's description: why the open package
+              cannot be edited. Never drawn: the lock is what a sighted author sees. */}
+          {openReadOnly && (
+            <span id={readOnlyReasonId} data-testid="studio-pkg-readonly-reason" className="sr-only">
+              {readOnlyHint}
+            </span>
+          )}
           {!compact && (
             <>
               <span data-testid="studio-pkg-switcher-name" className="min-w-0 truncate">
                 {openLabel}
               </span>
-              {packageId !== null && readOnly && (
+              {openReadOnly && (
                 <span
                   data-testid="studio-pkg-readonly"
                   role="img"
-                  aria-label={t('engine.studio.pkg.readonly', locale)}
+                  aria-label={readOnlyHint}
                   title={readOnlyHint}
                   className="inline-flex shrink-0 text-muted-foreground"
                 >

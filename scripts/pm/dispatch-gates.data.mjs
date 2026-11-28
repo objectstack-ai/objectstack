@@ -977,8 +977,10 @@ export const ESCAPABLE_LITERAL_LEDGER_ROWS = Object.freeze([
  *     published migrations subpath does NOT qualify as a repair of anything:
  *     that import is a syntactic reach, not a reading of the entries' prose
  *     (see `SPEC_MIGRATION_ENTRY_ROOTS`).
- *   - the four key-set entries (field-schema, object-reference, served-type,
- *     report-inspector): each is deletable on its own, when its pin's table or
+ *   - the ten key-set entries (field-schema, object-reference, served-type,
+ *     report-inspector, served-row, dashboard-widget-options, datasource-pool,
+ *     chart-axis, chart-axis-presentation, index-console):
+ *     each is deletable on its own, when its pin's table or
  *     count moves next to the schema (the spec package's own suite then reds
  *     on the key it was not told about), or when a workflow runs its test as a
  *     step of its own under an invocation the discovery reads; and when the
@@ -986,7 +988,7 @@ export const ESCAPABLE_LITERAL_LEDGER_ROWS = Object.freeze([
  *     deleted, its binding goes STALE by itself. ⛔ Widening one to every test
  *     that reads a schema's shape does NOT qualify as a repair: the others
  *     check that a key they read is declared, which a new key cannot red, and
- *     only these four pin a whole set (see `SERVED_KEY_SET_PINS`). ⛔ Nor does
+ *     only these pin a whole set (see `SERVED_KEY_SET_PINS`). ⛔ Nor does
  *     falling back to a path match on the declaring files: four in five edits
  *     there leave the key set alone, and each would owe a closure build for
  *     nothing.
@@ -1368,7 +1370,7 @@ export const CHANGE_KIND_ROWS = [
     ],
   },
   {
-    kind: "changes FieldSchema's or ObjectSchema's KEY SET (a key added, removed or renamed in either schema or in the protection fields both spread, read from the DIFF against the merge base)",
+    kind: "changes FieldSchema's or ObjectSchema's KEY SET, or one of the nested key sets the same test classifies (InlineGridColumnSchema, ListColumnSchema, ColumnPrefixSchema, ColumnSummaryConfigSchema, or the lookupAutofill pair declared inline in FieldSchema): a key added, removed or renamed in any of them or in the protection fields both top-level schemas spread, read from the DIFF against the merge base",
     matches: 'object-reference-key-set',
     gates: [
       {
@@ -1376,12 +1378,12 @@ export const CHANGE_KIND_ROWS = [
         ciJob: 'Test Core',
         ciRunner: 'set -- pnpm turbo run test',
         ciSubset: 'packages/metadata-core/src/object-schema-fls-references.test.ts',
-        why: "it holds FIELD_REFERENCE_POSITIONS equal to FieldSchema's declared keys, and OBJECT_REFERENCE_POSITIONS equal to ObjectSchema's (less `fields`, the projection itself), both directions, so a key added, removed or renamed in either schema reds it until the field-level-security scrub says whether the key can name another field. It is a metadata-core test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config does NOT alias the spec package, so the test reads the BUILT spec dist and a stale dist answers green for your edit: build the closure first, pnpm --filter '@objectstack/metadata-core^...' build . Repair by classifying the key in the table for its schema (a changeset entry for the package is owed with it)",
+        why: "it holds FIELD_REFERENCE_POSITIONS equal to FieldSchema's declared keys, and OBJECT_REFERENCE_POSITIONS equal to ObjectSchema's (less `fields`, the projection itself), both directions, and five nested tables the same way (INLINE_COLUMN_POSITIONS for the inline grid column, LIST_COLUMN_POSITIONS, COLUMN_PREFIX_POSITIONS and COLUMN_SUMMARY_POSITIONS for the list column and its prefix and summary, LOOKUP_AUTOFILL_PAIR_POSITIONS for a lookupAutofill pair), so a key added, removed or renamed in any of those schemas reds it until the field-level-security scrub says whether the key can name another field. It is a metadata-core test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config does NOT alias the spec package, so the test reads the BUILT spec dist and a stale dist answers green for your edit: build the closure first, pnpm --filter '@objectstack/metadata-core^...' build . Repair by classifying the key in the table for its schema (a changeset entry for the package is owed with it)",
       },
     ],
   },
   {
-    kind: "changes the top-level KEY SET of a metadata type the protocol's property-count pins count (action, agent, app, dashboard, dataset, field, flow, hook, object, page, position, report, skill or tool: a key added, removed or renamed in the type's schema or in the protection fields or override declaration it spreads, read from the DIFF against the merge base)",
+    kind: "changes the top-level KEY SET of a metadata type the protocol's property-count pins count (action, agent, app, dashboard, dataset, field, flow, hook, object, page, position, report, skill or tool: a key added, removed or renamed in the type's schema or in the protection fields or override declaration it spreads), or the member list of the `view` union (an arm added, removed or renamed in VIEW_METADATA_MEMBERS), read from the DIFF against the merge base",
     matches: 'served-type-key-set',
     gates: [
       {
@@ -1389,7 +1391,7 @@ export const CHANGE_KIND_ROWS = [
         ciJob: 'Test Core',
         ciRunner: 'set -- pnpm turbo run test',
         ciSubset: 'packages/metadata-protocol/src/protocol.meta-types-degenerate-derivation.test.ts',
-        why: "its CARD_PROPERTY_COUNTS control counts the top-level properties the protocol serves for thirteen metadata types, and a sibling case counts `action`'s, so a key added to or removed from one of those schemas, or from the protection fields or override declaration they spread, moves a count by one and reds it until the pin is moved with a line naming the key. A rename moves no count, and the row still names the test for one: the question it answers is the key set, read the same way for every pin. It is a metadata-protocol test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config aliases only the sdui-parser, so the spec and six other workspace packages are read from their BUILT dist and a stale one answers for your edit: build the closure first, pnpm --filter '@objectstack/metadata-protocol^...' build . Repair by moving that type's count and its comment line in the test",
+        why: "its CARD_PROPERTY_COUNTS control counts the top-level properties the protocol serves for thirteen metadata types, and a sibling case counts `action`'s, so a key added to or removed from one of those schemas, or from the protection fields or override declaration they spread, moves a count by one and reds it until the pin is moved with a line naming the key; a sibling control holds `view` to a four-arm union, so an arm added to or removed from the union's member record reds it the same way. A rename moves no count, and the row still names the test for one: the question it answers is the key set, read the same way for every pin. It is a metadata-protocol test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config aliases only the sdui-parser, so the spec and six other workspace packages are read from their BUILT dist and a stale one answers for your edit: build the closure first, pnpm --filter '@objectstack/metadata-protocol^...' build . Repair by moving that type's count and its comment line in the test",
       },
     ],
   },
@@ -1402,6 +1404,80 @@ export const CHANGE_KIND_ROWS = [
         ciJob: 'Test UI',
         ciRunner: 'pnpm --dir ui exec vitest run',
         why: "its coverage case holds a maximal report fixture plus a named exclusion list (the protection fields and the override declaration, read from the spec, and two keys named in the test) equal to the top-level properties of ReportSchema's JSON Schema, so a key added, removed or renamed in ReportSchema itself reds it until the key joins the fixture with a valid non-joined value or the exclusions with its reason. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by adding the key to the test's MAXIMAL fixture or to its EXCLUDED set with the reason",
+      },
+    ],
+  },
+  {
+    kind: "changes the KEY SET of a served repeater row the protocol's unauthorable-columns pins hold whole (PageComponentSchema, the `page.regions[].components` row, or DashboardWidgetSchema, the `dashboard.widgets` row: a key added, removed or renamed, tombstones included), or the member list of the `view` union (VIEW_METADATA_MEMBERS), read from the DIFF against the merge base",
+    matches: 'served-row-key-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/metadata-protocol exec vitest run src/protocol.meta-types-unauthorable-columns.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/metadata-protocol/src/protocol.meta-types-unauthorable-columns.test.ts',
+        why: "its control counts the pre-strip `page.regions[].components` row at a fixed number of columns (the live ones plus the two tombstones) and holds the served row equal to a named list of the live ones, holds the `dashboard.widgets` row equal to a named list both before and after the strip, and holds `view` to a four-arm union, so a key added to, removed from or renamed in PageComponentSchema or DashboardWidgetSchema, or an arm added to or removed from the `view` union, reds it until the count or the list moves with the key. It is a metadata-protocol test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config aliases only the sdui-parser, so the spec and the other workspace packages are read from their BUILT dist and a stale one answers for your edit: build the closure first, pnpm --filter '@objectstack/metadata-protocol^...' build . Repair by moving the count or the named column list in the test, with the key",
+      },
+    ],
+  },
+  {
+    kind: "changes DashboardWidgetOptionsSchema's KEY SET (a key added, removed or renamed in the widget options schema, read from the DIFF against the merge base)",
+    matches: 'dashboard-widget-options-key-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/plugin-dashboard/src/__tests__/dashboard-widget-options-census.test.ts',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "its census holds every key DashboardWidgetOptionsSchema declares to the accepted widget option keys (CONSUMED_WIDGET_OPTION_KEYS, from the sdui-parser) and every accepted key back to the schema, both directions, so a key added to or removed from the widget options schema reds it until the renderer accepts the key or stops accepting it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by accepting the key in CONSUMED_WIDGET_OPTION_KEYS (or dropping it there), with the read site that justifies it",
+      },
+    ],
+  },
+  {
+    kind: "changes the KEY SET of DatasourceSchema's inline `pool` block (a key added, removed or renamed in the pool object, read from the DIFF against the merge base)",
+    matches: 'datasource-pool-key-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/service-datasource exec vitest run src/__tests__/datasource-pool-support.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/services/service-datasource/src/__tests__/datasource-pool-support.test.ts',
+        why: "it holds the pool block's declared keys equal to a literal list, in order, and partitions them into the keys the mongodb arm reads and the keys it refuses as unread, so a key added to, removed from or renamed in the pool object reds it until the list and the partition move with it. ⚠ The list is ordered and this row reads a set: a reorder alone also reds it and does not derive this row. It is a service-datasource test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config aliases core, metadata-core, objectql, platform-objects/system and two drivers to source, NOT the spec package, so the test reads the BUILT spec dist and a stale dist answers for your edit: build the closure first, pnpm --filter '@objectstack/service-datasource^...' build . Repair by moving the literal list and classifying the key as read or unread for each driver",
+      },
+    ],
+  },
+  {
+    kind: "changes ChartAxisSchema's KEY SET (a key added, removed or renamed in the chart axis schema a chart config's x and y axes use, read from the DIFF against the merge base)",
+    matches: 'chart-axis-key-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/plugin-charts/src/normalizeChartSchema.specAxisKeys-7690.test.ts',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it holds a hand-kept sample of one value per axis key equal to ChartAxisSchema's declared keys, and the chart normalizer's output axis equal to them too, so a key added to, removed from or renamed in the axis schema reds it until the sample carries the key and the normalizer forwards it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by adding the key to this test's SAMPLE and forwarding it in the chart normalizer; its sibling normalizeChartSchema.xAxisPresentationGate-10516.test.ts keeps a SAMPLE of its own over the same keys (the chart-axis presentation row names it), so add the key there too",
+      },
+    ],
+  },
+  {
+    kind: "changes ChartAxisSchema's KEY SET as the x-axis presentation gate holds it (a key added, removed or renamed in the chart axis schema, `field` aside, read from the DIFF against the merge base)",
+    matches: 'chart-axis-presentation-key-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/plugin-charts/src/normalizeChartSchema.xAxisPresentationGate-10516.test.ts',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it holds a hand-kept sample of one value per presentation key equal to ChartAxisSchema's declared keys less `field` (the data key the x axis hoists), and drives each key through the chart normalizer's x axis, so a key added to, removed from or renamed in the axis schema reds it until its sample carries the key and the normalizer keeps the x-axis object for it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by adding the key to this test's SAMPLE and keeping it in the chart normalizer's x axis; its sibling normalizeChartSchema.specAxisKeys-7690.test.ts keeps a SAMPLE of its own over the same keys (the chart-axis row names it), so add the key there too",
+      },
+    ],
+  },
+  {
+    kind: "changes IndexSchema's KEY SET (a key added, removed or renamed in the object index schema `object.indexes[]` uses, read from the DIFF against the merge base)",
+    matches: 'index-console-key-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/EmbeddedItemEditor.indexFallback.test.tsx',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it holds the console index editor's fallback properties equal to IndexSchema's authorable keys (every declared key some probe value parses), so a key added to the index schema reds it until the editor offers a control for it, and a removed or renamed one reds it until the control goes. ⚠ A key retired in place (a tombstone) leaves the declared set alone and still reds it, and this row reads the declared set, so it does not derive on a retirement alone. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by adding the key's control to the console's index schema properties (or removing it)",
       },
     ],
   },
@@ -1457,8 +1533,28 @@ export const SPEC_MIGRATION_ENTRY_ROOTS = Object.freeze([
  * the strict object `ObjectSchema` assigns its methods onto; `action` is the body of the `actionObject` factory the
  * schema refines. A spread reads as one member (`...` and its name, or its source text when the operand is not a bare
  * name: a cast, a conditional, an inline literal), so a new spread in a shape is a change, and the spread object's own
- * members are judged on its own row; the self-test holds every spread a type declares to a row here, so a member
- * object nobody watches cannot join a shape quietly.
+ * members are judged on its own row. The self-test holds every spread ANY row here declares (a type's, a nested
+ * schema's, or one member object spread inside another) to a row of its own, and the engine follows a spread through
+ * a spread row it reaches. ⚠ Where that holds: the dispatch-gates self-test runs on a PR only when the PR changes a
+ * path in its lint.yml read set, which the declaring spec files are not, so a PR that only adds an unwatched spread
+ * to a shape is green on its own checks (the row it edits still derives its pin for that diff, the spread being a
+ * new member); the census first reds on main's push run, or the scheduled run, after it lands, and that red is the
+ * lane's to fix. A member object nobody watches cannot STAY in a shape quietly; it can land once.
+ *
+ * A row with a `schema` is a NESTED key set some test outside the spec package holds whole: a schema declared inside
+ * a served type's shape, or the member record of the `view` union (whose arm count two tests pin). A named nested
+ * schema is read like a type, its own `strictObject` (or `z.object`) literal. A schema declared INLINE (no binding of
+ * its own) is read through `within`: the enclosing declaration, then one step per level naming the member and the
+ * call inside that member's value whose literal is the key set. The `lookupAutofill` pair is that case: it has no
+ * name, it is the `strictObject` inside FieldSchema's `lookupAutofill` member, so its row is FieldSchema's
+ * declaration plus that one step, and a key added to the pair moves the pair's row and not FieldSchema's (whose
+ * members are unchanged), while a key added to FieldSchema moves FieldSchema's and not the pair's. The datasource
+ * `pool` block is the same shape and is read the same way, so the inline case is one mechanism, not a row-specific
+ * reader. The `view` arm count is read from VIEW_METADATA_MEMBERS, the record the union maps VIEW_METADATA_BRANCHES
+ * over: its `satisfies` clause over the branch type refuses a missing and an excess key, so in a tree that type-checks
+ * the record's keys ARE the arms (the self-test holds the two lists equal on the live tree). A schema nested one level
+ * further than any row reads is outside this table, and a change there derives
+ * nothing: the rows are the measured population (`SERVED_KEY_SET_PINS` says how it was found), never every schema.
  *
  * Fourteen types, the thirteen `CARD_PROPERTY_COUNTS` counts in the metadata-protocol test plus `action`, whose count
  * the same file pins in a case of its own; the self-test holds each type's expanded key count equal to the number its
@@ -1488,12 +1584,39 @@ export const SERVED_KEY_SET_DECLARATIONS = Object.freeze([
   Object.freeze({ type: 'tool', path: 'packages/spec/src/ai/tool.zod.ts', declares: 'ToolSchema', call: 'strictObject', argument: 1 }),
   Object.freeze({ spread: 'MetadataProtectionFields', path: 'packages/spec/src/kernel/metadata-protection.zod.ts', declares: 'MetadataProtectionFields', call: null, argument: 0 }),
   Object.freeze({ spread: 'OverrideDeclarationFields', path: 'packages/spec/src/kernel/override-declaration.zod.ts', declares: 'OverrideDeclarationFields', call: null, argument: 0 }),
+  Object.freeze({ schema: 'InlineGridColumnSchema', path: 'packages/spec/src/data/field.zod.ts', declares: 'InlineGridColumnSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({
+    schema: 'FieldSchema.lookupAutofill',
+    path: 'packages/spec/src/data/field.zod.ts',
+    declares: 'FieldSchema',
+    call: 'strictObject',
+    argument: 1,
+    within: Object.freeze([Object.freeze({ member: 'lookupAutofill', call: 'strictObject', argument: 1 })]),
+  }),
+  Object.freeze({ schema: 'ListColumnSchema', path: 'packages/spec/src/ui/view.zod.ts', declares: 'ListColumnSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'ColumnPrefixSchema', path: 'packages/spec/src/ui/view.zod.ts', declares: 'ColumnPrefixSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'ColumnSummaryConfigSchema', path: 'packages/spec/src/ui/view.zod.ts', declares: 'ColumnSummaryConfigSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'VIEW_METADATA_MEMBERS', path: 'packages/spec/src/ui/view.zod.ts', declares: 'VIEW_METADATA_MEMBERS', call: null, argument: 0 }),
+  Object.freeze({ schema: 'PageComponentSchema', path: 'packages/spec/src/ui/page.zod.ts', declares: 'PageComponentSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'DashboardWidgetSchema', path: 'packages/spec/src/ui/dashboard.zod.ts', declares: 'DashboardWidgetSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'ChartAxisSchema', path: 'packages/spec/src/ui/chart.zod.ts', declares: 'ChartAxisSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'IndexSchema', path: 'packages/spec/src/data/object.zod.ts', declares: 'IndexSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'DashboardWidgetOptionsSchema', path: 'packages/spec/src/ui/dashboard.zod.ts', declares: 'DashboardWidgetOptionsSchema', call: 'z.object', argument: 0 }),
+  Object.freeze({
+    schema: 'DatasourceSchema.pool',
+    path: 'packages/spec/src/data/datasource.zod.ts',
+    declares: 'DatasourceSchema',
+    call: 'strictObject',
+    argument: 1,
+    within: Object.freeze([Object.freeze({ member: 'pool', call: 'strictObject', argument: 1 })]),
+  }),
 ]);
 
 /**
  * The whole-set pins outside the spec package, keyed by the change-kind predicate each `CHANGE_KIND_ROWS` row names
  * (the engine binds one predicate per key): `types` are the served types whose key set the row's test holds whole,
- * and `throughSpreads` says whether a change to a member object those types spread is a change the test sees.
+ * `schemas` the nested key sets it holds whole (a `SERVED_KEY_SET_DECLARATIONS` row's `schema`), and
+ * `throughSpreads` says whether a change to a member object those declarations spread is a change the test sees.
  *
  * A pin is here when a key ADDED to the type reds it: a table both ways, a count, or a fixture held equal to the
  * property list. Found the way the field pins were, measured at e69fa46d over every tracked test outside
@@ -1505,15 +1628,54 @@ export const SERVED_KEY_SET_DECLARATIONS = Object.freeze([
  * them from the spec, hence `throughSpreads: false`). The rest check that a key they read is declared, or that a
  * spelling is absent (the lint declared-key guards, the ui accept sets, the position row builder), or compare two
  * derivations of one schema (the MCP authoring contract); a new key cannot red them, so they are not pins.
+ *
+ * The NESTED pins, measured at 4cb162bf over the 14746 tracked test files outside `packages/spec`, by search, not from
+ * a list: the files that import the spec package and enumerate a schema's keys (`Object.keys` of a shape or a JSON
+ * Schema `properties` map, a declared-keys or shape-keys helper, `.keyof()`, or the length of an `anyOf` or `options`
+ * list) were narrowed to the assertions that compare such an enumeration whole (an equality, a count, or a filter that
+ * must come back empty). What was READ, and so what this table claims: every hit under `packages/`, and under `ui/`
+ * only the files named here. ⚠ The rest of the `ui/` half is NOT measured (a partial review pass turned up more whole-set
+ * holders outside `ui/packages/types`, spec-parity files included), so this is not a census of `ui/`; #38362 carries
+ * the re-measure. In the class this table serves (a schema nested in a metadata type's declaration, or a served
+ * union's member list, held whole so a key ADDED reds it), the rows read eleven key sets and one arm count:
+ * metadata-core's five nested reference tables (the inline grid column, the list column and its prefix and summary, the
+ * lookupAutofill pair), metadata-protocol's four-arm `view` controls (in the property-count test and the
+ * unauthorable-columns test), the unauthorable-columns test's two repeater rows (the page component row and the
+ * dashboard widget row), the ui dashboard census of the widget options, service-datasource's pool block, the two ui
+ * chart normalizer tests that each keep a sample over ChartAxisSchema's keys (the axis keys test and the x-axis
+ * presentation gate, a chart config's axes), and the console index editor's fallback properties (IndexSchema's
+ * authorable keys, under `object.indexes[]`). Read and NOT in this table, carried by #38362: the action inspector's
+ * script-body census (`ActionDefaultInspector.scriptBodyLanguage-11921.test.tsx`), whose language set has no record
+ * to read (the two arm key sets are named declarations a row could read, left to that card with the set); the ui
+ * spec-parity battery under `ui/packages/types`, whose walkers compare many spec schemas to the ui mirrors at once;
+ * whole-set pins over schemas that are not nested in a metadata type (the template manifest, the email service
+ * config, the flow clone request, the engine option schemas, the explain operation enum's values); and the TOMBSTONE
+ * sets the unauthorable-columns test holds whole (a key retired in place moves no key set, so no row here can derive
+ * it).
  */
 export const SERVED_KEY_SET_PINS = Object.freeze({
   'field-schema-key-set': Object.freeze({ types: Object.freeze(['field']), throughSpreads: true }),
-  'object-reference-key-set': Object.freeze({ types: Object.freeze(['field', 'object']), throughSpreads: true }),
+  'object-reference-key-set': Object.freeze({
+    types: Object.freeze(['field', 'object']),
+    schemas: Object.freeze(['InlineGridColumnSchema', 'FieldSchema.lookupAutofill', 'ListColumnSchema', 'ColumnPrefixSchema', 'ColumnSummaryConfigSchema']),
+    throughSpreads: true,
+  }),
   'served-type-key-set': Object.freeze({
     types: Object.freeze(['action', 'agent', 'app', 'dashboard', 'dataset', 'field', 'flow', 'hook', 'object', 'page', 'position', 'report', 'skill', 'tool']),
+    schemas: Object.freeze(['VIEW_METADATA_MEMBERS']),
     throughSpreads: true,
   }),
   'report-inspector-key-set': Object.freeze({ types: Object.freeze(['report']), throughSpreads: false }),
+  'served-row-key-set': Object.freeze({
+    types: Object.freeze([]),
+    schemas: Object.freeze(['PageComponentSchema', 'DashboardWidgetSchema', 'VIEW_METADATA_MEMBERS']),
+    throughSpreads: true,
+  }),
+  'dashboard-widget-options-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['DashboardWidgetOptionsSchema']), throughSpreads: true }),
+  'datasource-pool-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['DatasourceSchema.pool']), throughSpreads: true }),
+  'chart-axis-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ChartAxisSchema']), throughSpreads: true }),
+  'chart-axis-presentation-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ChartAxisSchema']), throughSpreads: true }),
+  'index-console-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['IndexSchema']), throughSpreads: true }),
 });
 
 /**
