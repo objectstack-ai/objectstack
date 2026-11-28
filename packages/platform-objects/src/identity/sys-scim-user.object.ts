@@ -31,7 +31,7 @@ export const SysScimUser = ObjectSchema.create({
   protection: {
     lock: 'full',
     reason: 'Identity table managed by better-auth (@better-auth/scim) — see ADR-0134.',
-    docsUrl: 'https://objectstack.ai/docs/references/shared/protection',
+    docsUrl: 'https://objectstack.ai/docs/permissions/locked-items',
   },
   description: 'Per-connection projection of an IdP-provisioned user (SCIM 2.0 /Users)',
   displayNameField: 'user_name',

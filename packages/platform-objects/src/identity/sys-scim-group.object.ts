@@ -30,7 +30,7 @@ export const SysScimGroup = ObjectSchema.create({
   protection: {
     lock: 'full',
     reason: 'Identity table managed by better-auth (@better-auth/scim) — see ADR-0134.',
-    docsUrl: 'https://objectstack.ai/docs/references/shared/protection',
+    docsUrl: 'https://objectstack.ai/docs/permissions/locked-items',
   },
   description: 'IdP-pushed SCIM 2.0 groups, scoped per provisioning connection',
   displayNameField: 'display_name',

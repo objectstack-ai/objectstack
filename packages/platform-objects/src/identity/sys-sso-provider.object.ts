@@ -65,7 +65,7 @@ export const SysSsoProvider = ObjectSchema.create({
   protection: {
     lock: 'full',
     reason: 'Identity table managed by better-auth (@better-auth/sso) — see ADR-0135 D6.',
-    docsUrl: 'https://objectstack.ai/docs/references/shared/protection',
+    docsUrl: 'https://objectstack.ai/docs/permissions/locked-items',
   },
   description: 'External SSO identity providers (OIDC / SAML) this system federates login to',
   displayNameField: 'provider_id',
