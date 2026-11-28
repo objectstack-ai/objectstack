@@ -977,9 +977,9 @@ export const ESCAPABLE_LITERAL_LEDGER_ROWS = Object.freeze([
  *     published migrations subpath does NOT qualify as a repair of anything:
  *     that import is a syntactic reach, not a reading of the entries' prose
  *     (see `SPEC_MIGRATION_ENTRY_ROOTS`).
- *   - the nine key-set entries (field-schema, object-reference, served-type,
+ *   - the ten key-set entries (field-schema, object-reference, served-type,
  *     report-inspector, served-row, dashboard-widget-options, datasource-pool,
- *     chart-axis, index-console):
+ *     chart-axis, chart-axis-presentation, index-console):
  *     each is deletable on its own, when its pin's table or
  *     count moves next to the schema (the spec package's own suite then reds
  *     on the key it was not told about), or when a workflow runs its test as a
@@ -1453,7 +1453,19 @@ export const CHANGE_KIND_ROWS = [
         name: 'pnpm --dir ui exec vitest run packages/plugin-charts/src/normalizeChartSchema.specAxisKeys-7690.test.ts',
         ciJob: 'Test UI',
         ciRunner: 'pnpm --dir ui exec vitest run',
-        why: "it holds a hand-kept sample of one value per axis key equal to ChartAxisSchema's declared keys, and the chart normalizer's output axis equal to them too, so a key added to, removed from or renamed in the axis schema reds it until the sample carries the key and the normalizer forwards it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by adding the key to the test's SAMPLE and forwarding it in the chart normalizer",
+        why: "it holds a hand-kept sample of one value per axis key equal to ChartAxisSchema's declared keys, and the chart normalizer's output axis equal to them too, so a key added to, removed from or renamed in the axis schema reds it until the sample carries the key and the normalizer forwards it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by adding the key to this test's SAMPLE and forwarding it in the chart normalizer; its sibling normalizeChartSchema.xAxisPresentationGate-10516.test.ts keeps a SAMPLE of its own over the same keys (the chart-axis presentation row names it), so add the key there too",
+      },
+    ],
+  },
+  {
+    kind: "changes ChartAxisSchema's KEY SET as the x-axis presentation gate holds it (a key added, removed or renamed in the chart axis schema, `field` aside, read from the DIFF against the merge base)",
+    matches: 'chart-axis-presentation-key-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/plugin-charts/src/normalizeChartSchema.xAxisPresentationGate-10516.test.ts',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it holds a hand-kept sample of one value per presentation key equal to ChartAxisSchema's declared keys less `field` (the data key the x axis hoists), and drives each key through the chart normalizer's x axis, so a key added to, removed from or renamed in the axis schema reds it until its sample carries the key and the normalizer keeps the x-axis object for it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by adding the key to this test's SAMPLE and keeping it in the chart normalizer's x axis; its sibling normalizeChartSchema.specAxisKeys-7690.test.ts keeps a SAMPLE of its own over the same keys (the chart-axis row names it), so add the key there too",
       },
     ],
   },
@@ -1621,22 +1633,25 @@ export const SERVED_KEY_SET_DECLARATIONS = Object.freeze([
  * a list: the files that import the spec package and enumerate a schema's keys (`Object.keys` of a shape or a JSON
  * Schema `properties` map, a declared-keys or shape-keys helper, `.keyof()`, or the length of an `anyOf` or `options`
  * list) were narrowed to the assertions that compare such an enumeration whole (an equality, a count, or a filter that
- * must come back empty), then the hits were read: every hit under `packages/`, and under `ui/` every hit outside
- * `ui/packages/types` (the battery below was not read hit by hit). In the class this table serves (a schema nested in
- * a metadata type's declaration, or a served union's member list, held whole so a key ADDED reds it), eleven key sets
- * and one arm count: metadata-core's five nested reference tables (the inline grid column, the list column and its
- * prefix and summary, the lookupAutofill pair), metadata-protocol's four-arm `view` controls (in the property-count
- * test and the unauthorable-columns test), the unauthorable-columns test's two repeater rows (the page component row
- * and the dashboard widget row), the ui dashboard census of the widget options, service-datasource's pool block, the
- * ui chart normalizer's axis sample (ChartAxisSchema, under a chart config's axes) and the console index editor's
- * fallback properties (IndexSchema's authorable keys, under `object.indexes[]`). Found and NOT in this table, carried
- * by #38362 rather than read here: the ui spec-parity battery under `ui/packages/types`, whose walkers compare many
- * spec schemas to the ui mirrors at once; the action inspector's script-body census
- * (`ActionDefaultInspector.scriptBodyLanguage-11921.test.tsx`), which holds HookBodySchema's union arms, the language
- * set and each arm's keys, both ways, a union of arms with no member record to read, so no mechanical row; whole-set
- * pins over schemas that are not nested in a metadata type (the template manifest, the email service config, the flow
- * clone request, the engine option schemas, the explain operation enum's values); and the TOMBSTONE sets the
- * unauthorable-columns test holds whole (a key retired in place moves no key set, so no row here can derive it).
+ * must come back empty). What was READ, and so what this table claims: every hit under `packages/`, and under `ui/`
+ * only the files named here. ⚠ The rest of the `ui/` half is NOT measured (a partial review pass turned up more whole-set
+ * holders outside `ui/packages/types`, spec-parity files included), so this is not a census of `ui/`; #38362 carries
+ * the re-measure. In the class this table serves (a schema nested in a metadata type's declaration, or a served
+ * union's member list, held whole so a key ADDED reds it), the rows read eleven key sets and one arm count:
+ * metadata-core's five nested reference tables (the inline grid column, the list column and its prefix and summary, the
+ * lookupAutofill pair), metadata-protocol's four-arm `view` controls (in the property-count test and the
+ * unauthorable-columns test), the unauthorable-columns test's two repeater rows (the page component row and the
+ * dashboard widget row), the ui dashboard census of the widget options, service-datasource's pool block, the two ui
+ * chart normalizer tests that each keep a sample over ChartAxisSchema's keys (the axis keys test and the x-axis
+ * presentation gate, a chart config's axes), and the console index editor's fallback properties (IndexSchema's
+ * authorable keys, under `object.indexes[]`). Read and NOT in this table, carried by #38362: the action inspector's
+ * script-body census (`ActionDefaultInspector.scriptBodyLanguage-11921.test.tsx`), whose language set has no record
+ * to read (the two arm key sets are named declarations a row could read, left to that card with the set); the ui
+ * spec-parity battery under `ui/packages/types`, whose walkers compare many spec schemas to the ui mirrors at once;
+ * whole-set pins over schemas that are not nested in a metadata type (the template manifest, the email service
+ * config, the flow clone request, the engine option schemas, the explain operation enum's values); and the TOMBSTONE
+ * sets the unauthorable-columns test holds whole (a key retired in place moves no key set, so no row here can derive
+ * it).
  */
 export const SERVED_KEY_SET_PINS = Object.freeze({
   'field-schema-key-set': Object.freeze({ types: Object.freeze(['field']), throughSpreads: true }),
@@ -1659,6 +1674,7 @@ export const SERVED_KEY_SET_PINS = Object.freeze({
   'dashboard-widget-options-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['DashboardWidgetOptionsSchema']), throughSpreads: true }),
   'datasource-pool-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['DatasourceSchema.pool']), throughSpreads: true }),
   'chart-axis-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ChartAxisSchema']), throughSpreads: true }),
+  'chart-axis-presentation-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ChartAxisSchema']), throughSpreads: true }),
   'index-console-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['IndexSchema']), throughSpreads: true }),
 });
 
