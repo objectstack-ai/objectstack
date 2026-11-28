@@ -12256,6 +12256,15 @@ export function readBySpecMigrationEntryConsumers(path, roots = SPEC_MIGRATION_E
   return triggerListCovers(roots, path.replace(/^\.\//, '')) !== null;
 }
 
+// The member readers' sticky lookaheads: each is anchored at the offset `stickyAt` sets before every exec.
+const MEMBER_BARE_SPREAD = /\.\.\.\s*([A-Za-z_$][\w$.]*)\s*(?=[,}])/y;
+const MEMBER_NAMED = /(?:(?:get|set|async)\s+)?\*?\s*([A-Za-z_$][\w$]*)\s*\??\s*[:(,}<]/y;
+const stickyAt = (re, text, at) => {
+  re.lastIndex = at;
+  return re.exec(text);
+};
+const MEMBER_VALUE_HEAD = /([A-Za-z_$][\w$]*)\s*\??\s*:/y;
+
 /**
  * The members an object literal declares at its own depth, in source order: a key by its name (a quoted key by
  * its content), a spread of a bare name path as `...` and that path, any other spread (a parenthesised cast, a
@@ -12276,12 +12285,6 @@ export function readBySpecMigrationEntryConsumers(path, roots = SPEC_MIGRATION_E
  * member is a name followed by its colon, paren, comma or closing brace, so the cost is nil on every declaration this
  * reads today, and the live census in the self-test holds the read against both closure tables.
  */
-const MEMBER_BARE_SPREAD = /\.\.\.\s*([A-Za-z_$][\w$.]*)\s*(?=[,}])/y;
-const MEMBER_NAMED = /(?:(?:get|set|async)\s+)?\*?\s*([A-Za-z_$][\w$]*)\s*\??\s*[:(,}<]/y;
-const stickyAt = (re, text, at) => {
-  re.lastIndex = at;
-  return re.exec(text);
-};
 export function objectLiteralMembers(source, open, masked = maskCommentsAndLiterals(source)) {
   if (masked[open] !== '{') return null;
   const members = [];
@@ -12342,7 +12345,6 @@ export function objectLiteralMembers(source, open, masked = maskCommentsAndLiter
  * depth. Null when the literal declares no member by that plain name at its own depth (a quoted, computed or spread
  * member is not one), names it twice, or does not close: the caller reads that as a lost place.
  */
-const MEMBER_VALUE_HEAD = /([A-Za-z_$][\w$]*)\s*\??\s*:/y;
 export function objectLiteralMemberValue(masked, open, name) {
   if (masked[open] !== '{') return null;
   let depth = 0;

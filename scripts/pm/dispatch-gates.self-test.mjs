@@ -5657,7 +5657,8 @@ export function selfTest({ tier = 'full' } = {}) {
   // the ui report inspector's coverage case for report's own keys) or a NESTED
   // one (metadata-core's five nested reference tables, the `view` union's arm
   // count, the unauthorable-columns repeater rows, the ui widget options census,
-  // service-datasource's pool block), and CI runs them only inside Test Core's
+  // service-datasource's pool block, the ui chart axis sample, the console index
+  // editor's fallback properties), and CI runs them only inside Test Core's
   // package test task or the Test UI shards, so a card adding a key learned of
   // them a CI round after a green local ledger. One row per pin, each read from
   // the DIFF through its `SERVED_KEY_SET_PINS` entry: pinned here are the roster,
@@ -5675,17 +5676,20 @@ export function selfTest({ tier = 'full' } = {}) {
     'served-row-key-set': 'pnpm --filter @objectstack/metadata-protocol exec vitest run src/protocol.meta-types-unauthorable-columns.test.ts',
     'dashboard-widget-options-key-set': 'pnpm --dir ui exec vitest run packages/plugin-dashboard/src/__tests__/dashboard-widget-options-census.test.ts',
     'datasource-pool-key-set': 'pnpm --filter @objectstack/service-datasource exec vitest run src/__tests__/datasource-pool-support.test.ts',
+    'chart-axis-key-set': 'pnpm --dir ui exec vitest run packages/plugin-charts/src/normalizeChartSchema.specAxisKeys-7690.test.ts',
+    'index-console-key-set': 'pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/EmbeddedItemEditor.indexFallback.test.tsx',
   });
   const KS_JOB = Object.freeze({
     'field-schema-key-set': 'Test Core', 'object-reference-key-set': 'Test Core', 'served-type-key-set': 'Test Core', 'report-inspector-key-set': 'Test UI',
     'served-row-key-set': 'Test Core', 'dashboard-widget-options-key-set': 'Test UI', 'datasource-pool-key-set': 'Test Core',
+    'chart-axis-key-set': 'Test UI', 'index-console-key-set': 'Test UI',
   });
   const KS_NAMES = Object.values(KS_GATES);
   const ksEntry = CHANGE_KIND_GATES.filter((k) => k.gates.some((g) => KS_NAMES.includes(g.name)));
   const ksRows = CHANGE_KIND_ROWS.filter((r) => r.gates.some((g) => KS_NAMES.includes(g.name)));
   t('⭐ the pins table and the rows agree: one row per pin, named by the pin\'s key, each carrying exactly its one test, bound to its CI job',
     JSON.stringify(Object.keys(SERVED_KEY_SET_PINS)) === JSON.stringify(Object.keys(KS_GATES))
-      && ksRows.length === 7 && ksEntry.length === 7
+      && ksRows.length === 9 && ksEntry.length === 9
       && ksRows.every((r) => r.gates.length === 1 && KS_GATES[r.matches] === r.gates[0].name && KS_JOB[r.matches] === r.gates[0].ciJob));
   t('…and no pin names a type or a nested schema the reader has no row for (the load-time refusal\'s input is empty)', servedKeySetPinGaps().length === 0);
   t('CONTROL: a pin naming an undeclared type IS a gap, by pin and type',
@@ -5703,7 +5707,9 @@ export function selfTest({ tier = 'full' } = {}) {
       && SERVED_KEY_SET_PINS['served-row-key-set'].schemas.join() === 'PageComponentSchema,DashboardWidgetSchema,VIEW_METADATA_MEMBERS'
       && SERVED_KEY_SET_PINS['dashboard-widget-options-key-set'].schemas.join() === 'DashboardWidgetOptionsSchema'
       && SERVED_KEY_SET_PINS['datasource-pool-key-set'].schemas.join() === 'DatasourceSchema.pool'
-      && ['served-row-key-set', 'dashboard-widget-options-key-set', 'datasource-pool-key-set'].every((k) => SERVED_KEY_SET_PINS[k].types.length === 0));
+      && SERVED_KEY_SET_PINS['chart-axis-key-set'].schemas.join() === 'ChartAxisSchema'
+      && SERVED_KEY_SET_PINS['index-console-key-set'].schemas.join() === 'IndexSchema'
+      && ['served-row-key-set', 'dashboard-widget-options-key-set', 'datasource-pool-key-set', 'chart-axis-key-set', 'index-console-key-set'].every((k) => SERVED_KEY_SET_PINS[k].types.length === 0));
   // The member reader, pure.
   const olm = (src) => objectLiteralMembers(src, src.indexOf('{'));
   t('the member reader reads names, quoted keys, methods, shorthands and spreads at its own depth',
@@ -5837,6 +5843,8 @@ export function selfTest({ tier = 'full' } = {}) {
     'served-row-key-set': ['PageComponentSchema', 'DashboardWidgetSchema', 'VIEW_METADATA_MEMBERS'],
     'dashboard-widget-options-key-set': ['DashboardWidgetOptionsSchema'],
     'datasource-pool-key-set': ['DatasourceSchema.pool'],
+    'chart-axis-key-set': ['ChartAxisSchema'],
+    'index-console-key-set': ['IndexSchema'],
   });
   for (const row of SERVED_KEY_SET_DECLARATIONS.filter((d) => d.type !== undefined)) {
     const io = fkIo(ksTypeSrc(row, KS_SHAPE_ADDED) + ksSiblings(row.path), ksTypeSrc(row, KS_SHAPE) + ksSiblings(row.path));
@@ -5932,7 +5940,7 @@ export function selfTest({ tier = 'full' } = {}) {
   t('⭐ a key added to the protection fields derives the row pin once PageComponentSchema spreads them, read from its own members',
     ksFired(FK_PROT.path, pageWorld(true)).includes('served-row-key-set'));
   t('CONTROL: …and not while it does not', !ksFired(FK_PROT.path, pageWorld(false)).includes('served-row-key-set'));
-  const KS_NO_ROW_PATH = 'packages/spec/src/ui/chart.zod.ts';
+  const KS_NO_ROW_PATH = 'packages/spec/src/ui/action-params.zod.ts';
   t('CONTROL: a sibling spec file that declares no row derives no pin',
     !SERVED_KEY_SET_DECLARATIONS.some((d) => d.path === KS_NO_ROW_PATH) && ksFired(KS_NO_ROW_PATH, fkIo(FK_EDITS['a key added'][0], FK_BASE)).length === 0);
   // Through the rendering, with each pin's predicate bound to the fixture world.
@@ -5949,28 +5957,29 @@ export function selfTest({ tier = 'full' } = {}) {
   const ksBothIo = ksIoOf(Object.fromEntries([
     [FK_PATH, [FK_EDITS['a key added'][0], FK_BASE]], [REPORT.path, [ksTypeSrc(REPORT, KS_SHAPE_ADDED), ksTypeSrc(REPORT, KS_SHAPE)]],
     ksNestedEdit('PageComponentSchema'), ksNestedEdit('DashboardWidgetOptionsSchema'), ksNestedEdit('DatasourceSchema.pool'),
+    ksNestedEdit('ChartAxisSchema'), ksNestedEdit('IndexSchema'),
   ]));
   const ksBound = ksEntry.map((k) => ({ ...k, matches: (p) => changesServedKeySet(p, PIN[ksRows.find((r) => r.kind === k.kind).matches], ksBothIo) }));
-  const ksPaths = [FK_PATH, REPORT.path, ksRow('PageComponentSchema').path, ksRow('DashboardWidgetOptionsSchema').path, ksRow('DatasourceSchema.pool').path];
+  const ksPaths = [FK_PATH, REPORT.path, ...['PageComponentSchema', 'DashboardWidgetOptionsSchema', 'DatasourceSchema.pool', 'ChartAxisSchema', 'IndexSchema'].map((n) => ksRow(n).path)];
   const ksLines = changeKindLines(ksPaths, ksResolved, ksBound);
-  t('a field, a report, a page component, a widget options and a pool key-set change render all seven pins runnably, anchored on the delimiter', KS_NAMES.every((n) => ksLines.some((l) => l.includes(`- ${n}   —`))));
-  t('…each line states its build prerequisite as measured: none for driver-sql, the closure build for the four that read the spec dist, the job\'s seven-package build for the two ui tests',
+  t('a field, a report, a page component, a widget options, a pool, a chart axis and an index key-set change render all nine pins runnably, anchored on the delimiter', KS_NAMES.every((n) => ksLines.some((l) => l.includes(`- ${n}   —`))));
+  t('…each line states its build prerequisite as measured: none for driver-sql, the closure build for the four that read the spec dist, the job\'s seven-package build for the four ui tests',
     ksLines.some((l) => l.includes(KS_GATES['field-schema-key-set']) && /needs NO build/.test(l))
       && ksLines.some((l) => l.includes(KS_GATES['object-reference-key-set']) && l.includes("pnpm --filter '@objectstack/metadata-core^...' build"))
       && ksLines.some((l) => l.includes(KS_GATES['served-type-key-set']) && l.includes("pnpm --filter '@objectstack/metadata-protocol^...' build"))
       && ksLines.some((l) => l.includes(KS_GATES['served-row-key-set']) && l.includes("pnpm --filter '@objectstack/metadata-protocol^...' build"))
       && ksLines.some((l) => l.includes(KS_GATES['datasource-pool-key-set']) && l.includes("pnpm --filter '@objectstack/service-datasource^...' build"))
-      && ['report-inspector-key-set', 'dashboard-widget-options-key-set'].every((k) => ksLines.some((l) => l.includes(KS_GATES[k]) && /seven @objectstack packages/.test(l) && l.includes('--filter=@objectstack/sdui-parser...'))));
-  t('…and carries no tracker number in the text a dev is shown', ksLines.length === 14 && ksLines.every((l) => !/#\d{4,5}\b/.test(l)));
+      && ['report-inspector-key-set', 'dashboard-widget-options-key-set', 'chart-axis-key-set', 'index-console-key-set'].every((k) => ksLines.some((l) => l.includes(KS_GATES[k]) && /seven @objectstack packages/.test(l) && l.includes('--filter=@objectstack/sdui-parser...'))));
+  t('…and carries no tracker number in the text a dev is shown', ksLines.length === 18 && ksLines.every((l) => !/#\d{4,5}\b/.test(l)));
   const ksDerived = commandsFor({ kindGroups: changeKindGates(ksPaths, ksResolved, ksBound) });
-  t('the runnable union carries all seven', KS_NAMES.every((n) => ksDerived.includes(n)));
+  t('the runnable union carries all nine', KS_NAMES.every((n) => ksDerived.includes(n)));
   t('CONTROL: a describe-only edit renders none of them',
     changeKindLines([FK_PATH], ksResolved, ksEntry.map((k) => ({ ...k, matches: (p) => changesServedKeySet(p, PIN[ksRows.find((r) => r.kind === k.kind).matches], fkIo(FK_EDITS['a describe() reworded'][0], FK_BASE)) }))).length === 0);
   for (const gate of KS_NAMES) {
     const without = runReconciliation({ derived: ksDerived, record: parseRunRecord(ksDerived.filter((c) => c !== gate).map((c) => `${c} :: exit 0`).join('\n')) });
     t(`⭐ a run record carrying every derived command BUT ${gate.split(' ')[2]}'s pin is NOT ok, and names it unrun`, !without.ok && without.unrun.some((u) => u.command === gate));
   }
-  t('CONTROL: the same record WITH all seven is ok', runReconciliation({ derived: ksDerived, record: parseRunRecord(ksDerived.map((c) => `${c} :: exit 0`).join('\n')) }).ok);
+  t('CONTROL: the same record WITH all nine is ok', runReconciliation({ derived: ksDerived, record: parseRunRecord(ksDerived.map((c) => `${c} :: exit 0`).join('\n')) }).ok);
   const ksStale = changeKindLines(ksPaths, () => null, ksBound);
   t('an unresolvable binding renders each pin STALE, naming the job and what it lost (the file for a Test Core subset, the runner for the ui one)',
     ksEntry.every((k) => k.gates.every((g) => ksStale.filter((l) => l.includes(`⚠ ${g.name}: STALE`) && l.includes(`job named '${g.ciJob}…'`)
@@ -6075,6 +6084,18 @@ export function selfTest({ tier = 'full' } = {}) {
   const poolPinned = [...(/DatasourceSchema\.shape\.pool[^;]*;\s*expect\(declared\)\.toEqual\(\[([^\]]*)\]/.exec(POOL_PIN)?.[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]).sort();
   t(`⭐ LIVE census: the pool block's keys (${liveSet('DatasourceSchema.pool').length}) equal the list service-datasource's pin spells (${poolPinned.length})`,
     poolPinned.length > 0 && JSON.stringify(liveSet('DatasourceSchema.pool')) === JSON.stringify(poolPinned));
+  const AXIS_PIN = maskComments(readFileSync(nodePath.join(ROOT, 'ui/packages/plugin-charts/src/normalizeChartSchema.specAxisKeys-7690.test.ts'), 'utf8'));
+  const axisSample = declaredKeySet(AXIS_PIN, { declares: 'SAMPLE', call: null, argument: 0 }) ?? [];
+  t(`⭐ LIVE census: ChartAxisSchema's keys (${liveSet('ChartAxisSchema').length}) equal the chart normalizer pin's SAMPLE keys (${axisSample.length}), which its own test holds equal to the schema`,
+    axisSample.length > 3 && JSON.stringify(liveSet('ChartAxisSchema')) === JSON.stringify(axisSample) && /Object\.keys\(SpecChartAxisSchema\.shape\)/.test(AXIS_PIN));
+  const INDEX_PIN = maskComments(readFileSync(nodePath.join(ROOT, 'ui/packages/app-shell/src/views/metadata-admin/EmbeddedItemEditor.indexFallback.test.tsx'), 'utf8'));
+  t('⭐ LIVE: the console index pin still enumerates IndexSchema\'s shape whole, and the reader sees a non-empty set',
+    /Object\.keys\(IndexSchema\.shape\)/.test(INDEX_PIN) && liveSet('IndexSchema').length > 0);
+  // The `view` row reads the member record because the union maps the branch list over it; the two lists agree.
+  const VIEW_SRC = maskComments(readFileSync(nodePath.join(ROOT, ksRow('VIEW_METADATA_MEMBERS').path), 'utf8'));
+  const viewBranches = [...(/VIEW_METADATA_BRANCHES = \[([^\]]*)\]/.exec(VIEW_SRC)?.[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]).sort();
+  t(`⭐ LIVE: the view union's branch list (${viewBranches.length}) is exactly the member record's keys the row reads`,
+    viewBranches.length > 1 && JSON.stringify(viewBranches) === JSON.stringify(liveSet('VIEW_METADATA_MEMBERS')));
   t('CONTROL: the live files, read at base and head alike, derive no pin',
     SERVED_KEY_SET_DECLARATIONS.every((d) => { const text = readFileSync(nodePath.join(ROOT, d.path), 'utf8'); return Object.values(PIN).every((pin) => !changesServedKeySet(d.path, pin, fkIo(text, text))); }));
 
