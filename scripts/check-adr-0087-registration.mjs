@@ -362,7 +362,8 @@
 // justification or its body is read (seat decision, option A, on #32601).
 // Everything else stays open: `registered`, and the categories that rest on a
 // re-checked fact -- `unpublished`, `already-registered`,
-// `runtime-interface-only`, `type-surface-only`, `runtime-export-retired`. Two
+// `runtime-interface-only`, `type-surface-only`, `runtime-export-retired`,
+// `runtime-member-retyped`. Two
 // boundaries are deliberate and pinned in the self-test's NP battery:
 //
 //   * The kind is read off `breakingDeclaration().signals` (`NARROWED_SIGNAL`),
@@ -500,6 +501,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'REX-N: the predicate set is pinned BY NAME, never by count': 3,
   'REX-U: unit pins on the operand grammar and the FROM-side reader': 24,
   'REX-L: the compiler is loaded only when a marker names the category': 6,
+  'RMR (#37447): the eighth category `runtime-member-retyped`, D9\'s sibling': 44,
+  'RMR-N: the eighth category\'s predicate set is pinned BY NAME, never by count': 3,
   'WS (#26220): ui workspace packages, `.tsx` modules, aliases and shims': 11,
   'IX (#26220): predicate 4 reads an `any` index signature; the entry may be `src/index.tsx`': 52,
   'WP (#26220): a deleted published package is retired whole, `<package>#*`': 59,
@@ -609,6 +612,7 @@ export const CATEGORIES = [
   'runtime-interface-only',
   'type-surface-only',
   'runtime-export-retired',
+  'runtime-member-retyped',
 ];
 
 /** The ADR whose disposition vocabulary this gate enforces (#8299). */
@@ -4756,7 +4760,9 @@ export function verifyTypeSurfaceOnly(refs, { base, head, cwd, bumps, packages, 
         '      concrete did not move off `any`, and a member removed from it is exactly the class the\n' +
         '      ledger DOES serve.\n' +
         `      The index-signature limb (ADR-0087 D8, amended 2026-10-27) does not hold either: ${limb.reason}.\n` +
-        '      fix: register the migration.',
+        '      fix: register the migration -- or, if this is a MEMBER of an exported type that a published package\n' +
+        '      KEPT while its declared type changed (concrete to concrete) and no metadata surface reaches it, name\n' +
+        '      it by its package: `not-required (runtime-member-retyped <package>#<Type>.<member>)` (#37447).',
       );
       continue;
     }
@@ -5168,7 +5174,8 @@ export async function loadExportReader() {
   if (exportReaderKit) return exportReaderKit;
   const { requireDefaultExport } = await import('./import-prerequisite.mjs');
   const ts = await requireDefaultExport('typescript', () => import('typescript'), import.meta.url, {
-    measures: 'whether each export a `runtime-export-retired` marker names really left the package\'s published entry',
+    measures: 'whether each export a `runtime-export-retired` marker names really left the package\'s published entry, ' +
+      'and whether each member a `runtime-member-retyped` marker names was really retyped',
   });
   const { createProgramChecked, parseSourceFile } = await import('./ts-parse.mjs');
   const { resolveTypesEntry } = await import('./check-published-readme-exports.mjs');
@@ -5482,11 +5489,16 @@ export function packageReference(pkg, pkgDir, surfaceTexts) {
  * -- an unresolved `export *` is recorded instead, because a name could hide
  * behind it.
  *
+ * `extraOptions` is spread over the compiler options. Only `runtime-member-retyped`
+ * (#37447) passes one, `strictNullChecks`: it compares a member's TYPE, and without
+ * it the checker prints `T | null` and `T | undefined` as `T`. Membership -- the
+ * export category's whole question -- does not depend on it.
+ *
  * @returns {{ refusal: string } | { pkg: string, entry: string, dir: string, sourceFiles: string[], names: Map<string, object>,
  *            unresolvedStars: {file: string, specifier: string}[], checker: object, entryFile: object,
  *            fromVirtual: (f: string) => string|null }}
  */
-function readExportSurface(rev, cwd, pkgName, pkgs, kit, subpath = '.') {
+function readExportSurface(rev, cwd, pkgName, pkgs, kit, subpath = '.', extraOptions = {}) {
   const mapped = sourceEntryAt(rev, cwd, pkgName, pkgs, kit, subpath);
   if (mapped.refusal) return mapped;
   const { ts } = kit;
@@ -5507,6 +5519,7 @@ function readExportSurface(rev, cwd, pkgName, pkgs, kit, subpath = '.') {
     noEmit: true, skipLibCheck: true, types: [], lib: ['lib.es2022.d.ts'],
     jsx: ts.JsxEmit.Preserve,
     target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler,
+    ...extraOptions,
   };
   const real = ts.createCompilerHost(options, true);
   const extensionOf = (p) => (p.endsWith('.d.ts') ? ts.Extension.Dts : p.endsWith('.tsx') ? ts.Extension.Tsx : ts.Extension.Ts);
@@ -5994,6 +6007,263 @@ export function verifyRuntimeExportRetired(refs, { base, head, cwd, body, packag
   return { problems, verified, checked };
 }
 
+// ---------------------------------------------------------------------------
+// The eighth category: `runtime-member-retyped` (#37447)
+//
+// ## The class, and why no other category holds it
+//
+// A changeset that RETYPES A PUBLISHED MEMBER -- the member stays on an exported
+// type and its declared type changes from one concrete type to another -- declares
+// `**BREAKING**` truthfully and ships the FROM -> TO line a TypeScript consumer
+// needs. The founding case is `AuthClient.updateUser` in `@object-ui/auth`, whose
+// result narrowed from `Promise<AuthUser>` to `Promise<void>` because the server
+// answers a receipt, not the user. No category held it:
+//
+//   - `type-surface-only` needs a base of `any` / `unknown` / no annotation, and its
+//     predicate 4 is the whole of what pays for its prescription exemption (the
+//     maintainer's ruling of 2026-08-30 on #13080: 「豁免的安全性由谓词④承载,保持豁免是收窄而非洞」).
+//     It is not weakened, and nothing here touches it.
+//   - `runtime-export-retired` needs the member GONE at HEAD;
+//   - `no-migration-prescription` / `runtime-interface-only` are refused by a body
+//     that carries the FROM -> TO line.
+//
+// The maintainer's decision on #37447 (option 「新增第八类」): 「ADR-0087 增补
+// runtime-member-retyped，另开受管卡教门禁」. The category is modelled as D9's
+// sibling: the same operands, the same compiler reader at both revisions, predicates
+// 2 and 3 unchanged, and predicate 1 swapped. It does NOT go through the text walker
+// `type-surface-only` uses (`resolveSurfaceRef`).
+//
+// ## The operand
+//
+//   <package>#<Type>.<member>            a member of a type the package's entry exports
+//   <package>/<subpath>#<Type>.<member>  the same, on a LITERAL `exports` key (D9's bound,
+//                                        record 6885400963 on #30598: "only literal subpath keys")
+//
+// A MEMBER only. `<package>#<Export>` and `<package>#*` are refused by name: the
+// decision names "a published member kept, its type changed", and the claim is kept
+// exactly as narrow as that.
+//
+// ## The three predicates, BY NAME, re-verified on every run
+//
+//   1. present-at-both-type-differs -- the type is exported by the package's entry
+//      at the merge base AND at HEAD, the member is on it at both
+//      (`getPropertiesOfType`), and its DECLARED TYPE differs: the checker's printed
+//      type of the member (`typeToString`, `NoTruncation`, compiled with
+//      `strictNullChecks` so `| null` / `| undefined` are part of it), with its `?`
+//      optionality, compared as text. A member whose declaration names a type the
+//      reader cannot resolve, at either revision, is refused as unprovable rather
+//      than compared: two unresolved names print alike, so "same" and "differs"
+//      would both be guesses. A member that VANISHED is refused and pointed at
+//      `runtime-export-retired`; one ADDED at HEAD is refused too.
+//   2. no-metadata-surface -- D9's predicate 2 (`exportMetadataSurfaceRead`),
+//      asked at BOTH revisions because the operand exists at both: neither the type
+//      nor the member is declared in a metadata surface, the type is no Zod
+//      projection, and no metadata surface references it in code.
+//   3. from-operands-named -- D9's predicate 3 (`fromOperandsNamedProblems`),
+//      unchanged: the FROM side of every rewrite line names exactly the marker's
+//      `Type.member` operands, and the detector reads nothing else in the body. So
+//      this is a NARROWING of `no-migration-prescription`, never an escape from it.
+//
+// ## What is deliberately NOT checked
+//
+// **That the new type is narrower.** "Differs" is the predicate; the direction of a
+// TypeScript change is the compiler's to deliver at the consumer's site.
+// **That the claim is complete**, for the reason D9 gives.
+// **A static member of a class**, for the reason D9 gives.
+// ---------------------------------------------------------------------------
+
+/**
+ * The three predicates, BY NAME -- the `RUNTIME_EXPORT_PREDICATES` discipline: the
+ * self-test pins the set and that the shipping function evaluates exactly it.
+ */
+export const RUNTIME_MEMBER_RETYPED_PREDICATES = [
+  'present-at-both-type-differs',
+  'no-metadata-surface',
+  'from-operands-named',
+];
+
+/**
+ * One member of an exported type at one rev, as predicate 1 compares it: its
+ * printed declared type and optionality, and every type name its declaration names
+ * that the reader could not resolve.
+ *
+ * @returns {{ state: 'not-exported'|'unreadable'|'absent', why?: string, members?: object }
+ *         | { state: 'ok', members: object, prop: object, declared: string, unresolved: string[] }}
+ */
+function memberTypeAt(surface, typeName, memberName, ts) {
+  const members = membersOf(surface, typeName, ts);
+  if (members.state !== 'ok') return members;
+  const prop = members.props.get(memberName);
+  if (!prop) return { state: 'absent', members };
+  const { checker } = surface;
+  const at = prop.valueDeclaration ?? prop.declarations?.[0] ?? surface.entryFile;
+  const printed = checker.typeToString(checker.getTypeOfSymbolAtLocation(prop, at), undefined, ts.TypeFormatFlags.NoTruncation);
+  const declared = `${prop.flags & ts.SymbolFlags.Optional ? '?' : ''}: ${printed}`;
+  const unresolved = [];
+  const visit = (node) => {
+    const name = ts.isTypeReferenceNode(node) ? node.typeName
+      : ts.isExpressionWithTypeArguments(node) ? node.expression
+        : ts.isTypeQueryNode(node) ? node.exprName : null;
+    if (name) {
+      const s = checker.getSymbolAtLocation(name);
+      const target = s && (s.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(s) : s);
+      if (!target?.declarations?.length) unresolved.push(name.getText());
+    }
+    ts.forEachChild(node, visit);
+  };
+  for (const d of prop.declarations ?? []) ts.forEachChild(d, visit);
+  return { state: 'ok', members, prop, declared, unresolved: [...new Set(unresolved)] };
+}
+
+/**
+ * Verify one `runtime-member-retyped` claim: the three predicates, all three, by
+ * name, every failure reported (the `verifyRuntimeExportRetired` discipline).
+ *
+ * @param {string[]} refs the `<package>[/<subpath>]#<Type>.<member>` operands
+ * @param {{ base: string, head: string, cwd: string, body: string,
+ *           packagesAt: (rev: string) => Map<string, {private: boolean, file: string}>,
+ *           kit?: object }} ctx `kit` defaults to the loaded `exportReaderKit`
+ * @returns {{ problems: string[], verified: {ref: string, kind: string, declared: string, from: string, to: string}[],
+ *            checked: string[] }}
+ */
+export function verifyRuntimeMemberRetyped(refs, { base, head, cwd, body, packagesAt, kit = exportReaderKit }) {
+  const problems = [];
+  const verified = [];
+  const checked = [];
+  const P = (name) => { checked.push(name); return name; };
+  const HOW =
+    '      fix: name each retyped member by the package that published it and the exported type it sits on, e.g.\n' +
+    '        <!-- adr-0087: not-required (runtime-member-retyped @object-ui/auth#AuthClient.updateUser) why -->\n' +
+    '      and a type of a LITERAL `exports` key after the package: `@objectstack/cli/console#Options.port`.';
+  if (!kit) throw new Error('verifyRuntimeMemberRetyped: the export reader is not loaded -- await loadExportReader() first');
+  const { ts } = kit;
+
+  if (refs.length === 0) {
+    problems.push(
+      '`not-required (runtime-member-retyped)` names no operand.\n' +
+      '      The whole content of this exemption is WHICH members were retyped, and every predicate is a\n' +
+      '      statement about a named one. An unnamed claim asserts nothing checkable (#4690).\n' + HOW,
+    );
+    return { problems, verified, checked };
+  }
+  const operands = [];
+  for (const ref of refs) {
+    const parsed = parseExportOperand(ref);
+    if (parsed.refusal) { problems.push(`\`runtime-member-retyped\` operand "${ref}" ${parsed.refusal}.\n${HOW}`); continue; }
+    if (parsed.whole || parsed.member === null) {
+      problems.push(
+        `\`runtime-member-retyped\` operand "${ref}" names ${parsed.whole ? 'a WHOLE package or subpath key' : `the export \`${parsed.exportName}\` itself`}, not a member.\n` +
+        '      This category is about a MEMBER that stays on an exported type while its declared type changes, and\n' +
+        '      it names one as `<package>#<Type>.<member>`. An export or a package that LEFT the published entry is\n' +
+        '      `runtime-export-retired`.\n' + HOW,
+      );
+      continue;
+    }
+    operands.push({ ref, ...parsed });
+  }
+  if (operands.length === 0) return { problems, verified, checked };
+
+  // ---- predicate 1: present at both revisions, declared type differs -----------
+  P('present-at-both-type-differs');
+  const read = new Map();
+  const surfaceAt = (rev, pkg, subpath) => {
+    const key = `${rev} ${pkg} ${subpath}`;
+    if (!read.has(key)) read.set(key, readExportSurface(rev, cwd, pkg, packagesAt(rev), kit, subpath, { strictNullChecks: true }));
+    return read.get(key);
+  };
+  const tag = (op) => `\`runtime-member-retyped ${op.ref}\` [predicate 1: present-at-both-type-differs]`;
+  const where = { base: 'the merge base', head: 'HEAD' };
+  const retyped = [];
+  for (const op of operands) {
+    const sides = {};
+    let refused = false;
+    for (const side of ['base', 'head']) {
+      const surface = surfaceAt(side === 'base' ? base : head, op.pkg, op.subpath);
+      if (surface.refusal) { problems.push(`${tag(op)} cannot be read at ${where[side]}:\n      ${surface.refusal}.`); refused = true; break; }
+      const m = memberTypeAt(surface, op.exportName, op.member, ts);
+      if (m.state === 'not-exported') {
+        problems.push(`${tag(op)} is false: the type \`${op.exportName}\` is not exported by ${surface.entry} at ${where[side]}.` +
+          (side === 'head' ? '\n      A type that LEFT the published entry was retired, not retyped: `runtime-export-retired` names it.' : ''));
+        refused = true; break;
+      }
+      if (m.state === 'unreadable') { problems.push(`${tag(op)} cannot read the members of \`${op.exportName}\` at ${where[side]}: ${m.why}.`); refused = true; break; }
+      if (m.state === 'absent') {
+        const deps = m.members.unresolved.length
+          ? `\n      Its shape there depends on ${m.members.unresolved.map((n) => `\`${n}\``).join(', ')}, which this reader does not resolve.` : '';
+        problems.push(side === 'base'
+          ? `${tag(op)} is false: \`${op.exportName}\` has no member \`${op.member}\` at the merge base, so there was\n` +
+            `      no published member to retype -- a member this diff ADDS is not a retyping.${deps}`
+          : `${tag(op)} is false: \`${op.exportName}\` has no member \`${op.member}\` at HEAD. A member that VANISHED was\n` +
+            `      retired, not retyped: \`not-required (runtime-export-retired ${op.ref})\` is the category that proves it.${deps}`);
+        refused = true; break;
+      }
+      sides[side] = { surface, ...m };
+    }
+    if (refused) continue;
+    const unprovable = ['base', 'head'].filter((side) => sides[side].unresolved.length > 0);
+    if (unprovable.length > 0) {
+      problems.push(
+        `${tag(op)} cannot be proven: the declaration of \`${op.spelling}\` names ` +
+        unprovable.map((side) => `${sides[side].unresolved.map((n) => `\`${n}\``).join(', ')} at ${where[side]}`).join(' and ') + ',\n' +
+        '      which this reader does not resolve. Two unresolved names print alike, so whether the declared type\n' +
+        '      differs cannot be read -- refused, never guessed (#4690).',
+      );
+      continue;
+    }
+    if (sides.base.declared === sides.head.declared) {
+      problems.push(
+        `${tag(op)} is false: the declared type of \`${op.spelling}\` is the SAME at both revisions\n` +
+        `      (\`${op.member}${sides.base.declared.slice(0, 140)}\`), so nothing was retyped and the compiler has no break to deliver on it.\n` +
+        '      If a type it NAMES changed shape, that type\'s member is the operand to name.',
+      );
+      continue;
+    }
+    retyped.push({ op, sides });
+  }
+
+  // ---- predicate 2: no metadata surface, read at BOTH revisions ----------------
+  P('no-metadata-surface');
+  const surfacePathsAt = new Map();
+  const textsAt = new Map();
+  for (const { op, sides } of retyped) {
+    let declared = null;
+    let refused = false;
+    for (const side of ['base', 'head']) {
+      const rev = side === 'base' ? base : head;
+      if (!surfacePathsAt.has(rev)) surfacePathsAt.set(rev, metadataSurfaceFilesAt(rev, cwd));
+      const paths = surfacePathsAt.get(rev);
+      if (paths.length === 0) {
+        problems.push(
+          `\`runtime-member-retyped ${op.ref}\` [predicate 2: no-metadata-surface] cannot be verified: NO metadata-surface\n` +
+          `      file (\`*.zod.ts\`, \`${SPEC_CONTRACTS_DIR}**\`, object definitions) exists at ${where[side]}, so the scan that\n` +
+          '      would refuse this claim has nothing to read (#4690).',
+        );
+        refused = true; break;
+      }
+      const { surface, members, prop } = sides[side];
+      const p2 = exportMetadataSurfaceRead({
+        t: `\`runtime-member-retyped ${op.ref}\` [predicate 2: no-metadata-surface, read at ${where[side]}]`,
+        op, surface, symbol: members.symbol, member: prop, ts, rev: where[side],
+        texts: () => { if (!textsAt.has(rev)) textsAt.set(rev, showManyOrNull(rev, paths, cwd)); return textsAt.get(rev); },
+        pkgs: () => packagesAt(rev),
+      });
+      if (p2.problem) { problems.push(p2.problem); refused = true; break; }
+      declared ??= p2.declared;
+    }
+    if (refused) continue;
+    verified.push({
+      ref: op.ref, kind: 'member', declared,
+      from: `${op.member}${sides.base.declared}`, to: `${op.member}${sides.head.declared}`,
+    });
+  }
+
+  // ---- predicate 3: the FROM -> TO block names exactly the named operands ------
+  P('from-operands-named');
+  problems.push(...fromOperandsNamedProblems(operands, body, 'runtime-member-retyped', 'eighth'));
+
+  return { problems, verified, checked };
+}
+
 const FIXIT = (ids) =>
   [
     '      Add ONE of these lines to the changeset body:',
@@ -6007,6 +6277,7 @@ const FIXIT = (ids) =>
     '        <!-- adr-0087: not-required (runtime-interface-only path/to/file.ts#Symbol) why -->',
     '        <!-- adr-0087: not-required (type-surface-only path/to/file.ts#Symbol) why -->',
     '        <!-- adr-0087: not-required (runtime-export-retired @scope/package#Export) why -->',
+    '        <!-- adr-0087: not-required (runtime-member-retyped @scope/package#Type.member) why -->',
     '',
     '      Each category is described in ADR-0087, addendum of 2026-08-13.',
   ].join('\n');
@@ -6193,7 +6464,8 @@ export function scan({ cwd, base, head = 'HEAD' }) {
         '        <!-- adr-0087: registered YOUR-ENTRY-ID -->\n' +
         '      or, if one of them is TRUE, a category resting on a checked fact: `already-registered`\n' +
         '      (an entry at the merge base already covers this refusal), `unpublished`,\n' +
-        '      `runtime-interface-only`, `type-surface-only`, `runtime-export-retired`.\n' +
+        '      `runtime-interface-only`, `type-surface-only`, `runtime-export-retired`,\n' +
+        '      `runtime-member-retyped`.\n' +
         '      If the change refuses nothing an author could write, the declaration is what is wrong:\n' +
         '      correct the `Metadata-protocol:` line, not the disposition.',
       );
@@ -6293,7 +6565,11 @@ export function scan({ cwd, base, head = 'HEAD' }) {
     // `verifyRuntimeExportRetired` runs this same detector over the body with ONLY
     // the FROM sides it verified set aside, so what is refused here is refused
     // there, minus exactly the lines naming operands predicates 1-2 proved retired.
-    const prescription = d.category === 'type-surface-only' || d.category === 'runtime-export-retired'
+    //
+    // `runtime-member-retyped` (#37447) inherits it the same way and through the
+    // same function: its predicate 3 IS `fromOperandsNamedProblems`.
+    const prescription = d.category === 'type-surface-only' || d.category === 'runtime-export-retired' ||
+      d.category === 'runtime-member-retyped'
       ? null
       : findMigrationPrescription(parsed.body);
     if (prescription) {
@@ -6322,7 +6598,11 @@ export function scan({ cwd, base, head = 'HEAD' }) {
         '      published package RETIRED -- each one reachable from its entry at the merge base, gone at\n' +
         '      HEAD, no metadata surface -- the compiler delivers it too, and the operands are checked\n' +
         '      (#22918):\n' +
-        '        <!-- adr-0087: not-required (runtime-export-retired @scope/package#Export) why -->',
+        '        <!-- adr-0087: not-required (runtime-export-retired @scope/package#Export) why -->\n' +
+        '      And if it rewrites only MEMBERS a published package KEPT on an exported type while their\n' +
+        '      declared type changed -- present at both revisions, the type differing, no metadata\n' +
+        '      surface -- the operands are checked the same way (#37447):\n' +
+        '        <!-- adr-0087: not-required (runtime-member-retyped @scope/package#Type.member) why -->',
       );
       continue;
     }
@@ -6360,6 +6640,30 @@ export function scan({ cwd, base, head = 'HEAD' }) {
       judged.push({
         file, verdict: 'not-required', category: d.category, ids: d.ids, why: d.why, signals: decl.signals,
         detail: verified.map((v) => `${v.ref} (${v.kind}, ${v.declared})`).join(', '),
+      });
+      continue;
+    }
+
+    if (d.category === 'runtime-member-retyped') {
+      if (!exportReaderKit) {
+        needsExportReader = true;
+        push(
+          '`not-required (runtime-member-retyped)` cannot be judged in this process: its member reader (the\n' +
+          '      TypeScript compiler) is loaded on demand and was not. The entry point loads it and scans\n' +
+          '      again; a caller of `scan()` must `await loadExportReader()` first. Never a pass (#4690).',
+        );
+        continue;
+      }
+      const { problems: bad, verified } = verifyRuntimeMemberRetyped(d.ids, {
+        base: from, head, cwd, body: parsed.body, packagesAt,
+      });
+      if (bad.length > 0) {
+        for (const message of bad) push(message);
+        continue;
+      }
+      judged.push({
+        file, verdict: 'not-required', category: d.category, ids: d.ids, why: d.why, signals: decl.signals,
+        detail: verified.map((v) => `${v.ref} (${v.from} -> ${v.to}, ${v.declared})`).join(', '),
       });
       continue;
     }
@@ -9112,6 +9416,174 @@ function selfTest() {
       'REX-L5: a scan with the reader loaded, or with no such marker, never asks for it');
   }
 
+  // ---- The #37447 category: `runtime-member-retyped` -------------------------
+  //
+  // The founding case in miniature: `@object-ui/auth` under `ui/packages/*`, whose
+  // `AuthClient.updateUser` result narrowed from `Promise<AuthUser>` to
+  // `Promise<void>` -- concrete to concrete, the shape no other category holds.
+  // The member stays; only its declared type moves. A `*.zod.ts` that names nothing
+  // here stands at both revisions, so predicate 2 has a surface to read (#4690).
+  battery('RMR (#37447): the eighth category `runtime-member-retyped`, D9\'s sibling');
+  const RMR_PKG = '@object-ui/auth';
+  const RMR_DIR = 'ui/packages/auth';
+  const rmrPath = (rel) => `${RMR_DIR}/${rel}`;
+  const RMR_PKGS = {
+    '@objectstack/spec': { dir: 'packages/spec', private: false },
+    [RMR_PKG]: { dir: RMR_DIR, private: false },
+  };
+  const RMR_MANIFEST = JSON.stringify({
+    name: RMR_PKG, version: '1.0.0', type: 'module', types: './dist/index.d.ts',
+    exports: { '.': { types: './dist/index.d.ts', import: './dist/index.js', default: './dist/index.js' } },
+  });
+  const RMR_TYPES = (updateUser = '  updateUser: (data: Partial<AuthUser>) => Promise<AuthUser>;\n') =>
+    'export interface AuthUser {\n  id: string;\n  name: string;\n}\n' +
+    '/** The client contract a host may implement. */\n' +
+    'export interface AuthClient {\n  getSession: () => Promise<AuthUser | null>;\n' + updateUser + '}\n' +
+    'export type Hooks = {\n  onSave(row: AuthUser): Promise<void>;\n};\n';
+  const RMR_INDEX = "export type { AuthClient, AuthUser, Hooks } from './types.js';\nexport { createAuthClient } from './createAuthClient.js';\n";
+  const RMR_BASE_FILES = {
+    [rmrPath('package.json')]: RMR_MANIFEST,
+    [rmrPath('src/index.ts')]: RMR_INDEX,
+    [rmrPath('src/types.ts')]: RMR_TYPES(),
+    [rmrPath('src/createAuthClient.ts')]: "import type { AuthClient } from './types.js';\nexport function createAuthClient(): AuthClient { return {} as AuthClient; }\n",
+    'packages/spec/src/ui/unrelated.zod.ts': 'export const UnrelatedSchema = { shape: {} };\n',
+  };
+  const RMR_NARROWED = RMR_TYPES('  updateUser: (data: Partial<AuthUser>) => Promise<void>;\n');
+  const RMR_LINE =
+    '- FROM `AuthClient.updateUser` resolving a user TO the same member resolving nothing: it was declared ' +
+    '`(data: Partial<AuthUser>) => Promise<AuthUser>` and now declares `(data: Partial<AuthUser>) => Promise<void>`.';
+  const RMR_VERTICAL =
+    '- **FROM:** `AuthClient.updateUser: (data: Partial<AuthUser>) => Promise<AuthUser>`.\n' +
+    '- **TO:** `AuthClient.updateUser: (data: Partial<AuthUser>) => Promise<void>`.';
+  const RMR_WHY =
+    'a published member kept on an exported type while its declared type changed; the compiler reports it at ' +
+    'the consumer\'s own call site, and no stored shape names it';
+  const RMR_CS = (operands, body = RMR_LINE, category = 'runtime-member-retyped') => CS({
+    bumps: [[RMR_PKG, 'patch']],
+    body:
+      'fix(auth)!: `createAuthClient().updateUser` declares `Promise<void>`\n\nClause-②: no (narrowing)\nMetadata-protocol: none\n\n' +
+      `**BREAKING** for a typed caller.\n\n${body}\n\n` +
+      `<!-- adr-0087: not-required (${category}${operands.map((o) => ` ${o.includes('#') ? o : `${RMR_PKG}#${o}`}`).join(',')}) ${RMR_WHY} -->\n`,
+  });
+  const RMR_FIXTURE = (operands, { head = RMR_NARROWED, body, baseFiles = {}, files = {} } = {}) => ({
+    pkgs: RMR_PKGS,
+    baseFiles: { ...RMR_BASE_FILES, ...baseFiles },
+    files: { [rmrPath('src/types.ts')]: head, '.changeset/x.md': RMR_CS(operands, body), ...files },
+  });
+  const P1 = /\[predicate 1: present-at-both-type-differs\]/;
+
+  // RMR-G1: THE FOUNDING CASE -- concrete to concrete, admitted. The detail line is
+  // the compiler's reading at both revisions and the declaration it resolved.
+  const rmrG1 = run(mk(RMR_FIXTURE(['AuthClient.updateUser'])));
+  green('RMR-G1 THE FOUNDING CASE: `AuthClient.updateUser` narrowed `Promise<AuthUser>` -> `Promise<void>` is admitted', rmrG1);
+  assert(
+    rmrG1.judged[0]?.category === 'runtime-member-retyped' &&
+      rmrG1.judged[0]?.detail === `${RMR_PKG}#AuthClient.updateUser (updateUser: (data: Partial<AuthUser>) => Promise<AuthUser> -> ` +
+        `updateUser: (data: Partial<AuthUser>) => Promise<void>, ${rmrPath('src/types.ts')})`,
+    `RMR-G1b: the verdict names the declared type at both revisions and the declaration site. Got: ${JSON.stringify(rmrG1.judged[0])}`,
+  );
+  assert(rmrG1.needsExportReader === false, 'RMR-G1c: a process that HAS the reader judges the claim in one scan');
+
+  // RMR-G2: a METHOD signature on a type-literal alias -- the other member spelling.
+  green('RMR-G2 a method signature on a type-literal alias, its parameter retyped, is admitted', run(mk(RMR_FIXTURE(['Hooks.onSave'], {
+    head: RMR_TYPES().replace('onSave(row: AuthUser): Promise<void>;', 'onSave(row: Partial<AuthUser>): Promise<void>;'),
+    body: '- FROM `Hooks.onSave` taking a whole user TO the same hook taking a partial one.',
+  }))));
+
+  // RMR-G3: `| null` is part of the declared type. Without `strictNullChecks` the
+  // checker prints `T | null` as `T`, and this narrowing would read as no change.
+  green('RMR-G3 a `| null` dropped from a member\'s type is a retyping (the reader compiles with strictNullChecks)', run(mk(RMR_FIXTURE(['AuthClient.getSession'], {
+    head: RMR_TYPES().replace('getSession: () => Promise<AuthUser | null>;', 'getSession: () => Promise<AuthUser>;'),
+    body: '- FROM `AuthClient.getSession` resolving null when signed out TO the same member rejecting instead.',
+  }))));
+
+  // RMR-R1: the member VANISHED. Predicate 1 refuses and names the category that holds it.
+  red('RMR-R1 a member that VANISHED at HEAD is refused by predicate 1 and pointed at `runtime-export-retired`', run(mk(RMR_FIXTURE(['AuthClient.updateUser'], {
+    head: RMR_TYPES(''),
+  }))), [P1, /has no member `updateUser` at HEAD/, /retired, not retyped: `not-required \(runtime-export-retired @object-ui\/auth#AuthClient\.updateUser\)`/]);
+
+  // RMR-R2: the member is NEW at HEAD -- there was nothing published to retype.
+  red('RMR-R2 a member ADDED by the diff is refused by predicate 1', run(mk(RMR_FIXTURE(['AuthClient.updateUser'], {
+    baseFiles: { [rmrPath('src/types.ts')]: RMR_TYPES('') },
+  }))), [P1, /has no member `updateUser` at the merge base/, /a member this diff ADDS is not a retyping/]);
+
+  // RMR-R3: present at both, SAME declared type -- only its docblock moved.
+  red('RMR-R3 a member whose declared type is the SAME at both revisions is refused by predicate 1', run(mk(RMR_FIXTURE(['AuthClient.updateUser'], {
+    head: RMR_TYPES('  /** reworded */\n  updateUser: (data: Partial<AuthUser>) => Promise<AuthUser>;\n'),
+  }))), [P1, /is the SAME at both revisions/, /updateUser: \(data: Partial<AuthUser>\) => Promise<AuthUser>/]);
+
+  // RMR-R4..R6: predicate 2, the metadata-surface hit, at each revision and site.
+  red('RMR-R4 a metadata surface that IMPORTS the type at the merge base refuses it (predicate 2)', run(mk(RMR_FIXTURE(['AuthClient.updateUser'], {
+    baseFiles: { 'packages/spec/src/ui/auth-client.zod.ts': `import type { AuthClient } from '${RMR_PKG}';\nexport const AuthClientSchema = {} as unknown as AuthClient;\n` },
+  }))), [/\[predicate 2: no-metadata-surface, read at the merge base\] is false: packages\/spec\/src\/ui\/auth-client\.zod\.ts \(a Zod schema\) IMPORTS `AuthClient`/]);
+  red('RMR-R5 a metadata surface that reaches the type only at HEAD refuses it too: the operand exists at both', run(mk(RMR_FIXTURE(['AuthClient.updateUser'], {
+    files: { 'packages/spec/src/ui/auth-client.zod.ts': `import type { AuthClient } from '${RMR_PKG}';\nexport const AuthClientSchema = {} as unknown as AuthClient;\n` },
+  }))), [/\[predicate 2: no-metadata-surface, read at HEAD\] is false: packages\/spec\/src\/ui\/auth-client\.zod\.ts \(a Zod schema\) IMPORTS `AuthClient`/]);
+  {
+    const ZOD_TYPES = 'ui/packages/auth/src/types.zod.ts';
+    red('RMR-R6 a type DECLARED in a `*.zod.ts` is refused by predicate 2 on its declaration site', run(mk(RMR_FIXTURE(['AuthClient.updateUser'], {
+      baseFiles: { [rmrPath('src/index.ts')]: RMR_INDEX.replace("'./types.js'", "'./types.zod.js'"), [ZOD_TYPES]: RMR_TYPES() },
+      files: { [ZOD_TYPES]: RMR_NARROWED, [rmrPath('src/types.ts')]: RMR_TYPES() },
+    }))), [/\[predicate 2: no-metadata-surface, read at the merge base\] is false: `AuthClient\.updateUser` is declared in ui\/packages\/auth\/src\/types\.zod\.ts \(a Zod schema\)/]);
+  }
+
+  // RMR-R7: the operand is a MEMBER, and nothing else.
+  red('RMR-R7a an EXPORT operand is refused by name: a member is `<Type>.<member>`', run(mk(RMR_FIXTURE(['AuthClient']))),
+    [/operand "@object-ui\/auth#AuthClient" names the export `AuthClient` itself, not a member/]);
+  red('RMR-R7b a WHOLE-package operand is refused by name', run(mk(RMR_FIXTURE([`${RMR_PKG}#*`]))),
+    [/operand "@object-ui\/auth#\*" names a WHOLE package or subpath key, not a member/]);
+  red('RMR-R7c a marker naming no operand is refused', run(mk(RMR_FIXTURE([]))),
+    [/`not-required \(runtime-member-retyped\)` names no operand/]);
+
+  // RMR-R8..R9: predicate 3, D9's, unchanged.
+  red('RMR-R8 a vertical FROM / TO pair is reported, never skipped -- and the operand then has no FROM side', run(mk(RMR_FIXTURE(['AuthClient.updateUser'], {
+    body: RMR_VERTICAL,
+  }))), [/predicate 3: from-operands-named\]: the body carries a vertical FROM \/ TO pair/, /`@object-ui\/auth#AuthClient\.updateUser` has no FROM side/]);
+  red('RMR-R9 a FROM operand the marker does not name is refused as out of range', run(mk(RMR_FIXTURE(['AuthClient.updateUser'], {
+    body: `${RMR_LINE}\n- FROM \`AuthClient.getSession\` TO nothing.`,
+  }))), [/FROM operand `AuthClient\.getSession` names `AuthClient\.getSession`, which the marker does not name -- out of range/]);
+
+  // RMR-R10: a type the reader cannot resolve prints like any other unresolved one.
+  red('RMR-R10 a member whose type names an UNRESOLVED import is refused as unprovable, never compared', run(mk(RMR_FIXTURE(['AuthClient.updateUser'], {
+    head: `import type { Receipt } from '@objectstack/spec/api';\n${RMR_TYPES('  updateUser: (data: Partial<AuthUser>) => Promise<Receipt>;\n')}`,
+  }))), [P1, /cannot be proven: the declaration of `AuthClient\.updateUser` names `Receipt` at HEAD/]);
+
+  // RMR-R11: the TYPE left the entry -- a retirement, not a retyping.
+  red('RMR-R11 a type no longer exported at HEAD is refused by predicate 1', run(mk(RMR_FIXTURE(['AuthClient.updateUser'], {
+    files: { [rmrPath('src/index.ts')]: RMR_INDEX.replace('AuthClient, ', '') },
+  }))), [P1, /the type `AuthClient` is not exported by .*src\/index\.ts at HEAD/, /retired, not retyped/]);
+
+  // RMR-L: the reader is paid for only by a run that needs it, and its absence is RED.
+  {
+    const kit = exportReaderKit;
+    exportReaderKit = null;
+    let unloaded;
+    try { unloaded = run(mk(RMR_FIXTURE(['AuthClient.updateUser']))); } finally { exportReaderKit = kit; }
+    red('RMR-L1 a scan without the reader is RED and asks for it', unloaded, [/member reader \(the\s+TypeScript compiler\) is loaded on demand and was not/]);
+    assert(unloaded.needsExportReader === true, 'RMR-L2: ...and sets `needsExportReader`, which is what makes the entry point load and re-scan');
+  }
+
+  // ---- RMR-N: the predicate set is pinned BY NAME, never by count ------------
+  battery('RMR-N: the eighth category\'s predicate set is pinned BY NAME, never by count');
+  assert(
+    JSON.stringify(RUNTIME_MEMBER_RETYPED_PREDICATES) ===
+      JSON.stringify(['present-at-both-type-differs', 'no-metadata-surface', 'from-operands-named']),
+    `RMR-N1: the three predicates are pinned BY NAME. Got: ${JSON.stringify(RUNTIME_MEMBER_RETYPED_PREDICATES)}. ` +
+    'Changing one changes what the eighth category rests on (ADR-0087, the #37447 amendment) -- change this pin deliberately.',
+  );
+  {
+    const f = mk(RMR_FIXTURE(['AuthClient.updateUser']));
+    const seen = verifyRuntimeMemberRetyped([`${RMR_PKG}#AuthClient.updateUser`], {
+      base: f.base, head: 'HEAD', cwd: f.dir, body: RMR_LINE, packagesAt: (rev) => workspacePackagesAt(rev, f.dir),
+    });
+    assert(seen.problems.length === 0, `RMR-N2a: the all-true fixture must verify clean, got:\n${seen.problems.join('\n')}`);
+    assert(
+      JSON.stringify(seen.checked) === JSON.stringify(RUNTIME_MEMBER_RETYPED_PREDICATES),
+      'RMR-N2b: the predicates verifyRuntimeMemberRetyped ACTUALLY evaluates must be exactly the exported ' +
+      `RUNTIME_MEMBER_RETYPED_PREDICATES, in order. Got: ${JSON.stringify(seen.checked)}.`,
+    );
+  }
+
   // ---- WS (#26220): a ui workspace package, read through the workspace file --
   //
   // The gate's package globs are the rev's own `pnpm-workspace.yaml`, so an
@@ -11219,8 +11691,9 @@ if (isEntrypoint(import.meta.url)) {
     let result;
     try {
       result = scan({ cwd: REPO_ROOT, base, head });
-      // Only a PR whose changeset names `runtime-export-retired` pays for the
-      // compiler (#22918): load it, then judge the same diff again with it.
+      // Only a PR whose changeset names `runtime-export-retired` or
+      // `runtime-member-retyped` pays for the compiler (#22918, #37447): load it,
+      // then judge the same diff again with it.
       if (result.needsExportReader) {
         await loadExportReader();
         result = scan({ cwd: REPO_ROOT, base, head });
