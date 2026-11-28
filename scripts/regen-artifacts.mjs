@@ -177,6 +177,8 @@ export const REGEN_ARTIFACTS = Object.freeze([
   // With that step gone, the freshness is asserted instead: every path that would
   // run either script refuses unless the tree is newer than the sources.
   { path: 'content/docs/references/**', gen: 'gen:docs', check: 'check:docs', readsSchemaTree: true },
+  // The same generator's repo-published half (`lib/reference-placement.ts`).
+  { path: 'packages/spec/docs/references/**', gen: 'gen:docs', check: 'check:docs', readsSchemaTree: true },
   // [#10096] The schema-free `/meta` URL-spelling data module — the checked-in
   // materialization of PLURAL_TO_SINGULAR ∪ registry-derived REST plurals. A
   // pure projection of its two sources (no hand-written half), so a conflict is

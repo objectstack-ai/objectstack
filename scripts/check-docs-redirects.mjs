@@ -99,6 +99,20 @@
 // or a segment mixing a literal with a parameter) is reported as UNSUPPORTED
 // rather than treated as a literal. Silently reading a pattern as text is how a
 // matcher stops matching and nothing says so (#4690).
+//
+// ## The repo-published reference table (`apps/docs/reference-redirects.mjs`)
+//
+// The platform and wire-contract reference namespaces left the site for plain
+// markdown in this repository, and their old URLs redirect OFF-site, to GitHub.
+// Assertion 1's UNRESOLVABLE verdict asks for exactly this: a rule that makes
+// the new destination checkable. It is narrow on purpose -- a destination under
+// THIS repository's web root on its default branch (`REPO_WEB`) resolves
+// against the checkout: `blob/main/<path>` must be a file, `tree/main/<path>` a
+// directory (finding REPO-DEAD otherwise). Any other off-site URL is still
+// UNRESOLVABLE. The table also carries on-site rows (a page that kept a
+// hand-written successor), which go through assertions 1-3 as usual; and it is
+// served AHEAD of `docsRedirects`, so both tables chain against the two of
+// them in that order.
 
 import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -111,6 +125,29 @@ const DOCS_BASE = '/docs';
 
 /** Page file extensions Fumadocs picks up, in resolution order. */
 const PAGE_EXTENSIONS = ['.mdx', '.md'];
+
+/** This repository on GitHub, default branch: the one off-site root a destination may resolve under. */
+const REPO_WEB = 'https://github.com/objectstack-ai/objectstack';
+const REPO_BRANCH = 'main';
+
+/**
+ * The checkout path of a destination under `REPO_WEB`, and what must be there,
+ * or null when the destination is not one of this repository's files or folders.
+ *
+ * @param {string} destination
+ * @param {string} [webRoot]
+ * @returns {{ relative: string, kind: 'file' | 'directory' } | null}
+ */
+export function repoTarget(destination, webRoot = REPO_WEB) {
+  const url = destination.split('#')[0].split('?')[0];
+  for (const [segment, kind] of [['blob', 'file'], ['tree', 'directory']]) {
+    const prefix = `${webRoot}/${segment}/${REPO_BRANCH}/`;
+    if (url.startsWith(prefix) && url.length > prefix.length) {
+      return { relative: url.slice(prefix.length).replace(/\/$/, ''), kind };
+    }
+  }
+  return null;
+}
 
 /** The repo this script lives in -- resolved from the script, so cwd cannot lie. */
 function scriptRepoRoot() {
@@ -292,13 +329,17 @@ export function chainProbes(destination) {
  * never fire a second time -- its catch-all `/:path*` matches every destination
  * it names -- and what a second hop would meet there is `docsRedirects`.
  *
- * @param {{ table: [string, string][], contentRoot: string, chainTable?: [string, string][] }} options
+ * `repoRoot`, when given, is the checkout a destination under this repository's
+ * GitHub web root resolves against (see the header); without it such a
+ * destination is UNRESOLVABLE like any other off-site URL.
+ *
+ * @param {{ table: [string, string][], contentRoot: string, chainTable?: [string, string][], repoRoot?: string }} options
  * @returns {{ findings: Finding[], stats: Record<string, number> }}
  */
-export function checkTable({ table, contentRoot, chainTable = table }) {
+export function checkTable({ table, contentRoot, chainTable = table, repoRoot }) {
   /** @type {Finding[]} */
   const findings = [];
-  const stats = { entries: table.length, pages: 0, wildcards: 0, unresolvable: 0, probes: 0 };
+  const stats = { entries: table.length, pages: 0, wildcards: 0, unresolvable: 0, probes: 0, repo: 0 };
 
   for (let index = 0; index < table.length; index++) {
     const [source, destination] = table[index];
@@ -309,6 +350,25 @@ export function checkTable({ table, contentRoot, chainTable = table }) {
     if (compiled.error) add('UNSUPPORTED', `source is uncheckable: ${compiled.error}`);
 
     // ── 1 & 2: the destination resolves ────────────────────────────────────
+    const inRepo = repoRoot === undefined ? null : repoTarget(destination);
+    if (inRepo) {
+      // Off-site, so no chain limb: this host never sees the request again.
+      stats.repo++;
+      const full = join(repoRoot, inRepo.relative);
+      const ok = inRepo.kind === 'file'
+        ? existsSync(full) && !isDirectory(full)
+        : isDirectory(full);
+      if (!ok) {
+        add(
+          'REPO-DEAD',
+          `destination opens ${inRepo.relative} on GitHub, which must be a ${inRepo.kind} in this checkout -- `
+            + `${existsSync(full) ? `it is a ${isDirectory(full) ? 'directory' : 'file'}` : 'nothing is there'}. `
+            + 'A permanent redirect into a GitHub 404 is the same dead end as one into a site 404.',
+        );
+      }
+      continue;
+    }
+
     const { wildcard, prefix, path } = splitDestination(destination);
     const relative = docsRelative(wildcard ? prefix : path);
 
@@ -421,6 +481,7 @@ export function summarise(stats) {
   return (
     `${stats.entries} entries -- ${stats.pages} page destination(s) resolved against content/docs, `
     + `${stats.wildcards} wildcard destination(s) resolved to a directory, `
+    + `${stats.repo ?? 0} repository destination(s) resolved against the checkout, `
     + `${stats.unresolvable} outside the ${DOCS_BASE} route space, `
     + `${stats.probes} chain probe(s) matched against every source`
   );
@@ -488,11 +549,12 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'The loader refuses to report OK over nothing (#4690)': 3,
   'The green states its own scope': 1,
   'A host-scoped table chains against the table its destinations are served by': 5,
+  'A repository destination resolves against the checkout, and only this repository\'s': 8,
 });
 
 // DELETING an entry silences that battery's floor exactly as effectively as
 // zeroing it, so the roster's own size is pinned too.
-const SELF_TEST_BATTERY_FLOOR = 6;
+const SELF_TEST_BATTERY_FLOOR = 7;
 
 // The key an assertion is filed under when no battery is open. It is not a
 // declared battery, so it reds by the same set difference rather than silently
@@ -779,6 +841,54 @@ async function selfTest() {
       missingThrew = true;
     }
     assert(missingThrew, 'a module with no objectuiRedirects export is rejected when that table is asked for');
+
+    // ── A repository destination resolves against the checkout ──────────────
+    battery('A repository destination resolves against the checkout, and only this repository\'s');
+    write('repo/packages/x/docs/api/page.md', '# Page\n');
+    write('repo/packages/x/docs/api/README.md', '# Api\n');
+    const repoRoot = join(dir, 'repo');
+    const blob = `${REPO_WEB}/blob/${REPO_BRANCH}/packages/x/docs`;
+    const tree = `${REPO_WEB}/tree/${REPO_BRANCH}/packages/x/docs`;
+    const repoTable = [
+      ['/docs/references/gone/protection', '/docs/plain'], //            1 on-site row, resolves
+      ['/docs/references/api/page', `${blob}/api/page.md#anchor`], //    2 file, anchored
+      ['/docs/references/api/missing', `${blob}/api/missing.md`], //     3 REPO-DEAD: no file
+      ['/docs/references/api/dir', `${blob}/api`], //                    4 REPO-DEAD: a directory, not a file
+      ['/docs/references/api/:path*', `${tree}/api`], //                 5 directory
+      ['/docs/references/nope/:path*', `${tree}/nope`], //               6 REPO-DEAD: no directory
+      ['/docs/references/other', 'https://github.com/someone-else/repo/blob/main/x.md'], // 7 UNRESOLVABLE
+      ['/docs/references/chained', '/docs/retired'], //                  8 CHAIN through the served-by table
+    ];
+    write('repo-redirects.mjs', `export const referenceRedirects = ${JSON.stringify(repoTable, null, 2)};\n`);
+    const repoLoaded = await loadTable(join(dir, 'repo-redirects.mjs'), 'referenceRedirects');
+    const repoChecked = checkTable({
+      table: repoLoaded,
+      contentRoot,
+      chainTable: [...repoLoaded, ...servedLoaded],
+      repoRoot,
+    });
+    const repoKinds = repoChecked.findings.map((f) => `${f.kind}@${f.index + 1}`).sort();
+    assert(
+      JSON.stringify(repoKinds) === JSON.stringify(['CHAIN@8', 'REPO-DEAD@3', 'REPO-DEAD@4', 'REPO-DEAD@6', 'UNRESOLVABLE@7']),
+      `exactly the missing file, the directory-as-file, the missing directory, the foreign repo and the chain -- got ${JSON.stringify(repoKinds)}`,
+    );
+    assert(repoChecked.stats.repo === 5, `five rows resolved against the checkout -- got ${JSON.stringify(repoChecked.stats)}`);
+    assert(repoChecked.stats.pages === 2, `the on-site rows still resolve against content/docs -- got ${JSON.stringify(repoChecked.stats)}`);
+    const withoutRepo = checkTable({ table: repoLoaded, contentRoot, chainTable: [...repoLoaded, ...servedLoaded] });
+    assert(
+      withoutRepo.findings.filter((f) => f.kind === 'UNRESOLVABLE').length === 6,
+      'with no checkout named, every GitHub destination is UNRESOLVABLE (the rule is opt-in per table, never silent)',
+    );
+    assert(
+      repoTarget(`${blob}/api/page.md?plain=1#x`)?.relative === 'packages/x/docs/api/page.md',
+      'a query and an anchor are stripped before the path is resolved',
+    );
+    assert(repoTarget(`${REPO_WEB}/blob/${REPO_BRANCH}/`) === null, 'the bare branch root names no path');
+    assert(repoTarget(`${REPO_WEB}/blob/other-branch/x.md`) === null, 'another branch is not this checkout');
+    assert(
+      summarise(repoChecked.stats).includes('5 repository destination(s)'),
+      'the summary states how many destinations were resolved against the checkout',
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -848,14 +958,21 @@ async function main() {
   const file = join(root, 'apps/docs/redirects.mjs');
   const contentRoot = join(root, 'content/docs');
   const table = await loadTable(file);
-  const docs = checkTable({ table, contentRoot });
+  // `next.config.mjs` serves the reference table AHEAD of `docsRedirects`, so a
+  // request either one redirects meets both, in that order (see the header).
+  const referenceFile = join(root, 'apps/docs/reference-redirects.mjs');
+  const referenceTable = await loadTable(referenceFile, 'referenceRedirects');
+  const served = [...referenceTable, ...table];
+  const docs = checkTable({ table, contentRoot, chainTable: served });
+  const reference = checkTable({ table: referenceTable, contentRoot, chainTable: served, repoRoot: root });
   // The objectui.org rows answer on another host and land on this one, so they
-  // chain against `docsRedirects` (see `checkTable`).
+  // chain against what this host serves (see `checkTable`).
   const objectuiTable = await loadTable(file, 'objectuiRedirects');
-  const objectui = checkTable({ table: objectuiTable, contentRoot, chainTable: table });
+  const objectui = checkTable({ table: objectuiTable, contentRoot, chainTable: served });
   const exitDocs = report(docs.findings, docs.stats, 'apps/docs/redirects.mjs docsRedirects');
+  const exitReference = report(reference.findings, reference.stats, 'apps/docs/reference-redirects.mjs referenceRedirects');
   const exitObjectui = report(objectui.findings, objectui.stats, 'apps/docs/redirects.mjs objectuiRedirects');
-  process.exit(exitDocs || exitObjectui);
+  process.exit(exitDocs || exitReference || exitObjectui);
 }
 
 /* Run only when invoked as a program — `docsRelative`, `pageCandidates` and

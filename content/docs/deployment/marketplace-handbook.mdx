@@ -26,7 +26,7 @@ version is a snapshot of your compiled artifact.
 `os package publish` reads `objectstack.manifest.json` from the directory you
 run it in, if one is there, and uses it as the default for the listing. **A
 command-line flag always wins** over the file. The file's full schema is the
-generated [Template Manifest reference](/docs/references/marketplace/template-manifest);
+generated [Template Manifest reference](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/marketplace/template-manifest.md);
 the declared keys below are the ones publish actually sends.
 
 | Key | What it fills | Flag that overrides it |
@@ -34,7 +34,7 @@ the declared keys below are the ones publish actually sends.
 | `manifestId` | The package id (reverse-domain, immutable once published) | `--manifest-id` |
 | `displayName` | The name on the card | `--display-name` |
 | `description` | The short description | `--description` |
-| `businessFunctions` | The business functions the app serves: 1-3 values, the primary one first (the values: [Marketplace Taxonomy reference](/docs/references/marketplace/taxonomy)) | — |
+| `businessFunctions` | The business functions the app serves: 1-3 values, the primary one first (the values: [Marketplace Taxonomy reference](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/marketplace/taxonomy.md)) | — |
 | `industries` | Up to 3 industries the app is built for; leave it out for a cross-industry app | — |
 | `solutionType` | `app` (you keep upgrading it), `template` (the customer's to change — needs the `unmanaged` install mode) or `connector` (needs a declared connector); publish checks it against your built package. Left out: `app` | — |
 | `maturity` | `beta` or `stable`; left out: `stable` | — |
@@ -86,7 +86,7 @@ to the manifest:
 The Console picks the entry for the viewer's language — the exact locale, then
 the bare language (`zh` reaches `zh-CN`), then `en` — and falls back to the base
 columns for a missing key. The per-locale shape is the
-[`translations` entry of CreatePackageRequest](/docs/references/marketplace/package).
+[`translations` entry of CreatePackageRequest](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/marketplace/package.md).
 
 <Callout type="warn">
 **Two things the file can say that never reach the listing.** Publish uploads no
@@ -377,4 +377,4 @@ running in-process never meets it.
 ## Related
 
 - [CLI reference](/docs/deployment/cli) — every `os package publish` and `os package install` flag
-- [Marketplace protocol reference](/docs/references/marketplace/marketplace)
+- [Marketplace protocol reference](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/marketplace/marketplace.md)

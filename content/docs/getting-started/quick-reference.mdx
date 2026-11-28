@@ -64,23 +64,23 @@ Plugin architecture, manifests, and kernel runtime.
 
 | Protocol | Source File | Key Schemas | Purpose |
 |:---------|:-----------|:------------|:--------|
-| **[Manifest](/docs/references/kernel/manifest)** | `manifest.zod.ts` | Manifest | Package manifest (objectstack.config.ts) |
-| **[Context](/docs/references/kernel/context)** | `context.zod.ts` | KernelContext | Runtime execution context |
-| **[Plugin](/docs/references/kernel/plugin)** | `plugin.zod.ts` | Plugin, PluginLifecycle | Plugin system interface |
-| **[Plugin Capability](/docs/references/kernel/plugin-capability)** | `plugin-capability.zod.ts` | PluginCapability | Plugin capability declarations |
-| **[Plugin Lifecycle Advanced](/docs/references/kernel/plugin-lifecycle-advanced)** | `plugin-lifecycle-advanced.zod.ts` | PluginHealthCheck, HotReloadConfig | Host-driven lifecycle library inputs |
-| **[Plugin Loading](/docs/references/kernel/plugin-loading)** | `plugin-loading.zod.ts` | PluginLoadingConfig | Plugin loading and init |
-| **[Plugin Registry](/docs/references/kernel/plugin-registry)** | `plugin-registry.zod.ts` | PluginRegistryEntry, PluginVendor | Plugin registry entries and quality metrics |
-| **[Plugin Security](/docs/references/kernel/plugin-security)** | `plugin-security.zod.ts` | PluginSecurityProtocol, SBOM | Plugin security policies |
-| **[Plugin Security Advanced](/docs/references/kernel/plugin-security-advanced)** | `plugin-security-advanced.zod.ts` | KernelSecurityPolicy, PluginPermission | Plugin sandboxing |
-| **[Plugin Structure](/docs/references/kernel/plugin-structure)** | `plugin-structure.zod.ts` | OpsPluginStructure | Plugin file conventions |
-| **[Plugin Validator](/docs/references/kernel/plugin-validator)** | `plugin-validator.zod.ts` | ValidationResult, PluginMetadata | Plugin validation |
-| **[Plugin Versioning](/docs/references/kernel/plugin-versioning)** | `plugin-versioning.zod.ts` | PluginCompatibilityMatrix, DeprecationNotice | Version compatibility |
-| **[Service Registry](/docs/references/kernel/service-registry)** | `service-registry.zod.ts` | ServiceRegistryConfig, ServiceMetadata | Service discovery |
-| **[Startup Orchestrator](/docs/references/kernel/startup-orchestrator)** | `startup-orchestrator.zod.ts` | PluginStartupResult | The per-plugin result the kernel returns for every plugin it starts |
+| **[Manifest](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/kernel/manifest.md)** | `manifest.zod.ts` | Manifest | Package manifest (objectstack.config.ts) |
+| **[Context](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/kernel/context.md)** | `context.zod.ts` | KernelContext | Runtime execution context |
+| **[Plugin](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/kernel/plugin.md)** | `plugin.zod.ts` | Plugin, PluginLifecycle | Plugin system interface |
+| **[Plugin Capability](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/kernel/plugin-capability.md)** | `plugin-capability.zod.ts` | PluginCapability | Plugin capability declarations |
+| **[Plugin Lifecycle Advanced](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/kernel/plugin-lifecycle-advanced.md)** | `plugin-lifecycle-advanced.zod.ts` | PluginHealthCheck, HotReloadConfig | Host-driven lifecycle library inputs |
+| **[Plugin Loading](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/kernel/plugin-loading.md)** | `plugin-loading.zod.ts` | PluginLoadingConfig | Plugin loading and init |
+| **[Plugin Registry](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/kernel/plugin-registry.md)** | `plugin-registry.zod.ts` | PluginRegistryEntry, PluginVendor | Plugin registry entries and quality metrics |
+| **[Plugin Security](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/kernel/plugin-security.md)** | `plugin-security.zod.ts` | PluginSecurityProtocol, SBOM | Plugin security policies |
+| **[Plugin Security Advanced](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/kernel/plugin-security-advanced.md)** | `plugin-security-advanced.zod.ts` | KernelSecurityPolicy, PluginPermission | Plugin sandboxing |
+| **[Plugin Structure](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/kernel/plugin-structure.md)** | `plugin-structure.zod.ts` | OpsPluginStructure | Plugin file conventions |
+| **[Plugin Validator](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/kernel/plugin-validator.md)** | `plugin-validator.zod.ts` | ValidationResult, PluginMetadata | Plugin validation |
+| **[Plugin Versioning](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/kernel/plugin-versioning.md)** | `plugin-versioning.zod.ts` | PluginCompatibilityMatrix, DeprecationNotice | Version compatibility |
+| **[Service Registry](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/kernel/service-registry.md)** | `service-registry.zod.ts` | ServiceRegistryConfig, ServiceMetadata | Service discovery |
+| **[Startup Orchestrator](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/kernel/startup-orchestrator.md)** | `startup-orchestrator.zod.ts` | PluginStartupResult | The per-plugin result the kernel returns for every plugin it starts |
 | **[Events](/docs/kernel/events)** ↗ | `events.zod.ts` | Event, EventBusConfig | System event bus — the hand-written guide, outside `references/kernel/` (which splits the same surface across six `events-*` pages) |
-| **[Metadata Loader](/docs/references/kernel/metadata-loader)** | `metadata-loader.zod.ts` | MetadataLoaderContract | Metadata loading |
-| **[Package Registry](/docs/references/kernel/package-registry)** | `package-registry.zod.ts` | InstalledPackage, InstallPackageRequest | Package resolution |
+| **[Metadata Loader](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/kernel/metadata-loader.md)** | `metadata-loader.zod.ts` | MetadataLoaderContract | Metadata loading |
+| **[Package Registry](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/kernel/package-registry.md)** | `package-registry.zod.ts` | InstalledPackage, InstallPackageRequest | Package resolution |
 
 ## System Protocol
 
@@ -88,22 +88,22 @@ Runtime environment, logging, jobs, caching, and observability.
 
 | Protocol | Source File | Key Schemas | Purpose |
 |:---------|:-----------|:------------|:--------|
-| **[Auth Config](/docs/references/system/auth-config)** | `auth-config.zod.ts` | AuthConfig | Authentication configuration |
-| **[Cache](/docs/references/system/cache)** | `cache.zod.ts` | CacheConfig | Caching layer |
-| **[Collaboration](/docs/references/system/collaboration)** | `collaboration.zod.ts` | Collaboration | Real-time collab |
-| **[Encryption](/docs/references/system/encryption)** | `encryption.zod.ts` | Encryption | Encryption & keys |
-| **[HTTP Server](/docs/references/system/http-server)** | `http-server.zod.ts` | RouteHandlerMetadata, MiddlewareConfig | Route + middleware metadata |
-| **[Job](/docs/references/system/job)** | `job.zod.ts` | Job, JobSchedule | Background job queue |
-| **[Logging](/docs/references/system/logging)** | `logging.zod.ts` | LoggingConfig | Structured logging |
-| **[Metadata Persistence](/docs/references/system/metadata-persistence)** | `metadata-persistence.zod.ts` | MetadataHistoryRecord, MetadataDiffResult | Metadata storage |
-| **[Metrics](/docs/references/system/metrics)** | `metrics.zod.ts` | Metrics | Application metrics |
-| **[Migration](/docs/references/system/migration)** | `migration.zod.ts` | Migration | Schema migration |
-| **[Notification](/docs/references/system/notification)** | `notification.zod.ts` | Notification | Notifications |
-| **[Object Storage](/docs/references/system/object-storage)** | `object-storage.zod.ts` | BucketConfig, ObjectMetadata | Object storage |
-| **[Search Engine](/docs/references/system/search-engine)** | `search-engine.zod.ts` | SearchConfig, SearchIndexConfig | Full-text search |
-| **[Tracing](/docs/references/system/tracing)** | `tracing.zod.ts` | Tracing | Distributed tracing |
-| **[Translation](/docs/references/system/translation)** | `translation.zod.ts` | Translation | i18n support |
-| **[Worker](/docs/references/system/worker)** | `worker.zod.ts` | Worker | Background workers |
+| **[Auth Config](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/system/auth-config.md)** | `auth-config.zod.ts` | AuthConfig | Authentication configuration |
+| **[Cache](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/system/cache.md)** | `cache.zod.ts` | CacheConfig | Caching layer |
+| **[Collaboration](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/system/collaboration.md)** | `collaboration.zod.ts` | Collaboration | Real-time collab |
+| **[Encryption](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/system/encryption.md)** | `encryption.zod.ts` | Encryption | Encryption & keys |
+| **[HTTP Server](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/system/http-server.md)** | `http-server.zod.ts` | RouteHandlerMetadata, MiddlewareConfig | Route + middleware metadata |
+| **[Job](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/system/job.md)** | `job.zod.ts` | Job, JobSchedule | Background job queue |
+| **[Logging](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/system/logging.md)** | `logging.zod.ts` | LoggingConfig | Structured logging |
+| **[Metadata Persistence](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/system/metadata-persistence.md)** | `metadata-persistence.zod.ts` | MetadataHistoryRecord, MetadataDiffResult | Metadata storage |
+| **[Metrics](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/system/metrics.md)** | `metrics.zod.ts` | Metrics | Application metrics |
+| **[Migration](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/system/migration.md)** | `migration.zod.ts` | Migration | Schema migration |
+| **[Notification](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/system/notification.md)** | `notification.zod.ts` | Notification | Notifications |
+| **[Object Storage](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/system/object-storage.md)** | `object-storage.zod.ts` | BucketConfig, ObjectMetadata | Object storage |
+| **[Search Engine](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/system/search-engine.md)** | `search-engine.zod.ts` | SearchConfig, SearchIndexConfig | Full-text search |
+| **[Tracing](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/system/tracing.md)** | `tracing.zod.ts` | Tracing | Distributed tracing |
+| **[Translation](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/system/translation.md)** | `translation.zod.ts` | Translation | i18n support |
+| **[Worker](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/system/worker.md)** | `worker.zod.ts` | Worker | Background workers |
 
 ## AI Protocol
 
@@ -128,23 +128,23 @@ REST endpoints, real-time subscriptions, and discovery.
 
 | Protocol | Source File | Key Schemas | Purpose |
 |:---------|:-----------|:------------|:--------|
-| **[Contract](/docs/references/api/contract)** | `contract.zod.ts` | BaseResponse, BulkRequest | API contract definitions |
-| **[Endpoint](/docs/references/api/endpoint)** | `endpoint.zod.ts` | ApiEndpoint, ApiMapping | REST endpoint configuration |
-| **[Router](/docs/references/api/router)** | `router.zod.ts` | Router, Route | API routing rules |
-| **[OData](/docs/references/api/odata)** | `odata.zod.ts` | ODataQuery | OData protocol support |
-| **[Realtime](/docs/references/api/realtime)** | `realtime.zod.ts` | Subscription, RealtimeEvent | WebSocket subscriptions |
-| **[WebSocket](/docs/references/api/websocket)** | `websocket.zod.ts` | WebSocketConfig | WebSocket protocol |
-| **[Discovery](/docs/references/api/discovery)** | `discovery.zod.ts` | Discovery, ServiceInfo | API discovery and metadata |
-| **[Batch](/docs/references/api/batch)** | `batch.zod.ts` | BatchConfig, CrossObjectBatchRequest | Batch API processing |
-| **[HTTP Cache](/docs/references/api/http-cache)** | `http-cache.zod.ts` | CacheControl, ETag | HTTP caching |
-| **[Errors](/docs/references/api/errors)** | `errors.zod.ts` | ErrorResponse | Error responses |
-| **[Protocol](/docs/references/api/protocol)** | `protocol.zod.ts` | BatchDataRequest, CheckPermissionRequest | Console/client request-response contracts |
-| **[REST Server](/docs/references/api/rest-server)** | `rest-server.zod.ts` | RestApiConfig, CrudEndpointsConfig | REST server config |
-| **[Auth](/docs/references/api/auth)** | `auth.zod.ts` | LoginRequest, Session | API authentication |
-| **[Analytics](/docs/references/api/analytics)** | `analytics.zod.ts` | Analytics | API usage analytics |
-| **[Documentation](/docs/references/api/documentation)** | `documentation.zod.ts` | Documentation | API docs generation |
-| **[Metadata](/docs/references/api/metadata)** | `metadata.zod.ts` | Metadata | API metadata endpoints |
-| **[Storage](/docs/references/api/storage)** | `storage.zod.ts` | Storage | API storage operations |
+| **[Contract](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/api/contract.md)** | `contract.zod.ts` | BaseResponse, BulkRequest | API contract definitions |
+| **[Endpoint](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/api/endpoint.md)** | `endpoint.zod.ts` | ApiEndpoint, ApiMapping | REST endpoint configuration |
+| **[Router](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/api/router.md)** | `router.zod.ts` | Router, Route | API routing rules |
+| **[OData](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/api/odata.md)** | `odata.zod.ts` | ODataQuery | OData protocol support |
+| **[Realtime](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/api/realtime.md)** | `realtime.zod.ts` | Subscription, RealtimeEvent | WebSocket subscriptions |
+| **[WebSocket](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/api/websocket.md)** | `websocket.zod.ts` | WebSocketConfig | WebSocket protocol |
+| **[Discovery](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/api/discovery.md)** | `discovery.zod.ts` | Discovery, ServiceInfo | API discovery and metadata |
+| **[Batch](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/api/batch.md)** | `batch.zod.ts` | BatchConfig, CrossObjectBatchRequest | Batch API processing |
+| **[HTTP Cache](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/api/http-cache.md)** | `http-cache.zod.ts` | CacheControl, ETag | HTTP caching |
+| **[Errors](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/api/errors.md)** | `errors.zod.ts` | ErrorResponse | Error responses |
+| **[Protocol](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/api/protocol.md)** | `protocol.zod.ts` | BatchDataRequest, CheckPermissionRequest | Console/client request-response contracts |
+| **[REST Server](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/api/rest-server.md)** | `rest-server.zod.ts` | RestApiConfig, CrudEndpointsConfig | REST server config |
+| **[Auth](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/api/auth.md)** | `auth.zod.ts` | LoginRequest, Session | API authentication |
+| **[Analytics](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/api/analytics.md)** | `analytics.zod.ts` | Analytics | API usage analytics |
+| **[Documentation](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/api/documentation.md)** | `documentation.zod.ts` | Documentation | API docs generation |
+| **[Metadata](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/api/metadata.md)** | `metadata.zod.ts` | Metadata | API metadata endpoints |
+| **[Storage](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/api/storage.md)** | `storage.zod.ts` | Storage | API storage operations |
 
 ## Automation Protocol
 
@@ -172,10 +172,10 @@ User identity, organizations, and position management.
 
 | Protocol | Source File | Key Schemas | Purpose |
 |:---------|:-----------|:------------|:--------|
-| **[Identity](/docs/references/identity/identity)** | `identity.zod.ts` | Identity, User | User identity management |
-| **[Organization](/docs/references/identity/organization)** | `organization.zod.ts` | Organization | Multi-organization support |
-| **[Position](/docs/references/identity/position)** | `position.zod.ts` | Position | Permission-set distribution (岗位, ADR-0090) |
-| **[SCIM](/docs/references/identity/scim)** | `scim.zod.ts` | SCIMUser, SCIMGroup | SCIM 2.0 provisioning |
+| **[Identity](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/identity/identity.md)** | `identity.zod.ts` | Identity, User | User identity management |
+| **[Organization](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/identity/organization.md)** | `organization.zod.ts` | Organization | Multi-organization support |
+| **[Position](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/identity/position.md)** | `position.zod.ts` | Position | Permission-set distribution (岗位, ADR-0090) |
+| **[SCIM](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/identity/scim.md)** | `scim.zod.ts` | SCIMUser, SCIMGroup | SCIM 2.0 provisioning |
 
 ## Marketplace Protocol
 
@@ -187,8 +187,8 @@ cloud repo beside their producer.)
 
 | Protocol | Source File | Key Schemas | Purpose |
 |:---------|:-----------|:------------|:--------|
-| **[Package](/docs/references/marketplace/package)** | `package.zod.ts` | Package, CreatePackageRequest, PackageTranslations | Package identity and listing text |
-| **[Marketplace](/docs/references/marketplace/marketplace)** | `marketplace.zod.ts` | MarketplaceListing, PackageSubmission | Plugin marketplace |
+| **[Package](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/marketplace/package.md)** | `package.zod.ts` | Package, CreatePackageRequest, PackageTranslations | Package identity and listing text |
+| **[Marketplace](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/marketplace/marketplace.md)** | `marketplace.zod.ts` | MarketplaceListing, PackageSubmission | Plugin marketplace |
 
 ## Integration Protocol
 
@@ -201,7 +201,7 @@ from the provider itself, not from hand-written spec files.
 
 | Protocol | Source File | Key Schemas | Purpose |
 |:---------|:-----------|:------------|:--------|
-| **[Connector](/docs/references/integration/connector)** | `connector.zod.ts` | Connector | The connector protocol — auth, sync, webhooks, rate limiting |
+| **[Connector](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/integration/connector.md)** | `connector.zod.ts` | Connector | The connector protocol — auth, sync, webhooks, rate limiting |
 
 ## Shared Protocol
 
@@ -209,11 +209,11 @@ Common utilities used across all protocols.
 
 | Protocol | Source File | Key Schemas | Purpose |
 |:---------|:-----------|:------------|:--------|
-| **[Expression](/docs/references/shared/expression)** | `expression.zod.ts` | Expression, ExpressionInput | CEL expression values and inputs |
-| **[HTTP](/docs/references/shared/http)** | `http.zod.ts` | HttpRequest, HttpMethod, CorsConfig | HTTP utilities |
-| **[Identifiers](/docs/references/shared/identifiers)** | `identifiers.zod.ts` | SystemIdentifier, SnakeCaseIdentifier | Standard ID patterns |
-| **[Mapping](/docs/references/shared/mapping)** | `mapping.zod.ts` | FieldMapping | Field mapping utilities |
-| **[Connector Auth](/docs/references/integration/connector)** ↗ | `connector-auth.zod.ts` | ConnectorInstanceAuth | Declarative connector auth (ADR-0097). The file sits in `src/shared/` but `@objectstack/spec/shared` does not publish it — it reaches consumers through `@objectstack/spec/integration`, so it is documented on the Connector page |
+| **[Expression](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/shared/expression.md)** | `expression.zod.ts` | Expression, ExpressionInput | CEL expression values and inputs |
+| **[HTTP](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/shared/http.md)** | `http.zod.ts` | HttpRequest, HttpMethod, CorsConfig | HTTP utilities |
+| **[Identifiers](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/shared/identifiers.md)** | `identifiers.zod.ts` | SystemIdentifier, SnakeCaseIdentifier | Standard ID patterns |
+| **[Mapping](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/shared/mapping.md)** | `mapping.zod.ts` | FieldMapping | Field mapping utilities |
+| **[Connector Auth](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/integration/connector.md)** ↗ | `connector-auth.zod.ts` | ConnectorInstanceAuth | Declarative connector auth (ADR-0097). The file sits in `src/shared/` but `@objectstack/spec/shared` does not publish it — it reaches consumers through `@objectstack/spec/integration`, so it is documented on the Connector page |
 
 ## QA Protocol
 
@@ -221,7 +221,7 @@ Testing and quality assurance.
 
 | Protocol | Source File | Key Schemas | Purpose |
 |:---------|:-----------|:------------|:--------|
-| **[Testing](/docs/references/qa/testing)** | `testing.zod.ts` | TestSuite | Declarative test definitions |
+| **[Testing](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/qa/testing.md)** | `testing.zod.ts` | TestSuite | Declarative test definitions |
 
 ## Categories Without a Section
 
@@ -231,7 +231,7 @@ this is where it is stated.
 
 | Category directory | Why it has no section |
 |:---|:---|
-| [`studio`](/docs/references/studio) | Designer-facing metadata (`flow-builder`, `object-designer`, `plugin`) — Studio's own authoring surfaces, not protocols an app declares. Reach them from the [reference index](/docs/references). |
+| [`studio`](https://github.com/objectstack-ai/objectstack/tree/main/packages/spec/docs/references/studio) | Designer-facing metadata (`flow-builder`, `object-designer`, `plugin`) — Studio's own authoring surfaces, not protocols an app declares. Reach them from the [reference index](/docs/references). |
 
 ---
 
@@ -330,7 +330,7 @@ export const leadFeed: ApiEndpoint = {
 
 - **By Feature**: "How do I model relationships?" → [Field Protocol](/docs/references/data/field) → `lookup` or `master_detail` types
 - **By Use Case**: "Build a dashboard" → [Dashboard Protocol](/docs/references/ui/dashboard)
-- **By Layer**: Data → [Data Protocol](/docs/references/data), UI → [UI Protocol](/docs/references/ui), Runtime → [System Protocol](/docs/references/system)
+- **By Layer**: Data → [Data Protocol](/docs/references/data), UI → [UI Protocol](/docs/references/ui), Runtime → [System Protocol](https://github.com/objectstack-ai/objectstack/tree/main/packages/spec/docs/references/system)
 
 ## Next Steps
 

@@ -3,18 +3,9 @@
   "icon": "FileCode",
   "pages": [
     "ai",
-    "api",
     "automation",
     "data",
-    "identity",
-    "integration",
-    "kernel",
-    "marketplace",
-    "qa",
     "security",
-    "shared",
-    "studio",
-    "system",
     "ui"
   ]
 }

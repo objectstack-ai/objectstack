@@ -9,7 +9,7 @@ description: How a setting resolves — the env → global → tenant → user �
 repository today: the resolver is `SettingsService`
 (`@objectstack/service-settings`, ADR-0007), the store is the `sys_setting`
 object, and the authoring surface is the `SettingsManifest` schema
-(generated reference: [Settings Manifest](/docs/references/system/settings-manifest)).
+(generated reference: [Settings Manifest](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/system/settings-manifest.md)).
 Anything the platform does **not** do is listed once, plainly, in
 [Outside this contract](#outside-this-contract) — it is not described as a
 roadmap.
@@ -165,7 +165,7 @@ settings.registerManifest(crmSettingsManifest);
 Keys are `snake_case` storage paths inside the namespace — `(namespace, key)`,
 not a dotted global path. The full specifier vocabulary (specifier types, visibility
 expressions, action buttons, per-key permissions) is documented in the
-[Settings Manifest reference](/docs/references/system/settings-manifest).
+[Settings Manifest reference](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/system/settings-manifest.md).
 
 ## Reading Configuration
 

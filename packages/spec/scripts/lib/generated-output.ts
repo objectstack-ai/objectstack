@@ -63,6 +63,15 @@ export const MANIFEST_FLAG = '--generated-manifest=';
 export const AUTO_GENERATED_BANNER =
   `{/* ⚠️  AUTO-GENERATED — DO NOT EDIT. Run build-docs.ts to regenerate. Hand-written docs live in the module folders under content/docs/. */}\n\n`;
 
+/**
+ * The same claim on a page published as plain markdown in the repository
+ * (`lib/reference-placement.ts`). GitHub renders an MDX comment as literal
+ * text, so the line is an HTML comment there: invisible on the rendered page,
+ * the first thing a contributor sees in the source they would edit.
+ */
+export const AUTO_GENERATED_BANNER_MD =
+  `<!-- ⚠️  AUTO-GENERATED — DO NOT EDIT. Run packages/spec/scripts/build-docs.ts to regenerate. -->\n\n`;
+
 /** Where to write the output manifest, or null when the flag is absent. */
 export function manifestPathFromArgv(argv: string[] = process.argv): string | null {
   const flag = argv.find((a) => a.startsWith(MANIFEST_FLAG));

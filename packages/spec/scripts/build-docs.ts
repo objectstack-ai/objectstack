@@ -2,11 +2,13 @@
 //
 // ⚠️  AUTO-GENERATION SCRIPT
 //
-// This script regenerates ALL files under content/docs/references/{category}/.
+// This script regenerates ALL files under content/docs/references/{category}/,
+// and, for the categories `lib/reference-placement.ts` publishes in the repository
+// instead of on the docs site, under packages/spec/docs/references/{category}/.
 // It DELETES each category folder before regenerating from JSON Schemas.
 //
-// DO NOT place hand-written content in content/docs/references/ — it WILL be
-// overwritten or deleted on the next build.
+// DO NOT place hand-written content in either tree — it WILL be overwritten or
+// deleted on the next build.
 //
 // Hand-written documentation lives in the module folders under content/docs/
 // (data-modeling/, automation/, permissions/, ui/, api/, ai/, plugins/, kernel/, ...).
@@ -36,7 +38,15 @@ import {
 } from './lib/docs-import-surface';
 import { renderFileDescription } from './lib/file-description';
 import { anchorFor } from './lib/format-type';
-import { AUTO_GENERATED_BANNER, createSink } from './lib/generated-output';
+import { AUTO_GENERATED_BANNER, AUTO_GENERATED_BANNER_MD, createSink } from './lib/generated-output';
+import {
+  placeDocsLinks,
+  placementOf,
+  REPO_INDEX_FILE,
+  REPO_REFERENCES_REL,
+  renderRepoCategoryReadme,
+  renderRepoRootReadme,
+} from './lib/reference-placement';
 import {
   blurbCoverage,
   docLinkTargets,
@@ -81,6 +91,19 @@ const SRC_DIR = path.resolve(__dirname, '../src');
 // ⚠️  Everything inside category sub-folders is auto-generated and disposable.
 const DOCS_ROOT = path.resolve(__dirname, '../../../content/docs/references');
 const REPO_ROOT = path.resolve(__dirname, '../../..');
+// The repo-published half (`lib/reference-placement.ts`): plain `.md` GitHub
+// renders, outside the spec package's `files`, so the tarball does not carry it.
+const REPO_DOCS_ROOT = path.resolve(REPO_ROOT, REPO_REFERENCES_REL);
+
+/** The folder a category's pages are written to, by where they are published. */
+function pageDirFor(category: string): string {
+  return path.join(placementOf(category) === 'repo' ? REPO_DOCS_ROOT : DOCS_ROOT, category);
+}
+
+/** A page's file, by where its category is published. */
+function pagePathFor(category: string, slug: string): string {
+  return path.join(pageDirFor(category), `${slug}${placementOf(category) === 'repo' ? '.md' : '.mdx'}`);
+}
 const API_SURFACE_DIR = path.resolve(__dirname, `../${API_SURFACE_DIR_NAME}`);
 const IMPORT_BASELINE_PATH = path.resolve(__dirname, '../docs-import-surface.baseline.json');
 
@@ -527,15 +550,25 @@ function generateZodFileMarkdown(zodFile: string, schemas: Array<{name: string, 
         categoryTitle: CATEGORIES[category],
         documentsProperties: schemas.some(s => rendersPropertiesTable(s.name, s.content)),
       },
-      path.relative(REPO_ROOT, path.join(DOCS_ROOT, category, `${zodFile}.mdx`)),
+      path.relative(REPO_ROOT, pagePathFor(category, zodFile)),
     ),
   );
 
-  let md = `---\n`;
-  md += titleFrontmatter(titles);
-  md += `description: ${yamlDescription(description.text)}\n`;
-  md += `---\n\n`;
-  md += AUTO_GENERATED_BANNER;
+  // A site page's title is its frontmatter (`DocsTitle` renders the `<h1>`); a
+  // repo page has no frontmatter reader, so its title is the page's one `# `.
+  // Everything below starts at `PAGE_SECTION_LEVEL` either way.
+  const inRepo = placementOf(category) === 'repo';
+  let md = '';
+  if (inRepo) {
+    md += `# ${titles.title}\n\n`;
+    md += AUTO_GENERATED_BANNER_MD;
+  } else {
+    md += `---\n`;
+    md += titleFrontmatter(titles);
+    md += `description: ${yamlDescription(description.text)}\n`;
+    md += `---\n\n`;
+    md += AUTO_GENERATED_BANNER;
+  }
   
   if (fileDesc) {
       md += `${fileDesc}\n\n`;
@@ -543,7 +576,9 @@ function generateZodFileMarkdown(zodFile: string, schemas: Array<{name: string, 
   
   // Only when there IS one — the `misc` catch-all has no file behind it, and a
   // reassembled `packages/spec/src/<category>/misc.zod.ts` points at nothing.
-  if (sourceRel) {
+  if (sourceRel && inRepo) {
+    md += `> **Source:** \`${sourceRel}\`\n\n`;
+  } else if (sourceRel) {
     md += `<Callout type="info">\n`;
     md += `**Source:** \`${sourceRel}\`\n`;
     md += `</Callout>\n\n`;
@@ -580,7 +615,9 @@ function generateZodFileMarkdown(zodFile: string, schemas: Array<{name: string, 
     md += `\n---\n\n`;
   });
 
-  return md;
+  // Every renderer above spells a link as a site route; respell each for where
+  // this page and its target are published (`lib/reference-placement.ts`).
+  return placeDocsLinks(md, { placement: placementOf(category), category });
 }
 
 /**
@@ -778,6 +815,11 @@ const CATEGORY_BLURBS: Record<string, string> = {
   ui: 'Apps, pages, views, dashboards, reports, actions and themes — the ObjectUI layer.',
 };
 
+/** Lead-in to the list of modules whose pages are published in the repository. */
+const ROOT_INDEX_REPO_NOTE =
+  'The platform and wire-contract modules are published as plain markdown in the repository ' +
+  '(`packages/spec/docs/references/`), not as pages of this site; their links below open on GitHub:';
+
 const ROOT_INDEX_CONVENTIONS =
   '## Schema Conventions\n\n' +
   '### Naming\n\n' +
@@ -871,6 +913,11 @@ Object.keys(CATEGORIES).forEach(category => {
     return;
   }
   manageDir(dir);
+  // A repo-published category is claimed in BOTH trees: its folder under
+  // `REPO_DOCS_ROOT` is where its pages are written, and its old folder under
+  // `DOCS_ROOT` stays claimed so a page left there is deleted (write) or reported
+  // stale (check), never served by the site beside its repo copy.
+  if (placementOf(category) === 'repo') manageDir(pageDirFor(category));
   managedCount++;
 });
 
@@ -888,13 +935,12 @@ if (fs.existsSync(DOCS_ROOT)) {
 // `sourcePathToDocsRoute` calls a live route, and two enumerations of that could
 // disagree — the same discipline §2.6 already applies to the root index.
 PAGES_BY_CATEGORY.forEach((zodFileSchemas, category) => {
-  const categoryDir = path.join(DOCS_ROOT, category);
+  const categoryDir = pageDirFor(category);
 
   // Generate file
   zodFileSchemas.forEach((schemas, zodFile) => {
-    const fileName = `${zodFile}.mdx`;
     const mdx = generateZodFileMarkdown(zodFile, schemas, category);
-    emit(path.join(categoryDir, fileName), mdx);
+    emit(pagePathFor(category, zodFile), mdx);
   });
 
   // Hand the same grouping to the root index — never a second enumeration.
@@ -923,11 +969,14 @@ PAGES_BY_CATEGORY.forEach((zodFileSchemas, category) => {
   // category in either shape lands the same way.
   if (pages.length === 0) return;
 
-  const meta = {
-    title: CATEGORIES[category],
-    pages
-  };
-  emit(path.join(categoryDir, 'meta.json'), JSON.stringify(meta, null, 2));
+  // `meta.json` is the site sidebar's; a repo category's list is its README (§2.5).
+  if (placementOf(category) === 'site') {
+    const meta = {
+      title: CATEGORIES[category],
+      pages
+    };
+    emit(path.join(categoryDir, 'meta.json'), JSON.stringify(meta, null, 2));
+  }
 
   // Hand the declared list to §2.5 — never a second enumeration, the same
   // discipline `categoryPageSchemas` applies two statements up for the root
@@ -946,7 +995,7 @@ Object.entries(CATEGORIES).forEach(([category, title]) => {
   if (declared.length === 0) return;
 
   const { cards, undelivered } = categoryGrid(declared, page =>
-    wasEmitted(path.join(DOCS_ROOT, category, `${page}.mdx`)),
+    wasEmitted(pagePathFor(category, page)),
   );
 
   // Both lists come from the page map §2 emitted from, so this cannot fire on
@@ -955,7 +1004,7 @@ Object.entries(CATEGORIES).forEach(([category, title]) => {
   // a grid quietly one card short of the pages it claimed to align with.
   if (undelivered.length > 0) {
     console.error(
-      `\n✗ ${path.relative(REPO_ROOT, path.join(DOCS_ROOT, category, 'index.mdx'))} would card ` +
+      `\n✗ ${path.relative(REPO_ROOT, path.join(pageDirFor(category), placementOf(category) === 'repo' ? REPO_INDEX_FILE : 'index.mdx'))} would list ` +
         `${cards.length} of the ${cards.length + undelivered.length} pages its meta.json declares.\n` +
         `   Undelivered: ${undelivered.join(', ')}\n\n` +
         `   meta.json and this grid are built from the same page map, so a declared page this\n` +
@@ -966,9 +1015,26 @@ Object.entries(CATEGORIES).forEach(([category, title]) => {
 
   // Same rule as the module pages; the category title stays the `navTitle`
   // the footer's previous/next links show for this folder index page.
-  const titles = pageTitleOrExit(() =>
-    categoryIndexTitle(title, path.relative(REPO_ROOT, path.join(DOCS_ROOT, category, 'index.mdx'))),
-  );
+  const indexPath = path.join(pageDirFor(category), placementOf(category) === 'repo' ? REPO_INDEX_FILE : 'index.mdx');
+  const titles = pageTitleOrExit(() => categoryIndexTitle(title, path.relative(REPO_ROOT, indexPath)));
+
+  // A repo category's overview is the folder's README: the same declared list,
+  // under the same section headings the site sidebar grouped it by.
+  if (placementOf(category) === 'repo') {
+    emit(
+      path.join(pageDirFor(category), REPO_INDEX_FILE),
+      renderRepoCategoryReadme({
+        category,
+        title,
+        heading: titles.title,
+        pages: declared.filter(p => p.startsWith('---') || cards.includes(p)),
+        label: slug => slug.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' '),
+        source: slug => sourcePathFor(category, slug),
+        banner: AUTO_GENERATED_BANNER_MD,
+      }),
+    );
+    return;
+  }
 
   let mdx = `---\n`;
   mdx += titleFrontmatter(titles);
@@ -1022,6 +1088,9 @@ if (managedCount > 0) {
     path.join(DOCS_ROOT, 'meta.json'),
   ]);
   manageDir(DOCS_ROOT, p => ROOT_OWNED.has(p));
+  // The repo half's own overview. Its category folders are claimed in §1.
+  const REPO_ROOT_README = path.join(REPO_DOCS_ROOT, REPO_INDEX_FILE);
+  manageDir(REPO_DOCS_ROOT, p => p === REPO_ROOT_README);
 
   const indexCategories: RootIndexCategory[] = [...categoryPageSchemas].map(([category, pages]) => ({
     category,
@@ -1039,15 +1108,27 @@ if (managedCount > 0) {
     process.exit(1);
   }
 
-  const rootIndex = renderRootIndex({
-    categories: indexCategories,
-    blurbs: CATEGORY_BLURBS,
-    prose: {
-      intro: ROOT_INDEX_INTRO,
-      conventions: ROOT_INDEX_CONVENTIONS,
-      nextSteps: ROOT_INDEX_NEXT_STEPS,
-    },
-  });
+  // The master table keeps a row for every module, wherever its pages are
+  // published: the schema names stay searchable on the site, and a repo
+  // module's links are respelled to GitHub by `placeDocsLinks` below.
+  const repoTitles = indexCategories
+    .filter(c => placementOf(c.category) === 'repo' && c.pages.length > 0)
+    .map(c => c.title)
+    .sort();
+  const rootIndex = placeDocsLinks(
+    renderRootIndex({
+      categories: indexCategories,
+      blurbs: CATEGORY_BLURBS,
+      prose: {
+        intro: repoTitles.length
+          ? `${ROOT_INDEX_INTRO}\n${ROOT_INDEX_REPO_NOTE} ${repoTitles.join(', ')}.\n`
+          : ROOT_INDEX_INTRO,
+        conventions: ROOT_INDEX_CONVENTIONS,
+        nextSteps: ROOT_INDEX_NEXT_STEPS,
+      },
+    }),
+    { placement: 'site', category: '' },
+  );
 
   const dead = deadDocLinks(rootIndex);
   if (dead.length > 0) {
@@ -1062,6 +1143,16 @@ if (managedCount > 0) {
   }
 
   emit(path.join(DOCS_ROOT, 'index.mdx'), rootIndex);
+
+  emit(
+    REPO_ROOT_README,
+    renderRepoRootReadme(
+      indexCategories
+        .filter(c => placementOf(c.category) === 'repo' && c.pages.length > 0)
+        .map(c => ({ category: c.category, title: c.title, blurb: CATEGORY_BLURBS[c.category] ?? '', pages: c.pages.length })),
+      AUTO_GENERATED_BANNER_MD,
+    ),
+  );
 }
 
 // 3. Update root meta.json
@@ -1070,7 +1161,11 @@ if (managedCount > 0) {
 // re-derivation. See `lib/root-meta.ts` for the defect this replaces and why
 // the rule lives in an extracted, unit-testable function (#11482, same fix
 // pattern as #11260 one enumeration up).
-const categoryDirs = rootCategoryDirs(Object.keys(CATEGORIES), categoryMetaPages);
+// Site categories only: a repo-published category has no folder in this tree.
+const categoryDirs = rootCategoryDirs(
+  Object.keys(CATEGORIES).filter(category => placementOf(category) === 'site'),
+  categoryMetaPages,
+);
 
 // Collect other root files (if any exist, like implementation-status.mdx).
 // Root-level .mdx is hand-written and never generated, so this reads the disk in
@@ -1173,10 +1268,10 @@ console.log(
 
 // 5. Disposition: write the tree, or report drift against it.
 flush({
-  surface: 'content/docs/references/',
+  surface: `content/docs/references/ and ${REPO_REFERENCES_REL}/`,
   regenerate:
     '  pnpm --filter @objectstack/spec gen:schema && pnpm --filter @objectstack/spec gen:docs\n' +
-    '  git add content/docs/references',
+    `  git add content/docs/references ${REPO_REFERENCES_REL}`,
   // Backstop to the freshness guard at the top of this file. That one catches the
   // common shape — an absent or stale tree — before a single page is rendered.
   // This one catches what mtimes cannot see: a tree that is NEWER than src and
