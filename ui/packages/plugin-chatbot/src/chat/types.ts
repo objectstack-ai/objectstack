@@ -566,6 +566,15 @@ export interface ChatbotEnhancedProps extends React.HTMLAttributes<HTMLDivElemen
    */
   surfaceContextTitle?: string;
   /**
+   * objectstack#37861 — a row drawn INSIDE the input's frame, on its top edge
+   * at the start of the line (the right in a right-to-left language): the
+   * host's context chip for what the next message carries, such as the
+   * record a conversation is about with its own remove control. When given
+   * it takes the place of the {@link surfaceContextLabel} chip there.
+   * Absent = the frame draws that chip as before.
+   */
+  promptInputHeaderSlot?: React.ReactNode;
+  /**
    * Controls how agent internals are exposed. `summary` keeps end-user chat
    * readable by grouping repeated tool calls and hiding raw args/results.
    * Use `debug` for developer/admin trace views.
@@ -593,11 +602,19 @@ export interface ChatbotEnhancedProps extends React.HTMLAttributes<HTMLDivElemen
  * (the spec's `held` approve outcome). Both cards draw "waiting for
  * approval" for it, never success wording; `result` is what the host
  * answered about the hold.
+ *
+ * `expired`: the pending action lapsed before the decision reached it (nobody
+ * decided it in time, or the proposer lost access; the server answered `409`
+ * with `details.reason: 'pending_action_lapsed'`, objectstack#34255). Nothing
+ * was written and nobody rejected it, so both cards draw "Expired", never the
+ * rejection or the generic conflict error. `decision` is the button that was
+ * pressed.
  */
 export type ToolDecisionState =
   | { state: 'pending'; message?: string; decision?: 'approved' | 'rejected' }
   | { state: 'success'; message?: string; decision?: 'approved' | 'rejected'; result?: unknown }
   | { state: 'held'; message?: string; decision?: 'approved'; result?: unknown }
+  | { state: 'expired'; message?: string; decision?: 'approved' | 'rejected' }
   | { state: 'error'; message: string; decision?: 'approved' | 'rejected' };
 
 export interface ChatbotModelOption {
