@@ -1398,13 +1398,15 @@ re-verified on every run and checked by name (`present-at-both-type-differs`,
    `| undefined` are part of what is compared. Refused, never guessed: a member that is
    gone at HEAD (it was retired, and the refusal names `runtime-export-retired`), a
    member the diff adds (nothing published was retyped), and a member whose type rests,
-   at either rev, on what the reader cannot resolve: an unresolved type prints as the
-   name written and an unresolved value as `any`, so SAME and DIFFERS would both be
-   guesses. That is read on the member's own declaration and on the type printed for it
-   (a name that does not resolve, or more `any` than the member's own declarations
-   write, which is how an unresolved value reaches an inferred type, a local alias or a
-   member with no declaration of its own), and an `any` the declaration writes itself is
-   compared as written.
+   at either rev, on what the reader cannot resolve **where that leaves a trace**. Two
+   traces are read, on the member's own declaration and on the type printed for it: a
+   name that does not resolve, and more `any` in the printing than the member's own
+   declarations write. A bare reference to an unresolved type prints as the name written
+   and an unresolved value prints as `any`, which is how either shows in an inferred
+   type, behind a local alias or on a member with no declaration of its own; SAME and
+   DIFFERS would both be guesses there. An `any` the declaration writes itself is
+   compared as written. A type that rests on something unresolved and leaves neither
+   trace is compared, not refused; "What this does not decide" names the roads.
 2. **no-metadata-surface** — D9's predicate 2, asked at **both** revs because the
    operand exists at both: neither the type nor the member is declared in a `*.zod.ts`,
    under `packages/spec/src/contracts/` or in an object definition, the type is not a
@@ -1469,10 +1471,35 @@ producer, settled by driving it.
 own files and `lib.es2022`, and of another workspace package only a root entry the
 package re-exports, as D9 reads it. A member whose declaration names a type imported from
 another package, a DOM type or a React type is refused as unprovable, and so is one whose
-type is inferred through a value from outside. On the worked example's own interface,
+type is inferred through a value from outside where that shows in the printed type (the
+next item names where it does not). On the worked example's own interface,
 `AuthClient.describeDelegableScope` names `DelegableScope` from
 `@objectstack/spec/contracts` and could not be claimed. Resolving such an import at both
 revs waits for its own case.
+
+**A type that rests on something unresolved without a trace.** Predicate 1 reads traces:
+an unresolved name in the member's own declaration or in the printed type, and a surplus
+`any` in the printed type. A type can rest on something unresolved and leave neither. It
+is then compared, and SAME or DIFFERS is a reading of the reader's blindness. Predicates 2
+and 3 hold on all of it, so no metadata prescription gets through; what can be wrong is a
+"same type" refusal or an admitted retyping. Three roads, each measured through the gate:
+
+- **(a) The `any` reading is a count, not a position.** A written `any` that never
+  prints (`keyof any`, a conditional over `any`, the implementation signature under an
+  overload, a setter beside its getter) leaves room for one the reader produced. That one
+  arrives through a local alias or by inference: a method that takes `k: keyof any` and
+  returns an unresolved call writes one `any`, prints one, and is compared.
+- **(b) An operator consumes the unresolved type behind a local alias.** `keyof` of an
+  unresolved type is `string | number | symbol`, so no name and no `any` prints, and no
+  written `any` is needed. A conditional type that checks an unresolved name prints its
+  branches the same way. Written on the member itself, the same `keyof` is refused,
+  because the declaration then names the unresolved type.
+- **(c) Inference consumes it.** An unresolved value passed to a local overloaded
+  function matches the first overload, and the member prints that overload's return type.
+  No reader of traces sees this one.
+
+The three are carried by #38379. Until it lands this item is the contract: on these roads
+the gate compares, and its SAME or DIFFERS proves nothing.
 
 **An export itself, a wildcard subpath key or a static member.** An exported function or
 constant whose own declared type changed is not a member of an exported type and is not

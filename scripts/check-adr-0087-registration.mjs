@@ -501,7 +501,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'REX-N: the predicate set is pinned BY NAME, never by count': 3,
   'REX-U: unit pins on the operand grammar and the FROM-side reader': 24,
   'REX-L: the compiler is loaded only when a marker names the category': 6,
-  'RMR (#37447): the eighth category `runtime-member-retyped`, D9\'s sibling': 72,
+  'RMR (#37447): the eighth category `runtime-member-retyped`, D9\'s sibling': 83,
   'RMR-N: the eighth category\'s predicate set is pinned BY NAME, never by count': 3,
   'WS (#26220): ui workspace packages, `.tsx` modules, aliases and shims': 11,
   'IX (#26220): predicate 4 reads an `any` index signature; the entry may be `src/index.tsx`': 52,
@@ -5212,6 +5212,12 @@ export function wildcardKeysMatching(map, subpath) {
   });
 }
 
+/** The end of the private-package refusal, per category: see `sourceEntryAt`. */
+const NO_ENTRY_TO = Object.freeze({
+  retire: 'retire an\n      export from',
+  retype: 'retype a\n      member on',
+});
+
 /**
  * The repo-relative SOURCE entry of a workspace package at a rev -- of its root
  * entry, or of one LITERAL subpath key -- or a refusal.
@@ -5233,15 +5239,19 @@ export function wildcardKeysMatching(map, subpath) {
  * entry is no TypeScript declaration (`./style.css`), and a key that cannot be
  * mapped or maps ambiguously.
  *
+ * `noEntryTo` is what a PRIVATE package has no published entry FOR, said by the
+ * category that asks (the `fromBlockReads(ordinal)` move): D9 retires an export from
+ * an entry, `runtime-member-retyped` retypes a member on one.
+ *
  * @returns {{ refusal: string, keyAbsent?: boolean, noExportsMap?: boolean } | { entry: string, dir: string }}
  */
-export function sourceEntryAt(rev, cwd, pkgName, pkgs, kit, subpath = '.') {
+export function sourceEntryAt(rev, cwd, pkgName, pkgs, kit, subpath = '.', noEntryTo = NO_ENTRY_TO.retire) {
   const info = pkgs.get(pkgName);
   if (!info) return { refusal: `no workspace manifest at ${rev.slice(0, 12)} is named \`${pkgName}\`` };
   if (info.private) {
     return {
-      refusal: `\`${pkgName}\` is PRIVATE (\`private: true\` in ${info.file}): it has no published entry to retire an\n` +
-        '      export from. The disposition that says so is `not-required (unpublished)`',
+      refusal: `\`${pkgName}\` is PRIVATE (\`private: true\` in ${info.file}): it has no published entry to ${noEntryTo}. ` +
+        'The disposition that says so is `not-required (unpublished)`',
     };
   }
   let manifest;
@@ -5488,8 +5498,11 @@ export function packageReference(pkg, pkgDir, surfaceTexts) {
  * other bare import is left unresolved, which costs nothing for the question D9
  * asks (which names exist) -- an unresolved `export *` is recorded instead, because
  * a name could hide behind it. It does cost for the question `runtime-member-retyped`
- * asks (a member's TYPE): a type that rests on an unresolved import is not read, so
- * `memberTypeAt` reports it and that category refuses it as unprovable.
+ * asks (a member's TYPE): a type that rests on an unresolved import is not read.
+ * `memberTypeAt` reports the traces that leaves and that category refuses those as
+ * unprovable; what leaves none is compared (#38379).
+ *
+ * `noEntryTo` goes to `sourceEntryAt` for the entry this call reads.
  *
  * `extraOptions` is spread over the compiler options. Only `runtime-member-retyped`
  * (#37447) passes one, `strictNullChecks: true`: it compares a member's TYPE, and
@@ -5503,8 +5516,8 @@ export function packageReference(pkg, pkgDir, surfaceTexts) {
  *            unresolvedStars: {file: string, specifier: string}[], checker: object, entryFile: object,
  *            fromVirtual: (f: string) => string|null }}
  */
-function readExportSurface(rev, cwd, pkgName, pkgs, kit, subpath = '.', extraOptions = {}) {
-  const mapped = sourceEntryAt(rev, cwd, pkgName, pkgs, kit, subpath);
+function readExportSurface(rev, cwd, pkgName, pkgs, kit, subpath = '.', extraOptions = {}, noEntryTo = NO_ENTRY_TO.retire) {
+  const mapped = sourceEntryAt(rev, cwd, pkgName, pkgs, kit, subpath, noEntryTo);
   if (mapped.refusal) return mapped;
   const { ts } = kit;
   const texts = new Map();
@@ -6031,10 +6044,11 @@ export function verifyRuntimeExportRetired(refs, { base, head, cwd, body, packag
 //   - `runtime-export-retired` needs the member GONE at HEAD;
 //   - `no-migration-prescription` / `runtime-interface-only` are refused on a body
 //     that writes the fix as a labelled `FROM -> TO` arrow line, which the detector
-//     reads, and admitted only on a spelling it does not read: the pair written as
-//     `FROM:` and `TO:` on two lines, or an arrowless `FROM ... TO ...` line. That is
-//     an exemption held by a detector MISS, the shape D7 retires (ADR-0087, the
-//     measured table of the 2026-11-28 addendum).
+//     reads, and admitted on a spelling it does not read: the pair written as
+//     `FROM:` and `TO:` on two lines, an arrowless `FROM ... TO ...` line, or an
+//     arrow line under no migration label. That is an exemption held by a detector
+//     MISS, the shape D7 retires (ADR-0087, the measured table of the 2026-11-28
+//     addendum, whose row names the first two).
 //
 // The maintainer's decision on #37447 (option 「新增第八类」): 「ADR-0087 增补
 // runtime-member-retyped，另开受管卡教门禁」. The category is modelled as D9's
@@ -6063,15 +6077,17 @@ export function verifyRuntimeExportRetired(refs, { base, head, cwd, body, packag
 //      at `runtime-export-retired`; one ADDED at HEAD is refused too.
 //
 //      A member whose type rests, at either revision, on what this reader cannot
-//      resolve is refused as UNPROVABLE rather than compared. The reader resolves
-//      the package's own files, `lib.es2022` and a workspace package root the entry
-//      RE-EXPORTS (`readExportSurface`). An import from another package, a DOM
-//      global and an `@types` global all stay unresolved, and what does not resolve
-//      still prints (measured, TypeScript 6.0.3): a TYPE as the name written, a
-//      VALUE as `any`. A name is only its spelling -- one spelling can be two types
-//      at two revisions, and two spellings one -- and an `any` the reader produced
-//      is its own blindness, so SAME and DIFFERS would both be guesses (#4690). Two
-//      readings find it, and either one refuses:
+//      resolve is refused as UNPROVABLE rather than compared, WHERE THAT LEAVES A
+//      TRACE. The reader resolves the package's own files, `lib.es2022` and a
+//      workspace package root the entry RE-EXPORTS (`readExportSurface`). An import
+//      from another package, a DOM global and an `@types` global all stay
+//      unresolved. Measured, TypeScript 6.0.3: a bare reference to an unresolved
+//      TYPE prints as the name written; an unresolved VALUE prints as `any`, and so
+//      does a union with an unresolved type. A name is only its spelling -- one
+//      spelling can be two types at two revisions, and two spellings one -- and an
+//      `any` the reader produced is its own blindness, so SAME and DIFFERS would
+//      both be guesses (#4690). Two readings look for those traces, and either one
+//      refuses:
 //        a. the member's own declaration names a type that does not resolve;
 //        b. the tree the checker prints the member's type from (`typeToTypeNode`,
 //           the tree `typeToString` prints) names a type that does not resolve, or
@@ -6082,7 +6098,9 @@ export function verifyRuntimeExportRetired(refs, { base, head, cwd, body, packag
 //           reaches a member with no declaration node of its own (a mapped type's).
 //      An `any` the declaration writes is compared as written. An `any` that
 //      arrives any other way is not told apart from the reader's own, and is
-//      refused with it.
+//      refused with it. A type that rests on something unresolved and leaves
+//      NEITHER trace is compared, not refused: the roads are named under "What is
+//      deliberately NOT checked".
 //   2. no-metadata-surface -- D9's predicate 2 (`exportMetadataSurfaceRead`),
 //      asked at BOTH revisions because the operand exists at both: neither the type
 //      nor the member is declared in a metadata surface, the type is no Zod
@@ -6098,13 +6116,30 @@ export function verifyRuntimeExportRetired(refs, { base, head, cwd, body, packag
 // TypeScript change is the compiler's to deliver at the consumer's site.
 // **That the claim is complete**, for the reason D9 gives.
 // **A static member of a class**, for the reason D9 gives.
-// **A written `any` that never prints, beside one the reader produced.** Reading
-// (b) is a count -- more `any` printed than written -- and not a position. A written
-// `any` the printed type does not carry (measured: `keyof any`, a conditional over
-// `any`, the implementation signature under an overload, a setter beside its
-// getter) leaves room for one produced `any` to be compared. Stated, not closed:
-// it needs both in one member, and the produced one has to arrive through a local
-// alias, since reading (a) refuses a declaration that names the unresolved thing.
+// **A type that rests on something unresolved WITHOUT A TRACE** (carried by #38379).
+// Predicate 1 reads traces. What leaves none is COMPARED, and "the SAME" or
+// "differs" is then a reading of this reader's blindness. Predicates 2 and 3 hold
+// on all of it, so no metadata prescription gets through. Three roads, each
+// measured through `verifyRuntimeMemberRetyped`; stated, not closed:
+//   a. Reading (b)'s `any` rule is a COUNT -- more `any` printed than written -- and
+//      not a position. A written `any` the printed type does not carry (`keyof any`,
+//      a conditional over `any`, the implementation signature under an overload, a
+//      setter beside its getter) leaves room for one produced `any`. That one
+//      arrives through a local alias or by INFERENCE: reading (a) reads type names,
+//      not calls. `async connect(k: keyof any) { return createClient(); }` writes
+//      one `any`, prints one, and is compared.
+//   b. An operator CONSUMES the unresolved type behind a local alias. `type K =
+//      keyof Routes`, `Routes` unresolved, is `string | number | symbol`: no name
+//      and no `any` prints, and no written `any` is needed. RMR-C1 pins the compare.
+//      A conditional type that checks an unresolved name prints its two branches
+//      the same way. Written on the member itself, `keyof Routes` is refused by
+//      reading (a).
+//   c. INFERENCE consumes it. An unresolved value passed to a local overloaded
+//      function matches the first overload, and the member prints that overload's
+//      return type. No reader of traces sees this one.
+// **A local alias that prints by its own name** is compared as that name, whatever
+// its declaration rests on. That is by design: a change inside a type the member
+// names is not a retyping of the member (ADR-0087 D10, "What this does not decide").
 // **What reading (b) refuses beyond the reader's own blindness.** An `any` a lib
 // declaration returns (`JSON.parse`), one behind a local alias (`type X = any`),
 // one written on a mapped type rather than on the member, and `typeof globalThis`
@@ -6142,7 +6177,8 @@ function writtenAnyIn(declarations, ts) {
  * What the type printed for a member rests on that this reader cannot vouch for
  * (reading (b) of predicate 1, see the header). Read off the node builder's own
  * tree, which is the tree `typeToString` prints, so what is judged is what is
- * compared:
+ * compared. These are TRACES: a type can rest on something unresolved and leave
+ * neither, and is then compared (the header names the roads; #38379):
  *
  *   - a type NAME with no declaration behind it. The checker prints an unresolved
  *     type as the name written, on a symbol it made up for the purpose. The
@@ -6268,7 +6304,7 @@ export function verifyRuntimeMemberRetyped(refs, { base, head, cwd, body, packag
   const read = new Map();
   const surfaceAt = (rev, pkg, subpath) => {
     const key = `${rev} ${pkg} ${subpath}`;
-    if (!read.has(key)) read.set(key, readExportSurface(rev, cwd, pkg, packagesAt(rev), kit, subpath, { strictNullChecks: true }));
+    if (!read.has(key)) read.set(key, readExportSurface(rev, cwd, pkg, packagesAt(rev), kit, subpath, { strictNullChecks: true }, NO_ENTRY_TO.retype));
     return read.get(key);
   };
   const tag = (op) => `\`runtime-member-retyped ${op.ref}\` [predicate 1: present-at-both-type-differs]`;
@@ -6319,10 +6355,13 @@ export function verifyRuntimeMemberRetyped(refs, { base, head, cwd, body, packag
         `${tag(op)} cannot be proven: the type this reader prints for \`${op.spelling}\` rests on what it cannot vouch for.\n` +
         unvouched.map((side) => `        at ${where[side]}, \`${sides[side].printed.slice(0, 140)}\` ${sides[side].unvouched.join(' and ')}`).join(';\n') + '.\n' +
         '      This reader resolves the package\'s own files and `lib.es2022`. An import from another package, a DOM\n' +
-        '      global and an `@types` global do not resolve, and still print: a type as the name written, a value as\n' +
-        '      `any`. So SAME and DIFFERS would both be guesses -- refused, never guessed (#4690). An `any` the member\'s\n' +
-        '      own declaration writes is compared as written. To claim this member here, declare its type in full, in\n' +
-        '      names this package declares.',
+        '      global and an `@types` global do not resolve: a bare reference to such a type prints as the name written,\n' +
+        '      and such a value as `any`. So SAME and DIFFERS would both be guesses -- refused, never guessed (#4690).\n' +
+        '      An `any` the member\'s own declaration writes is compared as written.\n' +
+        (unvouched.includes('base')
+          ? '      The merge base cannot be rewritten, so there is no remedy here: a member that is unprovable there cannot\n' +
+            '      be claimed under this category.'
+          : '      To claim this member here, declare its type in full at HEAD, in names this package declares.'),
       );
       continue;
     }
@@ -9695,6 +9734,8 @@ function selfTest() {
       P1, /cannot be proven: the type this reader prints for `AuthSession\.connect` rests on what it cannot vouch for/,
       /at the merge base, `\(\) => Promise<any>` carries an `any` its own declaration does not write \(1 printed, 0 written\)/,
       /at HEAD, `\(\) => Promise<any>` carries an `any` its own declaration does not write \(1 printed, 0 written\)/,
+      // Unprovable at the merge base: nothing the author can write at HEAD answers it.
+      /The merge base cannot be rewritten, so there is no remedy here/,
     ]);
     assert(
       !/is the SAME at both revisions/.test(res.problems.map((p) => p.message).join('\n')),
@@ -9705,7 +9746,8 @@ function selfTest() {
   // as a retyping: the difference is the reader's blindness, not the package's.
   red('RMR-R13 an inferred `any` at ONE revision is refused as unprovable, never admitted as retyped',
     run(mk(RMR_SESSION_FIXTURE(RMR_SESSION('async connect(): Promise<AuthUser>'), RMR_SESSION('async connect()')))),
-    [P1, /cannot be proven: the type this reader prints for `AuthSession\.connect`/, /at HEAD, `\(\) => Promise<any>` carries an `any` its own declaration does not write/]);
+    [P1, /cannot be proven: the type this reader prints for `AuthSession\.connect`/, /at HEAD, `\(\) => Promise<any>` carries an `any` its own declaration does not write/,
+      /To claim this member here, declare its type in full at HEAD/]);
   // R14: the annotation names a LOCAL alias, which resolves, and the alias rests on a
   // name that does not. The printed type names it.
   red('RMR-R14 an annotation naming a local alias that rests on an UNRESOLVED name is refused as unprovable', run(mk(RMR_FIXTURE(['AuthClient.updateUser'], {
@@ -9728,6 +9770,25 @@ function selfTest() {
     baseFiles: { [rmrPath('src/types.ts')]: RMR_TYPES('  updateUser: (data: Record<string, any>) => Promise<AuthUser>;\n') },
     head: RMR_TYPES('  updateUser: (data: Record<string, any>) => Promise<void>;\n'),
   }))));
+
+  // RMR-C1: STATED, NOT CLOSED -- road (b) of the header, carried by #38379. This
+  // pins what the gate DOES, not what it should. `keyof` consumes the unresolved type
+  // behind a local alias, so no name and no `any` prints: the member's key moved
+  // from one unresolved table to another and the reader says "the SAME". When #38379
+  // closes the road this case turns into an unprovable refusal -- change it then,
+  // deliberately, and the ADR's "without a trace" item with it.
+  {
+    const ROUTER = (routes) =>
+      "import type { ApiRoutes, AdminRoutes } from '@objectstack/spec/api';\n" +
+      `type RouteKey = keyof ${routes};\n` +
+      'export class Router {\n  getRoute(type: RouteKey): string { return String(type); }\n}\n';
+    red('RMR-C1 STATED, NOT CLOSED (#38379): `keyof` of an UNRESOLVED type behind a local alias leaves no trace and is COMPARED', run(mk(RMR_FIXTURE(['Router.getRoute'], {
+      head: RMR_TYPES(),
+      body: '- FROM `Router.getRoute` keyed by one route table TO the same member keyed by another.',
+      baseFiles: { [rmrPath('src/index.ts')]: `${RMR_INDEX}export { Router } from './router.js';\n`, [rmrPath('src/router.ts')]: ROUTER('ApiRoutes') },
+      files: { [rmrPath('src/router.ts')]: ROUTER('AdminRoutes') },
+    }))), [P1, /is the SAME at both revisions/, /getRoute: \(type: string \| number \| symbol\) => string/]);
+  }
 
   // RMR-G5: the LITERAL-SUBPATH operand, which `HOW` advertises and this function
   // wires itself (`op.subpath`): the member is read behind the `./client` key.
@@ -9762,11 +9823,43 @@ function selfTest() {
       `RMR-G6b: the verdict shows the \`?\` on the HEAD side only. Got: ${JSON.stringify(res.judged[0])}`,
     );
   }
+  // RMR-G7: a member of an exported VALUE (the second half of D10's operand sentence),
+  // read on the value's type. Its declaration is an initialiser, which is where the
+  // `any` count reads what is WRITTEN: one written, one printed, compared.
+  {
+    const DEFAULTS = (to) => `export const defaults = {\n  port: 8080,\n  parse: (raw: any) => ${to}(raw),\n};\n`;
+    const res = run(mk(RMR_FIXTURE(['defaults.parse'], {
+      head: RMR_TYPES(),
+      body: '- FROM `defaults.parse` returning a number TO the same member returning a string.',
+      baseFiles: { [rmrPath('src/index.ts')]: `${RMR_INDEX}export { defaults } from './defaults.js';\n`, [rmrPath('src/defaults.ts')]: DEFAULTS('Number') },
+      files: { [rmrPath('src/defaults.ts')]: DEFAULTS('String') },
+    })));
+    green('RMR-G7 a member of an exported VALUE is read on the value\'s type; the `any` its initialiser writes is compared as written', res);
+    assert(
+      res.judged[0]?.detail === `${RMR_PKG}#defaults.parse (parse: (raw: any) => number -> parse: (raw: any) => string, ${rmrPath('src/defaults.ts')})`,
+      `RMR-G7b: the verdict names the value's member at both revisions. Got: ${JSON.stringify(res.judged[0])}`,
+    );
+  }
   // RMR-R17: a PRIVATE package has no published entry, so there is no published
-  // member on it to retype.
-  red('RMR-R17 a member of a PRIVATE package is refused: it has no published entry to read', run(mk(RMR_FIXTURE(['AuthClient.updateUser'], {
-    baseFiles: { [rmrPath('package.json')]: JSON.stringify({ ...JSON.parse(RMR_MANIFEST), private: true }) },
-  }))), [P1, /cannot be read at the merge base/, /`@object-ui\/auth` is PRIVATE/]);
+  // member on it to retype -- and the refusal says THAT, not D9's "to retire an
+  // export from" (`NO_ENTRY_TO`). D9's own sentence is unchanged (R17c; REX-R9).
+  {
+    const f = mk(RMR_FIXTURE(['AuthClient.updateUser'], {
+      baseFiles: { [rmrPath('package.json')]: JSON.stringify({ ...JSON.parse(RMR_MANIFEST), private: true }) },
+    }));
+    const res = run(f);
+    red('RMR-R17 a member of a PRIVATE package is refused: it has no published entry to retype a member on', res,
+      [P1, /cannot be read at the merge base/, /`@object-ui\/auth` is PRIVATE/, /it has no published entry to retype a\s+member on\. The disposition that says so is `not-required \(unpublished\)`/]);
+    assert(
+      !/retire an\s+export from/.test(res.problems.map((p) => p.message).join('\n')),
+      'RMR-R17b: a retyping claim on a private package is not refused in the words of a retirement',
+    );
+    assert(
+      (sourceEntryAt(f.base, f.dir, RMR_PKG, workspacePackagesAt(f.base, f.dir), exportReaderKit).refusal ?? '')
+        .includes('it has no published entry to retire an\n      export from. The disposition that says so is `not-required (unpublished)`'),
+      'RMR-R17c: asked by D9 (no `noEntryTo`), the same refusal keeps D9\'s sentence byte for byte',
+    );
+  }
 
   // RMR-L: the reader is paid for only by a run that needs it, and its absence is RED.
   {
