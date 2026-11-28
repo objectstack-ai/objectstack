@@ -270,7 +270,7 @@ describe('PackageFormDialog with a new-app step: one confirm creates the package
     // (objectstack#37456: the package row's first control, beside the switcher).
     const row = await screen.findByTestId('studio-package-row', undefined, { timeout: 8000 });
     await waitFor(
-      () => expect(within(row).getByTestId('studio-package-back')).toHaveAccessibleName('Leave Studio and go back to Visits'),
+      () => expect(within(row).getByTestId('studio-package-back')).toHaveAccessibleName('Leave App Studio and go back to Visits'),
       { timeout: 8000 },
     );
     expect(within(row).getByTestId('studio-pkg-switcher-name')).toHaveTextContent('Visits');
@@ -383,7 +383,7 @@ describe('CreatePackageDialog: ticked creates the package and its app; unticked 
     // and with an app the way back names it (objectstack#37456).
     const row = await screen.findByTestId('studio-package-row', undefined, { timeout: 8000 });
     await waitFor(
-      () => expect(within(row).getByTestId('studio-package-back')).toHaveAccessibleName('Leave Studio and go back to Visits'),
+      () => expect(within(row).getByTestId('studio-package-back')).toHaveAccessibleName('Leave App Studio and go back to Visits'),
       { timeout: 8000 },
     );
     expect(within(row).getByTestId('studio-pkg-switcher-name')).toHaveTextContent('Visits');
@@ -406,7 +406,7 @@ describe('CreatePackageDialog: ticked creates the package and its app; unticked 
     const row = await screen.findByTestId('studio-package-row', undefined, { timeout: 8000 });
     const packageId = String((srv.writes[0].body?.manifest as Record<string, unknown>).id);
     await waitFor(() => expect(within(row).getByTestId('studio-pkg-switcher-name')).toHaveTextContent('Shared parts'), { timeout: 8000 });
-    expect(within(row).getByTestId('studio-package-back')).toHaveAccessibleName('Leave Studio and go back to your apps');
+    expect(within(row).getByTestId('studio-package-back')).toHaveAccessibleName('Leave App Studio and go back to your apps');
     expect(packageId).toMatch(/shared-parts$/);
   });
 
