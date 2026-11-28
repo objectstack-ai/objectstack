@@ -161,9 +161,14 @@ const CAPABILITY_REFERENCE_KEYS: ReadonlySet<string> = new Set(['systemPermissio
  */
 const HAS_CAPABILITY_CALL = /(\bhasCapability\(\s*)(['"])([^'"\\]*)\2/g;
 
-/** A `view` row whose name is qualified `<object>.<viewKey>` (`ViewItemNameSchema`). */
+/**
+ * A row whose name is qualified by its object, `<object>.<key>`: a `view` item
+ * (`ViewItemNameSchema`) or a `form` item (ADR-0159 D3, `FormSchema`: "a form
+ * whose name is OBJECT.KEY", its prefix its `object`).
+ */
 function isQualifiedViewName(type: string, name: unknown): name is string {
-    return isViewType(type) && typeof name === 'string' && name.includes('.');
+    const singular = PLURAL_TO_SINGULAR[String(type)] ?? String(type);
+    return (singular === 'view' || singular === 'form') && typeof name === 'string' && name.includes('.');
 }
 
 /** A body's `fields` record keys, when it has one. */
@@ -301,6 +306,11 @@ export function planNamespaceRename(input: NamespaceRenameInput): NamespaceRenam
     // carries the source prefix (`iojn_ext.board` → `iojn2_ext.board`)
     // while its `object` stayed `iojn_ext`. An object this copy does not
     // rename keeps its items' names.
+    //
+    // A `form` item's name is qualified the same way (ADR-0159 D3), so it
+    // follows its object by the same rule: `ticket.entry` copies as
+    // `iojn2_ticket.entry` beside the body's `object: 'iojn2_ticket'`, the
+    // only name `FormSchema` accepts for that object.
     //
     // A value that IS such a name, whole, follows the item: a form action's
     // `target` (`<object>.<viewKey>`) kept `ticket.entry`, so the copy's
