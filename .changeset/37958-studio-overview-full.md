@@ -1,4 +1,5 @@
 ---
+'@object-ui/app-shell': patch
 '@object-ui/i18n': patch
 ---
 
