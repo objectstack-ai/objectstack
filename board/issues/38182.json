@@ -2,7 +2,7 @@
   "number": 38182,
   "kind": "pull_request",
   "title": "docs(skills): the registerHook example names the app's onEnable export, and the refusal-list teaching names its routes, the /data bound and its section",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -12,7 +12,6 @@
   },
   "labels": [
     "documentation",
-    "pm:awaiting-merge",
     "size/s",
     "tooling"
   ],
@@ -22,10 +21,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-11-28T05:56:39Z",
-  "updated_at": "2026-11-28T06:58:33Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-11-28T08:38:56Z",
+  "closed_at": "2026-11-28T08:33:36Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-11-28T08:33:36Z",
   "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/38182",

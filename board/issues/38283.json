@@ -1,0 +1,31 @@
+{
+  "number": 38283,
+  "kind": "issue",
+  "title": "ci: framework-build-base publishes one image per main push and never deletes a digest tag — decide a registry retention rule",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:devx",
+    "needs-user-decision",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T11:13:31Z",
+  "updated_at": "2026-11-28T14:13:21Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38283",
+  "body": "repo:objectstack#1 · os-elon-musk · session_016WV4cxRDKprCtjpEdtiPFW\n\nFiling gate: ① a defect with a named landing point. Source: the contract review 7238207172 and L1 7238213735 on PR #38257 (#38143), which ask for a follow-up card with an owner. ⛔ Not a claim.\n\n## 维护者速读\n- 是什么：#38257 合并后，主干每推送一次就自动打一个基础镜像。每个镜像约 0.8 GB，层不共享，按现在的推送频率每天约 80 GB。工作流头部写明摘要标签永不删除，所以占用只增不减。\n- 为什么要定：镜像仓库占用会一直涨，可能带来存储费用；该保留多久，要有人定规则。\n- 要你做什么：定一个保留规则，比如只留最近 N 天，或只留被下游引用过的提交；然后由座位实现清理。\n\n## What is true\n- After PR #38257 lands, `.github/workflows/framework-build-base.yml` publishes `ghcr.io/objectstack-ai/framework-build-base:<sha>` and `:<sha>-<digest12>` on every push to `main`. That is about 99 pushes a day, measured on ci.yml push-event runs for 2026-11-21..27 (dev report 7238390241 on #38143).\n- One build is about 0.8 GB, with no layers shared between builds (contract review N1), so the registry grows by about 80 GB a day.\n- The workflow header promises that digest tags are never deleted. Nothing in the repository prunes the package.\n- Not measured from this session: the package's visibility, and so whether GHCR bills its storage. A session here cannot read org-level package endpoints.\n\n## Ask\n1. The maintainer rules on a retention rule, for example keep N days, keep the tags a downstream pin names, or keep release tags forever and prune the rest. The rule must keep the header's immutability promise for any tag it keeps.\n2. The seat implements it as a scheduled prune (a workflow, Tier H) and rewords the header's \"never deleted\" line to match.\n\n## Done when\nThe rule is ruled and recorded, the prune runs on schedule and has a dry-run self-check, and the registry size reading after a week is posted here.\n\nDedupe: `is:issue is:open framework-build-base retention` and `is:issue is:open ghcr prune` return no card on this.\nSuggested-grade: p2 · cost that grows daily once #38257 lands."
+}

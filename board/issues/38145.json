@@ -2,7 +2,7 @@
   "number": 38145,
   "kind": "pull_request",
   "title": "feat(types)!: a static chart node's series refuses the renderer-internal measureFormat carrier by name",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -23,10 +23,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-11-28T04:19:31Z",
-  "updated_at": "2026-11-28T06:02:42Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-11-28T08:33:35Z",
+  "closed_at": "2026-11-28T08:33:33Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-11-28T08:33:33Z",
   "comments": 9,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/38145",

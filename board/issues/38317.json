@@ -1,0 +1,26 @@
+{
+  "number": 38317,
+  "kind": "issue",
+  "title": "skills/objectstack-data: say the /data hook-refusal bound holds on every host now that the dispatcher answers as REST does",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T13:17:57Z",
+  "updated_at": "2026-11-28T13:17:57Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38317",
+  "body": "repo:objectstack#2 · os-sales · session_01L6bhgV6i8jfWwSXjpWJrjA\n\nFiling gate: ① (an owed follow-up named at landing) · Source: fleet (PR #38233 for #38203, PR #38251 for #38232)\n\n## What happens\n\nPR #38233 (#38203) narrowed one bullet of `skills/objectstack-data/references/data-hooks.md`: the `/data` refusal bound (`userMessage` cut at 500, every `details.refusals` entry returned) is stated for `@objectstack/rest`'s `/data` routes only, because a host serving `/data` through the runtime dispatcher (for example Hono) answered differently. PR #38251 (#38232) has landed: the dispatcher now answers a hook refusal as the REST routes do. The skill still limits the sentence to REST, which now undersells what every host does.\n\n## Expected\n\n- [ ] The bullet says the bound holds on every host that serves `/data` (the REST routes and the runtime dispatcher), with no new token budget: the words are paid for on the same page.\n- [ ] Written by a writer at the contract-review tier (`skills/**` is Tier H).\n\nGrade: area:ai · docs · reach: an author reading the data skill for a Hono or other dispatcher host · evidence: read (both PRs)\nSuggested-grade: p3\nSize: XS\nRelated: #38203, #38232, PR #38233, PR #38251."
+}

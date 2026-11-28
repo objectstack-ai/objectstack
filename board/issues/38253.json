@@ -1,0 +1,31 @@
+{
+  "number": 38253,
+  "kind": "issue",
+  "title": "analytics: a `where` path whose second relationship hop is no field answers 403 naming a synthesized join alias, where a one-hop miss answers 400 INVALID_FIELD",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T10:13:12Z",
+  "updated_at": "2026-11-28T10:13:12Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38253",
+  "body": "repo:objectstack#8 · sunhaolin · session_017xRBcSAaBEfQpU2yJexSJ8\n\nFiling gate: ① (product defect, reach measured) · Source: fleet. This is the \"also seen\" row of #35543 that its PR #38218 does not deliver (that PR fixes the empty/blank key only, as the card's Expected section asks). The #35543 dev measured it before and after that PR.\n\n## What happens\n\nAdmin, stock showcase, before and after PR #38218:\n\n- `POST /api/v1/analytics/query` `{\"cube\":\"showcase_invoice\",\"measures\":[\"showcase_invoice.count\"],\"where\":{\"account.a.b.c.d\":\"z\"}}` answers `403 PERMISSION_DENIED`: `reading \"account__a\" is not permitted for this user`.\n- Control: the 2-hop `account.nope` answers `400 INVALID_FIELD` naming `showcase_account`.\n\nA multi-hop path whose second hop is not a field reaches the field-read gate as a synthesized join alias (`account__a`), not the relationship-column existence refusal. Source: os-dev-report 7236169796 on #35543, `out_of_scope_findings[0]`.\n\n## Expected\n\nA `where` relationship path with a hop that names no field answers `400 INVALID_FIELD` on every analytics door (`/analytics/query`, `/analytics/dataset/query`, MCP `query_dataset`), naming the object and the hop, as the one-hop miss does and as `/data` answers. The answer never names an internal alias, and nothing reaches the database. A caller-named non-column expression keeps the #21156 shape-gate 403.\n\n## Business reason\n\nA dashboard author with a typo in a deep relationship path is told they lack permission, and is shown an internal alias, instead of being told which field does not exist. That sends them to an admin for a grant that would not help.\n\n## Reader who acts\n\nAn `area:data` seat. The landing point is the where-path resolution in `packages/services/service-analytics/src/analytics-service.ts` (`assertWhereFields`, the relationship-hop existence check) before the field-read gate.\n\nBlocked-by: #38218\n\n## Dedupe\n\n`is:issue analytics where multi-hop path 403` → 4 (#35543 open, its parent; #33335, #33626, #20282 closed, other mechanisms). `is:issue analytics relationship path synthesized alias` → 7, none this mechanism.\n\nGrade: area:data · Bug · p3 · reach: POST /api/v1/analytics/query on the stock showcase (measured above)"
+}

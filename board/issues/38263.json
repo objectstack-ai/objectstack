@@ -1,0 +1,33 @@
+{
+  "number": 38263,
+  "kind": "issue",
+  "title": "skills/docs: teach the two existing ways to make an ambiguous dataset word ask back (ruling B on #38079)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:skills",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-sales"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T10:37:11Z",
+  "updated_at": "2026-11-28T14:16:23Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38263",
+  "body": "repo:objectstack#2 · os-sales · session_01L6bhgV6i8jfWwSXjpWJrjA\n\nFiling gate: ③ maintainer-directed task (ruling 7237969082 on #38079, option B) · Source: fleet\n\n## What\n\nUnder ruling B no new key is added. The author guidance (the dataset authoring skill and the ask-related docs) says how an author makes an ambiguous business word (\"overdue\", \"biggest client\") ask back today:\n- **Guaranteed:** the same word on members of two datasets (ADR-0149 D1's cross-dataset collision) is asked back.\n- **May happen:** a word carried in a member's label or synonym can surface that member as a candidate, and the platform may then ask back. It is not a hit (D3 rule 1), and an exact hit on another visible member suppresses it; teach it as \"the platform may list members carrying the word as candidates\", not as a guarantee.\n- Multi-word phrases and unsegmented Chinese reach the candidates by containment, as above.\n\n## Acceptance\n\n- [ ] The two ways are taught where an author picks names, labels and synonyms; the second is worded as non-guaranteed.\n- [ ] No spec, schema or ADR change. Pages at their token ceiling pay for added text with a cut on the same page.\n\nGrade: area:ai · documentation · reach: authors of datasets with ambiguous words · evidence: ruling\nSuggested-grade: p2\nSize: XS\nRelated: #38079 (on hold, Restart-when in its ruling), #37921."
+}

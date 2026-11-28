@@ -1,0 +1,31 @@
+{
+  "number": 38324,
+  "kind": "issue",
+  "title": "docs + skills: teach the one pending-confirmation service and the pending_confirmation answer (#33806 step 4)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:skills",
+    "pm:on-hold",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T13:26:16Z",
+  "updated_at": "2026-11-28T14:05:49Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38324",
+  "body": "repo:objectstack#2 · os-sales · session_01L6bhgV6i8jfWwSXjpWJrjA\n\nFiling gate: ① (a step card the claim promised to file as step 1 landed) · Source: fleet (#33806, maintainer ruling A 7237978621; step 1 PR #38273 merged)\n\n## What happens\n\nAfter step 1 (PR #38273) and step 3 (the runtime answer and the hosted routes), the docs and skills still teach the old shape: `skills/objectstack-ai/SKILL.md:159` and `content/docs/ai/actions-as-tools.mdx:252` say an in-app proposal answers `{ status: 'pending_approval', pendingActionId }`, and `docs/adr/0011-actions-as-ai-tools.md`'s revision note describes two queues. PR #38273's `Skills-docs:` line names these as changing with step 3.\n\n## Expected\n\n- [ ] The skill and the guide teach one confirmation service for every AI door, the `pending_confirmation` answer with `pendingId`, and that old conversations' `pending_approval` still reads.\n- [ ] ADR-0011 gains a revision note pointing at #33806's ruling.\n- [ ] Lands after step 3 changes the runtime answer; `skills/**` and `docs/adr/**` are Tier H (writer at the contract-review tier).\n\nGrade: area:ai · docs · reach: authors and agents reading the AI skill · evidence: read\nSuggested-grade: p2\nSize: S\nPart of: #33806 (step 4 of 4; closes the card)\nRelated: PR #38273."
+}

@@ -1,0 +1,37 @@
+{
+  "number": 38295,
+  "kind": "pull_request",
+  "title": "docs(approvals): a record delete cancels the parked flow run",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "security",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-sales"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T11:33:29Z",
+  "updated_at": "2026-11-28T13:16:04Z",
+  "closed_at": "2026-11-28T12:59:18Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-11-28T12:59:18Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38295",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-sales\"} -->\n_Requested by **Sales** · [project thread](https://claude.ai/code/project/chan_01D5bWFY3rFzgJcytD5gD4Uu?thread=cmsg_01D5bWFY3rFzgJcytD5gD4Uu39QwNEMYYq9N1C1xLDGdAJ)_\n\nFixes #37763\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：写流程的开发者（和帮他写的 AI）在审批技能和审批指南里读到：单据在等审批时被删掉，等它的流程运行会被取消，批准、驳回两条后续都不走；要在删除时做事，写在单据的删除钩子上。指南还写明子流程、批量的情形，以及管理员如何找到此前遗留的暂停运行并手动取消。\n- 为什么做：维护者在这张卡上选了「自动取消」，代码改动在另一个 PR；技能和指南此前没说删除后流程会怎样。\n- 出错会怎样：只改说明文字，不改行为；技能页仍在字数上限内，新增的话由同页压缩旧措辞抵付，没有删规则。可直接撤回。\n- 要你做什么：这个 PR 碰 `skills/**`，属受治理路径，需你审批合并；请在代码 PR #38293 合入后再合，免得文档先于行为。\n\n## What changes\n\n- `skills/objectstack-automation/references/state-machines-and-approvals.md`, Approval Best Practices item 2: deleting the pending record now also cancels its parked run; neither `approve` nor `reject` runs, so a delete-time action goes in the record's delete hook. The page is at its token ceiling (headroom 0); the clause is paid for on the same page by cutting restatements, no rule dropped:\n  - \"exactly **three roots** — nothing else\" drops \"nothing else\";\n  - \"guard genuinely-optional inputs explicitly\" is \"guard optional inputs\";\n  - item 2's \"the child object declares\" is \"the child declares\";\n  - item 3's prohibition is one clause (\"⛔ a `notify` node there tells them twice\");\n  - item 4 is compressed. Two rewordings there are worth a look: \"a `runAs: 'user'` flow fired by one has its data steps refused\" now reads \"and refuse a `runAs: 'user'` flow's data steps\" (the two transitions as subject), and \"runs with the decider's own grants\" reads \"with that person's grants\" (which also covers the submitter on submit).\n- `content/docs/automation/approvals.mdx`, the paragraph on deleting a pending record: two sentences. The flow run waiting on the request is cancelled for the same reason, so neither branch runs; inside `subflow` steps on the same record every run up the chain is cancelled; a batch (`map`) item's batch goes on to its next item and records the deleted one as cancelled. Runs left paused by earlier deletes are not cleaned up: find them by the cancelled request whose `cancel_reason` is `record_deleted`, which names its run in `flow_run_id`, and cancel that run by hand if it is still `paused`: requests voided by a delete after #38293 carry the same reason, and their runs already show `cancelled` (half-sentence added at `4d8dea85` per contract review 7238666618 ③; `paused` per 7238784724 at `4fdcc1aa`).\n- Changeset: `.changeset/37763-skills-delete-cancels-parked-run.md`, `@objectstack/skills` patch (a `skills/**` change releases that package).\n\n## Why\n\nMaintainer ruling on #37763, option A (card comment 7237973760): a record delete cancels the run parked on the approval it voids. The behaviour lands in #38293, which only refers to the card (this PR is the one that closes it); the ruling's landing names one sentence in the approvals skill (paid for on the same page) and one in the approvals guide, which unlocks the card's second checkbox. The guide's addition is two sentences: subflow, batch and the hand clean-up of earlier runs did not fit one.\n\n## Verification\n\n- Token ratchet: `state-machines-and-approvals.md` 5927 before, 5927 after (ceiling 5927); bytes 23706 → 23706; lines 388 → 388; whole skills bundle 303542 → 303542. Ceiling and baseline untouched.\n- Wording checked against the shipped code in #38293 (`cancelForDeletedRecord`, `cancelRunsOfVoidedRequest`): the run's cancel reason is a sentence, not `record_deleted`, so the guide says \"for the same reason\" and keeps `record_deleted` for the request's `cancel_reason`.\n\n<details><summary>Local runs</summary>\n\nHead `4fdcc1aa` (base `main` `216524a2`); `4d8dea85` and `4fdcc1aa` touch only `content/docs/automation/approvals.mdx`, the skill page and its tokens are as at `8001d106`. Written by an isolated sub-agent served at the contract-review tier for every turn (`verify-review-tier.mjs` on its transcript: PASS).\n\n- `node scripts/pm/dispatch-gates.mjs --commands` (derived before the changeset commit): 62 families; 58 exit 0 (5 of them after building `@objectstack/lint...` and `@objectstack/client-react...`, their prerequisite), 4 NOT MEASURED, exit 3, needing a whole-repo build: `check:dts-closure`, `check:dual-build-cjs-loads`, `check:lean-entry-closure`, `check:sourcemap-no-sources-content` (they read package dists; this diff touches none). `check:skill-docs`, `check:skill-refs`, `check-skills-token-ratchet.mjs` and its `--self-test` exit 0. The changeset-only families are left to CI.\n\n</details>\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (not touched)\n- [x] 2. Every name I added uses the casing for its kind. (none added)\n- [x] 3. No formatter ran.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request. (branch `claude/project-thread-sz9xxz-skills`; the code half is #38293 on `claude/project-thread-sz9xxz`)\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: no.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English (the 维护者速读 block is the maintainer summary).\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L6bhgUpmvWke9Z2P4VKvaD\n\n<!-- signed: repo:objectstack#2 · os-sales · session_01L6bhgUpmvWke9Z2P4VKvaD -->\n"
+}

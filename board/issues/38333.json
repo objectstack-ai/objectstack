@@ -1,0 +1,33 @@
+{
+  "number": 38333,
+  "kind": "issue",
+  "title": "pm-dispatch: a claim's File surface names the files a card will touch, and the in-flight check reconciles each claim against its PR",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:skills",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-11-28T13:55:54Z",
+  "updated_at": "2026-11-28T13:57:40Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38333",
+  "body": "repo:objectstack#8 · sunhaolin · session_017xRBcSAaBEfQpU2yJexSJ8\n\nFiling gate: ③ (maintainer-directed) · Source: maintainer. Maintainer, verbatim, in seat `repo:objectstack#8`'s session, on the fable-tier analysis of option B below: 「立 B 并派发」. The question began with 「不是信箱的问题，是认领的时候是不是就应该收窄」.\n\n## 维护者速读\n\n- 问题：认领时写的占用范围常是整个模块，挡住别的席位派卡，可对方实际并没改那些文件；反过来，约一半合并的改动又超出了自己申报的文件，没人发现。\n- 做什么：认领只写要改的文件，写整个模块须说明理由，写不合格当场退回；开出代码后自动拿认领与实际改动对账，报出多占与越界。\n- 出错会怎样：最坏是 dev 中途要多改一个文件时多一次补认领；补认领前先查冲突，撞了就排队，绝不越过别人。\n- 要你做什么：规则文本那一半落地时需你批准（或带本裁决记录走快速档）。\n\n## What happens today (measured on main 333e6f3f and the live board, 2026-11-28)\n\n- The claim template asks for directories: `.claude/skills/pm-dispatch/SKILL.md` 〈模板与表〉 `File surface: \\`<预期触碰的目录>\\``. The standing rule `references/execution-duties.md` asks for area level: 「① 认领申报文件面到区域级」. But the lease's own purpose (`area-lease.md`: only to stop two devs editing the same files) and `overlap-check.mjs` (only a real textual conflict queues) are file-level. `check-handover.mjs --inflight` enforces the wide form with a hard refusal.\n- Census of 42 held claims: 15 (36%) name a whole package, a top-level directory or a package-wide `**`. Six of those are prose mentions the reader takes as surface. 22 name files only, 2 a sub-directory, and 3 are unreadable; two of the unreadable list files under `File surface (PR 1):`, a spelling the reader's regex misses.\n- Six candidates of one seat were blocked by wide claims whose PRs touched none of the candidates' files.\n- Of 51 recently merged PRs with a file-level claim, 24 (47%) touched files outside it (tests, generated outputs and changesets set aside), and 15 of those carry no `Claim amendment`. The \"stop on breach, amend the same round\" rule is mostly not happening and is invisible.\n\n## Expected (option B)\n\n1. **Rule text** (governed face): the claim names the expected FILES. A directory entry carries a reason on the line. Tests beside a claimed file, generated outputs and the changeset are implicit. `execution-duties.md` changes to match. `area-lease.md` gains the widening step: before amending a claim wider, re-run `--inflight --paths=<new files> --card=N`. If clear, amend. If it meets another claim, queue that part behind it (`Notify: serial`) or split it to its own card with `Blocked-by:`, and never proceed over it. No card numbers, dates or current values in the skill text.\n2. **Write-time refusal** in the claim door (`post-stamped.mjs` `claimKeyedLineRefusals`, which `label-write.mjs --comment-file` uses): refuse a claim whose surface line names no path or uses a spelling the reader cannot read. Once part 1 lands, also refuse a whole package, a top-level directory or a package-wide `**` that carries no reason. It applies at write time only, never to claims already on the board.\n3. **Reconciliation** in `check-handover.mjs --inflight`:\n   - a pure width classifier beside `surfaceTokens`;\n   - reading of the `File surface (…):` spelling;\n   - for a held claim with an open PR, EXCESS lines (claimed, untouched by the PR) and BREACH lines (touched, unclaimed);\n   - the self-test floor raised.\n   Holders narrow on their next round with the fence form the reader already honours (a `Claim amendment` naming files and fencing the old entry).\n\nNot touched: `record-recognisers.mjs` and `dispatch-gates.mjs` (always-H instruments; the latter holds its own copy of the surface-line regex, so the key spelling stays), the mailbox keys, the labels.\n\n## Business reason\n\nWith several seats in parallel, a wide claim leaves dev slots idle behind a conflict that does not exist. One seat ran at 3 of 8 slots today. A too-narrow claim lets a PR wander onto another seat's files unseen until push. One unit, the file, kept true by the tooling, removes both.\n\n## Reader who acts\n\nThe `domain:skills` lane, as two PRs:\n- **PR A** (`scripts/pm/` code, neither file always-H; self-read then land): parts 2 (no-path / unreadable-spelling refusal only) and 3.\n- **PR B** (rule text on the governed face; Tier S only with a `Rule-change: ruled` record citing this ruling, otherwise Tier H): part 1, plus the wide-without-reason refusal of part 2.\n  - PR B is serial behind #35237 (seat 1), whose in-flight claim holds `references/execution-duties.md`.\n\n## Dedupe\n\n`is:issue File surface claim narrow` and `is:issue in-flight claim surface wide` → no open card on this mechanism. #33941 (closed; hot-file card A, landed as PR #34512: only a textual conflict queues) is the precedent this follows.\n\nGrade: area:fleet · Task · p2 · reach: every multi-seat dispatch (`check-handover.mjs --inflight`, the claim template)"
+}

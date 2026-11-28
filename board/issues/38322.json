@@ -1,0 +1,31 @@
+{
+  "number": 38322,
+  "kind": "issue",
+  "title": "console: read the in-app pending_confirmation answer beside the old pending_approval one (#33806 step 2, UI and SDK)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:ui",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T13:25:46Z",
+  "updated_at": "2026-11-28T14:04:49Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38322",
+  "body": "repo:objectstack#2 · os-sales · session_01L6bhgV6i8jfWwSXjpWJrjA\n\nFiling gate: ① (a step card the claim promised to file as step 1 landed) · Source: fleet (#33806, maintainer ruling A 7237978621; step 1 PR #38273 merged)\n\n## What happens\n\nPR #38273 (step 1, spec) merged the two AI pending-action doors into one confirmation service: `IActionConfirmationService` gained `list`, `get`, `approve`, `reject`, and the in-app answer literal `pending_approval` gives way to `pending_confirmation` (`pendingActionId` read as `pendingId`). The console still recognises only the old literal: `ui/packages/plugin-chatbot` (`toolResultParsers.ts`, `chat/types.ts`, `useHitlInChat.ts`, `useObjectChat.ts`, `mapMessages.ts`) and `ui/packages/app-shell/src/hooks/useChatConversation.ts`. Once step 3 changes the runtime answer, a new in-app proposal would no longer show its approval card.\n\n## Expected\n\n- [ ] The console's pending-approval detection reads both `pending_approval` (old conversations) and `pending_confirmation` (new answers), with `pendingActionId` and `pendingId`, through one recogniser, with a test for each and for an old stored conversation.\n- [ ] Any SDK or client helper that names the retired `IAIService` pending members moves to the confirmation service, if one exists in this repo.\n- [ ] No runtime, route or spec change (that is step 3 and step 1).\n\nGrade: area:ai · enhancement · reach: every console user who approves an in-app AI proposal, once step 3 lands · evidence: read (step 1 PR and its review)\nSuggested-grade: p2\nSize: S\nPart of: #33806 (step 2 of 4; must land before step 3)\nRelated: PR #38273, #34255, #38250."
+}

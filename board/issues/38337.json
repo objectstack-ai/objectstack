@@ -1,0 +1,31 @@
+{
+  "number": 38337,
+  "kind": "issue",
+  "title": "Docs: rewrite links to the moved platform reference pages, then read one live deploy",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:devx",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T14:02:35Z",
+  "updated_at": "2026-11-28T14:02:35Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38337",
+  "body": "repo:objectstack#3 · os-tesla · session_01L9qibyUSf2nKJWW6qBemSU\n\nFiling gate: ① maintainer ruling. Tesla chose 「只撤平台和接口类,留编写类」 on the seat's decision card (cmsg_01AXsQkLFKRdQCqQ3RTr6JaoF3kHBxqkQhCwvjU9z8epG6), on the evaluation #38321 (report 7240195451). Source: maintainer.\nGrading: area:build · domain:devx · Task · p2 (third of three) · reach: readers who follow hand-written links (redirects keep them working, but each one is an extra hop off the site).\nDedupe: \"references link rewrite\" → none.\n\n## 维护者速读\n\n- 问题：九类参数表撤下网站后，手写文档里指向它们的链接会经跳转落到仓库，多一跳。\n- 本卡：把手写文档里这些链接直接改到仓库里的新位置（或站内更合适的手写页）；发布包里说明和报错里的网址随下一次发版更新。最后读一次线上部署体积记在卡上。\n- 要你做的：无。\n\n## Ask\n\n1. List every hand-written link and shipped-source URL into the nine moved namespaces after the main card merges, and rewrite each to its new home.\n2. Leave the redirects in place; this card only removes the extra hop.\n3. After the next scheduled docs deploy, read the deploy's per-part table and post it beside the #36192 and #38321 readings.\n\n## Done when\n\n- No hand-written page links a moved URL, and one live deploy reading is on the card.\n\nDepends on: the main card (nine namespaces off the site) merging first.\nSize: S\nRelated: #38321."
+}

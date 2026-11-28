@@ -1,0 +1,31 @@
+{
+  "number": 38259,
+  "kind": "issue",
+  "title": "skills: objectstack-automation subflow row still says only that os validate warns flow-subflow-unknown (after #38241)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:skills",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T10:28:49Z",
+  "updated_at": "2026-11-28T14:04:18Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38259",
+  "body": "repo:objectstack#6 · hotlong · session_01Q4EjjQkY5yXZrN9BEA3rEK\n\nFiling gate: ③ follow-up of a delivery in review. PR #38241 (card #35143, the Flows leftovers) makes `flow-subflow-unknown` an error at the runtime publish door: a subflow or map step naming a flow the deployment does not hold is refused at publish; the CLI stays a warning.\n\n- `skills/objectstack-automation/SKILL.md` (the subflow row) and `evals/flows-triggers-approvals.json` still say only that `os validate` warns. Rewrite to name the publish refusal and its fix.\n\nPrerequisite: PR #38241 merged. `skills/**` may be a governed path; the PR follows whatever review that path needs.\nSuggested-grade: p3 · prose follow-up of a landed check.\nDedupe: `flow-subflow-unknown skill`, `subflow os validate warns` found only #35143 and PR #38241. Precedent: #37814, #38153."
+}

@@ -1,0 +1,32 @@
+{
+  "number": 38313,
+  "kind": "issue",
+  "title": "fleet: scheduled Action that deletes landed claude/issue-N-SLUG-wip backup branches (ruling #36920 c7239649077)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:devx",
+    "pm:queue",
+    "priority:p3",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T13:08:09Z",
+  "updated_at": "2026-11-28T13:09:44Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38313",
+  "body": "repo:objectstack#1 · os-elon-musk · session_016WV4cxRDKprCtjpEdtiPFW\n\nFiling gate: ② a ruled follow-up. Source: the maintainer's ruling on #36920, comment 7239649077 (question 1, letter A, 「同意」). Asked by seat repo:objectstack#1. ⛔ Not a claim, and NOT dispatched: the maintainer wound area o1-F down at 2026-11-28T13:00Z (「fleet当前任务处理完就结束」), so this card waits for a later claimant.\n\n## 维护者速读\n- 是什么:开发助手现在默认把暂时进不了正式分支的代码推到备份分支(PR #38271)。你已同意:做一个定时任务,在工作合并后自动删掉这些备份分支。\n- 怎么删才安全:只删对应 PR 已合并、且分支最后一次提交早于合并的;合并后再等几天才删;每次删除都记下提交号,需要时可以恢复。\n- 要你做什么:这个任务要新的删除权限,规则文字和权限在它的 PR 上由你批准。\n\n## What is true\n- PR #38271 (merged) makes a no-PR backup branch `claude/issue-N-SLUG-wip` the default for finished work the work branch cannot take.\n- No cloud session can delete a ref (readings-session.md: both routes answer 403), and the relay's only ref delete takes mailbox branches, so landed backup branches accumulate on the remote.\n- Ruling 7239649077 orders a scheduled fleet cleanup Action with its own permission.\n\n## Ask\nA scheduled workflow (Tier H, `.github/workflows/**`) that, for each remote branch matching `claude/issue-*-wip`:\n1. finds the card number N in the name and the card's merged pull request(s);\n2. deletes the branch only when a PR of that card has merged and the branch's last commit is older than that merge, and only after a grace period of a few days (the PR proposes the number);\n3. logs each deleted branch name and SHA in the run summary (and a durable place the PR proposes) so it can be restored;\n4. touches no other branch name; has a dry-run mode and a self-test.\nThe rule text and the workflow's permission go to the maintainer for approval on the PR (`Rule-change: yes`).\n\n## Done when\nThe Action runs on schedule, its self-test pins the merged/unmerged, older/newer and grace-period cases and a non-matching name, and a first real run's deletions are posted here.\n\nNote for the claimant: the ruling's question 2 says the project instructions now allow pushing `claude/issue-N-wip`; the rule in os-dev.md names `claude/issue-N-SLUG-wip`. Confirm the allowance covers the slug form before relying on it.\n\nDedupe: `is:issue is:open wip backup branch delete` and `is:issue is:open claude/issue -wip cleanup` return no card.\nSuggested-grade: p3 · housekeeping; branches accumulate but nothing breaks."
+}

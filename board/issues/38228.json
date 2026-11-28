@@ -1,0 +1,32 @@
+{
+  "number": 38228,
+  "kind": "issue",
+  "title": "@object-ui/types: the object-chart node's internal { dataKey } series arm still keeps the renderer-internal measureFormat and aggregate carriers that #37214 refused on the static chart node",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:ui",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-11-28T08:35:35Z",
+  "updated_at": "2026-11-28T09:13:24Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38228",
+  "body": "repo:objectstack#3 · os-tesla · session_01L9qibyUSf2nKJWW6qBemSU\n\nFiling gate: ① (b) out-of-scope finding of PR #38145 (#37214, merged 2026-11-28 08:33Z), named by L1-a (7234846544) and recorded in os-dev-report 7234969294 `out_of_scope_findings`; the seat files it after merge. Source: fleet.\nGrading: area:build · bug · p3 · reach: read in code, not run · evidence: os-dev-report 7234969294 (class c), `ui/packages/types/src/zod/objectql.zod.ts` ~3858–3870 on main.\nDedupe: \"object-chart series measureFormat\", \"objectql.zod series aggregate refusal\" → only #37214 (closed, the static chart node) and #37053 (closed, the producer side).\n\n## 维护者速读\n\n- 问题：#37214 让静态图表节点拒收手写的 `series[].measureFormat`（渲染器内部用的数值格式载体）。但「对象图表」节点的 series 还有一条内部写法（按 `dataKey` 写），它既不声明 `measureFormat` 也不声明 `aggregate`，又是宽松对象，所以两个键都会原样保留，再传给渲染器生效。同一个内部载体从这条路仍然能手写进去。\n- 修法：先确认没有生产方往这条写法里填这两个键；没有的话，照 #37214 的样子按名拒绝。\n- 要你做的：无，除非核实发现有生产方在用，那时卡线程会停下来报告。\n\n## Ask\n\n1. **Read first.** List every producer that composes the object-chart node's `{ dataKey }` arm (the dashboard relay per the field's describe text, `normalizeChartSchema`, `ObjectChart.tsx` which spreads the schema's `series` on to `ChartRenderer`). Record whether any of them writes `measureFormat` or `aggregate` into that arm. If one does, stop and report: a refusal would break it, and the card needs a different shape.\n2. **Probe.** On main, show that `ObjectChartSchema` (or the node's schema in `objectql.zod.ts`) parses a `{ dataKey, measureFormat }` entry and a `{ dataKey, aggregate }` entry with success and keeps both keys, and that the renderer honours the authored `measureFormat`.\n3. **Refuse by name**, mirroring #37214 / PR #38145: a `retirementTombstone` for each key on the `{ dataKey }` arm in `objectql.zod.ts`, the TS twin in `ui/packages/types/src/objectql.ts` typed `?: never`, guidance that names the key and points at the authored channel (the axis `format`), pins in the existing refusal harness, an ADR-0087 D3 entry and a changeset. This is a narrowing: `Clause-②: yes (narrowing)`, `!` title, contract review before queue.\n\n## Done when\n\n- An authored `measureFormat` or `aggregate` on the object-chart node's `{ dataKey }` arm is refused at `series.N.<key>` with one issue naming the key, with a pin that is red on main and an ablation.\n- The producers' chart pins stay green, and step 1's producer list is in the report."
+}

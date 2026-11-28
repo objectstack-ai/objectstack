@@ -2,7 +2,7 @@
   "number": 38196,
   "kind": "pull_request",
   "title": "docs(skills): five skills follow-ups — audit sealing, compareTo date key, i18n wording, nested relation conditions",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -12,7 +12,6 @@
   },
   "labels": [
     "documentation",
-    "pm:awaiting-merge",
     "protocol:system",
     "security",
     "size/m",
@@ -25,10 +24,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-11-28T06:17:33Z",
-  "updated_at": "2026-11-28T07:30:55Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-11-28T08:46:06Z",
+  "closed_at": "2026-11-28T08:39:58Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-11-28T08:39:58Z",
   "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/38196",

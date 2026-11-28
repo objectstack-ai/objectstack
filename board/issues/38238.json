@@ -1,0 +1,37 @@
+{
+  "number": 38238,
+  "kind": "pull_request",
+  "title": "docs: the docs and spec comments describe trackHistory by the field-history model",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:system",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T09:31:40Z",
+  "updated_at": "2026-11-28T10:51:18Z",
+  "closed_at": "2026-11-28T10:51:16Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-28T10:51:16Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38238",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoUmHUYZvTYLKjq2dHpiHW6x)_\n\nPart of #38154\nrepo:objectstack#3 · os-tesla · session_01L9qibwWRQzuBbuvfHQMtYc\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 读数据建模文档、协议页和规范注释的搭建者和 AI，现在读到的是对的字段历史说法：字段改动的新旧值默认就显示，对象上的那个开关只管在记录页显示审计台账；以前这些页把它讲成「开了才有字段历史」。\n- 接上一张已合入的卡（拒收提示已改成同一说法），替照文档写配置的人和 AI 解决被文档指错开关的问题。\n- 只改文档和注释文字，平台行为完全不变；说法若有误，最多是文档不准，可以直接撤回。\n- 无\n\n## What changes\n- Docs, each sentence restated in the model `resolveFieldHistory` enforces (the refusals merged in PR #38064 say the same):\n  - `content/docs/data-modeling/field-types.mdx`: the field `trackHistory` row now says it opts a media or JSON field into old → new values, that other fields show them already, and that `false` does not hide them (`fieldHistory: false` does).\n  - `content/docs/data-modeling/objects.mdx` (code comment and the `enable` table row), `content/docs/data-modeling/schema-design.mdx`, `content/docs/protocol/objectql/index.mdx`, `content/docs/concepts/metadata-driven.mdx`: object `enable.trackHistory` is glossed as showing the audit ledger's field changes on the record page, not as \"field history tracking\". The `objects.mdx` row adds the `history` verb and says that every write is recorded either way and that values on the activity stream are `fieldHistory`'s.\n  - `content/docs/protocol/objectql/schema.mdx`: the same gloss on the `enable` example; the \"Performance Impact\" bullet no longer says `trackHistory: true` adds inserts to the audit table (the ledger records every write either way); the \"When to enable\" bullet says what it shows.\n- Spec comments: `packages/spec/src/system/index.ts` and the `security-context.zod.ts` module docblock no longer list field `trackHistory` as part of the audit authoring surface. They name the object's `enable.trackHistory` (ledger view, `history` verb) beside the lifecycle `audit` retention, and say that field-change values are `fieldHistory`'s.\n- `content/docs/references/system/security-context.mdx` regenerated from that docblock (`gen:schema` then `gen:docs`; this one file changed).\n- `@objectstack/spec` patch changeset: the edited `.zod.ts` docblock ships in the package's `files[]`.\n- No schema, accepted key, refusal or runtime text changes.\n\n## Tests\n- No test changes: the diff is prose and comments only, and no test pins any of the edited sentences. The regenerated reference page is held by `check:generated` / `check:docs` (readings below).\n\n<details><summary>Readings at 92b38c06 (base origin/main 9957484d)</summary>\n\n- Acceptance grep (the card's): `git grep -n -i \"trackHistory\" -- content/docs packages/spec/src/system skills/objectstack-project/evals ':!content/docs/releases' ':!content/docs/references'`, filtered for \"field history\", \"history track\", \"track field\", \"field-level history\", \"timeline switch\", \"object/field\": 0 hits in `content/docs` and `packages/spec/src/system`. The one remaining hit is the project skill's eval line, which is PR 2 of this card (below).\n- Regenerated page diff (`content/docs/references/system/security-context.mdx`):\n\n```diff\n - **Audit** (`audit.zod.ts` — REMOVED): the live audit path is plugin-audit's\n-  always-on capture + object/field `trackHistory` + lifecycle `audit` retention\n+  always-on capture (an object's `enable.trackHistory` shows its field\n+  changes on the record page) + lifecycle `audit` retention\n```\n\n- `pnpm --filter @objectstack/spec build` exit 0 (lock VERDICT command-exit 0).\n- Derived local gate set at 92b38c06: `dispatch-gates --ran` reconciles 101 derived, 99 run (all exit 0), 2 NOT MEASURED (exit 3), 0 unrun. Five gates first answered PREREQUISITE NOT MET and were re-run after `turbo run build` of `@objectstack/formula`, `@objectstack/lint...`, `@objectstack/objectql`, `@objectstack/client`, `@objectstack/client-react` (47/47 tasks): `check:doc-formula-expressions`, `check:doc-security-posture`, `check:skill-examples`, `check:docs-transcript-drift`, `check:lean-entry-closure`, each exit 0. `check:generated` and `check:docs` exit 0 with the regenerated page.\n- Left to CI: `check-plugin-teardown-shape.mjs --self-test` (its fixture commit is out of this shallow clone's reach) and `check:dual-build-cjs-loads` (needs a full `pnpm build`; this diff moves no package's build shape).\n</details>\n\n## Acceptance notes\n- Scope beyond the card's list, as the claim set it: `protocol/objectql/schema.mdx` \"Performance Impact\" (false: capture is always on) and \"When to enable\" bullets, same file and defect class.\n- Left as they are, by the claim: `content/docs/releases/**` (release history), `content/docs/ui/pages.mdx` (it already describes the object flag's ledger changes in the timeline), `packages/lint/src/rule-explanations.ts` (object meaning, correct), and the generated references other than the regenerated one (already in the #38064 wording).\n- N3 (folded spellings), checked and not built: since PR #38064 no refusal points an author at `trackHistory`. `trackChanges`, `feedTracked` and `tracked` get the `fieldHistory` answer; their case and underscore variants (`trackchanges`, `track_changes`, `FeedTracked`, `Tracked`, …) get only the generic unrecognized-key refusal. Adding guidance for them is runtime refusal text, out of this card.\n- PR 2 of this card (`Fixes #38154`), after this one merges: the `skills/objectstack-project/evals/project-process.json` eval id 9 line that still \"sets `trackHistory` where field-level history is wanted\".\n\n## Verification\nRead first (by risk):\n1. `content/docs/data-modeling/objects.mdx`: the `enable` table's `trackHistory` row (the longest restatement).\n2. `content/docs/protocol/objectql/schema.mdx`: the \"Performance Impact\" bullet.\n3. `packages/spec/src/system/index.ts`: the audit-surface comment.\n\nTwo-minute check: `git grep -n -i \"field history track\\|track field history\\|enable field history\" -- content/docs` prints nothing.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01L9qibwWRQzuBbuvfHQMtYc)_\n"
+}

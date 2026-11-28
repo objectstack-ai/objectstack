@@ -2,7 +2,7 @@
   "number": 38156,
   "kind": "pull_request",
   "title": "docs(skills,spec): agent model.provider is refused, bar the 18.x openai residue; objectstack-ai eval cases 2, 6, 7 grade every correct spelling",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -12,7 +12,6 @@
   },
   "labels": [
     "documentation",
-    "pm:awaiting-merge",
     "protocol:ai",
     "security",
     "size/s",
@@ -24,10 +23,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-11-28T04:39:20Z",
-  "updated_at": "2026-11-28T08:06:57Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-11-28T08:46:03Z",
+  "closed_at": "2026-11-28T08:39:58Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-28T08:39:58Z",
   "comments": 10,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/38156",

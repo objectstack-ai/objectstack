@@ -1,0 +1,33 @@
+{
+  "number": 38291,
+  "kind": "issue",
+  "title": "search_knowledge: hits do not return the source's metadataFields, so a child-record passage needs an extra read to find its parent",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "baozhoutao",
+    "id": 6194462,
+    "type": "User"
+  },
+  "labels": [
+    "area:ai",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T11:28:21Z",
+  "updated_at": "2026-11-28T14:15:55Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38291",
+  "body": "A `search_knowledge` hit does not carry the knowledge source's `metadataFields`. When the indexed object is a child record, the model has to make an extra read after every search to learn which parent record a passage belongs to.\n\n## What happens\n\nA hit returns `sourceId`, `documentId`, `title`, `snippet`, `score`, `record: { object, id }` and, under `groupBy`, `groupValue`. The fields declared in the source's `metadataFields` are not returned.\n\nIn the BrightRule app the indexed object is a policy clause: one row per article, with `metadataFields: ['policy', 'owning_unit', 'clause_hash', 'kind', 'title']`. To cite the policy, or to read the whole policy, the model first has to run `query_records` on the clause ids to get `policy`. That is one extra tool round per question. On a turn that already re-sends a long context every round, the extra round pushes the token total closer to the per-turn limit (see cloud#4972 for the measured numbers).\n\n## Ask\n\nReturn the declared `metadataFields` values on each hit. Or accept a `fields` argument naming which record fields to return with the hits, subject to the caller's field-level permissions.\n\nRelated: objectstack#36994 (a hit's title was read from a hard-coded field).\n"
+}

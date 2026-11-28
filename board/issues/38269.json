@@ -1,0 +1,37 @@
+{
+  "number": 38269,
+  "kind": "pull_request",
+  "title": "fix(console): remove the app list's \"Edit with AI\", which opened the retired build agent",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-sales"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T10:48:26Z",
+  "updated_at": "2026-11-28T13:16:01Z",
+  "closed_at": "2026-11-28T12:59:14Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-11-28T12:59:14Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38269",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-sales\"} -->\n_Requested by **Sales** · [project thread](https://claude.ai/code/project/chan_01D5bWFY3rFzgJcytD5gD4Uu?thread=cmsg_01D5bWFY3rFzgJcytD5gD4UuMp2saSBA63TaAB2HydAzKR)_\n\nFixes #37752\n\nClause-②: no (narrowing)\nMetadata-protocol: none\nSkills-docs: none — no page under `skills/**` (nor `ui/skills/**`) names the app management page's \"Edit with AI\" button or the `appManagement.*` locale keys\n\n## 维护者速读\n\n- 是什么：控制台「应用管理」页每个带包的应用行上那个「用 AI 编辑」按钮删掉了。它打开的是已退役的 build 助手，点了只会进到一个关掉的功能。\n- 用户会看到：应用行少一个闪光图标按钮；打开、编辑、启用/停用、设默认、删除都不变。问数（ask）的入口不受影响。\n- 风险：很低。只删 UI 和两条文案，可直接撤回。这两条文案在 `@object-ui/i18n@18.6.0` 已经发布过，所以按「收窄」声明：如果哪个部署自己覆盖了这两条文案，覆盖不再生效，删掉即可。\n- 要你做的：无。\n\n## What changes\n\n- `ui/apps/console/src/pages/system/AppManagementPage.tsx`: the \"Edit with AI\" row action (rendered for apps with a `_packageId`, calling `openAssistant` with the build agent and the app's package) is removed, with the `Sparkles` icon import and the page's `useOpenAssistant` hook that only this button used.\n- `ui/packages/i18n/src/locales/*.ts`: `appManagement.editWithAi` and `appManagement.editWithAiNamed`, the button's only readers, are removed from all eleven packs.\n- `ui/packages/i18n/src/__tests__/appManagement-editWithAi-retired-37752.test.ts`: a negative pin in the `filterBuilder-where-retired-35549` shape. The i18n gates run call site to key, so a key that returns to every pack stays green everywhere else; this pin goes red if either key comes back.\n- `.changeset/37752-app-list-edit-with-ai-removed.md`: `patch` for `@object-ui/console` and `@object-ui/i18n`. Both keys shipped in `@object-ui/i18n@18.6.0`, and the exported `TranslationKeys` type loses the two leaves, so it declares `Clause-②: no (narrowing)` with a **BREAKING** banner naming the two keys, the override-removal migration and an `adr-0087: not-required (no-migration-prescription)` marker, in the wording of the build-chat key retirement (`6e8f663` in the `@object-ui/i18n` changelog). Added at 4d354e39 after the contract review on 3f14581f.\n- `ui/packages/app-shell/src/layout/chatDockControl.tsx` (header comment) and `ui/packages/app-shell/README.md` (ADR-0057 conversation-key section): the drawer's list of openers no longer names the app list's \"Edit with AI\", and the README no longer calls `/ai/build?package=X` the \"Edit with AI\" entry. Prose only, at the review's request.\n\n## Premise (card step 1)\n\nOn `main` 98bd8dee, the exact-name search for the build agent literal under `ui/apps/console/src` had one hit, this button. No ask path goes through it: the page's `useOpenAssistant` call fed only this button, and the hook itself (exported from `@object-ui/app-shell`) is untouched. After this change the same search under `ui/apps/console` has no hits.\n\n## Verification\n\nRead first: the removed block in `AppManagementPage.tsx`.\n\nTwo-minute check: `pnpm --dir ui exec vitest run packages/i18n/src/__tests__/appManagement-editWithAi-retired-37752.test.ts` prints 1 passed; adding `editWithAi` back to any pack turns it red (done once against `en`, then restored).\n\n<details><summary>runs</summary>\n\nHead b86fedb3 (three commits on origin/main 98bd8dee). 3f14581f carries the code; 4d354e39 changes only the changeset; the third changes only two app-shell prose lines. Every run below was taken on 3f14581f, then the changeset gates again on the later commits.\n\n- `pnpm exec turbo run build --filter='@object-ui/console^...' --filter='@object-ui/i18n...'`: 79 tasks, exit 0.\n- `pnpm --dir ui exec vitest run apps/console/src/pages/system/`: 51 files, 339 tests passed (the seven `AppManagementPage.*` files among them, so the page still renders).\n- `pnpm --dir ui exec vitest run` on the new pin, `all-locales-key-parity.test.ts` and `en-zh-key-parity.test.ts`: 3 files, 53 tests passed.\n- `pnpm --filter @object-ui/console type-check` and `pnpm --filter @object-ui/i18n type-check`: exit 0.\n- `pnpm --dir ui exec eslint` on the page and the new test: 0 errors (11 existing `no-explicit-any` warnings in the page, none on changed lines).\n- `node scripts/pm/dispatch-gates.mjs --commands --changed`: 41 derived, 41 run, 41 exit 0.\n- On 4d354e39: `check-adr-0087-registration.mjs --base origin/main` reads the changeset as `BREAKING+bang+clause-②-narrowing` with the `no-migration-prescription` exemption, exit 0; `check-changeset-no-major.mjs`, `check-empty-changeset.mjs` and `check:changeset-fixed` exit 0.\n\n</details>\n\n## Acceptance notes\n\n- No test covered the button (no app management test referenced it, its labels or `openAssistant`), so no test is removed.\n- Prose that still names \"Edit with AI\": the `chatScope.ts` / `chatDockTarget.ts` comments in `@object-ui/app-shell` (they name the ADR-0070 feature, not a shipped button) and ui ADR-0057 (governed; it records the state it ruled on). They belong to the build product's conversation binding, which the build retirement epic (cloud#5024) retires as a whole. The `chatDockControl.tsx` header's list still names Home's \"Build with AI\", which an earlier change removed; left as it is.\n- `dispatch-gates.mjs --commands --changed` derives the same 41 commands at b86fedb3 as at 3f14581f.\n- The branch name is the platform's `claude/project-thread-09y344`, not the repo's `claude/issue-<n>-…` convention.\n- Reviewer request for os-sales not sent: the relay's `pr_create` never requests the seat's own account as a reviewer (`scripts/pm/fleet-write/ops.mjs` header); os-sales is the assignee.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L6bhgXFR4LBKXUxN4HmMCU\n\n<!-- signed: repo:objectstack#2 · os-sales · session_01L6bhgXFR4LBKXUxN4HmMCU -->\n"
+}

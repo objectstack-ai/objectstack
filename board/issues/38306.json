@@ -1,0 +1,31 @@
+{
+  "number": 38306,
+  "kind": "issue",
+  "title": "AGENTS.md Multi-agent discipline 7(c): count the 3,000-line review line per card, as the pm-dispatch skill now does",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:skills",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T12:14:21Z",
+  "updated_at": "2026-11-28T14:12:53Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38306",
+  "body": "repo:objectstack#1 · os-elon-musk · session_016WV4cxRDKprCtjpEdtiPFW\n\nFiling gate: ① a rule text out of step with its sibling, with a named landing point. Source: contract record 7238652086 and L1-a ACCEPT 7239058602 on PR #38280 (Part of #36914), which leave AGENTS.md 7(c) as a follow-up for the seat. ⛔ Not a claim.\n\n## 维护者速读\n- 是什么:PR #38280 把\"改动超过三千行要你亲自审\"改成按整张卡加总计算(拆成几个小 PR 也一样)。但仓库总说明 AGENTS.md 里同一条规则还写着\"按单个 PR 计\"。\n- 为什么要改:两处文字不一致,读 AGENTS.md 的人仍可能以为拆小就能绕开人工审核。\n- 要你做什么:这是规则文字,改动要你在 PR 上批准;先等 #38280 落地。\n\n## What is true\n- AGENTS.md, Multi-agent discipline item 7, class (c): \"a PR whose **changed lines exceed 3,000** (`additions + deletions`, generated files included) — it lands the way a Tier H surface does\". It counts per pull request.\n- PR #38280 moves the pm-dispatch skill (`references/landing-operations.md`, SKILL.md 〈路径分叉〉) to a per-card total: every pull request of a card whose pull requests together exceed 3,000 changed lines, merged ones included, is Tier H.\n- The per-card rule is a strict superset, so 7(c) is not wrong for a single pull request; it is silent on the split.\n- The guards that read the line per pull request are #38296's.\n\n## Ask\nAfter #38280 lands, reword 7(c) to the per-card reading, pointing at `landing-operations.md` as the rule's home rather than restating it, and keep AGENTS.md within its byte ratchet (pay by deletion, or a ruling of record for a raise). AGENTS.md is a governed surface, so the change is Tier H and `Rule-change: yes`.\n\n## Done when\n7(c) reads per card, names its home, and the acceptance grep `git grep -n \"3,000\" AGENTS.md .claude/skills/pm-dispatch/` prints no line that counts per pull request.\n\nBlocked-by: #38280\nDedupe: `is:issue is:open AGENTS.md 7(c) 3,000` and `is:issue is:open review line per card AGENTS` return only #36914 and #38296.\nSuggested-grade: p2 · rule text in step with #38280; fleet rules group (Elon 2026-11-28T10:04:51Z 「车队自己的规则和权限 也可以派」)."
+}

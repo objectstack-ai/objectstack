@@ -1,0 +1,36 @@
+{
+  "number": 38243,
+  "kind": "pull_request",
+  "title": "chore(pm): one round source, stateless ROUND_RULE, inflight --paths and is-ancestor pointers (#35237 slice 11)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T09:44:54Z",
+  "updated_at": "2026-11-28T13:00:32Z",
+  "closed_at": "2026-11-28T12:59:06Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-11-28T12:59:06Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38243",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DDypKu7B9nwbu5WuV7AEio8)_\nPart of #35237 (slice 11: carrier items 20, 21, 22; the card keeps its other items)\nClause-②: no\nMetadata-protocol: none\nRule-change: none\n\n## 维护者速读\n\n- 用户无感:车队席位读到的「一轮多长」只剩一处来源,在飞检查命令照文档敲即可运行,查祖先判断的规则能被搜到。\n- 属于车队规则收口专题,替各席位解决三条上一轮评审留下的指针与重复常量问题。\n- 出错只会让欠审清单或开轮自退按错的轮长判断,不碰产品代码,可直接撤回本 PR。\n- 无。\n\n## What changes\n\n- **Item 20** (`scripts/pm/check-owed-reviews.mjs`): `TRIAGE_ROUND_MINUTES` is now `ROUND_MINUTES` imported from `round-open.mjs` (no import cycle: the round-open closure is 5 modules and none of them imports check-owed-reviews). The exported name is kept. Both comments now point at the `seat-lifecycle.md` round line instead of the retired contract-review.md phrase.\n- **Item 21 (a)** `references/landing-operations.md` 约定③ drops its 「(~60 分钟)」 figure, as slice 9 did for contract-review.md.\n- **Item 21 (b)** `references/contract-review.md` trigger (b) 「已等满一轮」 now carries the pointer `(seat-lifecycle.md)`. Paid for in the same file by five prose tightenings that keep every rule (`不起第二个 agent` to `不另起 agent`, `所定`, `的`, `而`, `、且`).\n- **Item 21 (c)** `scripts/pm/round-open.mjs`: the exported `ROUND_RULE` has no `g` flag now (`/一轮 (\\d+) 分钟/u`). `roundMinutesOfRule` scans with a local global copy. A new self-test case pins the export as neither global nor sticky, checks that three `.test()` calls answer the same, and checks that the scan still reads every figure. The battery floor goes from 3 to 4.\n- **Item 22 (a)** `SKILL.md` 〈车道与域〉 spells the in-flight check as the usage line does: `check-handover.mjs --inflight --paths=PATH[,PATH…]`. Paid for in the same file by six tightenings (`绝`, `的`, `就还` to `即`, `自己读的` to `自读`, `自己的` to `自有`, `的`), and no rule is removed.\n- **Item 22 (b)** The `AGENTS.md` git-history sentence now reads \"an `is-ancestor` containment one\", so a search for the command lands on it.\n- **Item 22 (c)** The \"why\" link went to a section that covered only the windowed half. The section is renamed `Shallow-clone history` (the new anchor is shorter, and that pays for (b)), and one sentence now covers the containment half: a cut only withholds an ancestor path, so exit 0 stands in any clone and a \"not an ancestor\" result may be the cut; `git-history.mjs ancestor` proves the negative with a control leg, or it refuses. The anchor had no other referrer (git grep).\n\n### Bytes per ratcheted file (`wc -c`, origin/main bd5407ec74 to this head)\n\n| File | origin/main | this head | net | ceiling (unchanged) |\n|:--|--:|--:|--:|--:|\n| `AGENTS.md` | 78709 | 78708 | -1 | 78712 |\n| `.claude/skills/pm-dispatch/SKILL.md` | 33342 | 33340 | -2 | 33351 |\n| `.claude/skills/pm-dispatch/references/contract-review.md` | 6403 | 6402 | -1 | 6419 |\n| `.claude/skills/pm-dispatch/references/landing-operations.md` | 10673 | 10661 | -12 | 10717 |\n\nNo CEILINGS row moved. `docs/agents/multi-agent-discipline.md` carries no ceiling.\n\n## Tests\n\nAll runs are on head `329c808fc8`.\n\n<details><summary>Self-tests and ablations (on-disk mutation, then restore)</summary>\n\n- `node scripts/pm/round-open.mjs --self-test`: exit 0, `✓ round-open self-test: 39 cases pass across 6 batteries`.\n- `node scripts/pm/check-owed-reviews.mjs --self-test`: exit 0, `96 cases pass in 10 batteries`.\n- Ablation A1, `ROUND_MINUTES = 60` changed to `45` in round-open.mjs only. check-owed-reviews goes red through the import (exit 1, `✗ … under a full round, nothing else holding ⇒ WAIT`, 1 of 96). round-open goes red against the seat-lifecycle.md line (exit 1, 2 of 39).\n- Ablation A2, the `g` flag put back on the export. round-open goes red (exit 1, the new case reads `got [true,[true,false,true],[60,45]]`). That is the `lastIndex` state the card names.\n- Ablation A3, the seat-lifecycle.md line changed from 60 to 45. round-open goes red (exit 1, `got [45], want [60]`). The 60 to 45 pin still holds.\n- After each ablation the file was restored, and both suites are green again (exit 0).\n\n</details>\n\n## Acceptance notes\n\n- `docs/agents/multi-agent-discipline.md` is outside the fence's file list, but item 22 (c) says to fix the link, and fixing the link target there is the cheap way to do it. It is not ratcheted.\n- No changeset: nothing in the diff ships (`scripts/pm/**`, `.claude/**`, `AGENTS.md` and `docs/agents/**` are fast-lane paths). Hence `skip-changeset`.\n\n## Verification\n\n- Files to read first, by risk: `scripts/pm/round-open.mjs` (the `ROUND_RULE` hunk), `scripts/pm/check-owed-reviews.mjs` (the import and constant hunk), and `AGENTS.md` (the history sentence).\n- Two-minute check: run `node scripts/pm/round-open.mjs --self-test && node scripts/pm/check-owed-reviews.mjs --self-test`. You should see two ✓ lines, with 39 and 96 cases.\n\n<details><summary>Local gates: 50 of 50 derived families, every one exit 0</summary>\n\n- `node scripts/pm/dispatch-gates.mjs --ran FILE`: `✓ 50 derived famil(ies) accounted for — 50 run, 0 NOT-MEASURED (a DERIVED zero — all 50 recorded an exit code and none of them is 3)`.\n- `pnpm check:pm-skill-ratchet` exit 0. `pnpm check:pm-governed-prose` exit 0. `pnpm check:pm-dispatch-gates` exit 0. `pnpm check:nul-bytes` exit 0.\n- `pnpm --filter @objectstack/lint run check:doc-formula-expressions` first exited 3 (dist not built, so it measured nothing). After the formula and lint build under the verify lock (VERDICT command-exit 0) it exits 0.\n- `node scripts/pm/overlap-check.mjs --branch=claude/issue-35237-slice11-round-and-pointers`: `VERDICT clean exit 0`.\n- CI families: read them from this PR's check-runs. They were not re-run here.\n\n</details>\n\n---\n\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4cxRDKprCtjpEdtiPFW)_\n\n\n<!-- signed: repo:objectstack#1 · os-elon-musk · session_016WV4cxRDKprCtjpEdtiPFW -->\n"
+}

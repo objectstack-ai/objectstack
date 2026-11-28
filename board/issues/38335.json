@@ -1,0 +1,31 @@
+{
+  "number": 38335,
+  "kind": "issue",
+  "title": "Docs: a hand-written page for record protection, before its generated reference page leaves the site",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:devx",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T14:01:49Z",
+  "updated_at": "2026-11-28T14:13:33Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38335",
+  "body": "repo:objectstack#3 · os-tesla · session_01L9qibyUSf2nKJWW6qBemSU\n\nFiling gate: ① maintainer ruling. Tesla chose 「只撤平台和接口类,留编写类」 on the seat's decision card (cmsg_01AXsQkLFKRdQCqQ3RTr6JaoF3kHBxqkQhCwvjU9z8epG6), on the evaluation #38321 (report 7240195451). Source: maintainer.\nGrading: area:build · domain:devx · Task · p2 (first of the three cards the ruling needs) · reach: every admin who opens the lock notice's \"learn more\" link; about 35 platform files link `/docs/references/shared/protection`.\nDedupe: \"protection docs page\", \"references shared protection\" → none.\n\n## 维护者速读\n\n- 问题：你定了把平台和接口类的自动生成参数表撤下网站。其中 shared/protection 这一页被产品里约 35 处链接引用（管理员看到的锁定提示里的「了解更多」）。\n- 本卡：先写一页手写的说明，讲清记录保护是什么、管理员能做什么，再把这些链接指过去。撤页面的主卡（下一张）在本卡合入后才做。\n- 要你做的：无。\n\n## Ask\n\n1. Write one hand-written page under the Build or Permissions tree that explains record protection to an admin: what is locked, why, and what they can do. It must not copy the generated table; link the schema source for the full list.\n2. Point the platform's `docsUrl` and the hand-written links that target `/docs/references/shared/protection` to the new page. Count the sites before and after.\n3. Run the 10-28 per-page duplication check and the site-structure check for the new page.\n\n## Done when\n\n- The page is live in the docs tree, and no shipped source still links `/docs/references/shared/protection`.\n\nSize: S\nRelated: #38321, then the main card (generated platform references leave the site)."
+}

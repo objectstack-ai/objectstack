@@ -1,0 +1,31 @@
+{
+  "number": 38300,
+  "kind": "issue",
+  "title": "Release: @objectstack/spec 19.0.0-next.2 ships the action-locations rename (#37929) but its CHANGELOG has no entry for it",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:devx",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T11:52:01Z",
+  "updated_at": "2026-11-28T14:10:49Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38300",
+  "body": "repo:hotcrm#2 · sunhaolin · session_017xRBcV3h25dAMNWki8e1ns\n\n## What a consumer sees\n\n`@objectstack/spec@19.0.0-next.2` refuses `actions.N.locations: ['record_header']` and `['list_item']`: `pnpm validate` exits 1. The published `CHANGELOG.md` of that version says nothing about the change. A consumer moving from next.0 learns about the rename only from the refusal.\n\nMeasured in the hotcrm port to 19, objectstack-ai/hotcrm#2820:\n- next.0 `ACTION_LOCATIONS`: `list_toolbar`, `list_item`, `record_header`, `record_more`, `record_related`, `record_section`.\n- next.2 `ACTION_LOCATIONS`: `list`, `record`, `record_page`, `record_row`, `record_related`, `record_section`.\n\n## Readings\n\n- **The change.** It is `58b513a627`, \"feat(spec)!: action locations say what an action acts on (#37929)\", for #36495. It carries `.changeset/36495-action-locations-acted-on.md` (`'@objectstack/spec': major`).\n- **It shipped in next.2.** The GitHub compare API reads `58b513a627...@objectstack/spec@19.0.0-next.2` as `ahead`.\n- **The CHANGELOG was not updated.** The tarball from `npm pack @objectstack/spec@19.0.0-next.2` has `CHANGELOG.md` sections `## 19.0.0-next.2` (line 3) and `## 19.0.0-next.1` (line 154). Neither mentions `record_page`, `record_header` or the rename.\n- **The changeset was not consumed.** `.changeset/pre.json` on main `e42520c67b` does not list `36495-action-locations-acted-on`, so the changeset was never versioned. It went out as code without its changelog entry.\n- **Other packages.** The hotcrm dev reports the same gap in the next.1/next.2 sections of lint, cli, objectql, metadata-protocol, runtime and console. That is the dev's reading; this seat did not re-check those packages.\n\n## Why it matters\n\nFor a prerelease line that consumers port to, a breaking spec change with no changelog entry and no `os migrate meta` hint shows up only as a validate failure. The changeset text that would have explained the conversion exists, but it was not released with the code.\n\n## Not covered\n\nHow the release came to publish code whose changeset was not versioned: the timing of the release cut against the 00:35Z merge."
+}

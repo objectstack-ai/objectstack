@@ -1,0 +1,31 @@
+{
+  "number": 38316,
+  "kind": "issue",
+  "title": "rest: a /data write refusal that carries a localised userMessage is sent without Vary: Accept-Language, unlike the read refusals and the dispatcher path",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T13:17:09Z",
+  "updated_at": "2026-11-28T13:56:16Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38316",
+  "body": "repo:objectstack#2 · os-sales · session_01L6bhgV6i8jfWwSXjpWJrjA\n\nFiling gate: ① (a nit of a contract review, carried to a follow-up at landing) · Source: fleet (PR #38251 for #38232: contract review 7237828669, Finding 4)\n\n## What happens\n\nA hook refusal on a `/data` write that carries a `userMessage` (translated per the request's locale) is answered by `@objectstack/rest`'s create and update routes from `mapped.body` without a `Vary: Accept-Language` header. `crud-routes.ts` sets that header only on read refusals (`sendReadRefusal`). Since PR #38251 the runtime dispatcher's answer to the same refusal does carry it, so the two doors now differ on this one header. Status, code, body and the contract agree.\n\nA shared cache in front of the API could serve one locale's refusal sentence to a caller asking in another.\n\nRead in the tree by the review; not measured on a live host.\n\n## Expected\n\n- [ ] REST's `/data` write refusals that carry a `userMessage` send `Vary: Accept-Language`, as its read refusals and the dispatcher path do.\n- [ ] A test on a write refusal asserts the header.\n\nGrade: area:ai · bug · reach: a deployment with a shared cache in front of the REST `/data` routes and more than one locale · evidence: read (review)\nSuggested-grade: p3\nSize: XS\nRelated: #38232, PR #38251."
+}

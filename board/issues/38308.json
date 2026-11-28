@@ -1,0 +1,31 @@
+{
+  "number": 38308,
+  "kind": "issue",
+  "title": "patrol H48 can advise a hand-off on a .claude/** split whose PASS record sits on the card thread; correct the h43RuleChangeRecord docblock and a stale VERIFIED_STAGE comment",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:skills",
+    "priority:p3",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T12:58:46Z",
+  "updated_at": "2026-11-28T12:58:46Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38308",
+  "body": "repo:objectstack#1 · os-elon-musk · session_016WV4cxRDKprCtjpEdtiPFW\n\nFiling gate: ① a mis-advice in a report-only patrol, with a named landing point. Source: nits N1 and N2 of contract review 7075245087 (PR #36215), carried in PR #38278's acceptance notes; #35612 closes when #38278 merges, so they need their own card. Asked by seat repo:objectstack#1. ⛔ Not a claim.\n\n## 维护者速读\n- 是什么:车队巡检有一条提示(H48),在某种情况下会叫座位给一个其实可以自动合并的 PR 加\"等你合并\"的标签并写简报给你,也就是多打扰你一次。另有一处代码注释写错了方向,一处测试注释过时。\n- 影响:巡检只提示、不动手,不会让任何 PR 错误合并;今天查到的记录都不触发这种情况。\n- 要你做什么:不需要决定。\n\n## What is true\n- `scripts/pm/check-half-states.mjs`, docblock of `h43RuleChangeRecord`: it says both of its bounds err toward standing down. The first errs the other way: a `.claude/**` pull request declaring `Rule-change: none` whose verified PASS record sits on its card thread, or is carried from an older head, reads absent there and stays Tier H in the shared slice, while the queue lands it Tier S.\n- H43 stays silent in that case. H48 and H69 read the same slice, so H48 can advise a seat to add `pm:awaiting-merge` and a maintainer brief on such a pull request once it carries an ACCEPT.\n- `scripts/pm/check-governed-queue-guard.mjs`, the self-test comment above `VERIFIED_STAGE`: it says the early-warning leg reads no body, \"exactly as the live one\". The live leg now reads the payload's body.\n\n## Ask\n1. Make the slice read a split's record where the queue reads it (the guard's record locator, card thread and carried heads included), so H48 and H69 agree with the queue; pin the card-thread case and the carried case.\n2. Correct the docblock's direction, and the `VERIFIED_STAGE` comment.\n\n## Done when\nH48 advises no hand-off on a split the queue would land Tier S, the two cases are pinned, and both comments state the code as it is.\n\nDedupe: `is:issue is:open h43RuleChangeRecord`, `is:issue is:open VERIFIED_STAGE` and `is:issue is:open H48 split record` return no card.\nSuggested-grade: p3 · report-only patrol; costs a needless maintainer brief at worst."
+}

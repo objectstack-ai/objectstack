@@ -1,0 +1,31 @@
+{
+  "number": 38290,
+  "kind": "issue",
+  "title": "service-knowledge: no split that keeps one passage per article; short articles are merged and tables lose the note after them",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "baozhoutao",
+    "id": 6194462,
+    "type": "User"
+  },
+  "labels": [
+    "area:ai",
+    "domain:server",
+    "needs-user-decision",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T11:28:17Z",
+  "updated_at": "2026-11-28T14:15:19Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38290",
+  "body": "For text organized as numbered articles, such as company policies, regulations and contracts, `service-knowledge` has no split that keeps one passage per article. The `markdown` and `recursive` strategies merge short adjacent articles into one passage and can separate a table from the note that follows it, so search cannot point at a single article.\n\n## What we measured\n\nA Chinese policy library, the BrightRule app: 1,916 published policies with 34,677 articles. Each article is a paragraph that starts with `**第X条**`.\n\n- The median article is 96 characters, and 78% are under 200.\n- With `split: { strategy: 'markdown' }`, adjacent pieces under `minChars` (default 200) are merged. Even after rewriting each article as a heading, 2–4 articles share one passage. The group travel policy's 28 articles came out as 10 passages.\n- A table and the line right after it, such as 「注：一类地区指北京、上海……」, which defines the table's rows, land in different passages. A question about the table then retrieves the table without its definitions.\n- Long manuals without article numbers use numbered headings such as `4.6.7` or `（三）`. Some lines styled as headings are really body text, so the heading path is not reliable.\n\n## Effect\n\nOn 132 real questions, moving from heading-based passages to one passage per article raised the score on questions about long documents from 84% to 94%. Other question types did not change.\n\n## Ask\n\nOne of:\n\n1. A split strategy that cuts at a configured unit pattern, such as a regex for `第X条` or a heading level, keeps each unit as one passage without merging neighbours, cuts a unit only when it exceeds `maxChars`, and keeps a table together with the line immediately after it.\n2. Or document that `minChars: 0` combined with one heading per unit is the supported way, and keep a table and its trailing note together under that setting.\n\n## Workaround in use\n\nThe app derives an object with one row per article (attachments included) through a hook, and indexes it with `split: { strategy: 'whole' }`.\n\nRelated: objectstack#38026, objectstack#37974.\n"
+}

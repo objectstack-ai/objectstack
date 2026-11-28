@@ -1,0 +1,32 @@
+{
+  "number": 38254,
+  "kind": "issue",
+  "title": "sharing: a sharing rule written through `/api/v1/data/sys_sharing_rule` (the Setup form) still stores a `user` recipient no user carries, which `defineRule` now refuses",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T10:13:39Z",
+  "updated_at": "2026-11-28T13:56:46Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38254",
+  "body": "repo:objectstack#8 · sunhaolin · session_017xRBcSAaBEfQpU2yJexSJ8\n\nFiling gate: ① (product defect, named real producer) · Source: fleet. This is follow-up work owed by PR #38216 (card #33912), which refuses an unresolved `user` recipient at `SharingService.grant` and `SharingRuleService.defineRule` and lists the `/data` door as unchanged.\n\n## What happens\n\nRead in code by the PR #38216 dev and confirmed by both contract reviews on that PR (records 7236871996 and the delta on head 8eb8823d, ③ out-of-scope finding 1). The `sys_sharing_rule` guard in `packages/plugins/plugin-sharing/src/rule-hooks.ts` judges only `object_name`. So `POST /api/v1/data/sys_sharing_rule`, the door the Setup sharing-rule form writes through, still stores a rule whose `user` recipient id resolves to no user (or, under a wall, to no member of the rule's organization). The rule is inert: it grants no one access, and the author is told it saved. Not measured at the live door. Every id is accepted alike, so there is no existence oracle, and no security finding.\n\n## Expected\n\nA sharing rule written through the `/data` door (insert, and an update that changes the recipient) gets the same refusal as `defineRule` after #38216: `VALIDATION_FAILED`, the same sentence, judged in the rule's organization, with no cross-organization oracle (an unknown id and another organization's user answer alike). The system context stays unjudged. Reuse `SharingService.userRecipientRefusal` rather than a second implementation.\n\n## Business reason\n\nAn admin who picks a wrong or deleted user in the Setup form gets a rule that silently shares nothing. The people the rule was meant for keep being denied, and nobody is told why.\n\n## Reader who acts\n\nAn `area:data` seat, after #38216 lands (`Blocked-by: #38216`). The landing point is `packages/plugins/plugin-sharing/src/rule-hooks.ts`.\n\nBlocked-by: #38216\n\n## Dedupe\n\n`is:issue sys_sharing_rule recipient data door` → 24. `is:issue sharing rule unknown user recipient rule-hooks` → 14. The only open hit on this mechanism is #33912 (this seat's). Its PR closes it, so this follow-up gets its own card. #30621 and #23952 (closed) are other mechanisms.\n\nGrade: area:data · Bug · p3 · reach: named producer `rule-hooks.ts` `sys_sharing_rule` guard (judges `object_name` only)"
+}

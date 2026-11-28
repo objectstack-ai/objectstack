@@ -1,0 +1,36 @@
+{
+  "number": 38233,
+  "kind": "pull_request",
+  "title": "docs(skills): the refusal-list teaching names the server its /data facts were read on",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-sales"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T09:16:35Z",
+  "updated_at": "2026-11-28T10:23:15Z",
+  "closed_at": "2026-11-28T10:20:33Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-11-28T10:20:33Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38233",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-sales\"} -->\n_Requested by **Sales** · [project thread](https://claude.ai/code/project/chan_01D5bWFY3rFzgJcytD5gD4Uu?thread=cmsg_01D5bWFY3rFzgJcytD5gD4UuS4JgKWTwDA2dKk9YntLp8z)_\n\nFixes #38203\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：数据技能讲“钩子拒绝信息超过 500 字会被截断、逐条原因完整返回”的那句话，现在写明说的是 `@objectstack/rest` 的 `/data` 路由；运行时行为不变。\n- 为什么做：这两点只在 REST 路由上核实过。走运行时分发器的宿主（`@objectstack/hono` 的 `createHonoApp`）实测回得不一样，那是行为问题，另开代码卡 #38232 处理，不用文档盖过去。\n- 出错会怎样：最坏是这句话限定得不够准，AI 写钩子时对别的宿主少一分提防；只改文字，可直接撤回。\n- 要你做什么：技能文件改动需要你批准合并。\n\n## What changes\n\n- `skills/objectstack-data/references/data-hooks.md`, Declared refusals, the reasons-list bullet: the 500-character `userMessage` cut and the uncut `details.refusals` are now stated for `@objectstack/rest`'s `/data` routes (`mapDataError`, `CLIENT_MESSAGE_MAX` in `packages/types/src/data-error-classification.ts`), where they were read. The `/actions` claim is unchanged.\n- Paid for in the same bullet, no fact dropped: \"the throw's top-level `params`\" → \"the throw's `params`\", \"else its holes are empty\" → \"else holes are empty\", \"there\" dropped, the second \"`/data`\" → \"They\", \"relay the lines as text\" → \"relay them as text\". Token ratchet: 10120 → 10120 (ceiling 10120), no raise.\n- Changeset: `.changeset/38203-skills-data-refusal-bound-names-rest.md`, `@objectstack/skills` patch.\n\n## What was read (the card's first checkbox)\n\nA `/data` write served through `HttpDispatcher.dispatch()` lets a declared hook refusal escape: `domains/data.ts` `callDataWrite` rethrows anything that is not an earned answer, and `dispatch()`'s foot catch answers only a permission denial and a driver NOT NULL refusal, rethrowing the rest. The host's catch-all answers it; the in-repo one is `@objectstack/hono`'s `createHonoApp` (`thrownJson` → `declaredEnvelopeForThrow`, `@objectstack/plugin-hono-server`). `dispatcher-plugin`'s `errorResponseBase` does not mount `/data`.\n\nMeasured with two throwaway probes (a real sandboxed hook body throwing a three-reason list, `userMessage` 622 characters; and the real `createHonoApp` over a stub dispatcher throwing the same shape):\n\n| exit | status | `userMessage` | `details.refusals` |\n|:-|:-|:-|:-|\n| `@objectstack/rest` `/data` (`mapDataError`) | 409 | cut to 500 | 3 lines, whole |\n| `createHonoApp` catch-all, the hook's own (unregistered) code | 500 `INTERNAL_ERROR` | absent | absent |\n| `createHonoApp` catch-all, a registered code | 409 | 622, not cut | 3 lines, whole |\n\nSo the sentence does not hold for that host; the behaviour gap is #38232's, and this PR only makes the skill name the server its sentence is about.\n\n<details><summary>Local gates at aea04b89</summary>\n\n`node scripts/pm/dispatch-gates.mjs --repo objectstack-ai/objectstack --ran FILE`: **48 derived, 47 run, 1 NOT-MEASURED, 0 UNRUN**; every run family exit 0, among them `check-skills-token-ratchet.mjs`.\n\n- NOT MEASURED: `check:dual-build-cjs-loads`, exit 3 (prerequisite not met: it reads every package's `dist/`, only part of the closure was built). The diff publishes skills text only.\n- The skills text was written by a sub-agent at the mandated tier; `verify-review-tier.mjs` on its transcript: PASS (10 turns).\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L6bhgUxF9GZTGu1pY3z284\n\n<!-- signed: repo:objectstack#2 · os-sales · session_01L6bhgUxF9GZTGu1pY3z284 -->\n"
+}

@@ -1,0 +1,32 @@
+{
+  "number": 38256,
+  "kind": "issue",
+  "title": "spec migrations: 34 more ADR-0087 semantic entries first ship in a 19 prerelease but sit under major 18, so `os migrate meta --from 18` never shows them (follow-up of #38142)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:spec",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T10:25:10Z",
+  "updated_at": "2026-11-28T10:25:10Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38256",
+  "body": "repo:objectstack#3 · os-tesla · session_01L9qibyUSf2nKJWW6qBemSU\n\nFiling gate: ① (b) follow-up of #38142 (PR #38239). The L2 contract review on PR #38239 (7237861973, out-of-diff note) measured the card's own criterion, \"a refusal that first ships in 19 belongs to step 19\", against the last 18.x release rather than against the protocol move, and found 34 more entries that meet it. Source: fleet.\nGrading: area:build · domain:spec · Bug · p2, the same grade triage gave #38142 (7234229913) and for the same reason: an 18 → 19 upgrader is not told about these changes, each still refuses loudly when met, and the upgrade report is the 19 release's own text, so it must land before `19.0.0` GA. Reach: every team upgrading from 18 with `os migrate meta --from 18`.\nDedupe: \"semantic 18.6.0\", \"migration entry below the protocol major\" → only #38142 and the gate card #38240.\n\n## 维护者速读\n\n- 问题：升级说明按文件名前缀归到大版本。最后一个 18 版（spec@18.6.0）之后，到协议改成 19 之前，又有 34 条说明写在 18 下面。它们没进任何 18.x 版本，第一次发布就是 19 的预发布版，所以 `--from 18` 升级时永远看不到。#38142 改的三条是同一个问题，只是当时只量到协议改号那一刻。\n- 修法：和 #38142 一样，把这 34 个文件从 `18.` 改名为 `19.`，内容不动。\n- 要你做的：无。\n\n## Ask\n\n1. Re-derive the set rather than trusting the list below: the `semantic/18.*` entries present at the protocol move `204356a6e` (#37314) and absent at the `spec@18.6.0` commit `958ee0359`. The review counted 545 at 18.6.0 and 579 at the move, so 34. Confirm each is in no 18.x tag and is in `19.0.0-next.0`.\n2. Rename each `packages/spec/src/migrations/entries/semantic/18.<id>.ts` to `19.<id>.ts` (R100, bytes unchanged), the same mechanics as PR #38239. Check order-dependent wording (\"since the previous entry\") the way that review did.\n3. Read the four `retired-keys/` rows from the same window (`ai/KnowledgeChunk:metadata`, `ui/ObjectGridProps:singleClickEdit`, `ui/ViewItemWire:columnState`, `ui/ViewMetadata:columnState`). That table is not read by the chain, but its major starts the tombstone aging clock. Move them to 19 only if the same criterion holds and the move changes no aging verdict wrongly; otherwise state the reading in the PR body.\n4. `@objectstack/spec` patch changeset, as #38239.\n\nThe 34 ids (from the review, to be re-derived): `action-body-regexp-literal-token-refused`, `ai-context-package-scoped-name`, `body-regexp-pattern-refused`, `bundle-without-canonical-member-bare-read-absent`, `cel-list-equality-refused`, `compose-stacks-job-name-across-packages-refused`, `field-group-shadowed-six-highlights`, `field-inline-edit-boolean-retired`, `flow-condition-record-date-arithmetic-refused`, `hook-action-text-key-optional-call-refused`, `hook-job-body-does-not-compile-refused`, `incremental-source-delete-policy-stated`, `internal-record-forms-not-loaded`, `knowledge-chunk-metadata-retired`, `master-detail-related-list-tab-by-default`, `navigation-mode-record-open-deprecated`, `object-extension-place-and-cross-package-lists`, `object-grid-single-click-edit-retired`, `publish-refuses-flows-that-save-and-do-not-run`, `publish-refuses-metadata-the-runtime-ignores`, `record-currency-sibling-extension-judged-as-served`, `refusal-reasons-list-literal-judged`, `related-lists-declared-is-tab-list`, `seal-default-chain-column-refused`, `seed-key-blank-record-refused`, `seed-mode-insert-replace-retired`, `seed-object-unknown-refused`, `seed-record-refused-before-load`, `seed-summary-value-not-stored`, `self-registration-permission-set-reaches-invited-sign-ups`, `stack-package-duplicate-entry-refused-at-every-door`, `stack-residual-extension-registered-and-jobs-judged`, `transfer-cascade-never-offered-refused`, `view-column-state-retired`.\n\n## Not in scope\n\n- The roughly 140 `18.*` entries that first shipped in 18.x minors (406 at `spec@18.0.0`, 545 at 18.6.0). Whether a post-cut entry belongs to the next major (the step 18 comment in `registry.ts.template`) or to the package major (`build-schemas.ts`) is a maintainer question the review stated and did not judge. Do not move those here.\n- Released prereleases (`19.0.0-next.0` to `next.2`) stay as published.\n\n## Done when\n\n- `os migrate meta --from 18` lists all 34 (and the three from #38239) under the protocol 19 hop, `--from 17 --to 18` no longer lists them, and the id set with prefixes stripped is unchanged with no duplicate."
+}

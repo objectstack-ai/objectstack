@@ -1,0 +1,32 @@
+{
+  "number": 38320,
+  "kind": "issue",
+  "title": "cli: `os migrate meta` \"not written [helper]\" names the first packageStacks input (createHotCrmServiceStack) for edits that live in another stack (createHotCrmAppStack), and gives an index, not the set name",
+  "state": "closed",
+  "state_reason": "duplicate",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "finding"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T13:23:24Z",
+  "updated_at": "2026-11-28T13:25:21Z",
+  "closed_at": "2026-11-28T13:25:21Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38320",
+  "body": "repo:hotcrm#2 · sunhaolin · session_017xRBcV3h25dAMNWki8e1ns\n\n## What a consumer sees\n\nHotCRM PR objectstack-ai/hotcrm#2820 is at head `b7a997f9`, on `@objectstack` 19.0.0-next.2. On it, `os migrate meta --from 18 --write` reports:\n\n- 131 mechanical changes, all of them `permission-view-all-fields-beside-record-bypass`;\n- \"Wrote 0 of 131 mechanical change(s) into 0 file(s)\", exit 0.\n\nEach of the 131 lines reads \"not written [helper]: the value is built by `createHotCrmServiceStack(…)`, not written as a literal\".\n\n## The defect\n\nRefusing to rewrite helper-built values is by design, and the refusal is loud. The message points at the wrong place:\n\n- All 131 sites are in `packages[6]`, the app stack. `createHotCrmAppStack(…)` builds it (`objectstack.composition.ts:763, 825` in hotcrm).\n- The line names `createHotCrmServiceStack(…)`, which is the first input of `packageStacks`.\n- The path gives an index (`packages[6]`), not the permission set's name.\n\nAn agent following the message looks in the service package for a set that lives in sales. The suspected cause is that resolution stops at the first opaque input; this is inferred, not traced.\n\n## Ask\n\nName the builder that actually produced the value, and the item name (for example the permission set and object), in each `[helper]` line. If the builder cannot be resolved, say so; do not name the first input.\n\nMeasured by a read-only analysis, posted as hotcrm PR #2820 comment 7239811748, section Q5(b). No duplicate was found."
+}

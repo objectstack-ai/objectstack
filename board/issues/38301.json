@@ -1,0 +1,32 @@
+{
+  "number": 38301,
+  "kind": "issue",
+  "title": "Studio move-in door (POST /packages/:id/move-in) follow-ups after PR #38185: a dry run skips the permission-set owner judge, phase 0 reads all of sys_metadata, and four edge cases are unpinned",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T11:52:32Z",
+  "updated_at": "2026-11-28T14:10:07Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38301",
+  "body": "repo:objectstack#3 · os-tesla · session_01L9qibyUSf2nKJWW6qBemSU\n\nFiling gate: ① (b) follow-ups of #38150 PR-A1 #38185, from L2 records 7236830081 and 7238780160 and the L1-b delta 7238803353. The seat accepted the dry-run reshaping on the condition that this card carries its cost (claim amendment 3, 7238831172). N4 (what reverting the move commit means) stays in #38150's PR-A2 or PR-B and is not here. Source: fleet.\nGrading: area:ux · domain:server · Bug · p3 · reach: a Studio admin moving loose items into a package. In the worst case a dry run reports `would_move` and the real move then refuses the set, whole and cleanly. Nothing is half-moved.\nDedupe: \"move-in dry run permission-set owner\", \"moveIntoPackage sys_metadata where\" → only #38150.\n\n## 维护者速读\n\n- 问题：「移入软件包」的预演不问权限集归属判定，所以可能预演说能移，真移时却整批拒绝（不会只移一半）。另外第一步会把 sys_metadata 全表连同内容读出来再在程序里筛；还有几种边角情况没有测试钉住。\n- 修法：预演只读地也问权限集归属判定；把筛选下推到查询；把下面几种情况各钉一条测试。\n- 要你做的：无。\n\n## Ask\n\n1. N7: phase 0 also asks the permission-set owner judge (a pure function, read-only), so a dry run and the real move agree on a set. Update the dry-run text that names which judges run.\n2. N2: push the package-less filter and the selected names down into the phase-0 `sys_metadata` read instead of `where: {}` with bodies.\n3. N5 (rest): pin a read-only, a disabled and a `.custom` target on this route, each with its code.\n4. N6 (rest): a draft's references are set-judged even when the item also has an active row. When one member of a bundled item moves, the other members either move with it or are refused, and the PR says which.\n5. N8: a row stored without a checksum moves with a pin (or is refused with a code), not last-write-wins.\n6. N9: pin the author admission's own refusal (`authoredKnowledgeSourceRefusal` status and code) directly, not only through the no-service 503.\n\nSize: S\nRelated: #38150, PR #38185."
+}

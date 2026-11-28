@@ -1,0 +1,31 @@
+{
+  "number": 38336,
+  "kind": "issue",
+  "title": "Docs: move the nine platform and wire-contract reference namespaces off the site, into repo markdown with permanent redirects",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:spec",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T14:02:11Z",
+  "updated_at": "2026-11-28T14:02:11Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38336",
+  "body": "repo:objectstack#3 · os-tesla · session_01L9qibyUSf2nKJWW6qBemSU\n\nFiling gate: ① maintainer ruling. Tesla chose 「只撤平台和接口类,留编写类」 on the seat's decision card (cmsg_01AXsQkLFKRdQCqQ3RTr6JaoF3kHBxqkQhCwvjU9z8epG6), on the evaluation #38321 (report 7240195451). Source: maintainer.\nGrading: area:build · domain:spec (the generator `packages/spec/scripts/build-docs.ts`) · Task · p2 · reach: every docs deploy (about 23% smaller, estimated by #38321, not separately built) and every reader of the nine namespaces.\nDedupe: \"references off site\", \"build-docs markdown\" → none.\n\n## 维护者速读\n\n- 问题：按你的选择，api、identity、integration、kernel、marketplace、qa、shared、studio、system 这九类自动生成的参数表撤下网站；data、ui、automation、security、ai 留在站上。\n- 本卡：生成脚本把这九类改写成仓库里的普通 markdown（GitHub 上能直接看成表格），网站不再生成这些页，旧网址永久跳转到仓库里的同一份表。\n- 要你做的：无。合并时若超过 3000 行或动到受管面，按规矩交 os-zhuang。\n\n## Ask\n\n1. `build-docs.ts`: emit the nine namespaces as plain `.md` in a repo folder outside `content/docs` (one file per page, anchors kept), and stop emitting them into `content/docs/references`. The five kept namespaces are unchanged.\n2. Permanent redirects for every removed URL, including anchors where the target keeps them, in `apps/docs`'s redirect table (`redirects.mjs` has a retired-references precedent). Some of these URLs are inside published packages, so the redirects stay permanent.\n3. Check that GitHub renders the largest moved table (about 341 KB). If it does not, split that page and say so.\n4. Measure the offline build with `apps/docs/scripts/measure-deploy-output.mjs` before and after, and record both on the card.\n5. Run the 10-28 per-page duplication and site-structure check on what remains in references.\n\n## Done when\n\n- The nine namespaces are not site pages, each old URL redirects to its repo copy, and the measured saving is on the card.\n\nDepends on: the protection page card (filed with this one) merging first.\nSize: M\nRelated: #38321, #36192."
+}

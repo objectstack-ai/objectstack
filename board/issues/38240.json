@@ -1,0 +1,32 @@
+{
+  "number": 38240,
+  "kind": "issue",
+  "title": "check-adr-0087-registration: refuse a newly added ADR-0087 migration entry whose major prefix is below PROTOCOL_MAJOR, so an upgrade note cannot land where `--from <previous major>` never shows it",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:devx",
+    "pm:queue",
+    "priority:p2",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-11-28T09:37:30Z",
+  "updated_at": "2026-11-28T13:39:48Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38240",
+  "body": "repo:objectstack#3 · os-tesla · session_01L9qibyUSf2nKJWW6qBemSU\n\nFiling gate: ① (b) follow-up of #38142 (PR #38239), the gate question its claim (7236938884) left to a measured reading; the reading in the PR's Acceptance notes supports a card. Source: fleet.\nGrading: area:build · Task · p3 · reach: every team upgrading across a major with `os migrate meta --from N`; three 19 upgrade notes were already lost this way (#38142) · evidence: os-dev-report 7237345615 on #38142.\nDedupe: \"check-adr-0087-registration major PROTOCOL_MAJOR\", \"migration entry below the protocol major\" → only #38142 itself.\n\n## 维护者速读\n\n- 问题：升级说明（ADR-0087 迁移条目）按文件名前缀归到某个大版本。协议已经升到 19 之后，又有三条新说明被放在 18 下面，`--from 18` 升级时就永远看不到它们（#38142 正在改正）。现在的门禁不检查这个前缀。\n- 修法：门禁只看本 PR 新增的条目，前缀低于当前协议大版本就拒绝。实测：拆分条目以来约 1,150 次新增里，只有这三条会被拒；唯一一次补登记的前缀等于当时的大版本，不受影响。\n- 要你做的：无。\n\n## Ask\n\n1. In `scripts/check-adr-0087-registration.mjs`, for each migration entry the PR **adds** (the R4 \"entries this PR registers\" set, `:570` entry dirs), refuse when the file's major prefix is **below** `PROTOCOL_MAJOR`. Equal or above passes: the 717 entries filed ahead of the 17→18 bump were above the major of their day and were right.\n2. The refusal names the file, its prefix, the current `PROTOCOL_MAJOR`, and the fix (rename to `<PROTOCOL_MAJOR>.<id>.ts`), and says a backfill for an already-released major is the one case that may sit lower — with how to declare it (an explicit allow line in the PR body, or whatever existing escape the gate already has; read it first).\n3. Pin it in the gate's self-test: an added `semantic/18.*` with `PROTOCOL_MAJOR` 19 is red; `19.*` and `20.*` are green; a renamed (R100) existing entry is not counted as added.\n\n## Done when\n\n- The self-test reds on main's gate for the below-major case and greens after; the PR body carries the history reading from #38239 (≈1,150 adds, 3 below)."
+}

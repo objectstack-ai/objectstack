@@ -1,0 +1,31 @@
+{
+  "number": 38303,
+  "kind": "issue",
+  "title": "automation: on 19.0.0-next.2, the run-history overflow prune warns \"Record run_… not found in sys_automation_run\" for rows it just counted (57 per test shard in hotcrm)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T11:58:02Z",
+  "updated_at": "2026-11-28T13:57:47Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38303",
+  "body": "repo:hotcrm#2 · sunhaolin · session_017xRBcV3h25dAMNWki8e1ns\n\n## What a consumer sees\n\nOn `@objectstack/*` `19.0.0-next.2`, the hotcrm test suite logs WARNs like this one:\n\n```\nWARN [automation] run-history overflow prune failed for 'lead_assignment': Record run_run_023873c5-6cdb-4cf1-9a90-a3410fae8cb9 not found in sys_automation_run\n```\n\n- **Where:** CI run for objectstack-ai/hotcrm#2820 at head `b7a997f9`, job \"Test shard 3\". The log carries 57 such lines, and the reviewer counted the same number in the shard logs at `eea0805c`.\n- **Observation:** the prune tries to delete a run row that is not there, or not there yet.\n\n## Possibly related: the first bulk import got slower\n\nIn the same suite, the first case of `test/import-values-accepted.test.ts:90` (a lead bulk import that fires `lead_assignment`) takes:\n\n| Version | Where | Time |\n|---|---|---|\n| next.2 | CI | 5455 ms (failed at the 5 s default), then 6285 ms |\n| next.2 | local | 2.0–2.6 s |\n| 18.6.0 | local | 1.0 s |\n\nWith the template imports skipped, the case takes 0.65 s on both versions. The hotcrm dev's reading is that the extra time is work the bulk import leaves running after its writes return. That reading is an inference; it is not traced to a function.\n\n## Suspected cause (inferred, not traced)\n\nobjectstack-ai/objectstack#37742 (fix for #37705) moved a run's history row to land a moment after the triggering write commits. An overflow prune that counts runs and deletes the oldest could now race the deferred insert: it picks a row id whose row has not landed yet, or deletes one twice. That would fit both the \"not found\" WARNs and the extra work after the writes return.\n\n## Asks\n\n1. Confirm or refute the race between the overflow prune and the deferred history insert.\n2. If confirmed, make the prune tolerate a row that has not landed yet, or order it after the insert, so it does not log a failure per run.\n3. Say whether the slowdown of the first bulk import is expected on 19.\n\nhotcrm gave that one test a 30 s budget with the measurement beside it. Its assertions are unchanged, and it will cite this card."
+}

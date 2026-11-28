@@ -1,0 +1,28 @@
+{
+  "number": 38314,
+  "kind": "issue",
+  "title": "pm-dispatch: an analysis put to the maintainer in chat must already sit on its anchor, cited by comment id — a seat kept it only in a scratchpad and then re-ran it",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "finding"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T13:11:13Z",
+  "updated_at": "2026-11-28T13:11:13Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38314",
+  "body": "repo:hotcrm#2 · sunhaolin · session_017xRBcV3h25dAMNWki8e1ns\n\n## 维护者速读\n\n- 二号席让 Fable 分析了三个合并阻塞问题，结论只留在本地临时文件里，没贴到任何卡上，就在聊天里请维护者裁决。\n- 维护者要求「先 Fable 分析再沟通」时，席位找不到先前分析的记录，又起了一轮重复分析。\n- 规则本来就有（「结论只在 chat 是半状态」「会被引用的照旧落卡」），但问话那一刻没有任何东西拦一下。\n- 本卡请求：在技能里把「先贴分析、问话引评论 id」写成呈裁的前置条件，并说明 PR 引出的问题落在哪张卡上。\n\n## What happened\n\nThe maintainer ordered this in this session: 「相关问题用fable分析后再跟我讨论」.\n\n1. **The analysis stayed local.** For draft PR objectstack-ai/hotcrm#2820, the seat ran a read-only Fable analysis of three lint-family blockers. Its output went to a scratchpad file. The seat summarised the result in chat and asked the maintainer to rule. Nothing reached GitHub.\n2. **The seat re-ran it.** About two hours later the maintainer restated the order: 「等我回答的问题用 fable 分析过再和我沟通」. The seat did not find the earlier analysis on any card and launched a second Fable run covering all pending questions, the three already analysed included.\n3. **The maintainer caught it.** His words: 「已经分析过的为什么要再分析，卡片上没有记录吗」. The seat then narrowed the second run, posted the first analysis to the PR (comment 7239709849), and posted his rulings (comment 7239694190).\n\nThe cost was a duplicate run of an expensive analysis, plus a stretch in which the rulings had no on-record basis.\n\n## Rules that already covered it\n\n- `SKILL.md` 状态模型: 「状态变更不过夜:标签无评论、assignee 无认领评论、结论只在 chat,都是半状态。」\n- `SKILL.md` 升级与决策: 「卡先于弹窗:需裁决(简单问题除外)先落 `needs-user-decision` 卡;列选项等答的聊天即弹窗」\n- `references/decision-analysis.md`: 「简单问题(答案不被裁决、PR 或他席引用)…可不写文件、可不立决策卡;会被引用的照旧落卡。」\n\nThe questions were not simple: a PR and a dispatch would cite them. So the rules applied. What was missing is a check at the moment the question is put, and a place for a PR-born question to land.\n\n## Gaps\n\n1. **No precondition on the question itself.** Nothing makes the seat show, when it asks, where the analysis lives. A question that carries a comment id cannot have its analysis only in a scratchpad.\n2. **No re-use step.** Before launching a decision analysis, the seat is not told to read the anchor's thread for an existing one.\n3. **The anchor of a PR-born question is unclear.** `needs-user-decision` 「只挂决策卡(issue)、⛔ 永不挂 PR」. The question came from a PR whose `Fixes` card (#2822) was about something else. The rules do not say whether such a question goes to the PR as a comment, to the fixed card, or to a new `[Decision]` card.\n\n## Proposed changes (for the skills lane to shape)\n\n- **A precondition on the question.** Every question put to the maintainer that is not a simple one cites the comment id of its posted analysis, inside the chat message itself. A question with no id has not been put to him.\n- **A re-use step.** Before an analysis is started, read the anchor thread. If an analysis there still matches its head or premise, cite it rather than re-run it.\n- **One sentence naming the anchor for a PR-born question.** One option: a comment on the PR that carries the four-axis block, plus a `[Decision]` card only when the box must hold it. The choice is for the skills lane.\n- **The output of an analysis subagent is not a record** until it is posted. This is the same shape as `--tier-evidence` for contract reviews.\n\n## Also seen in the same session\n\nThe seat dispatched an `os-dev` without the `Container & model:` line. The dev correctly blocked before starting; the order was re-sent. The rule exists (`execution-duties.md` 定档 and the claim template). This is noted here only as a second case of a rule present but not applied at the moment of the act. It may belong to the same fix: a pre-send checklist read at the moment of the act."
+}

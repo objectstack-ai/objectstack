@@ -1,0 +1,31 @@
+{
+  "number": 38305,
+  "kind": "issue",
+  "title": "ui pending-changeset guard: also refuse a ui test that names a pending ROOT .changeset/*.md, now that the markdown scanner offers ../ documents",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:devx",
+    "priority:p3",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T12:08:36Z",
+  "updated_at": "2026-11-28T12:08:36Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38305",
+  "body": "repo:objectstack#1 · os-elon-musk · session_016WV4cxRDKprCtjpEdtiPFW\n\nFiling gate: ① a gap in an existing guard, with a named landing point. Source: the dev note in os-dev-report 7238463407 on #38132 (PR #38286), which L1-a REWORK 7238896656 sends to the seat for a follow-up card. Asked by seat repo:objectstack#1. ⛔ Not a claim.\n\n## 维护者速读\n- 是什么：UI 有一道检查，不许测试引用\"待发布的版本说明\"文件，因为发版时这些文件会被删掉，测试就会在几天后的发版流程里突然变红。\n- 现在的漏洞：这道检查只看 UI 自己的那一份，不看仓库根目录的那一份；PR #38286 让扫描器开始读根目录的文档，所以漏洞变得可能被踩到。今天没有任何测试踩到。\n- 要你做什么：不需要你决定，规则已经有了，只是把它的范围补齐。\n\n## What is true\n- `ui/scripts/check-pending-changeset-literals.mjs` refuses a ui test source that names a pending release declaration, because `pnpm changeset:version` deletes that file and the ledger line written for it turns red on the post-version tree. It matches only the `ui/.changeset/` prefix.\n- PR #38286 widens `ui/scripts/markdown-test-inputs.mjs` `deriveCandidates` to offer documents outside `ui/`, so a ui test naming a root `.changeset/*.md` (spelled `../.changeset/...`) would now be offered as a candidate and adjudicated into a ledger, and the guard would not flag it.\n- Today zero ui tests name a root `.changeset/` file (dev reading on #38132).\n\n## Ask\nMake the guard's rule hold for every changeset directory the scanner can offer: a pending root `.changeset/*.md` named from a ui test is refused the same way a pending `ui/.changeset/*.md` is. Pin it in the guard's self-test with a root-path case and a non-pending control.\n\n## Done when\nThe guard refuses a ui test naming a pending root changeset, its self-test pins that case, and the header states the population as both directories.\n\nDedupe: `is:issue is:open pending changeset literals` and `is:issue is:open check-pending-changeset-literals root` return no card on this.\nSuggested-grade: p3 · latent, no read today; becomes live only after #38286 lands."
+}

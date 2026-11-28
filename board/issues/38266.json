@@ -1,0 +1,37 @@
+{
+  "number": 38266,
+  "kind": "issue",
+  "title": "A translated validation or operation message written with `{{ label }}` (spaces inside the braces) prints the braces, because the spec's own interpolator still reads only `{{label}}`",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:spec",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T10:47:18Z",
+  "updated_at": "2026-11-28T13:01:20Z",
+  "closed_at": "2026-11-28T12:59:16Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38266",
+  "body": "repo:objectstack#3 · os-tesla · session_01L9qibyUSf2nKJWW6qBemSU\n\nFiling gate: ① (a) out-of-scope finding from the #38092 card thread (pre-claim report `/mnt/project-files/card-38092/pre-claim-report-bd5407ec.md`), measured on objectstack origin/main bd5407ec. Same defect class as #38092; split off by the seat's claim ruling (comment 7237673531, scope A).\n\n## 维护者速读\n\n- 问题：校验报错、操作报错（导入失败、重复记录等）支持用翻译覆盖文案。翻译里写成 `{{ label }}`（花括号里带空格，控制台认的写法）时，服务端不替换，用户在报错里直接看到花括号。\n- 原因：这类覆盖不走 t() 的插值，而是 spec 包自己的替换函数，它只认不带空格的写法。#38092 只修了两个 t()，这里还没修。\n- 修法：spec 的替换函数和两个 t() 一样，接受括号内两侧空白，缺值时原样保留作者写的占位符。\n- 要你做的：无。\n\n## Measured (origin/main bd5407ec)\n\n- `renderValidationMessage` and `renderOperationMessage` (`packages/spec/src/system/validation-message.ts`, `operation-message.ts`) ask `t(key)` for the override template WITHOUT params, then fill it with `interpolateValidationMessage` (validation-message.ts ~387), whose pattern is `{{` + word + `}}` with no whitespace.\n- Probe (vitest, same run as the #38092 premise probe): validation override `{{ label }} is needed` for `required` answered `\"{{ label }} is needed\"`; operation override `{{ field }} taken` for `duplicate_record_field` answered `\"{{ field }} taken\"`. The Console's i18next fills both spellings.\n- reach: core import runner (`renderValidationMessage` with the request's translator) and objectql duplicate-record errors (`renderOperationMessage`) — a 400 / 409 answer a user reads.\n\n## Ask\n\n1. `interpolateValidationMessage` accepts optional whitespace inside the braces, matching the two server `t()` after #38092 and the Console.\n2. A placeholder with no value stays exactly as written (spaces included), as today's \"left verbatim\" contract says.\n3. Pin: the override path for both renderers with `{{ label }}`, `{{label}}`, and a missing-value spaced hole.\n\n## Acceptance\n\n- A translated validation or operation message written with `{{ label }}` is filled on the server.\n- Expected declaration: `Clause-②: yes (widening)`, `Metadata-protocol: semantic`, `@objectstack/spec` minor; touches `packages/spec/src/**`, so contract review at `CONTRACT_REVIEW_TIER`.\n\nGrading: area:ux · domain:spec · Bug · p2, the same grade as #38092 (a 400 / 409 answer a user reads shows raw braces). Source: fleet.\nDedupe words: `interpolateValidationMessage spaced`, `validation message override {{ label }}`, `operation message translation whitespace`."
+}

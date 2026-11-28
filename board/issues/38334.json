@@ -1,0 +1,33 @@
+{
+  "number": 38334,
+  "kind": "pull_request",
+  "title": "fix(scenarios): run-scenarios exits 3 when a card's ask mode asked none of its planned turns",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-sales"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T13:58:33Z",
+  "updated_at": "2026-11-28T14:00:04Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38334",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-sales\"} -->\n_Requested by **Sales** · [project thread](https://claude.ai/code/project/chan_01D5bWFY3rFzgJcytD5gD4Uu?thread=cmsg_01D5bWFY3rFzgJcytD5gD4UuWuffps2CRXKgf55qVPSX7V)_\n\nFixes #37593\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：跑场景评测的人会看到区别。以前问答模式的宿主应用没起来、一题都没问成，命令照样“成功”退出（0），要翻记分表才知道这一轮白跑了；现在这种情况命令以 3 退出，并打印一行“nothing measured: 哪张卡、计划几轮、0 轮问成、原因”。记录文件照写，内容一字不变。\n- 为什么做：每日问数轮、保留/去掉对比轮和巡检脚本都看退出码，白跑的一轮不能看起来和正常一轮一样。3 和崩溃（1）、参数错（2）分开，和 skill-evals 额度停用的 3 同义：这一轮没量到该量的。\n- 出错会怎样：只影响评测命令的退出码；只看问答模式，建站（scratch / template / door）模式和图库刷新（只跑 scratch）的退出码不变。\n- 要你做的：无。\n\n## What changes\n\n- `packages/qa/scenarios/src/runner/orchestrate.ts`: `askPhaseNotRun(card, run)` reads a card's ask mode off the record as written. Planned turns are the card's question turns and dataset questions, each times `askRepeats`, plus its operations (`counts`, `card.run.datasetQuestions`). Asked turns are the results that carry a `turn`. When the mode planned turns and asked none, it answers `<card>: ask mode asked 0 of N planned turns — <reason>`. The reason is the mode's skip, the Run half's error, the first line of its first finding (`boot/run: objectstack dev exited before it was ready:`, an install refusal), or `no turn reached the driver`. `NOTHING_MEASURED_EXIT = 3` sits beside it. The skip text `NO_VERIFIED_BUILD` is now a named constant, used where it was written before; the text is unchanged.\n- `packages/qa/scenarios/src/runner/cli.ts`: `main` writes every record and prints every scorecard as before. It then prints one `nothing measured: …` line per such card plus a closing `exit 3: …` line, and returns 3. Otherwise it returns 0 as before. 1 (a thrown error) and 2 (a refused argument) are unchanged. The header lists the exit codes.\n- `packages/qa/scenarios/README.md` (Running the cards): an **Exit code** paragraph.\n- Changeset: `@objectstack/scenarios` patch.\n\nDecided in the thread (small, listed per the dev-thread rule):\n\n- **Ask mode only.** Scratch, template and door modes run an authoring turn first, and its Build half is a measurement however the rest goes. An ask mode skipped because the same run's scratch build did not pass (`NO_VERIFIED_BUILD`, `--modes scratch,ask`) leaves that build's failure as the round's result, so it does not exit 3. `gallery-refresh` runs `--modes scratch` only and refuses on any non-zero exit, so it is unaffected.\n- **Any card.** One dead card in a multi-card round makes the round exit 3. The other cards' records are written all the same.\n- **Every turn failing before the driver ran it counts as nothing measured too** (for example `spawn claude ENOENT` on every ask). So does a seed whose refusals leave every turn not measured. One turn asked is enough to measure something.\n- **The record shape is unchanged.** Nothing is stamped into it; the judgment reads `counts` and each result's `turn`, as the claim asked.\n\n## Acceptance notes\n\n- Not in scope: the protocol mismatch that killed the 2026-11-26 round (#37586).\n- `skill-evals` already exits 3 on its quota stop. The two commands now mean the same by 3: the round did not measure what it planned.\n\n## Tests\n\n<details><summary>runs</summary>\n\nHead 8356398e.\n\n- `pnpm turbo run build --filter '@objectstack/scenarios^...'`: 16 tasks successful.\n- `npx vitest run test/runner/orchestrate.test.ts -t askPhaseNotRun` (packages/qa/scenarios): 7 passed. The cases: host never ready (boot throws); a clean ask round; every ask throwing before the driver, and one ask succeeding; template namespace mismatch with `askRepeats: 2` (planned 38); install refused; `--modes scratch,ask` with a degraded scratch build; scratch only with a failing boot; dataset questions counted × repeats; nothing planned.\n- Ablation: dropping the `NO_VERIFIED_BUILD` exclusion turns the scratch,ask case red (1 failed, 6 passed); restored.\n- `npx vitest run` (whole package, before its own `dist/` was built): Test Files 42 passed, 3 failed (45); Tests 1403 passed, 1 failed, 14 skipped. Two of the red files are `test/build/*`, which need the package's `dist/` (\"build @objectstack/scenarios first\"); after `pnpm build` of the package, `npx vitest run test/build`: Test Files 3 passed, Tests 16 passed. The third red is `test/runner/packages.test.ts` › \"every install ran the workspace's pinned pnpm\": a cloud-container reading that fails on `main` too. CI is the reading of record for it.\n- `npx tsc --noEmit` (packages/qa/scenarios): exit 0. `npx eslint` on the three touched sources: exit 0.\n- `check-changeset-fixed`, `check-changeset-no-major`, `check-empty-changeset`: pass.\n\n</details>\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (`packages/spec` untouched)\n- [x] 2. Every name I added uses the casing for its kind (`askPhaseNotRun`, `NOTHING_MEASURED_EXIT`, `NO_VERIFIED_BUILD`).\n- [x] 3. No formatter ran; eslint passes on the touched files.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request. (branch `claude/project-thread-jokg5i` is the harness-assigned name)\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: n/a.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English (the 维护者速读 block is the maintainer summary).\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L6bhgUCoU2s88sBhwyJtop\n\n<!-- signed: repo:objectstack#2 · os-sales · session_01L6bhgUCoU2s88sBhwyJtop -->\n"
+}

@@ -1,0 +1,37 @@
+{
+  "number": 38245,
+  "kind": "pull_request",
+  "title": "docs(spec): the open self-hosted restriction profile lists the whole node vocabulary, not the plugins a kernel runs",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:system",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-sales"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T09:45:35Z",
+  "updated_at": "2026-11-28T10:45:45Z",
+  "closed_at": "2026-11-28T10:45:43Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-28T10:45:43Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38245",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-sales\"} -->\n_Requested by **Sales** · [project thread](https://claude.ai/code/project/chan_01D5bWFY3rFzgJcytD5gD4Uu?thread=cmsg_01D5bWFY3rFzgJcytD5gD4Uu36LPoKJm8GCz6LsrMRNkpf)_\n\nFixes #36081\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 是什么：只改说明文字，不改任何运行时答法和接受集。自托管服务器公开的“环境限制说明”一直把审批节点列为可用，规范却写着“装了审批插件才列、没装就不列”。现在规范、字段说明和参考页都改口为：自托管的开放说明列的是完整词表，不代表这台服务器装了哪些插件。\n- 为什么：卡 #36081 的 (b-spec) 路线。另一条路 (a) 要按服务器实际装的插件列出，会多公开一项匿名事实，需要维护者裁定，本 PR 不走。\n- 出错会怎样：只影响文档。`os validate --target <自托管地址>` 的行为不变：对审批节点仍然只按说明里的列表判，现在文档明确说这一项在自托管目标上没有检查插件是否装了。\n- 要你做的：无（规范文字改动，入队前由座位做契约评审档 L2）。\n\n## What changes\n\n`packages/spec/src/system/restriction-profile.zod.ts` (TSDoc and one `.describe()`):\n\n- `allowedFlowNodeTypes` reader rule for `approval` / `approval_revise`. Before: \"an environment that runs the approvals plugin lists them, and one that does not leaves them out\". Now: the list judges them, and by the list alone. A profile that states plugin composition lists them only when the environment runs the approvals plugin. The open profile a self-hosted runtime serves lists the whole vocabulary and states no plugin composition, so there a listed pair does not mean the plugin is installed, and a reader that allows an approval node by that list has not checked that the kernel has an executor for it.\n- The schema docblock's *What it is* list gains one bullet, **Not a plugin inventory on a self-hosted runtime**: the open profile served at `GET {basePath}/discovery/restriction-profile` (`@objectstack/rest`) is a constant that restricts nothing and lists the whole vocabulary on every kernel.\n- `SPEC_DECLARED_PLUGIN_NODE_TYPES` docblock: \"which is exactly what a profile states\" is replaced by the same split (a composition-stating profile vs. the open self-hosted one).\n- `allowedFlowNodeTypes.describe()` appends: \"The open profile a self-hosted runtime serves lists the whole vocabulary and does not state which plugins the runtime runs\". `content/docs/references/system/restriction-profile.mdx` is regenerated from it (`check:generated --fix`, only `check:docs` was stale).\n\nPointers only, no behaviour:\n\n- `packages/cli/src/utils/restriction-profile.ts` module docblock, reader rule 2: the approval pair is judged by the list alone, so against a self-hosted target this reader does not check that the approvals plugin runs there.\n- `packages/rest/src/discovery-routes.ts`, `openRestrictionProfile` docblock: \"the spec-side reader rule is card #36081\" now names the rule itself (`RestrictionProfileSchema.allowedFlowNodeTypes`).\n\nChangeset: `@objectstack/spec` patch (the TSDoc ships in the `.d.ts`, the description in the published JSON Schema).\n\nNot changed: the served profile body, `RestrictionProfileNodeType`, any accept set, `judgeNodeType` and the `--target` output. ADR-0138's D2 note already says the open profile is not a statement of plugin composition, so `docs/adr/**` is untouched.\n\n## Why not the optional `--target` report note\n\nThe card allows a note in the CLI's `--target` report. It is left out: the CLI cannot tell a self-hosted target from a hosted one by the profile it reads (a hosted profile that lists the pair does state composition), so a note printed on every allowed approval node would be wrong for hosted targets, and a note keyed on \"looks open\" would be a guess. The reader-rule text now carries the limit instead. A follow-up can add the note if the route ever marks its answer as the open profile.\n\n## Verification\n\n<details><summary>runs</summary>\n\nHead 5284b068.\n\n- `pnpm --filter @objectstack/spec build`: exit 0.\n- `pnpm --filter @objectstack/spec check:generated`: 1 of 14 stale (`check:docs`); `--fix` regenerated it; re-check 14/14 green.\n- `vitest run src/system/restriction-profile.test.ts` (spec): 38/38 passed.\n- `check:empty-changeset`, `check:adr-0087-registration`, `check:changeset-fixed`, `check:changeset-gate-self-tests`, `check:commit-card-trailers`: exit 0.\n- `node scripts/pm/dispatch-gates.mjs --commands --changed`: 111 derived; 101 exit 0; 10 exit 3 (PREREQUISITE NOT MET). After building the `@objectstack/lint` closure, 3 of those re-ran green (`check:doc-formula-expressions`, `check:doc-security-posture`, `check:docs-transcript-drift`). The other 7 stay NOT MEASURED locally and are left to CI: `check-plugin-teardown-shape --self-test` (fixture commit outside this shallow clone), `check:dual-build-cjs-loads`, `check:i18n`, `check:i18n-coverage`, `check:i18n-walk-parity`, `check:lean-entry-closure` (all read every package's `dist/`) and `spec check:skill-examples` (reads `@objectstack/client-react` declarations, not built here).\n- `vitest run src/utils/restriction-profile.test.ts` (cli): 40/40 passed.\n- `vitest run src/discovery-schema-conformance.test.ts` (rest, after building its dependency closure): 28/28 passed.\n\n</details>\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (TSDoc and one description string only)\n- [x] 2. Every name I added uses the casing for its kind. (no names added)\n- [x] 3. No formatter ran.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request. (branch `claude/project-thread-suxei7` is the harness-assigned name)\n- [x] 5. A change that publishes carries a changeset: `@objectstack/spec` patch.\n- [x] 6. `packages/spec` touched: generated artifacts regenerated and committed (`check:generated` 14/14).\n- [x] 7. No hand edits to `content/docs/references/` (regenerated), `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English (the 维护者速读 block is the maintainer summary).\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L6bhgT8oqTJHGZTCu1Q1wX\n"
+}

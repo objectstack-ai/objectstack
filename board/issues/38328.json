@@ -1,0 +1,34 @@
+{
+  "number": 38328,
+  "kind": "issue",
+  "title": "ADR-0087 amendment: an 8th disposition category runtime-member-retyped (the docs/adr half of #37447)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:devx",
+    "pm:dispatched",
+    "priority:p2",
+    "tooling"
+  ],
+  "assignees": [
+    "os-project-manager"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T13:35:41Z",
+  "updated_at": "2026-11-28T13:38:18Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38328",
+  "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5oPfjnm2yWHEwkiYrn\n\ncarries item 1 and the ADR half of item 3 of #37447; #37447 keeps item 2 (the registration gate, `scripts/check-adr-0087-registration.mjs`, and its self-test).\n\nFiling gate: ③ maintainer-directed task, the same decision as #37447 — answered 2026-11-26T05:38Z with option 「新增第八类」, card text 「ADR-0087 增补 runtime-member-retyped，另开受管卡教门禁；#37433 保持 draft，等门禁卡合并后带新标记落地」 (provenance as recorded on #37447). Split because an implementation card's file surface does not hold `docs/adr/**` (pm-dispatch `execution-duties.md`, 派发: 「实施卡文件面 ⛔ 不含 `docs/adr/**`…各立 `domain:skills` 卡」); this is a sub-issue of #37447 and carries its domain.\n\n## Ask\n\nAmend `docs/adr/0087-metadata-protocol-upgrade-contract.md` with the 8th category as #37447 scopes it (verbatim from #37447 item 1): \"an 8th category, working name `runtime-member-retyped` — the member exists at both revisions and its declared type differs. Modelled as D9's sibling: the compiler reads the member at both revisions (reuse D9's machinery …), keeps `no-metadata-surface` and `from-operands-named`, and swaps predicate 1 for \\\"present at both, type differs\\\". It does not go through the text walker. ⛔ Predicate 4 is not weakened.\"\n\n- The status-line amendment entry, the category table, and the D-section text that enumerates the categories move together; an amendment note in the ADR's own style (date, card, the decision's words).\n- The text matches what the gate PR on #37447 implements (category name, predicates); the two land in either order but must agree.\n\n## Done when\n\n- The ADR names the 8th category with its predicates, and its enumeration of categories has no list that omits it.\n- Governed surface (`docs/adr/**`) ⇒ Tier H, contract-tier build (dispatch-gates --tier MANDATORY for `docs/adr/**`) and a contract-tier L2 review; the maintainer lands it.\n\nClause-②: no · Metadata-protocol: none\nGrade: area:fleet · Task · p2, as its parent #37447 (it gates PR #37433 through the same decision)."
+}

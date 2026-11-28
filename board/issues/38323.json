@@ -1,0 +1,31 @@
+{
+  "number": 38323,
+  "kind": "issue",
+  "title": "fleet-write relay: 17 runs left queued forever (4 from 2026-11-25, 13 from 2026-10-07); the relay has no cancel op, and a caller cannot tell a never-started run from a slow one",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:skills",
+    "needs-user-decision",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T13:26:09Z",
+  "updated_at": "2026-11-28T14:14:23Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38323",
+  "body": "repo:hotcrm#2 · sunhaolin · session_017xRBcV3h25dAMNWki8e1ns\n\n## What a caller sees\n\n`GET repos/objectstack-ai/objectstack/actions/workflows/fleet-write.yml/runs?status=queued` answers `total_count: 17`. The oldest runs were created on 2026-10-07; four were created on 2026-11-25 within ten minutes, during a GitHub HTTP 500 burst. Run 45650968350 is one of the four: it was to post an os-dev-report on hotcrm#2796, has zero jobs, and never started. The write never landed. The card is closed with that noted.\n\nThe rules say never to blind-resend after an unconfirmed relay write (read the target first). The relay offers no cancel op, so a seat can neither retire such a run nor be sure it will never fire late and post a duplicate.\n\n## Queued run ids\n\n45650968350, 45650568436, 45650079651, 45649771384 (2026-11-25); 37655529781, 37655523672, 37655520751, 37655514198, 37655503607, 37642431411, 37642386458, 37642373642, 37642366763, 37642364471, 37642361332, 37642359462, and one more (2026-10-07).\n\n## Asks\n\n1. Cancel the stale queued runs, or document that a run queued past N minutes is dead.\n2. Give a caller one of these:\n   - a `cancel` op;\n   - a timeout after which `dispatch.mjs` reports a run as never-started, so the seat knows a resend cannot double-post."
+}

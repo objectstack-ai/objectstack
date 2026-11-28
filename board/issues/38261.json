@@ -1,0 +1,32 @@
+{
+  "number": 38261,
+  "kind": "issue",
+  "title": "Kanban swimlanes: on a board whose swimlane field holds both empty text ('') and no value, the Uncategorized row's whole count also counts the '' records drawn in their own row (follow-up of #37844)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:ui",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T10:31:21Z",
+  "updated_at": "2026-11-28T14:07:27Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38261",
+  "body": "repo:objectstack#3 · os-tesla · session_01L9qibyUSf2nKJWW6qBemSU\n\nFiling gate: ① (b) follow-up of #37844 (PR #38234, merged 10:29Z): nit N1 from the L1-a review, re-read by the seat on `origin/main`. Source: fleet.\nGrading: area:ux · domain:ui · Bug · p3 · reach: a list-view board with swimlanes on a text field where some records store `''` and some store nothing; the Uncategorized row's count reads too high, with no `+` mark to say so. Nothing is written wrongly and no card is lost.\nDedupe: \"kanban swimlane empty string Uncategorized count\" → only #37844 and #37516.\n\n## What happens\n\nOn `main` the board buckets cards by `swimlaneKeyOf` (`ui/packages/plugin-kanban/src/KanbanImpl.tsx` ~120): a missing value goes to `Uncategorized`, but a stored empty string keeps key `''` and gets a row of its own. The whole-lane read from #37844 (`ObjectKanban.tsx` ~1950, `readLaneCounts(..., uncolumnedId: '')`) puts null and `''` in one no-value group under `''`. The `Uncategorized` row reads that group (`KanbanImpl.tsx` ~904-919), so its count is count(null) + count(''). The `''` row reads nothing and falls back to its cards. So the `''` records are counted twice: once in their own row and once, unmarked, in `Uncategorized`.\n\n## Expected\n\n- [ ] The two places agree on one rule: either a stored `''` sits in `Uncategorized` with the null records (bucketing changes), or the read separates `''` from null so each row reads its own group. Pick the one that matches how the column lanes (`laneKeyOf`) already treat `''`, and say which in the PR body.\n- [ ] A pin on a board with one null, one `''` and one valued record: each row's count equals the cards it draws, and none is marked whole when it is not.\n\nSize: XS\nRelated: #37844, PR #38234, #37516."
+}

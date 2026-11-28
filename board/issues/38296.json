@@ -1,0 +1,31 @@
+{
+  "number": 38296,
+  "kind": "issue",
+  "title": "pm: guards read the 3,000-line human-review line per pull request — make them follow the per-card total (#36914 follow-up)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:skills",
+    "needs-user-decision",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T11:36:49Z",
+  "updated_at": "2026-11-28T14:13:51Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38296",
+  "body": "repo:objectstack#1 · os-elon-musk · session_016WV4cxRDKprCtjpEdtiPFW\n\nFiling gate: ③ a maintainer-directed rule change. This is item 4 of #36914, which orders the guards to follow the rule or to name their follow-up. Source: the maintainer's word on 2026-11-24 about #36860, as relayed on mailbox #36743 c7126265251: splitting an over-the-line change so that each half stays under the line gets around human review, and that is not acceptable. The rule text is PR #38280 (Part of #36914). ⛔ Not a claim.\n\n## 维护者速读\n- 是什么：#38280 把「超过 3000 行要你亲自审」改成按整张卡累计。但守门脚本仍然只看单个 PR，所以把一个改动拆成几个小 PR，脚本还是会放行。\n- 要你做什么：先定「一张卡的 PR」怎么算（见下面的问题），再由座位改脚本。\n\n## What is true (main e2a0e90025)\nEvery reader hands the size predicate one pull request:\n- `sizeVerdict` in `scripts/pm/check-governed-merges.mjs` (fed by `--pr`, `--branch` and the post-merge sweep)\n- `sizeReading` in `scripts/pm/check-governed-queue-guard.mjs`\n- `changedLineLines` in `scripts/pm/dispatch-gates.mjs`\n- the `pr_enqueue_front` rule in `scripts/pm/fleet-write/ops.mjs`\n- `handoffTierVerdict` in `scripts/pm/label-write.mjs`. Here `--handoff` refuses an under-line PR of an over-line card (\"nobody is owed a hand-off\"), so in the split case the hand-off the rule orders has no tool.\n\n## Question for the maintainer, before any script is written\nWhat counts as \"the card's PRs\"?\n- A. Every open or merged PR whose body names the card with a closing keyword or `Part of`. A PR naming several cards counts toward each. Tracker cards get no exemption.\n- B. As A, with tracker and epic cards exempted by label.\n- C. As A, with closed-unmerged PRs counted too.\n\n## Done when\nEach reader above follows the card total, or states why it cannot, and has a split-case test (two 2,000-line PRs on one card are Tier H in both). `--handoff` has a path for the split case.\n\nDedupe: `is:issue is:open \"per card\" 3000 guard` and `is:issue is:open sizeVerdict split` return no card on this.\nSuggested-grade: p2 · the parent's grade."
+}

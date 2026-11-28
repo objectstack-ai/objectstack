@@ -1,0 +1,36 @@
+{
+  "number": 38242,
+  "kind": "pull_request",
+  "title": "test(organizations): give the hook-write refusal case an explicit 30 s timeout naming its cold failure-log path",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-sales"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T09:41:34Z",
+  "updated_at": "2026-11-28T10:28:59Z",
+  "closed_at": "2026-11-28T10:28:57Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-28T10:28:57Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38242",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-sales\"} -->\n_Requested by **Sales** · [project thread](https://claude.ai/code/project/chan_01D5bWFY3rFzgJcytD5gD4Uu?thread=cmsg_01D5bWFY3rFzgJcytD5gD4UuTZtGHoqifXPeRBZsSXyUZq)_\n\nFixes #38221\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 是什么：用户无感。合并队列里一条组织墙测试在忙的机器上偶尔超时，弹出别人的 PR；这次只给这一条用例一个写明原因的 30 秒超时，断言一个字没动。\n- 为什么：这条用例本身不慢（正常 CI 上约 0.5 秒，和邻居一样），但它是文件里第一条\"写入失败\"的用例，要付一次性的同步开销；机器一过载，这段开销把测试进程卡了 6 到 11 秒。\n- 出错会怎样：只动测试的超时。最坏情况是这条用例真卡死时要等 30 秒才报错，而不是 5 秒。可直接撤回。\n- 要你做的：无。\n\n## What changes\n\n`packages/plugins/organizations/src/elevated-organization-wall.wall.test.ts`: the case \"a caller with no active organization > a system hook's write is refused, and the write it served lands nothing\" gets an explicit `30_000` ms timeout (the value the sibling `elevated-organization-wall.writes.wall.test.ts` gives its slow cases), with a comment that names why. No assertion, setup or fixture changes. Test-only: the package ships `dist`, `README.md` and `CHANGELOG.md` only, so no changeset (`skip-changeset`).\n\n## Why: what makes this one case slow\n\nMeasured, not inferred:\n\n1. **It is not slow on a normal shard.** In three green merge-group runs on 2026-11-28 (46125950928, 46125925239, 46123995076) the case took 454 ms, 532 ms and 481 ms, the same as its neighbour \"a system hook reads nothing of a tenant-scoped object\" (465, 380, 481 ms).\n2. **On the two failing runs the worker's event loop was blocked, not the test merely slow.** Merge-group run 46121604593 (job 140907855976): the whole file took 44.8 s (green runs: 17.6 to 26.2 s), the neighbour 835 ms, this case 6096 ms. PR run 46109476616 (job 140870218377): file 56.5 s, neighbour 1405 ms, this case 11178 ms. In both logs nothing is printed between the action door's audit line for `eow_note_add` and the engine's `WARN Insert operation failed` line (5.8 s and 10.8 s apart), the case ends right after that line, and the next case starts only then. A 5 s timer that reports 11.2 s, with the next case waiting behind it, is an event loop that could not run timers.\n3. **What this case alone does.** It is the file's first write that fails inside the engine's insert door: the hook's refused update aborts the note insert. That door's failure log (`writeFailureLogMeta` in `packages/objectql/src/engine-top-level.ts`) reads `error.stack`, and the first read of a stack through these frames makes vite's module runner decode the source maps of every module on it, synchronously. CPU profile of the case in this container (`node:inspector`, 200 µs sampling): 136 ms wall, of which 51 ms is that `prepareStackTrace` call under `writeFailureLogMeta`; the same case run a second time in the same file takes 61 ms, and its `prepareStackTrace` 0.3 ms. No earlier case in the file logs a failure with a stack (neither failing CI log shows one before this case's), which is why the neighbours never pay it.\n\nSo the cost is one-time synchronous work on a product log path, which a starved runner stretches. Making the case cheaper would mean warming that path in `beforeAll` (which only moves the stall into a hook with a 180 s budget and hides the cost) or changing the engine's log line (product behaviour, out of a test card's scope). An explicit timeout that says why is the honest fix.\n\nNOT MEASURED: why the overloaded runner stretched about 50 to 75 ms of local synchronous work to 6 to 11 s. I could not reproduce the stall here: four local runs of the file (one alone, two with the whole package in parallel, one beside eight busy-loop processes on four cores) kept this case between 199 and 389 ms. The two failing logs agree with each other on where the stall ends (at the failure log line); they do not show what the process was doing inside it.\n\n## Verification\n\nRead first: the comment above the case in `elevated-organization-wall.wall.test.ts`.\n\nTwo-minute check: `pnpm --filter '@objectstack/organizations^...' build`, then `pnpm --filter @objectstack/organizations exec vitest run src/elevated-organization-wall.wall.test.ts` prints 28 passed.\n\n<details><summary>runs</summary>\n\nHead e1104045a (one commit on origin/main 23fa3619c).\n\n- `pnpm --filter '@objectstack/organizations^...' build`: exit 0.\n- `vitest run src/elevated-organization-wall.wall.test.ts` (package dir): 28/28 passed, at the edit and again after the rebase.\n- `vitest run` for the whole package, twice before the edit: 23 files, 315 tests passed; this case 220 ms and 206 ms.\n- `node scripts/pm/dispatch-gates.mjs --commands --changed`: 53 derived; 51 exit 0; 2 exit 3 (PREREQUISITE NOT MET), so NOT MEASURED locally and left to CI: `node scripts/check-plugin-teardown-shape.mjs --self-test` (its positive control is pinned to a commit this shallow clone cannot reach) and `pnpm check:dual-build-cjs-loads` (reads every package's `dist/`, only this package's closure is built here). `--ran` reconciliation: 53 derived, 51 run, 2 NOT-MEASURED, 0 UNRUN.\n- The profile probe (a copy of the file with `node:inspector` around the two hook cases) was a scratch file, deleted before the commit.\n\n</details>\n\n## Acceptance notes\n\n- Only this case gets a timeout. On both failing runs every other case stayed under the 5 s default: the slowest was the file's first case, \"an action body handler reads nothing of a tenant-scoped object\" (1503 ms on the merge-group run, 3290 ms on the PR run), and \"a system flow's write is refused, and nothing is written\", which runs right after this case, took 538 ms and 355 ms.\n- The branch name is the platform's `claude/project-thread-bqgthm`, not the repo's `claude/issue-<n>-…` convention.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L6bhgUKwLJGuPNozqDYxto\n\n<!-- signed: repo:objectstack#2 · os-sales · session_01L6bhgUKwLJGuPNozqDYxto -->\n"
+}

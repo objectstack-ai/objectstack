@@ -1,0 +1,36 @@
+{
+  "number": 38227,
+  "kind": "pull_request",
+  "title": "test(ui): two nightly live specs ride out a contended runner — a cold first render and a reset socket",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T08:30:48Z",
+  "updated_at": "2026-11-28T11:15:41Z",
+  "closed_at": "2026-11-28T11:15:39Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-28T11:15:39Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38227",
+  "body": "Fixes #38183\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：用户无感；只改了两条每晚运行的浏览器测试，产品代码一行没动。\n- 为什么做：每晚测试在主干上变红，两条用例失败；实测两处都是测试在拥挤的测试机上等得太急或碰上一次连接被断开，不是产品出错。\n- 出错会怎样：最坏是这两条测试以后在测试机特别慢时依然偶发变红；不影响任何用户和数据，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nTwo specs of the nightly `live` tier (`console-live-specs.live.test.ts`, run 46112638663 on `main` at `7605e0c9`) are made robust to the contended nightly runner. Both changes are in the tests; no product code moves, and every assertion each spec makes is unchanged.\n\n- `ui/e2e/live/declared-sharing-rules-reach-13091.spec.ts`: the first wait after the cold `page.goto` (the table's scroll box) takes the suite's cold-load budget, `timeout: 30_000`, the value the record specs' first heading waits use. It was the default 5 s expect timeout.\n- `ui/e2e/live/inline-edit-polish-2572.spec.ts`: the approvals read inside `expect.poll` passes `maxRetries: 2` to `request.get`. Playwright resends a request on ECONNRESET only, never on a status. The approve POST is not retried.\n\n## Why\n\nThe verdict for both reds is (c): environment or timing, not a product regression and not a test that is wrong for the product's behaviour. Evidence:\n\n- **Window.** The nightly was green at `c826e8a1` (run 45946522898) and red at `7605e0c9` (run 46112638663). Neither spec, the harness or the spec list changed in that window, and no commit in it touches either producer in a way that matches the failures. Later specs passed against the same backend in the same run.\n- **No local reproduction on an uncontended box.** At `e3bdc748`, a descendant of `7605e0c9`, the harness alone gave 28/28. The nightly shard's exact command (both live files in parallel) gave 56/56 and 28/28.\n- **CI shape.** In that shard, the showcase smoke (its own Playwright run and backend) ran beside this file's backend boot, its Console production build and its specs, on a 4-core runner. Both reds fell inside that overlap.\n- **Sharing rules, measured.** `goto` resolves at the load event while the shell is still empty. The table then arrives through the shell, then the loading text, then the list, with zero failed or 4xx requests, at every CPU throttle tried:\n\n  | Chrome CPU throttle | load event | table appears after it |\n  |:--|--:|--:|\n  | 1x | 0.5 s | 1.6 s |\n  | 4x | 1.2 s | 4.5–4.9 s |\n  | 8x | 2.3 s | 8.4 s |\n\n  CI's failure took 7.1 s: about 2 s to the load event, then the 5 s expect timeout with no table. That matches the 8x row. The page was still drawing, not missing its table.\n- **Inline edit, measured.**\n  - The first approvals read reuses the socket the record create kept alive. The backend answers `Keep-Alive: timeout=5`, and Node 22 closes an idle socket at 5 s plus a 1 s buffer.\n  - In CI the test died 6.9 s in, so that socket had sat idle for about 6 s. Locally the gap measured 3.2 s.\n  - A throw inside `expect.poll` is not retried; Playwright 1.63 awaits the callback outside its try.\n  - A server that resets a reused socket reproduces CI's exact text, `apiRequestContext.get: read ECONNRESET`. The same GET with `maxRetries: 2` answers 200.\n\n## Tests\n\n- **Red before, unchanged spec.** The spec ran under contention: the browser pinned to one core shared with three busy loops. It failed 6 of 6 with CI's error: `Locator: locator('[data-table-scroll-box]').first()` · `Error: element(s) not found`.\n- **Green after, same contention.** 3 of 3 passed (27.0–27.8 s), with every viewport and table-box measurement still asserted.\n- **Inline edit after the change.** Idle: 3 of 3 passed. Browser pinned to a contended core: 2 of 2 passed.\n- **Not reproduced.** The real backend's reset was not reproduced locally: 92 reuse probes at idle gaps of 5.95–6.4 s found no reset, with the backend idle or pinned to a contended core. Red-before for this spec rests on the synthetic reset probe above.\n- `pnpm --dir ui type-check:e2e`: exit 0.\n- **Final head `988cf535`.** The nightly shard's own command, `OS_TEST_TIERS=nightly CI=true pnpm run test` in `examples/app-showcase`, gave `Test Files 2 passed (2)`: the smoke 56 passed, the live specs 28 passed. Lock `VERDICT command-exit 0`.\n\n## Acceptance notes\n\n- **Rule check.** The card says ⛔ never loosen a timeout to hide a red. The sharing-rules wait is raised only because the measurement shows nothing hidden: the table arrives every time, no request fails, and the wait now matches the suite's own idiom for the first render after a cold navigation. The geometry the spec pins is untouched.\n- **What is not proven.** The cause of the backend's reset in CI is not proven; the idle-socket close at about 6 s is the leading reading. The change resends the one idempotent read once on a transport reset. A backend that reset connections on every request would still go red.\n- **Read first, by risk.** `inline-edit-polish-2572.spec.ts` (the `pendingRequests` read), then `declared-sharing-rules-reach-13091.spec.ts` (the first wait).\n\n## Verification\n\nTwo-minute check: `git diff origin/main -- ui/e2e/live`. That should show one changed wait (`timeout: 30_000`) and one added `maxRetries: 2`, with no assertion removed or edited. The full proof is the next nightly: this card's `Swept` line goes quiet, and run `Nightly tiers (4/4)` is green.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; the repo-wide lint is CI's run, not re-run locally.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset. (Nothing publishes: `ui/e2e` is no workspace package; `skip-changeset`.)\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_017xRBcRWLHTFtB5iae4rRTm)_\n"
+}

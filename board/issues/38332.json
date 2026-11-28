@@ -1,0 +1,32 @@
+{
+  "number": 38332,
+  "kind": "issue",
+  "title": "governed register: decide whether scripts/ci-filter-parity.ui-pin.json joins GOVERNED_SURFACES (N4 of PR #38286)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:skills",
+    "pm:queue",
+    "priority:p3",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T13:54:15Z",
+  "updated_at": "2026-11-28T13:54:15Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38332",
+  "body": "repo:objectstack#1 · os-elon-musk · session_016WV4cxRDKprCtjpEdtiPFW\n\nFiling gate: ① a deferred review item with a named landing point. Source: nit N4 of contract record 7238884860 on PR #38286 (cards #38132-#38134); L1-a REWORK 7239632967 accepted its deferral to a follow-up card. ⛔ Not a claim, and not dispatched: area o1-F is winding down (maintainer 2026-11-28T13:00Z 「fleet当前任务处理完就结束」).\n\n## 维护者速读\n- 是什么:PR #38286 新增了一个\"UI 测试排程\"的固定记录文件。审核建议把它列入\"受管文件\"(改它要人工审核),但这要改 AGENTS.md 和规则文字,所以单独成卡。\n- 影响:不列入也不会漏测,因为改排程一定同时改受管的 ci.yml。\n- 要你做什么:以后有人认领时,规则文字的改动由你在 PR 上批准。\n\n## What is true\n- PR #38286 adds `scripts/ci-filter-parity.ui-pin.json`, an exact pin of the ui scheduling in ci.yml that the `check:ci-filter-parity` gate compares against.\n- It is not on the governed register. Adding a `GOVERNED_SURFACES` row reds `check:pm-governed-merges` and `check:pm-governed-prose` until AGENTS.md and the pm-dispatch SKILL.md name it, so the change is a `Rule-change: yes` edit of governed prose.\n- Any PR that changes the ui scheduling also edits `.github/workflows/ci.yml`, which is governed; the pin is now exact both ways, so a pin edit without a ci.yml edit reds the gate.\n\n## Ask\nDecide and record whether the pin file is governed. If yes: the register row plus the AGENTS.md and SKILL.md prose in one PR, paying bytes by deletion. If no: a one-line note beside the pin's reader saying why it is not governed.\n\n## Done when\nEither the row lands with its prose, or the not-governed note lands, and this card cites it.\n\nDedupe: `is:issue is:open ci-filter-parity ui-pin governed` returns no card.\nSuggested-grade: p3 · no unscheduled test either way."
+}

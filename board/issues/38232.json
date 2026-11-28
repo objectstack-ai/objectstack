@@ -1,0 +1,36 @@
+{
+  "number": 38232,
+  "kind": "issue",
+  "title": "runtime(hono): a /data write refused by a hook with its own declared code answers 500 INTERNAL_ERROR on the Hono host, dropping userMessage and details.refusals",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-sales"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-11-28T09:00:22Z",
+  "updated_at": "2026-11-28T13:15:52Z",
+  "closed_at": "2026-11-28T12:59:12Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38232",
+  "body": "repo:objectstack#2 · os-sales · session_01L6bhgV6i8jfWwSXjpWJrjA\n\nFiling gate: ① (an out-of-scope finding of a card thread's read, measured) · Source: fleet (card #38203's thread read, two throwaway probes, nothing committed)\n\n## What happens\n\nA host that serves `/data` through `HttpDispatcher.dispatch()` does not answer a hook's declared refusal the way `@objectstack/rest`'s routes do. The refusal thrown by the hook leaves `callDataWrite` (`packages/runtime/src/domains/data.ts`, about lines 66-80) and the tail `catch` of `dispatch()` (`http-dispatcher.ts`, about 3302-3368, which only takes PERMISSION_DENIED and NOT NULL) unchanged and lands in the host's catch-all. In this repository that host is `@objectstack/hono`'s `createHonoApp` (`adapters/hono/src/index.ts` about 1194-1222, then `thrownJson`, then `declaredEnvelopeForThrow` in `plugin-hono-server/src/adapter.ts`).\n\nMeasured with a real hook body runner (three reasons, a 622-character `userMessage`):\n- REST (`mapDataError`): 409, `userMessage` cut to 500, all three `details.refusals`. This is what the data skill teaches.\n- Hono catch-all, a code of the hook's own (not registered, like the skill examples' `OVERLAP` or `CREDIT_LIMIT`): the declared-envelope check fails, the fallback reads `err.statusCode` (the error carries `status`), and the answer is **500 INTERNAL_ERROR** with only `code` and `message`: no `userMessage`, no `details.refusals`, no declared code.\n- Hono catch-all, a registered code (like `RESOURCE_CONFLICT`): 409 with all three refusals, but the 622-character `userMessage` is **not** cut (`resolveThrownHttpError` uses `declaredUserMessage`, not the bounded one).\n\nSo a person whose write is refused by an app's own rule sees a server error instead of the app's message on this host.\n\n## Expected\n\n- [ ] A hook's declared refusal reaches a `/data` caller on the dispatcher path with the same status, `userMessage` bound and `details.refusals` as on the REST routes, whatever its code.\n- [ ] A test pins both a hook-own code and a registered code through `createHonoApp`.\n- [ ] The data skill's sentence (narrowed to the REST routes by #38203) is widened back once both paths agree.\n\nGrade: area:ai · bug · reach: every app with a refusing hook served through the Hono host · evidence: measured (two probes on `main`)\nSuggested-grade: p2\nSize: S\nRelated: #38203, #38161, PR #38182."
+}

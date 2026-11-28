@@ -1,0 +1,37 @@
+{
+  "number": 38287,
+  "kind": "pull_request",
+  "title": "docs(service-knowledge): record ids are text; a caller-supplied numeric id on driver-memory / driver-mongodb is not supported",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-sales"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T11:21:35Z",
+  "updated_at": "2026-11-28T12:59:12Z",
+  "closed_at": "2026-11-28T12:59:10Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-28T12:59:10Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38287",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-sales\"} -->\n_Requested by **Sales** · [project thread](https://claude.ai/code/project/chan_01D5bWFY3rFzgJcytD5gD4Uu?thread=cmsg_01D5bWFY3rFzgJcytD5gD4UuBTeb1B4s1u7ReuwaBdU7ys)_\n\nFixes #37221\n\nClause-②: no\nMetadata-protocol: none\nRuling-ref: 7237989531 (the maintainer picked option C on the decision card, 2026-11-28T10:32Z)\n\n## 维护者速读\n\n- 用户能看到什么变化：没有。只改知识服务的说明文字：以前说“清理时数字编号找不到是已知限制”，现在直说“知识服务把记录编号当文本，内存库和 Mongo 上调用方自带的数字编号不受支持”。\n- 为什么做：按你在决策卡上选的“不加约定，写明后收卡”，把这条从“待修的限制”改成“不支持的用法”，卡随之关闭。\n- 出错会怎样：只影响文档和一条测试的名字，运行行为、测试断言都不变；平台自己生成的编号一直是文本，不受影响。\n- 要你做的：无。\n\n## What changes\n\nText only, per the maintainer's ruling on the card (option C). No behaviour, contract, driver capability or vector-store member changes.\n\n- `packages/services/service-knowledge/src/knowledge-service.ts`, the `purgeDocuments` docblock: the `KNOWN LIMIT — numeric record ids` paragraph becomes `Record ids are text`. It says the knowledge service treats a record id as text, and that a caller-supplied numeric record id on driver-memory or driver-mongodb is not supported. What goes wrong on such a row (the purge's re-read by the id text finds nothing, so a document whose row was restored mid-walk is deleted until the row's next event or the next complete reindex) and why the re-read does not ask again by the number (driver-sql's text `id` column) are kept as before.\n- `content/docs/protocol/knowledge.mdx`, the purge bullets: `Known limit: numeric record ids` becomes `Record ids are text`, with the same statement.\n- `packages/services/service-knowledge/src/__tests__/knowledge-service.test.ts`: the pinned test's description drops \"(the stated limit)\" and names the case as an unsupported caller-supplied numeric id; its leading comment is reworded to match. Its assertions are unchanged.\n- Changeset `@objectstack/service-knowledge` patch (the TSDoc ships in the package's `.d.ts`).\n\nNot done, per the ruling: the optional \"the rebuild reports a non-text id loudly\" add-on.\n\n## Acceptance notes\n\n- The released `packages/services/service-knowledge/CHANGELOG.md` entry from the purge's original change still says \"Known limit\" for this case. It is release-owned, so it is not edited here. That release text is still accurate about what happens.\n- The ruling's reopen-when: a named user hits it; then a new card goes to the data lane (driver-memory and driver-mongodb store a supplied id as text at the write door).\n\n## Tests\n\n<details><summary>runs</summary>\n\nHead f002cafc.\n\n- `pnpm --filter '@objectstack/service-knowledge^...' build`: exit 0.\n- `pnpm --filter @objectstack/service-knowledge test`: Test Files 19 passed (19), Tests 682 passed (682).\n- `pnpm --filter @objectstack/service-knowledge typecheck`: exit 0 (`check:test-typecheck: OK`, 0 errors).\n- `node scripts/pm/dispatch-gates.mjs --commands` (tree objectstack-ai/objectstack at f002cafc): 101 derived for 4 paths. 98 exit 0; 3 exit 3 (PREREQUISITE NOT MET), left to CI: `check-plugin-teardown-shape.mjs --self-test` (its fixture commit is outside this shallow clone), `spec check:skill-examples` (reads `@objectstack/client-react` declarations, not built here) and `check:dual-build-cjs-loads` (reads every package's `dist/`). `--ran` reconciliation: 101 accounted, 98 run, 3 NOT-MEASURED.\n- PR checks at f002cafc: 40 success, 15 expected skip, 0 failed, 0 pending (`pr-state.mjs`), including `Lint & Repo Gates`, `TypeScript Type Check`, `Test Core`, `Build Core`, `Governed Surface Queue Guard`, `Test UI`, `Live E2E UI`, `Dogfood Regression Gate` and `Check Changeset`.\n\n</details>\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (`packages/spec` untouched)\n- [x] 2. Every name I added uses the casing for its kind. (no names added)\n- [x] 3. No formatter ran; `pnpm lint` is CI's.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request. (branch `claude/project-thread-8nya76` is the harness-assigned name)\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: n/a.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English (the 维护者速读 block is the maintainer summary).\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L6bhgVc5Dg8JWbqaPo1vFx\n\n<!-- signed: repo:objectstack#2 · os-sales · session_01L6bhgVc5Dg8JWbqaPo1vFx -->\n"
+}

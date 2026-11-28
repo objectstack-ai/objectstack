@@ -1,0 +1,35 @@
+{
+  "number": 38231,
+  "kind": "pull_request",
+  "title": "fix(adr-0087-gate): a type alias after a semicolon-less statement keeps its body a type body",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T08:57:32Z",
+  "updated_at": "2026-11-28T10:03:32Z",
+  "closed_at": "2026-11-28T10:03:30Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-28T10:03:30Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38231",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DDypKu7B9nwbu5WuV7AEio8)_\nFixes #38207\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:只改发版前检查破坏性改动的内部工具,前后差别在于它能正确读出写在无分号语句之后的类型定义。\n- 为什么做:发版登记检查此前会把这类类型的成员误判为「没有标注」,本该拦下的收窄改动可能被放行。\n- 出错会怎样:最坏是该检查对个别写法误判,只影响内部检查结果,可直接撤回本改动。\n- 要你做的:无。\n\n## What changes\n\n`scripts/check-adr-0087-registration.mjs`, `braceOpensTypeBody`: the `type X =` alias test now reads the LAST statement inside the header `braceHeader` collects (new `headerStatement`), not the header's start. The statement start is the file's existing `NEXT_STATEMENT_RE` (keyword at a word boundary) behind the `RHS_CONTINUES_RE` boundary, the same ASI boundary `aliasRhsEnd` already reads. The boundary can only move the start later, so it never widens the reading toward the value side; only the alias test reads it (the `interface`/`class` test and the rest are byte-unchanged).\n\nThe same mechanism had a mirror defect, fixed by the same line: after a ONE-LINE alias with no `;` (`type S = A`), the next value literal's header began with `type`, so `const o: S = { f: () => null }` read `f` as a function TYPE returning `null` (a value called concrete). TSO-U49 pins it; it is red at `origin/main` too.\n\nPins (battery `TSO-U`, floor 45 to the measured 49):\n- TSO-U46: the card's minimal repro.\n- TSO-U47: the real `sidebar.tsx` `SidebarContextProps` shape (multi-line import, three `const` lines, no `;`): `setOpen`, `setOpenMobile`, `toggleSidebar` read `void`.\n- TSO-U48: lit control, the same alias after a `;`.\n- TSO-U49: value-direction control, a value literal after a `;`-less alias stays an unannotated VALUE (sidebar head and a one-line alias). TSO-U43 (the ThemeProvider shape) stays green.\n\n## Tests\n\n<details><summary>Sidebar instance, origin/main f294277ddd vs this head</summary>\n\n`readTypeSurfaceRef(text, parseSymbolRef('ui/packages/components/src/ui/sidebar.tsx#SidebarContextProps.X'))`:\n\n```text\n== origin/main f294277ddd\n...#SidebarContextProps.setOpen       -> {\"shape\":\"`SidebarContextProps.setOpen`, which carries NO return annotation\",\"type\":null,\"erased\":true}\n...#SidebarContextProps.setOpenMobile -> {\"shape\":\"... which carries NO return annotation\",\"type\":null,\"erased\":true}\n...#SidebarContextProps.toggleSidebar -> {\"shape\":\"... which carries NO return annotation\",\"type\":null,\"erased\":true}\n== head\n...#SidebarContextProps.setOpen       -> {\"shape\":\"the return annotation of `SidebarContextProps.setOpen`\",\"type\":\"void\",\"erased\":false}\n...#SidebarContextProps.setOpenMobile -> {\"shape\":\"the return annotation of `SidebarContextProps.setOpenMobile`\",\"type\":\"void\",\"erased\":false}\n...#SidebarContextProps.toggleSidebar -> {\"shape\":\"the return annotation of `SidebarContextProps.toggleSidebar`\",\"type\":\"void\",\"erased\":false}\n```\n</details>\n\n<details><summary>Self-test at dd095241b0</summary>\n\n`node scripts/check-adr-0087-registration.mjs --self-test` exit 0: `✓ check-adr-0087-registration --self-test: 871 assertions over real temp git repos`. Every existing pin green (TSO-U31..U45, TSO-I, R8, R9, G2). Floor check: with the `TSO-U` floor set to 50 the self-test reds with `registered 49 case(s), below its pinned floor of 50`, so 49 is the measured count.\n</details>\n\n<details><summary>Ablation (fix reverted through scripts/ablation-replace.mjs)</summary>\n\nAnchor `.test(headerStatement(header)) && header.endsWith('=')` replaced by `.test(header) && header.endsWith('=')` (anchor 1 -> 0, blob 34381d4a7a28 -> 6dc33f1d322b). Self-test exit 1, failing exactly TSO-U46, TSO-U47 and TSO-U49; TSO-U48 (lit control) stays green. Restore: blob == HEAD (34381d4a7a28), `git diff HEAD` empty.\n</details>\n\n## Acceptance notes\n\n- TSO-U49 is red at `origin/main` as well (the mirror direction above), so it is a fix pin as much as a control; it is the same mechanism in the same function, fixed by the same line, no separate card.\n\n## Verification\n\nRead first: `headerStatement` and its one call in `braceOpensTypeBody` (the only behaviour change).\n\nTwo-minute check: `node scripts/check-adr-0087-registration.mjs --self-test` prints the 871-assertion success line.\n\n<details><summary>Local gates at dd095241b0</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands`: 34 commands, all run, all exit 0 (including `pnpm check:pm-dispatch-gates`, 2369 cases). `--ran` reconciliation: `34 derived famil(ies) accounted for — 34 run, 0 NOT-MEASURED (a DERIVED zero)`. `overlap-check`: `VERDICT clean exit 0`. No changeset: the diff touches only the private root package's `scripts/`, which publishes nothing (`skip-changeset`).\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4cxRDKprCtjpEdtiPFW)_\n"
+}

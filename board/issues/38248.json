@@ -1,0 +1,37 @@
+{
+  "number": 38248,
+  "kind": "pull_request",
+  "title": "docs(spec): knowledge-source-id-to-name names the underscore-led id as the one source its rename rebuilds",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-sales"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T09:54:50Z",
+  "updated_at": "2026-11-28T10:53:33Z",
+  "closed_at": "2026-11-28T10:53:32Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-28T10:53:32Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38248",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-sales\"} -->\n_Requested by **Sales** · [project thread](https://claude.ai/code/project/chan_01D5bWFY3rFzgJcytD5gD4Uu?thread=cmsg_01D5bWFY3rFzgJcytD5gD4UuXRXWTshhd56mTNbwBRnBxD)_\n\nFixes #38217\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 是什么：从 18 升级时，迁移工具对“知识源 id 改名为 name”的说明原来写“值不变，所以不重建索引”。现在补上例外：id 以下划线开头的知识源要换新名字、在新名字下重建索引，旧索引由作者自己用 `dropSource` 删掉，不会自动删。\n- 为什么：`name` 不允许下划线开头。PR #38050 已经在 `id` 的拒收提示和升级条目 `knowledge-source-registration-governed` 里讲了这个例外，只有转换本身的说明没讲。\n- 行为变了吗：没有。转换照旧把 `_faq` 原样搬成 `name: '_faq'`，随后解析拒收并提示“去掉下划线改名”；只改了说明文字和注释，加了夹具和测试把这一例钉住。\n- 要你做的：无。\n\n## What changes\n\n`packages/spec/src/conversions/entries/19/knowledge-source-id-to-name.ts`:\n\n- `summary` keeps \"the value is unchanged, so no index is rebuilt\" and adds the exception: an id that begins with an underscore, which `name` refuses, so that source takes a new name, is built again under it, and its old index is dropped with `dropSource`, which the author runs; it names the upgrade entry `knowledge-source-registration-governed` for how. The summary reaches the upgrade guide's conversion table and `os migrate meta --json`'s `specChanges.converted[].to`.\n- The jsdoc gains a paragraph saying what the conversion actually does with such an id: `renameKey` copies the value as it is (`id: '_faq'` → `name: '_faq'`), the parse then refuses that `name` with the router-addressable prescription (rename it without the underscore), and the conversion does not invent a new name, because only the author knows it.\n- The fixture carries an underscore-led id (`_legacy_faq` → `name: '_legacy_faq'`); `expectedNotices` 1 → 2.\n\nThe conversion's behaviour is unchanged.\n\nNew `packages/spec/src/conversions/entries/19/knowledge-source-id-to-name.test.ts`:\n\n- the step-19 chain rewrites an underscore-led id and a plain id alike, the underscore-led `name` is refused by `KnowledgeSourceSchema` with exactly `ROUTER_ADDRESSABLE_NAME_MESSAGE` at `name`, and the plain one parses;\n- the D3 entry lists this conversion in `conversionIds` and is listed (not proven absent) for such a stack;\n- the summary still reads \"no index is rebuilt\" and names the exception and `dropSource`;\n- the summary, the `id` tombstone (read off the live parse) and the D3 entry's `replacement` each name the underscore, \"takes a new name\" and `` `dropSource` ``, and the tombstone and summary name the same D3 entry.\n\nWhat `os migrate meta --from 18` prints for such a source is pinned by the report's existing PAIR pin (`packages/cli/src/commands/migrate/meta.report-order.test.ts`, \"pairs every link the registry declares, replayed over the linked conversion's own fixture\"), which replays this conversion's fixture, now carrying the underscore-led id, and checks that the D3 entry's review line (its `replacement` names the new name and `dropSource({ source })`) is printed beside the edits. That file is not edited here.\n\nOne `patch` changeset for `@objectstack/spec`.\n\n## Why\n\n#38217: the notice was true for every source but one class. PR #38050 taught that class on the tombstone and the upgrade entry; the conversion's own summary and comment did not.\n\n## Verification\n\nAblation: with the conversion file restored to `origin/main` and the new test kept, the two wording pins fail (`the summary keeps \"no index is rebuilt\"…` and `the summary, the id tombstone and the D3 entry…`); the rewrite and refusal pins pass, as they should, since the behaviour did not change. Restored: green.\n\n<details><summary>runs</summary>\n\nHead 8de7f0f6.\n\n- `pnpm --filter @objectstack/spec build`, then `pnpm turbo run build --filter='@objectstack/cli^...'`: exit 0.\n- `packages/spec`: `npx vitest run --project local` (whole package): 912 files, 28855 tests passed (1 todo).\n- `packages/spec`: `tsc --noEmit` exit 0; `pnpm check:test-typecheck` OK; `pnpm check:generated`: every artifact up to date.\n- `packages/cli`: `npx vitest run src/commands/migrate/meta.report-order.test.ts`: 21/21 passed (the PAIR pin included) on the spec dist built from this branch.\n- `node scripts/pm/dispatch-gates.mjs --commands --changed`: 81 derived at this head, all run (on the first head, whose diff was a superset): 79 exit 0 (`pnpm check:test-source-alias` re-run at this head); 2 exit 3 (PREREQUISITE NOT MET), so NOT MEASURED locally and left to CI: `node scripts/check-plugin-teardown-shape.mjs --self-test` (its fixture commit is out of this shallow clone), `pnpm check:dual-build-cjs-loads` (reads every package's `dist/`; only the CLI closure is built here). `check:test-source-alias` was red on the first head, over the dropped CLI pin.\n- `node scripts/check-commit-card-trailers.mjs --range origin/main..HEAD`: OK, both commits.\n- `npx eslint` on the changed files: exit 0.\n\n</details>\n\n## Acceptance notes\n\n- A separate report pin in `meta.report-order.test.ts` was written and dropped in the second commit: it duplicated the PAIR pin above, and editing that file puts its thirteen pre-existing dynamic-import reaches under `check:test-source-alias`. The diff stays inside the claim's file surface.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (prose, fixture and tests only)\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; eslint on the changed files passes (the full `pnpm lint` was not run locally; CI runs it).\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request. (branch `claude/project-thread-r6cjhf` is the harness-assigned name)\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: `check:generated` reports every artifact up to date (no export or schema changed).\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English (the 维护者速读 block is the maintainer summary).\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L6bhgTJs4WrxwVhFtrMRYq\n"
+}

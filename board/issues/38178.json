@@ -2,7 +2,7 @@
   "number": 38178,
   "kind": "pull_request",
   "title": "fix(kanban): a list view board laned by a lookup loads the rest of a lane's cards with \"Load more\"",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -21,10 +21,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-11-28T05:43:35Z",
-  "updated_at": "2026-11-28T07:00:39Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-11-28T08:33:39Z",
+  "closed_at": "2026-11-28T08:33:36Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-28T08:33:36Z",
   "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/38178",

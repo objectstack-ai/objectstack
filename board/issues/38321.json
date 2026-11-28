@@ -1,0 +1,34 @@
+{
+  "number": 38321,
+  "kind": "issue",
+  "title": "Docs site: audit what can be removed or merged, starting with the 239 generated reference pages",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:docs",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T13:25:42Z",
+  "updated_at": "2026-11-28T14:03:33Z",
+  "closed_at": "2026-11-28T14:03:33Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38321",
+  "body": "repo:objectstack#3 · os-tesla · session_01L9qibyUSf2nKJWW6qBemSU\n\nFiling gate: ① maintainer ruling. Tesla asked 「文档站为什么这么大，评估有可能删内容吗」 (2026-11-28T13:14Z), then 「立卡检查」 (13:23Z). Source: maintainer.\nGrading: area:build · domain:docs · Task · p2 (the size work of #36192 ran at p2; this is its content half) · reach: every docs-site deploy (about 1 MiB of deploy output per page) and every reader of /docs/references.\nDedupe: \"docs references prune\", \"docs site size content\" → none open; related #36192 (build-side slimming, closed by the maintainer at #38297: 「到此为止」).\n\n## 维护者速读\n\n- 问题：文档站大，主要因为页数多。每页在部署里约占 1 MiB（预渲染 HTML、RSC、分段数据、函数里两份编译内容）。501 页里 239 页是从 spec zod 自动生成的 references/，占 48%。\n- 本卡：只评估，不删任何东西。逐个命名空间量清楚：这些页和手写文档、skills、llms.txt 重复多少，删或合并能省多少，读者会失去什么。\n- 要你做的：看报告，逐项决定删、合并或保留。之后的改动另开卡。\n\n## Measured at origin/main b5032910 (seat read)\n\n- `content/docs`: 501 mdx pages, 7.5 MB. `content/docs/references`: 239 pages, 5.6 MB, all written by `packages/spec/scripts/build-docs.ts` (the file says so at the top).\n- References per namespace: ai 19, api 38 (1.4 MB), automation 17, data 36 (992 KB), identity 6, integration 2, kernel 31, marketplace 6, qa 2, security 7, shared 11, studio 4, system 41 (744 KB), ui 18 (1.1 MB).\n- Inbound: 63 hand-written pages link into `/docs/references/…`, reaching 224 distinct reference URLs. Any removal must keep or redirect these.\n- #36192 deploy reading (run 46146191991, 742.8 MB uploaded at 631.7 MiB measured): prerendered HTML 178.5, RSC 84.5, segments 51.3, function code 188.5 (the compiled collection appears twice), node_modules 23.8, OG images 41.2, llms-full.txt 27.6 (MiB).\n- `releases/` (30 pages) is release-owned and out of scope.\n\n## Ask (evaluation only, nothing removed in this card)\n\n1. For each references namespace: what it covers that no hand-written page, skill (`skills/**/references`) or llms.txt covers, and what it duplicates. Name concrete pages, not only totals.\n2. Savings per option, measured with `apps/docs/scripts/measure-deploy-output.mjs` on an offline build: (a) delete a namespace, (b) merge its pages into one page per namespace, (c) keep it but leave it out of prerender or OG generation, if the framework allows that.\n3. Reader cost per option: the 224 inbound URLs, search, llms.txt and llms-full.txt consumers, AI agents that read the site.\n4. The same question for the hand-written pages: run the per-page duplication check and the site-structure check (the 10-28 standing rule for docs moves) and list pages that duplicate each other.\n5. Whether `build-docs.ts` can emit fewer, larger pages without losing anchors, and what that would cost to build.\n\n## Done when\n\n- A report on this card answers 1–5 with measured numbers, one table row per namespace with a recommended action (delete, merge, keep). The maintainer rules on it; any change ships under a new card.\n\nSize: S (evaluation)\nRelated: #36192, #38264, #38297."
+}

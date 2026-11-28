@@ -1,0 +1,32 @@
+{
+  "number": 38298,
+  "kind": "issue",
+  "title": "docs: the ObjectQL schema page still says to enable trackHistory for reading field changes on the record page, while the default activities timeline already shows a changed field's old and new values (follow-up of #38154)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:devx",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T11:45:01Z",
+  "updated_at": "2026-11-28T14:12:00Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38298",
+  "body": "repo:objectstack#3 · os-tesla · session_01L9qibyUSf2nKJWW6qBemSU\n\nFiling gate: ① (b) follow-up of #38154. The L2 contract review on PR #38281 (7238698762, out-of-diff note) found that `content/docs/protocol/objectql/schema.mdx` ~258, which landed with PR #38238, still tells readers to enable `trackHistory` for the need that the skill eval 9 (PR #38281) now answers with the default timeline. Source: fleet.\nGrading: area:build · domain:docs · Bug · p3 · reach: an author reading the schema page who turns on a flag they may not need, or concludes that field changes are invisible without it. Nothing breaks either way.\nDedupe: \"trackHistory When to enable schema.mdx\" → only #38154.\n\n## 维护者速读\n\n- 问题：文档「何时开启 trackHistory」一节说，要在记录页看到谁改了哪个字段就得开它；而技能评测和字段历史模型说，默认开着的 activities 时间线已经显示改动字段的旧值和新值。两处说法对不上。\n- 修法：先对照代码确认 trackHistory 在默认时间线之外还多给了什么，再把这一节改成一句准确的话。\n- 要你做的：无。\n\n## Ask\n\n1. On `main`, read what `trackHistory: true` adds on the record page beyond the default `activities` timeline with `fieldHistory`. Cite the code.\n2. Rewrite the \"When to enable\" bullet (and the \"Performance Impact\" bullet if it is also off) at ~254-258 so it states that difference, in the same terms as eval 9's `expected_output` and the spec describe #38238 aligned.\n3. Run the docs gates. A docs-only change carries skip-changeset if the docs package is private.\n\nSize: XS\nRelated: #38154, PR #38238, PR #38281."
+}

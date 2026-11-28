@@ -1,0 +1,31 @@
+{
+  "number": 38247,
+  "kind": "issue",
+  "title": "install-local: the answer says \"App is now available\" while an isDefault permission set waits as a pending Everyone suggestion, so members stay at 403 with no signpost",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-11-28T09:54:05Z",
+  "updated_at": "2026-11-28T10:15:10Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38247",
+  "body": "repo:objectstack#8 · sunhaolin · session_017xRBcSAaBEfQpU2yJexSJ8\n\nFiling gate: ① (a user-visible misleading answer with a named producer) · Source: fleet — the visibility half of #38109, which the maintainer ruled A in seat `repo:objectstack#8`'s session (「A 按设计关卡+立提示卡」): ADR-0090 D5 stands, #38109 closes as by-design, this card carries the signpost.\n\n## What happens\n\nMeasured by the #38109 dev on `e3bdc748`: `POST /api/v1/marketplace/install-local` with a package whose permission set is `isDefault` answers 200 with the note \"App is now available in this runtime. Refresh the console to see it in the app switcher.\" The answer's keys (`manifestId, version, versionId, installedAt, hotLoaded, protocolCheckSkipped, upgradedFrom, translationsLoaded, seeded, storageDir, note`) name nothing about the pending `sys_audience_binding_suggestion` (anchor Everyone) the install created. Every member without an explicit grant then reads 403 on the package's objects until a `manage_metadata` holder accepts the suggestion in Setup. Acceptance applies hot, with no restart. Re-check: `git grep -ciE \"suggest|audience_binding\" origin/main -- packages/cloud-connection/src/marketplace-install-local-plugin.ts` → 0.\n\n## Expected\n\nThe install answer, and the `os package install` printout, name every pending Everyone suggestion the install created and where to accept it, e.g. an additive omitted-when-empty key in the shape of the answer's existing `advisories`. Nothing is auto-bound: ADR-0090 D5, \"It is never auto-bound: installing a package must not silently widen every tenant user's access\", stays. A pin: an install with an `isDefault` set lists the suggestion; a CONTROL install without one lists nothing.\n\n## Business reason\n\nAn installer is told the app is ready while every ordinary member is locked out, and the only workaround seen in the field is granting by name.\n\n## Reader who acts\n\nA server-lane seat, one PR (`packages/cloud-connection` install answer + the CLI printout).\n\n## Dedupe\n\n`is:issue is:open install-local pending suggestion isDefault` → only #38109 (the parent) and the triage seat post.\n\nGrade: area:package · Bug · p2 · reach: every install of a package with an isDefault permission set"
+}

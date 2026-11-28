@@ -1,0 +1,31 @@
+{
+  "number": 38277,
+  "kind": "issue",
+  "title": "os migrate meta: evaluate a minor-aware `--from 18.x`, so an app upgrading from an early 18 straight to 19 is also shown the ~140 upgrade notes that first shipped in 18.1–18.6",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:spec",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T11:00:36Z",
+  "updated_at": "2026-11-28T11:00:36Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38277",
+  "body": "repo:objectstack#3 · os-tesla · session_01L9qibyUSf2nKJWW6qBemSU\n\nFiling gate: ① maintainer ruling. Tesla chose 「立一张 p3 卡评估按小版本升级」 on the seat's decision card (cmsg_01AXsQkLFKRdQCqQ3RTr6Jao9Kg9A39LAzKKjtoAhoo7BU, 2026-11-28T10:59Z), on the question the L2 contract review of PR #38239 stated and left unjudged (7237861973, out-of-diff note). Source: maintainer.\nGrading: area:build · domain:spec · Task · p3 (the maintainer's grade) · reach: every app on an 18.0–18.5 release that upgrades to 19 with `os migrate meta --from 18`. Each note still refuses loudly when it is met.\nDedupe: \"migrate meta minor version\", \"--from 18.2\" → none; related #38142, #38256.\n\n## 维护者速读\n\n- 问题：升级说明按大版本分组。18.1 到 18.6 新增的约 140 条都在 18 组里，而 `--from 18` 只回放 19 组，所以从 18.0 直接升到 19 的应用看不到这 140 条。把它们挪到 19 也不对，因为 18.6 的用户已经升过这些。\n- 本卡：先评估，再定要不要做。评估让 `--from` 接受小版本（例如 `--from 18.2`）：只回放该小版本之后首发的条目。\n- 要你做的：看评估结论，决定是否开实现卡。\n\n## Measured (L2 on PR #38239)\n\n- 406 `semantic/18.*` entries at `spec@18.0.0`, 545 at `spec@18.6.0`.\n- Steps are chosen from the filename major alone (`build-migration-registry.ts` `parseEntry`); `composeMigrationChain` keeps majors above `fromMajor` (`packages/spec/src/migrations/chain.ts` ~38-45). Nothing records the minor an entry first shipped in.\n- The step 18 comment in `registry.ts.template` says post-cut entries belong to the next major, while `build-schemas.ts` prescribes the package major. The two readings disagree.\n\n## Ask (evaluation only, no behaviour change)\n\n1. Can the first-shipped release of each entry be derived reliably (release tags, `.changeset/pre/*` and CHANGELOG `adr-0087: registered` markers, `spec-changes.json` per-release sections), or must it be recorded in a new place? Measure it on the 18.x entries.\n2. Sketch what `--from 18.2` would replay, and what `--from 18` (no minor) should keep meaning, so nothing silently changes for today's callers.\n3. Cost: files, generated outputs and gates touched; whether it widens a published surface (Clause-②) and what it owes ADR-0087.\n4. Settle the `registry.ts.template` versus `build-schemas.ts` disagreement as part of the proposal.\n\n## Done when\n\n- A short report on this card answers 1–4 with measured numbers and recommends build or don't build. The maintainer rules on it.\n\nSize: S (evaluation)\nRelated: #38142, PR #38239, #38256, #38240."
+}

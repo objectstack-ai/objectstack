@@ -1,0 +1,36 @@
+{
+  "number": 38239,
+  "kind": "pull_request",
+  "title": "fix(spec): three upgrade-guide entries that first ship in protocol 19 move from step 18 to step 19, so `os migrate meta --from 18` shows them",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T09:35:10Z",
+  "updated_at": "2026-11-28T10:53:34Z",
+  "closed_at": "2026-11-28T10:53:32Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-28T10:53:32Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38239",
+  "body": "repo:objectstack#3 · os-tesla · session_01L9qibvcTXi4hWgjz8G8ium\n\n<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoT8rr3zveNwye1npfS2EynC)_\n\nFixes #38142\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 从 18 升级到 19 的作者，以前在升级提示里看不到三条变化（表单工具改名、表单类型、发布时拒收存不住的数据模型字段），现在这三条会列在 18 → 19 的升级提示里。\n- 修正第 19 版升级说明，替用升级命令从 18.x 升上来的团队补上漏掉的提示。\n- 只是把三条说明挪到正确的大版本下，内容一字不改，不碰任何数据或配置；出错也只是提示位置不对，可以直接撤回。\n- 无\n\n## What changes\n- Three ADR-0087 semantic entries move from protocol major 18 to 19: `semantic/18.ID.ts` becomes `semantic/19.ID.ts` for `define-form-studio-helper-renamed-define-metadata-form`, `form-type-define-form-and-packageless-list-at-form-name` (both from #37366) and `publish-refuses-data-model-fields-that-save-and-do-not-work` (from #37513). The ids and the file contents are unchanged (pure renames, 100% similarity).\n- Why 19: `gen:migration-registry` files an entry by its filename's major, and `composeMigrationChain(fromMajor)` keeps only the steps above `fromMajor` (`packages/spec/src/migrations/chain.ts:42`). All three were added after `PROTOCOL_VERSION` moved to 19 (`204356a6e`, #37314). None is in `@objectstack/spec@18.6.0`, the last 18.x release; #37513 first shipped in `19.0.0-next.0`, #37366 in `19.0.0-next.2` (tag ancestry). Filed under 18, they were skipped by exactly the 18 → 19 upgrade they describe.\n- `form-type-…` still follows `define-form-…` in id order, so its \"since the previous entry\" sentence still reads right.\n- The id-keyed `adr-0087: registered` markers in `.changeset/pre/*` and the released CHANGELOGs stay valid and are not edited.\n- One `@objectstack/spec` patch changeset. The registry, `spec-changes.json` and the upgrade guide are generated and not committed, so nothing else changes in the diff.\n\n## Tests\nNo test file changes: the pins that read the chain (`semantic-relevance.test.ts`, `migrations.test.ts`) read the generated step lists, not counts or ids for these entries. The before/after readings below are probes against the generated registry, kept in the project, not in this PR.\n\n<details><summary>Readings (head fc06c4da, base origin/main 23fa3619)</summary>\n\nGenerated registry and `composeMigrationChain(18)`:\n\n| | step 18 semantic | step 19 semantic | chain `--from 18` lists the three |\n|:--|:--|:--|:--|\n| before (main) | 582, holds all three | 21, holds none | MISSING ×3 |\n| after (this branch) | 579 | 24, holds all three | LISTED ×3 |\n\n`applyMetaMigrations(stack, 18)` on a minimal stack: before, `todos=21`, all three NOT LISTED; after, `todos=24`, all three are `todos`.\n\nLocal runs at fc06c4da:\n- `pnpm exec turbo run build --filter='./packages/**' --filter='@objectstack/dogfood^...'` under `os-verify-lock`: command-exit 0.\n- `pnpm --filter @objectstack/spec typecheck`: command-exit 0.\n- `pnpm --filter @objectstack/spec test`: `Test Files 911 passed (911)`, `Tests 28851 passed | 1 todo (28852)`.\n- Derived gates (`dispatch-gates.mjs --commands`): 83 run, each exit 0; `--ran` reconciles 83 derived, 83 run, 0 NOT MEASURED (a derived zero: every line records its exit code).\n- `overlap-check.mjs` before the first push: merges cleanly with origin/main, 0 open PR heads overlap.\n</details>\n\n## Acceptance notes\n- **Should `check-adr-0087-registration` read the major?** Not built here (claim). The measured answer: in the window the per-entry files exist (`f293d454b`, 2026-08-10, to origin/main `23fa3619`), every entry added landed at or above the protocol major of its day, except these three.\n  - Protocol 17 (to `4e9fe9ff6`, the 17 → 18 bump): 50 added under 17 and 717 under 18 (the next major, filed before the bump), 0 below 17. The one explicit backfill in the window (`5823d593db`, \"backfill nine ADR-0087 ledger entries missing from the v17 stock\") landed under 17, equal to the protocol major then.\n  - Protocol 18 (to `204356a6e`, the 18 → 19 bump): 345 under 18, 0 below. The bump commit itself added one entry under 19.\n  - Protocol 19 (since): 33 under 19, 3 under 18. Those 3 are this card's, renamed here.\n  - So a rule \"a newly added entry's major is equal to `PROTOCOL_MAJOR` or above it\" would have fired on exactly these three in about 1,150 additions, and on no backfill. \"Equal to `PROTOCOL_MAJOR`\" would have been wrong: it refuses the 717 entries filed ahead of the 17 → 18 bump. The gate already reads the paths of the entries a diff adds, so the check would close a blind spot of an existing gate rather than add a new one. A later backfill below the current major would still need a named exemption. Whether to file the card is the seat's decision.\n  - Reach, corrected by the contract review (comment 7237861973): that reading measures the protocol move, not the release. 34 more `semantic/18.*` entries were added between `spec@18.6.0` (`958ee0359`) and the move, ship in no 18.x release, and are skipped by `--from 18` the same way; each was filed while `PROTOCOL_MAJOR` read 18, so the at-or-above rule would not have refused them. They are outside this PR's claim; the carrier is the seat's.\n- Releases already out: `19.0.0-next.0` and `next.2` carry these entries under 18, so `os migrate meta --from 18` on those prereleases still skips them. The fix ships with the next prerelease. No released text is edited (AGENTS.md: CHANGELOGs are release-owned).\n\n## Verification\nRead first (by risk):\n1. The three renames: `git diff --stat -M origin/main...HEAD` shows `R100` for each.\n2. The changeset.\n\nTwo-minute check: in `packages/spec`, `pnpm gen:migration-registry` and then `grep -n \"publish-refuses-data-model-fields-that-save-and-do-not-work\" src/migrations/registry.ts`. On this branch the id sits inside the `semantic:19` region; on main it sits inside `semantic:18`.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01L9qibvcTXi4hWgjz8G8ium)_\n\n"
+}

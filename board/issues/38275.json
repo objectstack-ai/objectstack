@@ -1,0 +1,38 @@
+{
+  "number": 38275,
+  "kind": "pull_request",
+  "title": "fix(spec): a translated validation or operation message fills {{ label }} holes written with spaces, as the Console does",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:system",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T10:58:19Z",
+  "updated_at": "2026-11-28T12:59:17Z",
+  "closed_at": "2026-11-28T12:59:14Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-28T12:59:14Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38275",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoJ9d2Ay3ahgdHpDaETT43do)_\n\nFixes #38266\nrepo:objectstack#3 · os-tesla · session_01L9qibyUSf2nKJWW6qBemSU\n\nClause-②: yes (widening)\nMetadata-protocol: semantic\nSkills-docs: none — skills/objectstack-i18n already teaches the double-brace {{variable}} form; the spaced form is tolerated to match the Console and the server t(), not a new form to teach\n\n## 维护者速读\n- 部署方在翻译里覆盖校验报错或操作报错（导入失败、重复记录等）时，占位符写成花括号内带空格的形式，服务端返回的报错现在会填上值；以前用户直接看到花括号。\n- 替写翻译的搭建者解决：同一句翻译在控制台正常，在服务端报错里露出花括号；与服务端翻译替换修复（同族的另一张卡）用同一条规则。\n- 只改报错文案的填值规则，平台自带的报错文案一字不变；出问题最多是某句覆盖报错填值不对，可以直接撤回。\n- 无\n\n## What changes\n- `packages/spec/src/system/validation-message.ts`: `interpolateValidationMessage` matches `{{`, optional whitespace, a word, optional whitespace, `}}` (`/\\{\\{\\s*(\\w+)\\s*\\}\\}/g`, the same pattern as the two server `t()` in #38265). A placeholder with no value is still written back exactly as matched, spaces included; single braces (`{name}`) are still not a placeholder. The function docblock and the module's `## Interpolation` section say so.\n- `packages/spec/src/system/operation-message.ts`: docblock only; it shares the interpolator.\n- Both renderers' override paths (`renderValidationMessage`, `renderOperationMessage`) and built-in paths go through this one function, so both catalogs change together.\n- Changeset: `@objectstack/spec` minor (`Metadata-protocol: semantic`: in a deployment's override translation, `{{ label }}` now means a placeholder instead of literal text).\n\nNot changed: core and service-i18n (#38265), ui, locale packs, HotCRM, skills. Signature unchanged, so `api-surface` / `export-origins` do not move.\n\n## Tests\n- `validation-message.test.ts`: the five spellings on `interpolateValidationMessage` and on the `renderValidationMessage` override path, plus `{{ label }} is needed` rendering `Qty is needed`.\n- `operation-message.test.ts`: `{{ field }} taken` rendering `Email taken` on the `renderOperationMessage` override path, plus the five spellings.\n- `validation-message.override-once.test.ts`: the fake translator follows the same `\\s*` pattern (it models `FileI18nAdapter.t`), and a new case pins that a written VALUE containing `{{ label }}` is still printed as written (one pass, no re-expansion).\n\nFive spellings through each renderer's override path (params `{ name: 'Ada' }`; Console column measured with i18next 26.4.0 on the #38092 card):\n\n| Template | Console | main c06dac7c, both renderers | this PR, both renderers |\n|:--|:--|:--|:--|\n| `Hi {{name}}!` | `Hi Ada!` | `Hi Ada!` | `Hi Ada!` |\n| `Hi {{ name }}!` | `Hi Ada!` | `Hi {{ name }}!` | `Hi Ada!` |\n| tab and two spaces | `Hi Ada!` | as written | `Hi Ada!` |\n| `Hi {name}!` | `Hi {name}!` | `Hi {name}!` | `Hi {name}!` |\n| `Hi {{ missing }}!` | `Hi {{ missing }}!` | `Hi {{ missing }}!` | `Hi {{ missing }}!` |\n\n## Acceptance notes\n- Premise measured on `origin/main` `c06dac7c` before any edit: a `validation.field.required` override `{{ label }} is needed` rendered as written, and an `errors.duplicate_record_field` override `{{ field }} taken` rendered as written.\n- Built-in catalogs byte-for-byte unchanged: every key of every locale in `BUILTIN_VALIDATION_MESSAGES` and `BUILTIN_OPERATION_MESSAGES`, rendered once with every placeholder filled and once with none, 1176 lines, sha256 `0ac2410a…68657ca` before and after (`cmp` identical). No built-in template carries a spaced hole.\n- Every caller of `interpolateValidationMessage` is inside `packages/spec` (the two renderers); other packages call only the renderers.\n- One widening, nothing narrowed: every string that rendered before renders the same, except that a spaced hole with a value is now filled.\n- Pre-existing gap, left as is on both sides: the Console's i18next also fills dotted paths (`{{a.b}}`) and format suffixes (`{{x, number}}`), which this interpolator and the two server `t()` in #38265 still read as literal text (the name stays `\\w+`); per the seat's ruling on the #38265 contract review (7238665113), neither card widens it, so all three server interpolators handle it the same way.\n\n## Verification\n- Two-minute check: `pnpm --filter @objectstack/spec exec vitest run src/system/validation-message.test.ts src/system/operation-message.test.ts src/system/validation-message.override-once.test.ts` shows 3 files, 163 passed.\n- Read first: `interpolateValidationMessage` in `validation-message.ts` (the one changed line), then the new spaced-value case in `validation-message.override-once.test.ts`.\n\n<details><summary>Local readings at 89321cb5</summary>\n\n- The three suites above: Test Files 3 passed, Tests 163 passed.\n- Ablation through `scripts/ablation-replace.mjs` (pattern reverted to `/\\{\\{(\\w+)\\}\\}/g`, tests run on `src`, no dist in the path): 8 failed (spaced and tab spellings on both renderers and on the function, and `Qty is needed`), 155 passed; restore blob `965a5ad4` == HEAD. The new spaced-value case in `override-once` stays green under the ablation by design: it pins one pass, which holds with either pattern.\n- `overlap-check.mjs` VERDICT clean exit 0 against origin/main e2a0e900 (shares two files with #38185, merges cleanly).\n- `pnpm --filter @objectstack/spec build` (dts on), `typecheck`: VERDICT command-exit 0; `pnpm --filter @objectstack/spec test`: Test Files 911 passed (911), Tests 28869 passed, 1 todo.\n- `dispatch-gates --ran` (`gates-ran-89321cb5.list`): 87 derived, 87 run, 0 NOT MEASURED, 0 unrun. Three first exited 3 for a missing build (`check:doc-formula-expressions`, `check:dual-build-cjs-loads`, `check:lean-entry-closure`) and exited 0 after the packages turbo build.\n- PR check-runs on 89321cb5: 58 success, 11 skipped, 0 failed. Report: #38266 comment 7238709250.\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01L9qibwBjX6kCcDLzx2jrwn)_\n\n<!-- signed: repo:objectstack#3 · os-tesla · session_01L9qibwBjX6kCcDLzx2jrwn -->\n"
+}

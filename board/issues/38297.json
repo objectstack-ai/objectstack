@@ -1,0 +1,37 @@
+{
+  "number": 38297,
+  "kind": "pull_request",
+  "title": "ci(docs-deploy): print what each docs deploy uploads, by part, before the upload",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "ci/cd",
+    "pm:awaiting-merge",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T11:39:13Z",
+  "updated_at": "2026-11-28T13:34:26Z",
+  "closed_at": "2026-11-28T13:34:24Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-11-28T13:34:24Z",
+  "comments": 9,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38297",
+  "body": "repo:objectstack#3 · os-tesla · session_01L9qibzZRa3nLMmeQvLoDWE\n<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao9y3zpvwyjTXecpSHhuy4Ag)_\n\nFixes #36192\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户无感：文档站部署每次在上传前多打印一张表，列出这次要传多少、各部分各占多少，写在部署日志和运行摘要里。\n- 为什么做：文档站部署产物瘦身专题的第二步（第一步已合并，合并后第一次线上部署从 954.6 MB 降到 742.8 MB，少传约 22%），以后每次部署都有体积读数，变大能马上看见。\n- 出错会怎样：这一步只读不写；它自己坏了只出一条警告，部署照常发布。撤回本 PR 即还原。\n- 要你做的：这是部署流程文件的改动，需要你批准后才能合并。\n\n## What changes\n- `.github/workflows/docs-deploy.yml`: one new step, `Measure what this deploy uploads`, between the build assertion and the upload. It runs `node apps/docs/scripts/measure-deploy-output.mjs` (landed in #38264), prints the per-part table to the log and appends it to the run summary.\n- It runs before the upload so the reading exists for the runs that need it most: the ones whose upload aborts.\n- `continue-on-error: true`, the only step in this workflow with it: the step publishes nothing, so a broken measurement must not stop the docs from publishing. A failure still leaves a `::warning::` annotation. The workflow's header rule (a run that cannot deploy goes red) is about the publish, and it is unchanged.\n- `timeout-minutes: 5` on the same step: `continue-on-error` does not absorb a hang, so without it only the job's 30-minute clock would end the step, with no deploy. A step that hits its own timeout counts as failed, which `continue-on-error` lets through. The script is synchronous local reads and takes seconds.\n- The reading is written to `$RUNNER_TEMP`, outside the tree `vercel deploy --prebuilt` reads.\n- `skip-changeset`: a workflow file, nothing publishes.\n\n## Tests\n- The step's `run:` block, extracted from the YAML and run locally with `RUNNER_TEMP` and `GITHUB_STEP_SUMMARY` set, against the offline `vercel build` output: exit 0; log and summary both carry the table (`Deployment files: 13039 … Distinct contents: 7847 files, 631.7 MiB`).\n- Same block with `.vercel/output` moved away: the script refuses (no `config.json`), the step prints the warning and exits 1, which `continue-on-error` turns into a warning on a green run.\n- The step's keys parsed from the YAML at `cd1513fc`: `name`, `continue-on-error: true`, `timeout-minutes: 5`, `run`. No check-run executes the step (Docs Deploy runs from `main` only); its first run is the first deploy after merge.\n\n## Acceptance notes\n- What #36192 measured, for the card: production run 46118151955 uploaded 954.6 MB / 13,039 files before #38264. Offline, content-deduplicated: 742.8 MiB before, 631.7 MiB after #38264 (−15.0%). The first scheduled deploy after #38264 (run 46146191991) uploaded 742.8 MB / 13,039 files by the CLI's own lines (−22.2%), read on the card in 7239573592; the two scales are not reconciled. The claim (7237738388) replaced the card's \"well under half\" target with the measured reduction; the reader-visible remainder (function code 188.5 MiB, the compiled collection twice; the trimmed tree still ~48 KB per page) goes to the maintainer as a decision.\n\n## Verification\nRead first: the new step in `.github/workflows/docs-deploy.yml`, above `Deploy the prebuilt output to production`.\n\nTwo-minute check: after merge, the next Docs Deploy run (scheduled, or \"Run workflow\" on `main`) shows a `Docs deploy output` table in its summary and the deploy still reaches `Deployed:`.\n\n<details><summary>Gates at cd1513fc</summary>\n\n- `node scripts/pm/dispatch-gates.mjs --commands`: 36 derived families, each run with its exit captured before any pipe, all exit 0 (one sweep under the verify lock, 896 s; list in the card's project files as `gates-ran-pr2-cd1513fc.list`); `--ran`: 36 derived, 36 run, 0 NOT-MEASURED, 0 UNRUN (a derived zero).\n- `node scripts/pm/overlap-check.mjs`: VERDICT clean, merges cleanly into origin/main.\n- `dispatch-gates.mjs --tier .github/workflows/docs-deploy.yml`: no path-derived mandate. The path is a governed surface (Tier H): landing needs the maintainer's approval.\n- Every family CI runs: the PR's check-runs.\n\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01L9qibzZRa3nLMmeQvLoDWE)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibzZRa3nLMmeQvLoDWE\n"
+}

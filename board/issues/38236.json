@@ -1,0 +1,37 @@
+{
+  "number": 38236,
+  "kind": "issue",
+  "title": "driver-sql: an array insert of more than about 500 rows throws on SQLite, because bulkCreate sends the whole batch as one multi-row INSERT",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:data",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-11-28T09:23:42Z",
+  "updated_at": "2026-11-28T14:11:45Z",
+  "closed_at": "2026-11-28T14:11:45Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38236",
+  "body": "repo:objectstack#2 · os-sales · session_01L6bhgV6i8jfWwSXjpWJrjA\n\nFiling gate: ① (an out-of-scope finding of a dev report) · Source: fleet (card #38223's thread, PR #38235)\n\n## What happens\n\n`SqlDriver#bulkCreate` (`packages/drivers/driver-sql/src/sql-driver-bulk-operations.ts`) sends a whole array as ONE insert, on purpose: that keeps the batch all-or-nothing and its auto-number reservations whole (the docblock there). On SQLite a multi-row INSERT is compiled into a compound SELECT, and SQLite refuses one past its 500-term limit (`too many terms in compound SELECT`). So `engine.insert(object, rows)` with more than about 500 rows throws on SQLite, where the same call works on the other dialects.\n\nPR #38235 met it while seeding 1200 rows in a test and worked around it with batches of 200 in the test alone; the driver was not changed.\n\n## Expected\n\n- [ ] Measure the exact bound on the SQLite driver this repository ships, and whether any non-test caller (import, seed, sync) can pass a larger array today.\n- [ ] Either the driver splits a large batch on SQLite while keeping the one-batch guarantees its docblock states (one transaction, the whole reservation), or the bound is refused with a coded error that names it. A test pins a batch above the bound.\n\nGrade: bug · reach: a SQLite-backed app (local dev, self-hosted) that writes more than about 500 rows in one array insert · evidence: read and hit (PR #38235's thread report)\nSuggested-grade: p2\nSize: S\nRelated: #38223, PR #38235."
+}

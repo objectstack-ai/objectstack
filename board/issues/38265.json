@@ -1,0 +1,37 @@
+{
+  "number": 38265,
+  "kind": "pull_request",
+  "title": "fix(i18n): server t() fills {{ name }} holes written with spaces, as the Console does",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T10:45:07Z",
+  "updated_at": "2026-11-28T12:59:21Z",
+  "closed_at": "2026-11-28T12:59:19Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-28T12:59:19Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38265",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao5sbi7ZRGktseLEY4Auk4YX)_\n\nFixes #38092\nrepo:objectstack#3 · os-tesla · session_01L9qibyUSf2nKJWW6qBemSU\n\nClause-②: yes (widening)\nMetadata-protocol: semantic\nSkills-docs: none — skills/objectstack-i18n already teaches the {{variable}} form; the spaced form is tolerated to match the Console, not a new form to teach\n\n## 维护者速读\n- 翻译里把占位符写成花括号内带空格的形式时，服务端发出的通知和报错现在会填上值，和控制台显示一致；以前服务端原样印出花括号。\n- 替写翻译的搭建者解决：同一句翻译在控制台正常、在服务端消息里露出花括号。\n- 只改服务端两处翻译替换的规则，不带空格的写法照旧；出问题最多是某句消息填值不对，可以直接撤回。\n- 无\n\n## What changes\n- `packages/services/service-i18n/src/file-i18n-adapter.ts`: `interpolate` matches `{{`, optional whitespace, a word, optional whitespace, `}}`, so `{{ name }}` and tab-spaced holes are filled like `{{name}}`. A hole with no value is written back exactly as matched (`{{ missing }}`), where the old code re-spelled it as `{{missing}}`. Docblocks say so.\n- `packages/core/src/fallbacks/memory-i18n.ts`: the in-memory fallback `t()` gets the same pattern and the same write-back.\n- Single braces (`{name}`) are still not a placeholder on either side.\n- Changeset: `@objectstack/core`, `@objectstack/service-i18n` minor (`Metadata-protocol: semantic`: on the server a translation string's `{{ name }}` now means a placeholder instead of literal text).\n\nNot changed: `packages/spec` (the validation / operation message override interpolator has the same gap; the seat files it as its own card), ui, locale packs, HotCRM, skills.\n\n## Tests\n- `packages/services/service-i18n/src/file-i18n-adapter.test.ts`, a new top-level `describe`: the same bundle string goes to `FileI18nAdapter.t()` and `createMemoryI18n().t()`, and each answer must equal what the Console's i18next answered for that template (measured, table below): `{{name}}`, `{{ name }}`, a tab plus two spaces, single braces, and a spaced hole with no value.\n- `packages/core/src/fallbacks/fallbacks.test.ts`: one test in core's own suite (`{{ name }}` filled, a spaced hole with no value kept as written), so core alone catches a regression.\n\nPer-form readings (params `{ name: 'Ada' }`):\n\n| Template | Console (i18next 26.4.0) | main `FileI18nAdapter` / `createMemoryI18n` | this PR, both |\n|:--|:--|:--|:--|\n| `Hi {{name}}!` | `Hi Ada!` | `Hi Ada!` | `Hi Ada!` |\n| `Hi {{ name }}!` | `Hi Ada!` | `Hi {{ name }}!` | `Hi Ada!` |\n| tab and two spaces | `Hi Ada!` | as written | `Hi Ada!` |\n| `Hi {name}!` | `Hi {name}!` | `Hi {name}!` | `Hi {name}!` |\n| `Hi {{ missing }}!` | `Hi {{ missing }}!` | `Hi {{ missing }}!` | `Hi {{ missing }}!` |\n\n## Acceptance notes\n- Premise measured on `origin/main` `bd5407ec` before any edit: a probe fed one template to real i18next 26.4.0 (the Console's dependency, its default `{{ }}` interpolation), `createMemoryI18n().t()` and `FileI18nAdapter.t()`. Readings are the \"Console\" and \"main\" columns above.\n- Same gap, not fixed here (seat ruling, claim 7237673531): `interpolateValidationMessage` in `packages/spec/src/system/validation-message.ts` fills translated validation and operation message overrides and still reads only `{{label}}`. The probe measured a `{{ label }}` override printed as written. The seat files it as a separate card.\n- Three more copies of the old pattern fill only the platform's own English catalogs, which carry no spaced holes, so no author reaches them: `plugin-audit` `activity-summary-message.ts`, `plugin-approvals` `approval-notification-text.ts`, core `security/change-record-owner.ts`. Their docblocks say they follow \"the convention both `t()` use\", which is now only true for unspaced holes. Left as is.\n- One widening, nothing narrowed: every string that rendered before renders the same, except that a spaced hole with a value is now filled.\n\n## Verification\n- Two-minute check: `pnpm --filter @objectstack/service-i18n exec vitest run src/file-i18n-adapter.test.ts` shows 61 passed, 10 of them the new block.\n- Read first: `interpolate` in `file-i18n-adapter.ts`, then the `t()` return line in `memory-i18n.ts`.\n\n<details><summary>Local readings at cc1fe06c</summary>\n\n- `pnpm --filter @objectstack/service-i18n test`: Test Files 4 passed, Tests 87 passed; `typecheck` exit 0.\n- `pnpm --filter @objectstack/core typecheck && pnpm --filter @objectstack/core test`: Test Files 158 passed, Tests 3807 passed.\n- Ablations through `scripts/ablation-replace.mjs`, each restore blob == HEAD and `git diff HEAD` empty:\n  - adapter pattern reverted: 2 failed (`FileI18nAdapter` spaced, tab).\n  - memory pattern reverted, core rebuilt and marker read in `dist/`: core suite 1 failed; adapter suite 2 failed (`createMemoryI18n` spaced, tab). After restore and a forced core rebuild, `dist/index.js` carries the new pattern on the memory line.\n  - adapter write-back re-spelled as `{{key}}`: 1 failed (spaced hole with no value).\n- `dispatch-gates --ran` with recorded exit codes (`gates-ran-cc1fe06c.list`): 67 derived, 65 exit 0, 2 NOT MEASURED (exit 3: `check-plugin-teardown-shape --self-test`, fixture commit outside the shallow clone; `check:dual-build-cjs-loads`, needs a full `pnpm build`), 0 unrun. `check:lean-entry-closure` exit 0 after an objectql build.\n- `overlap-check.mjs` VERDICT clean exit 0 against origin/main 98bd8dee.\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01L9qibxWAZYhFuv668TruUa)_\n"
+}
