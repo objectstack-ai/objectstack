@@ -46,7 +46,7 @@ import {
   REPORT_BUILDER_CHART_TYPES,
   boundDataset,
   chartSplits,
-  chartShowsEmptyGroups,
+  offersShowEmptyGroups,
   chartTakesTargetLine,
   fillDefaults,
   missingPiece,
@@ -508,7 +508,7 @@ export function ReportBuilder({
                 />
               </div>
             ) : null}
-            {chartShowsEmptyGroups(chartType) ? (
+            {offersShowEmptyGroups(report, members) ? (
               <div className="flex items-center justify-between gap-2">
                 <Label htmlFor="report-builder-show-empty-groups" className="text-sm font-normal">
                   {tt('report.builder.chart.showEmptyGroups', 'Show groups with no records')}

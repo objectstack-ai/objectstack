@@ -33,6 +33,9 @@
  * translation at the request locale, the client's from another read), and a
  * missed match would draw a false zero beside the real group.
  *
+ * Only a chart type that lays its groups out on a category axis is filled
+ * (`chartDrawsEmptyGroups`); the caller checks it.
+ *
  * Added rows are APPENDED after the answer's own rows, so every index below
  * `rows.length` still addresses the answer (the drill reads those by index).
  * Returns the input array itself when nothing is missing.
@@ -40,6 +43,26 @@
 import { emptyGroupValueFor } from '@objectstack/spec/data';
 
 type Row = Record<string, unknown>;
+
+/**
+ * The chart types an empty group has somewhere to be drawn on: the ones that
+ * lay their groups out along a category axis, where an added group is a
+ * category at `0` (or a category with no mark for avg/min/max). The chart types
+ * that size a mark by its value draw a zero group as nothing: a pie or donut
+ * draws no slice and prints its unsized-rows note, a funnel pinches or, beside
+ * a row with no value, draws no segment at all, a treemap renders `x / 0` as one
+ * full-bleed leaf, a sankey drops it, and a scatter refuses a select axis. On
+ * those, and on the single-value and tabular types, nothing is added. The
+ * renderer fills only here, and the report builder offers the switch only here.
+ */
+const DRAWS_EMPTY_GROUPS: ReadonlySet<string> = new Set([
+  'bar', 'column', 'horizontal-bar', 'line', 'area', 'radar', 'combo',
+]);
+
+/** Whether `chart.showEmptyGroups` adds groups on this chart type (see `DRAWS_EMPTY_GROUPS`). */
+export function chartDrawsEmptyGroups(chartType: unknown): boolean {
+  return typeof chartType === 'string' && DRAWS_EMPTY_GROUPS.has(chartType);
+}
 
 export interface EmptyOptionGroupFill {
   /** The chart's category dimension. */

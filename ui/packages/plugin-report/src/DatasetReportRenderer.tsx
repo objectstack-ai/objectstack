@@ -147,7 +147,7 @@ import {
 import { builtinAggregateLabels, useSafeFieldLabel, useSafeTranslate, useDisplayLocale, useObjectTranslation, pickLocalized } from '@object-ui/i18n';
 import { useDataInvalidation, classifyLoadError } from '@object-ui/react';
 import { mergeFilters } from './mergeFilters';
-import { fillEmptyOptionGroups } from './emptyOptionGroups';
+import { chartDrawsEmptyGroups, fillEmptyOptionGroups } from './emptyOptionGroups';
 import { measureDrillScope, sharedMeasureDrillScope, scopeDrillFilter, type MeasureDrillScope } from './measureDrillScope';
 import { useDatasetDimensionMeta, type DatasetDimensionMeta } from './useDatasetDimensionLabels';
 import {
@@ -1979,8 +1979,11 @@ function DatasetReportChart({
   // position in an order it was never part of. A field with no declared options
   // has no known set of values and is never filled; a date axis needs no fill
   // here, the executor already answers every bucket of the report's period.
+  // Only a chart type with a category axis is filled (`chartDrawsEmptyGroups`):
+  // a value-sized chart (pie, donut, funnel, treemap, sankey) draws a zero
+  // group as nothing, or worse, and scatter refuses a select axis outright.
   const chartOrder = scopeOrder(order, queryDimensions, queryMeasures);
-  const chartRows = chart.showEmptyGroups === true && !chartOrder
+  const chartRows = chart.showEmptyGroups === true && !chartOrder && chartDrawsEmptyGroups(chart.type)
     ? fillEmptyOptionGroups(state.rows, {
       xAxis,
       ...(seriesBy ? { seriesBy } : {}),

@@ -15,9 +15,11 @@ import { ChartTypeSchema, ReportSchema } from '@objectstack/spec/ui';
 import { enumOptions } from '@object-ui/test-support';
 import { ReportBuilder } from '../builder/ReportBuilder';
 import {
+  chartKeepsEmptyGroups,
   chartShowsEmptyGroups,
   fillDefaults,
   missingPiece,
+  offersShowEmptyGroups,
   pickChartType,
   pickDataset,
   pickGrouping,
@@ -31,6 +33,7 @@ import {
   type ReportDraft,
 } from '../builder/reportBuilderModel';
 import { DatasetReportRenderer, planReportChart } from '../DatasetReportRenderer';
+import { chartDrawsEmptyGroups } from '../emptyOptionGroups';
 
 const MEMBERS: ReportBuilderMembers = {
   measures: [
@@ -463,12 +466,16 @@ describe('the show-groups-with-no-records switch (objectstack#36722)', () => {
     expect(saved[1].chart).not.toHaveProperty('showEmptyGroups');
   });
 
-  it('offered on the bar, line and donut the builder draws; a number or a table drops the key', () => {
+  it('offered on bar and line; hidden on a donut, which keeps the key; a number or a table drops it', () => {
     render(<SaveHarness initial={setShowEmptyGroups(EXISTING, true)} saved={[]} />);
-    for (const type of ['line', 'donut', 'bar']) {
-      fireEvent.click(screen.getByTestId(`report-builder-chart-${type}`));
-      expect(screen.getByTestId('report-builder-show-empty-groups')).toHaveAttribute('aria-checked', 'true');
-    }
+    fireEvent.click(screen.getByTestId('report-builder-chart-line'));
+    expect(screen.getByTestId('report-builder-show-empty-groups')).toHaveAttribute('aria-checked', 'true');
+    // A donut sizes its slices by value, so an empty group has nowhere to be
+    // drawn: no switch, but the key survives the trip back to a bar.
+    fireEvent.click(screen.getByTestId('report-builder-chart-donut'));
+    expect(screen.queryByTestId('report-builder-show-empty-groups')).toBeNull();
+    fireEvent.click(screen.getByTestId('report-builder-chart-bar'));
+    expect(screen.getByTestId('report-builder-show-empty-groups')).toHaveAttribute('aria-checked', 'true');
     fireEvent.click(screen.getByTestId('report-builder-chart-metric'));
     expect(screen.queryByTestId('report-builder-show-empty-groups')).toBeNull();
   });
@@ -487,7 +494,7 @@ describe('the show-groups-with-no-records switch (objectstack#36722)', () => {
     expect(setShowEmptyGroups(noChart, true)).toBe(noChart);
   });
 
-  it('a stored type the builder does not offer (a funnel) keeps the switch across unrelated edits, and shows it', () => {
+  it('a stored value-sized type (a funnel) keeps an authored key across unrelated edits, and offers no switch', () => {
     const funnel = setShowEmptyGroups({ ...EXISTING, chart: { type: 'funnel', xAxis: 'stage', yAxis: 'total_amount' } }, true);
     expect(showsEmptyGroups(pickMeasure(funnel, 'deal_count', MEMBERS))).toBe(true);
     expect(showsEmptyGroups(pickGrouping(funnel, 'owner', '', MEMBERS))).toBe(true);
@@ -497,14 +504,32 @@ describe('the show-groups-with-no-records switch (objectstack#36722)', () => {
     expect(pickMeasure(gauge, 'deal_count', MEMBERS).chart).not.toHaveProperty('showEmptyGroups');
 
     render(<SaveHarness initial={funnel} saved={[]} />);
+    expect(screen.queryByTestId('report-builder-show-empty-groups')).toBeNull();
+    // A stored category-axis type the builder does not draw (an area) shows it.
+    cleanup();
+    const area = setShowEmptyGroups({ ...EXISTING, chart: { type: 'area', xAxis: 'stage', yAxis: 'total_amount' } }, true);
+    render(<SaveHarness initial={area} saved={[]} />);
     expect(screen.getByTestId('report-builder-show-empty-groups')).toHaveAttribute('aria-checked', 'true');
   });
 
-  it('offered on exactly the types the renderer plots as a series (planReportChart), over the whole spec vocabulary', () => {
+  it('a date axis shows no switch (every bucket already appears); the model keeps an authored key there', () => {
+    const byDate: ReportDraft = { ...EXISTING, rows: ['close_month'], chart: { type: 'bar', xAxis: 'close_month', yAxis: 'total_amount', showEmptyGroups: true } };
+    expect(offersShowEmptyGroups(byDate, MEMBERS)).toBe(false);
+    expect(offersShowEmptyGroups(EXISTING, MEMBERS)).toBe(true);
+    render(<SaveHarness initial={byDate} saved={[]} />);
+    expect(screen.queryByTestId('report-builder-show-empty-groups')).toBeNull();
+    expect(showsEmptyGroups(pickMeasure(byDate, 'deal_count', MEMBERS))).toBe(true);
+  });
+
+  it('over the whole spec vocabulary: kept on every series type (planReportChart), offered only where the renderer fills', () => {
     const types = enumOptions(ChartTypeSchema);
     expect(types.length).toBeGreaterThan(0);
     for (const t of types) {
-      expect([t, chartShowsEmptyGroups(t)]).toEqual([t, planReportChart(t).kind === 'series']);
+      expect([t, chartKeepsEmptyGroups(t)]).toEqual([t, planReportChart(t).kind === 'series']);
+      expect([t, chartShowsEmptyGroups(t)]).toEqual([t, chartDrawsEmptyGroups(t)]);
     }
+    // The filled set is the category-axis series types, and none of the value-sized ones.
+    expect(types.filter((t) => chartDrawsEmptyGroups(t)).sort())
+      .toEqual(['area', 'bar', 'column', 'combo', 'horizontal-bar', 'line', 'radar']);
   });
 });

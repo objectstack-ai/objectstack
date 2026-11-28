@@ -66,6 +66,14 @@ export const ReportChartSchema = lazySchema(() => ChartConfigSchema.extend({
    * sum, empty for avg/min/max). A derived measure states no aggregate, so an
    * added group carries no value for it.
    *
+   * Acts only on a chart type that lays its groups out on a category axis
+   * (`bar`, `column`, `horizontal-bar`, `line`, `area`, `radar`, `combo`), where
+   * an added group is a category at zero. A chart that sizes its marks by value
+   * (`pie`, `donut`, `funnel`, `treemap`, `sankey`) would draw a zero group as
+   * nothing, and `scatter` takes no select axis, so nothing is added there; on a
+   * single-value or table type the key is accepted and has no effect, as
+   * `showLegend` is.
+   *
    * Only a dimension whose field declares its options is filled (a select or
    * similar); a free-text or lookup dimension has no known set of values. Not
    * filled when the report's `order` reaches the chart: an added group has no
@@ -79,8 +87,10 @@ export const ReportChartSchema = lazySchema(() => ChartConfigSchema.extend({
    */
   showEmptyGroups: z.boolean().optional().describe(
     'Show the declared options of the xAxis dimension field that have no records, valued 0 for a count or sum '
-    + '(left empty for avg/min/max). Only a field that declares its options is filled; nothing is added when the '
-    + "report's order reaches the chart, and an answer with no rows still draws no chart; omitted = off",
+    + '(left empty for avg/min/max), on a chart with a category axis (bar, column, horizontal-bar, line, area, '
+    + 'radar, combo); nothing is added on any other chart type. Only a field that declares its options is filled; '
+    + "nothing is added when the report's order reaches the chart, and an answer with no rows still draws no chart; "
+    + 'omitted = off',
   ),
 }));
 

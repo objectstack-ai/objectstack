@@ -1628,6 +1628,26 @@ describe('DatasetReportRenderer — chart.showEmptyGroups (objectstack#36722)', 
     expect(chartSchema!.data).toEqual([{ region: 'North', deals: 2 }]);
   });
 
+  it('CONTROL — a chart that sizes its marks by value (pie, donut, funnel, treemap, sankey): nothing is added', async () => {
+    for (const type of ['pie', 'donut', 'funnel', 'treemap', 'sankey']) {
+      chartSchema = null;
+      const { unmount } = render(<DatasetReportRenderer report={report({ showEmptyGroups: true, type })} dataSource={makeSource({ deal_metrics: answer('count') })} />);
+      // The option read has landed (the declared order moved Qualification first), and still nothing is added.
+      expect([type, (await plotted()).map((r) => r.stage)]).toEqual([type, ['Qualification', 'Closed Won']]);
+      unmount();
+    }
+  });
+
+  it('a category-axis type the builder does not draw (area, column) is filled like a bar', async () => {
+    for (const type of ['area', 'column']) {
+      chartSchema = null;
+      const { unmount } = render(<DatasetReportRenderer report={report({ showEmptyGroups: true, type })} dataSource={makeSource({ deal_metrics: answer('count') })} />);
+      await waitFor(() => expect(chartSchema?.data).toHaveLength(4));
+      expect([type, chartSchema!.data!.map((r) => r.stage)]).toEqual([type, ['Prospecting', 'Qualification', 'Proposal', 'Closed Won']]);
+      unmount();
+    }
+  });
+
   it('the switch is presentation only: the dataset selection posted is the same with it on or off', async () => {
     const off = makeSource({ deal_metrics: answer('count') });
     const { unmount } = render(<DatasetReportRenderer report={report({})} dataSource={off} />);

@@ -33,6 +33,8 @@
  * @module
  */
 
+import { chartDrawsEmptyGroups } from '../emptyOptionGroups';
+
 /** One dataset the data-source picker offers. */
 export interface ReportBuilderDataset {
   name: string;
@@ -76,15 +78,15 @@ const NEEDS_GROUPING: ReadonlySet<string> = new Set(['bar', 'line', 'donut']);
  */
 const SPLITS_SERIES: ReadonlySet<string> = new Set(['bar', 'line']);
 /**
- * The chart types that draw a category per group, where "Show groups with no records"
- * (`chart.showEmptyGroups`, objectstack#36722) adds the empty ones: every type
- * the report renderer plots as a series (`planReportChart`'s `series` plan),
- * not only the three the builder offers. A stored `funnel` or `pie` keeps an
- * authored switch across an unrelated edit, and shows it. The single-value and
- * tabular types draw no category, so the key is dropped there.
- * `reportBuilder-36374.test.tsx` pins this set to `planReportChart`.
+ * The chart types that KEEP an authored `chart.showEmptyGroups` (objectstack#36722)
+ * across an edit: every type the report renderer plots as a series
+ * (`planReportChart`'s `series` plan), so a stored `funnel` or `pie` does not
+ * lose the key to an unrelated measure or grouping pick. Only the single-value
+ * and tabular types drop it. Whether the switch is OFFERED is a narrower
+ * question, `chartDrawsEmptyGroups`: the types with a category axis, the only
+ * ones the renderer fills. `reportBuilder-36374.test.tsx` pins both sets.
  */
-const SHOWS_EMPTY_GROUPS: ReadonlySet<string> = new Set([
+const KEEPS_EMPTY_GROUPS: ReadonlySet<string> = new Set([
   'bar', 'column', 'horizontal-bar', 'line', 'area', 'pie', 'donut',
   'funnel', 'scatter', 'treemap', 'sankey', 'radar', 'combo',
 ]);
@@ -200,7 +202,7 @@ function reconcile(
     if (split && SPLITS_SERIES.has(chartType)) chart.seriesBy = split;
     else delete chart.seriesBy;
     if (!TAKES_TARGET_LINE.has(chartType)) delete chart.annotations;
-    if (!SHOWS_EMPTY_GROUPS.has(chartType)) delete chart.showEmptyGroups;
+    if (!KEEPS_EMPTY_GROUPS.has(chartType)) delete chart.showEmptyGroups;
     out.chart = chart;
   }
 
@@ -375,9 +377,31 @@ export function chartSplits(chartType: string): boolean {
   return SPLITS_SERIES.has(chartType);
 }
 
-/** Whether the chart type offers "Show groups with no records": every type the renderer plots as a series. */
+/**
+ * Whether the chart type offers "Show groups with no records": the types with a
+ * category axis, the only ones the renderer fills (`chartDrawsEmptyGroups`).
+ */
 export function chartShowsEmptyGroups(chartType: string): boolean {
-  return SHOWS_EMPTY_GROUPS.has(chartType);
+  return chartDrawsEmptyGroups(chartType);
+}
+
+/**
+ * Whether the builder shows the switch for this report: a category-axis chart
+ * type (`chartShowsEmptyGroups`) over an axis that is not a date. A date axis
+ * declares no options, and the executor already answers every bucket of the
+ * report's period, so the switch would change nothing there. The builder does
+ * not read a dimension's options, so a text or lookup axis still shows it.
+ */
+export function offersShowEmptyGroups(report: ReportDraft, members: ReportBuilderMembers | undefined): boolean {
+  if (!chartShowsEmptyGroups(selectedChartType(report))) return false;
+  const axis = chartOf(report)?.xAxis;
+  const xAxis = typeof axis === 'string' && axis ? axis : selectedGrouping(report).first;
+  return !isDateDimension(members, xAxis);
+}
+
+/** Whether an edit keeps an authored `chart.showEmptyGroups` on this chart type: every series type. */
+export function chartKeepsEmptyGroups(chartType: string): boolean {
+  return KEEPS_EMPTY_GROUPS.has(chartType);
 }
 
 /** Whether the chart in `report` takes a target line. */

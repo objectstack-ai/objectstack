@@ -217,8 +217,13 @@ left out appears; an empty one reads `0` for a count or sum and stays empty for 
 minimum or maximum. An option the report's own filter excludes reads as empty too. Only a field
 that declares its options (a select) is filled. Nothing is added when the report's `order`
 reaches the chart, and an answer with no rows at all still draws no chart. A date axis needs no
-switch: every bucket of the report's period already appears. The report builder shows the
-switch on every chart type that draws a category per group.
+switch: every bucket of the report's period already appears. The switch acts on the charts with
+a category axis (bar, column, horizontal bar, line, area, radar, combo), where an empty group is
+a category at zero. A pie, donut, funnel, treemap or sankey sizes its marks by value and would
+draw a zero group as nothing, and a scatter takes no select axis, so nothing is added there; on a
+number or a table the key has no effect. The report builder shows the switch on the category-axis
+charts grouped by something other than a date, and keeps an authored one when the chart type
+changes to another series chart.
 
 ## Period and export
 
