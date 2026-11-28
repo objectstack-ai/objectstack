@@ -542,9 +542,11 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
       navigate(`./new?package=${encodeURIComponent(activePackage)}`);
       return;
     }
-    // The cross-package leg, and a Setup list on a heuristic pick: ask.
+    // The cross-package leg, and a Setup list on a heuristic pick: ask. The
+    // leg lists across packages, so nothing is pre-selected there; a Setup
+    // list offers its heuristic pick.
     const chosen = await askPackage({
-      preselect: pickedPackage,
+      preselect: allLeg ? null : pickedPackage,
       typeLabel: translateMetadataType(type, locale, entry?.label ?? type),
     });
     if (!chosen) return;

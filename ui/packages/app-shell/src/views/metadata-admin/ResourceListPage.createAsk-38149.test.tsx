@@ -201,6 +201,39 @@ describe('Setup catalog: a new permission set opens in the environment scope (ob
 describe("Studio's cross-package leg: New asks for its package (objectstack#38149)", () => {
   const ALL: MetadataAreaHost = { packageId: null, readOnly: false, basePath: '/studio/~all/metadata' };
 
+  it('the ask opens with nothing pre-selected, though the heuristic would pick a package, and Continue is disabled', async () => {
+    // The fixture's heuristic picks Bravo (it owns the rows); Setup's list
+    // pre-selects it (above). The case waits until the list holds the packages, so
+    // the pick exists when New is pressed.
+    let packagesRead = false;
+    const served = packageList;
+    packageList = async () => {
+      const list = await served();
+      packagesRead = true;
+      return list;
+    };
+    render(
+      <MetadataAreaHostContext.Provider value={ALL}>
+        <MemoryRouter initialEntries={[`/studio/~all/metadata/${TYPE}`]}>
+          <Routes>
+            <Route path="/studio/~all/metadata/:type" element={<MetadataResourceListPage type={TYPE} />} />
+            <Route path="/studio/~all/metadata/:type/new" element={<CreateProbe />} />
+          </Routes>
+        </MemoryRouter>
+      </MetadataAreaHostContext.Provider>,
+    );
+    await waitFor(() => expect(packagesRead).toBe(true));
+    await waitFor(() => expect(screen.getByText('bravo_set')).toBeInTheDocument());
+    await new Promise((r) => setTimeout(r, 50));
+    fireEvent.click(await newButton());
+    const dialog = await ask();
+    const bravo = await within(dialog).findByTestId(`package-create-ask-option-${PKG_B}`);
+    expect(bravo).toHaveAttribute('data-state', 'unchecked');
+    expect(within(dialog).getByTestId(`package-create-ask-option-${PKG_A}`)).toHaveAttribute('data-state', 'unchecked');
+    expect(within(dialog).getByTestId('package-create-ask-continue')).toBeDisabled();
+    expect(screen.queryByTestId('create-opened')).toBeNull();
+  });
+
   it('New asks, and the create opens in the leg under the chosen package', async () => {
     render(
       <MetadataAreaHostContext.Provider value={ALL}>
