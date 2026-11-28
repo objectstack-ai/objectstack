@@ -27,9 +27,11 @@ import {
   evaluateCeilingFreshness,
   evaluateClosureBudget,
   evaluateHeadroomSensitivity,
+  evaluateLazyChatChunks,
   evaluatePerChunkBudgets,
   evaluatePerChunkMembership,
   extractCeilingDeclarations,
+  LAZY_CHAT_CHUNKS,
   RECOGNISED_HALF_STATUSES,
   foldHalfStatuses,
   main,
@@ -848,9 +850,11 @@ describe('ceiling sensitivity, judged live (objectui#5924)', () => {
     // objectui#11717 raise, objectui#13410 down to 3000.1 when the chat UI left
     // the first load, objectstack#25925 down to 1935.6 after the spec's shared
     // chunks and the move into objectstack, objectstack#37572 down to 1854.8
-    // when the spec's module-scope initializers became droppable) — a rendering derived in the test
-    // would agree with the renderer by construction and pin nothing.
-    expect(result.message).toContain('1854.8');
+    // when the spec's module-scope initializers became droppable, and its second
+    // cut down to 1848.8 when the chat UI left the first load again) — a
+    // rendering derived in the test would agree with the renderer by
+    // construction and pin nothing.
+    expect(result.message).toContain('1848.8');
   });
 
   it('is exactly one regression wide, from either side of the line', () => {
@@ -1091,6 +1095,11 @@ function passingMembership(overrides: Record<string, unknown> = {}) {
   // A package nothing budgets, present in every real build, so the evaluator is
   // never handed a map containing only its own subjects.
   directories['app-shell'] = { src: { index: 40 }, 'src/views': { 'some-lazy-view': 3 } };
+  // The chat UI's packages, in the lazy chunks named for them, as in every real
+  // build: the chat-chunks half proves those chunks exist before it reads their
+  // absence from the eager closure (objectstack#37572).
+  directories['plugin-chatbot'] = { src: { 'plugin-chatbot': 51, 'plugin-chatbot-core': 6 } };
+  directories['plugin-markdown'] = { src: { 'plugin-markdown': 6 } };
   return {
     membershipReportVersion: 2,
     totalChunkCount: 2_000,
@@ -1690,7 +1699,7 @@ describe('main', () => {
     // about the FIXTURE while the gate under test behaved correctly. The number
     // this case is actually about is "the report's chunk count, echoed".
     expect(outputs.closure_chunks).toBe(String(fixture.files.length));
-    expect(outputs.closure_gzip_kb).toBe('1854.8');
+    expect(outputs.closure_gzip_kb).toBe('1848.8');
   });
 
   it('exits 1 — a verdict about the BUNDLE — when over budget', () => {
@@ -2553,6 +2562,123 @@ describe('vite.config.ts contract', () => {
 });
 
 /**
+ * The chat UI stays off the first load (objectstack#37572).
+ *
+ * `main` at `1cd47961c` carried `plugin-chatbot` (236,909 gzipped bytes) and
+ * `plugin-markdown` (69,180) in the eager closure, under a green aggregate
+ * ceiling: `packages/plugin-chatbot/src/core.ts` re-exported two modules the
+ * `plugin-chatbot-core` group did not list. Two pins, one per side of a build:
+ * the gate's half reds on a REPORT holding a chat chunk, and the static case
+ * below reds in a unit run when `core.ts` re-exports a module the group's
+ * pattern does not match, before any build is made.
+ */
+describe('chat chunks stay lazy (objectstack#37572)', () => {
+  const chatMembership = () => passingMembership();
+  const reportWith = (names: string[]) => ({
+    reportVersion: 2,
+    entryChunks: ['assets/index-A.js'],
+    eagerChunkCount: names.length + 1,
+    totalChunkCount: 2_000,
+    eagerGzipBytes: 1_000 + names.length * 200_000,
+    eagerRawBytes: 3_000 + names.length * 600_000,
+    files: [
+      { fileName: 'assets/index-A.js', name: 'index', bytes: 3_000, gzipBytes: 1_000 },
+      ...names.map((name) => ({ fileName: `assets/${name}-X.js`, name, bytes: 600_000, gzipBytes: 200_000 })),
+    ],
+  });
+
+  it('passes when the chat chunks exist in the build and none is eager', () => {
+    const result = evaluateLazyChatChunks({ report: reportWith([]), membership: chatMembership() });
+    expect(result.status).toBe('pass');
+    for (const chunk of Object.keys(LAZY_CHAT_CHUNKS)) expect(result.message).toContain(chunk);
+  });
+
+  it.each(Object.keys(LAZY_CHAT_CHUNKS))('fails when `%s` is in the eager closure', (chunk) => {
+    const result = evaluateLazyChatChunks({ report: reportWith([chunk]), membership: chatMembership() });
+    expect(result.status).toBe('fail');
+    expect(result.message).toContain(`\`${chunk}\``);
+    expect(result.message).toContain('plugin-chatbot-core');
+  });
+
+  it('refuses a verdict when the membership artifact cannot show a chat chunk exists', () => {
+    const membership = chatMembership();
+    delete (membership.packages as Record<string, unknown>)['plugin-markdown'];
+    const result = evaluateLazyChatChunks({ report: reportWith([]), membership });
+    expect(result.status).toBe('error');
+    expect(result.message).toContain('counter-probe');
+    expect(evaluateLazyChatChunks({ report: reportWith([]), membership: null }).status).toBe('error');
+  });
+
+  it('refuses a verdict on an unreadable report', () => {
+    expect(evaluateLazyChatChunks({ report: null, membership: chatMembership() }).status).toBe('error');
+  });
+
+  it('turns an eager chat chunk into exit 1 through main', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'closure-chat-'));
+    const reportPath = path.join(dir, 'eager-closure.json');
+    try {
+      // The `main` describe's healthy shape: the budgeted chunks at their
+      // baselines and the rest of the closure making up `BASELINE.gzipBytes`.
+      const named = [
+        { fileName: 'assets/index-A.js', name: 'index', bytes: 0, gzipBytes: 25_910 },
+        ...Object.entries(PER_CHUNK_BASELINE).map(([name, gzipBytes]) => ({
+          fileName: `assets/${name}-hash.js`,
+          name,
+          bytes: 0,
+          gzipBytes,
+        })),
+      ];
+      const namedTotal = named.reduce((n, f) => n + f.gzipBytes, 0);
+      const files = [
+        ...named,
+        { fileName: 'assets/rest-of-closure.js', name: 'rest-of-closure', bytes: 0, gzipBytes: BASELINE.gzipBytes - namedTotal },
+      ];
+      const healthy = report({
+        files,
+        eagerChunkCount: files.length,
+        eagerGzipBytes: BASELINE.gzipBytes,
+        eagerRawBytes: 0,
+      });
+      const withChat = {
+        ...healthy,
+        eagerChunkCount: healthy.files.length + 1,
+        files: [...healthy.files, { fileName: 'assets/plugin-chatbot-X.js', name: 'plugin-chatbot', bytes: 9, gzipBytes: 1 }],
+        eagerGzipBytes: healthy.eagerGzipBytes + 1,
+        eagerRawBytes: healthy.eagerRawBytes + 9,
+      };
+      fs.writeFileSync(path.join(dir, 'chunk-membership.json'), JSON.stringify(chatMembership()));
+      fs.writeFileSync(reportPath, JSON.stringify(healthy));
+      expect(main(['--report', reportPath], {})).toBe(0);
+      fs.writeFileSync(reportPath, JSON.stringify(withChat));
+      expect(main(['--report', reportPath], {})).toBe(1);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('matches every module `plugin-chatbot/src/core.ts` re-exports with the `plugin-chatbot-core` group', () => {
+    const viteConfig = fs.readFileSync(viteConfigPath, 'utf8');
+    const group = viteConfig.match(/name: 'plugin-chatbot-core',\s*test: \/(.+)\/,/);
+    expect(group).not.toBeNull();
+    const test = new RegExp((group as RegExpMatchArray)[1]);
+    const srcDir = path.join(repoRoot, 'packages/plugin-chatbot/src');
+    const core = fs.readFileSync(path.join(srcDir, 'core.ts'), 'utf8');
+    const specifiers = [...core.matchAll(/^export [^;]*? from '(\.\/[^']+)';/gms)].map((m) => m[1] as string);
+    // Presence first: a rewrite of core.ts this pattern cannot read must red here,
+    // not pass over zero specifiers.
+    expect(specifiers.length).toBeGreaterThan(5);
+    const unmatched = specifiers.filter((spec) => {
+      const base = path.join(srcDir, spec.replace(/\.js$/, ''));
+      const file = ['.ts', '.tsx'].map((ext) => base + ext).find((candidate) => fs.existsSync(candidate));
+      return !file || !test.test(file);
+    });
+    expect(unmatched).toEqual([]);
+    expect(test.test(path.join(srcDir, 'core.ts'))).toBe(true);
+    for (const chunk of Object.keys(LAZY_CHAT_CHUNKS)) expect(viteConfig).toContain(`{ name: '${chunk}',`);
+  });
+});
+
+/**
  * The prose attached to the two baselines, CHECKED rather than argued
  * (objectui#7046).
  *
@@ -2673,11 +2799,13 @@ describe('the prose attached to the baselines (objectui#7046)', () => {
    * shape. ⛔ Still exact and positional — a back-fill of the
    * squash reds here again, and is re-pinned to two strings the same way.
    * objectstack#37572's back-fill did exactly that: the branch commit
-   * `003fde60` and the squash `50b4bf82` that landed it.
+   * `003fde60` and the squash `50b4bf82` that landed it. Its second cut moved
+   * the constant onto the branch commit `483eaa34` and left the one-commit
+   * shape again: `squashMerge` null until a back-fill names that merge.
    */
   it('records what each baseline carries as data, so the pin cannot go vacuous', () => {
-    expect(commitsCarriedBy(BASELINE)).toEqual([BASELINE.commit, BASELINE.squashMerge]);
-    expect(BASELINE.squashMerge).toBe('50b4bf82');
+    expect(commitsCarriedBy(BASELINE)).toEqual([BASELINE.commit]);
+    expect(BASELINE.squashMerge).toBeNull();
     expect(commitsCarriedBy(PER_CHUNK_BASELINE)).toEqual([]);
   });
 

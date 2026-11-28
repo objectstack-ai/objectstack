@@ -1449,8 +1449,53 @@ import { isEntrypoint } from './invoked-as.mjs';
  * {@link PER_CHUNK_GZIP_CEILINGS} and {@link PER_CHUNK_BASELINE} stand; the
  * other three chunks did not move. Not
  * {@link REGRESSION_THIS_GATE_MUST_CATCH_BYTES}. No exemption was added.
+ *
+ * ## ⭐ RE-PINNED WHEN THE CHAT UI LEFT THE FIRST LOAD AGAIN (objectstack#37572, second cut)
+ *
+ * From 2,407,237 to 2,248,987: the reading 1,893,147 on this change's branch
+ * commit `483eaa34` (134 of 2653 chunks) plus
+ * {@link REGRESSION_THIS_GATE_MUST_CATCH_BYTES} / 2 = 355,840, the formula this
+ * file documents for a re-pin, ⛔ not rounded. The card's seat ruled the
+ * formula on its claim amendment (record 7243947617 on objectstack#37572): the
+ * cap is reset by the gate's own formula, and the "lower by the delta" form the
+ * two entries above used would have left the headroom of the blind band that
+ * let the regression below through.
+ *
+ * The control is `main` at `eef1cbfe4`, built in the same container by the
+ * same instrument (`CI=true pnpm exec vite build` in `apps/console`, reading
+ * `apps/console/dist/eager-closure.json`): 2,226,792 across 147 of 2633. It sat
+ * 327,444 over the previous {@link BASELINE} while this gate stayed green,
+ * because the ceiling carried 507,889 of headroom. Gzipped bytes:
+ *
+ *   | chunk                | `eef1cbfe4` | `483eaa34` |    delta |
+ *   |----------------------|------------:|-----------:|---------:|
+ *   | `plugin-chatbot`     |     236,909 |          — | -236,909 |
+ *   | `plugin-markdown`    |      69,180 |          — |  -69,180 |
+ *   | `index`              |     135,874 |    117,802 |  -18,072 |
+ *   | `browser` (qrcode)   |       8,804 |          — |   -8,804 |
+ *   | everything else      |   1,776,025 |  1,775,345 |     -680 |
+ *   | ⇒ aggregate          |   2,226,792 |  1,893,147 | -333,645 |
+ *
+ *   - `plugin-chatbot` / `plugin-markdown`: `packages/plugin-chatbot/src/core.ts`
+ *     re-exported `hitlContinuation` and `chat/questionSkip`, which the
+ *     `plugin-chatbot-core` group in `apps/console/vite.config.ts` did not list,
+ *     so they landed in `plugin-chatbot` and the eager core chunk imported it.
+ *     The group lists them now, and {@link evaluateLazyChatChunks} fails a
+ *     report that carries either chunk, whatever the aggregate says.
+ *   - `index`: the nine public auth pages and four dev harness pages in
+ *     `apps/console/src/App.tsx` load with their routes.
+ *   - `browser`: `qrcode` is imported on demand at its two eager call sites.
+ *
+ * Headroom 355,840 bytes = 0.50x {@link REGRESSION_THIS_GATE_MUST_CATCH_BYTES}
+ * over {@link BASELINE}.
+ *
+ * ⛔ What did not move: the four per-chunk rows. Across the two builds
+ * `vendor-objectstack` moved by -392, `framework` by -18, `ui-components` by
+ * +583 and `i18n-locale-en` by 0; every ceiling stayed in range, so
+ * {@link PER_CHUNK_GZIP_CEILINGS} and {@link PER_CHUNK_BASELINE} stand. Not
+ * {@link REGRESSION_THIS_GATE_MUST_CATCH_BYTES}. No exemption was added.
  */
-export const MAX_EAGER_CLOSURE_GZIP_BYTES = 2_407_237;
+export const MAX_EAGER_CLOSURE_GZIP_BYTES = 2_248_987;
 
 /**
  * The measurement the ceiling above was derived from. Exported so the two
@@ -1463,17 +1508,23 @@ export const BASELINE = Object.freeze({
   /**
    * `emitEagerClosureReport`'s `eagerGzipBytes` on this commit.
    *
-   * `003fde60` is objectstack#37572's branch commit, re-pinned with the
-   * ceiling it was lowered with (the objectstack#37572 entry on
-   * {@link MAX_EAGER_CLOSURE_GZIP_BYTES} carries its table and its `ce4d8c7d`
-   * control, ⛔ not restated here). It is a branch commit because the pull
-   * request's own diff is what moved the figure. The commit that re-pins this
-   * file and its unit test reaches no bundler input, so it cannot move the
-   * figure it pins.
+   * `483eaa34` is the branch commit of objectstack#37572's second cut,
+   * re-pinned with the ceiling it was lowered with (the "chat UI left the first
+   * load again" entry on {@link MAX_EAGER_CLOSURE_GZIP_BYTES} carries its table
+   * and its `eef1cbfe4` control, ⛔ not restated here). It is a branch commit
+   * because the pull request's own diff is what moved the figure. The commit
+   * that re-pins this file and its unit test reaches no bundler input, so it
+   * cannot move the figure it pins.
    *
-   * ⚠️ The paragraph below describes the reading this one superseded, the
-   * previous baseline `cc378e93` (1,982,059 across 85 of 2387 chunks), kept as
-   * its provenance.
+   * ⚠️ The paragraphs below describe the readings this one superseded, kept as
+   * their provenance: `003fde60` (1,899,348 across 123 of 2616 chunks,
+   * objectstack#37572's first cut, landed by the squash `50b4bf82`), and before
+   * it `cc378e93` (1,982,059 across 85 of 2387 chunks).
+   *
+   * `003fde60` was objectstack#37572's first branch commit, re-pinned with the
+   * ceiling it was lowered with (the first objectstack#37572 entry on
+   * {@link MAX_EAGER_CLOSURE_GZIP_BYTES} carries its table and its `ce4d8c7d`
+   * control).
    *
    * `cc378e93` is `main` in this repository, re-pinned with the ceiling it was
    * lowered with (the objectstack#25925 entry on
@@ -1653,10 +1704,10 @@ export const BASELINE = Object.freeze({
    * and not from `main` once it is squash-merged — the dead end objectui#9355
    * added `squashMerge` below to route around.
    */
-  gzipBytes: 1_899_348,
-  chunks: 123,
-  totalChunks: 2616,
-  commit: '003fde60',
+  gzipBytes: 1_893_147,
+  chunks: 134,
+  totalChunks: 2653,
+  commit: '483eaa34',
 
   /**
    * The squash merge that carried the reading above onto `main`, recorded when
@@ -1668,10 +1719,10 @@ export const BASELINE = Object.freeze({
    * objectui#11438, objectui#11717, objectui#11798, objectui#11854,
    * objectui#11939, objectui#12030 and objectui#13410, deliberately; and `null`
    * after objectstack#25925 because its reading was taken on `main` itself,
-   * which a `main` checkout resolves without a handle. ⭐ Back-filled for
-   * objectstack#37572: `003fde60` above is that pull request's branch commit,
-   * and `50b4bf82` is the squash that landed it on `main` (#37786), the tree a
-   * `main` checkout can build to re-check the reading. This field can only ever be BACK-FILLED: a squash sha does
+   * which a `main` checkout resolves without a handle. Back-filled once for
+   * objectstack#37572's first cut (`003fde60`, landed by the squash
+   * `50b4bf82`), and `null` again after its second cut moved the field above
+   * onto the branch commit `483eaa34`, whose squash does not exist yet. This field can only ever be BACK-FILLED: a squash sha does
    * not exist until the pull request merges, so the change that re-pins the
    * field above ⛔ cannot write its own here. ⛔ Do not guess one: a wrong sha in
    * this position is worse than an absent one, because it RESOLVES, and a
@@ -1687,7 +1738,7 @@ export const BASELINE = Object.freeze({
    * that records what this constant carries as data reds on a back-fill, as it
    * was written to, and is re-pinned to two strings when that happens.
    */
-  squashMerge: '50b4bf82',
+  squashMerge: null,
 });
 
 /**
@@ -2692,12 +2743,15 @@ export const PER_CHUNK_GZIP_CEILINGS = Object.freeze({
  * range, and no ceiling moved. objectstack#25925 re-pinned the aggregate onto
  * `cc378e93` and `vendor-objectstack` with it, from the same build, when both
  * lines had drifted blind; the other three keys stayed in range and where they
- * were. objectstack#37572 re-pinned the aggregate onto BASELINE's `003fde60`
+ * were. objectstack#37572's first cut re-pinned the aggregate onto `003fde60`
  * and left every key where it was: across its two builds (`ce4d8c7d` and
  * `003fde60`) `vendor-objectstack` moved by −50,489, `framework` by −1 and
  * `ui-components` and `i18n-locale-en` by 0, every ceiling stayed in range,
  * and no ceiling moved, so `vendor-objectstack`'s `cc378e93` reading is no
- * longer the aggregate's. The aggregate is the later reading for every other key:
+ * longer the aggregate's. Its second cut re-pinned the aggregate onto
+ * BASELINE's `483eaa34` and again left every key where it was: across its two
+ * builds (`eef1cbfe4` and `483eaa34`) `vendor-objectstack` moved by −392,
+ * `framework` by −18, `ui-components` by +583 and `i18n-locale-en` by 0. The aggregate is the later reading for every other key:
  * `bbf6b02d9` (2026-09-13, objectui#9251) for `ui-components`, and `3f775eeb8`
  * for `framework`. ⚠️ `i18n-locale-en`'s commit was `755d34a5f` when it
  * was taken and the aggregate has moved on since, which is exactly why the two
