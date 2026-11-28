@@ -302,6 +302,71 @@ describe('a refused field removal names the views and forms that still show the 
     });
 });
 
+/**
+ * An authored `form` item (ADR-0159) editing `status`, and a CONTROL on
+ * another object whose form edits a field of the same name.
+ */
+const leadQuickForm = row('form', 'crm_lead.quick_edit', {
+    name: 'crm_lead.quick_edit',
+    object: 'crm_lead',
+    type: 'simple',
+    sections: [{ label: 'Main', fields: [{ field: 'name' }, { field: 'status' }] }],
+});
+const contactObject = row('object', 'crm_contact', { name: 'crm_contact', label: 'Contact', fields: FIELDS });
+const contactQuickForm = row('form', 'crm_contact.quick_edit', {
+    name: 'crm_contact.quick_edit',
+    object: 'crm_contact',
+    type: 'simple',
+    sections: [{ label: 'Main', fields: [{ field: 'status' }] }],
+});
+/** An old-shape form item, which the served `form` listing also serves, projected and marked. */
+const leadEntryItem = row('view', 'crm_lead.entry', {
+    name: 'crm_lead.entry',
+    object: 'crm_lead',
+    viewKind: 'form',
+    config: { type: 'simple', sections: [{ label: 'Main', fields: ['name', 'status'] }] },
+});
+
+describe('a refused field removal names the authored forms that still edit the field', () => {
+    it('names the authored form, as a `form`, beside the old-shape form view', async () => {
+        const err = await refusal([leadObject, leadForm, leadQuickForm], withoutStatus);
+        expect(err.code).toBe('DESTRUCTIVE_CHANGE');
+        expect(err.status).toBe(409);
+        const removed = err.issues.find((i: any) => i.code === 'field_removed' && i.field === 'status');
+        expect(removed.stillShownBy).toEqual([
+            { type: 'view', name: 'crm_lead_edit', where: ['sections[0].fields[1]'] },
+            { type: 'form', name: 'crm_lead.quick_edit', where: ['sections[0].fields[1]'] },
+        ]);
+        expect(removed.message).toContain('form "crm_lead.quick_edit"');
+    });
+
+    it('CONTROL: a form of another object editing a field of the same name is not named', async () => {
+        const err = await refusal([leadObject, contactObject, contactQuickForm], withoutStatus);
+        const removed = err.issues.find((i: any) => i.code === 'field_removed' && i.field === 'status');
+        expect(removed.stillShownBy).toEqual([]);
+    });
+
+    it('CONTROL: a form the `form` listing projects from an old-shape view is named once, as the view', async () => {
+        const { protocol } = makeKernel([leadObject, leadEntryItem]);
+        // The premise: the served `form` listing does serve the projection.
+        const forms = await protocol.getMetaItems({ type: 'form' });
+        expect(forms.items.map((i: any) => i.name)).toContain('crm_lead.entry');
+        const err = await refusalOf(protocol, withoutStatus);
+        const removed = err.issues.find((i: any) => i.code === 'field_removed' && i.field === 'status');
+        expect(removed.stillShownBy).toEqual([
+            { type: 'view', name: 'crm_lead.entry', where: ['config.sections[0].fields[1]'] },
+        ]);
+    });
+
+    it('produces a `form` entry the declared wire shape parses (DestructiveChangeIssueSchema)', async () => {
+        const err = await refusal([leadObject, leadQuickForm], withoutStatus);
+        for (const issue of err.issues) {
+            const parsed = DestructiveChangeIssueSchema.safeParse(issue);
+            expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
+        }
+    });
+});
+
 describe('a refused type change names the list-view filters whose operator no longer fits', () => {
     it('names the view filter whose text operator the new number type refuses', async () => {
         const err = await refusal([leadObject, leadList, leadForm], {
