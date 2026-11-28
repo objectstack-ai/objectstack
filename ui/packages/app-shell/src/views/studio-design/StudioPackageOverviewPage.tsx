@@ -38,7 +38,9 @@
  * customizations of <name>"), the history lists the pair's publishes, and the
  * revert discards the pair's pending changes. With no pair they act on the
  * open package. The revert is greyed only where nothing can be published (a
- * read-only package with no pair) or nothing is pending.
+ * read-only package with no pair) or nothing is pending. Until the surface
+ * has read what the open package is, none of the three reads or runs: a base
+ * is never read or exported in the moment before its pair is known.
  *
  * **Read-only, said to everyone** (objectstack#37687). Where nothing can be
  * published here, the Pending tab says why in words on the page, and the tab
@@ -242,7 +244,12 @@ export function StudioPackageOverviewPage({
   // history and the revert act on: the package's pair where it has one, the
   // package Pending and Publish act on; else the open package.
   const actionTarget = pairId ?? packageId;
-  const history = usePublishHistory(actionTarget, refreshKey, tab === 'history');
+  // The package's writable verdict and its pair come from the surface's one
+  // read of the package list. While the surface is still asking (`undefined`),
+  // what the three act on is not known yet: nothing is read from, or run
+  // against, a package that may turn out to be the base of a pair.
+  const targetKnown = writable !== undefined;
+  const history = usePublishHistory(actionTarget, refreshKey, tab === 'history' && targetKnown);
   // The distinct actors of the list as read; the directory is asked once for them.
   const historyActorIds = React.useMemo(
     () =>
@@ -287,7 +294,7 @@ export function StudioPackageOverviewPage({
       type="button"
       data-testid="studio-overview-export"
       data-target={actionTarget}
-      disabled={busy !== null}
+      disabled={busy !== null || !targetKnown}
       title={exportLabel}
       onClick={() =>
         void run('export', async () => {
@@ -468,10 +475,10 @@ export function StudioPackageOverviewPage({
               type="button"
               data-testid="studio-overview-revert"
               data-target={actionTarget}
-              aria-disabled={revertReason !== null || busy !== null ? true : undefined}
+              aria-disabled={revertReason !== null || busy !== null || !targetKnown ? true : undefined}
               aria-describedby={revertReason !== null ? revertReasonId : undefined}
               onClick={() => {
-                if (revertReason === null && busy === null) setRevertOpen(true);
+                if (revertReason === null && busy === null && targetKnown) setRevertOpen(true);
               }}
               className={OVERVIEW_BUTTON}
             >

@@ -420,8 +420,8 @@ describe('the Pending tab: the changes panel in place, wired as the top bar’s 
 // ---------------------------------------------------------------------------
 
 /** The page alone, with its address printed outside it. */
-function renderPage(entry = `/studio/${OWN}/overview`, props: Partial<StudioPackageOverviewPageProps> = {}) {
-  return render(
+function pageElement(entry = `/studio/${OWN}/overview`, props: Partial<StudioPackageOverviewPageProps> = {}) {
+  return (
     <MemoryRouter initialEntries={[entry]}>
       <StudioPackageOverviewPage
         packageId={OWN}
@@ -443,8 +443,12 @@ function renderPage(entry = `/studio/${OWN}/overview`, props: Partial<StudioPack
         {...props}
       />
       <Where />
-    </MemoryRouter>,
+    </MemoryRouter>
   );
+}
+
+function renderPage(entry = `/studio/${OWN}/overview`, props: Partial<StudioPackageOverviewPageProps> = {}) {
+  return render(pageElement(entry, props));
 }
 
 /**
@@ -853,9 +857,28 @@ describe('on a read-only package with a pair, Export, the history and the revert
     expect(screen.getByTestId('studio-overview-history-note')).toHaveTextContent(
       tFormat('engine.studio.overview.history.noteCustomizations', locale, { name: 'Vendor CRM' }),
     );
-    // Once the pair is known the base's publishes are not what is shown; the
-    // last read is the pair's.
-    expect(doors[doors.length - 1]).toBe(`GET /api/v1/packages/${PAIR}/commits`);
+    // The base's publishes are never asked for: the read waits until the
+    // surface knows what the open package is, and then it is the pair's.
+    expect(doors).toEqual([`GET /api/v1/packages/${PAIR}/commits`]);
+  });
+
+  it('while the surface is still asking what the package is, nothing is read or run; once it knows, only the pair is', async () => {
+    const asking = { packageId: INSTALLED, packageName: 'Vendor CRM', writable: undefined, pendingCount: 1 } as const;
+    const view = renderPage(`/studio/${INSTALLED}/overview?tab=history`, asking);
+    await headerNamed('Vendor CRM');
+    expect(screen.getByTestId('studio-overview-history-loading')).toBeInTheDocument();
+    expect(exportButton()).toBeDisabled();
+    expect(revertButton()).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(revertButton());
+    expect(screen.queryByTestId('studio-overview-revert-dialog')).toBeNull();
+    expect(doors).toEqual([]);
+
+    view.rerender(pageElement(`/studio/${INSTALLED}/overview?tab=history`, { ...asking, writable: false, pairId: PAIR }));
+    expect(await historyEntries()).toHaveLength(1);
+    expect(exportButton()).toBeEnabled();
+    expect(exportButton()).toHaveAttribute('data-target', PAIR);
+    expect(revertButton()).not.toHaveAttribute('aria-disabled');
+    expect(doors).toEqual([`GET /api/v1/packages/${PAIR}/commits`]);
   });
 
   it('the revert is offered while the pair has changes pending, and reverts the pair, never the base', async () => {
