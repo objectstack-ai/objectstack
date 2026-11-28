@@ -143,9 +143,9 @@ describe('objectstack#38048 — the card under the answer', () => {
     expect(within(list).getByTestId('draft-review-verdict')).toHaveAttribute('title', 'You may not read view drafts.');
     expect(within(invoice).queryByTestId('draft-review-verdict-at-save')).toBeNull();
 
-    const invoiceLink = within(invoice).getByRole('link', { name: 'Review the draft Invoice in Studio' });
+    const invoiceLink = within(invoice).getByRole('link', { name: 'Review the draft Invoice in App Studio' });
     expect(invoiceLink).toHaveAttribute('href', '/studio/acme/metadata/object/acme_invoice?review=1');
-    expect(within(flow).getByRole('link', { name: 'Review the draft close_invoices in Studio' })).toHaveAttribute(
+    expect(within(flow).getByRole('link', { name: 'Review the draft close_invoices in App Studio' })).toHaveAttribute(
       'href',
       '/studio/billing/metadata/flow/close_invoices?review=1',
     );
@@ -156,8 +156,8 @@ describe('objectstack#38048 — the card under the answer', () => {
     const card = screen.getByTestId('draft-review-card');
     const changes = within(card).getAllByTestId('draft-review-changes-link');
     expect(changes.map((a) => [a.getAttribute('aria-label'), a.getAttribute('href')])).toEqual([
-      ['Review and publish the drafts of package acme in Studio', '/studio/acme/data?changes=review'],
-      ['Review and publish the drafts of package billing in Studio', '/studio/billing/data?changes=review'],
+      ['Review and publish the drafts of package acme in App Studio', '/studio/acme/data?changes=review'],
+      ['Review and publish the drafts of package billing in App Studio', '/studio/billing/data?changes=review'],
     ]);
     expect(within(card).getByTestId('draft-review-omitted')).toHaveTextContent('+4 more');
   });

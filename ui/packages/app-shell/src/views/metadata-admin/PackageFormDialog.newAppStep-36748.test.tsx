@@ -270,7 +270,7 @@ describe('PackageFormDialog with a new-app step: one confirm creates the package
     // (objectstack#37456: the package row's first control, beside the switcher).
     const row = await screen.findByTestId('studio-package-row', undefined, { timeout: 8000 });
     await waitFor(
-      () => expect(within(row).getByTestId('studio-package-back')).toHaveAccessibleName('Leave Studio and go back to Visits'),
+      () => expect(within(row).getByTestId('studio-package-back')).toHaveAccessibleName('Leave App Studio and go back to Visits'),
       { timeout: 8000 },
     );
     expect(within(row).getByTestId('studio-pkg-switcher-name')).toHaveTextContent('Visits');
@@ -383,7 +383,7 @@ describe('CreatePackageDialog: ticked creates the package and its app; unticked 
     // and with an app the way back names it (objectstack#37456).
     const row = await screen.findByTestId('studio-package-row', undefined, { timeout: 8000 });
     await waitFor(
-      () => expect(within(row).getByTestId('studio-package-back')).toHaveAccessibleName('Leave Studio and go back to Visits'),
+      () => expect(within(row).getByTestId('studio-package-back')).toHaveAccessibleName('Leave App Studio and go back to Visits'),
       { timeout: 8000 },
     );
     expect(within(row).getByTestId('studio-pkg-switcher-name')).toHaveTextContent('Visits');
@@ -406,7 +406,7 @@ describe('CreatePackageDialog: ticked creates the package and its app; unticked 
     const row = await screen.findByTestId('studio-package-row', undefined, { timeout: 8000 });
     const packageId = String((srv.writes[0].body?.manifest as Record<string, unknown>).id);
     await waitFor(() => expect(within(row).getByTestId('studio-pkg-switcher-name')).toHaveTextContent('Shared parts'), { timeout: 8000 });
-    expect(within(row).getByTestId('studio-package-back')).toHaveAccessibleName('Leave Studio and go back to your apps');
+    expect(within(row).getByTestId('studio-package-back')).toHaveAccessibleName('Leave App Studio and go back to your apps');
     expect(packageId).toMatch(/shared-parts$/);
   });
 
@@ -465,11 +465,13 @@ function mounts(component: string): string[] {
 }
 
 describe('every create-package door offers 「同时创建应用」 (objectstack#37134)', () => {
-  it('Setup → Packages (its button and the `?new=package` door), the resource list and Studio’s package switcher (objectstack#37456) mount CreatePackageDialog', () => {
+  // The resource list's door moved into the create ask's "New package…"
+  // (objectstack#38149), which the list, the editor and the app creates mount.
+  it('Setup → Packages (its button and the `?new=package` door), the create ask (objectstack#38149) and Studio’s package switcher (objectstack#37456) mount CreatePackageDialog', () => {
     const doors = mounts('CreatePackageDialog').map((m) => m.split(':')[0]);
     expect(doors.sort()).toEqual([
+      'views/metadata-admin/PackageCreateAsk.tsx',
       'views/metadata-admin/PackagesPage.tsx',
-      'views/metadata-admin/ResourceListPage.tsx',
       'views/studio-design/StudioPackageSwitcher.tsx',
     ]);
   });
