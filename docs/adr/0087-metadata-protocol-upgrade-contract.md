@@ -1,6 +1,6 @@
 # ADR-0087: Metadata protocol upgrades for AI consumers — conversion over notification, executable migrations, machine-verifiable upgrades
 
-**Status**: Accepted (2026-07-04, #2582) · trued up to as-built 2026-07-15 (see Addendum) · **Amended** (2026-09-30, #20390 ruling A — the artifact-ingestion window decides per entry by each retired conversion's `retiredAfter`; see the amendment note under the 2026-09-13 addendum's window bullet) · **Amended** (2026-10-09, #22449 ruling B′ — the two D4 projections, the per-major section of `spec-changes.json` and the protocol upgrade guide, are generated at publish rather than committed; see the amendment note under D4, which says what is generated where and where each part landed, and the struck clauses in the P2 phase-status bullet) · **Amended** (2026-10-13, #23038 — the artifact-ingestion window's third disjunct, landed as `58f5c90999`: a floor that is the first release of a major replays that major's conversion step, verdict `'converted-major-step'`; see the 2026-10-13 amendment note under the 2026-09-13 addendum's window bullet) · **Amended** (2026-10-27, #26220, the maintainer's decision A: D8's predicate 4 gains an index-signature limb, and D9's predicate 1 maps a `src/index.tsx` source entry; see the 2026-10-27 amendment notes under D8's predicate 4 and under D9's unmappable-entry paragraph) · **Amended** (2026-10-27, #26220, ruling A on PR #26365, comment `6439038287` — D9 gains a whole-package operand, `<package>#*`, for a published package deleted at HEAD; see the second 2026-10-27 amendment note under D9's unmappable-entry paragraph) · **Amended** (2026-11-14, #30598, the maintainer's decision A narrowed, record `6885400963` — D9's three operands take a literal subpath key of the `exports` map, `<package>/<subpath>#…`, and a wildcard key is refused by name; see the 2026-11-14 amendment note under D9's unmappable-entry paragraph) · **Amended** (2026-10-26, #25767 ruling D2 = A, scoped by ruling 6434038284 of 2026-10-27 — a retirement kit (the `retiredKey()` tombstone and its D2 conversion with fixtures) lives one protocol major after the one it retired in and is then removed; a removed key is refused as a strict unknown key whose refusal names the protocol upgrade guide; the kit ages out, the chain's step stays, and the support floor stays 16; see the 2026-10-26 addendum, which also amends the "never deleted" wording in D2 and the conversion "forever" in the 2026-07-31 and 2026-09-13 addenda)
+**Status**: Accepted (2026-07-04, #2582) · trued up to as-built 2026-07-15 (see Addendum) · **Amended** (2026-09-30, #20390 ruling A — the artifact-ingestion window decides per entry by each retired conversion's `retiredAfter`; see the amendment note under the 2026-09-13 addendum's window bullet) · **Amended** (2026-10-09, #22449 ruling B′ — the two D4 projections, the per-major section of `spec-changes.json` and the protocol upgrade guide, are generated at publish rather than committed; see the amendment note under D4, which says what is generated where and where each part landed, and the struck clauses in the P2 phase-status bullet) · **Amended** (2026-10-13, #23038 — the artifact-ingestion window's third disjunct, landed as `58f5c90999`: a floor that is the first release of a major replays that major's conversion step, verdict `'converted-major-step'`; see the 2026-10-13 amendment note under the 2026-09-13 addendum's window bullet) · **Amended** (2026-10-27, #26220, the maintainer's decision A: D8's predicate 4 gains an index-signature limb, and D9's predicate 1 maps a `src/index.tsx` source entry; see the 2026-10-27 amendment notes under D8's predicate 4 and under D9's unmappable-entry paragraph) · **Amended** (2026-10-27, #26220, ruling A on PR #26365, comment `6439038287` — D9 gains a whole-package operand, `<package>#*`, for a published package deleted at HEAD; see the second 2026-10-27 amendment note under D9's unmappable-entry paragraph) · **Amended** (2026-11-14, #30598, the maintainer's decision A narrowed, record `6885400963` — D9's three operands take a literal subpath key of the `exports` map, `<package>/<subpath>#…`, and a wildcard key is refused by name; see the 2026-11-14 amendment note under D9's unmappable-entry paragraph) · **Amended** (2026-10-26, #25767 ruling D2 = A, scoped by ruling 6434038284 of 2026-10-27 — a retirement kit (the `retiredKey()` tombstone and its D2 conversion with fixtures) lives one protocol major after the one it retired in and is then removed; a removed key is refused as a strict unknown key whose refusal names the protocol upgrade guide; the kit ages out, the chain's step stays, and the support floor stays 16; see the 2026-10-26 addendum, which also amends the "never deleted" wording in D2 and the conversion "forever" in the 2026-07-31 and 2026-09-13 addenda) · **Amended** (2026-11-28, #37447 and its ADR half #38328, the maintainer's decision 「新增第八类」 of 2026-11-26, recorded on PR #37433 as comment `7183687803` — the changeset disposition vocabulary gains an eighth category, `runtime-member-retyped`, for a member that stays on a published type while its declared type changes; it is D9's sibling, proven by the compiler at both revisions, and D8's predicate 4 gains no limb for it; see the 2026-11-28 addendum, D10, and the 2026-11-28 note under D8's predicate 4)
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0059](./0059-third-party-backward-compatibility-gates.md) (layered backward-compat gates — this ADR is its consumer-facing sequel), [ADR-0078](./0078-no-silently-inert-metadata.md) (no declarable-but-unenforced metadata — the un-checked `engines.protocol` is exactly this class), [ADR-0025](./0025-plugin-package-distribution.md) (§3.2 `engines.protocol` / `engines.platform` compatibility ranges, §3.10 #3 protocol-first check order), [ADR-0033](./0033-ai-assisted-metadata-authoring.md) (the authoring population this ADR designs for), [ADR-0049](./0049-no-unenforced-security-properties.md) (enforce-or-remove), [ADR-0054](./0054-runtime-proof-for-authorable-surface.md) (prove-it-runs), AGENTS.md Prime Directive #12 (contract-first, no consumer-side dialect fallbacks — §"Why the conversion layer does not violate PD #12" draws the line)
 **Consumers**: `@objectstack/spec` (protocol version constant, conversion layer, deprecation/change registries), `@objectstack/cli` (`validate`, `doctor`, `migrate meta`), the runtime metadata loader (handshake + conversion), `@objectstack/mcp` (the AI-native change/migration surface), `@objectstack/create-objectstack`, the Release workflow, and every third-party consumer — whose maintainer is assumed to be an **AI agent**
@@ -754,6 +754,7 @@ gate's log and its `--list` output.
 <!-- adr-0087: not-required (runtime-export-retired <package>#<Export>[, ...]) <why> -->
 <!-- adr-0087: not-required (runtime-export-retired <package>#<Type>.<member>[, ...]) <why> -->
 <!-- adr-0087: not-required (runtime-export-retired <package>#*) <why> -->
+<!-- adr-0087: not-required (runtime-member-retyped <package>#<Type>.<member>[, ...]) <why> -->
 ```
 
 **The vocabulary is closed, and every exemption is re-verified on every run** — an
@@ -772,14 +773,17 @@ refuses it; whether the fix is written as an arrow, a table or a sentence does n
 change that. The fix is a `registered` semantic entry, one file under
 `packages/spec/src/migrations/entries/semantic/`, or a category resting on a checked
 fact when one is true: `already-registered`, `unpublished`, `runtime-interface-only`,
-`type-surface-only`, `runtime-export-retired`. If the change refuses nothing an author
+`type-surface-only`, `runtime-export-retired` and, since 2026-11-28,
+`runtime-member-retyped`. If the change refuses nothing an author
 could write, the `Metadata-protocol:` line is what is wrong, not the disposition.
 `added`, `semantic` and `none` keep the exemption, and a changeset already breaking
 at the branch point is inherited and never re-judged); `runtime-interface-only` is
 the subject of the rest of this addendum; `type-surface-only` — the sixth, added
-2026-08-30 — is the subject of the addendum after it; and `runtime-export-retired` —
+2026-08-30 — is the subject of the addendum after it; `runtime-export-retired` —
 the seventh, added 2026-10-12, whose whole-package operand `<package>#*` was added
-2026-10-27 (#26220) — is the subject of the addendum after that. The checks live in
+2026-10-27 (#26220) — is the subject of the addendum after that; and
+`runtime-member-retyped` — the eighth, added 2026-11-28 (#37447) — is the subject of
+the addendum after that one. The checks live in
 [`scripts/check-adr-0087-registration.mjs`](../../scripts/check-adr-0087-registration.mjs),
 which is also where each one's measured history is written down.
 
@@ -1024,6 +1028,12 @@ four; it is the reason the other three are allowed to skip the prescription refu
 at all. A regression pin in the gate's `--self-test` asserts that the #6048 shape is
 refused by predicate 4 specifically, so the founding case can never become
 claimable.
+
+> **2026-11-28 note** (#37447) — a member of a published type retyped from one concrete
+> type to another (PR #37433: `AuthClient.updateUser` in `@object-ui/auth`,
+> `Promise<AuthUser>` to `Promise<void>`) is refused by predicate 4, and the maintainer's
+> decision 「新增第八类」 gave that class a category of its own, `runtime-member-retyped`
+> (the eighth; see D10), instead of a limb here. Predicate 4 reads exactly as it did.
 
 #### What this does not decide
 
@@ -1313,6 +1323,143 @@ refused rather than assumed.
 **The detector.** `no-migration-prescription`'s refusal and the detector's arrow rule
 are unchanged; the arrowless line stays outside the detector's reach, stated as such
 in the gate's residual-blind-spot paragraph, and is read only by this category.
+
+## Addendum (2026-11-28) — the eighth category: a published runtime MEMBER retyped (#37447)
+
+The vocabulary above gained an eighth answer:
+
+```text
+<!-- adr-0087: not-required (runtime-member-retyped <package>#<Type>.<member>[, ...]) <why> -->
+```
+
+Provenance: the maintainer's decision 「新增第八类」 on a decision card (2026-11-26T05:38Z)
+that asked 「已发布 TS 类型从具体类型收窄，ADR-0087 用哪个处置类别？」. The card's text for that
+option is 「ADR-0087 增补 runtime-member-retyped，另开受管卡教门禁；#37433 保持 draft，等门禁卡合并后带新标记落地」.
+It is recorded on PR #37433 as comment `7183687803` and in the body of #37447.
+
+### The dead end it closes
+
+The worked example is PR #37433. `AuthClient.updateUser` in `@object-ui/auth` declared
+`Promise<AuthUser>` while the server answers a receipt, and the member now declares
+`Promise<void>`. The member stays on a published type and its declared type moves from
+one concrete type to another, so the changeset declares `**BREAKING**` truthfully and
+owes the FROM → TO line a breaking changeset carries. Measured at `4cb162bfb9`, with
+that PR's diff (head `ac218b2489`) applied to it and driven through the shipping gate
+under each disposition:
+
+| disposition | outcome |
+|---|---|
+| `registered` | refused — no id is new in the diff, and none could honestly be written: `objectstack migrate meta` has nothing to rewrite in a caller's code. |
+| `not-required (already-registered <id>)` | admitted on any id that pre-dates the merge base, the door D8's table records: the gate checks that the id resolves and is old, never that the entry covers this change. No entry does. |
+| `not-required (unpublished)` | refused — `@object-ui/auth` publishes. |
+| `not-required (type-surface-only …)` | refused by predicate 4, under the bare and the dotted spelling alike — the return annotation was already concrete at the merge base (`Promise<AuthUser>`). |
+| `not-required (runtime-export-retired …)` | refused by predicate 1 — `AuthClient` still has the member at HEAD, so nothing retired. |
+| `not-required (no-migration-prescription)` | refused when the fix is written as a labelled `FROM → TO` arrow line, which the detector reads. Admitted on the PR's own body, which writes the pair as `FROM:` and `TO:` on two lines, and on an arrowless `FROM … TO …` line: the detector reads neither. |
+| `not-required (runtime-interface-only …)` | the same two outcomes — it inherits that refusal, and its four predicates read the symbol at HEAD and say nothing about what changed. |
+
+So a changeset that writes its fix where the detector reads it has no category that is
+true of it, and one that does not is held by a detector **miss**: the shape D7 retires,
+and the one D9 closed for a retirement. D8's exit stays shut as well, because the refusal
+by predicate 4 is the one D8 says is never weakened.
+
+### D10 — a published runtime member that is kept and retyped is compiler-carried, and the gate proves the retyping with the compiler
+
+The channel argument is D7's, D8's and D9's: the affected party is a TypeScript
+consumer, and the compiler reports the break at their own site. Measured on the worked
+example's shape, that is `TS2339` at a caller that reads the result and `TS2322` at a
+host that passes in its own implementation. The ledger has no metadata to rewrite.
+
+**The category is D9's sibling.** What D9 proves about a member that left, this category
+proves about a member that stayed. It takes D9's member operand, D9's compiler reading of
+the package's published entry at both revs, and D9's predicates 2 and 3. Only predicate 1
+is its own.
+
+**Operands.** `<package>#<Type>.<member>` names a member of a type the package's
+published entry exports, in the canonical spelling D9 fixed, and
+`<package>/<subpath>#<Type>.<member>` names one behind a literal subpath key of the
+`exports` map, read as D9's 2026-11-14 amendment reads that key. A member is the only
+operand. `<package>#<Export>` and `<package>#*` are refused by name: the decision is
+about a member that is kept, and an export or a package that left the entry is
+`runtime-export-retired`.
+
+An author may claim the category when, for every operand, all three of these hold —
+re-verified on every run and checked by name (`present-at-both-type-differs`,
+`no-metadata-surface`, `from-operands-named`):
+
+1. **present-at-both-type-differs** — the type is exported by the package's published
+   entry at the merge base and at HEAD, the member is on it at both
+   (`getPropertiesOfType`), and the member's declared type differs between the two. The
+   reading is D9's predicate 1 reading: the TypeScript compiler, a Program over the
+   package's source entry at each rev, with the entry located as D9 locates it and an
+   unmappable one refused as D9 refuses it. The declared type is the type the checker
+   prints for the member, with whether the member is optional, and the two printings are
+   compared as text. The Program is compiled with `strictNullChecks`, so `| null` and
+   `| undefined` are part of what is compared. Refused, never guessed: a member that is
+   gone at HEAD (it was retired, and the refusal names `runtime-export-retired`), a
+   member the diff adds (nothing published was retyped), and a member whose declaration
+   names a type the reader cannot resolve at either rev, since two unresolved names print
+   alike.
+2. **no-metadata-surface** — D9's predicate 2, asked at **both** revs because the
+   operand exists at both: neither the type nor the member is declared in a `*.zod.ts`,
+   under `packages/spec/src/contracts/` or in an object definition, the type is not a
+   Zod projection, and no metadata surface references it in code.
+3. **from-operands-named** — D9's predicate 3, unchanged: the FROM → TO block names
+   **exactly** the named operands, each spelled `Type.member` as in the marker. Every
+   FROM operand is a named one, and every named one has a FROM side.
+
+**It inherits the `no-migration-prescription` refusal, as D9 does.** Predicate 3 reads
+the FROM side of every rewrite the body writes, sets exactly those lines aside and runs
+the same prescription detector over what is left, and anything it still finds is
+refused. Nothing the detector refuses today becomes claimable unless every operand it
+rests on was proven retyped by predicate 1 and clear of metadata by predicate 2.
+`type-surface-only` stays the only category exempt from that refusal.
+
+**It does not go through D8's text walker.** `type-surface-only` finds a member by a
+structural walk over a masked projection of one file, which is why its reference is
+`<path>#<a>.<b>.<member>`. This category names the package and asks the compiler for the
+member on the exported type, so no file is named and no source text is walked.
+
+⛔ **D8's predicate 4 is not weakened.** The decision adds a category instead of a limb.
+A concrete base is still refused under `type-surface-only`, by predicate 4 and with the
+founding-case refusal, and the gate's `--self-test` keeps asserting that on the worked
+example's own shape: a concretely typed arrow property retyped is not narrowed-from-erased.
+The maintainer's ruling of 2026-08-30 (#13080), 「豁免的安全性由谓词④承载,保持豁免是收窄而非洞」,
+stands as written. This category needs no such payment, because it is not exempt from the
+prescription refusal.
+
+**D9's deviation carries over with its machinery.** A merge base has no build output,
+so the member is read on the **source** entry that generates the public `.d.ts`, not on
+the `.d.ts` itself.
+
+### The worked example under this category
+
+By the decision, PR #37433 lands carrying this category's marker: one marker,
+`runtime-member-retyped @object-ui/auth#AuthClient.updateUser`, and its fix written in a
+shape predicate 3 reads, with `AuthClient.updateUser` on the FROM side. Its body at head
+`ac218b2489` writes the pair as `FROM:` and `TO:` on two lines, which predicate 3 names
+and refuses rather than reads, so that pair becomes one `FROM … TO …` line.
+
+### What this does not decide
+
+**The direction of the change.** The predicate is "differs". Whether the new type is
+narrower, and whether a given consumer stops compiling, is the compiler's to deliver at
+the consumer's own site. The changeset declared the break; the gate proves that the named
+member's declared type is not what it was.
+
+**A change inside a type the member names.** The comparison is of the member's own
+printed type. A member that still declares `Promise<AuthUser>` was not retyped when
+`AuthUser` changed shape; the member of `AuthUser` that changed is the operand to name.
+
+**Whether the HEAD type is the right type.** As under D8, that is a question about a
+producer, settled by driving it.
+
+**An export itself, a wildcard subpath key or a static member.** An exported function or
+constant whose own declared type changed is not a member of an exported type and is not
+read; that waits for its own case. The bounds on a subpath key and on a class's static
+side are D9's.
+
+**The completeness of the claim.** Like every category above, the gate judges the
+operands named, not every member the diff retyped.
 
 ## Addendum (2026-09-13) — the artifact-ingestion door opens a versioned window (#12772)
 
