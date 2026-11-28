@@ -1,7 +1,7 @@
 # Blank Starter
 
 An ObjectStack environment that starts with companies, the people at them,
-and the platform's tasks and notes in one menu — yours to change.
+help articles, and the platform's tasks and notes in one menu — yours to change.
 
 ## Getting started
 
@@ -29,8 +29,8 @@ curl -b cookies.txt "http://localhost:3000/api/v1/data/<your_object>"
 
 ## What this project starts with
 
-The same companies and contacts as the platform's Starter app, as source you
-own:
+The same companies, contacts and help articles as the platform's Starter app,
+as source you own:
 
 - `src/objects/company.object.ts` — **Company**: a company the organization
   works with (a customer, a prospect, a partner, a supplier), with its type,
@@ -38,9 +38,15 @@ own:
 - `src/objects/contact.object.ts` — **Contact**: a person at one of those
   companies, with a job title, an influence, an email and a phone. A contact
   is not a user and never signs in.
+- `src/objects/article.object.ts` — **Article**: a help article (a how-to, a
+  common question or a reference page) with a Markdown body, a category and a
+  status; `src/data/articles.ts` seeds four sample articles, one a draft, and
+  `src/translations/` labels them in English and Simplified Chinese.
 - `src/views/company.view.ts`, `src/views/contact.view.ts` — a grid of every
-  record and a board (companies by type, contacts by influence).
-- `src/apps/main.app.ts` — the menu: Companies, Contacts, Tasks and Notes.
+  record and a board (companies by type, contacts by influence);
+  `src/views/article.view.ts` — a grid of every article.
+- `src/apps/main.app.ts` — the menu: Companies, Contacts, Articles, Tasks and
+  Notes.
 
 **Tasks and Notes are the platform's own objects** (`sys_task`, `sys_note`),
 which every environment carries. This project declares no copy of them: the
@@ -48,7 +54,9 @@ menu points at them, so they stay when your app changes or goes, and a task or
 a note never changes who may see the record it is about.
 
 Change any of it freely: rename a field, add one, or replace both objects with
-your own. To remove companies and contacts entirely:
+your own. To remove companies and contacts entirely (help articles go the same
+way: their object, view, menu entry, `src/data/articles.ts` and the
+`src/translations/` entries):
 
 1. Delete `src/objects/company.object.ts` and `src/objects/contact.object.ts`
    and their export lines in `src/objects/index.ts`.
@@ -57,7 +65,8 @@ your own. To remove companies and contacts entirely:
    entries in `src/apps/main.app.ts` (put your own objects there instead —
    see [The Console](#the-console) below).
 3. Point `starter.test.ts` at your own objects (rename the file to match). It
-   imports `Company` and `Contact`, so it stops compiling until you do.
+   imports `Company`, `Contact` and `Article`, so it stops compiling until you
+   do.
 4. Run `pnpm validate` and `pnpm test`.
 
 ## The Console
@@ -65,11 +74,12 @@ your own. To remove companies and contacts entirely:
 `pnpm dev` also serves the admin Console at `http://localhost:3000/_console/`,
 and prints the link on boot. Open it and you will see this project's app,
 **Main**, beside the platform's own apps (Setup, Account), with Companies,
-Contacts, Tasks and Notes in its menu.
+Contacts, Articles, Tasks and Notes in its menu.
 
 **An object appears in Console navigation only when an app lists it.**
-`src/apps/main.app.ts` lists companies and contacts, and
-`src/views/company.view.ts` and `src/views/contact.view.ts` draw their lists. A package whose manifest type is `app` holds at most one app,
+`src/apps/main.app.ts` lists companies, contacts and articles, and
+`src/views/company.view.ts`, `src/views/contact.view.ts` and
+`src/views/article.view.ts` draw their lists. A package whose manifest type is `app` holds at most one app,
 so `main.app.ts` is the one: to show another object, add a navigation entry for
 it to that app's `navigation` (a `group` entry with children nests them) rather
 than a second app, and give it a list view. `objectstack generate view OBJECT`
@@ -100,11 +110,13 @@ for OAuth, API keys, and which objects/actions become tools.
 
 - `objectstack.config.ts` — environment manifest (objects, API, plugins), and
   the wiring for every directory below
-- `src/objects/` — object definitions (one file per object): companies and
-  contacts, described [above](#what-this-project-starts-with)
+- `src/objects/` — object definitions (one file per object): companies,
+  contacts and articles, described [above](#what-this-project-starts-with)
 - `src/apps/` — the app, `main.app.ts`, described in
-  [The Console](#the-console); `src/views/` — the companies' and contacts'
-  list views
+  [The Console](#the-console); `src/views/` — the companies', contacts' and
+  articles' list views
+- `src/data/` — sample rows, seeded on each boot; `src/translations/` — labels
+  in the locales the config's `i18n` block lists
 - `src/actions/`, `src/flows/`, `src/dashboards/`, `src/skills/`,
   `src/picklists/`, `src/security/` (permission sets), `src/datasets/`
   (analytics datasets) — empty to start. Each directory's `index.ts`
@@ -169,8 +181,8 @@ record. See `AGENTS.md` for the full convention.
 `pnpm test` checks what the app *does*. `starter.test.ts` boots this app's
 stack in-process with `bootStack` from `@objectstack/verify` (in-memory
 database, no server) and asserts business facts through its handle: a company
-without a name is refused, a contact belongs to a company, and the menu lists
-Companies, Contacts, Tasks and Notes. Write your own the same way: `stack.hooks.run` makes a real
+without a name is refused, a contact belongs to a company, the sample articles
+are loaded, and the menu lists Companies, Contacts, Articles, Tasks and Notes. Write your own the same way: `stack.hooks.run` makes a real
 write through validation, permissions and hooks, and the same handle runs flows
 and actions, seeds fixtures and reads rows as a given user.
 

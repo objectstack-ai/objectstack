@@ -9,6 +9,8 @@ import * as skills from './src/skills';
 import * as picklists from './src/picklists';
 import * as permissions from './src/security';
 import * as datasets from './src/datasets';
+import * as data from './src/data';
+import * as translations from './src/translations';
 
 // Every value a barrel exports, as the list a stack key takes: typed by what
 // the barrel exports, and an empty list while it exports nothing yet.
@@ -81,4 +83,17 @@ export default defineStack({
   picklists: exportsOf(picklists),
   permissions: exportsOf(permissions),
   datasets: exportsOf(datasets),
+
+  // Sample rows (src/data/): each boot inserts a row that is missing and
+  // leaves one that exists as it is.
+  data: exportsOf(data),
+
+  // Labels in each locale the app supports (src/translations/). A user sees
+  // their own locale, and English where a label has no translation.
+  i18n: {
+    defaultLocale: 'en',
+    supportedLocales: ['en', 'zh-CN'],
+    fallbackLocale: 'en',
+  },
+  translations: exportsOf(translations),
 });
