@@ -75,10 +75,10 @@ export async function saveSharedImportMapping(
   } catch (err) {
     if (isRuntimeCreateNotSaved(err)) {
       if (err.reason === 'cancelled') return null;
-      if (err.reason === 'system-app') throw new Error(t('console.objectView.sharedMappingSystemApp'));
-      throw new Error(err.message);
+      if (err.reason === 'system-app') throw Object.assign(new Error(t('console.objectView.sharedMappingSystemApp')), { cause: err });
+      throw Object.assign(new Error(err.message), { cause: err });
     }
-    throw new Error(formatMetadataError(err));
+    throw Object.assign(new Error(formatMetadataError(err)), { cause: err });
   }
   if (outcome === 'pending-draft') {
     throw new Error(t('console.objectView.sharedMappingDraftPending', { name: draft.name }));
