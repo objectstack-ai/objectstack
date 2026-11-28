@@ -1360,8 +1360,6 @@ const fr = {
     manageViewsDescription: "Réorganiser, renommer, épingler ou supprimer toutes les vues de cet objet.",
     searchViews: "Rechercher des vues",
     addNewView: "Ajouter une nouvelle vue",
-    // objectstack#35624 — a new view the app's customization package could not take.
-    savedOutsideApp: "Cette vue a été enregistrée comme brouillon en dehors de cette application, car le package de personnalisation de l’application ne peut pas être utilisé ici. La barre de brouillons de cette application ne la compte pas et ne la publie pas : publiez-la depuis l’accueil.",
     done: "Terminé",
     noViewsFound: "Aucune vue ne correspond à votre recherche.",
     // objectstack#27594 — the list title's view switcher.
@@ -4160,8 +4158,6 @@ const fr = {
       settings: "Paramètres du rapport",
       pendingDraft: "Ce rapport a des modifications non publiées. Publiez-les ou supprimez-les ci-dessus, puis enregistrez.",
       nameTaken: "Tous les identifiants dérivés de ce nom sont déjà pris. Donnez un autre nom au rapport, puis enregistrez.",
-      // objectstack#36906 — a report made from Studio's report list that could not be saved in the app's package.
-      savedOutsideApp: "Ce rapport a été enregistré hors du package de l’application, car le package de personnalisation de l’application ne peut pas être utilisé ici. La liste Studio ne l’affiche donc pas.",
       adminOnlyTitle: "Seuls les administrateurs de l’espace de travail peuvent créer des rapports",
       adminOnly: "Un rapport est partagé avec tout l’espace de travail ; c’est donc un administrateur qui le crée.",
       designModeOnTitle: "Terminez d’abord la conception de la mise en page",

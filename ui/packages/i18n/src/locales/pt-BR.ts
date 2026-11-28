@@ -1360,8 +1360,6 @@ const pt = {
     manageViewsDescription: "Reordenar, renomear, fixar ou excluir todas as exibições deste objeto.",
     searchViews: "Pesquisar exibições",
     addNewView: "Adicionar nova exibição",
-    // objectstack#35624 — a new view the app's customization package could not take.
-    savedOutsideApp: "Esta exibição foi salva como rascunho fora deste aplicativo, porque o pacote de personalização do aplicativo não pode ser usado aqui. A barra de rascunhos deste aplicativo não a conta nem a publica: publique-a pela página inicial.",
     done: "Concluído",
     noViewsFound: "Nenhuma exibição corresponde à sua pesquisa.",
     // objectstack#27594 — the list title's view switcher.
@@ -4159,8 +4157,6 @@ const pt = {
       settings: "Configurações do relatório",
       pendingDraft: "Este relatório tem alterações não publicadas. Publique ou descarte-as acima e depois salve.",
       nameTaken: "Todos os identificadores gerados a partir deste nome já estão em uso. Dê outro nome ao relatório e salve.",
-      // objectstack#36906 — a report made from Studio's report list that could not be saved in the app's package.
-      savedOutsideApp: "Este relatório foi salvo fora do pacote do app, porque o pacote de personalização do app não pode ser usado aqui, então a lista do Studio não o mostra.",
       adminOnlyTitle: "Somente administradores do espaço de trabalho podem criar relatórios",
       adminOnly: "Um relatório é compartilhado com todo o espaço de trabalho, por isso um administrador o cria.",
       designModeOnTitle: "Termine primeiro de projetar o layout",

@@ -1465,8 +1465,6 @@ const ar = {
     manageViewsDescription: "إعادة ترتيب جميع طرق عرض هذا الكائن أو إعادة تسميتها أو تثبيتها أو حذفها.",
     searchViews: "البحث في العروض",
     addNewView: "إضافة عرض جديد",
-    // objectstack#35624 — a new view the app's customization package could not take.
-    savedOutsideApp: "حُفظ هذا العرض كمسودة خارج هذا التطبيق، لأنه لا يمكن استخدام حزمة تخصيص التطبيق هنا. لا يحتسبه شريط مسودات هذا التطبيق ولا ينشره: انشره من الصفحة الرئيسية.",
     done: "تم",
     noViewsFound: "لا توجد عروض تطابق بحثك.",
     // objectstack#27594 — the list title's view switcher.
@@ -4426,8 +4424,6 @@ const ar = {
       settings: "إعدادات التقرير",
       pendingDraft: "يحتوي هذا التقرير على تغييرات غير منشورة. انشرها أو تجاهلها في الأعلى، ثم احفظ.",
       nameTaken: "كل المعرّفات المشتقة من هذا الاسم مستخدمة بالفعل. أعطِ التقرير اسمًا آخر ثم احفظ.",
-      // objectstack#36906 — a report made from Studio's report list that could not be saved in the app's package.
-      savedOutsideApp: "حُفظ هذا التقرير خارج حزمة التطبيق، لأنه لا يمكن استخدام حزمة تخصيص التطبيق هنا، لذا لا تعرضه قائمة Studio.",
       adminOnlyTitle: "يمكن لمسؤولي مساحة العمل فقط إنشاء التقارير",
       adminOnly: "التقرير مشترك مع الجميع في مساحة العمل، لذا ينشئه مسؤول.",
       designModeOnTitle: "أنهِ تصميم التخطيط أولاً",
