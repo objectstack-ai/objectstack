@@ -972,7 +972,7 @@ layout key was retired in v17.x; no renderer ever applied it.)
 #### Position-gated visibility
 
 There is **no `hasRole()`**: neither the CEL stdlib nor the
-[`EvalUser`](/docs/references/identity/eval-user) contract defines such a call —
+[`EvalUser`](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/identity/eval-user.md) contract defines such a call —
 `EvalUser` exposes memberships as data, not as methods. Membership is tested
 against `current_user.positions`, the canonical `string[]` of
 [position](/docs/permissions/positions) names — ADR-0090 D3 retired the older

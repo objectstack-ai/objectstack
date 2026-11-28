@@ -47,7 +47,9 @@
 # would have that alias pushed under a name the platform never assigned. So
 # no spelling is ever probed by default. The dev who owns a self-built branch
 # says `--probe`; without it the tree is built, the base is pinned, and
-# `PROBE=skipped` is printed with the line that says what is still owed.
+# `PROBE=skipped` is printed with the line that says what is still owed: the
+# same command again, plus `--probe --no-install` (`--probe` alone names no
+# tree, and is usage).
 # `--no-probe` says the default out loud.
 #
 # ## What it will not do
@@ -137,6 +139,9 @@ refuse() {
 # The two misreadings are not equal: a failure wrongly read as 403 stops one
 # run early, and one wrongly read as network costs a bounded handful of pushes
 # — neither is a loop, and anything this cannot place is `other`: stop.
+# Every other 4xx status is `other` in each spelling git prints it — the bare
+# line and `RPC failed; HTTP 401` alike, although the second carries the words
+# of a transport failure: a client error does not change on a retry.
 # ---------------------------------------------------------------------------
 classify_push_failure() {
   local out="$1"
@@ -144,7 +149,11 @@ classify_push_failure() {
     printf '403\n'
     return 0
   fi
-  if printf '%s\n' "$out" | grep -Eiq 'Could not resolve host|Temporary failure in name resolution|Failed to connect|Network is unreachable|Connection (refused|reset|timed out)|Operation timed out|Empty reply from server|remote end hung up unexpectedly|unexpected disconnect|early EOF|RPC failed|(error:|HTTP)[ :]+5[0-9][0-9]([^0-9]|$)|gnutls_handshake|SSL_ERROR_SYSCALL|SSL_connect|TLS connection was non-properly terminated'; then
+  if printf '%s\n' "$out" | grep -Eq '(error:|HTTP(/[0-9.]+)?|status|code|response)[ :]+4[0-9][0-9]([^0-9]|$)'; then
+    printf 'other\n'
+    return 0
+  fi
+  if printf '%s\n' "$out" | grep -Eiq 'Could not resolve host|Temporary failure in name resolution|Failed to connect|Network is unreachable|Connection (refused|reset|timed out|was reset)|HTTP/2 stream [0-9]+ was not closed cleanly|HTTP2 framing layer|Operation timed out|Empty reply from server|remote end hung up unexpectedly|unexpected disconnect|early EOF|RPC failed|(error:|HTTP)[ :]+5[0-9][0-9]([^0-9]|$)|gnutls_handshake|SSL_ERROR_SYSCALL|SSL_connect|TLS connection was non-properly terminated'; then
     printf 'network\n'
     return 0
   fi
@@ -252,6 +261,17 @@ probe_push() {
   done
 }
 
+# The second run that completes a tree built without --probe: this run's own
+# flags, verbatim, plus `--probe --no-install` — the tree is already installed,
+# or was left to you, so the second run repeats no install.
+rerun_with_probe() {
+  local a line='bash scripts/pm/dev-worktree.sh'
+  for a in "${ORIG_ARGS[@]}"; do
+    [ "$a" = '--no-install' ] || line="$line $(printf '%q' "$a")"
+  done
+  printf '%s --probe --no-install' "$line"
+}
+
 # Called as `mode_build || rc=$?`, so errexit is OFF inside it: every step that
 # can fail is checked where it stands.
 mode_build() {
@@ -278,6 +298,9 @@ mode_build() {
       die_usage "--branch=$BRANCH and --resume-from name different branches: a resume continues the SAME branch ($resume_branch)"
     fi
     BRANCH="$resume_branch"
+  fi
+  if [ -z "$BRANCH" ] && [ "$PROBE_MODE" = 'probe' ]; then
+    die_usage '--probe alone names no tree: run the command that built it again — the same --branch=<branch> (and --worktree, if it had one) — plus --probe --no-install'
   fi
   [ -n "$BRANCH" ] || die_usage '--branch=<branch> is required'
   git check-ref-format --branch "$BRANCH" > /dev/null 2>&1 || die_usage "'$BRANCH' is not a branch name git accepts"
@@ -361,7 +384,7 @@ mode_build() {
     if [ -n "$probe_declared" ]; then
       log "no probe: --no-probe was given, and nothing is pushed from here"
     else
-      log "no probe: --probe was not given, so NOTHING was pushed. A branch you build yourself owes the empty-branch push before any edit — run this command again with --probe. A platform-assigned branch (a card thread) is never pushed."
+      log "no probe: --probe was not given, so NOTHING was pushed. A branch you build yourself owes the empty-branch push before any edit — run this command again with --probe: $(rerun_with_probe). A platform-assigned branch (a card thread) is never pushed."
     fi
   elif [ "$built" -eq 1 ]; then
     remote_line="$(git -C "$path" ls-remote --heads origin "refs/heads/$BRANCH")" \
@@ -427,11 +450,11 @@ mode_build() {
 # name=minimum, one per line. A battery below its minimum means cases stopped
 # running; the roster's own length is pinned too, so a deleted row cannot take
 # its floor with it.
-ST_BATTERIES='the probe failure classifier=12
+ST_BATTERIES='the probe failure classifier=14
 a fresh worktree=13
-refusals before anything is created=12
+refusals before anything is created=13
 resume from a claimed sha=11
-the probe=19
+the probe=20
 re-run, scratchpad and install=14
 what the script never spells=4'
 ST_BATTERY_FLOOR=7
@@ -599,6 +622,10 @@ SHIM
     "$(classify_push_failure "fatal: unable to access 'https://github.com/o/r/': The requested URL returned error: 401")" other
   st_case 'a byte count that happens to read 403 is not a 403' \
     "$(classify_push_failure 'Writing objects: 100% (3/3), 403 bytes | 403.00 KiB/s, done.')" other
+  st_case '⛔ `RPC failed; HTTP 401` is `other` like the bare 401 line, although it carries the words of a transport failure: a client error is never retried' \
+    "$(classify_push_failure 'error: RPC failed; HTTP 401 curl 22 The requested URL returned error: 401')|$(classify_push_failure 'error: RPC failed; HTTP/2 404')" 'other|other'
+  st_case 'OpenSSL'\''s "Connection was reset" and an HTTP/2 stream or framing error are network errors, retried like a reset by peer' \
+    "$(classify_push_failure 'fatal: unable to access: OpenSSL SSL_read: Connection was reset, errno 10054')|$(classify_push_failure "fatal: unable to access 'https://github.com/o/r/': HTTP/2 stream 1 was not closed cleanly: PROTOCOL_ERROR (err 1)")|$(classify_push_failure "fatal: unable to access 'https://github.com/o/r/': Error in the HTTP2 framing layer")" 'network|network|network'
 
   # ── a fresh worktree ──────────────────────────────────────────────────────
   st_battery 'a fresh worktree'
@@ -659,6 +686,9 @@ SHIM
   st_case 'a branch with no issue number has no default tree name: usage (2)' "$?" 2
   out="$(run "$dir/objectstack" --no-install)"
   st_case 'no --branch is usage (2)' "$?" 2
+  out="$(run "$dir/objectstack" --probe --no-install)"
+  st_case '--probe alone is usage (2), and the line says to run the building command again with the same --branch' \
+    "$?|$(grep -c -- '--probe alone names no tree' "$err")|$(pushes)" '2|1|0'
   out="$(run "$dir/objectstack" --branch=claude/issue-8-y --worktree=../elsewhere --no-install)"
   st_case '--worktree takes a NAME beside the checkout, never a path: usage (2)' "$?|$([ -e "$dir/elsewhere" ] && echo built || echo none)" '2|none'
   out="$(run "$dir/objectstack" --branch=main --worktree=objectstack-main --no-install)"
@@ -717,6 +747,8 @@ SHIM
     "$rc|$(pushes)|$(field "$out" PROBE)|$(on_origin claude/issue-30-noflag)|$([ -d "$dir/objectstack-issue-30" ] && echo dir)" '0|0|skipped|absent|dir'
   st_case '…the base is pinned all the same, and the line printed says what a self-built branch still owes' \
     "$(field "$out" BASE)|$(grep -c 'run this command again with --probe' "$err")" "$main_sha|1"
+  st_case '…and that line spells the whole second run: this run'\''s flags, plus --probe --no-install, never a bare --probe' \
+    "$(grep -c -- 'run this command again with --probe: bash scripts/pm/dev-worktree.sh --branch=claude/issue-30-noflag --probe --no-install\.' "$err")" 1
   reset_shim
   out="$(run "$dir/objectstack" --branch=claude/issue-30-noflag --probe --no-install)"
   st_case '…and the same command WITH --probe completes it: one push, the empty branch on origin, nothing re-created' \
@@ -878,6 +910,7 @@ EOF
 # dispatch
 # ---------------------------------------------------------------------------
 
+ORIG_ARGS=("$@")
 BRANCH=''
 WORKTREE=''
 RESUME_FROM=''

@@ -169,9 +169,10 @@ describe('/studio/PKG/TAB records the package as a recent entry (objectui#11863)
     expect(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]')).toEqual([entry]);
   });
 
-  it('the bare package route records it too, once it lands on the object list', async () => {
+  // objectstack#37958 — the bare package address opens the package's overview; it landed on the object list before.
+  it('the bare package route records it too, once it lands on the package overview', async () => {
     renderStudio('/studio/com.acme.crm');
-    await waitFor(() => expect(screen.getByTestId('pathname')).toHaveTextContent('/studio/com.acme.crm/metadata/object'));
+    await waitFor(() => expect(screen.getByTestId('pathname')).toHaveTextContent(/^\/studio\/com\.acme\.crm\/overview$/));
     await waitFor(() => expect(recent().map((r) => r.id)).toEqual(['package:com.acme.crm']));
   });
 
