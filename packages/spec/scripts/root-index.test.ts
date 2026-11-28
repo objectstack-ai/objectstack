@@ -24,6 +24,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { SCHEMA_MANIFEST_DIR_NAME, aggregateCategoryShards } from './lib/sharded-artifacts';
+import { placementOf, REPO_BLOB_BASE, REPO_REFERENCES_REL, REPO_TREE_BASE } from './lib/reference-placement';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -177,22 +178,30 @@ const repoRoot = resolve(packageRoot, '../..');
 const indexPath = resolve(repoRoot, 'content/docs/references/index.mdx');
 const indexMdx = readFileSync(indexPath, 'utf8');
 
-/** `| [`<rel>`](/docs/references/<category>/<slug>)` … |` — one per page. */
-const FILE_ROW_RE = /^\| \[`([^`]+)`\]\(\/docs\/references\/([a-z-]+)\/([\w-]+)\)([^|]*)\| (.+) \|$/gm;
+const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+/**
+ * A row's link, in either spelling the page carries: the site route of a page
+ * that stays on the site, or the GitHub URL of a repo-published one
+ * (`lib/reference-placement.ts`). Captures the category and the slug.
+ */
+const PAGE_LINK = `(?:\\/docs\\/references\\/([a-z-]+)\\/([\\w-]+)|${escapeRe(REPO_BLOB_BASE)}\\/([a-z-]+)\\/([\\w-]+)\\.md)`;
+const CATEGORY_LINK = `(?:\\/docs\\/references\\/([a-z-]+)|${escapeRe(REPO_TREE_BASE)}\\/([a-z-]+))`;
+/** `| [`<rel>`](<page link>)` … |` — one per page. */
+const FILE_ROW_RE = new RegExp(`^\\| \\[\`([^\`]+)\`\\]\\(${PAGE_LINK}\\)([^|]*)\\| (.+) \\|$`, 'gm');
 /** `**Source:** `packages/spec/src/<cat>/` · … · **N pages, M schemas**` */
 const SECTION_HEADER_RE = /^\*\*Source:\*\* `packages\/spec\/src\/([a-z-]+)\/` · [^\n]*\*\*(\d+) pages?, (\d+) schemas?\*\*$/gm;
-/** `| [<Title>](/docs/references/<cat>) | pages | schemas | blurb |` */
-const NAV_ROW_RE = /^\| \[[^\]]+\]\(\/docs\/references\/([a-z-]+)\) \| (\d+) \| (\d+) \|/gm;
+/** `| [<Title>](<category link>) | pages | schemas | blurb |` */
+const NAV_ROW_RE = new RegExp(`^\\| \\[[^\\]]+\\]\\(${CATEGORY_LINK}\\) \\| (\\d+) \\| (\\d+) \\|`, 'gm');
 
 interface FileRow { rel: string; category: string; slug: string; note: string; schemas: string[] }
 
 const fileRows = (): FileRow[] =>
   [...indexMdx.matchAll(FILE_ROW_RE)].map(m => ({
     rel: m[1],
-    category: m[2],
-    slug: m[3],
-    note: m[4].trim(),
-    schemas: m[5].split(',').map(s => s.trim().replace(/`/g, '')),
+    category: m[2] ?? m[4],
+    slug: m[3] ?? m[5],
+    note: m[6].trim(),
+    schemas: m[7].split(',').map(s => s.trim().replace(/`/g, '')),
   }));
 
 describe('content/docs/references/index.mdx (the committed page)', () => {
@@ -240,12 +249,21 @@ describe('content/docs/references/index.mdx (the committed page)', () => {
     expect(unlisted, `${unlisted.length} published schema(s) are missing from the index`).toEqual([]);
   });
 
-  it('links every row at a reference page that exists', () => {
+  it('links every row at a reference page that exists, where its category is published', () => {
     const dead = fileRows()
-      .map(r => `content/docs/references/${r.category}/${r.slug}.mdx`)
+      .map(r => placementOf(r.category) === 'repo'
+        ? `${REPO_REFERENCES_REL}/${r.category}/${r.slug}.md`
+        : `content/docs/references/${r.category}/${r.slug}.mdx`)
       .filter(p => !existsSync(resolve(repoRoot, p)));
 
     expect(dead).toEqual([]);
+  });
+
+  it('spells each row\'s link for where its category is published', () => {
+    const misplaced = [...indexMdx.matchAll(FILE_ROW_RE)]
+      .filter(m => (m[2] !== undefined) !== (placementOf(m[2] ?? m[4]) === 'site'))
+      .map(m => m[0].slice(0, 80));
+    expect(misplaced).toEqual([]);
   });
 
   it('states no count that its own rows contradict', () => {
@@ -275,9 +293,9 @@ describe('content/docs/references/index.mdx (the committed page)', () => {
 
     // Navigation table vs the sections it points at.
     const nav = [...indexMdx.matchAll(NAV_ROW_RE)].map(m => ({
-      category: m[1],
-      pages: Number(m[2]),
-      schemas: Number(m[3]),
+      category: m[1] ?? m[2],
+      pages: Number(m[3]),
+      schemas: Number(m[4]),
     }));
     expect(nav.map(n => n.category)).toEqual(sections.map(s => s.category));
     expect(nav).toEqual(sections);
@@ -310,6 +328,9 @@ describe('content/docs/references/index.mdx (the committed page)', () => {
 
   it('actually finds rows to check (guards against every regex above matching nothing)', () => {
     expect(fileRows().length).toBeGreaterThan(150);
-    expect(docLinkTargets(indexMdx).length).toBeGreaterThan(150);
+    // Both spellings are present, each in quantity: the site's own routes and
+    // the GitHub links of the repo-published modules.
+    expect(docLinkTargets(indexMdx).length).toBeGreaterThan(50);
+    expect(fileRows().filter(r => placementOf(r.category) === 'repo').length).toBeGreaterThan(50);
   });
 });

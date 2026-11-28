@@ -139,16 +139,13 @@ export const docsRedirects = [
   ['/docs/guides/cheatsheets', '/docs/getting-started/quick-reference'],
   // `content/docs/references/cloud/` retired with the `@objectstack/spec/cloud`
   // subpath (#16325). The package & marketplace format pages moved to
-  // `references/marketplace/`; the environment-artifact page documents the
-  // `system/` declaration it only ever re-exported; the cloud control plane's
-  // own contract pages (environment, environment-package, tenant,
-  // developer-portal, marketplace-admin, app-store) have no successor page —
-  // section index, same as the cloud-artifact-api entry above.
-  ['/docs/references/cloud/marketplace', '/docs/references/marketplace/marketplace'],
-  ['/docs/references/cloud/package', '/docs/references/marketplace/package'],
-  ['/docs/references/cloud/package-version', '/docs/references/marketplace/package-version'],
-  ['/docs/references/cloud/template-manifest', '/docs/references/marketplace/template-manifest'],
-  ['/docs/references/cloud/environment-artifact', '/docs/references/system/environment-artifact'],
+  // `references/marketplace/` and the environment-artifact page to `system/`;
+  // both namespaces later left this site for the repository, so those five
+  // rows live in `reference-redirects.mjs` now, aimed at the repo copies, and
+  // that table is served ahead of this one. The cloud control plane's own
+  // contract pages (environment, environment-package, tenant, developer-portal,
+  // marketplace-admin, app-store) have no successor page — section index, same
+  // as the cloud-artifact-api entry above.
   // folder moves (wildcards — keep after exact entries)
   ['/docs/references/cloud/:path*', '/docs/references'],
   ['/docs/guides/runtime-services/:path*', '/docs/kernel/runtime-services/:path*'],
@@ -446,7 +443,7 @@ export const objectuiRedirects = [
 ];
 
 /** Next.js redirects() entries derived from the three tables above. */
-export function toNextRedirects() {
+export function toNextRedirects(referenceRedirects = []) {
   // The host-scoped rows come first: a request on objectui.org must never fall
   // through to a row written for this site's own paths.
   const objectui = objectuiRedirects.map(([source, destination]) => ({
@@ -455,9 +452,13 @@ export function toNextRedirects() {
     permanent: true,
     has: [{ type: 'host', value: OBJECTUI_HOST_PATTERN }],
   }));
+  // `referenceRedirects` is `reference-redirects.mjs`'s table, passed in by
+  // `next.config.mjs` because that module reads the filesystem and this one is
+  // imported by browser-reachable code. It goes ahead of `docsRedirects`: its
+  // `references/cloud/*` rows must win over the `cloud/:path*` catch-all there.
   return [
     ...objectui,
-    ...[...docsRedirects, ...blogRedirects].map(([source, destination]) => ({
+    ...[...referenceRedirects, ...docsRedirects, ...blogRedirects].map(([source, destination]) => ({
       source,
       destination,
       permanent: true,

@@ -103,7 +103,7 @@ declare const items: FeedItem[];
 
 In the Console app, `RecordChatterPanel` is integrated with record detail views. A record
 page that draws its feed when it opens takes the discussion from the one request it makes
-on open, `POST /api/v1/data/{object}/{id}/page` (the [record page payload](/docs/references/api/record-page)).
+on open, `POST /api/v1/data/{object}/{id}/page` (the [record page payload](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/api/record-page.md)).
 That request asks `discussion` (the record's comment thread and those comments' reactions),
 `activity` (its newest activity rows: the 动态 panel's five, or the 200 the 动态 tab draws when
 the page opens on it) and `timeline` (the count of the whole 动态 stream, which the panel's

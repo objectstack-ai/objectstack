@@ -1,4 +1,5 @@
 import { createMDX } from 'fumadocs-mdx/next';
+import { referenceRedirects } from './reference-redirects.mjs';
 import { toNextRedirects } from './redirects.mjs';
 
 const withMDX = createMDX();
@@ -140,7 +141,7 @@ const config = {
     }));
   },
   async redirects() {
-    return toNextRedirects();
+    return toNextRedirects(referenceRedirects);
   },
   async rewrites() {
     return [
