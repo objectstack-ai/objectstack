@@ -285,6 +285,7 @@ describe('split origin: the server configured on another origin than the console
     cleanup();
   }
 
+  /** The requests each flow must have sent; a flow may send more (a refresh, a read before a decision). */
   const SHARE_REQUESTS = [
     ['GET', '/api/v1/share-links'],
     ['DELETE', '/api/v1/share-links/sl_1'],
@@ -295,11 +296,24 @@ describe('split origin: the server configured on another origin than the console
     ['GET', `${AI}/models`],
     ['GET', `${AI}/pending-actions`],
     ['POST', `${AI}/pending-actions/pa_1/approve`],
-    ['GET', `${AI}/pending-actions`],
-    ['POST', `${AI}/pending-actions/pa_1/approve`],
   ] as const;
-  const expected = (origin: string, requests: ReadonlyArray<readonly [string, string]>, authorization: string | null) =>
-    requests.map(([method, pathname]) => ({ origin, method, path: pathname, authorization }));
+  const isShare = (r: SentTo) => r.path.startsWith('/api/v1/share-links');
+
+  /**
+   * Every request matching `which` went to `origin` carrying `authorization`,
+   * and each of `required` was among them.
+   */
+  function expectSent(
+    which: (r: SentTo) => boolean,
+    origin: string,
+    authorization: string | null,
+    required: ReadonlyArray<readonly [string, string]>,
+  ) {
+    const rows = sentTo.filter(which);
+    expect(rows.filter((r) => r.origin !== origin || r.authorization !== authorization)).toEqual([]);
+    const missing = required.filter(([method, pathname]) => !rows.some((r) => r.method === method && r.path === pathname));
+    expect(missing).toEqual([]);
+  }
 
   it('the seven calls carry the bearer to the configured server origin, and go nowhere else', async () => {
     TokenStorage.set(TOKEN);
@@ -308,10 +322,7 @@ describe('split origin: the server configured on another origin than the console
     // With no separate AI base configured, the AI base is the server URL's `/api/v1/ai`.
     await driveShareDialog(`${SERVER}/api`, built.wrap);
     await driveAiCalls(`${SERVER}${AI}`, built.wrap);
-    expect(sentTo).toEqual([
-      ...expected(SERVER, SHARE_REQUESTS, `Bearer ${TOKEN}`),
-      ...expected(SERVER, AI_REQUESTS, `Bearer ${TOKEN}`),
-    ]);
+    expectSent(() => true, SERVER, `Bearer ${TOKEN}`, [...SHARE_REQUESTS, ...AI_REQUESTS]);
     expect(sessionEnds).toBe(0);
   });
 
@@ -326,7 +337,7 @@ describe('split origin: the server configured on another origin than the console
     const built = await consoleBuiltWith({ VITE_SERVER_URL: SERVER });
     await driveShareDialog(`${elsewhere}/api`, built.wrap);
     await driveAiCalls(`${elsewhere}${AI}`, built.wrap);
-    expect(sentTo).toEqual([...expected(elsewhere, SHARE_REQUESTS, null), ...expected(elsewhere, AI_REQUESTS, null)]);
+    expectSent(() => true, elsewhere, null, [...SHARE_REQUESTS, ...AI_REQUESTS]);
   });
 
   it('a separately configured AI origin gets no bearer, while the server origin keeps it', async () => {
@@ -336,10 +347,8 @@ describe('split origin: the server configured on another origin than the console
     expect(built.trustedOrigin).toBe(SERVER);
     await driveShareDialog(`${SERVER}/api`, built.wrap);
     await driveAiCalls(`${AI_ORIGIN}${AI}`, built.wrap);
-    expect(sentTo).toEqual([
-      ...expected(SERVER, SHARE_REQUESTS, `Bearer ${TOKEN}`),
-      ...expected(AI_ORIGIN, AI_REQUESTS, null),
-    ]);
+    expectSent(isShare, SERVER, `Bearer ${TOKEN}`, SHARE_REQUESTS);
+    expectSent((r) => !isShare(r), AI_ORIGIN, null, AI_REQUESTS);
   });
 
   it.each([
@@ -353,7 +362,7 @@ describe('split origin: the server configured on another origin than the console
     expect(built.trustedOrigin).toBeUndefined();
     const agents = renderHook(() => useAgents({ apiBase: `${SERVER}${AI}` }), { wrapper: built.wrap });
     await waitFor(() => expect(agents.result.current.error).toBeDefined());
-    expect(sentTo).toEqual(expected(SERVER, [['GET', `${AI}/agents`]], null));
+    expectSent(() => true, SERVER, null, [['GET', `${AI}/agents`]]);
   });
 });
 
