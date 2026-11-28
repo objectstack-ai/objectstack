@@ -19,7 +19,7 @@ export interface SharedMappingDraft {
    *  Excel sheet and a paste alike, and the wizard sends such a mapping's rows
    *  as CSV text from every source (`assembleImportRequest`). */
   sourceFormat: 'csv';
-  /** One rename per mapped column: the column's header text → the field. */
+  /** One rename per mapped column: the column's header text, trimmed as the import door trims it → the field. */
   fieldMapping: Array<{ source: string; target: string }>;
   mode: ImportWriteMode;
   /** The match fields; present exactly when `mode` consults them. */
@@ -89,7 +89,9 @@ export function buildSharedMappingDraft(input: {
       label: input.label.trim(),
       targetObject: input.objectName,
       sourceFormat: 'csv',
-      fieldMapping: mapped.map(({ idx, field }) => ({ source: input.headers[idx], target: field })),
+      // The import door trims each header before it looks one up
+      // (`import-prepare.ts`), so the saved header is trimmed too.
+      fieldMapping: mapped.map(({ idx, field }) => ({ source: (input.headers[idx] ?? '').trim(), target: field })),
       mode: input.writeMode,
       ...(needsMatch ? { upsertKey } : {}),
     },

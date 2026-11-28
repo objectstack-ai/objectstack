@@ -44,6 +44,14 @@ describe('buildSharedMappingDraft (objectstack#37359)', () => {
     expect(MappingSchema.safeParse(r.draft).success).toBe(true);
   });
 
+  it('saves each header trimmed, as the import door trims it before the lookup', () => {
+    const r = buildSharedMappingDraft({ ...BASE, headers: [' Company', ' Email ', 'Notes'], mapping: { 0: 'company', 1: 'email' }, writeMode: 'insert', matchFields: [] });
+    expect(r.ok && r.draft.fieldMapping).toEqual([
+      { source: 'Company', target: 'company' },
+      { source: 'Email', target: 'email' },
+    ]);
+  });
+
   it('a match field whose column is no longer mapped is not saved as a key', () => {
     const r = buildSharedMappingDraft({ ...BASE, mapping: { 0: 'company' }, writeMode: 'update', matchFields: ['email'] });
     expect(r).toEqual({ ok: false, refusal: { kind: 'no-match-fields' } });
