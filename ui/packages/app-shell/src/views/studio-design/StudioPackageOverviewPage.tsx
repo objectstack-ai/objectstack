@@ -25,6 +25,11 @@
  *    from the commit list the build timeline reads (`fetchCommits`), and
  *    "Revert to last publish" with the confirmation it has always had. A list
  *    and that one revert, nothing more: an entry has no revert of its own here.
+ *    Who published is named: a publish records its actor's user id, and the
+ *    entry shows that user's name once the directory answers with one
+ *    (`useHistoryActorNames`, the read an item's history names its actors
+ *    with), the id kept on its title. An actor the directory has no row for,
+ *    an AI principal among them, is shown as recorded.
  *
  * **What Export, the history and the revert act on.** A read-only package's
  * changes are held by its paired `<base>.custom` package (ADR-0146). Where the
@@ -71,6 +76,7 @@ import {
   cn,
 } from '@object-ui/components';
 import { fetchCommits, isCommitStoreUnreachable, type CommitEntry } from '../../preview/commitHistory.js';
+import { useHistoryActorNames } from '../item-tools/historyActors.js';
 import { AppMark, type AppMarkApp } from '../../layout/AppMark.js';
 import { navItemLabelText } from '../metadata-admin/previews/navItemLabel.js';
 import { t, tFormat } from '../metadata-admin/i18n.js';
@@ -237,6 +243,15 @@ export function StudioPackageOverviewPage({
   // package Pending and Publish act on; else the open package.
   const actionTarget = pairId ?? packageId;
   const history = usePublishHistory(actionTarget, refreshKey, tab === 'history');
+  // The distinct actors of the list as read; the directory is asked once for them.
+  const historyActorIds = React.useMemo(
+    () =>
+      history.state === 'read'
+        ? history.commits.map((c) => c.actor).filter((a): a is string => typeof a === 'string' && a !== '')
+        : [],
+    [history],
+  );
+  const historyActorNames = useHistoryActorNames(historyActorIds);
   const [busy, setBusy] = React.useState<Busy>(null);
   const [revertOpen, setRevertOpen] = React.useState(false);
   const ids = React.useId();
@@ -285,7 +300,7 @@ export function StudioPackageOverviewPage({
       <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       {/* On a narrow title row the label leaves the row and stays the button's name. */}
       <span className="sr-only @min-[560px]:not-sr-only">
-        <span className="block max-w-[16rem] truncate">{exportLabel}</span>
+        <span className="block max-w-[16rem] truncate @min-[900px]:max-w-[28rem]">{exportLabel}</span>
       </span>
     </button>
   ) : null;
@@ -490,6 +505,7 @@ export function StudioPackageOverviewPage({
         <ol data-testid="studio-overview-history-list">
           {history.commits.map((commit) => {
             const when = formatChangedAt(commit.createdAt, locale);
+            const who = commit.actor ? historyActorNames.get(commit.actor) : undefined;
             return (
               <li
                 key={commit.id}
@@ -523,7 +539,14 @@ export function StudioPackageOverviewPage({
                       { count: commit.itemCount },
                     )}
                   </span>
-                  {commit.actor && <span>{commit.actor}</span>}
+                  {commit.actor && (
+                    <span
+                      data-testid="studio-overview-history-actor"
+                      title={who?.kind === 'resolved' ? commit.actor : undefined}
+                    >
+                      {who?.kind === 'resolved' ? who.name : commit.actor}
+                    </span>
+                  )}
                 </p>
               </li>
             );

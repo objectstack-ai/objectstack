@@ -66,9 +66,13 @@ vi.mock('../metadata-admin/i18n', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useMetadataLocale: () => localeFixture,
 }));
+// One adapter per case, held as a host holds one: the directory read that
+// names a publish's actor keys its answers by the adapter's identity. A case
+// that names actors gives it a `find`.
+let adapterFixture: { find?: (object: string, query: unknown) => Promise<unknown> } = {};
 vi.mock('@object-ui/react', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
-  return { ...actual, useAdapter: () => ({}) };
+  return { ...actual, useAdapter: () => adapterFixture };
 });
 vi.mock('sonner', () => ({
   toast: { warning: vi.fn(), error: vi.fn(), success: vi.fn(), info: vi.fn(), message: vi.fn(), dismiss: vi.fn() },
@@ -167,6 +171,7 @@ let doors: string[] = [];
 
 beforeEach(() => {
   localeFixture = 'en-US';
+  adapterFixture = {};
   panels.sheet = null;
   panels.embedded = null;
   drafts = { [OWN]: [{ type: 'object', name: 'sales_lead' }, { type: 'flow', name: 'notify' }] };
@@ -652,6 +657,53 @@ describe('the Publish history tab: the package’s publishes and one revert (obj
       expect(newest).toHaveTextContent('发布');
       expect(newest).toHaveTextContent('3 项');
     }
+  });
+
+  it('names who published: the user’s name from the directory, the id kept on its title; an actor with no row is shown as recorded', async () => {
+    commits = {
+      [OWN]: [
+        { id: 'c3', operation: 'apply', actor: 'u_ada', itemCount: 2, createdAt: '2026-11-27T09:30:00.000Z' },
+        { id: 'c2', operation: 'apply', actor: 'ai:assistant', itemCount: 1, createdAt: '2026-11-25T14:00:00.000Z' },
+        { id: 'c1', operation: 'apply', actor: 'u_ada', itemCount: 1, createdAt: '2026-11-20T08:00:00.000Z' },
+        { id: 'c0', operation: 'apply', itemCount: 1, createdAt: '2026-11-19T08:00:00.000Z' },
+      ],
+    };
+    const find = vi.fn(async (_object: string, _query: unknown) => ({ data: [{ id: 'u_ada', name: 'Ada Lovelace' }] }));
+    adapterFixture = { find };
+    renderAt(`/studio/${OWN}/overview?tab=history`);
+    const [newest, byAssistant, older, unsigned] = await historyEntries();
+
+    const named = await within(newest).findByText('Ada Lovelace');
+    expect(named).toBe(within(newest).getByTestId('studio-overview-history-actor'));
+    expect(named).toHaveAttribute('title', 'u_ada');
+    expect(newest).not.toHaveTextContent('u_ada');
+    expect(within(older).getByTestId('studio-overview-history-actor')).toHaveTextContent('Ada Lovelace');
+    // No row behind it: what was recorded, and no title to repeat it.
+    const recorded = within(byAssistant).getByTestId('studio-overview-history-actor');
+    expect(recorded).toHaveTextContent('ai:assistant');
+    expect(recorded).not.toHaveAttribute('title');
+    // A publish that recorded no actor names none.
+    expect(within(unsigned).queryByTestId('studio-overview-history-actor')).toBeNull();
+
+    // One read of the user directory, for the distinct actors of the list.
+    expect(find).toHaveBeenCalledTimes(1);
+    const [object, query] = find.mock.calls[0] as [string, { $filter: { id: { $in: string[] } } }];
+    expect(object).toBe('sys_user');
+    expect([...query.$filter.id.$in].sort()).toEqual(['ai:assistant', 'u_ada']);
+  });
+
+  it('a directory that cannot be read leaves every actor as recorded, and the list still draws', async () => {
+    commits = { [OWN]: PUBLISHES };
+    adapterFixture = {
+      find: vi.fn(async () => {
+        throw new Error('OBJECT_API_DISABLED');
+      }),
+    };
+    renderAt(`/studio/${OWN}/overview?tab=history`);
+    const [newest] = await historyEntries();
+    await waitFor(() => expect(adapterFixture.find).toHaveBeenCalledTimes(1));
+    expect(within(newest).getByTestId('studio-overview-history-actor')).toHaveTextContent('ada@example.com');
+    expect(await historyEntries()).toHaveLength(PUBLISHES.length);
   });
 
   it('a list and one revert: no entry carries a revert of its own', async () => {
