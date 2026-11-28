@@ -18,7 +18,10 @@
  *   are merged while the merged piece is shorter than `minChars`.
  * - `markdown` — one section per ATX heading (outside code fences); each
  *   section is cut as `recursive` cuts, and every passage begins with its
- *   heading path, which counts toward its length and is embedded with it.
+ *   heading path, which counts toward its length and is embedded with it. A
+ *   heading with no text of its own is named by the path of the section after
+ *   it when it is that section's ancestor, and is a passage of its own
+ *   otherwise — never a line of another heading's section.
  *
  * ## The sentence end (the Chinese-aware part)
  *
@@ -84,7 +87,9 @@ export const SPLIT_ALGORITHM_VERSION = 1;
 export const SPLIT_ALGORITHM_VERSION_BY_STRATEGY: Readonly<Record<KnowledgeSplitStrategy, number>> = Object.freeze({
   whole: 1,
   recursive: 1,
-  markdown: 1,
+  // 2: a heading with no text and no descendant after it is a passage of its
+  // own, under its own path; it was carried into the next section as a line.
+  markdown: 2,
 });
 
 /** The split a source resolves to: what {@link splitDocument} cuts by. */
@@ -503,10 +508,13 @@ const FENCE = /^[ \t]*(```|~~~)/;
 /**
  * The `markdown` strategy: one section per ATX heading outside a code fence;
  * text before the first heading is a section with no path. A heading whose
- * section has no text joins the next section: as part of its path when it is
- * an ancestor, as a leading line otherwise (a trailing one is a passage of
- * its own). Each section is cut by {@link splitRecursive} within the bounds
- * left after its heading path, and every passage begins with that path.
+ * section has no text is named by the next section's path when it is that
+ * section's ancestor; otherwise it is a passage of its own, under its own path
+ * (its ancestors and itself). It never joins a section that is not its
+ * descendant, so no heading is filed under one that is not its ancestor, and
+ * every heading is in some passage's path. Each section is cut by
+ * {@link splitRecursive} within the bounds left after its heading path, and
+ * every passage begins with that path.
  */
 export function splitMarkdown(
   text: string,
@@ -537,25 +545,20 @@ export function splitMarkdown(
   flush();
 
   const out: Array<{ content: string; headingPath: string[] }> = [];
-  let carried: string[] = [];
   for (let s = 0; s < sections.length; s++) {
-    const { path } = sections[s];
-    let sectionBody = sections[s].body;
+    const { path, body: sectionBody } = sections[s];
     if (sectionBody.trim() === '') {
-      // An empty section's heading joins the next section — unless it is the
-      // next one's ancestor, whose path already names it.
+      if (path.length === 0) continue;
+      // An empty section's heading is named by the next section's path when
+      // it is that section's ancestor (the next heading was pushed onto a
+      // stack that still held this whole path). Otherwise it is a passage of
+      // its own: carried into the next section it would be filed under a
+      // heading that is not its ancestor, and at the end of the text lost.
       const next = sections[s + 1];
-      const own = path[path.length - 1];
-      if (own === undefined) continue;
       const isAncestor = next !== undefined && next.path.length > path.length
         && path.every((h, k) => next.path[k] === h);
-      if (next !== undefined && !isAncestor) carried.push(own);
-      if (next === undefined) out.push(...withPrefix(path, '', b, minChars));
+      if (!isAncestor) out.push(...withPrefix(path, '', b, minChars));
       continue;
-    }
-    if (carried.length > 0) {
-      sectionBody = `${carried.join('\n')}\n\n${sectionBody.replace(/^\s+/, '')}`;
-      carried = [];
     }
     out.push(...withPrefix(path, sectionBody, b, minChars));
   }
@@ -569,10 +572,23 @@ function withPrefix(
   minChars: number,
 ): Array<{ content: string; headingPath: string[] }> {
   if (path.length === 0) return splitRecursive(body, b, minChars).map((content) => ({ content, headingPath: [] }));
+  const own = path[path.length - 1];
+  if (body.trim() === '') {
+    // A heading with no text is a passage of its whole path, else of its
+    // innermost heading, whichever fits; a heading too long for the bounds on
+    // its own is cut by characters, so its text is never dropped.
+    for (const prefix of [path.join(' > '), own].map((p) => p.trim())) {
+      if (prefix !== '' && fits(prefix, b)) return [{ content: prefix, headingPath: path }];
+    }
+    return cutByCharacters(own, b)
+      .map((piece) => piece.trim())
+      .filter((piece) => piece !== '')
+      .map((content) => ({ content, headingPath: path }));
+  }
   // The heading path counts toward the passage's length; a path too long to
   // leave half the bounds for text shortens to its innermost heading, then to
   // none (the passage still records the whole path).
-  for (const prefix of [path.join(' > '), path[path.length - 1], '']) {
+  for (const prefix of [path.join(' > '), own, '']) {
     const lead = prefix === '' ? '' : `${prefix}\n\n`;
     const left: Bounds = {
       maxChars: b.maxChars - lead.length,
@@ -580,7 +596,6 @@ function withPrefix(
     };
     const roomy = left.maxChars >= b.maxChars / 2 && (left.maxTokens === undefined || left.maxTokens >= (b.maxTokens ?? 0) / 2);
     if (!roomy && prefix !== '') continue;
-    if (body.trim() === '') return prefix === '' ? [] : [{ content: prefix, headingPath: path }];
     return splitRecursive(body, left, Math.min(minChars, left.maxChars))
       .map((piece) => ({ content: `${lead}${piece}`.trim(), headingPath: path }));
   }
