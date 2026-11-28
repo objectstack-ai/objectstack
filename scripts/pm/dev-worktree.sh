@@ -624,8 +624,8 @@ SHIM
     "$(classify_push_failure 'Writing objects: 100% (3/3), 403 bytes | 403.00 KiB/s, done.')" other
   st_case '⛔ `RPC failed; HTTP 401` is `other` like the bare 401 line, although it carries the words of a transport failure: a client error is never retried' \
     "$(classify_push_failure 'error: RPC failed; HTTP 401 curl 22 The requested URL returned error: 401')|$(classify_push_failure 'error: RPC failed; HTTP/2 404')" 'other|other'
-  st_case 'OpenSSL'\''s "Connection was reset" and an HTTP/2 stream error are network errors, retried like a reset by peer' \
-    "$(classify_push_failure 'fatal: unable to access: OpenSSL SSL_read: Connection was reset, errno 10054')|$(classify_push_failure 'error: RPC failed; curl 92 HTTP/2 stream 5 was not closed cleanly: CANCEL (err 8)')" 'network|network'
+  st_case 'OpenSSL'\''s "Connection was reset" and an HTTP/2 stream or framing error are network errors, retried like a reset by peer' \
+    "$(classify_push_failure 'fatal: unable to access: OpenSSL SSL_read: Connection was reset, errno 10054')|$(classify_push_failure "fatal: unable to access 'https://github.com/o/r/': HTTP/2 stream 1 was not closed cleanly: PROTOCOL_ERROR (err 1)")|$(classify_push_failure "fatal: unable to access 'https://github.com/o/r/': Error in the HTTP2 framing layer")" 'network|network|network'
 
   # ── a fresh worktree ──────────────────────────────────────────────────────
   st_battery 'a fresh worktree'
