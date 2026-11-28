@@ -4,7 +4,7 @@
 
 feat(service-knowledge): a `search_knowledge` hit carries the values of its source's `metadataFields`
 
-Clause-②: yes (widening)
+Clause-②: yes (widening) — each `search_knowledge` hit gains the values of its source's declared `metadataFields`
 Metadata-protocol: none
 
 Each `search_knowledge` hit of an indexed record gains `metadata`: the values, keyed by field name, of the fields its knowledge source lists in `metadataFields` now, read from the metadata the index already stores with the passage. A hit of a clause therefore names its policy (or status, or owning unit) directly, and the model no longer needs a `query_records` round on the clause ids to find the parent record.
