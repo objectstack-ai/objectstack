@@ -64,7 +64,12 @@ function hasTableThenOneLineNote(text: string): boolean {
   return after.length === 1 && !after[0].startsWith('|');
 }
 
-const records = articles.records as SeedArticle[];
+const records: SeedArticle[] = articles.records.map((r) => ({
+  title: String(r.title),
+  body: String(r.body),
+  category: String(r.category),
+  status: String(r.status),
+}));
 
 describe('seed help articles — one Markdown shape', () => {
   it('reads the seed (vacuity guard): three to four articles, keyed by title', () => {
