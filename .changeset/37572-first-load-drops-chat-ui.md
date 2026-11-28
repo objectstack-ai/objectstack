@@ -6,7 +6,7 @@
 
 perf(console): the chat UI, the sign-in pages and the QR encoder leave the Console's first load
 
-Clause-②: no
+Clause-②: no (load order only)
 Metadata-protocol: none
 
 The chunks every Console page fetches before it can draw are about 326 KB smaller gzipped. Nothing a user sees or saves changes; some code now loads when it is first needed instead of on every page.

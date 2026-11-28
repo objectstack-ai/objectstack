@@ -97,8 +97,15 @@ const DevRowActions = lazy(() => import('./dev/DevRowActions'));
 /*
  * The public auth pages and the dev harness pages are route-only: a signed-in
  * first screen draws none of them, so they load with their route instead of
- * riding every first load (objectstack#37572). Each route element sits in its
- * own `<Suspense>`, as `DevRowActions` above does.
+ * riding every first load (objectstack#37572).
+ *
+ * The auth pages take NO `<Suspense>` of their own: they suspend into
+ * `ConsoleShell`'s boundary, which also holds `NativeShellRouting`, so the
+ * mobile shell's `ready()` still waits until the first route is on screen
+ * (`/login` is the first route of a signed-out cold start). A boundary of
+ * their own would commit the fallback and post `ready()` over it. The dev
+ * pages sit behind `ProtectedRoute` and keep their own, as `DevRowActions`
+ * above does.
  */
 const LoginPage = lazy(() => import('./pages/auth/LoginPage').then((m) => ({ default: m.LoginPage })));
 const RegisterPage = lazy(() => import('./pages/auth/RegisterPage').then((m) => ({ default: m.RegisterPage })));
@@ -323,10 +330,10 @@ export function App() {
               * unauthenticated visitors can reach them. Each page handles
               * its own redirect-once-authenticated logic.
               */}
-            <Route path="/login" element={<Suspense fallback={<LoadingScreen />}><LoginPage /></Suspense>} />
-            <Route path="/register" element={<Suspense fallback={<LoadingScreen />}><RegisterPage /></Suspense>} />
-            <Route path="/forgot-password" element={<Suspense fallback={<LoadingScreen />}><ForgotPasswordPage /></Suspense>} />
-            <Route path="/reset-password" element={<Suspense fallback={<LoadingScreen />}><ResetPasswordPage /></Suspense>} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/register" element={<RegisterPage />} />
+            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/reset-password" element={<ResetPasswordPage />} />
             {/*
               * Set an initial local password after SSO-as-owner entry on a
               * per-environment runtime. Public (session cookie already set by
@@ -334,15 +341,15 @@ export function App() {
               * surfaces — see SetPasswordPage. The cloud auth-proxy redirects
               * here as `/set-password?next=…`.
               */}
-            <Route path="/set-password" element={<Suspense fallback={<LoadingScreen />}><SetPasswordPage /></Suspense>} />
-            <Route path="/verify-email" element={<Suspense fallback={<LoadingScreen />}><VerifyEmailPage /></Suspense>} />
-            <Route path="/verify-email-prompt" element={<Suspense fallback={<LoadingScreen />}><VerifyEmailPromptPage /></Suspense>} />
+            <Route path="/set-password" element={<SetPasswordPage />} />
+            <Route path="/verify-email" element={<VerifyEmailPage />} />
+            <Route path="/verify-email-prompt" element={<VerifyEmailPromptPage />} />
             {/* Public ONLY while the deployment is un-bootstrapped — see
               * SetupRoute. Once an owner exists this is the platform-settings
               * deep link and carries this host's normal auth guard. */}
             <Route path="/setup" element={<SetupRoute />} />
-            <Route path="/oauth/consent" element={<Suspense fallback={<LoadingScreen />}><OAuthConsentPage /></Suspense>} />
-            <Route path="/auth/device" element={<Suspense fallback={<LoadingScreen />}><DeviceAuthPage /></Suspense>} />
+            <Route path="/oauth/consent" element={<OAuthConsentPage />} />
+            <Route path="/auth/device" element={<DeviceAuthPage />} />
             {/*
               * Invitation acceptance — app-shell's `DefaultAcceptInvitationPage`
               * (objectui#3811). This route used to render a console-local thin
