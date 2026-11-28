@@ -1328,7 +1328,6 @@ const ko = {
     manageViewsDescription: "이 객체의 모든 보기를 재정렬, 이름 변경, 고정 또는 삭제합니다.",
     searchViews: "보기 검색",
     addNewView: "새 보기 추가",
-    // objectstack#35624 — a new view the app's customization package could not take.
     done: "완료",
     noViewsFound: "검색과 일치하는 보기가 없습니다.",
     // objectstack#27594 — the list title's view switcher.
@@ -4074,7 +4073,6 @@ const ko = {
       settings: "보고서 설정",
       pendingDraft: "이 보고서에 게시되지 않은 변경 사항이 있습니다. 위에서 게시하거나 버린 후 저장하세요.",
       nameTaken: "이 이름으로 만들 수 있는 식별자가 모두 사용 중입니다. 보고서 이름을 바꾼 뒤 저장하세요.",
-      // objectstack#36906 — a report made from Studio's report list that could not be saved in the app's package.
       adminOnlyTitle: "워크스페이스 관리자만 보고서를 만들 수 있습니다",
       adminOnly: "보고서는 워크스페이스의 모든 사람에게 공유되므로 관리자가 만듭니다.",
       designModeOnTitle: "먼저 레이아웃 디자인을 마치세요",

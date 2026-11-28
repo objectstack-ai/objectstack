@@ -1355,7 +1355,6 @@ const zh = {
     manageViewsDescription: '对该对象的所有视图进行重新排序、重命名、固定或删除。',
     searchViews: '搜索视图',
     addNewView: '新建视图',
-    // objectstack#35624 — a new view the app's customization package could not take.
     done: '完成',
     noViewsFound: '没有匹配的视图。',
     // objectstack#27594 — the list title's view switcher.
@@ -1884,7 +1883,6 @@ const zh = {
       settings: '报表设置',
       pendingDraft: '这张报表有一份还没发布的修改。先在上方发布或丢弃它，再保存。',
       nameTaken: '由这个名称生成的标识都已被占用。请给报表换个名称再保存。',
-      // objectstack#36906 — a report made from Studio's report list that could not be saved in the app's package.
       adminOnlyTitle: '只有系统管理员能搭建报表',
       adminOnly: '报表对工作区里所有人生效，所以由系统管理员搭建。',
       designModeOnTitle: '请先完成布局设计',

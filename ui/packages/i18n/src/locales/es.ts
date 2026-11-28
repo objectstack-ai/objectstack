@@ -1365,7 +1365,6 @@ const es = {
     manageViewsDescription: "Reordenar, renombrar, fijar o eliminar todas las vistas de este objeto.",
     searchViews: "Buscar vistas",
     addNewView: "Agregar nueva vista",
-    // objectstack#35624 — a new view the app's customization package could not take.
     done: "Listo",
     noViewsFound: "Ninguna vista coincide con su búsqueda.",
     // objectstack#27594 — the list title's view switcher.
@@ -4163,7 +4162,6 @@ const es = {
       settings: "Configuración del informe",
       pendingDraft: "Este informe tiene cambios sin publicar. Publícalos o descártalos arriba y luego guarda.",
       nameTaken: "Todos los identificadores derivados de este nombre ya están en uso. Ponle otro nombre al informe y guarda.",
-      // objectstack#36906 — a report made from Studio's report list that could not be saved in the app's package.
       adminOnlyTitle: "Solo los administradores del espacio de trabajo pueden crear informes",
       adminOnly: "Un informe se comparte con todo el espacio de trabajo, así que lo crea un administrador.",
       designModeOnTitle: "Termina primero de diseñar la disposición",

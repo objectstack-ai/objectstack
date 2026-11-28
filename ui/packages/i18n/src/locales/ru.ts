@@ -1398,7 +1398,6 @@ const ru = {
     manageViewsDescription: "Переупорядочьте, переименуйте, закрепите или удалите все представления этого объекта.",
     searchViews: "Поиск представлений",
     addNewView: "Добавить новое представление",
-    // objectstack#35624 — a new view the app's customization package could not take.
     done: "Готово",
     noViewsFound: "Представления не найдены.",
     // objectstack#27594 — the list title's view switcher.
@@ -4260,7 +4259,6 @@ const ru = {
       settings: "Настройки отчёта",
       pendingDraft: "В этом отчёте есть неопубликованные изменения. Опубликуйте или отмените их выше, затем сохраните.",
       nameTaken: "Все идентификаторы, полученные из этого имени, уже заняты. Дайте отчёту другое имя и сохраните.",
-      // objectstack#36906 — a report made from Studio's report list that could not be saved in the app's package.
       adminOnlyTitle: "Создавать отчёты могут только администраторы рабочего пространства",
       adminOnly: "Отчёт виден всем в рабочем пространстве, поэтому его создаёт администратор.",
       designModeOnTitle: "Сначала завершите дизайн макета",

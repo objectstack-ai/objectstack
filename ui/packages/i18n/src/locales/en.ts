@@ -1640,7 +1640,6 @@ const en = {
     manageViewsDescription: 'Reorder, rename, pin, or delete every view in this object.',
     searchViews: 'Search views',
     addNewView: 'Add new view',
-    // objectstack#35624 — a new view the app's customization package could not take.
     done: 'Done',
     noViewsFound: 'No views match your search.',
     // objectstack#27594 — the list title's view switcher.
@@ -2250,7 +2249,6 @@ const en = {
       settings: 'Report settings',
       pendingDraft: 'This report has unpublished changes. Publish or discard them above, then save.',
       nameTaken: 'Every name made from this one is already taken. Give the report another name, then save.',
-      // objectstack#36906 — a report made from Studio's report list that could not be saved in the app's package.
       adminOnlyTitle: 'Only workspace admins can build reports',
       adminOnly: 'A report is shared with everyone in the workspace, so an admin builds it.',
       designModeOnTitle: 'Finish designing the layout first',

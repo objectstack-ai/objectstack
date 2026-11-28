@@ -1328,7 +1328,6 @@ const ja = {
     manageViewsDescription: "このオブジェクトのすべてのビューを並べ替え、名前変更、固定、削除できます。",
     searchViews: "ビューを検索",
     addNewView: "新しいビューを追加",
-    // objectstack#35624 — a new view the app's customization package could not take.
     done: "完了",
     noViewsFound: "検索に一致するビューはありません。",
     // objectstack#27594 — the list title's view switcher.
@@ -4077,7 +4076,6 @@ const ja = {
       settings: "レポート設定",
       pendingDraft: "このレポートには未公開の変更があります。上で公開または破棄してから保存してください。",
       nameTaken: "この名前から作れる識別子はすべて使用済みです。レポートに別の名前を付けてから保存してください。",
-      // objectstack#36906 — a report made from Studio's report list that could not be saved in the app's package.
       adminOnlyTitle: "レポートを作成できるのはワークスペース管理者のみです",
       adminOnly: "レポートはワークスペースの全員に共有されるため、管理者が作成します。",
       designModeOnTitle: "先にレイアウトのデザインを終えてください",

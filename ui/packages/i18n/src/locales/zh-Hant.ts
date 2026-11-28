@@ -1355,7 +1355,6 @@ const zhHant = {
     manageViewsDescription: '對該物件的所有檢視進行重新排序、重新命名、固定或刪除。',
     searchViews: '搜尋檢視',
     addNewView: '新建檢視',
-    // objectstack#35624 — a new view the app's customization package could not take.
     done: '完成',
     noViewsFound: '沒有匹配的檢視。',
     // objectstack#27594 — the list title's view switcher.
@@ -1884,7 +1883,6 @@ const zhHant = {
       settings: '報表設定',
       pendingDraft: '這張報表有一份還沒釋出的修改。先在上方釋出或丟棄它，再儲存。',
       nameTaken: '由這個名稱生成的標識都已被佔用。請給報表換個名稱再儲存。',
-      // objectstack#36906 — a report made from Studio's report list that could not be saved in the app's package.
       adminOnlyTitle: '只有系統管理員能搭建報表',
       adminOnly: '報表對工作區裡所有人生效，所以由系統管理員搭建。',
       designModeOnTitle: '請先完成佈局設計',
