@@ -47,7 +47,7 @@ import process from 'node:process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { flagsExtractMetadataForms, isExtractConfigPath, isMetadataFormModulePath } from '../i18n-bundle-surface.mjs';
 import { EXIT_PREREQUISITE_NOT_MET } from '../import-prerequisite.mjs';
-import { maskComments, scanSource } from '../js-comment-mask.mjs';
+import { maskComments, maskCommentsAndLiterals, scanSource } from '../js-comment-mask.mjs';
 import { invokedAs } from '../invoked-as.mjs';
 import { GOVERNED_REPOS, HUMAN_MERGE_LINE_THRESHOLD, SELF_REPO_ID } from './check-governed-merges.mjs';
 import { isTestPath } from '../check-undeclared-dep-imports.mjs';
@@ -301,6 +301,7 @@ import {
   servedKeySetPinGaps,
   declaredKeySet,
   objectLiteralMembers,
+  objectLiteralMemberValue,
   SERVED_KEY_SET_DECLARATIONS,
   SERVED_KEY_SET_PINS,
   adrAnchorTargets,
@@ -5650,40 +5651,59 @@ export function selfTest({ tier = 'full' } = {}) {
 
   // ── The whole-set pins a served type's key-set change owes ───────────────
   //
-  // Four tests outside the spec package hold a served metadata type's whole key
-  // set (driver-sql's storage table for field, metadata-core's reference tables
-  // for field and object, metadata-protocol's property counts for fourteen types,
-  // the ui report inspector's coverage case for report's own keys), and CI runs
-  // them only inside Test Core's package test task or the Test UI shards, so a
-  // card adding a key learned of them a CI round after a green local ledger. One
-  // row per pin, each read from the DIFF through its `SERVED_KEY_SET_PINS` entry:
-  // pinned here are the roster, the member reader, the declaration reader, the
+  // Tests outside the spec package hold a served metadata type's whole key set
+  // (driver-sql's storage table for field, metadata-core's reference tables for
+  // field and object, metadata-protocol's property counts for fourteen types,
+  // the ui report inspector's coverage case for report's own keys) or a NESTED
+  // one (metadata-core's five nested reference tables, the `view` union's arm
+  // count, the unauthorable-columns repeater rows, the ui widget options census,
+  // service-datasource's pool block), and CI runs them only inside Test Core's
+  // package test task or the Test UI shards, so a card adding a key learned of
+  // them a CI round after a green local ledger. One row per pin, each read from
+  // the DIFF through its `SERVED_KEY_SET_PINS` entry: pinned here are the roster,
+  // the member reader, the declaration reader and its inline descent, the
   // predicate on every edit shape that does and does not move a set, the spread
-  // rows and who spreads them, the rendering and the runnable union, the `--ran`
-  // verdict without one, the STALE branch, the bindings, and the live censuses
-  // of the reader against each pin's own numbers and tables.
+  // rows and who spreads them (through a spread row too), the rendering and the
+  // runnable union, the `--ran` verdict without one, the STALE branch, the
+  // bindings, and the live censuses of the reader against each pin's own numbers
+  // and tables.
   const KS_GATES = Object.freeze({
     'field-schema-key-set': 'pnpm --filter @objectstack/driver-sql exec vitest run src/builtin-column-collision.test.ts',
     'object-reference-key-set': 'pnpm --filter @objectstack/metadata-core exec vitest run src/object-schema-fls-references.test.ts',
     'served-type-key-set': 'pnpm --filter @objectstack/metadata-protocol exec vitest run src/protocol.meta-types-degenerate-derivation.test.ts',
     'report-inspector-key-set': 'pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/inspectors/ReportDefaultInspector.joinedClearsRefused-29195.test.tsx',
+    'served-row-key-set': 'pnpm --filter @objectstack/metadata-protocol exec vitest run src/protocol.meta-types-unauthorable-columns.test.ts',
+    'dashboard-widget-options-key-set': 'pnpm --dir ui exec vitest run packages/plugin-dashboard/src/__tests__/dashboard-widget-options-census.test.ts',
+    'datasource-pool-key-set': 'pnpm --filter @objectstack/service-datasource exec vitest run src/__tests__/datasource-pool-support.test.ts',
   });
-  const KS_JOB = Object.freeze({ 'field-schema-key-set': 'Test Core', 'object-reference-key-set': 'Test Core', 'served-type-key-set': 'Test Core', 'report-inspector-key-set': 'Test UI' });
+  const KS_JOB = Object.freeze({
+    'field-schema-key-set': 'Test Core', 'object-reference-key-set': 'Test Core', 'served-type-key-set': 'Test Core', 'report-inspector-key-set': 'Test UI',
+    'served-row-key-set': 'Test Core', 'dashboard-widget-options-key-set': 'Test UI', 'datasource-pool-key-set': 'Test Core',
+  });
   const KS_NAMES = Object.values(KS_GATES);
   const ksEntry = CHANGE_KIND_GATES.filter((k) => k.gates.some((g) => KS_NAMES.includes(g.name)));
   const ksRows = CHANGE_KIND_ROWS.filter((r) => r.gates.some((g) => KS_NAMES.includes(g.name)));
   t('⭐ the pins table and the rows agree: one row per pin, named by the pin\'s key, each carrying exactly its one test, bound to its CI job',
     JSON.stringify(Object.keys(SERVED_KEY_SET_PINS)) === JSON.stringify(Object.keys(KS_GATES))
-      && ksRows.length === 4 && ksEntry.length === 4
+      && ksRows.length === 7 && ksEntry.length === 7
       && ksRows.every((r) => r.gates.length === 1 && KS_GATES[r.matches] === r.gates[0].name && KS_JOB[r.matches] === r.gates[0].ciJob));
-  t('…and no pin names a type the reader has no row for (the load-time refusal\'s input is empty)', servedKeySetPinGaps().length === 0);
+  t('…and no pin names a type or a nested schema the reader has no row for (the load-time refusal\'s input is empty)', servedKeySetPinGaps().length === 0);
   t('CONTROL: a pin naming an undeclared type IS a gap, by pin and type',
     JSON.stringify(servedKeySetPinGaps({ k: { types: ['field', 'widget'], throughSpreads: true } })) === JSON.stringify(['k: widget']));
+  t('CONTROL: a pin naming an undeclared nested schema IS a gap, by pin and schema',
+    JSON.stringify(servedKeySetPinGaps({ k: { types: [], schemas: ['ListColumnSchema', 'GridCellSchema'], throughSpreads: true } })) === JSON.stringify(['k: GridCellSchema']));
   t('the served pin holds the fourteen types, field\'s pin field alone, the reference pin field and object, the report pin report\'s own keys',
     SERVED_KEY_SET_PINS['served-type-key-set'].types.length === 14
       && SERVED_KEY_SET_PINS['field-schema-key-set'].types.join() === 'field'
       && SERVED_KEY_SET_PINS['object-reference-key-set'].types.join() === 'field,object'
       && SERVED_KEY_SET_PINS['report-inspector-key-set'].types.join() === 'report' && SERVED_KEY_SET_PINS['report-inspector-key-set'].throughSpreads === false);
+  t('the nested pins: the reference pin\'s five nested tables, the view arms on the served pin and the row pin, the row pin\'s two rows, the census and the pool alone',
+    SERVED_KEY_SET_PINS['object-reference-key-set'].schemas.join() === 'InlineGridColumnSchema,FieldSchema.lookupAutofill,ListColumnSchema,ColumnPrefixSchema,ColumnSummaryConfigSchema'
+      && SERVED_KEY_SET_PINS['served-type-key-set'].schemas.join() === 'VIEW_METADATA_MEMBERS'
+      && SERVED_KEY_SET_PINS['served-row-key-set'].schemas.join() === 'PageComponentSchema,DashboardWidgetSchema,VIEW_METADATA_MEMBERS'
+      && SERVED_KEY_SET_PINS['dashboard-widget-options-key-set'].schemas.join() === 'DashboardWidgetOptionsSchema'
+      && SERVED_KEY_SET_PINS['datasource-pool-key-set'].schemas.join() === 'DatasourceSchema.pool'
+      && ['served-row-key-set', 'dashboard-widget-options-key-set', 'datasource-pool-key-set'].every((k) => SERVED_KEY_SET_PINS[k].types.length === 0));
   // The member reader, pure.
   const olm = (src) => objectLiteralMembers(src, src.indexOf('{'));
   t('the member reader reads names, quoted keys, methods, shorthands and spreads at its own depth',
@@ -5695,20 +5715,59 @@ export function selfTest({ tier = 'full' } = {}) {
   t('…and nothing nested, commented or quoted',
     JSON.stringify(olm("{ a: z.object({ inner: 1 }), // gone: 1,\n /* x: 2, */ b: 'c: { d: 1 }', e: [{ f: 1 }], g: (h) => { const i = { j: 1 }; return i; } }")) === JSON.stringify(['a', 'b', 'e', 'g']));
   t('…and null for a literal that does not close, never a short list', olm('{ a: 1, b: { c: 2 }') === null);
+  // The lookahead reads the masked text with no window, and a non-name spread is cut from comment-masked text.
+  const LONG_COMMENT = `/* ${'a comment longer than the old two-hundred-character lookahead window, '.repeat(4)}*/`;
+  t('⭐ a bare-name spread that is the LAST member, with no trailing comma and a long comment before the brace, is still the bare name',
+    JSON.stringify(olm(`{ name: z.string(),\n  ...HookFields\n  ${LONG_COMMENT}\n}`)) === JSON.stringify(['name', '...HookFields']));
+  t('…and so is one followed by a long line comment and a comma',
+    JSON.stringify(olm(`{ ...HookFields ${LONG_COMMENT.replace('/*', '//').replace('*/', '')}\n  , z: 1 }`)) === JSON.stringify(['...HookFields', 'z']));
+  t('⭐ a comment inside a non-name spread\'s span is not part of the member, so rewording it moves nothing',
+    JSON.stringify(olm('{ ...(A /* the cast */ as B).shape, z: 1 }')) === JSON.stringify(olm('{ ...(A /* the reworded cast */ as B).shape, z: 1 }'))
+      && JSON.stringify(olm('{ ...(A /* the cast */ as B).shape, z: 1 }')) === JSON.stringify(['...(A as B).shape', 'z']));
+  t('…nor is a comment after a last non-name spread',
+    JSON.stringify(olm('{ z: 1, ...make() // why it is spread\n}')) === JSON.stringify(['z', '...make()']));
+  t('CONTROL: a string inside a non-name spread is kept, the comment mask keeps literals',
+    JSON.stringify(olm("{ ...pick('a b'), z: 1 }")) === JSON.stringify(["...pick('a b')", 'z']));
+  // The member-value span the inline descent steps through.
+  const olmv = (src, name) => {
+    const span = objectLiteralMemberValue(maskCommentsAndLiterals(src), src.indexOf('{'), name);
+    return span === null ? null : src.slice(span.start, span.end).trim();
+  };
+  t('the member-value reader returns one member\'s value text at the literal\'s own depth, to its comma or the closing brace',
+    olmv('{ a: 1, pair: z.array(strictObject({ s: 1 }, { t: 2 })).optional(), b: 3 }', 'pair') === 'z.array(strictObject({ s: 1 }, { t: 2 })).optional()'
+      && olmv('{ a: 1, last: x({ y: 2 }) }', 'last') === 'x({ y: 2 })');
+  t('…and null for a name declared only deeper, only quoted, twice, or not at all',
+    olmv('{ a: { pair: 1 } }', 'pair') === null && olmv("{ 'pair': 1 }", 'pair') === null
+      && olmv('{ pair: 1, pair: 2 }', 'pair') === null && olmv('{ a: 1 }', 'pair') === null);
   // The declaration reader, pure.
-  const ksRow = (key) => SERVED_KEY_SET_DECLARATIONS.find((d) => d.type === key || d.spread === key);
+  const ksRow = (key) => SERVED_KEY_SET_DECLARATIONS.find((d) => d.type === key || d.spread === key || d.schema === key);
   const FK_FIELD = ksRow('field');
   const FK_PROT = ksRow('MetadataProtectionFields');
   const KS_OVR = ksRow('OverrideDeclarationFields');
-  const fkSrc = (shape, opts = "surface: 'this field', guidance: { columnName: 'removed' }") =>
-    `import { z } from 'zod';\nexport const FieldSchema = lazySchema(() => {\n  const base = strictObject({ ${opts} }, {\n${shape}\n  });\n  return base.superRefine((f, ctx) => { ctx.addIssue({ code: 'custom', path: ['x'] }); });\n});\n`;
-  const FK_BASE = fkSrc("    name: z.string().describe('Machine name'),\n    type: FieldTypeSchema,\n    ...MetadataProtectionFields,");
+  const FK_PAIR = ksRow('FieldSchema.lookupAutofill');
+  const FK_GRID = ksRow('InlineGridColumnSchema');
+  // A field.zod.ts fixture carries what the live file does around FieldSchema: an inline lookupAutofill pair inside its
+  // shape, and the InlineGridColumnSchema declaration beside it, so every row the file holds reads on both sides.
+  const FK_PAIR_MEMBER = "    lookupAutofill: z.array(strictObject({ surface: 'this pair' }, {\n      target: z.string(),\n      source: z.string(),\n    })).min(1).optional(),";
+  const FK_GRID_DECL = "export const InlineGridColumnSchema = lazySchema(() => strictObject({ surface: 'this inline grid column' }, {\n  name: z.string(),\n  width: z.number().optional(),\n}));\n";
+  const fkSrc = (shape, opts = "surface: 'this field', guidance: { columnName: 'removed' }", grid = FK_GRID_DECL) =>
+    `import { z } from 'zod';\n${grid}export const FieldSchema = lazySchema(() => {\n  const base = strictObject({ ${opts} }, {\n${shape}\n  });\n  return base.superRefine((f, ctx) => { ctx.addIssue({ code: 'custom', path: ['x'] }); });\n});\n`;
+  const FK_SHAPE = `    name: z.string().describe('Machine name'),\n    type: FieldTypeSchema,\n${FK_PAIR_MEMBER}\n    ...MetadataProtectionFields,`;
+  const FK_BASE = fkSrc(FK_SHAPE);
   t('the declaration reader takes the strictObject call\'s SECOND argument, not the options before it',
-    JSON.stringify(declaredKeySet(FK_BASE, FK_FIELD)) === JSON.stringify(['...MetadataProtectionFields', 'name', 'type']));
+    JSON.stringify(declaredKeySet(FK_BASE, FK_FIELD)) === JSON.stringify(['...MetadataProtectionFields', 'lookupAutofill', 'name', 'type']));
+  t('⭐ an inline schema is read through its descent: FieldSchema, its lookupAutofill member, the strictObject in it, the second argument',
+    JSON.stringify(declaredKeySet(FK_BASE, FK_PAIR)) === JSON.stringify(['source', 'target']));
+  t('…a named nested schema beside the type reads as its own declaration', JSON.stringify(declaredKeySet(FK_BASE, FK_GRID)) === JSON.stringify(['name', 'width']));
+  t('…and the descent is null when the member is gone, never the enclosing set or a call found past the member',
+    declaredKeySet(fkSrc(FK_SHAPE.replace(FK_PAIR_MEMBER, '    lookupAutofill: z.array(LookupAutofillPair).optional(),\n    dependsOn: strictObject({ s: 1 }, { k: z.string() }),')), FK_PAIR) === null
+      && declaredKeySet(fkSrc(FK_SHAPE.replace(`${FK_PAIR_MEMBER}\n`, '')), FK_PAIR) === null);
+  t('the datasource pool row is the same descent over another declaration',
+    JSON.stringify(declaredKeySet("export const DatasourceSchema = lazySchema(() => strictObject(\n  { surface: 'this datasource' },\n  {\n  name: z.string(),\n  pool: strictObject(\n  { surface: 'pool' },\n  { min: z.number(), max: z.number() },\n  ).optional(),\n  ssl: z.boolean(),\n}));\n", ksRow('DatasourceSchema.pool'))) === JSON.stringify(['max', 'min']));
   t('…a bare literal row reads the literal after the binding', JSON.stringify(declaredKeySet('export const MetadataProtectionFields = {\n  _lock: x,\n  _provenance: y,\n};', FK_PROT)) === JSON.stringify(['_lock', '_provenance']));
   t('…a factory row reads the literal its arrow body calls with (action\'s `actionObject`)',
     JSON.stringify(declaredKeySet("const actionObject = () => strictObject({ surface: 'this action' }, {\n  name: z.string(),\n  ...OverrideDeclarationFields,\n});", ksRow('action'))) === JSON.stringify(['...OverrideDeclarationFields', 'name']));
-  t('…and null where the declaration is not where the row says', declaredKeySet(FK_BASE.replace('strictObject(', 'z.object('), FK_FIELD) === null
+  t('…and null where the declaration is not where the row says', declaredKeySet(fkSrc("    name: z.string(),", undefined, '').replace('strictObject(', 'z.object('), FK_FIELD) === null
     && declaredKeySet('export const Other = {};', FK_PROT) === null);
   // The predicate, over injected base and head blobs: field's own row first, every edit shape.
   const PIN = SERVED_KEY_SET_PINS;
@@ -5720,18 +5779,34 @@ export function selfTest({ tier = 'full' } = {}) {
     'a key renamed': [FK_BASE.replace('    type: FieldTypeSchema,', '    kind: FieldTypeSchema,'), true],
     'a spread added to the shape': [FK_BASE.replace('    ...MetadataProtectionFields,', '    ...MetadataProtectionFields,\n    ...AuditFields,'), true],
     'a parenthesised spread added to the shape': [FK_BASE.replace('    ...MetadataProtectionFields,', '    ...MetadataProtectionFields,\n    ...(AuditSchema as unknown as { shape: object }).shape,'), true],
-    'the declaration moved out of the reader\'s reach': [FK_BASE.replace('strictObject(', 'z.object('), true],
+    'the declaration moved out of the reader\'s reach': [FK_BASE.replace('const base = strictObject(', 'const base = z.object('), true],
     'the file deleted': [null, true],
     'a describe() reworded': [FK_BASE.replace("'Machine name'", "'Machine name (snake_case)'"), false],
     'a refine edited': [FK_BASE.replace("path: ['x']", "path: ['x'], message: 'y'"), false],
     'a key added to a NESTED schema': [FK_BASE.replace('    type: FieldTypeSchema,', '    type: FieldTypeSchema.and(z.object({ inner: z.string() })),'), false],
-    'a guidance entry added to the options': [fkSrc("    name: z.string().describe('Machine name'),\n    type: FieldTypeSchema,\n    ...MetadataProtectionFields,", "surface: 'this field', guidance: { columnName: 'removed', tracked: 'not a key' }"), false],
+    'a guidance entry added to the options': [fkSrc(FK_SHAPE, "surface: 'this field', guidance: { columnName: 'removed', tracked: 'not a key' }"), false],
+    'a key added to the inline lookupAutofill pair': [FK_BASE.replace('      source: z.string(),', '      source: z.string(),\n      overwrite: z.boolean().optional(),'), false],
+    'a key added to InlineGridColumnSchema beside it': [FK_BASE.replace('  width: z.number().optional(),', '  width: z.number().optional(),\n  pinned: z.boolean().optional(),'), false],
     'the keys reordered': [FK_BASE.replace("    name: z.string().describe('Machine name'),\n    type: FieldTypeSchema,", "    type: FieldTypeSchema,\n    name: z.string().describe('Machine name'),"), false],
   });
   for (const [edit, [head, expected]] of Object.entries(FK_EDITS)) {
     t(`${expected ? '' : 'CONTROL: '}field: ${edit} ${expected ? 'derives' : 'derives nothing'}`, changesServedKeySet(FK_PATH, PIN['field-schema-key-set'], fkIo(head, FK_BASE)) === expected);
   }
   t('⭐ an unchanged file derives nothing: the surface the PM names before the code exists', !changesServedKeySet(FK_PATH, PIN['field-schema-key-set'], fkIo(FK_BASE, FK_BASE)));
+  // The nested rows in the same file, read through every pin: each edit derives exactly the pins that hold what it moved.
+  const fkFired = (head) => Object.keys(PIN).filter((key) => changesServedKeySet(FK_PATH, PIN[key], fkIo(head, FK_BASE)));
+  const FK_NESTED_EDITS = Object.freeze({
+    'a key added to the inline lookupAutofill pair': [FK_EDITS['a key added to the inline lookupAutofill pair'][0], 'object-reference-key-set'],
+    'a key removed from the inline lookupAutofill pair': [FK_BASE.replace('      source: z.string(),\n', ''), 'object-reference-key-set'],
+    'a key added to InlineGridColumnSchema': [FK_EDITS['a key added to InlineGridColumnSchema beside it'][0], 'object-reference-key-set'],
+    'the pair\'s member moved out of the descent\'s reach (it reads wide)': [FK_BASE.replace(FK_PAIR_MEMBER, '    lookupAutofill: z.array(LookupAutofillPair).optional(),'), 'object-reference-key-set'],
+    'a key added to FieldSchema itself, the pair untouched': [FK_EDITS['a key added'][0], 'field-schema-key-set,object-reference-key-set,served-type-key-set'],
+    'a describe() added inside the pair': [FK_BASE.replace('      target: z.string(),', "      target: z.string().describe('the target'),"), ''],
+    'the pair\'s keys reordered': [FK_BASE.replace('      target: z.string(),\n      source: z.string(),', '      source: z.string(),\n      target: z.string(),'), ''],
+  });
+  for (const [edit, [head, owed]] of Object.entries(FK_NESTED_EDITS)) {
+    t(`${owed ? '' : 'CONTROL: '}field.zod.ts: ${edit} derives ${owed || 'no pin'}`, fkFired(head).join() === owed);
+  }
   t('…a dispatch surface pasted with a leading ./ is the same path', changesServedKeySet(`./${FK_PATH}`, PIN['field-schema-key-set'], fkIo(FK_EDITS['a key added'][0], FK_BASE)));
   // Each pin holds its own types and no other: a key added to one type's schema, read through every pin.
   const ksTypeSrc = (row, shape) => (row.declares === 'ObjectSchemaBase'
@@ -5739,21 +5814,54 @@ export function selfTest({ tier = 'full' } = {}) {
     : row.declares === 'actionObject'
       ? `const actionObject = () => strictObject({ surface: 'this action' }, {\n${shape}\n});\n`
       : `export const ${row.declares} = lazySchema(() => strictObject({ surface: 'this ${row.type}' }, {\n${shape}\n}));\n`);
-  const KS_SHAPE = '  name: z.string(),\n  label: z.string(),\n  ...MetadataProtectionFields,\n  ...OverrideDeclarationFields,';
+  // The nested-schema rows that share a type's file, declared the same on both sides so only the edit under test moves:
+  // a named one as its own declaration, an inline one (whose enclosing declaration is no type row) with its member.
+  const ksSchemaSrc = (row, shape = '  a: z.string(),') => (row.within !== undefined
+    ? `export const ${row.declares} = lazySchema(() => strictObject({ surface: 'outer' }, {\n${row.within.map((st) => `  ${st.member}: ${st.call}({ surface: 'inner' }, {\n${shape}\n  }),`).join('\n')}\n}));\n`
+    : row.call === null
+      ? `export const ${row.declares} = {\n${shape}\n} as const;\n`
+      : row.call === 'z.object'
+        ? `export const ${row.declares} = lazySchema(() => z.object({\n${shape}\n}));\n`
+        : `export const ${row.declares} = lazySchema(() => strictObject({ surface: 'this ${row.schema}' }, {\n${shape}\n}));\n`);
+  const ksTypeDeclares = new Set(SERVED_KEY_SET_DECLARATIONS.filter((d) => d.type !== undefined).map((d) => d.declares));
+  const ksSiblings = (path, except = null) => SERVED_KEY_SET_DECLARATIONS
+    .filter((d) => d.schema !== undefined && d.path === path && d !== except && !(d.within !== undefined && ksTypeDeclares.has(d.declares)))
+    .map((d) => ksSchemaSrc(d)).join('');
+  const KS_SHAPE = `  name: z.string(),\n  label: z.string(),\n${FK_PAIR_MEMBER}\n  ...MetadataProtectionFields,\n  ...OverrideDeclarationFields,`;
   const KS_SHAPE_ADDED = `${KS_SHAPE}\n  extra: z.string().optional(),`;
   const KS_HOLDS = Object.freeze({
     'field-schema-key-set': ['field'],
-    'object-reference-key-set': ['field', 'object'],
-    'served-type-key-set': ['action', 'agent', 'app', 'dashboard', 'dataset', 'field', 'flow', 'hook', 'object', 'page', 'position', 'report', 'skill', 'tool'],
+    'object-reference-key-set': ['field', 'object', 'InlineGridColumnSchema', 'FieldSchema.lookupAutofill', 'ListColumnSchema', 'ColumnPrefixSchema', 'ColumnSummaryConfigSchema'],
+    'served-type-key-set': ['action', 'agent', 'app', 'dashboard', 'dataset', 'field', 'flow', 'hook', 'object', 'page', 'position', 'report', 'skill', 'tool', 'VIEW_METADATA_MEMBERS'],
     'report-inspector-key-set': ['report'],
+    'served-row-key-set': ['PageComponentSchema', 'DashboardWidgetSchema', 'VIEW_METADATA_MEMBERS'],
+    'dashboard-widget-options-key-set': ['DashboardWidgetOptionsSchema'],
+    'datasource-pool-key-set': ['DatasourceSchema.pool'],
   });
   for (const row of SERVED_KEY_SET_DECLARATIONS.filter((d) => d.type !== undefined)) {
-    const io = fkIo(ksTypeSrc(row, KS_SHAPE_ADDED), ksTypeSrc(row, KS_SHAPE));
+    const io = fkIo(ksTypeSrc(row, KS_SHAPE_ADDED) + ksSiblings(row.path), ksTypeSrc(row, KS_SHAPE) + ksSiblings(row.path));
     const fired = Object.keys(PIN).filter((key) => changesServedKeySet(row.path, PIN[key], io));
     const owed = Object.keys(PIN).filter((key) => KS_HOLDS[key].includes(row.type));
     t(`a key added to ${row.declares} (${row.type}) derives exactly the pins that hold ${row.type}: ${owed.join(', ')}`, JSON.stringify(fired) === JSON.stringify(owed));
     t(`CONTROL: ${row.declares} with a describe() reworded derives no pin`,
-      Object.values(PIN).every((pin) => !changesServedKeySet(row.path, pin, fkIo(ksTypeSrc(row, KS_SHAPE.replace('z.string(),', "z.string().describe('the name'),")), ksTypeSrc(row, KS_SHAPE)))));
+      Object.values(PIN).every((pin) => !changesServedKeySet(row.path, pin, fkIo(ksTypeSrc(row, KS_SHAPE.replace('z.string(),', "z.string().describe('the name'),")) + ksSiblings(row.path), ksTypeSrc(row, KS_SHAPE) + ksSiblings(row.path)))));
+  }
+  // Each nested row likewise: a key added to it (its file's type, if any, and every sibling unchanged) derives exactly
+  // the pins that hold it, and a describe() inside it derives none.
+  for (const row of SERVED_KEY_SET_DECLARATIONS.filter((d) => d.schema !== undefined)) {
+    const typeRow = SERVED_KEY_SET_DECLARATIONS.find((d) => d.type !== undefined && d.path === row.path);
+    const typeShape = (pair) => (row.within !== undefined && typeRow?.declares === row.declares
+      ? KS_SHAPE.replace(FK_PAIR_MEMBER, pair) : KS_SHAPE);
+    const own = (shape) => (row.within !== undefined && typeRow?.declares === row.declares ? '' : ksSchemaSrc(row, shape));
+    const file = (shape, pair) => `${typeRow ? ksTypeSrc(typeRow, typeShape(pair)) : ''}${ksSiblings(row.path, row)}${own(shape)}`;
+    const PAIR_ADDED = FK_PAIR_MEMBER.replace('      source: z.string(),', '      source: z.string(),\n      overwrite: z.boolean().optional(),');
+    const PAIR_DESCRIBED = FK_PAIR_MEMBER.replace('      target: z.string(),', "      target: z.string().describe('t'),");
+    const before = file('  a: z.string(),', FK_PAIR_MEMBER);
+    const fired = Object.keys(PIN).filter((key) => changesServedKeySet(row.path, PIN[key], fkIo(file('  a: z.string(),\n  b: z.string(),', PAIR_ADDED), before)));
+    const owed = Object.keys(PIN).filter((key) => KS_HOLDS[key].includes(row.schema));
+    t(`⭐ a key added to the nested ${row.schema} derives exactly the pins that hold it: ${owed.join(', ')}`, owed.length > 0 && JSON.stringify(fired) === JSON.stringify(owed));
+    t(`CONTROL: the nested ${row.schema} with a describe() added derives no pin`,
+      Object.values(PIN).every((pin) => !changesServedKeySet(row.path, pin, fkIo(file("  a: z.string().describe('a'),", PAIR_DESCRIBED), before))));
   }
   // The spread rows: who spreads a member object is read from the types' own declarations, at either side.
   const ksIoOf = (byPath) => ({ readHead: (p) => byPath[p]?.[0] ?? null, readBase: (p) => byPath[p]?.[1] ?? null });
@@ -5761,13 +5869,18 @@ export function selfTest({ tier = 'full' } = {}) {
   const PROT_AFTER = 'export const MetadataProtectionFields = {\n  _lock: x,\n  _owner: z,\n};';
   const OVR_BEFORE = 'export const OverrideDeclarationFields = {\n  overrides: x,\n} as const;';
   const OVR_AFTER = 'export const OverrideDeclarationFields = {\n  overrides: x,\n  basedOn: y,\n} as const;';
-  const ksWorld = (spreadsOf, prot = [PROT_AFTER, PROT_BEFORE], ovr = [OVR_AFTER, OVR_BEFORE]) => ksIoOf(Object.fromEntries([
-    [FK_PROT.path, prot], [KS_OVR.path, ovr],
-    ...SERVED_KEY_SET_DECLARATIONS.filter((d) => d.type !== undefined).map((d) => {
-      const shape = ['  name: z.string(),', ...(spreadsOf[d.type] ?? []).map((s) => `  ...${s},`)].join('\n');
-      return [d.path, [ksTypeSrc(d, shape), ksTypeSrc(d, shape)]];
-    }),
-  ]));
+  // Every declaring file but the two spread objects': its type (if any) spreading what `spreadsOf` says, and the
+  // nested-schema declarations beside it unchanged, so a spread object's edit is the only thing that moves.
+  const ksWorld = (spreadsOf, prot = [PROT_AFTER, PROT_BEFORE], ovr = [OVR_AFTER, OVR_BEFORE]) => {
+    const byPath = { [FK_PROT.path]: prot, [KS_OVR.path]: ovr };
+    for (const path of new Set(SERVED_KEY_SET_DECLARATIONS.filter((d) => d.spread === undefined).map((d) => d.path))) {
+      const typeRow = SERVED_KEY_SET_DECLARATIONS.find((d) => d.type !== undefined && d.path === path);
+      const shape = typeRow ? ['  name: z.string(),', FK_PAIR_MEMBER, ...(spreadsOf[typeRow.type] ?? []).map((s) => `  ...${s},`)].join('\n') : '';
+      const text = `${typeRow ? ksTypeSrc(typeRow, shape) : ''}${ksSiblings(path)}`;
+      byPath[path] = [text, text];
+    }
+    return ksIoOf(byPath);
+  };
   const SPREADS_NOW = Object.freeze({
     action: ['MetadataProtectionFields', 'OverrideDeclarationFields'], agent: ['MetadataProtectionFields'], app: ['MetadataProtectionFields', 'OverrideDeclarationFields'],
     dashboard: ['MetadataProtectionFields', 'OverrideDeclarationFields'], dataset: ['MetadataProtectionFields', 'OverrideDeclarationFields'], field: ['MetadataProtectionFields'],
@@ -5796,31 +5909,68 @@ export function selfTest({ tier = 'full' } = {}) {
       const tool = ksRow('tool');
       return { readHead: (p) => (p === tool.path ? null : w.readHead(p)), readBase: (p) => (p === tool.path ? null : w.readBase(p)) };
     })()));
-  t('CONTROL: a sibling spec file that declares no served type derives no pin',
-    ksFired('packages/spec/src/ui/view.zod.ts', fkIo(FK_EDITS['a key added'][0], FK_BASE)).length === 0);
+  // A spread inside a spread object (N2's shape): followed through the spread row it reaches, never a second list.
+  const INNER = Object.freeze({ spread: 'InnerStampFields', path: 'packages/spec/src/kernel/inner-stamp.zod.ts', declares: 'InnerStampFields', call: null, argument: 0 });
+  const innerWorld = (protSpreadsInner) => {
+    const w = ksWorld(SPREADS_NOW, protSpreadsInner
+      ? [PROT_BEFORE.replace('_lock: x,', '_lock: x,\n  ...InnerStampFields,'), PROT_BEFORE.replace('_lock: x,', '_lock: x,\n  ...InnerStampFields,')]
+      : [PROT_BEFORE, PROT_BEFORE]);
+    const inner = ['export const InnerStampFields = {\n  _stamp: x,\n  _stampedBy: y,\n};', 'export const InnerStampFields = {\n  _stamp: x,\n};'];
+    return { readHead: (p) => (p === INNER.path ? inner[0] : w.readHead(p)), readBase: (p) => (p === INNER.path ? inner[1] : w.readBase(p)), declarations: [...SERVED_KEY_SET_DECLARATIONS, INNER] };
+  };
+  t('⭐ a key added to a member object spread INSIDE the protection fields derives every pin whose declarations reach it through them',
+    ksFired(INNER.path, innerWorld(true)).join() === 'field-schema-key-set,object-reference-key-set,served-type-key-set');
+  t('CONTROL: the same edit derives nothing once no spread row spreads it', ksFired(INNER.path, innerWorld(false)).length === 0);
+  // A nested schema that spreads a member object is a spreader like a type.
+  const PAGE_COMPONENT = ksRow('PageComponentSchema');
+  const pageWorld = (componentSpreads) => {
+    const w = ksWorld(SPREADS_NOW);
+    const page = ksTypeSrc(ksRow('page'), ['  name: z.string(),', ...SPREADS_NOW.page.map((x) => `  ...${x},`)].join('\n'))
+      + ksSiblings(PAGE_COMPONENT.path, PAGE_COMPONENT) + ksSchemaSrc(PAGE_COMPONENT, componentSpreads ? '  id: z.string(),\n  ...MetadataProtectionFields,' : '  id: z.string(),');
+    return { readHead: (p) => (p === PAGE_COMPONENT.path ? page : w.readHead(p)), readBase: (p) => (p === PAGE_COMPONENT.path ? page : w.readBase(p)) };
+  };
+  t('⭐ a key added to the protection fields derives the row pin once PageComponentSchema spreads them, read from its own members',
+    ksFired(FK_PROT.path, pageWorld(true)).includes('served-row-key-set'));
+  t('CONTROL: …and not while it does not', !ksFired(FK_PROT.path, pageWorld(false)).includes('served-row-key-set'));
+  const KS_NO_ROW_PATH = 'packages/spec/src/ui/chart.zod.ts';
+  t('CONTROL: a sibling spec file that declares no row derives no pin',
+    !SERVED_KEY_SET_DECLARATIONS.some((d) => d.path === KS_NO_ROW_PATH) && ksFired(KS_NO_ROW_PATH, fkIo(FK_EDITS['a key added'][0], FK_BASE)).length === 0);
   // Through the rendering, with each pin's predicate bound to the fixture world.
   const ksResolved = (name, gate = null) => (gate?.ciJob ? name : `pnpm ${name}`);
   const REPORT = ksRow('report');
-  const ksBothIo = ksIoOf({ [FK_PATH]: [FK_EDITS['a key added'][0], FK_BASE], [REPORT.path]: [ksTypeSrc(REPORT, KS_SHAPE_ADDED), ksTypeSrc(REPORT, KS_SHAPE)] });
+  // A key added to one nested schema in each of the other declaring files, the rest of each file unchanged.
+  const ksNestedEdit = (schema) => {
+    const row = ksRow(schema);
+    const typeRow = SERVED_KEY_SET_DECLARATIONS.find((d) => d.type !== undefined && d.path === row.path);
+    const head = `${typeRow ? ksTypeSrc(typeRow, KS_SHAPE) : ''}${ksSiblings(row.path, row)}${ksSchemaSrc(row, '  a: z.string(),\n  b: z.string(),')}`;
+    const base = `${typeRow ? ksTypeSrc(typeRow, KS_SHAPE) : ''}${ksSiblings(row.path, row)}${ksSchemaSrc(row)}`;
+    return [row.path, [head, base]];
+  };
+  const ksBothIo = ksIoOf(Object.fromEntries([
+    [FK_PATH, [FK_EDITS['a key added'][0], FK_BASE]], [REPORT.path, [ksTypeSrc(REPORT, KS_SHAPE_ADDED), ksTypeSrc(REPORT, KS_SHAPE)]],
+    ksNestedEdit('PageComponentSchema'), ksNestedEdit('DashboardWidgetOptionsSchema'), ksNestedEdit('DatasourceSchema.pool'),
+  ]));
   const ksBound = ksEntry.map((k) => ({ ...k, matches: (p) => changesServedKeySet(p, PIN[ksRows.find((r) => r.kind === k.kind).matches], ksBothIo) }));
-  const ksPaths = [FK_PATH, REPORT.path];
+  const ksPaths = [FK_PATH, REPORT.path, ksRow('PageComponentSchema').path, ksRow('DashboardWidgetOptionsSchema').path, ksRow('DatasourceSchema.pool').path];
   const ksLines = changeKindLines(ksPaths, ksResolved, ksBound);
-  t('a field and a report key-set change render all four pins runnably, anchored on the delimiter', KS_NAMES.every((n) => ksLines.some((l) => l.includes(`- ${n}   —`))));
-  t('…each line states its build prerequisite as measured: none for driver-sql, the closure build for the two that read the spec dist, the job\'s seven-package build for the ui test',
+  t('a field, a report, a page component, a widget options and a pool key-set change render all seven pins runnably, anchored on the delimiter', KS_NAMES.every((n) => ksLines.some((l) => l.includes(`- ${n}   —`))));
+  t('…each line states its build prerequisite as measured: none for driver-sql, the closure build for the four that read the spec dist, the job\'s seven-package build for the two ui tests',
     ksLines.some((l) => l.includes(KS_GATES['field-schema-key-set']) && /needs NO build/.test(l))
       && ksLines.some((l) => l.includes(KS_GATES['object-reference-key-set']) && l.includes("pnpm --filter '@objectstack/metadata-core^...' build"))
       && ksLines.some((l) => l.includes(KS_GATES['served-type-key-set']) && l.includes("pnpm --filter '@objectstack/metadata-protocol^...' build"))
-      && ksLines.some((l) => l.includes(KS_GATES['report-inspector-key-set']) && /seven @objectstack packages/.test(l) && l.includes('--filter=@objectstack/sdui-parser...')));
-  t('…and carries no tracker number in the text a dev is shown', ksLines.length === 8 && ksLines.every((l) => !/#\d{4,5}\b/.test(l)));
+      && ksLines.some((l) => l.includes(KS_GATES['served-row-key-set']) && l.includes("pnpm --filter '@objectstack/metadata-protocol^...' build"))
+      && ksLines.some((l) => l.includes(KS_GATES['datasource-pool-key-set']) && l.includes("pnpm --filter '@objectstack/service-datasource^...' build"))
+      && ['report-inspector-key-set', 'dashboard-widget-options-key-set'].every((k) => ksLines.some((l) => l.includes(KS_GATES[k]) && /seven @objectstack packages/.test(l) && l.includes('--filter=@objectstack/sdui-parser...'))));
+  t('…and carries no tracker number in the text a dev is shown', ksLines.length === 14 && ksLines.every((l) => !/#\d{4,5}\b/.test(l)));
   const ksDerived = commandsFor({ kindGroups: changeKindGates(ksPaths, ksResolved, ksBound) });
-  t('the runnable union carries all four', KS_NAMES.every((n) => ksDerived.includes(n)));
+  t('the runnable union carries all seven', KS_NAMES.every((n) => ksDerived.includes(n)));
   t('CONTROL: a describe-only edit renders none of them',
     changeKindLines([FK_PATH], ksResolved, ksEntry.map((k) => ({ ...k, matches: (p) => changesServedKeySet(p, PIN[ksRows.find((r) => r.kind === k.kind).matches], fkIo(FK_EDITS['a describe() reworded'][0], FK_BASE)) }))).length === 0);
   for (const gate of KS_NAMES) {
     const without = runReconciliation({ derived: ksDerived, record: parseRunRecord(ksDerived.filter((c) => c !== gate).map((c) => `${c} :: exit 0`).join('\n')) });
     t(`⭐ a run record carrying every derived command BUT ${gate.split(' ')[2]}'s pin is NOT ok, and names it unrun`, !without.ok && without.unrun.some((u) => u.command === gate));
   }
-  t('CONTROL: the same record WITH all four is ok', runReconciliation({ derived: ksDerived, record: parseRunRecord(ksDerived.map((c) => `${c} :: exit 0`).join('\n')) }).ok);
+  t('CONTROL: the same record WITH all seven is ok', runReconciliation({ derived: ksDerived, record: parseRunRecord(ksDerived.map((c) => `${c} :: exit 0`).join('\n')) }).ok);
   const ksStale = changeKindLines(ksPaths, () => null, ksBound);
   t('an unresolvable binding renders each pin STALE, naming the job and what it lost (the file for a Test Core subset, the runner for the ui one)',
     ksEntry.every((k) => k.gates.every((g) => ksStale.filter((l) => l.includes(`⚠ ${g.name}: STALE`) && l.includes(`job named '${g.ciJob}…'`)
@@ -5844,9 +5994,15 @@ export function selfTest({ tier = 'full' } = {}) {
     const own = liveKs.get(ksRow(type)) ?? [];
     return [...own.filter((k) => !k.startsWith('...')), ...own.filter((k) => k.startsWith('...')).flatMap((k) => liveSpreadRows.get(k) ?? [k])].sort();
   };
-  const unwatched = SERVED_KEY_SET_DECLARATIONS.filter((d) => d.type !== undefined)
-    .flatMap((d) => (liveKs.get(d) ?? []).filter((k) => (k.startsWith('...') && !liveSpreadRows.has(k)) || k.startsWith('[')).map((k) => `${d.type}: ${k}`));
-  t(`⭐ LIVE: every spread a type declares has a row of its own, and no type declares a computed key (unwatched: ${unwatched.join(', ') || 'none'})`, unwatched.length === 0);
+  // Every row, not the type rows alone: a spread added inside a spread object or a nested schema is held to a row too.
+  const ksUnwatched = (rows, live) => rows
+    .flatMap((d) => (live.get(d) ?? []).filter((k) => (k.startsWith('...') && !rows.some((r) => r.spread !== undefined && `...${r.spread}` === k)) || k.startsWith('['))
+      .map((k) => `${d.type ?? d.spread ?? d.schema}: ${k}`));
+  const unwatched = ksUnwatched(SERVED_KEY_SET_DECLARATIONS, liveKs);
+  t(`⭐ LIVE: every spread ANY row declares (a type, a spread object, a nested schema) has a row of its own, and none declares a computed key (unwatched: ${unwatched.join(', ') || 'none'})`, unwatched.length === 0);
+  t('CONTROL: a spread added inside the protection fields, with no row of its own, IS unwatched, named by its row',
+    JSON.stringify(ksUnwatched([FK_PROT], new Map([[FK_PROT, ['_lock', '...AuditStampFields']]]))) === JSON.stringify(['MetadataProtectionFields: ...AuditStampFields'])
+      && JSON.stringify(ksUnwatched([PAGE_COMPONENT], new Map([[PAGE_COMPONENT, ['id', '[KEY]']]]))) === JSON.stringify(['PageComponentSchema: [KEY]']));
   // The served pin's own numbers: the counts its test spells, read from the test file.
   // Comments masked (strings kept): a bracket, brace or quote in a comment inside the pinned literal is no structure.
   const PROTOCOL_PIN = maskComments(readFileSync(nodePath.join(ROOT, 'packages/metadata-protocol/src/protocol.meta-types-degenerate-derivation.test.ts'), 'utf8'));
@@ -5885,6 +6041,40 @@ export function selfTest({ tier = 'full' } = {}) {
     liveMaximal.length > 10 && JSON.stringify(liveReportOwn) === JSON.stringify([...liveMaximal, ...liveExcludedNamed].sort())
       && JSON.stringify((liveKs.get(REPORT) ?? []).filter((k) => k.startsWith('...'))) === JSON.stringify(['...MetadataProtectionFields', '...OverrideDeclarationFields'])
       && /\.\.\.Object\.keys\(MetadataProtectionFields\)/.test(REPORT_PIN) && /\.\.\.Object\.keys\(OverrideDeclarationFields\)/.test(REPORT_PIN));
+  // The nested pins: the reader's sets against the tables and numbers their own tests hold equal to each schema.
+  const liveSet = (schema) => liveKs.get(ksRow(schema)) ?? [];
+  const liveTable = (name) => declaredKeySet(FLS_TABLES, { declares: name, call: null, argument: 0 }) ?? [];
+  const nestedTables = [
+    ['InlineGridColumnSchema', 'INLINE_COLUMN_POSITIONS'], ['FieldSchema.lookupAutofill', 'LOOKUP_AUTOFILL_PAIR_POSITIONS'], ['ListColumnSchema', 'LIST_COLUMN_POSITIONS'],
+    ['ColumnPrefixSchema', 'COLUMN_PREFIX_POSITIONS'], ['ColumnSummaryConfigSchema', 'COLUMN_SUMMARY_POSITIONS'],
+  ];
+  const tableDrift = nestedTables.filter(([schema, table]) => liveSet(schema).length === 0 || JSON.stringify(liveSet(schema)) !== JSON.stringify(liveTable(table)))
+    .map(([schema, table]) => `${schema} [${liveSet(schema)}] vs ${table} [${liveTable(table)}]`);
+  t(`⭐ LIVE census: each of the five nested key sets equals the metadata-core table its own test holds equal to the schema (drift: ${tableDrift.join('; ') || 'none'})`,
+    tableDrift.length === 0);
+  const FLS_PIN = maskComments(readFileSync(nodePath.join(ROOT, 'packages/metadata-core/src/object-schema-fls-references.test.ts'), 'utf8'));
+  t('…and that test still reads the five from the spec, the pair through FieldSchema\'s lookupAutofill member',
+    ['InlineGridColumnSchema', 'ListColumnSchema', 'ColumnPrefixSchema', 'ColumnSummaryConfigSchema'].every((n) => new RegExp(`declaredKeys\\(${n}\\)|\\['${n}', ${n},`).test(FLS_PIN))
+      && /FieldSchema\.shape[^;]*\)\.lookupAutofill/.test(FLS_PIN));
+  const ARMS_PIN = maskComments(readFileSync(nodePath.join(ROOT, 'packages/metadata-protocol/src/protocol.meta-types-degenerate-derivation.test.ts'), 'utf8'));
+  const ROWS_PIN = maskComments(readFileSync(nodePath.join(ROOT, 'packages/metadata-protocol/src/protocol.meta-types-unauthorable-columns.test.ts'), 'utf8'));
+  const armCounts = [ARMS_PIN, ROWS_PIN].map((text) => [...text.matchAll(/\.anyOf as unknown\[\]\)\.length\)\.toBe\((\d+)\)/g)].map((m) => Number(m[1])));
+  t(`⭐ LIVE census: the view union's member record (${liveSet('VIEW_METADATA_MEMBERS').length}) equals the arm count both metadata-protocol pins spell (${armCounts.map((c) => c.join('/')).join(', ')})`,
+    armCounts.every((c) => c.length > 0 && c.every((n) => n === liveSet('VIEW_METADATA_MEMBERS').length)));
+  const quoted = (text, name) => [...(new RegExp(`const ${name} = \\[([^\\]]*)\\]`).exec(text)?.[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]).sort();
+  const liveComponentColumns = [...quoted(ROWS_PIN, 'LIVE_COMPONENT_COLUMNS'), ...quoted(ROWS_PIN, 'RETIRED_COMPONENT_COLUMNS')].sort();
+  const componentCount = Number(/expect\(Object\.keys\(row\)\.length\)\.toBe\((\d+)\)/.exec(ROWS_PIN)?.[1] ?? -1);
+  t(`⭐ LIVE census: PageComponentSchema's keys (${liveSet('PageComponentSchema').length}) equal the row pin's live plus retired columns and its count (${liveComponentColumns.length}, ${componentCount}), and DashboardWidgetSchema's equal its live widget columns`,
+    liveSet('PageComponentSchema').length > 5 && JSON.stringify(liveSet('PageComponentSchema')) === JSON.stringify(liveComponentColumns)
+      && componentCount === liveSet('PageComponentSchema').length
+      && liveSet('DashboardWidgetSchema').length > 5 && JSON.stringify(liveSet('DashboardWidgetSchema')) === JSON.stringify(quoted(ROWS_PIN, 'LIVE_WIDGET_COLUMNS')));
+  const CENSUS_PIN = maskComments(readFileSync(nodePath.join(ROOT, 'ui/packages/plugin-dashboard/src/__tests__/dashboard-widget-options-census.test.ts'), 'utf8'));
+  t('⭐ LIVE: the ui census still enumerates DashboardWidgetOptionsSchema\'s shape whole, and the reader sees a non-empty set',
+    /Object\.keys\(DashboardWidgetOptionsSchema\.shape\)/.test(CENSUS_PIN) && liveSet('DashboardWidgetOptionsSchema').length > 0);
+  const POOL_PIN = maskComments(readFileSync(nodePath.join(ROOT, 'packages/services/service-datasource/src/__tests__/datasource-pool-support.test.ts'), 'utf8'));
+  const poolPinned = [...(/DatasourceSchema\.shape\.pool[^;]*;\s*expect\(declared\)\.toEqual\(\[([^\]]*)\]/.exec(POOL_PIN)?.[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]).sort();
+  t(`⭐ LIVE census: the pool block's keys (${liveSet('DatasourceSchema.pool').length}) equal the list service-datasource's pin spells (${poolPinned.length})`,
+    poolPinned.length > 0 && JSON.stringify(liveSet('DatasourceSchema.pool')) === JSON.stringify(poolPinned));
   t('CONTROL: the live files, read at base and head alike, derive no pin',
     SERVED_KEY_SET_DECLARATIONS.every((d) => { const text = readFileSync(nodePath.join(ROOT, d.path), 'utf8'); return Object.values(PIN).every((pin) => !changesServedKeySet(d.path, pin, fkIo(text, text))); }));
 

@@ -977,8 +977,9 @@ export const ESCAPABLE_LITERAL_LEDGER_ROWS = Object.freeze([
  *     published migrations subpath does NOT qualify as a repair of anything:
  *     that import is a syntactic reach, not a reading of the entries' prose
  *     (see `SPEC_MIGRATION_ENTRY_ROOTS`).
- *   - the four key-set entries (field-schema, object-reference, served-type,
- *     report-inspector): each is deletable on its own, when its pin's table or
+ *   - the seven key-set entries (field-schema, object-reference, served-type,
+ *     report-inspector, served-row, dashboard-widget-options, datasource-pool):
+ *     each is deletable on its own, when its pin's table or
  *     count moves next to the schema (the spec package's own suite then reds
  *     on the key it was not told about), or when a workflow runs its test as a
  *     step of its own under an invocation the discovery reads; and when the
@@ -986,7 +987,7 @@ export const ESCAPABLE_LITERAL_LEDGER_ROWS = Object.freeze([
  *     deleted, its binding goes STALE by itself. ⛔ Widening one to every test
  *     that reads a schema's shape does NOT qualify as a repair: the others
  *     check that a key they read is declared, which a new key cannot red, and
- *     only these four pin a whole set (see `SERVED_KEY_SET_PINS`). ⛔ Nor does
+ *     only these pin a whole set (see `SERVED_KEY_SET_PINS`). ⛔ Nor does
  *     falling back to a path match on the declaring files: four in five edits
  *     there leave the key set alone, and each would owe a closure build for
  *     nothing.
@@ -1495,8 +1496,25 @@ export const SPEC_MIGRATION_ENTRY_ROOTS = Object.freeze([
  * the strict object `ObjectSchema` assigns its methods onto; `action` is the body of the `actionObject` factory the
  * schema refines. A spread reads as one member (`...` and its name, or its source text when the operand is not a bare
  * name: a cast, a conditional, an inline literal), so a new spread in a shape is a change, and the spread object's own
- * members are judged on its own row; the self-test holds every spread a type declares to a row here, so a member
- * object nobody watches cannot join a shape quietly.
+ * members are judged on its own row. The self-test holds every spread ANY row here declares (a type's, a nested
+ * schema's, or one member object spread inside another) to a row of its own, and the engine follows a spread through
+ * a spread row it reaches. ⚠ Where that holds: the dispatch-gates self-test runs on a PR only when the PR changes a
+ * path in its lint.yml read set, which the declaring spec files are not, so a PR that only adds an unwatched spread
+ * to a shape is green on its own checks (the row it edits still derives its pin for that diff, the spread being a
+ * new member); the census first reds on main's push run, or the scheduled run, after it lands, and that red is the
+ * lane's to fix. A member object nobody watches cannot STAY in a shape quietly; it can land once.
+ *
+ * A row with a `schema` is a NESTED key set some test outside the spec package holds whole: a schema declared inside
+ * a served type's shape, or the member record of the `view` union (whose arm count two tests pin). A named nested
+ * schema is read like a type, its own `strictObject` (or `z.object`) literal. A schema declared INLINE (no binding of
+ * its own) is read through `within`: the enclosing declaration, then one step per level naming the member and the
+ * call inside that member's value whose literal is the key set. The `lookupAutofill` pair is that case: it has no
+ * name, it is the `strictObject` inside FieldSchema's `lookupAutofill` member, so its row is FieldSchema's
+ * declaration plus that one step, and a key added to the pair moves the pair's row and not FieldSchema's (whose
+ * members are unchanged), while a key added to FieldSchema moves FieldSchema's and not the pair's. The datasource
+ * `pool` block is the same shape and is read the same way, so the inline case is one mechanism, not a row-specific
+ * reader. A schema nested one level further than any row reads is outside this table, and a change there derives
+ * nothing: the rows are the measured population (`SERVED_KEY_SET_PINS` says how it was found), never every schema.
  *
  * Fourteen types, the thirteen `CARD_PROPERTY_COUNTS` counts in the metadata-protocol test plus `action`, whose count
  * the same file pins in a case of its own; the self-test holds each type's expanded key count equal to the number its
@@ -1555,7 +1573,8 @@ export const SERVED_KEY_SET_DECLARATIONS = Object.freeze([
 /**
  * The whole-set pins outside the spec package, keyed by the change-kind predicate each `CHANGE_KIND_ROWS` row names
  * (the engine binds one predicate per key): `types` are the served types whose key set the row's test holds whole,
- * and `throughSpreads` says whether a change to a member object those types spread is a change the test sees.
+ * `schemas` the nested key sets it holds whole (a `SERVED_KEY_SET_DECLARATIONS` row's `schema`), and
+ * `throughSpreads` says whether a change to a member object those declarations spread is a change the test sees.
  *
  * A pin is here when a key ADDED to the type reds it: a table both ways, a count, or a fixture held equal to the
  * property list. Found the way the field pins were, measured at e69fa46d over every tracked test outside
@@ -1567,6 +1586,22 @@ export const SERVED_KEY_SET_DECLARATIONS = Object.freeze([
  * them from the spec, hence `throughSpreads: false`). The rest check that a key they read is declared, or that a
  * spelling is absent (the lint declared-key guards, the ui accept sets, the position row builder), or compare two
  * derivations of one schema (the MCP authoring contract); a new key cannot red them, so they are not pins.
+ *
+ * The NESTED pins, measured at 4cb162bf over the 14746 tracked test files outside `packages/spec`, by search, not from
+ * a list: the files that import the spec package and enumerate a schema's keys (`Object.keys` of a shape or a JSON
+ * Schema `properties` map, a declared-keys or shape-keys helper, `.keyof()`, or the length of an `anyOf` or `options`
+ * list) were narrowed to the assertions that compare such an enumeration whole (an equality, a count, or a filter that
+ * must come back empty), then each hit was read. In the class this table serves (a schema nested in a metadata type's
+ * declaration, or a served union's member list, held whole by a package test or by a ui test a scope note named), nine
+ * key sets and one arm count: metadata-core's five nested reference tables (the inline grid column, the list column
+ * and its prefix and summary, the lookupAutofill pair), metadata-protocol's four-arm `view` controls (in the
+ * property-count test and the unauthorable-columns test), the unauthorable-columns test's two repeater rows (the page
+ * component row and the dashboard widget row), the ui dashboard census of the widget options, and service-datasource's
+ * pool block. Found and NOT in this table, by design rather than oversight: whole-set pins over schemas that are not
+ * nested in a metadata type (the template manifest, the email service config, the flow clone request, the engine
+ * option schemas, the explain operation enum's values), and the ui spec-parity battery under `ui/packages/types`,
+ * whose walkers compare many spec schemas to the ui mirrors at once; both are the same failure class and wider than
+ * one row each, and neither is read here.
  */
 export const SERVED_KEY_SET_PINS = Object.freeze({
   'field-schema-key-set': Object.freeze({ types: Object.freeze(['field']), throughSpreads: true }),
