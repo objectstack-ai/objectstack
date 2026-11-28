@@ -9,7 +9,10 @@
  *  2. The switcher names the open package by its app where the package ships
  *     one, by its own name where it does not.
  *  3. A read-only package shows a lock beside its name, whose tooltip says
- *     why; a writable one shows none (control).
+ *     why; a writable one shows none (control). objectstack#37687 — the
+ *     reason is not the tooltip's alone: it is the lock's accessible name and
+ *     the switcher button's accessible description, the collapsed rail's too
+ *     (its own block at the end of this file).
  *  4. The list: kernel packages left out, a `.custom` pair folded under its
  *     base, the open package checked; picking another opens it, re-picking the
  *     open one or a declined leave stays; a search narrows it.
@@ -55,6 +58,9 @@ vi.mock('../metadata-admin/PackagesPage.js', () => ({
 
 import { StudioMenuProvider } from './StudioMenu';
 import { StudioTopLeft } from './StudioTopLeft';
+import { t } from '../metadata-admin/i18n';
+import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
+await loadStudioCatalogue('zh');
 import { StudioTitleRowProvider, StudioTitleRowEnd } from './studioTitleRow';
 import { StudioTitleRowFallback } from './StudioTitleRowFallback';
 
@@ -87,6 +93,7 @@ interface Opts {
   readOnly?: boolean;
   canCreate?: boolean;
   allow?: boolean;
+  locale?: string;
 }
 
 function renderTopLeft(opts: Opts = {}) {
@@ -103,7 +110,7 @@ function renderTopLeft(opts: Opts = {}) {
           readOnly={opts.readOnly ?? false}
           canCreate={opts.canCreate ?? false}
           apps={[]}
-          locale="en"
+          locale={opts.locale ?? 'en'}
           beforeNavigate={beforeNavigate}
           navigate={navigate}
           packagePath={(id) => `/studio/${id}`}
@@ -163,7 +170,8 @@ describe('Studio top left — two rows (objectstack#37456)', () => {
     renderTopLeft({ readOnly: true });
     const lock = screen.getByTestId('studio-pkg-readonly');
     expect(lock).toHaveAttribute('title', expect.stringMatching(/read-only/i));
-    expect(lock).toHaveAccessibleName('Read-only');
+    // objectstack#37687 — named by the reason, not by the bare state.
+    expect(lock).toHaveAccessibleName(lock.getAttribute('title')!);
     cleanup();
     renderTopLeft({ readOnly: false });
     expect(screen.queryByTestId('studio-pkg-readonly')).toBeNull();
@@ -294,5 +302,51 @@ describe('Studio — a page with no title row keeps its panel control (objectsta
     expect(screen.getAllByTestId('assistant')).toHaveLength(1);
     expect(within(screen.getByTestId('page')).getByTestId('assistant')).toBeInTheDocument();
     expect(screen.getByTestId('studio-title-row-fallback')).not.toHaveAttribute('data-drawn');
+  });
+});
+
+/**
+ * objectstack#37687 — why the open package cannot be edited is announced, not
+ * left to a tooltip a pointer must hover: the lock is an image named by the
+ * reason, and the switcher button, which is what a screen reader stops on (it
+ * does not read a button's contents one by one), is described by it. Every
+ * query below is by role and accessible name or description.
+ */
+describe('Studio top left — the read-only reason is announced (objectstack#37687)', () => {
+  it.each([
+    ['en', 'Switch package: Sales'],
+    ['zh-CN', '切换软件包: Sales'],
+  ] as const)('%s: the lock is named by the reason, and the switcher button is described by it', (locale, switcherName) => {
+    const reason = t('engine.studio.pkg.readonlyHint', locale);
+    expect(reason).not.toBe('engine.studio.pkg.readonlyHint');
+    renderTopLeft({ readOnly: true, locale });
+    expect(screen.getByRole('img', { name: reason })).toBe(screen.getByTestId('studio-pkg-readonly'));
+    expect(screen.getByRole('button', { name: switcherName, description: reason })).toBe(screen.getByTestId('studio-pkg-switcher'));
+    // The reason is one sentence, said once at the button: the name stays the package's.
+    expect(screen.getByTestId('studio-pkg-switcher')).toHaveAccessibleName(switcherName);
+  });
+
+  it('the collapsed rail draws no lock, and its switcher button is still described by the reason', () => {
+    const reason = t('engine.studio.pkg.readonlyHint', 'en');
+    renderTopLeft({ readOnly: true });
+    fireEvent.click(screen.getByTestId('studio-menu-toggle'));
+    expect(screen.queryByTestId('studio-pkg-readonly')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Switch package: Sales', description: reason })).toBe(
+      screen.getByTestId('studio-pkg-switcher'),
+    );
+  });
+
+  it('CONTROL: a writable package draws no lock and its switcher button carries no description', () => {
+    renderTopLeft({ readOnly: false });
+    expect(screen.queryByRole('img', { name: t('engine.studio.pkg.readonlyHint', 'en') })).toBeNull();
+    const trigger = screen.getByRole('button', { name: 'Switch package: Sales' });
+    expect(trigger).not.toHaveAttribute('aria-describedby');
+    expect(trigger).not.toHaveAccessibleDescription(t('engine.studio.pkg.readonlyHint', 'en'));
+  });
+
+  it('CONTROL: the package-less scope is not a read-only package: no lock, no description', () => {
+    renderTopLeft({ packageId: null, readOnly: true });
+    expect(screen.queryByTestId('studio-pkg-readonly')).toBeNull();
+    expect(screen.getByTestId('studio-pkg-switcher')).not.toHaveAttribute('aria-describedby');
   });
 });
