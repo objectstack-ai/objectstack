@@ -16,12 +16,12 @@
 //
 // ## What "equal" means: the code, modulo the namespace, blind to comments
 //
-// The Starter names its objects under its own namespace (`starter_company`);
+// The Starter names its objects under its own namespace (`biz_company`);
 // the template names them under the template's (`blank_company`), and the
 // scaffolder moves every such literal onto the project's namespace
 // (`rewriteObjectNamePrefix`, which rewrites every quoted `blank_…` literal,
 // references included — see `rewrite-identity.test.ts`). So the Starter's
-// source is compared with `starter_` literals spelled `blank_`, and nothing
+// source is compared with `biz_` literals spelled `blank_`, and nothing
 // else changed.
 //
 // Comments are NOT compared. The template's comments are written for a
@@ -50,7 +50,7 @@ const BLANK_SRC = path.join(BLANK, 'src');
 const STARTER_SRC = path.resolve(HERE, '../../../examples/app-starter/src');
 const STARTER_CONFIG = path.resolve(HERE, '../../../examples/app-starter/objectstack.config.ts');
 
-/** The template's namespace, from its config: what every `starter_` literal is spelled as here. */
+/** The template's namespace, from its config: what every `biz_` literal is spelled as here. */
 const BLANK_NAMESPACE = /\bnamespace:\s*'([a-z0-9_]+)'/.exec(
   fs.readFileSync(path.join(BLANK, 'objectstack.config.ts'), 'utf8'),
 )?.[1];
@@ -117,7 +117,7 @@ const PAIRS = [
 describe('blank template — the Starter app\'s companies and contacts, as source', () => {
   it('reads two real namespaces (vacuity guard)', () => {
     expect(BLANK_NAMESPACE).toBe('blank');
-    expect(STARTER_NAMESPACE).toBe('starter');
+    expect(STARTER_NAMESPACE).toBe('biz');
   });
 
   it.each(PAIRS)('the $what is the Starter\'s definition, modulo the namespace', ({ file, callee }) => {
