@@ -5,7 +5,7 @@
 
 feat(auth): `createAuthenticatedFetch` accepts one `trustedOrigin` beside `sameOriginOnly`, and the console passes its configured server's origin
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 - `@object-ui/auth`: `createAuthenticatedFetch({ sameOriginOnly: true, trustedOrigin })` treats one further origin like the page's own. A cross-origin http(s) URL gets `Authorization`, `X-Tenant-ID` and `Accept-Language` only when its parsed origin (scheme, host and port) equals `trustedOrigin` exactly; every other origin, and a URL that does not parse, still goes to the bare global `fetch`. Spell the value the way `URL.origin` spells it (`https://api.example.com`, no path, no trailing slash). Without `trustedOrigin`, and without `sameOriginOnly`, nothing changes.
