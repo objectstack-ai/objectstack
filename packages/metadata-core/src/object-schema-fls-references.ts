@@ -850,6 +850,13 @@ export const OBJECT_REFERENCE_POSITIONS: Readonly<Record<string, Scrub>> = {
     // Expressions.
     titleFormat: expression,
     uiReadonlyWhen: objectHandLock,
+    // [ADR-0162 D1] The closed states: KEYED by a field of this object, each
+    // value a list of that field's option codes (literals, never a field
+    // reference). An entry whose key is a denied field goes — the field does
+    // not exist for that caller, nor do the states it closes on — and an
+    // emptied map is deleted. The engine judges the stored declaration
+    // whoever is served what; this is the served document only.
+    closedStates: recordOf(keep, true),
     // Rule entries — dropped whole when they mention a denied field.
     validations: ruleEntries,
     indexes: ruleEntries,

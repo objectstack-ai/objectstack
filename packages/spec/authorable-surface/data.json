@@ -684,6 +684,7 @@
     "data/Object:actions",
     "data/Object:activityMilestones",
     "data/Object:attachedOnRead",
+    "data/Object:closedStates",
     "data/Object:color",
     "data/Object:datasource",
     "data/Object:defaultRowScope",
