@@ -371,25 +371,15 @@ const UNATTRIBUTED_BATTERY = '(no battery open)';
  * is a property of the workflow, so the workflow is where it is read from: the
  * job's own step list, one grep away and never stale (#9103).
  *
- * ⛔ TOMBSTONE — `Temporal Conformance (live PG + MySQL)`
- * (ci.yml:temporal-conformance), dropped by the
- * #22998 ruling (two-speed CI; ruling record 6120820653 on #22991): its leg
- * moved to the FULL BATTERY — `main`'s push, scheduled and dispatch runs — off
- * the PR and queue builds' fast set, and the context left the
- * required set. Since ruling record 7146156389 (#37095) the leg also runs on a
- * `merge_group` entry whose diff hits ci.yml's `temporal_live` filter paths
- * (never on `pull_request`); it is still no required context, so that queue run
- * is advisory and its red lands on `main` — whether it rejoins the set is the
- * maintainer's call, made in the ruleset. The order is the #9325 two-step: the registry and the
- * instruction surfaces drop the row in the PR, and the maintainer removes the
- * context from the ruleset in the same sitting as the merge; until then
- * `--verify-required-set` reports it in direction B (required, pinned by no
- * row), report-only, which is the sitting's own reminder. Prose and not a
- * RETIRED_CONTEXT_NAMES row, for the reason the `Build Docs` / `Console Pin
- * Gate` tombstone above gives: the name is not dead — the job still publishes
- * this check-run on every full-battery run and on such a queue entry, and the instruction files name
- * where it runs.
- * Returned: `Dogfood Regression Gate` (ci.yml:dogfood-gate) left with it by #22998 and is back since #30461 (letter B 6663883327 put its shards on `merge_group`; letter A 6669982756 re-enrolled the row below).
+ * The #22998 ruling (two-speed CI; ruling record 6120820653 on #22991) dropped
+ * two contexts whose legs it moved to the FULL BATTERY — `main`'s push,
+ * scheduled and dispatch runs — off the PR and queue builds' fast set, in the
+ * #9325 two-step (the registry and the instruction surfaces dropped the rows;
+ * the ruleset edit was the maintainer's). Both are back, each
+ * once its leg ran on `merge_group` again, the row landing first and the
+ * ruleset edit after it:
+ * Returned: `Dogfood Regression Gate` (ci.yml:dogfood-gate) left by #22998 and is back since #30461 (letter B 6663883327 put its shards on `merge_group`; letter A 6669982756 re-enrolled the row below).
+ * Returned: `Temporal Conformance (live PG + MySQL)` (ci.yml:temporal-conformance) left by #22998 and is back since #38087 (ruling 7146156389 put its leg on a `merge_group` entry that hits the `temporal_live` paths; ruling 7238262118 re-enrolled the row below).
  */
 export const REQUIRED_CONTEXTS = [
   {
@@ -507,6 +497,18 @@ export const REQUIRED_CONTEXTS = [
       'the sharded dogfood matrix, `Dogfood Regression Gate (k/3)`, read through the aggregate by check:shard-attestation, ' +
       'and the `Dogfood Verify CLI` leg, which its `if:` skips on merge_group and pull_request',
   },
+  {
+    workflow: 'ci.yml',
+    job: 'temporal-conformance',
+    context: 'Temporal Conformance (live PG + MySQL)',
+    authorized:
+      '#38087 ruling 7238262118, maintainer 「设为必过」 2026-11-28T10:59Z — after the queue reading 7237905765 ' +
+      '(38 runs over 23 entries, zero flakes) met the step-3 condition of ruling 7135915693 (#36614); this row is the ' +
+      'repo half and merges first, the ruleset entry is the maintainer\'s, the same day (#9325)',
+    carries:
+      'the driver-sql suite against live PostgreSQL and MySQL servers plus the non-SQL temporal backends; its `if:` ' +
+      'skips it on pull_request and runs it on a merge_group entry only when the diff hits the `temporal_live` paths',
+  },
 ];
 
 /**
@@ -623,10 +625,12 @@ export const INSTRUCTION_SURFACES = [
     // contexts moved to the full battery). Then 5→7 by #25853 (the `ui/`
     // import's `Lint UI` and `Build & E2E UI`), 7→8 with `Type Check UI`
     // once bill item 49 closed (#25856), 8→9 with the `Test UI` aggregate
-    // (#26460), 9→10 with `Live E2E UI` (#27154), and 10→11 with `Dogfood
-    // Regression Gate` back (#30461). The full set is pinned here so the
-    // corrected sentence cannot rot back — a rename in ANY of the eleven
-    // reddens this gate instead.
+    // (#26460), 9→10 with `Live E2E UI` (#27154), 10→11 with `Dogfood
+    // Regression Gate` back (#30461), and 11→12 with `Temporal Conformance
+    // (live PG + MySQL)` back (#38087), when the sentence also dropped its
+    // count word (AGENTS.md's volatile-counts rule). The full set is pinned
+    // here so the corrected sentence cannot rot back — a rename in ANY of the
+    // twelve reddens this gate instead.
     file: 'AGENTS.md',
     statesTheSet: true,
     mustName: [
@@ -641,6 +645,7 @@ export const INSTRUCTION_SURFACES = [
       'Test UI',
       'Live E2E UI',
       'Dogfood Regression Gate',
+      'Temporal Conformance (live PG + MySQL)',
     ],
   },
   {
@@ -675,6 +680,7 @@ export const INSTRUCTION_SURFACES = [
       'Test UI',
       'Live E2E UI',
       'Dogfood Regression Gate',
+      'Temporal Conformance (live PG + MySQL)',
     ],
   },
   {
@@ -696,7 +702,7 @@ export const INSTRUCTION_SURFACES = [
  * of the six surfaces have one; `AGENTS.md` does not, because a repo-root FILE
  * has no separator to be found by — so an AGENTS.md card derived this gate not
  * at all, while that surface is the one carrying `mustName` for every
- * required context (widened 2→6 by #9677, 6→7 by #17798, 7→5 by #22998, 5→7 by #25853, 7→8, 8→9 by #26460, 9→10 by #27154, 10→11 by #30461). Editing the merge-queue
+ * required context (widened 2→6 by #9677, 6→7 by #17798, 7→5 by #22998, 5→7 by #25853, 7→8, 8→9 by #26460, 9→10 by #27154, 10→11 by #30461, 11→12 by #38087). Editing the merge-queue
  * paragraph there is precisely how this gate goes red, and it was reachable
  * only by judgment.
  *
@@ -2026,6 +2032,17 @@ async function selfTest() {
     renamedDogfood.problems.some((p) => p.includes("job 'dogfood-gate'") && p.includes("'Dogfood Regression Gate'")),
     'growing a suffix on the bare `Dogfood Regression Gate` name ⇒ red, naming the aggregate job and the required context',
   );
+  // The fixture this battery first carried, back with its row (#38087): the
+  // job's name dropping its "(live PG + MySQL)" suffix is a rename too.
+  const renamedTemporal = fixture('rename Temporal Conformance', 'ci.yml', (s) =>
+    s.replace('    name: Temporal Conformance (live PG + MySQL)\n', '    name: Temporal Conformance\n'),
+  );
+  assert(
+    renamedTemporal.problems.some(
+      (p) => p.includes("job 'temporal-conformance'") && p.includes("'Temporal Conformance (live PG + MySQL)'"),
+    ),
+    'dropping the "(live PG + MySQL)" suffix from the temporal-conformance job name ⇒ red, naming the job and the required context',
+  );
 
   // ── (2) the job disappearing entirely ─────────────────────────────────────
   // Re-pointed from `console-pin` to `temporal-conformance` when #9533 dropped
@@ -2834,12 +2851,11 @@ async function selfTest() {
     assert(snapshot.strict === false, 'strict_required_status_checks_policy is read, not assumed');
     assert(snapshot.enforcing.length === 1 && !snapshot.noEnforcingRuleset, 'one active ruleset covers the default branch');
     // Direction B against the checked-in registry, derived for the same reason
-    // as direction A below: the 2026-08-18 reading still carries
-    // `Temporal Conformance (live PG + MySQL)`, which #22998 dropped from the
-    // registry, so the snapshot reports it as required-and-unpinned — exactly
-    // the reading the maintainer's settings half of that two-step clears.
-    // (`Dogfood Regression Gate`, dropped with it, is pinned again since
-    // #30461 and so no longer reads as unpinned here.)
+    // as direction A below: the 2026-08-18 reading carries the two contexts
+    // #22998 later dropped from the registry, and both are pinned again
+    // (`Dogfood Regression Gate` since #30461, `Temporal Conformance (live PG +
+    // MySQL)` since #38087), so the snapshot reads as unpinned nothing the
+    // registry knows.
     const pinned = new Set(REQUIRED_CONTEXTS.map((e) => e.context));
     const unpinnedNames = snapshot.unpinned.map((e) => e.context ?? e).sort();
     assert(

@@ -136,9 +136,9 @@ concurrency:
 # in their `if:` — `dogfood-verify` and `ui-published-artifacts` — and
 # `temporal-conformance`, which since ruling record 7146156389 (#37095)
 # also runs on a `merge_group` entry whose diff hits the filter's
-# `temporal_live` paths (never on `pull_request`). It is NOT in the required
-# set, so that queue run is advisory: a red does not eject the entry, it
-# lands and shows on `main`. Nothing is deleted: the jobs moved off the per-PR
+# `temporal_live` paths (never on `pull_request`). It is in the required set
+# again (ruling record 7238262118), so a red on that queue run ejects the
+# entry instead of landing on `main`. Nothing is deleted: the jobs moved off the per-PR
 # path, `ui-published-artifacts` never had one (#26717). A red in one of them is a main-red
 # for the owning lane, and the publish lane reads the full battery before its
 # approval (release.yml's `full-battery` job,
@@ -147,7 +147,9 @@ concurrency:
 # `core` output, which is 'true' on `merge_group` (letter C was not ruled).
 # The queue enforces only the ruleset's required set. `Dogfood Regression
 # Gate` left it by #22998 and rejoined it by the #30461 follow-up ruling
-# (ruling record 6669982756); check:required-contexts pins its row.
+# (ruling record 6669982756); `Temporal Conformance (live PG + MySQL)` left it
+# by #22998 and rejoined it by ruling record 7238262118 (#38087).
+# check:required-contexts pins both rows.
 #
 # Spelled as a DENY-list of the per-PR events on purpose — the filter
 # contract's half 1 below, applied to events: a trigger added to `on:` later
@@ -2505,16 +2507,19 @@ jobs:
   # driver-memory, driver-mongodb, service-analytics) — the other backends the
   # temporal conformance matrix holds to one standard. Its NAME still says
   # "live PG + MySQL" on purpose: it was a required check until #22998 moved
-  # the job to the full battery, and its readers (the scheduled run's red card,
-  # merge-queue triage history, every instruction that names it) find it by
-  # that literal — renaming it is a contract change, not a tidy-up.
+  # the job to the full battery, and is one again since ruling record
+  # 7238262118 (#38087), pinned by `check:required-contexts`; its readers (the
+  # ruleset, the scheduled run's red card, merge-queue triage history, every
+  # instruction that names it) find it by that literal — renaming it is a
+  # contract change, not a tidy-up.
   temporal-conformance:
     name: Temporal Conformance (live PG + MySQL)
     needs: filter
     # See THE FILTER CONTRACT on the filter job's outputs (#4928). Full battery
     # (see THE TWO SPEEDS above `jobs:`, #22998), plus the merge queue when the
     # entry's diff hits the `temporal_live` paths ([#37095], ruling record
-    # 7146156389). Never on pull_request.
+    # 7146156389). Never on pull_request. A skip publishes the required
+    # context as `skipped`, which the ruleset counts as passing.
     if: ${{ !cancelled() && needs.filter.outputs.core != 'false' && github.event_name != 'pull_request' && (github.event_name != 'merge_group' || needs.filter.outputs.temporal_live != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
