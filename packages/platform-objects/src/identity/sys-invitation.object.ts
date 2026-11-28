@@ -57,7 +57,7 @@ export const SysInvitation = ObjectSchema.create({
   protection: {
     lock: 'full',
     reason: 'Identity table managed by better-auth — see ADR-0010.',
-    docsUrl: 'https://objectstack.ai/docs/references/shared/protection',
+    docsUrl: 'https://objectstack.ai/docs/permissions/locked-items',
   },
   description: 'Organization invitations for user onboarding',
   // [ADR-0079] The record title is `display_title`, a text formula over the

@@ -39,7 +39,7 @@ export const SETUP_APP: App = {
   protection: {
     lock: 'full',
     reason: 'Core admin UI shipped by @objectstack/platform-objects — see ADR-0010.',
-    docsUrl: 'https://objectstack.ai/docs/references/shared/protection',
+    docsUrl: 'https://objectstack.ai/docs/permissions/locked-items',
   },
   branding: {
     primaryColor: '#475569', // Slate-600 — neutral admin palette

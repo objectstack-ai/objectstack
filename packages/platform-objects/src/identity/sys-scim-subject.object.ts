@@ -27,7 +27,7 @@ export const SysScimSubject = ObjectSchema.create({
   protection: {
     lock: 'full',
     reason: 'Identity table managed by better-auth (@better-auth/scim) — see ADR-0134.',
-    docsUrl: 'https://objectstack.ai/docs/references/shared/protection',
+    docsUrl: 'https://objectstack.ai/docs/permissions/locked-items',
   },
   description: 'Per-user SCIM provisioning link — one row per user any SCIM connection provisions',
   // [ADR-0079] Single-field title: the retired `titleFormat` named one field,
