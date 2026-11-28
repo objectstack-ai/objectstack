@@ -60,9 +60,7 @@ const widget: DashboardWidget = {
 ```
 
 **The real decision is not "inline vs dataset" — it is "can a dataset express
-this?"** The shape is already fixed (always a dataset), so what you decide is
-whether the *data need fits the dataset envelope*, and if not, which lower layer to
-escalate to. Decide on **expressibility**; reuse/governance is Level B.
+this?"** Decide on **expressibility**; reuse/governance is Level B.
 
 **Level A — the dataset envelope:**
 
@@ -300,6 +298,13 @@ defineDataset({
 // language (matched, never translated; one word names one member), and a
 // one-sentence business `description`, never a prompt. Neither warns:
 // `dataset-member-no-vocabulary`.
+// A word with two readings (`overdue`) the AI must ask about, not pick:
+// make it a synonym of a measure in EACH of two datasets (asked whenever
+// the asker can read both). In one dataset a repeated synonym is refused:
+// put the word inside each reading's label or synonym (`overdue invoices`,
+// `overdue tasks`); it then equals neither and the platform MAY offer both
+// as candidates to ask about. Not guaranteed: an exact match on a
+// readable member suppresses them.
 // A money measure may set `currency` (ISO 4217, e.g. `'USD'`). Chain:
 // measure `currency` → the field's `defaultCurrency` (`fixed` only) →
 // tenant `localization.currency`; omit it for counts. A
@@ -334,8 +339,6 @@ const signedByMonth: DashboardWidget = { id: 'signed_by_month', type: 'line',
   "spent_sum / 616000".
 * **Combines with `compareTo`** — the comparison query is issued with the same
   granularity, so the muted overlay aligns bucket-for-bucket.
-* **Rule of thumb** — `day` for ≤30d windows, `week` for ~90d, `month` for
-  6–12 months, `quarter` for multi-year, `year` for retention / compliance.
 
 ### Widget `options` — the five declared keys
 
@@ -368,13 +371,12 @@ behind it; **drill-to-record** opens one record.
 * **`table` / `pivot` widgets drill through.** Clicking an aggregated table row
   or pivot cell opens a side drawer listing the underlying records. The dataset
   preserves each grouped row's raw group keys, so the drawer filters to the
-  *exact* records (no label→id guessing). Automatic — no per-widget config.
+  *exact* records. Automatic — no per-widget config.
 * **The drilled record list drills to record.** Any row in that drawer opens the
-  single record's detail, completing the **group → records → record** chain.
+  single record's detail.
 * **Escape hatch — "Open in list →".** The drawer header offers a link to the
   object's *full* list page (sort / bulk-select / export / shareable URL),
-  scoped by the same drill filter. The in-place drawer is the default (peek
-  without losing the dashboard). Today a relationship-path dimension
+  scoped by the same drill filter. Today a relationship-path dimension
   (`account.industry`) gets the drawer only, no link.
 * **`metric` / `chart` widgets are not click-drillable** in the dataset form
   (they render the aggregate only; `compareTo` still applies). Surface the detail
