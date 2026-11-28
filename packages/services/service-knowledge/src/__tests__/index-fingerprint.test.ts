@@ -31,33 +31,43 @@ const splitFor = (strategy: KnowledgeSplitStrategy) =>
   resolveSplit({ split: { strategy, maxChars: 600 }, maxInputTokens: 8191 });
 const split = splitFor('markdown');
 
-/** The fingerprint of `source()` under `embedding`, per resolved strategy, as it stood under one global split version. */
+/**
+ * The fingerprint of `source()` under `embedding`, per resolved strategy.
+ * `whole`, `recursive` and no split stand as they did under one global split
+ * version; `markdown` is at its version 2 (a heading with no body is a
+ * passage of its own), and {@link MARKDOWN_V1} is the value it moved from.
+ */
 const PINNED = {
   whole: 'fp1:02171c5bcf94ff5d951de321a1a7206b059e684e094d329c9674309d7e472ce3',
   recursive: 'fp1:b332d9c5571459584c100a5c78b1dcbe529b6dc8259c74314929dc03e462e0e9',
-  markdown: 'fp1:1455ed0d278a0e58b26ccc2d423298c29d65162125032d76453847fbbc9b58ed',
+  markdown: 'fp1:08c130e59628942ccc73bee1ac654a37fb09b6368e3807467998bb2cf0ac9727',
   /** No split: an adapter that does not take chunks. */
   none: 'fp1:095e4f30dfe05572ba8e0a9d4ffdb81f9c22d49e01bb48f1aa42721304646939',
 } as const;
 
+/** The `markdown` fingerprint at split version 1: every index built under it is rebuilt once. */
+const MARKDOWN_V1 = 'fp1:1455ed0d278a0e58b26ccc2d423298c29d65162125032d76453847fbbc9b58ed';
+
 describe('index fingerprint (ADR-0161 K7)', () => {
   it('is pinned for a fixed input', () => {
     expect([INDEX_FINGERPRINT_VERSION, SPLIT_ALGORITHM_VERSION, ASSEMBLY_RULE_VERSION]).toEqual(['fp1', 1, 1]);
-    expect(SPLIT_ALGORITHM_VERSION_BY_STRATEGY).toEqual({ whole: 1, recursive: 1, markdown: 1 });
+    expect(SPLIT_ALGORITHM_VERSION_BY_STRATEGY).toEqual({ whole: 1, recursive: 1, markdown: 2 });
     expect(Object.isFrozen(SPLIT_ALGORITHM_VERSION_BY_STRATEGY)).toBe(true);
     expect(computeIndexFingerprint({ source: source(), embedding, split })).toBe(
       computeIndexFingerprint({ source: source(), embedding: { ...embedding }, split: { ...split } }),
     );
-    expect(computeIndexFingerprint({ source: source(), embedding, split })).toMatchInlineSnapshot(`"fp1:1455ed0d278a0e58b26ccc2d423298c29d65162125032d76453847fbbc9b58ed"`);
+    expect(computeIndexFingerprint({ source: source(), embedding, split })).toMatchInlineSnapshot(`"fp1:08c130e59628942ccc73bee1ac654a37fb09b6368e3807467998bb2cf0ac9727"`);
   });
 
   // The values the fingerprint had while one global split version was read:
   // the per-strategy table starts every strategy at that version, so no
   // stored index reads as built under another fingerprint when it lands.
+  // `markdown`'s own bump to 2 moves its value alone.
   it('is unchanged for every strategy, and for an adapter that does not take chunks, by the per-strategy version', () => {
     expect(computeIndexFingerprint({ source: source(), embedding, split: splitFor('whole') })).toBe(PINNED.whole);
     expect(computeIndexFingerprint({ source: source(), embedding, split: splitFor('recursive') })).toBe(PINNED.recursive);
     expect(computeIndexFingerprint({ source: source(), embedding, split: splitFor('markdown') })).toBe(PINNED.markdown);
+    expect(PINNED.markdown).not.toBe(MARKDOWN_V1);
     expect(computeIndexFingerprint({ source: source(), embedding })).toBe(PINNED.none);
   });
 
@@ -112,6 +122,7 @@ describe('split algorithm version per strategy (ADR-0161 K7)', () => {
     expect(fp('whole')).toBe(PINNED.whole);
     expect(fp('recursive')).toBe(PINNED.recursive);
     expect(fp('markdown')).not.toBe(PINNED.markdown);
+    expect(fp('markdown')).not.toBe(MARKDOWN_V1);
     expect(fp('markdown')).toMatch(/^fp1:[0-9a-f]{64}$/);
     expect(bumped.computeIndexFingerprint({ source: source(), embedding })).toBe(PINNED.none);
   });
