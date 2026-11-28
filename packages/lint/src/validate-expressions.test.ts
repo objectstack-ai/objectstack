@@ -1685,7 +1685,7 @@ describe('validateStackExpressions (ADR-0032 build-time)', () => {
     it('flags a bare-field `visible` on a stack action (the trap that hid Mark Done)', () => {
       const issues = validateStackExpressions({
         objects: [{ name: 'showcase_task', fields: { done: { type: 'boolean' }, status: { type: 'select' } } }],
-        actions: [{ name: 'mark_done', objectName: 'showcase_task', type: 'script', locations: ['record_header'], visible: '!done' }],
+        actions: [{ name: 'mark_done', objectName: 'showcase_task', type: 'script', locations: ['record_page'], visible: '!done' }],
       });
       const v = issues.filter(i => i.where.includes("action 'mark_done' visible"));
       expect(v).toHaveLength(1);
@@ -1800,6 +1800,86 @@ describe('validateStackExpressions (ADR-0032 build-time)', () => {
       });
       expect(issues.some(i => i.where.includes('readonlyWhen') && /bare reference `done`/.test(i.message))).toBe(true);
       expect(issues.some(i => i.where.includes('requiredWhen') && /bare reference `status`/.test(i.message))).toBe(true);
+    });
+
+    // [#36806] The console hand lock has no server judge (ADR-0137 D2): the
+    // console locks the field on a fault, so this pass is the only place an
+    // author hears about one. Judged as `readonlyWhen` is at the field site.
+    describe('`uiReadonlyWhen` is checked as `readonlyWhen` is (#36806)', () => {
+      const lint = (uiReadonlyWhen: string) =>
+        validateStackExpressions({
+          objects: [{
+            name: 'hlk_order',
+            fields: {
+              status: { type: 'select', options: [{ value: 'draft', label: 'Draft' }], uiReadonlyWhen },
+            },
+          }],
+        }).filter(i => i.where === "object 'hlk_order' · field 'status' uiReadonlyWhen");
+
+      it('accepts a predicate over the record\'s own columns', () => {
+        expect(lint("record.status != 'draft'")).toEqual([]);
+      });
+
+      it('refuses a bare field reference', () => {
+        const found = lint("status != 'draft'");
+        expect(found.map(i => i.severity)).toContain('error');
+        expect(found.some(i => /bare reference `status`/.test(i.message))).toBe(true);
+      });
+
+      it('refuses a predicate that does not parse', () => {
+        expect(lint('record.(').some(i => i.severity === 'error')).toBe(true);
+      });
+
+      it('refuses a field the object does not declare', () => {
+        expect(lint("record.stage == 'won'").some(i => i.severity === 'error' && /stage/.test(i.message))).toBe(true);
+      });
+
+      it('refuses a root the field level does not bind, naming the console\'s locked outcome', () => {
+        const found = lint("current_user.id == 'u1'");
+        expect(found.map(i => i.severity)).toEqual(['error']);
+        expect(found[0]!.message).toMatch(/`uiReadonlyWhen` reads `current_user`/);
+        expect(found[0]!.message).toMatch(/resolves a hand lock it cannot evaluate to LOCKED/);
+      });
+    });
+
+    // [#37402] The object level of the same lock — the whole-record hand lock
+    // — has no server judge either, so it is checked as the field slot is.
+    describe('the object-level `uiReadonlyWhen` is checked as the field slot is (#37402)', () => {
+      const lint = (uiReadonlyWhen: string) =>
+        validateStackExpressions({
+          objects: [{
+            name: 'hlk_locked_order',
+            uiReadonlyWhen,
+            fields: {
+              status: { type: 'select', options: [{ value: 'draft', label: 'Draft' }, { value: 'confirmed', label: 'Confirmed' }] },
+              notes: { type: 'text', uiReadonlyWhen: 'false' },
+            },
+          }],
+        }).filter(i => i.where === "object 'hlk_locked_order' uiReadonlyWhen");
+
+      it('accepts a predicate over the record\'s own columns', () => {
+        expect(lint("record.status in ['confirmed', 'done']")).toEqual([]);
+      });
+
+      it('refuses a bare field reference', () => {
+        const found = lint("status == 'confirmed'");
+        expect(found.map(i => i.severity)).toContain('error');
+        expect(found.some(i => /bare reference `status`/.test(i.message))).toBe(true);
+      });
+
+      it('refuses a predicate that does not parse', () => {
+        expect(lint('record.(').some(i => i.severity === 'error')).toBe(true);
+      });
+
+      it('refuses a field the object does not declare', () => {
+        expect(lint("record.stage == 'won'").some(i => i.severity === 'error' && /stage/.test(i.message))).toBe(true);
+      });
+
+      it('refuses a root the field level does not bind, naming the console\'s locked outcome', () => {
+        const found = lint("current_user.id == 'u1'");
+        expect(found.map(i => i.severity)).toEqual(['error']);
+        expect(found[0]!.message).toMatch(/resolves a hand lock it cannot evaluate to LOCKED/);
+      });
     });
 
     // `qty` carries `required` + `defaultValue` so it can never be null. That
@@ -4208,7 +4288,8 @@ const READ_SURFACES: Array<{ receiver: string; expected: string[]; declaredBy: s
     // `listViews` joined with #24798: an object's own list views carry bulk
     // defs whose `confirmText` is judged.
     // `fieldGroups` joined with #26646: each group's section predicate.
-    expected: ['actions', 'attachedOnRead', 'fieldGroups', 'fields', 'listViews', 'name', 'validations'],
+    // `uiReadonlyWhen` joined with #37402: the whole-record hand lock's predicate.
+    expected: ['actions', 'attachedOnRead', 'fieldGroups', 'fields', 'listViews', 'name', 'uiReadonlyWhen', 'validations'],
     declaredBy: 'ObjectSchema',
     keys: () => Object.keys(ObjectSchema.shape),
   },
@@ -4412,7 +4493,8 @@ describe('validateStackExpressions — reads only keys the spec declares (meta-t
     const slots = [...fieldKeys![1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
     // [#25767] `conditionalRequired` left the list with its tombstone: the
     // schema no longer declares it, so the walk no longer reads it.
-    expect(slots).toEqual(['requiredWhen', 'readonlyWhen', 'visibleWhen', 'settledWhen']);
+    // [#36806] `uiReadonlyWhen`, the console hand lock, joined as the fifth.
+    expect(slots).toEqual(['requiredWhen', 'readonlyWhen', 'visibleWhen', 'settledWhen', 'uiReadonlyWhen']);
     expect(slots.filter((k) => !Object.keys(FieldSchema.shape).includes(k))).toEqual([]);
   });
 
@@ -7055,6 +7137,99 @@ describe('validateStackExpressions — a flow condition\'s record. / previous. r
         expect(dateText.map((i) => i.severity), `${site}: ${root}`).toEqual(['error']);
         expect(dateText[0].message).toContain(`\`timestamp(${root}.due_date)\` — \`${root}.due_date\` is a date field`);
       }
+    }
+  });
+});
+
+// [#36377] A flow CONDITION that orders the BARE date name against a text
+// literal before it does arithmetic on the field's `record.` / `previous.`
+// read got zero findings, while its all-bare and all-root spellings were
+// refused, and it fails every run on the `YYYY-MM-DD` text. It now takes the
+// all-root spelling's finding, at the same path and severity.
+describe('validateStackExpressions — a bare date ordering before date arithmetic on a record. / previous. read is refused (#36377)', () => {
+  const LOAN = {
+    name: 'library_loan',
+    fields: { due_date: { type: 'date', required: true }, picked_up_at: { type: 'datetime', required: true } },
+  };
+  type Site = 'start' | 'edge' | 'decision';
+  const stackWith = (site: Site, condition: string) => ({
+    objects: [LOAN],
+    flows: [{
+      name: 'loan_due',
+      nodes: [
+        {
+          id: 'start', type: 'start',
+          config: { objectName: 'library_loan', triggerType: 'record-after-update', ...(site === 'start' ? { condition } : {}) },
+        },
+        ...(site === 'decision'
+          ? [{ id: 'gate', type: 'decision', config: { conditions: [{ label: 'Due', expression: condition }] } }]
+          : []),
+        { id: 'end', type: 'end' },
+      ],
+      edges: site === 'decision'
+        ? [{ id: 'e1', source: 'start', target: 'gate' }, { id: 'e2', source: 'gate', target: 'end' }]
+        : [{ id: 'e1', source: 'start', target: 'end', ...(site === 'edge' ? { condition } : {}) }],
+    }],
+  });
+  const shape = (issues: ExprIssue[]) => issues.map((i) => [i.severity, i.path ?? i.where, i.message]);
+
+  it.each(['start', 'edge', 'decision'] as const)(
+    'refuses the mixed spelling in a %s condition with the all-root spelling\'s finding',
+    (site) => {
+      for (const [root, field, op] of [
+        ['record', 'due_date', '+ 1'], ['previous', 'due_date', '- 7'], ['record', 'picked_up_at', '+ 1'],
+      ] as const) {
+        const allRoot = validateStackExpressions(stackWith(site, `${root}.${field} > "2026-01-01" && ${root}.${field} ${op} > 5`));
+        expect(allRoot.map((i) => i.severity), `${site}: ${root}.${field}`).toEqual(['error']);
+        const mixed = `${field} > "2026-01-01" && ${root}.${field} ${op} > 5`;
+        expect(shape(validateStackExpressions(stackWith(site, mixed))), `${site}: ${mixed}`).toEqual(shape(allRoot));
+      }
+    },
+  );
+
+  it('CONTROL: the same bare ordering before an ordering of the root read against today() stays clean', () => {
+    for (const site of ['start', 'edge', 'decision'] as const) {
+      expect(validateStackExpressions(stackWith(site, 'due_date > "2026-01-01" && record.due_date < today()')), site).toEqual([]);
+    }
+  });
+});
+
+// [#38135] A flow CONDITION that compares a date field with `addDays(today(), N)`
+// (or `addMonths`, `date(…)`, `timestamp(…)`) has always been clean here, and the
+// runtime now evaluates it the way it evaluates the `today()` comparison, so it
+// stays clean: this door is unchanged by that fix, at all three sites.
+describe('validateStackExpressions — a date field compared with a Timestamp-returning call stays clean (#38135)', () => {
+  const LOAN = { name: 'library_loan', fields: { due_date: { type: 'date', required: true } } };
+  const stackWith = (site: 'start' | 'edge' | 'decision', condition: string) => ({
+    objects: [LOAN],
+    flows: [{
+      name: 'loan_due',
+      nodes: [
+        {
+          id: 'start', type: 'start',
+          config: { objectName: 'library_loan', triggerType: 'record-after-update', ...(site === 'start' ? { condition } : {}) },
+        },
+        ...(site === 'decision'
+          ? [{ id: 'gate', type: 'decision', config: { conditions: [{ label: 'Due', expression: condition }] } }]
+          : []),
+        { id: 'end', type: 'end' },
+      ],
+      edges: site === 'decision'
+        ? [{ id: 'e1', source: 'start', target: 'gate' }, { id: 'e2', source: 'gate', target: 'end' }]
+        : [{ id: 'e1', source: 'start', target: 'end', ...(site === 'edge' ? { condition } : {}) }],
+    }],
+  });
+
+  it.each(['start', 'edge', 'decision'] as const)('accepts the spellings in a %s condition with no finding', (site) => {
+    for (const condition of [
+      'record.due_date < addDays(today(), 30)',
+      'due_date > "2026-01-01" && addDays(today(), 30) > record.due_date',
+      'record.due_date == addDays(today(), 1)',
+      'record.due_date >= addMonths(today(), 1)',
+      'record.due_date == date("2026-06-21")',
+      'record.due_date < today()',
+    ]) {
+      expect(validateStackExpressions(stackWith(site, condition)), `${site}: ${condition}`).toEqual([]);
     }
   });
 });

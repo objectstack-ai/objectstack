@@ -34,7 +34,7 @@ import {
   RecordHeaderBarContext,
   toast,
 } from '@object-ui/components';
-import { SchemaRenderer, ActionCtxReact, useCapabilityGate, useDrawsAction, useCondition, toPredicateInput, useSettledSchema, useFilterScope, useResolvedFilter, usePredicateScope, classifyLoadError, answeredLoadFailure, declaredUserMessage, extractWriteErrorMessage, isExternalWriteRefusal, type LoadErrorKind, type RelatedRowActionDef } from '@object-ui/react';
+import { SchemaRenderer, ActionCtxReact, useCapabilityGate, useCondition, toPredicateInput, useSettledSchema, useFilterScope, useResolvedFilter, usePredicateScope, classifyLoadError, answeredLoadFailure, declaredUserMessage, extractWriteErrorMessage, isExternalWriteRefusal, type LoadErrorKind, type RelatedRowActionDef } from '@object-ui/react';
 import {
   Plus,
   ExternalLink,
@@ -54,6 +54,7 @@ import type { DataSource, FieldMetadata } from '@object-ui/types';
 import type { ViewFilterElement } from '@objectstack/spec/ui';
 import { getCellRenderer, resolveCellRendererType, RecordPickerDialog, deriveLookupColumns, MaskedCellRenderer, RecordHoverCard, formatCurrency } from '@object-ui/fields';
 import {
+  fieldStaticallyReadOnlyByHand,
   buildExpandFields,
   collectPredicateFieldRefs,
   columnIdentity,
@@ -70,6 +71,8 @@ import {
   listViewPredicates,
   parentRelationshipFieldDef,
   PLATFORM_RECORD_COLUMNS,
+  shownQuantityUnitReads,
+  declaresQuantityUnit,
   recordDisplayValueAt,
   resolveNameField,
   composeParentScopeFilter,
@@ -83,12 +86,12 @@ import {
   resolveAffordance,
   isDeadlineSettled,
   isActionSwitchedOff,
-  isAskAiAction,
   ActionRunner,
   type ActionDef,
   type ActionResult,
   type FilterNode,
   withHeaderSortPick,
+  bulkDeleteRefusalLines,
 } from '@object-ui/core';
 import { useSafeFieldLabel, useRecordContext, useRecordPagePreferences, type RelatedListPreference } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
@@ -194,7 +197,7 @@ export interface RelatedListProps {
    */
   onRowClick?: (row: any, event?: any, rows?: readonly any[]) => void;
   /**
-   * Child-object row actions (`locations` `list_item`, or `record_related`
+   * Child-object row actions (`locations` `record_row`, or `record_related`
    * inside a parent record — objectui#11270), already localized by the host.
    * Rendered in each row's overflow menu alongside Edit/Delete.
    */
@@ -202,7 +205,7 @@ export interface RelatedListProps {
   /** Execute one of {@link rowActions} against the clicked row. */
   onRowAction?: (action: RelatedRowActionDef, row: any) => void | Promise<void>;
   /**
-   * Child-object list actions (`locations: ['list_toolbar']`), already
+   * Child-object list actions (`locations: ['list']`), already
    * localized by the host. Rendered as header buttons next to Add/New —
    * e.g. `invite_user` on an organization's Invitations list.
    */
@@ -482,14 +485,14 @@ function dropRedactedColumns<T>(cols: T[], redacted: ReadonlySet<string>): T[] {
 }
 
 /**
- * One `list_toolbar` action button on a related-list header (e.g. "Invite
+ * One `list` action button on a related-list header (e.g. "Invite
  * User" on an organization's Invitations list). Extracted into its own
  * component so the action's `visible` CEL predicate can be evaluated with a
  * hook (`useCondition`) without violating the rules-of-hooks inside a `.map()`.
  *
  * The SAME bridge (`RelatedRecordActionsBridge.deriveActions`) feeds both a
- * child object's row actions (`list_item`) and these header toolbar actions
- * (`list_toolbar`), spreading each action's `visible` predicate through
+ * child object's row actions (`record_row`) and these header toolbar actions
+ * (`list`), spreading each action's `visible` predicate through
  * untouched. The row path already honors `visible` (via the data-table's
  * `DataTableRowActionItem`); this brings the toolbar path to parity so e.g.
  * `invite_user` (`visible: "features.organization != false"`) hides when its
@@ -1149,7 +1152,8 @@ export function derivedAddOf(
     && def.required === true
     && def.multiple !== true
     && def.hidden !== true
-    && def.readonly !== true
+    // A console create fills no hand-locked field (`uiReadonly`), as no `readonly` one.
+    && !fieldStaticallyReadOnlyByHand(def)
     && typeof def.reference === 'string' && def.reference !== '');
   if (catalogs.length !== 1) return undefined;
   const [catalogField, catalogDef] = catalogs[0];
@@ -1159,7 +1163,7 @@ export function derivedAddOf(
     && name !== catalogField
     && def.required === true
     && !insertDefaults(def)
-    && def.readonly !== true
+    && !fieldStaticallyReadOnlyByHand(def)
     && !isComputedFieldType(undefined, def.type));
   if (leftToWrite) return undefined;
   return { picker: { object: catalogDef.reference as string }, linkField: catalogField };
@@ -1521,7 +1525,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   const perms = usePermissions();
 
   /**
-   * [ADR-0066 D4 / objectui#9782] The `list_toolbar` set this header may draw,
+   * [ADR-0066 D4 / objectui#9782] The `list` set this header may draw,
    * with `requiredPermissions` mirrored as a UI hide.
    *
    * `@objectstack/spec` declares the key as "enforced with 403 on every call the
@@ -1529,7 +1533,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
    * dispatches, and **mirrored as a UI hide**" — a declared same-origin
    * `type: api` action included (ADR-0066 D4 as amended). The
    * same bridge (`RelatedRecordActionsBridge.deriveActions`) feeds the child
-   * object's `list_item` actions and these header buttons, and it filters on
+   * object's `record_row` actions and these header buttons, and it filters on
    * `locations` alone — so before this the toolbar honoured `visible` and
    * nothing else, and an action declaring a capability the caller lacks
    * rendered one surface over from `EnvironmentListToolbar`, which hides it.
@@ -1569,14 +1573,9 @@ export const RelatedList: React.FC<RelatedListProps> = ({
    * and can only ever hide more than before.
    */
   const mayInvoke = useCapabilityGate();
-  // [ADR-0160 D7] An `ask_ai` action is absent where the provider has no
-  // in-app assistant.
-  const drawsAction = useDrawsAction();
   const permittedToolbarActions = React.useMemo(
-    // [ADR-0160 D7] The toolbar holds no single record (a launch from it runs
-    // on the parent), so an `ask_ai` action is absent here; its rows draw it.
-    () => (toolbarActions ?? []).filter((a) => mayInvoke(a?.requiredPermissions) && !isActionSwitchedOff(a) && drawsAction(a) && !isAskAiAction(a)),
-    [toolbarActions, mayInvoke, drawsAction],
+    () => (toolbarActions ?? []).filter((a) => mayInvoke(a?.requiredPermissions) && !isActionSwitchedOff(a)),
+    [toolbarActions, mayInvoke],
   );
 
   // In the record page's related column (objectstack#26678) the list is a
@@ -1972,6 +1971,17 @@ export const RelatedList: React.FC<RelatedListProps> = ({
         if (declared && !readable(field)) continue;
         projection.add(field);
       }
+      // [ADR-0158] A drawn quantity's unit: a `record`-mode quantity's code
+      // field and the row's organization, which the number cell reads off the
+      // row. The code field passes the same declared and FLS gates;
+      // `organization_id` is a platform column every object carries.
+      const drawnDefs = Object.fromEntries(drawnKeys.map((key) => [key, parentRelationshipFieldDef(fields, key)]));
+      for (const field of shownQuantityUnitReads(drawnKeys, drawnDefs)) {
+        const declared = parentRelationshipFieldDef(fields, field) !== undefined;
+        if (!declared && !PLATFORM_RECORD_COLUMNS.has(field)) continue;
+        if (declared && !readable(field)) continue;
+        projection.add(field);
+      }
       // The mobile card gallery's cover: no column shows it, but the gallery
       // reads it off every row. Asked for when the child DECLARES it (either
       // container shape) and FLS allows it — on every viewport, not only on
@@ -1996,6 +2006,21 @@ export const RelatedList: React.FC<RelatedListProps> = ({
         const declared = parentRelationshipFieldDef(fields, declaredName) !== undefined;
         if ((declared || PLATFORM_RECORD_COLUMNS.has(declaredName)) && (!declared || readable(declaredName))) {
           projection.add(declaredName);
+        }
+      }
+      // [objectstack#37891] The child object's `highlightFields` (ADR-0085).
+      // On a phone the enlarged tab's grid draws each row as a card whose
+      // amount and subtitle are those fields, in that order, whether or not a
+      // column shows them. Fetched, never drawn as columns; on every
+      // viewport, as the gallery cover above, so crossing the breakpoint never
+      // refetches. Through the name field's gates: declared, readable, and not
+      // one the block redacts.
+      const highlights = (objectSchema as { highlightFields?: unknown } | undefined)?.highlightFields;
+      if (Array.isArray(highlights)) {
+        for (const field of highlights) {
+          if (typeof field !== 'string' || field === '' || redactedFields.has(field)) continue;
+          if (parentRelationshipFieldDef(fields, field) === undefined || !readable(field)) continue;
+          projection.add(field);
         }
       }
     }
@@ -2700,9 +2725,11 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // counts them, then the data source's batch delete in one call where it
   // has one, else every row through the row delete this list was handed,
   // settled together as the list page settles them. One re-read, and the
-  // outcome stays on screen: how many went, and how many did not.
+  // outcome stays on screen: how many went, and how many did not, and why
+  // (objectstack#37816): each distinct reason on its own line, led by the
+  // names of the rows it refused, by the list page's rule (`bulkDeleteRefusalLines`).
   const [bulkDeleteTargets, setBulkDeleteTargets] = React.useState<any[] | null>(null);
-  const [bulkDeleteOutcome, setBulkDeleteOutcome] = React.useState<{ succeeded: number; failed: number } | null>(null);
+  const [bulkDeleteOutcome, setBulkDeleteOutcome] = React.useState<{ succeeded: number; failed: number; reasons: string[] } | null>(null);
   const handleBulkDeleteRows = React.useCallback((rows: any[]) => {
     if (rows.length > 0) setBulkDeleteTargets(rows);
   }, []);
@@ -2712,20 +2739,40 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     if (rows.length === 0) return;
     const ids = rows.map((row) => String(row.id ?? row._id));
     let succeeded = 0;
+    // Each refused row and what refused it: the ids the batch call names (a
+    // plain count names none), every row under a batch call that threw, each
+    // rejected row delete.
+    let refused: Array<{ record: any; err: unknown }> = [];
     if (api && typeof dataSource?.bulkDelete === 'function') {
       try {
         const answer = await dataSource.bulkDelete(api, ids);
         succeeded = Math.min(ids.length, typeof answer === 'number' ? answer : answer.succeeded);
+        if (typeof answer !== 'number') {
+          const byId = new Map(rows.map((row, i) => [ids[i], row]));
+          refused = (answer.errors ?? []).flatMap((rowError) => {
+            const record = byId.get(String(rowError.id));
+            return record ? [{ record, err: rowError.error }] : [];
+          });
+        }
       } catch (err) {
         console.error('[RelatedList] bulk delete failed', err);
+        refused = rows.map((record) => ({ record, err }));
       }
     } else if (onRowDelete) {
       const settled = await Promise.allSettled(rows.map((row) => Promise.resolve(onRowDelete(row))));
       succeeded = settled.filter((result) => result.status === 'fulfilled').length;
+      refused = settled.flatMap((result, i) =>
+        result.status === 'rejected' ? [{ record: rows[i], err: result.reason as unknown }] : [],
+      );
     }
-    setBulkDeleteOutcome({ succeeded, failed: ids.length - succeeded });
+    const failed = ids.length - succeeded;
+    setBulkDeleteOutcome({
+      succeeded,
+      failed,
+      reasons: failed > 0 ? bulkDeleteRefusalLines({ t, objectDef: objectSchema }, refused) : [],
+    });
     setRefreshNonce((n) => n + 1);
-  }, [bulkDeleteTargets, onRowDelete, dataSource, api]);
+  }, [bulkDeleteTargets, onRowDelete, dataSource, api, t, objectSchema]);
 
   /**
    * May the caller Add existing here? The write's row of the affordance-to-grant
@@ -3037,6 +3084,9 @@ export const RelatedList: React.FC<RelatedListProps> = ({
         // refuses a field-level `currency`, so without this a fixed-EUR amount
         // read in the tenant's currency in this list (objectui#12242).
         ...(def.currencyConfig && { currencyConfig: def.currencyConfig }),
+        // A quantity's unit (ADR-0158): the number cell draws its label and
+        // display decimal places from it.
+        ...((def as { unitConfig?: unknown }).unitConfig ? { unitConfig: (def as { unitConfig?: unknown }).unitConfig } : {}),
         // A formula's declared result type, which picks its face in the formula
         // cell: `currency` draws through the currency cell with the
         // `currencyConfig` above. Without it a money formula read as a bare
@@ -3091,6 +3141,8 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           // its sibling code field, or, when it follows the parent, the record
           // this list hangs under, laid on the row by `withFollowedParent`.
           ...(recordCurrencyField(def) !== undefined && { dependentValues: withFollowedParent(row, def, parentRecord) ?? undefined }),
+          // A quantity reads its unit code and organization off the ROW (ADR-0158).
+          ...(recordCurrencyField(def) === undefined && declaresQuantityUnit(def as { type?: string; unitConfig?: unknown }) && { dependentValues: row }),
         });
       };
     };
@@ -3794,7 +3846,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
         // objectstack#35892 — cell editing as on the list page
         // (objectstack#35683): where the reader may edit the child object.
         ...(tabList ? { editable: tabInlineEdit } : {}),
-        // The host's row actions (`list_item`, and `record_related` inside a
+        // The host's row actions (`record_row`, and `record_related` inside a
         // parent record), already localized — the non-author host key the
         // console's object page hands the same grid. A dispatch from them is
         // routed back to `onRowAction` (`enlargedGridActions`).
@@ -3878,7 +3930,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           rowEditPredicates,
           rowDeletePredicates,
           onRowClick: handleRowClick,
-          // Child-object row actions (`list_item`, or `record_related` inside a
+          // Child-object row actions (`record_row`, or `record_related` inside a
           // parent record) rendered in the same overflow menu, dispatched with
           // the clicked row as target.
           rowActionDefs: hasCustomRowActions ? rowActions : undefined,
@@ -4555,15 +4607,22 @@ export const RelatedList: React.FC<RelatedListProps> = ({
         </div>
         {conditionRow && <div className="min-w-0" data-related-enlarged-conditions="">{conditionRow}</div>}
         {bulkDeleteOutcome && (
-          <p
+          <div
             role="status"
             data-related-bulk-delete-outcome=""
-            className={cn('text-xs', bulkDeleteOutcome.failed > 0 ? 'text-destructive' : 'text-muted-foreground')}
+            className={cn('min-w-0 text-xs', bulkDeleteOutcome.failed > 0 ? 'text-destructive' : 'text-muted-foreground')}
           >
-            {bulkDeleteOutcome.failed > 0
-              ? t('objectActions.bulkDeletePartial', { succeeded: bulkDeleteOutcome.succeeded, failed: bulkDeleteOutcome.failed })
-              : t('objectActions.bulkDeleteSuccess', { count: bulkDeleteOutcome.succeeded, label: objectLabel({ name: api ?? '', label: objectSchema?.label ?? api ?? '' }) })}
-          </p>
+            <p>
+              {bulkDeleteOutcome.failed > 0
+                ? t('objectActions.bulkDeletePartial', { succeeded: bulkDeleteOutcome.succeeded, failed: bulkDeleteOutcome.failed })
+                : t('objectActions.bulkDeleteSuccess', { count: bulkDeleteOutcome.succeeded, label: objectLabel({ name: api ?? '', label: objectSchema?.label ?? api ?? '' }) })}
+            </p>
+            {bulkDeleteOutcome.reasons.length > 0 && (
+              <ul data-related-bulk-delete-reasons="" className="mt-0.5 [overflow-wrap:anywhere]">
+                {bulkDeleteOutcome.reasons.map((line) => <li key={line}>{line}</li>)}
+              </ul>
+            )}
+          </div>
         )}
         {loadFailure ? (
           <RelatedListLoadFailed error={loadFailure.error} onRetry={handleRetryRead} />
@@ -4688,7 +4747,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
             )}
           </div>
           <div className="flex items-center gap-1 shrink-0">
-            {/* Child-object list_toolbar actions (e.g. Invite User) — the
+            {/* Child-object list actions (e.g. Invite User) — the
                 related-list equivalent of the object list's toolbar buttons.
                 Rendered before Add/New so the domain action leads. */}
             {onToolbarAction && permittedToolbarActions.map((a) => (

@@ -23,6 +23,7 @@
  * not move.
  */
 
+import { applyOldShapeFormRowRemovals, healOldShapeFormRowRemovals, type OldShapeFormRowRemoval } from './protocol-form-writes.js';
 import { overlayMemberWhere } from './migrations/overlay-index.js';
 import {
     historyRowsOfMember,
@@ -67,7 +68,8 @@ import { captureStoredExpressionChange, fillStoredExpressionChange } from './pro
 import type { RuntimeAuthoringIssue } from './runtime-authoring-gate.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { packagelessHolderRefusal, packagelessRowHeldBaseAddress } from './protocol-save.js';
-import { isPlatformOrigin } from '@objectstack/metadata';
+import { isPlatformRecordRow } from '@objectstack/metadata';
+import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 
 /**
  * [#33308] The row slot a `sys_metadata` row is: its bound package, or `null`
@@ -455,7 +457,7 @@ export class ProtocolDiffDeleteLoadFacet {
     }
 
     /** [#28355] The body of {@link deleteMetaItem} before its refusal audit; that method's docblock is the contract. */
-    static async deleteMetaItemUnaudited(host: Pick<ProtocolHost, 'assertLockAllowsDelete' | 'declinesStoredRow' | 'dropObjectStorage' | 'dropStorageRemainingRowsRefusal' | 'emitMetadataMutation' | 'engine' | 'environmentId' | 'findEnvironmentRow' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'metadataConflictRefusal' | 'originGatedRemovalRefusal' | 'packagedArtifactOwner' | 'packagedBaseRefusal' | 'packagelessAddress' | 'packagelessDraftAddress' | 'packagelessOverlayWriteRefusal' | 'readItemActiveRows' | 'recordMetadataAudit' | 'recordOptimisticConflictAudit' | 'refuseOrganizationScopedWrite' | 'refusePackagedBaseRemoval' | 'registryAllowsOverlay' | 'restoreArtifactRegistryView' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'runMutationProjector' | 'shippedArtifactsOf' | 'shouldDropStorage' | 'storedParentForToken'>, request: DeleteMetaItemRequest): Promise<{
+    static async deleteMetaItemUnaudited(host: Pick<ProtocolHost, 'assertLockAllowsDelete' | 'declinesStoredRow' | 'dropObjectStorage' | 'dropStorageRemainingRowsRefusal' | 'emitMetadataMutation' | 'engine' | 'environmentId' | 'findEnvironmentRow' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'metadataConflictRefusal' | 'originGatedRemovalRefusal' | 'packagedArtifactOwner' | 'packagedBaseRefusal' | 'packagelessAddress' | 'packagelessDraftAddress' | 'packagelessOverlayWriteRefusal' | 'readItemActiveRows' | 'recordMetadataAudit' | 'recordOptimisticConflictAudit' | 'refuseOrganizationScopedWrite' | 'refusePackagedBaseRemoval' | 'registryAllowsOverlay' | 'restoreArtifactRegistryView' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'runMutationProjector' | 'shippedArtifactsOf' | 'shouldDropStorage' | 'storedParentForToken' | 'applyRegistryWriteThrough' | 'readActiveOverlayRows' | 'storedOverlayEntries' | 'expandStoredViewContainers'>, request: DeleteMetaItemRequest): Promise<{
             success: boolean;
             message?: string;
             reset?: boolean;
@@ -754,11 +756,34 @@ export class ProtocolDiffDeleteLoadFacet {
                 // are refused naming them, and a name only disabled packages hold
                 // is refused naming none, never one row removed. Over no stored
                 // row too (the delete and the draft discard answered the no-op
-                // receipt). A package-unbound row at the address is the
-                // environment's own, and its removal is left as it was.
+                // receipt). A package-unbound row at the address of a name
+                // an enabled package holds, or no package holds, is removed
+                // as it was.
+                //
+                // [ADR-0150 D3, the 2026-11-26 note] …but a package-unbound
+                // row or draft of a name ONLY disabled packages hold is
+                // their customization, hidden with them: the delete and the
+                // draft discard are refused, with the enable as the remedy.
+                // The delete removed the hidden row, so the next enable
+                // served the package's item without it. A draft discard
+                // reads the draft rows, so where a package-unbound row or
+                // draft is stored it judges the holders over the active
+                // rows too, as the draft save does: a customization that is
+                // the ACTIVE row, or a holder that holds only an active row,
+                // answers that remedy, never `?package=` nor the receipt.
                 if (request.packageId == null) {
+                    const active = targetState === 'draft'
+                        ? await host.packagelessAddress(singularTypeForRepo, request.name, member, 'active')
+                        : undefined;
                     const holderRefusal = packagelessHolderRefusal(
-                        host, 'delete', request.type, singularTypeForRepo, request.name, member, rowsAtAddress,
+                        host, 'delete', request.type, singularTypeForRepo, request.name, member,
+                        active !== undefined && (rowsAtAddress.unbound || active.unbound)
+                            ? {
+                                candidates: [...new Set([...rowsAtAddress.candidates, ...active.candidates])],
+                                unbound: rowsAtAddress.unbound,
+                                customized: active.unbound,
+                            }
+                            : rowsAtAddress,
                     );
                     if (holderRefusal) {
                         addressRefusal = holderRefusal;
@@ -894,7 +919,27 @@ export class ProtocolDiffDeleteLoadFacet {
                     ? ((await host.storedParentForToken(ref, request.parentVersion, current.hash)) ?? current.hash)
                     : current.hash;
 
-                const result = await repo.delete(ref, {
+                // [ADR-0159 D5, card ② item 5] A `form` reset or delete also
+                // removes the old-shape row that carries the form at the same
+                // address, in the same transaction (the repository's `delete`
+                // joins it). ⛔ Form content only.
+                let removedOldShapeRows: OldShapeFormRowRemoval[] = [];
+                const formRowRemoval = targetState === 'active' && singularTypeForRepo === 'form';
+                const deleteFormAware = async (del: () => Promise<any>): Promise<any> => {
+                    if (!formRowRemoval) return del();
+                    const run = async () => {
+                        const removed = await del();
+                        removedOldShapeRows = await applyOldShapeFormRowRemovals(host, {
+                            name: request.name,
+                            packageId: packageId ?? null,
+                            actor: request.actor ?? null,
+                            source: 'protocol.deleteMetaItem',
+                        });
+                        return removed;
+                    };
+                    return typeof host.engine?.transaction === 'function' ? retireOverlayCacheOnRollback(host.engine, () => host.engine.transaction!(run)) : run();
+                };
+                const result = await deleteFormAware(() => repo.delete(ref, {
                     parentVersion,
                     // #4556 — NULL, not 'system', for an actor-less delete.
                     actor: request.actor ?? null,
@@ -915,7 +960,8 @@ export class ProtocolDiffDeleteLoadFacet {
                     // row it meets.
                     packageId,
                     ...memberOption(member),
-                });
+                }));
+                await healOldShapeFormRowRemovals(host, removedOldShapeRows);
 
                 // Heal the registry: drop the overlay's runtime shadow so the
                 // packaged artifact is visible again (all kernels), and on
@@ -1360,6 +1406,9 @@ export class ProtocolDiffDeleteLoadFacet {
                             ? JSON.parse(record.metadata)
                             : record.metadata,
                     );
+                    // The stored seam yields no item of this row (ADR-0160 D7: a stored action
+                    // row of the retired type): nothing is registered or served for it.
+                    if (data === undefined) continue;
                     const verdict = computeMetadataDiagnostics(normalizedType, data);
                     if (verdict && !verdict.valid) {
                         invalid++;
@@ -1856,23 +1905,4 @@ export class ProtocolDiffDeleteLoadFacet {
 
         return { references: out };
     }
-}
-
-/**
- * [#37013] Whether a stored `sys_metadata` row is the platform's own record:
- * bound to no package by its column, and its body carries the platform's mark
- * where the metadata service reads it (`isPlatformOrigin`,
- * `@objectstack/metadata`). A body that does not parse is not.
- */
-function isPlatformRecordRow(record: { package_id?: unknown; metadata?: unknown }): boolean {
-    if (typeof record.package_id === 'string' && record.package_id !== '') return false;
-    let body: unknown = record.metadata;
-    if (typeof body === 'string') {
-        try {
-            body = JSON.parse(body);
-        } catch {
-            return false;
-        }
-    }
-    return isPlatformOrigin(body);
 }

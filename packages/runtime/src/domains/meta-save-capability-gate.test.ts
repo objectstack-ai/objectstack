@@ -40,7 +40,11 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+import { ObjectKernel, ServiceLifecycle } from '@objectstack/core';
 import { HttpDispatcher } from '../http-dispatcher.js';
+
+// Paid at collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/metadata';
 
 /** An object schema carrying a field a restricted caller would never be served. */
 const STORED_SCHEMA = {
@@ -272,6 +276,172 @@ describe('#7019 — dispatcher PUT /meta/:type/:name: the capability gate', () =
  * caller without `manage_metadata`; a `manage_metadata` caller's write carries
  * no organization whatever its active one.
  */
+/**
+ * [ADR-0161 K4, guard two] The dispatcher's twin of the REST pins: the save
+ * asks the environment's knowledge service whether the AUTHOR may search what
+ * the source would index (`authoredKnowledgeSourceRefusal`).
+ */
+describe('ADR-0161 K4 — dispatcher PUT asks the knowledge service to admit the source for its author', () => {
+    const SOURCE = { name: 'faq', label: 'FAQ', adapter: 'memory', source: { kind: 'object', object: 'article', content: ['body', 'salary'] } };
+    const AUTHOR = { userId: 'u_admin', systemPermissions: ['manage_metadata', 'manage_knowledge_sources'] };
+    const REFUSAL = {
+        admitted: false, status: 403, code: 'PERMISSION_DENIED',
+        message: "The knowledge source 'faq' was not saved: you may not query field 'salary' of object 'article'.",
+    };
+
+    function bootWith(admit?: (item: unknown, ctx: unknown) => unknown) {
+        const saveMetaItem = vi.fn(async ({ name }: any) => ({ success: true, name }));
+        const admitAuthoredSource = vi.fn(async (item: unknown, ctx: unknown) => admit!(item, ctx));
+        const services: Record<string, unknown> = { protocol: { saveMetaItem }, ...(admit ? { knowledge: { admitAuthoredSource } } : {}) };
+        const kernel = { context: { getService: (n: string) => services[n] ?? null } } as any;
+        return { dispatcher: new HttpDispatcher(kernel), saveMetaItem, admitAuthoredSource };
+    }
+    const put = (stack: ReturnType<typeof bootWith>, executionContext: any, path = '/knowledge_source/faq', body: unknown = copy(SOURCE)) =>
+        stack.dispatcher.handleMetadata(path, ctx(executionContext), 'PUT', body);
+
+    it('a source its author may not search is refused 403 PERMISSION_DENIED with the gate\'s sentence, and nothing is saved', async () => {
+        const stack = bootWith(() => REFUSAL);
+        const res = await put(stack, AUTHOR);
+        expect(res.response?.status).toBe(403);
+        expect(res.response?.body?.error?.code).toBe('PERMISSION_DENIED');
+        expect(res.response?.body?.error?.message).toBe(REFUSAL.message);
+        expect(stack.saveMetaItem).not.toHaveBeenCalled();
+        expect(stack.admitAuthoredSource).toHaveBeenCalledWith(SOURCE, AUTHOR);
+    });
+
+    it('fails closed: a verdict that throws is 503 SERVICE_UNAVAILABLE, and nothing is saved', async () => {
+        const stack = bootWith(() => { throw new Error('registry unavailable'); });
+        const res = await put(stack, AUTHOR);
+        expect(res.response?.status).toBe(503);
+        expect(res.response?.body?.error?.code).toBe('SERVICE_UNAVAILABLE');
+        expect(stack.saveMetaItem).not.toHaveBeenCalled();
+    });
+
+    /**
+     * A real kernel, so the two classes are the plugin loader's own: a name
+     * nothing registered rejects with the registry's branded miss, and a
+     * registered factory that throws rejects unbranded.
+     */
+    function bootOnKernel(wiring: 'never-registered' | 'throwing-factory') {
+        const saveMetaItem = vi.fn(async ({ name }: any) => ({ success: true, name }));
+        const kernel = new ObjectKernel({ gracefulShutdown: false, skipSystemValidation: true });
+        kernel.registerService('protocol', { saveMetaItem });
+        if (wiring === 'throwing-factory') {
+            kernel.registerServiceFactory('knowledge', () => {
+                throw new Error('knowledge factory: datasource unreachable');
+            });
+        }
+        return { dispatcher: new HttpDispatcher(kernel as any), saveMetaItem };
+    }
+
+    it('fails closed: a knowledge service that is registered and cannot be resolved is 503 SERVICE_UNAVAILABLE, and nothing is saved', async () => {
+        const stack = bootOnKernel('throwing-factory');
+        const res = await stack.dispatcher.handleMetadata('/knowledge_source/faq', ctx(AUTHOR), 'PUT', copy(SOURCE));
+        expect(res.response?.status).toBe(503);
+        expect(res.response?.body?.error?.code).toBe('SERVICE_UNAVAILABLE');
+        expect(res.response?.body?.error?.message).toContain('the knowledge service could not be resolved');
+        expect(stack.saveMetaItem).not.toHaveBeenCalled();
+    });
+
+    /**
+     * Ruled D: on a deployment that registers no knowledge service, nothing
+     * loads, indexes or searches a source, and nothing mounts the service while
+     * the server runs. So an author's save is refused at the door, naming the
+     * reason and the remedy, instead of being kept and never served.
+     */
+    it('on the same kernel with no knowledge service registered, an author\'s save is refused 503 SERVICE_UNAVAILABLE with the remedy, and nothing is saved', async () => {
+        const stack = bootOnKernel('never-registered');
+        const res = await stack.dispatcher.handleMetadata('/knowledge_source/faq', ctx(AUTHOR), 'PUT', copy(SOURCE));
+        expect(res.response?.status).toBe(503);
+        expect(res.response?.body?.error?.code).toBe('SERVICE_UNAVAILABLE');
+        expect(res.response?.body?.error?.message).toMatch(/^The knowledge source 'faq' was not saved: this deployment runs no knowledge service/);
+        expect(res.response?.body?.error?.message).toMatch(/requires: \['knowledge'\].*restart the server.*then save the source again/);
+        expect(stack.saveMetaItem).not.toHaveBeenCalled();
+
+        // The double whose registry answers nothing for the name: the same refusal.
+        const none = bootWith();
+        expect((await put(none, AUTHOR)).response?.status).toBe(503);
+        expect(none.saveMetaItem).not.toHaveBeenCalled();
+    });
+
+    it('CONTROL: an admitted source is saved; a registered knowledge service that is not the platform\'s (no admitAuthoredSource) lets the save go on', async () => {
+        const admitted = bootWith(() => ({ admitted: true }));
+        expect((await put(admitted, AUTHOR)).response?.status).toBe(200);
+        expect(admitted.saveMetaItem).toHaveBeenCalledTimes(1);
+
+        const saveMetaItem = vi.fn(async ({ name }: any) => ({ success: true, name }));
+        const services: Record<string, unknown> = { protocol: { saveMetaItem }, knowledge: { search: async () => [] } };
+        const hostMounted = new HttpDispatcher({ context: { getService: (n: string) => services[n] ?? null } } as any);
+        expect((await hostMounted.handleMetadata('/knowledge_source/faq', ctx(AUTHOR), 'PUT', copy(SOURCE))).response?.status).toBe(200);
+        expect(saveMetaItem).toHaveBeenCalledTimes(1);
+    });
+
+    /**
+     * A host that registers `knowledge` per environment, as a scoped factory
+     * serving no instance for this request's environment: the deployment does
+     * run a knowledge service, so the author is not told it runs none, nor
+     * sent to the stack's `requires`. The platform's `KnowledgeServicePlugin`
+     * registers a plain instance, so the platform's own path is the control.
+     */
+    describe('a knowledge service registered with no instance in the request\'s environment', () => {
+        function bootScoped(served: string) {
+            const saveMetaItem = vi.fn(async ({ name }: any) => ({ success: true, name }));
+            const admitAuthoredSource = vi.fn(async () => ({ admitted: true }));
+            const kernel = new ObjectKernel({ gracefulShutdown: false, skipSystemValidation: true });
+            kernel.registerService('protocol', { saveMetaItem });
+            kernel.registerServiceFactory(
+                'knowledge',
+                (_ctx: unknown, scopeId?: string) => (scopeId === served ? { admitAuthoredSource } : undefined),
+                ServiceLifecycle.SCOPED,
+            );
+            return { dispatcher: new HttpDispatcher(kernel as any), saveMetaItem, admitAuthoredSource };
+        }
+
+        it('is refused 503 SERVICE_UNAVAILABLE with its own sentence naming the environment, and nothing is saved', async () => {
+            const stack = bootScoped('northwind');
+            const res = await stack.dispatcher.handleMetadata('/knowledge_source/faq', ctx(AUTHOR), 'PUT', copy(SOURCE));
+            expect(res.response?.status).toBe(503);
+            expect(res.response?.body?.error?.code).toBe('SERVICE_UNAVAILABLE');
+            expect(res.response?.body?.error?.message).toMatch(
+                /^The knowledge source 'faq' was not saved: the knowledge service registered on this deployment serves no instance for environment 'platform'/,
+            );
+            expect(res.response?.body?.error?.message).not.toContain('runs no knowledge service');
+            expect(stack.saveMetaItem).not.toHaveBeenCalled();
+        });
+
+        it('CONTROL: the same factory serving this environment admits the save; the platform\'s plain instance is unchanged', async () => {
+            const served = bootScoped('platform');
+            expect((await served.dispatcher.handleMetadata('/knowledge_source/faq', ctx(AUTHOR), 'PUT', copy(SOURCE))).response?.status).toBe(200);
+            expect(served.admitAuthoredSource).toHaveBeenCalledTimes(1);
+            expect(served.saveMetaItem).toHaveBeenCalledTimes(1);
+
+            const saveMetaItem = vi.fn(async ({ name }: any) => ({ success: true, name }));
+            const admitAuthoredSource = vi.fn(async () => ({ admitted: true }));
+            const kernel = new ObjectKernel({ gracefulShutdown: false, skipSystemValidation: true });
+            kernel.registerService('protocol', { saveMetaItem });
+            kernel.registerService('knowledge', { admitAuthoredSource });
+            const plain = new HttpDispatcher(kernel as any);
+            expect((await plain.handleMetadata('/knowledge_source/faq', ctx(AUTHOR), 'PUT', copy(SOURCE))).response?.status).toBe(200);
+            expect(admitAuthoredSource).toHaveBeenCalledTimes(1);
+            expect(saveMetaItem).toHaveBeenCalledTimes(1);
+        });
+    });
+
+    it('the gate is behind the capability gates, and is not asked for another type', async () => {
+        // `manage_metadata` without `manage_knowledge_sources`, and the reverse.
+        for (const systemPermissions of [['manage_metadata'], ['manage_knowledge_sources']]) {
+            const uncapable = bootWith(() => REFUSAL);
+            expect((await put(uncapable, { userId: 'u_half', systemPermissions })).response?.status).toBe(403);
+            expect(uncapable.admitAuthoredSource).not.toHaveBeenCalled();
+            expect(uncapable.saveMetaItem).not.toHaveBeenCalled();
+        }
+
+        const object = bootWith(() => REFUSAL);
+        expect((await put(object, AUTHOR, '/object/account', { name: 'account', label: 'Account', fields: {} })).response?.status).toBe(200);
+        expect(object.admitAuthoredSource).not.toHaveBeenCalled();
+    });
+});
+
 describe('ADR-0131 D6 — dispatcher PUT: an organization admin\'s metadata write is refused; writes carry no organization', () => {
     /**
      * The `boot()` double above, plus an auth service whose session carries an

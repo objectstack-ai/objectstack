@@ -256,6 +256,9 @@ function makeDispatcher(
     const services: Record<string, unknown> = {
         protocol,
         objectql: { registry: engine.registry },
+        // [ADR-0161 K4] The deployment mounts a knowledge service that admits every source: on one with
+        // none, an author's `knowledge_source` save is refused (ruled D), and this suite is about something else.
+        knowledge: { admitAuthoredSource: async () => ({ admitted: true }) },
         ...(metadataService ? { metadata: metadataService } : {}),
         auth: {
             api: {
@@ -298,9 +301,11 @@ const ctx = (activeOrganizationId?: string): any => ({
     // [#21124] `manage_platform_settings` too: the URL-contract case below drives
     // every registered type, and a `datasource` write is admitted only with it
     // (`metaTypeWriteRefusal`, the type-level write admission).
+    // [ADR-0161 K4] `manage_knowledge_sources` for the same reason: a
+    // `knowledge_source` write asks it.
     executionContext: {
         userId: 'usr_1',
-        systemPermissions: ['manage_metadata', 'manage_platform_settings'],
+        systemPermissions: ['manage_metadata', 'manage_platform_settings', 'manage_knowledge_sources'],
         ...(activeOrganizationId ? { tenantId: activeOrganizationId } : {}),
     },
 });

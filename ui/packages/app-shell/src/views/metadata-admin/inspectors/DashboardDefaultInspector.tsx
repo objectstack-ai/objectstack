@@ -42,12 +42,14 @@ import { AddWidgetPicker } from '../previews/AddWidgetPicker.js';
 import { WIDGET_TYPE_META, UnknownWidgetIcon } from '../previews/widget-types.js';
 import type { MetadataDefaultInspectorProps } from '../default-inspector-registry.js';
 import { SchemaForm } from '../SchemaForm.js';
+import type { WidgetContext } from '../widgets.js';
+import { conditionScopeForMetadataType } from '../conditionScope.js';
+import { useMetadataClient } from '../useMetadata.js';
+import { useCapabilityAudienceLoader } from '../useCapabilityAudienceLoader.js';
 import { fallbackFormPatch } from './fallbackFormPatch.js';
 import type { FormViewSpec } from '../SchemaForm.js';
 import { getDashboardForm, getDashboardSchema } from '../dashboard-schema.js';
-import { localizeDefaultPeriods } from '../default-period-labels.js';
 import { mergeServerFields } from '../mergeServerFields.js';
-import { useObjectTranslation } from '@object-ui/i18n';
 import { t, tFormat } from '../i18n.js';
 // `DashboardWidget.title` is the spec's `I18nLabel`, which @objectstack/spec
 // 17.0.0-rc.6 widened from plain `string` to `string | Record<string, string>`
@@ -175,7 +177,6 @@ export function DashboardDefaultInspector({
 
   // Graft any server-only top-level dashboard fields onto the bundled-spec
   // form so they are editable even when the bundled spec lags the server.
-  const { t: appT } = useObjectTranslation();
   const { schema, form } = React.useMemo(() => {
     const merged = mergeServerFields({
       bundledSchema: getDashboardSchema(),
@@ -187,16 +188,23 @@ export function DashboardDefaultInspector({
       sectionTitle: t('engine.inspector.moreFields', locale),
     });
     // After the graft, so a server-only section stacks too (objectui#11796).
-    // The Default Period options are named the way the report inspector names
-    // them (`localizeDefaultPeriods`): the console's locale packs for a zh
-    // designer, the producer's English otherwise.
-    return {
-      schema: merged.schema,
-      form: stackSectionsForNarrowPanel(localizeDefaultPeriods(merged.form, locale, (key, options) => appT(key, options))),
-    };
-    // `appT` changes with the app's language and when a locale pack lands, so
-    // the names follow both.
-  }, [serverSchema, locale, appT]);
+    return { schema: merged.schema, form: stackSectionsForNarrowPanel(merged.form) };
+  }, [serverSchema, locale]);
+
+  // objectstack#34908 — the Access section's audience row is the
+  // `ref-multi:capability` picker; hand it the loader of the capability
+  // catalog and the positions preview, which it reads once the collapsed
+  // section is opened. This host handed down no `WidgetContext` before, so it
+  // now states the verdict the scope table rules for its type
+  // (`conditionScopeForMetadataType('dashboard')`) rather than inventing one;
+  // the dashboard form declares no `condition` row, so nothing renders
+  // differently for it.
+  const metadataClient = useMetadataClient();
+  const loadCapabilityAudience = useCapabilityAudienceLoader(metadataClient);
+  const widgetContext = React.useMemo<WidgetContext>(
+    () => ({ conditionScope: conditionScopeForMetadataType('dashboard'), loadCapabilityAudience }),
+    [loadCapabilityAudience],
+  );
 
   return (
     <InspectorShell
@@ -327,6 +335,7 @@ export function DashboardDefaultInspector({
             value={draft}
             hiddenFields={['name', 'label', 'description', 'widgets']}
             readOnly={readOnly}
+            widgetContext={widgetContext}
             issues={issues}
             revealIssues={revealIssues}
             onInlineIssueFieldsChange={onInlineIssueFieldsChange}

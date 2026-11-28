@@ -78,6 +78,10 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { ALL_CONVERSIONS } from '../conversions/registry';
+import { MIGRATIONS_BY_MAJOR } from '../migrations/registry';
+import { AIModelConfigSchema } from '../ai/agent.zod';
+import { ActionLocationSchema, ActionSchema, ActionType } from '../ui/action.zod';
+import { DashboardHeaderActionSchema } from '../ui/dashboard.zod';
 import { TimeUpdateInterval } from '../data/analytics.zod';
 import { CurrencyConfigSchema, FieldSchema } from '../data/field.zod';
 import { IndexSchema, ObjectSchema } from '../data/object.zod';
@@ -100,6 +104,7 @@ import { JobSchema } from '../system/job.zod';
 import { TranslationBundleSchema, TranslationItemSchema } from '../system/translation.zod';
 import { PROTOCOL_MAJOR } from '../kernel/protocol-version';
 import { EmailTemplateDefinitionSchema } from '../system/email-template.zod';
+import { KnowledgeRefreshPolicySchema, KnowledgeSourceSchema, ObjectKnowledgeSourceSchema } from '../ai/knowledge-source.zod';
 import {
   ActionButtonPropsSchema,
   ActionGroupPropsSchema,
@@ -236,6 +241,23 @@ const todo = (where: string, id: string, stack: Record<string, unknown>): Render
   return reasons.map((text) => ({ where, text }));
 };
 
+/**
+ * The D3 entry `os migrate meta` prints for a DEFAULT FLIP, read by its `id`:
+ * the old shape still parses and now means something else, so there is no
+ * refusal or tombstone to read, and the semantic entry that judges the
+ * conversion's edits (its `conversionIds`) is the prescription an author and
+ * an operator meet. Its `reason` and `acceptanceCriteria` are the two texts.
+ */
+const semantic = (where: string, id: string, conversionId: string): Renderer => () => {
+  const found = Object.values(MIGRATIONS_BY_MAJOR).flatMap((step) => step.semantic).find((e) => e.id === id);
+  if (!found) throw new Error(`${where}: no semantic entry \`${id}\``);
+  expect(found.conversionIds ?? [], `${where} judges \`${conversionId}\``).toContain(conversionId);
+  return [
+    { where: `${where} (reason)`, text: found.reason },
+    { where: `${where} (acceptanceCriteria)`, text: found.acceptanceCriteria },
+  ];
+};
+
 const ELEMENTS: readonly (readonly [unknown, string, readonly string[]])[] = [
   [ElementNumberPropsSchema, 'element:number', ['object', 'filter']],
   [ElementRecordPickerPropsSchema, 'element:record_picker', ['object', 'filter', 'sort', 'limit']],
@@ -318,6 +340,30 @@ const JOIN: Readonly<Record<string, readonly Renderer[]>> = {
     refusal("manifest.packaging 'manifest-deps'", () => PluginPackagingSchema.safeParse('manifest-deps')),
   ],
   // #35926: a relationship field's boolean `inlineEdit`, refused by the enum's own error map.
+  // #37712: an agent's `model.provider`, tombstoned on the model block.
+  'agent-model-provider-removed': [tombstone(AIModelConfigSchema, 'agent.model', 'provider')],
+  // objectstack#36495: a retired page-part location word is an enum VALUE, so
+  // what an author meets is the enum's refusal of it, which names the release.
+  'action-locations-acted-on': (['list_toolbar', 'list_item', 'record_header', 'record_more'] as const).map((word) =>
+    refusal(`action.locations ${word}`, () => ActionLocationSchema.safeParse(word)),
+  ),
+  // #37856: the `ask_ai` action type (ADR-0160 D7), refused with one
+  // prescription in every slot that takes an action type.
+  'action-type-ask-ai-removed': [
+    refusal("ActionType 'ask_ai'", () => ActionType.safeParse('ask_ai')),
+    refusal(
+      "a declared action's type 'ask_ai'",
+      () => ActionSchema.safeParse({ name: 'ask_about_case', label: 'Ask AI', type: 'ask_ai' }),
+      'type',
+    ),
+    refusal("an action:button row's actionType 'ask_ai'", () => ActionButtonPropsSchema.safeParse({ label: 'Ask', actionType: 'ask_ai' }), 'actionType'),
+    refusal("an action:menu member's type 'ask_ai'", () => ActionMenuPropsSchema.safeParse({ actions: [{ label: 'Ask', type: 'ask_ai' }] }), 'actions'),
+    refusal(
+      "a dashboard header action's actionType 'ask_ai'",
+      () => DashboardHeaderActionSchema.safeParse({ label: 'Ask', actionUrl: '#', actionType: 'ask_ai' }),
+      'actionType',
+    ),
+  ],
   'field-inline-edit-boolean-removed': [
     refusal(
       'field.inlineEdit: true',
@@ -498,6 +544,8 @@ const JOIN: Readonly<Record<string, readonly Renderer[]>> = {
     refusal("view.scope 'personal'", () => ViewScopeSchema.safeParse('personal')),
     tombstone(ViewSharingSchema, 'view.list.sharing', 'type'),
   ],
+  // #36544: `modalSize`, tombstoned on the form view at 19.
+  'form-view-modal-size-removed': [tombstone(FormViewSchema, 'view.form', 'modalSize')],
   // #27155: the form view `type` narrowed to the form's layout — each retired
   // member refused by the enum's own error map, plus the three split-only keys
   // tombstoned beside it.
@@ -648,6 +696,27 @@ const JOIN: Readonly<Record<string, readonly Renderer[]>> = {
   'object-kanban-quick-add-removed': [tombstone(ObjectKanbanPropsSchema, 'object-kanban', 'quickAdd')],
   'cube-sub-day-granularities-removed': [
     refusal('a sub-day TimeUpdateInterval member', () => TimeUpdateInterval.safeParse('minute')),
+  ],
+  // #37304 (ADR-0161 K6): the knowledge source's keys, settled as the type is admitted.
+  'knowledge-source-id-to-name': [tombstone(KnowledgeSourceSchema, 'knowledge_source', 'id')],
+  'knowledge-source-content-fields-to-content': [
+    tombstone(ObjectKnowledgeSourceSchema, 'knowledge_source.source', 'contentFields'),
+  ],
+  'knowledge-source-inert-keys-removed': [
+    tombstone(KnowledgeSourceSchema, 'knowledge_source', 'embedding'),
+    tombstone(KnowledgeSourceSchema, 'knowledge_source', 'vectorStore'),
+    tombstone(KnowledgeSourceSchema, 'knowledge_source', 'adapterConfig'),
+    tombstone(KnowledgeRefreshPolicySchema, 'knowledge_source.refresh', 'cron'),
+  ],
+  // Protocol 19's View All / Modify All field-axis split, a default flip: View
+  // All without `viewAllFields` still parses and now casts no field vote, so the
+  // D3 entry is what an author and an operator meet.
+  'permission-view-all-fields-beside-record-bypass': [
+    semantic(
+      'D3 permission-view-all-modify-all-cast-no-field-vote',
+      'permission-view-all-modify-all-cast-no-field-vote',
+      'permission-view-all-fields-beside-record-bypass',
+    ),
   ],
 };
 

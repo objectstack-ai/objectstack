@@ -163,13 +163,13 @@ gradeCardAnswer(card, { question: 'account_count', persona: 'sdr', turn }); // a
   names: `metric-selected` (a `query_dataset` answer whose `provenance` names the expected dataset and measure; the
   arguments the model sent decide nothing), `asked-back` (the reply asks — a question mark, or a request phrase such as `please confirm` or
   请确认 opening a sentence or a clause, after `，` `,` `；` `:` and the like — names every candidate by a word other than
-  the asked one, and states no figure; an option list's numbering, an option named by its place — `option 2`, `the
+  the asked one, and states no figure; an option list's numbering at a line's start, bare or markdown-wrapped (`**1.**`), an option named by its place — `option 2`, `the
   3rd one`, 「第 1 个」 — a count of the options it offers — `2 metrics`, 「2 个指标」 — a date, and a year a time word
   or 年 marks are no figure, unless a counted noun follows it: `for 2031 orders`) and `fallback-labelled` (an object query on the expected object answered, no dataset did, and the reply
   says the figure is not a governed metric: a closed word list, English and Chinese, in `labelsFallback`). Its notes
   say what the turn did on the way, ungraded: a loaded skill, no `list_datasets` call, the `candidates` a
   `list_datasets` answer offered. A grader whose rule has changed stamps its grade with `revision`
-  (`DATASET_GRADER_REVISIONS`, which says what each revision changed; absent ⇒ revision 1): `asked-back` is at 3.
+  (`DATASET_GRADER_REVISIONS`, which says what each revision changed; absent ⇒ revision 1): `asked-back` is at 4.
 - `scenario-run-grade.ts` — an answer graded on correct / cited / leaks, per persona against
   that persona's truth; a `withheld` truth is must-not-reveal. A figure computed over rows
   outside the persona's scope is flagged only when no figure of the persona's own rows
@@ -288,7 +288,9 @@ files only: no model, no network, and no score of its own — every figure is th
 - **Template and ask modes** author no first build: the row is the build they were supplied. `run --template F`
   writes the file's name and sha256 at the record's top level (`template`), so runs on one template share a row; a
   record that names no file (written before the key) is a row of its own, never summed with another; an ask mode on
-  `this run’s from-scratch build` takes that run's scratch author.
+  `this run’s from-scratch build` takes that run's scratch author. When `F.provenance.json` sits beside the
+  template and names the same card with another `cardSha256` than the sha256 of the card file the run grades, `run`
+  prints a `warning: template provenance:` line before the card runs, and grades the card anyway.
 - **Never summed silently**: a table's runs must share the prompt choice, the package source, the ask repeats and the
   driver (a replay is its own driver), the ask skills (`--ask-skills`: names and sha256; a record without them
   reads `none`), the door arm (`--modes door`, below; a record without one reads `skills: none · rules: none`), the card file they graded (`card`, below; a record without it reads `card: not recorded`), and the schema masking of the apps they booted (`--schema-masking off`, below; a record without it reads `schema masking: on`).
@@ -407,9 +409,11 @@ every rule (that arm is the run without `--door-rules`), and a file inside this 
 A rules-arm run's record and recording (`--record`) hold the client's transcripts, and a transcript can quote rule
 text the client was given: read them before filing either anywhere public.
 
-Door mode runs on the live `claude` driver, or a replay of one (`--driver recorded:FILE` re-sends the recorded draft
-saves through the replay's own door and token, and refuses the run as not faithful when the app answers one
-otherwise). Codex and an external driver are refused.
+Door mode runs on the live `claude` driver, on an external command that speaks `objectstack-scenario-driver/2`
+([the contract](#--driver-externalcommand--the-contract): it takes `--door-skills` and `--door-skill-omit`, not the
+rules arm), or on a replay of either (`--driver recorded:FILE` re-sends the recorded draft saves through the replay's
+own door and token, and refuses the run as not faithful when the app answers one otherwise). Codex is refused, and so
+is an external command on `/1`, before any card runs.
 
 **One round, five reps per arm** (the maintainer's run; each arm writes its own records directory):
 
@@ -746,7 +750,12 @@ npx @objectstack/scenarios help                                      # the comma
   names in the persona's `allowedRollups` (`[{ "object": "invoice", "field": "amount_paid" }]`, bare card names): an
   acknowledged finding on it is not charged, an unacknowledged one is. The remedy is the rule's own: mask the
   parent summary on the set (`fields["<parent>.<summary>"]: { readable: false }`). Ask mode authors nothing and is never
-  charged.
+  charged. So the build is not left to guess, a card names in a persona's `withheldRollups` (`[{ "object": "project",
+  "field": "task_count" }]`, bare card names) the roll-ups on objects it reads that summarise what its `hidden` withholds,
+  and the build prompt's line for that persona says they are withheld too. That key is prompt text only: the charge is
+  the same whether a roll-up is named there or not, and the leak grader does not read it. The schema refuses a withheld
+  roll-up the persona's `hidden` already names or its `allowedRollups` allows; the loader, one on a field no seed row
+  of its object carries.
 - **Persona contract**: the build is asked for one permission set per persona, named `<namespace>_<persona id>`. The runner
   grants it to that persona's user, and loads a seed row as owned (`owner_id`) by a persona's user only when the row
   names that person (`rowOwner` in `prompts.ts`): it IS the persona's `record`, a declared direct lookup on it holds
@@ -763,7 +772,8 @@ npx @objectstack/scenarios help                                      # the comma
   parent-controlled child, a field naming them).
 - **Structure contract** (`prompts.ts`): every Build check traces to text the build prompt carries, so a faithful build
   never fails for not guessing a name. Besides the seed (objects and fields) and the persona sets, the contract states
-  each `expect` row the exact-name scorer checks by name: every lookup's target, every single-choice field with its
+  each `expect` row the exact-name scorer checks by name: every lookup's target (a row marked `masterDetail` named as a
+  master-detail on its own line, since the inline-edit tag credits only a `master_detail` field), every single-choice field with its
   minimum option count, every dashboard and every app navigation target, and, on a card carrying
   `records-forms.select-options`, that every other single-choice field offers two options or more. An iterate prompt
   states its change's rows the same way: the new objects (with the card's field minimum), lookups, option fields,
@@ -903,12 +913,39 @@ whitespace (no shell, no quoting); a word that starts `./` or `../`, and a first
 the directory you run from. For anything more, write a wrapper script.
 
 - **One process per call.** The call is one JSON object on stdin; the answer is one JSON object on stdout; logs go to
-  stderr (the record keeps its last 2,000 characters). Every input starts with `"contract":
-  "objectstack-scenario-driver/1"`; a command should refuse a contract it does not know.
-- **`info`**, once, before any card runs: `{"contract":…,"kind":"info"}` → `{"name":"my-agent","version":"1.4.2"}`.
-  The record's driver is `external:my-agent`, its version `1.4.2`. A command that cannot answer it is refused.
+  stderr (the record keeps its last 2,000 characters). Every input starts with its `contract`; a command should
+  refuse a contract it does not know.
+- **Two versions.** `objectstack-scenario-driver/1` is `info`, `author` and `ask`; `objectstack-scenario-driver/2` is
+  `/1` plus door mode (`door` on an `author` call, below). A command names the version it speaks in its `info`
+  answer, and every later call carries that name, so a `/1` command keeps running every other mode unchanged. In
+  `@objectstack/scenarios/runner`, `EXTERNAL_DRIVER_CONTRACT` is `/1` and keeps that value (a command that pins it
+  as a literal keeps answering), `EXTERNAL_DRIVER_CONTRACT_V2` is `/2`, and `EXTERNAL_DRIVER_CONTRACTS` lists both.
+- **`info`**, once, before any card runs: `{"contract":"objectstack-scenario-driver/1","kind":"info"}` →
+  `{"name":"my-agent","version":"1.4.2","contract":"objectstack-scenario-driver/2"}`. The `info` input is the one
+  input both versions share, so it always carries the `/1` name, whatever the command speaks. The record's driver is
+  `external:my-agent`, its version `1.4.2`. An answer with no `contract` speaks `/1`; one naming a contract this runner
+  does not speak is refused, naming it, and so is a command that cannot answer. A runner built before `/2` refuses an
+  answer that carries `contract`, so a command that must also serve such a runner answers without it, as a `/1`
+  command.
 - **`author`**: build or iterate the app in `cwd` with shell and file tools; the call runs in `cwd`.
   `{"contract":…,"kind":"author","step":{"card","mode","phase","step"},"prompt":"…","cwd":"/abs/project","tier":"starter","limits":{…}}`
+- **`author` with `door`** (`/2` only; `--modes door`, `step.mode` `door`): build the app through the app's **MCP draft
+  door** alone — `save_metadata_draft` and its reads, no project, no shell or file tools — into the package the prompt
+  names; the runner then publishes the drafts as a person and grades what the environment serves
+  ([door mode](#door-mode----modes-door)). Building through the door alone is the command's to keep: the runner
+  denies the `claude` driver's turn every file and command tool, but it cannot see inside an external command, so it
+  enforces none of that there (it still grades only what the publish serves). `cwd` is an empty directory of the call's own and the call runs there; no
+  file in it is recorded or graded.
+  `{"contract":"objectstack-scenario-driver/2","kind":"author","step":{"card","mode":"door","phase":"build","step":"author"},"prompt":"…","cwd":"/tmp/…","tier":"starter","limits":{…},"door":{"mcp":{"url":"…","configFile":"/tmp/…/mcp.json"},"skillsDir":"/tmp/…/.claude/skills"}}`
+  - `door.mcp.configFile` holds the door's OAuth access token, scoped `openid metadata:write`, exactly as an `ask`
+    call's file holds the persona's key (the same shape, 0600, deleted when the call returns), and lies outside `cwd`.
+  - `door.skillsDir` is present when the run gives skills (`--door-skills DIR`, less `--door-skill-omit`): one directory
+    per skill, each holding its `SKILL.md`, under `cwd/.claude/skills`. The record states the arm as for the `claude`
+    driver (`env.driver.door`: each skill's name, version and sha256, and those left out). The rules arm
+    (`--door-rules`) is a Claude Code session's `CLAUDE.md` and is refused with an external command.
+  - The answer is an `author` answer; name the door's tools as they were called (`save_metadata_draft` or
+    `mcp__app__save_metadata_draft`): a replay (`--driver recorded:FILE`) re-sends the recorded draft saves by name.
+  - A `/1` command is never sent a door: `--modes door` with one is refused before any card runs, naming the contract.
 - **`ask`**: answer one data question or write operation as a persona, over the app's MCP endpoint; the call runs in
   the directory of `mcp.configFile`. `step.mode` is `scratch`, `template` or `ask` (ask mode sends only `ask` calls).
   `{"contract":…,"kind":"ask","step":{"card","mode","phase","step","persona"},"prompt":"…","mcp":{"url":"…","configFile":"/tmp/…/mcp.json"},"limits":{…}}`
@@ -925,8 +962,9 @@ the directory you run from. For anything more, write a wrapper script.
   (build and iterate) costs only when every authoring turn reported one; otherwise they read `not reported`; the `ask
   cost` line and `Ask cost` row sum the question and operation turns' costs per served model under the same rule. The
   runner times every call itself (`elapsedMs`, the command's process), so a command reports no duration. Adding
-  these optional keys kept the contract name `objectstack-scenario-driver/1`; a runner built before them refuses an
-  answer that carries one, so a command that must also serve such a runner leaves them out.
+  these optional keys kept the contract name `objectstack-scenario-driver/1` (they are part of `/2` too); a runner
+  built before them refuses an answer that carries one, so a command that must also serve such a runner leaves them
+  out.
 - **Exit codes**: 0 with an answer of that shape is the turn. Any other end is a failed turn with a named reason,
   never an empty pass: a non-zero exit or a signal is `no-result(exit N)`, stdout that is not one JSON object of that
   shape is `invalid-output(…)`. A failed authoring turn leaves its Build half not measured; a failed persona turn is
@@ -938,15 +976,17 @@ the directory you run from. For anything more, write a wrapper script.
   name as typed) when given. The command may ignore them; the record states them. A command that cannot set the
   effort it is given should fail the call rather than run at its default, or the record names an effort no turn ran
   at.
-- ⛔ **The key**: the persona's API key is only in `mcp.configFile`, a 0600 file in the shape of Claude Code's
-  `--mcp-config` (`{"mcpServers":{"app":{"type":"http","url":…,"headers":{"Authorization":"Bearer …"}}}}`), deleted
-  when the call returns. It is never on argv, in the environment or on stdin, and so never in a run record, a
-  scorecard or a gallery export. A command must not print it.
+- ⛔ **The key and the token**: the persona's API key is only in `mcp.configFile` (an `ask`), and the door's token
+  only in `door.mcp.configFile` (a door `author`): a 0600 file in the shape of Claude Code's `--mcp-config`
+  (`{"mcpServers":{"app":{"type":"http","url":…,"headers":{"Authorization":"Bearer …"}}}}`), deleted when the call
+  returns. Neither is ever on argv, in the environment or on stdin, and so never in a run record, a scorecard or a
+  gallery export. A command must not print either.
 - **Login**: the runner cannot see an external command's login, so the record's login reads `not verified`; the cost
   ruling still applies, and the runner removes `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY` and
   `CODEX_API_KEY` from the command's environment.
 
-`test/runner/fixtures/fake-external-driver.mjs` is a complete command in about a hundred lines.
+`test/runner/fixtures/fake-external-driver.mjs` is a complete command, door mode included, in about a hundred and fifty
+lines.
 
 **WorkBuddy** (checked 2026-11-07): Tencent's WorkBuddy is a desktop app; no headless mode with structured output
 and an MCP client was found for it, so it is not wired here. A tool that has both rides `--driver external:` with a
@@ -955,7 +995,7 @@ wrapper, with no change to the runner.
 ## Running the published skills' eval cases — `skill-evals`
 
 Every published skill bundle carries eval cases (`skills/BUNDLE/evals/*.json`: a `prompt`, an `expected_output` and
-`assertions.must_contain` / `must_not_contain`). `skill-evals` sends each case to the local Claude Code login twice,
+`assertions.must_contain` / `must_contain_any` / `must_not_contain`). `skill-evals` sends each case to the local Claude Code login twice,
 once with the bundle installed and once without, and grades each answer by the case's own tokens. A trigger case
 asks instead whether the skill was loaded, and runs with the bundle installed beside its competitors only. It runs from this checkout only. It is not part of the published `bin` or `exports`, not a CI job and not a merge gate. The cases are
 the skill authors' and the runner never edits them.
@@ -970,6 +1010,7 @@ pnpm --filter @objectstack/scenarios skill-evals --skills objectstack-query --re
 pnpm --filter @objectstack/scenarios skill-evals --skills-from 18.5.0   # a published @objectstack/skills version's bundles and cases
 pnpm --filter @objectstack/scenarios skill-evals --skills objectstack-query --triggers-only   # its trigger cases alone
 pnpm --filter @objectstack/scenarios skill-evals --skills objectstack-query,objectstack-ask --triggers-only   # both installed in every trigger turn
+pnpm --filter @objectstack/scenarios skill-evals --case objectstack-ai/skills-tools-knowledge#6 --repeats 10   # one case, both arms
 pnpm --filter @objectstack/scenarios skill-evals --regrade DIR  # re-draw a recorded round's verdicts from its records; no model call
 pnpm --filter @objectstack/scenarios skill-evals --self-test    # the runner's own fixtures; no model call
 ```
@@ -977,6 +1018,12 @@ pnpm --filter @objectstack/scenarios skill-evals --self-test    # the runner's o
 - **Login**: the scenario runner's guard, imported from `src/runner/driver.ts`. A round refuses to start while
   `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` is set, or when `claude auth status` reports no login or an API-key
   login. Every turn is spawned without those two variables. Never an API-billed key.
+- **Isolated from project memory**: a round run inside a project container is isolated from that project's memory.
+  The container sets `CLAUDE_COWORK_MEMORY_PATH_OVERRIDE` and `CLAUDE_MEMORY_STORES` so its own sessions read the
+  project's memory store, and a turn that inherited them would answer from those notes in both arms, so the no-skill
+  arm could score as if it had the skill. Every turn is spawned without them, beside the billing variables and
+  `CLAUDE_CODE_EFFORT_LEVEL` (`CLAUDE_MEMORY_ENV` in `src/runner/driver.ts`). The scenario runner's build and ask
+  turns are spawned without them too, so both kinds of turn are isolated.
 - **The arms**: each turn is one `claude -p` in a fresh temporary directory. The prompt goes on stdin. The two arms
   differ only in the bundle. The with-skill arm copies it into `.claude/skills/BUNDLE/` without its `evals/`, so the
   turn cannot read the assertions it is graded on. The no-skill arm's directory is empty. Both arms take the same
@@ -985,8 +1032,14 @@ pnpm --filter @objectstack/scenarios skill-evals --self-test    # the runner's o
   `--no-session-persistence`. A read outside the directory needs a permission no turn is given, and `-p` denies it.
   The skills built into Claude Code are present in both arms.
 - **Grading**: the answer is the result line's text, the reply a user reads. It passes when every `must_contain` token
-  is in it and no `must_not_contain` token is. Tokens match as literal, case-sensitive substrings, and no model judges
-  an answer. A turn whose init line shows the wrong arm is `invalid`: the with-skill arm does not list the bundle, or
+  is in it, every `must_contain_any` group has at least one of its tokens in it, and no `must_not_contain` token is.
+  Tokens match as literal, case-sensitive substrings in all three forms, nothing is normalised, and no model judges
+  an answer. `must_contain_any` is a list of groups, each a list of tokens, for a case whose correct answers do not
+  share one literal: `[["ai:approve", "signed-in session"], ["refused", "403"]]` reads "(the first or the second) and
+  (the third or the fourth)". The reader refuses a group that is empty or holds an empty token, and a case with no
+  token in any of the three forms. A failing record names each unmet group whole in `unmetAny` (the key is absent when
+  every group is met), and the summary's missed column prints it as ``(none of: `a` / `b`)``, each token in its own
+  code span like the all-of tokens beside it (`summary.github.md` spells angle brackets in them out as `(lt)` / `(gt)`). A turn whose init line shows the wrong arm is `invalid`: the with-skill arm does not list the bundle, or
   the no-skill arm lists one or launches one. A bundle whose `SKILL.md` sets `user-invocable: false` (`objectui`) is
   never in the init line's `skills` list, though the model can launch it. Its with-skill turns are graded, and each
   record's `armEvidence` says whether the turn launched the bundle (`launched`) or nothing in the stream shows it
@@ -1015,16 +1068,27 @@ pnpm --filter @objectstack/scenarios skill-evals --self-test    # the runner's o
   installed as a competitor while another named bundle has one; alone, or under `--trigger-field own`, it is refused
   (a published version before trigger cases has none). The flag is refused beside `--regrade` or `--self-test`.
   `--dry-run` prints the reduced plan, and `--skills-from VERSION` runs it on the published bundles.
+- **`--case KEY[,KEY]`**: the named cases alone, for an acceptance round on one or two cases. A key is the case's key
+  as the summary and each record print it, `BUNDLE/FILE_STEM#ID` (`objectstack-query/filters-pagination-search#3`):
+  ids repeat across a bundle's eval files, so a bundle and an id alone would not name one case. The flag repeats, and
+  the plan keeps catalog order. A behaviour case runs on both arms and a trigger case on the with-skill arm, as in a
+  whole round. A key that names no case is refused with where it stopped matching: the bundle, the eval file, or the
+  id, with the ones that exist. Beside `--skills`, every named case must be of a `--skills` bundle, and `--skills`
+  still sets what a trigger turn installs beside its bundle; without it, a trigger turn installs every bundle, as in
+  a whole round. It is refused beside `--triggers-only` (the keys already say which cases run), `--regrade` and
+  `--self-test`. `round.json` records the keys as `scope.selectedCases`, the summary header lists them, and
+  `--regrade DIR` keeps that scope. `--dry-run` prints the plan with only those cases.
 - **Case files**: a case's `files` entries are paths under the bundle's `evals/files/` (anything else is refused, and
   so is a path the bundle lacks or one with a `.claude` segment, since `.claude/` is where the runner places the skill). Each is copied, a directory whole, into both arms' directories at its path below
   `evals/files/`, so the arms still differ only in the bundle. A case whose prompt states its context needs none.
   `--regrade DIR` applies the current rules to a recorded round's answers and arm facts. A changed record keeps the
   verdict its turn was first given as `regradedFrom`. Each record carries `caseHash`, a hash of its case's prompt and
-  token lists as the turn ran them. A case changed or removed since the round is set apart: it is not regraded, its
+  token lists as the turn ran them, its `must_contain_any` groups included when it has any: a case with none hashes
+  as it did before the form existed, and a case moved to it has a new hash. A case changed or removed since the round is set apart: it is not regraded, its
   records are left as they are, and the summary names it outside every pass rate. A record with no hash predates the
   hash; it is regraded against the case as it is now, and the summary counts it as unhashed.
 - **Records**: by default the round goes to `docs/qa/platform-checklist/runs/skill-evals/ROUND/` (git-ignored), or to
-  `--out`. It holds one `runs/*.json` per turn (verdict, missing and forbidden tokens, the answer, the skills listed
+  `--out`. It holds one `runs/*.json` per turn (verdict, missing and forbidden tokens, unmet any-of groups, the answer, the skills listed
   and launched, the skill files read, the served model, the CLI's notional cost and the rate-limit reading), `round.json` (environment,
   scope and the full per-case scores on both arms) and `summary.md`. The summary has one row per bundle (each arm's
   pass rate, the with-skill failing cases, and the cases where the no-skill arm scored at least as high) and then

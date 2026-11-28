@@ -93,6 +93,8 @@ import { HistoryPanel } from '../item-tools/ResourceHistoryPage.js';
 import { useMetadataClient, useMetadataTypes, type RichMetadataTypeEntry } from './useMetadata.js';
 // objectui#11773 — the package door's draft save sends the version it was built on.
 import { readDraftForSave, useDraftSaveGuard } from './DraftConflictDialog.js';
+import { DraftReviewSheet } from './DraftReviewSheet.js';
+import { useDraftReviewArrival } from './useDraftReviewArrival.js';
 // objectstack#26858 — the served verdict the RLS clause editors read at their paths.
 import {
   DraftVerdictBodyContext,
@@ -922,6 +924,55 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
     [locale, catalogueResident],
   );
 
+  // objectstack#37269 — a review link (`?review=1`: the Packages page's
+  // per-draft link, the chat's 「Review N change(s)」) opens the draft review
+  // here, the generic item page's (`useDraftReviewArrival`, `DraftReviewSheet`):
+  // a set's item page is this editor, on Studio's page and the routed one alike.
+  // Read on its own at the arrival, the pending draft and the published set, at
+  // the address the load reads (the page's package, else the route's, else the
+  // name alone, as the generic page reads it). The matrix's load is not asked
+  // again, so an unsaved edit it holds stays, and editing stays open under the
+  // sheet.
+  const [reviewRead, setReviewRead] = React.useState<{ published: unknown; draft: PermissionSetDraft } | null>(null);
+  const [reviewReading, setReviewReading] = React.useState(false);
+  const [reviewReadNonce, setReviewReadNonce] = React.useState(0);
+  const [reviewOpen, setReviewOpen] = React.useState(false);
+  React.useEffect(() => {
+    if (reviewReadNonce === 0) return undefined;
+    let cancelled = false;
+    Promise.all([
+      readDraftForSave<{ item?: PermissionSetDraft } | PermissionSetDraft>(client, type, name, layeredPackageId),
+      client.layered<PermissionSetDraft>(type, name, layeredPackageId ? { packageId: layeredPackageId } : {}),
+    ]).then(
+      ([pending, lay]) => {
+        if (cancelled) return;
+        const body = pendingDraftBody(pending.answer ?? null);
+        setReviewRead(body ? { published: lay?.effective ?? null, draft: body } : null);
+        setReviewReading(false);
+      },
+      // An unread published set is no baseline: nothing to compare, no review.
+      () => {
+        if (cancelled) return;
+        setReviewRead(null);
+        setReviewReading(false);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per arrival; the item is the nonce's
+  }, [reviewReadNonce]);
+  useDraftReviewArrival({
+    enabled: true,
+    loading: reviewReading,
+    hasDraft: reviewRead !== null,
+    reload: () => {
+      setReviewReading(true);
+      setReviewReadNonce((n) => n + 1);
+    },
+    open: () => setReviewOpen(true),
+  });
+
   const [draft, setDraft] = React.useState<PermissionSetDraft>({
     name,
     objects: {},
@@ -962,6 +1013,8 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
     save: saveVersioned,
     recordRead: recordSetRead,
     forget: forgetSetVersion,
+    // objectstack#37440 — the version the set's own Save wrote, which pins its publish.
+    heldDraftVersion: heldSetDraftVersion,
     dialog: draftConflictDialog,
   } = useDraftSaveGuard(client, reloadSet);
   // The header's label as the published list serves it: that read is
@@ -1733,7 +1786,12 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
         // objectstack#36511 — the draft just written is published alone, so
         // the set is live; a refused publish drops the draft this Save wrote
         // (one that was pending before stays, listed under Changes).
-        const live = await publishSavedItem(client, { type, name: payload.name, packageId }, hadDraftRef.current);
+        // objectstack#37440 — pinned to the draft this Save just wrote (its receipt).
+        const live = await publishSavedItem(
+          client,
+          { type, name: payload.name, packageId, draftVersion: heldSetDraftVersion(type, payload.name, packageId) },
+          hadDraftRef.current,
+        );
         if (!live.ok) {
           hadDraftRef.current = !live.draftDiscarded;
           if (live.draftDiscarded) recordSetRead(type, payload.name, packageId, { ifNoneMatch: '*' });
@@ -2441,6 +2499,18 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
             </div>
           </SheetContent>
         </Sheet>
+      )}
+      {/* objectstack#37269 — the draft review a `?review=1` link opens. */}
+      {reviewRead && (
+        <DraftReviewSheet
+          open={reviewOpen}
+          onOpenChange={setReviewOpen}
+          type={type}
+          name={name}
+          published={reviewRead.published}
+          draft={reviewRead.draft}
+          locale={locale}
+        />
       )}
       {draftConflictDialog}
     </>

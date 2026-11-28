@@ -37,8 +37,11 @@ import {
   RECORD_OVERLAY_DEFAULT_WIDTH,
   RecordDetailPanel,
   deriveRecordPageHref,
+  useRecordCounts,
 } from '@object-ui/plugin-detail';
 import {
+  fieldReadOnlyByHand,
+  fieldStaticallyReadOnlyByHand,
   extractRecords,
   buildExpandFields,
   convertSortToQueryParams,
@@ -47,6 +50,7 @@ import {
   resolveNameField,
   resolveAffordance,
   isDeadlineSettled,
+  referencedRecordTitle,
   stateMachineNextValues,
   type SchemaLike,
 } from '@object-ui/core';
@@ -73,6 +77,7 @@ import { KanbanLaneMenuContext, type KanbanLaneMenu, type KanbanLaneMenuRequest 
 import {
   KANBAN_LANE_PAGE_SIZE,
   KanbanLanePagingContext,
+  emptyLaneQueryFilter,
   laneQueryFilter,
   readLanePage,
   uncolumnedQueryFilter,
@@ -82,10 +87,13 @@ import {
 } from './KanbanLanePaging';
 import { resolveCardOwner, type KanbanCardOwner } from './KanbanCardOwner';
 import { lanesFromOptions, type LaneLifecycleKind } from './kanbanLaneLifecycle';
-import { lanesFromRecords, laneValueOf } from './kanbanReferenceLanes';
+import { laneKeyOf, lanesFromRecords, laneValueOf } from './kanbanReferenceLanes';
 import {
-  compileLaneStatisticQuery,
+  LANE_COUNT_ALIAS,
+  compileLaneReadQuery,
   isLaneAggregate,
+  readLaneCounts,
+  readLaneKeys,
   readLaneStatistic,
   type KanbanLaneStatisticRequest,
   type LaneFigure,
@@ -162,6 +170,21 @@ type KanbanCardMoveOutcome = Exclude<
   void
 >;
 const MOVED: KanbanCardMoveOutcome = { kind: 'moved' };
+
+/**
+ * objectstack#37327 — the fields a referenced record's title is read from
+ * (`referencedRecordTitle`): the lane field's `displayField`, then the target's
+ * name field. `null` when they cannot be named — no definition, or a legacy
+ * `titleFormat` template, whose fields are not declared — and the read then
+ * asks every field, as before.
+ */
+function referencedTitleFields(targetDef: any, displayField: string | undefined): string[] | null {
+  if (!targetDef || typeof targetDef !== 'object' || targetDef.titleFormat) return null;
+  const fields = [displayField, resolveNameField(targetDef)].filter(
+    (field): field is string => typeof field === 'string' && field !== '' && field !== 'id',
+  );
+  return fields.length > 0 ? [...new Set(fields)] : null;
+}
 
 function isUsableRowLimit(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value > 0;
@@ -552,6 +575,11 @@ type GateBoundKanbanSchema = ObjectKanbanSchema & {
   summary?: { type?: string; field?: string };
   showFieldLabels?: boolean;
   hideEmptyFields?: boolean;
+  /**
+   * objectstack#36423 — the view's `KanbanConfig.cardFooter`: the counts each
+   * card shows at its foot, relayed by `ListView` the way the toggles above are.
+   */
+  cardFooter?: { comments?: boolean; attachments?: boolean };
 };
 
 export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
@@ -1123,13 +1151,48 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
       });
   }, [dataSource]);
 
-  const lanePagingChannel = useMemo<KanbanLanePaging | null>(
-    () => (lanePages ? { pages: lanePages, loadMore: loadMoreLane } : null),
-    [lanePages, loadMoreLane],
+  /**
+   * objectstack#37517 — the cards a lane of a board its host hands ONE page to
+   * loaded past that page ("Load more" at the lane's foot, `loadMoreHostLane`
+   * below), held under the question the page answers. The host's page is the
+   * first page of the view's query, in the view's order (the list pages only
+   * its grid), so the cards of one lane on it are that lane's first records in
+   * the same order: the lane's next records start right after them. Appended
+   * to the host's rows, never replacing them; a new page from the host (a
+   * refetch, a refresh, another filter, search or sort) starts every lane over.
+   */
+  type HostLaneRows = {
+    question: string;
+    rows: any[];
+    /** The lanes with a read on its way. */
+    loading: Record<string, true>;
+    /** The lanes whose last read answered no more records. */
+    done: Record<string, true>;
+  };
+  const [hostLaneRows, setHostLaneRows] = useState<HostLaneRows | null>(null);
+  const hostPageIdsKey = useMemo(
+    () => (hasExternalData ? JSON.stringify((externalData as any[]).map((row) => String(row?.id ?? row?._id))) : ''),
+    [hasExternalData, externalData],
   );
+  const hostPageQuestion = hasExternalData
+    ? JSON.stringify([schemaKey, schema.groupBy ?? null, queryFilterKey, sortKey, hostSearchKey, hostReloadKey, refreshKey, hostPageIdsKey])
+    : '';
+  const hostPageQuestionRef = React.useRef(hostPageQuestion);
+  hostPageQuestionRef.current = hostPageQuestion;
+  const hostLaneRowsHeld = hostLaneRows && hostLaneRows.question === hostPageQuestion && hostPageQuestion !== '' ? hostLaneRows : null;
 
   // Determine which data to use: external -> bound -> inline -> fetched
   const rawData = (hasExternalData ? externalData : undefined) || boundData || schema.data || fetchedData;
+  /**
+   * The records the board draws: `rawData`, and on the board handed one page,
+   * the host's rows followed by the ones its lanes loaded past it
+   * (`hostLaneRows`), each record once.
+   */
+  const boardData = useMemo(() => {
+    if (!hostLaneRowsHeld || hostLaneRowsHeld.rows.length === 0 || rawData !== externalData) return rawData;
+    const seen = new Set((rawData as any[]).map((row) => String(row?.id ?? row?._id)));
+    return [...(rawData as any[]), ...hostLaneRowsHeld.rows.filter((row) => !seen.has(String(row?.id ?? row?._id)))];
+  }, [rawData, externalData, hostLaneRowsHeld]);
 
   /**
    * Are the lane counts about to be drawn counts of a WINDOW (`5591f03bd`)?
@@ -1192,7 +1255,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
   // (objectui#11815).
   const predicateScope = usePredicateScope();
   const effectiveData = useMemo(() => {
-    if (!Array.isArray(rawData)) return [];
+    if (!Array.isArray(boardData)) return [];
 
     // The author's card-title choice — `cardTitle`, else the legacy
     // `titleField`, and `''` on either counts as unset. Resolved by the shared
@@ -1247,7 +1310,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
     // if the second rung is ever added here.
     const nameFieldKey: string | undefined = resolveNameField(objectDef);
 
-    return rawData.map(item => {
+    return boardData.map(item => {
       let resolvedTitle: any = undefined;
 
       // 1. The explicit title field (`resolveKanbanTitleField`).
@@ -1577,7 +1640,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
         ...(cardOwner ? { cardOwner } : {}),
       };
     });
-  }, [rawData, schema, objectDef, ownerField, ownerReadable, ownerPersonObject, perms, predicateScope]);
+  }, [boardData, schema, objectDef, ownerField, ownerReadable, ownerPersonObject, perms, predicateScope]);
 
   // Generate columns if missing but groupBy is present
   const effectiveColumns = useMemo(() => {
@@ -1667,6 +1730,15 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
     typeof schema.summarizeField === 'string' && schema.summarizeField !== ''
       ? schema.summarizeField
       : undefined;
+  // Whether the header draws the `summarizeField` total at all: the gate the
+  // `columnSummary` header branch below applies, named once so the lane read
+  // asks a total only where one is drawn (objectstack#37327).
+  const summarizeFieldDef = summarizeField ? objectDef?.fields?.[summarizeField] : undefined;
+  const summarizeTotalDrawable =
+    !!summarizeField &&
+    objectDefReady &&
+    !(objectDef?.fields && !summarizeFieldDef) &&
+    !(summarizeFieldDef && perms?.isLoaded && schema.objectName && !perms.checkField(schema.objectName, summarizeField, 'read'));
   // objectstack#36370 — the view's lane statistic (`kanban.summary`), drawn at
   // each lane's foot; it takes the place of the `summarizeField` total, and
   // `{ type: 'none' }` draws neither. The spec publishes the closed set
@@ -1713,60 +1785,387 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
    * its host hands it the query beside the cards (`laneStatisticQuery`,
    * objectstack#36871). `''` asks nothing; the figures are then absent (cards
    * handed in without their query) or `null`.
+   *
+   * objectstack#37327 — on the board its host hands one page of its query to,
+   * the same one read also asks each lane's record count and the `SUM` of the
+   * `summarizeField` the header totals, and is asked whether or not the view
+   * draws a statistic (`hostLaneRead`): a page cannot say how many records a
+   * lane holds, nor which lanes exist past it.
+   *
+   * objectstack#37326 — a board drawn in swimlanes asks the same one read,
+   * grouped by the lane field alone: its foot statistic and its column counts
+   * are a whole lane's, across every swimlane, as on the flat board. No read
+   * groups by the swimlane field, so a swimlane row's own count stays the
+   * page's (`KanbanImpl.tsx`, `swimlaneCountIsWhole`).
    */
   const boardQueriesItself = !hasExternalData && !boundData && !schema.data && !!schema.objectName && !!dataSource;
   const hostHandsQuery = hasExternalData && laneStatisticQuery !== undefined && !lanePagingAsked && !!schema.objectName && !!dataSource;
   const laneReadAsked = boardQueriesItself || hostHandsQuery;
+  const flatLanes = !!schema.groupBy && !schema.swimlaneField && !schema.grouping?.fields?.[0]?.field;
+  const hostLaneRead = hostHandsQuery && !!schema.groupBy;
+  // The header total is drawn when the view draws no lane statistic of the
+  // closed set (see `columnSummary` below).
+  const headerTotalField =
+    hostLaneRead && summarizeTotalDrawable && statisticType !== 'none' && statisticType !== 'count' && !isLaneAggregate(statisticType)
+      ? summarizeField
+      : undefined;
   const laneStatisticQuestion = useMemo((): string => {
-    if (!laneReadAsked || !statisticFieldDrawable || !isLaneAggregate(statisticType) || !statisticField) return '';
-    if (!schema.groupBy || schema.swimlaneField || schema.grouping?.fields?.[0]?.field) return '';
-    if (typeof dataSource?.queryGroupHeaders !== 'function') return '';
+    if (!laneReadAsked || !schema.groupBy) return '';
+    // Asked once the definition settles: what it asks (the statistic, the
+    // header total) is gated on the definition, and an earlier ask would be a
+    // second read the moment it settles.
+    if (!objectDefReady || typeof dataSource?.queryGroupHeaders !== 'function') return '';
+    const statistic = statisticFieldDrawable && isLaneAggregate(statisticType) && statisticField
+      ? { type: statisticType, field: statisticField }
+      : undefined;
     const hostSearch = JSON.parse(hostSearchKey) as { $search?: string; $searchFields?: string[] };
-    const query = compileLaneStatisticQuery({
+    const query = compileLaneReadQuery({
       laneField: schema.groupBy,
-      type: statisticType,
-      field: statisticField,
+      statistic,
+      ...(hostLaneRead ? { laneCount: true, ...(headerTotalField ? { totalField: headerTotalField } : {}) } : {}),
       filter: queryFilter,
       search: hostSearch.$search,
       searchFields: hostSearch.$searchFields,
     });
     return query ? JSON.stringify([schema.objectName, query]) : '';
-  }, [laneReadAsked, statisticFieldDrawable, statisticType, statisticField, schema.groupBy, schema.swimlaneField, schema.grouping, schema.objectName, dataSource, hostSearchKey, queryFilter]);
-  const [laneStatistics, setLaneStatistics] = useState<{ question: string; figures: Record<string, LaneFigure> | null } | null>(null);
+  }, [laneReadAsked, objectDefReady, hostLaneRead, headerTotalField, statisticFieldDrawable, statisticType, statisticField, schema.groupBy, schema.objectName, dataSource, hostSearchKey, queryFilter]);
+  type LaneReadAnswer = {
+    question: string;
+    figures: Record<string, LaneFigure> | null;
+    counts: Record<string, number> | null;
+    totals: Record<string, LaneFigure> | null;
+    keys: string[] | null;
+  };
+  const [laneStatistics, setLaneStatistics] = useState<LaneReadAnswer | null>(null);
   useEffect(() => {
-    if (!laneStatisticQuestion || !dataSource?.queryGroupHeaders || !isLaneAggregate(statisticType) || !statisticField || !schema.groupBy) return;
+    if (!laneStatisticQuestion || !dataSource?.queryGroupHeaders || !schema.groupBy) return;
     let cancelled = false;
     const [objectName, query] = JSON.parse(laneStatisticQuestion) as [string, Parameters<NonNullable<DataSource['queryGroupHeaders']>>[1]];
     const lanes = JSON.parse(statisticLanesKey) as { ids: string[] | null; foldCase: boolean };
-    const reading = {
-      laneField: schema.groupBy,
-      type: statisticType,
-      field: statisticField,
-      laneIds: lanes.ids,
-      foldCase: lanes.foldCase,
-      uncolumnedId: KANBAN_UNCOLUMNED_ID,
-    };
+    const laneField = schema.groupBy;
+    const base = { laneField, laneIds: lanes.ids, foldCase: lanes.foldCase, uncolumnedId: KANBAN_UNCOLUMNED_ID };
+    const question = laneStatisticQuestion + statisticLanesKey;
     // Nothing is cleared before the answer lands: re-asking the question in
     // hand (a refresh, a write) keeps its figures on screen until the new ones.
     Promise.resolve().then(() => dataSource.queryGroupHeaders!(objectName, query)).then(
       // A partial answer (the door cut the groups: `hasMore`) reads as no
       // figure for any lane, as a refusal does (objectstack#36870).
       (rows) => {
-        if (!cancelled) setLaneStatistics({ question: laneStatisticQuestion + statisticLanesKey, figures: readLaneStatistic(rows, reading) });
+        if (cancelled) return;
+        setLaneStatistics({
+          question,
+          figures: isLaneAggregate(statisticType) && statisticField
+            ? readLaneStatistic(rows, { ...base, type: statisticType, field: statisticField })
+            : null,
+          counts: hostLaneRead ? readLaneCounts(rows, base) : null,
+          totals: headerTotalField ? readLaneStatistic(rows, { ...base, type: 'sum', field: headerTotalField }) : null,
+          keys: hostLaneRead ? readLaneKeys(rows, laneField) : null,
+        });
       },
       () => {
         // A refusal (a field the reader may not read: `403`) draws no figure.
-        if (!cancelled) setLaneStatistics({ question: laneStatisticQuestion + statisticLanesKey, figures: null });
+        if (!cancelled) setLaneStatistics({ question, figures: null, counts: null, totals: null, keys: null });
       },
     );
     return () => { cancelled = true; };
-  }, [laneStatisticQuestion, statisticLanesKey, dataSource, statisticType, statisticField, schema.groupBy, refreshKey, invalidationNonce, hostReloadKey]);
+  }, [laneStatisticQuestion, statisticLanesKey, dataSource, statisticType, statisticField, hostLaneRead, headerTotalField, schema.groupBy, refreshKey, invalidationNonce, hostReloadKey]);
   // Read in the render the question changes, never one render late.
+  const laneReadHeld =
+    laneStatistics && laneStatistics.question === laneStatisticQuestion + statisticLanesKey && laneStatisticQuestion !== ''
+      ? laneStatistics
+      : null;
   const laneFigures: Readonly<Record<string, LaneFigure>> | null | undefined = !laneReadAsked
     ? undefined
-    : laneStatistics && laneStatistics.question === laneStatisticQuestion + statisticLanesKey && laneStatisticQuestion !== ''
-      ? laneStatistics.figures
+    : laneReadHeld ? laneReadHeld.figures : null;
+  // objectstack#37327 — each lane's whole count and header total on the board
+  // handed one page; `null` (not answered, or no answer to give) marks the
+  // page's figures `+`. Absent on every other board.
+  const hostLaneCounts: Readonly<Record<string, number>> | null | undefined = hostLaneRead
+    ? laneReadHeld?.counts ?? null
+    : undefined;
+  const headerTotals: Readonly<Record<string, LaneFigure>> | null | undefined = headerTotalField
+    ? laneReadHeld?.totals ?? null
+    : undefined;
+  /**
+   * objectstack#37844 — the swimlane read. A board drawn in swimlanes that
+   * holds a WINDOW of its query (a page its host hands in, or its own fetch
+   * that saturated its window) asks ONE grouped read on both keys, the lane
+   * field and the swimlane field, each group's `COUNT(*)`, under the same
+   * filter and search as the lane read. A swimlane row's count is the sum of
+   * its groups, and on the board that queries itself, a column's count is the
+   * sum of its groups too (the board handed a page reads its columns off the
+   * lane read above). A board that holds every record of its query asks
+   * nothing: its cards are the whole count. The board that queries itself
+   * knows it from its own fetch (`countsAreWindowed`); the board handed a page
+   * knows it once the lane read answers, when its counts add up to more
+   * records than the board holds. No door, a refusal or a cut answer
+   * (`hasMore`) answers no counts, and the rows stay marked `+`.
+   */
+  const selfWindowed = boardQueriesItself && countsAreWindowed;
+  const hostWindowed =
+    hostLaneRead && !!hostLaneCounts
+    && Object.values(hostLaneCounts).reduce((sum, count) => sum + count, 0) > (Array.isArray(boardData) ? boardData.length : 0);
+  const swimlaneReadField =
+    !!schema.groupBy && !!effectiveSwimlaneField && effectiveSwimlaneField !== schema.groupBy
+      ? effectiveSwimlaneField
+      : undefined;
+  const swimlaneReadAsked = !!swimlaneReadField && (hostWindowed || selfWindowed);
+  const swimlaneQuestion = useMemo((): string => {
+    if (!swimlaneReadAsked || !swimlaneReadField || !schema.groupBy) return '';
+    if (!objectDefReady || typeof dataSource?.queryGroupHeaders !== 'function') return '';
+    const hostSearch = JSON.parse(hostSearchKey) as { $search?: string; $searchFields?: string[] };
+    const query = compileLaneReadQuery({
+      laneField: schema.groupBy,
+      laneCount: true,
+      filter: queryFilter,
+      search: hostSearch.$search,
+      searchFields: hostSearch.$searchFields,
+    });
+    if (!query || swimlaneReadField === LANE_COUNT_ALIAS) return '';
+    return JSON.stringify([schema.objectName, { ...query, groupBy: [schema.groupBy, swimlaneReadField] }]);
+  }, [swimlaneReadAsked, swimlaneReadField, schema.groupBy, schema.objectName, objectDefReady, dataSource, hostSearchKey, queryFilter]);
+  type SwimlaneReadAnswer = {
+    question: string;
+    lanes: Record<string, number> | null;
+    swimlanes: Record<string, number> | null;
+  };
+  const [swimlaneRead, setSwimlaneRead] = useState<SwimlaneReadAnswer | null>(null);
+  useEffect(() => {
+    if (!swimlaneQuestion || !dataSource?.queryGroupHeaders || !schema.groupBy || !swimlaneReadField) return;
+    let cancelled = false;
+    const [objectName, query] = JSON.parse(swimlaneQuestion) as [string, Parameters<NonNullable<DataSource['queryGroupHeaders']>>[1]];
+    const lanes = JSON.parse(statisticLanesKey) as { ids: string[] | null; foldCase: boolean };
+    const laneField = schema.groupBy;
+    const swimlaneField = swimlaneReadField;
+    const question = swimlaneQuestion + statisticLanesKey;
+    Promise.resolve().then(() => dataSource.queryGroupHeaders!(objectName, query)).then(
+      (rows) => {
+        if (cancelled) return;
+        setSwimlaneRead({
+          question,
+          // Folded by the lane key alone: each column's groups across every swimlane.
+          lanes: readLaneCounts(rows, { laneField, laneIds: lanes.ids, foldCase: lanes.foldCase, uncolumnedId: KANBAN_UNCOLUMNED_ID }),
+          // Folded by the swimlane key alone, keyed as `laneKeyOf` keys a
+          // value: the no-value swimlane under `''`.
+          swimlanes: readLaneCounts(rows, { laneField: swimlaneField, laneIds: null, foldCase: false, uncolumnedId: '' }),
+        });
+      },
+      () => {
+        if (!cancelled) setSwimlaneRead({ question, lanes: null, swimlanes: null });
+      },
+    );
+    return () => { cancelled = true; };
+  }, [swimlaneQuestion, statisticLanesKey, dataSource, schema.groupBy, swimlaneReadField, refreshKey, invalidationNonce, hostReloadKey]);
+  const swimlaneReadHeld =
+    swimlaneRead && swimlaneQuestion !== '' && swimlaneRead.question === swimlaneQuestion + statisticLanesKey
+      ? swimlaneRead
       : null;
+  // Each swimlane row's whole count; `null` (not answered, or no answer to
+  // give) keeps the rows' page counts marked `+`. Absent where nothing is asked.
+  const swimlaneCounts: Readonly<Record<string, number>> | null | undefined = swimlaneReadAsked
+    ? swimlaneReadHeld?.swimlanes ?? null
+    : undefined;
+  // The columns' counts the board draws: the lane read's on the board handed a
+  // page, the swimlane read's on a windowed board that queries itself.
+  const boardLaneCounts: Readonly<Record<string, number>> | null | undefined = hostLaneRead
+    ? hostLaneCounts
+    : swimlaneReadAsked
+      ? swimlaneReadHeld?.lanes ?? null
+      : undefined;
+  /**
+   * objectstack#37327 — the lanes past the page. A board whose lanes come from
+   * the data draws one lane per value the page holds; the lane read's group
+   * keys name every lane of the query, so a lane whose records all sit past
+   * the page is drawn too, after the page's lanes, titled by its referenced
+   * record (one read of those records on the lane field's target object) and
+   * by its key until then. The empty group is not one of them: it is the
+   * trailing "Uncategorized" lane, drawn by the cards it holds and, over the
+   * same lane fields, by the read's count of it when none of those cards is
+   * on the page (`keepUncolumned` below, objectstack#37516).
+   *
+   * Only over a lane field that names the object it references
+   * (`laneTargetObject`): a reference's group key is its foreign key, the
+   * value `laneKeyOf` keys a card by. Any other lane field without options (a
+   * text, number, boolean or date field) draws the page's lanes only, since
+   * the aggregate need not spell its key as a `find` row spells the value.
+   * A board drawn in swimlanes draws the page's lanes only (objectstack#37326):
+   * a lane past the page would be an empty column in every swimlane.
+   */
+  const lanesFromData = JSON.parse(statisticLanesKey).ids === null;
+  const extraLaneIds = useMemo((): string[] => {
+    const keys = laneReadHeld?.keys;
+    if (!hostLaneRead || !flatLanes || !lanesFromData || !keys || !laneTargetObject) return [];
+    const drawn = new Set((effectiveColumns as Array<{ id: unknown }>).map((col) => String(col.id)));
+    return keys.filter((key) => !drawn.has(key));
+  }, [hostLaneRead, flatLanes, lanesFromData, laneReadHeld, effectiveColumns, laneTargetObject]);
+  /**
+   * objectstack#37516 — the trailing "Uncategorized" lane past the page. The
+   * lane read counts the records whose lane value is empty under
+   * `KANBAN_UNCOLUMNED_ID`; when every one of them sits past the page no card
+   * draws the lane, so the board draws it from that count, under the gate the
+   * lanes past the page take. A partial or refused read answers no counts
+   * (`hostLaneCounts` null), and no lane is drawn from it.
+   */
+  const pastPageLanes = hostLaneRead && flatLanes && lanesFromData && !!laneTargetObject;
+  const keepUncolumned = pastPageLanes && (hostLaneCounts?.[KANBAN_UNCOLUMNED_ID] ?? 0) > 0;
+  /**
+   * objectstack#37517 — "Load more" on a lane of the board handed one page:
+   * every lane whose cards on the board are fewer than the lane read counts,
+   * the lanes past the page and the trailing "Uncategorized" lane included,
+   * under the gate those lanes are drawn under. A partial or refused read
+   * answers no counts, so no lane offers more than the read answered.
+   *
+   * `loaded` is the lane's cards on the board: the host page's cards in it
+   * (the lane's first records, see `hostLaneRows`) and the ones read since,
+   * so it is the `$skip` of the lane's next read.
+   */
+  const hostLanePagingOn = pastPageLanes && !!hostLaneCounts;
+  const hostLanePages = useMemo((): Record<string, KanbanLanePage> | null => {
+    if (!hostLanePagingOn || !hostLaneCounts || !schema.groupBy || !Array.isArray(boardData)) return null;
+    const groupBy = schema.groupBy;
+    const onBoard: Record<string, number> = Object.create(null);
+    for (const row of boardData as any[]) {
+      const key = laneKeyOf(row?.[groupBy]);
+      const laneId = key === '' ? KANBAN_UNCOLUMNED_ID : key;
+      onBoard[laneId] = (onBoard[laneId] ?? 0) + 1;
+    }
+    const pages: Record<string, KanbanLanePage> = {};
+    for (const [laneId, total] of Object.entries(hostLaneCounts)) {
+      const loaded = onBoard[laneId] ?? 0;
+      const loading = hostLaneRowsHeld?.loading[laneId] === true;
+      const hasMore = loaded < total && hostLaneRowsHeld?.done[laneId] !== true;
+      if (hasMore || loading) pages[laneId] = { total, loaded, hasMore, loading };
+    }
+    return pages;
+  }, [hostLanePagingOn, hostLaneCounts, schema.groupBy, boardData, hostLaneRowsHeld]);
+  // Read by `loadMoreHostLane`, which must not change on every render.
+  const hostLaneReadRef = React.useRef<{
+    question: string;
+    pages: Record<string, KanbanLanePage> | null;
+    objectName: string;
+    groupBy: string;
+    filter: unknown;
+    params: Record<string, unknown>;
+  } | null>(null);
+  {
+    // The lane's next records, under the query the host's page answers: its
+    // filter, sort, search and expansion (FLS-gated as the board's own query
+    // is, objectui#7429), with the lane's count beside them.
+    const expandable = buildExpandFields(objectDef?.fields);
+    const expand = !perms?.isLoaded || !schema.objectName
+      ? expandable
+      : expandable.filter((f) => perms.checkField(schema.objectName as string, f, 'read'));
+    hostLaneReadRef.current = hostLanePages && schema.objectName && schema.groupBy
+      ? {
+          question: hostPageQuestion,
+          pages: hostLanePages,
+          objectName: schema.objectName,
+          groupBy: schema.groupBy,
+          filter: queryFilter,
+          params: {
+            $orderby: convertSortToQueryParams(schema.sort),
+            ...(expand.length > 0 ? { $expand: expand } : {}),
+            ...(JSON.parse(hostSearchKey) as Record<string, unknown>),
+            $count: true,
+          },
+        }
+      : null;
+  }
+  const loadMoreHostLane = React.useCallback((laneId: string) => {
+    const held = hostLaneReadRef.current;
+    const page = held?.pages?.[laneId];
+    if (!held || !page || !page.hasMore || page.loading) return;
+    if (!dataSource || typeof dataSource.find !== 'function') return;
+    const { question } = held;
+    const mark = (update: (prev: HostLaneRows) => HostLaneRows) =>
+      setHostLaneRows((prev) => {
+        const base = prev && prev.question === question ? prev : { question, rows: [], loading: {}, done: {} };
+        return update(base);
+      });
+    const settle = (prev: HostLaneRows): Record<string, true> => {
+      const { [laneId]: _settled, ...loading } = prev.loading;
+      return loading;
+    };
+    mark((prev) => ({ ...prev, loading: { ...prev.loading, [laneId]: true } }));
+    const filter = laneId === KANBAN_UNCOLUMNED_ID
+      ? emptyLaneQueryFilter(held.filter, held.groupBy)
+      : laneQueryFilter(held.filter, held.groupBy, laneId);
+    dataSource
+      .find(held.objectName, { ...held.params, $filter: filter, $skip: page.loaded, $top: KANBAN_LANE_PAGE_SIZE } as any)
+      .then((result) => {
+        // A page answering an older question is dropped with it.
+        if (hostPageQuestionRef.current !== question) return;
+        const next = readLanePage(result, page.loaded, KANBAN_LANE_PAGE_SIZE);
+        mark((prev) => {
+          const seen = new Set(prev.rows.map((row) => String(row?.id ?? row?._id)));
+          return {
+            ...prev,
+            rows: [...prev.rows, ...next.rows.filter((row) => !seen.has(String(row?.id ?? row?._id)))],
+            loading: settle(prev),
+            // A read that answers no more stops the lane offering more, so a
+            // count the records moved away from cannot ask the same page forever.
+            done: next.page.hasMore && next.rows.length > 0 ? prev.done : { ...prev.done, [laneId]: true },
+          };
+        });
+      })
+      .catch((err) => {
+        if (hostPageQuestionRef.current !== question) return;
+        console.error('[ObjectKanban] Load more failed:', err);
+        // The lane keeps what it holds, and its "Load more" stays to retry.
+        mark((prev) => ({ ...prev, loading: settle(prev) }));
+      });
+  }, [dataSource]);
+  const lanePagingChannel = useMemo<KanbanLanePaging | null>(
+    () => (lanePages
+      ? { pages: lanePages, loadMore: loadMoreLane }
+      : hostLanePages
+        ? { pages: hostLanePages, loadMore: loadMoreHostLane }
+        : null),
+    [lanePages, loadMoreLane, hostLanePages, loadMoreHostLane],
+  );
+  const extraLaneIdsKey = JSON.stringify(extraLaneIds);
+  const [extraLaneTitles, setExtraLaneTitles] = useState<{ key: string; titles: Record<string, string> } | null>(null);
+  useEffect(() => {
+    const ids = JSON.parse(extraLaneIdsKey) as string[];
+    if (ids.length === 0 || !laneTargetObject || typeof dataSource?.find !== 'function') return;
+    let cancelled = false;
+    const key = `${laneTargetObject}:${extraLaneIdsKey}`;
+    // An `id IN (…)` read of the referenced records, beside the grouped read
+    // rather than inside it: the public aggregate door refuses a dotted
+    // `groupBy`, so a group row carries the foreign key and never the title.
+    // The list is bounded: a cut answer names no lane past the page, so it is
+    // at most one page of groups, and the read runs only when such a lane
+    // exists. It projects the id and the fields a title is read from.
+    const titleFields = referencedTitleFields(laneTargetDef, laneDisplayField);
+    Promise.resolve()
+      .then(() => dataSource.find(laneTargetObject, {
+        $filter: { id: { $in: ids } },
+        $top: ids.length,
+        ...(titleFields ? { $select: ['id', ...titleFields] } : {}),
+      } as any))
+      .then(
+        (result) => {
+          const titles: Record<string, string> = Object.create(null);
+          for (const record of extractRecords(result) as Array<Record<string, unknown>>) {
+            const id = record?.id ?? record?._id;
+            if (id === undefined || id === null) continue;
+            const title = referencedRecordTitle(laneTargetDef ?? undefined, record, laneDisplayField);
+            if (title !== undefined) titles[String(id)] = title;
+          }
+          if (!cancelled) setExtraLaneTitles({ key, titles });
+        },
+        (err) => {
+          // The lanes are still drawn, titled by their keys.
+          console.warn(`[ObjectKanban] Failed to read the lane titles on '${laneTargetObject}':`, err);
+        },
+      );
+    return () => { cancelled = true; };
+  }, [extraLaneIdsKey, laneTargetObject, laneTargetDef, laneDisplayField, dataSource]);
+  const boardColumns = useMemo(() => {
+    if (extraLaneIds.length === 0) return effectiveColumns;
+    const titles = extraLaneTitles && extraLaneTitles.key === `${laneTargetObject}:${extraLaneIdsKey}` ? extraLaneTitles.titles : {};
+    return [...effectiveColumns, ...extraLaneIds.map((id) => ({ id, title: titles[id] ?? id }))];
+  }, [effectiveColumns, extraLaneIds, extraLaneIdsKey, extraLaneTitles, laneTargetObject]);
   const columnSummary = useMemo<KanbanColumnSummary | null>(() => {
     const words: Record<KanbanLaneStatisticType, string> = {
       count: tt('grid.summary.count', 'Count'),
@@ -1806,17 +2205,8 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
     // format the field, or whether the object has it; it paints no total
     // rather than one it would repaint (a currency total first read as a bare
     // number). A source with no schema read settles with nothing at once.
-    if (!summarizeField || !objectDefReady) return null;
-    const def = objectDef?.fields?.[summarizeField];
-    if (objectDef?.fields && !def) return null;
-    if (
-      def &&
-      perms?.isLoaded &&
-      schema.objectName &&
-      !perms.checkField(schema.objectName, summarizeField, 'read')
-    ) {
-      return null;
-    }
+    if (!summarizeField || !summarizeTotalDrawable) return null;
+    const def = summarizeFieldDef;
     const fieldType = resolveCellRendererType(def ?? { type: 'number' });
     const CellRenderer = getCellRenderer(fieldType);
     const fieldForCell = def ?? { name: summarizeField, type: fieldType };
@@ -1824,17 +2214,47 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
       field: summarizeField,
       label: fieldLabel(objectDef?.name || schema.objectName || '', summarizeField, def?.label || summarizeField),
       renderTotal: (total: number | string) => <CellRenderer value={total} field={fieldForCell} />,
+      // objectstack#37327 — the whole lane's total on the board handed one page.
+      ...(headerTotals !== undefined ? { figures: headerTotals } : {}),
     };
-  }, [statisticType, statisticField, statisticFieldDrawable, laneFigures, summarizeField, objectDefReady, objectDef, schema.objectName, perms, fieldLabel, tt]);
+  }, [statisticType, statisticField, statisticFieldDrawable, laneFigures, summarizeField, summarizeTotalDrawable, summarizeFieldDef, headerTotals, objectDef, schema.objectName, fieldLabel, tt]);
   // objectstack#36370 — how a card draws its fields (`kanban.showFieldLabels`).
   const showFieldLabels = schema.showFieldLabels !== false;
-  const cardDisplay = useMemo(() => ({ showFieldLabels }), [showFieldLabels]);
+  // objectstack#36423 — the counts at each card's foot (`kanban.cardFooter`):
+  // ONE grouped read per counted object over the cards loaded, never one per
+  // card, and none for a count the view does not ask. Comments are asked on an
+  // object whose discussion is on (`enable.feeds`, opt-out, as the record
+  // page's comments icon); attachments only on one that takes files
+  // (`enable.files`, opt-in). Both wait for the definition to settle, so an
+  // object without the capability is never asked.
+  const footerComments = schema.cardFooter?.comments === true && objectDefReady && objectDef?.enable?.feeds !== false;
+  const footerAttachments = schema.cardFooter?.attachments === true && objectDefReady && objectDef?.enable?.files === true;
+  const footerRecordIds = useMemo(
+    () => (footerComments || footerAttachments ? effectiveData.map((card) => card.id) : []),
+    [footerComments, footerAttachments, effectiveData],
+  );
+  const footerRead = useRecordCounts({
+    dataSource,
+    objectName: schema.objectName,
+    recordIds: footerRecordIds,
+    comments: footerComments,
+    attachments: footerAttachments,
+    reloadKey: `${refreshKey}:${invalidationNonce}:${hostReloadKey}`,
+  });
+  const footerShown = footerComments || footerAttachments;
+  const cardDisplay = useMemo(
+    () => ({
+      showFieldLabels,
+      ...(footerShown ? { footerCounts: { comments: footerRead.comments, attachments: footerRead.attachments } } : {}),
+    }),
+    [showFieldLabels, footerShown, footerRead.comments, footerRead.attachments],
+  );
 
   // Clone schema to inject data and className
   const effectiveSchema = {
       ...schema,
       data: effectiveData,
-      columns: effectiveColumns,
+      columns: boardColumns,
       className: className || schema.className,
       ...(effectiveSwimlaneField ? { swimlaneField: effectiveSwimlaneField } : {}),
       // ⛔ No Quick Add pair rides this schema to the board. objectui#8285
@@ -1960,7 +2380,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
       // foreign key, and that is what the write sends; the record held locally
       // keeps the referenced record expanded, as a refetch would return it, so
       // the card goes on naming it (and the rollback restores what it held).
-      const loaded: Array<Record<string, unknown>> = Array.isArray(rawData) ? rawData : [];
+      const loaded: Array<Record<string, unknown>> = Array.isArray(boardData) ? boardData : [];
       const priorValue = loaded.find((r) => String(r?.id ?? r?._id) === String(cardId))?.[groupBy];
       const movedValue = laneValueOf(loaded, groupBy, toColumnId);
 
@@ -2056,7 +2476,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
         return { kind: 'refused', message: refusal };
       }
     },
-    [schema.groupBy, schema.objectName, dataSource, hasExternalData, tt, rawData],
+    [schema.groupBy, schema.objectName, dataSource, hasExternalData, tt, boardData],
   );
 
   /**
@@ -2086,6 +2506,15 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
     objectName: schema.objectName,
     perms,
   }).allowed;
+
+  // A drag writes the lane field, so the field's own lock closes it: the one
+  // hand-lock verdict of `@object-ui/core` (`readonly`, `uiReadonly`, and the
+  // conditional `readonlyWhen` / `uiReadonlyWhen`). The static half draws every
+  // card as not movable; the conditional half is judged per card at the drop,
+  // in `handleCardMove`. Before this the board read no field lock at all, so a
+  // `readonly` lane field took the drop and its write was silently stripped.
+  // `laneFieldDef` is the lane field's definition, read above for its lane titles.
+  const laneFieldLocked = fieldStaticallyReadOnlyByHand(laneFieldDef);
 
   // The board's drop gate (#25933): a lane is a value of `groupBy`, so when the
   // object's blocking `state_machine` rule governs that same field, a card may
@@ -2156,9 +2585,17 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
       // The record as stored, not the card-shaped projection: `effectiveData`
       // overlays a derived `title`/`badges`, and the predicates must see the
       // record's own field values.
-      const record = (Array.isArray(rawData) ? rawData : []).find(
+      const record = (Array.isArray(boardData) ? boardData : []).find(
         (r) => String(r?.id ?? r?._id) === String(cardId),
       );
+      // The lane field's conditional lock over THIS record (`readonlyWhen`, the
+      // hand lock `uiReadonlyWhen`): no write, and the card goes back — a fresh
+      // array identity re-buckets the board from the unchanged rows.
+      const laneDef = (objectDef?.fields as Record<string, Record<string, unknown> | undefined> | undefined)?.[groupBy];
+      if (fieldReadOnlyByHand(laneDef, record, { object: objectDef, fieldContext: `field '${groupBy}'`, scope: predicateScope })) {
+        setFetchedData((prev) => prev.map((r) => r));
+        return { kind: 'refused', message: tt('grid.readOnlyReason.readonly', 'This field is read-only.') };
+      }
       const fields = collectRequiredWhenPromptFields(
         objectDef?.fields,
         record,
@@ -2176,7 +2613,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
 
       return persistCardMove(cardId, fromColumnId, toColumnId);
     },
-    [schema.groupBy, rawData, objectDef, persistCardMove],
+    [schema.groupBy, boardData, objectDef, persistCardMove, tt, predicateScope],
   );
 
   // Label + localized options for each prompted field, resolved with the same
@@ -2202,7 +2639,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
     if (!pendingMove || !schema.groupBy) return null;
     const objectKey = objectDef?.name || schema.objectName || '';
     const declared = objectDef?.fields?.[schema.groupBy]?.label;
-    const column = (effectiveColumns as Array<{ id: unknown; title?: unknown }>)
+    const column = (boardColumns as Array<{ id: unknown; title?: unknown }>)
       .find((c) => String(c.id) === String(pendingMove.toColumnId));
     const record = pendingMove.record;
     const name = getRecordDisplayName(objectDef, record);
@@ -2398,7 +2835,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
         // objectui#12082: handed only when `kanbanCardMove` allows the write,
         // and the cards are drawn not movable otherwise (see `cardMoveGranted`).
         onCardMove={cardMoveGranted ? handleCardMove : undefined}
-        cardsMovable={cardMoveGranted}
+        cardsMovable={cardMoveGranted && !laneFieldLocked}
         // objectstack#33548 — the host's answer to "does a card click open
         // anything"; absent ⇒ every card as before.
         rowOpensRecord={rowOpensRecord}
@@ -2408,6 +2845,15 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
         dropBlockedReason={dropBlockedReason}
         // objectstack#28461 — the cards each open lane shows, for the host.
         onLaneRowsChange={onRowGroupsChange}
+        // objectstack#37327 — each lane's whole count on the board handed one
+        // page (see `hostLaneCounts`). A PROP for the reason `objectFields` is.
+        laneCounts={boardLaneCounts}
+        // objectstack#37844 — each swimlane row's whole count on a windowed
+        // board (see `swimlaneCounts`). A PROP for the reason `laneCounts` is.
+        swimlaneCounts={swimlaneCounts}
+        // objectstack#37516 — the "Uncategorized" lane whose records all sit
+        // past the page (see `keepUncolumned`).
+        keepUncolumned={keepUncolumned}
         schema={{
           ...effectiveSchema,
           // `5591f03bd` — the lane headers count rows that came back, so when

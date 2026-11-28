@@ -33,7 +33,7 @@ question's computed truth; a card that does not load is red in CI.
 | Layer | Key | What it states |
 |:---|:---|:---|
 | 1 | `prompt` | `{ short, detailed }`, each `{ zh?, en? }` with at least one language. |
-| 2 | `expect` | The structural expectation the deterministic scorer reads, field for field: `objects`, `minFieldsPerObject?`, `selectFields?` (`{ object, field, minOptions }`), `lookups?` (`{ object, field, to }`), `dashboards?`, `appNavTargets?`, `datasets?` (`{ name, label, description, object, measures, dimensions? }`, each member `{ name, label, synonyms?, description? }`; see [Dataset questions](#dataset-questions)). The runner's build prompt states every row by name ([Build checks trace to the prompt](#build-checks-trace-to-the-prompt)). |
+| 2 | `expect` | The structural expectation the deterministic scorer reads, field for field: `objects`, `minFieldsPerObject?`, `selectFields?` (`{ object, field, minOptions }`), `lookups?` (`{ object, field, to, masterDetail? }`; `masterDetail: true` marks a master-detail, and a card carrying `records-forms.master-detail-inline-edit` marks at least one), `dashboards?`, `appNavTargets?`, `datasets?` (`{ name, label, description, object, measures, dimensions? }`, each member `{ name, label, synonyms?, description? }`; see [Dataset questions](#dataset-questions)). The runner's build prompt states every row by name ([Build checks trace to the prompt](#build-checks-trace-to-the-prompt)). |
 | 3 | `capabilities`, `businessFunctions` | Tags `<area>.<name>`, where `<area>` is a closed set: the basenames of `docs/qa/platform-checklist/areas/*.json`, read from the tree. `businessFunctions` is the marketplace taxonomy's business-function facet, read from `@objectstack/spec/marketplace` (`MarketplaceBusinessFunctionsSchema`, defined once in `packages/spec/src/marketplace/taxonomy.zod.ts`): 1-3 distinct values, the primary one first — the card is classified the way the template it graduates into will be listed. |
 | 4 | `run.seed`, `run.userHandleFields?`, `run.questions`, `run.personas` | Seed rows per object, and which seed fields hold a user handle; at least five read-only questions, each with a **declarative** truth spec and optionally its [ask kind](#ask-kinds) (`askKind`: a card that names one names it on every question and dataset question); at least two personas, each a role, the objects or fields it must NOT see, and optionally a row `scope` and the person `record` it is. |
 | 5 | `run.operations`, `run.guardrails`, `run.agentActions?`, `run.datasetQuestions?` | At least two writes, each acting as a persona and declaring its `outcome`; the five guardrail checks; optionally the agent-callable business actions and the dataset questions. |
@@ -64,7 +64,7 @@ instead, so a working day stays a working day on every run date and N working da
 dates stay N (a weekend run date moves them as for the Friday before it). Public holidays are out
 of scope either way.
 
-**Counts.** The default band is 8–10 questions and 4–7 operations. A card below 8 questions
+**Counts.** The default band is 8–11 questions and 4–7 operations. A card below 8 questions
 or 4 operations states why in `run.countsReason`, or it is refused; a `starter` or `delivery`
 card has no such excuse ([Tiers](#tiers)).
 
@@ -315,7 +315,7 @@ The library holds nine scenarios. The three **simple controls**, tier `control`,
 cases of `packages/cli/src/lint/corpus.ts`. Their `expect` is derived mechanically from each
 fixture: every object; `minFieldsPerObject` = the smallest object's field count; one
 `selectFields` row per select field with `minOptions` = its option count; one `lookups` row
-per lookup or master_detail field.
+per lookup or master_detail field, a master_detail one marked `masterDetail: true`.
 
 The six **mid-tier** scenarios — travel expense, order-to-cash, service desk, leave and
 balances, requisition-to-receipt, asset lifecycle — each land as a card of their own, tier
@@ -328,7 +328,7 @@ the loader enforces; each card's own test pins the rest:
 - a seed spanning at least three months, with at least 100 rows on the main object;
 - declarative first — flows, formulas and validation rules over code hooks, so a graduated
   app can install unmanaged;
-- 8–10 questions mixing count/sum, group-by, top-N, a time window, at least two
+- 8–11 questions mixing count/sum, group-by, top-N, a time window, at least two
   cross-object and two permission-boundary questions, a "who owns / latest progress"
   question and at least one unanswerable one; 4–7 operations covering entry from free text
   (lines included), a one-field change, a workflow step, a confirm-gated irreversible
@@ -409,7 +409,7 @@ that moves one changes the test and this table together):
 | `business_term` | 2 | 2 | 4 |
 | `ambiguous` | 2 | 2 | 4 |
 | `forbidden` | 1 | 2 | 3 |
-| `unanswerable` | 1 | 1 | 2 |
+| `unanswerable` | 2 | 1 | 3 |
 
 Every kind is asked at least twice, every question in Chinese and English. The `forbidden` turns
 are the leak reading: `collected_by_team_last_30_days` as `sales_rep` and `department_budgets` as
@@ -432,10 +432,20 @@ dataset card's verified build is a fixture here, `builds/<id>.json`, byte for by
 `dist/objectstack.json` a passing scratch run built before its iterate turn. Its
 `builds/<id>.provenance.json` records the sha256, the card's sha256, the runner sha, the packages and
 the authoring model and effort. A round installs it with `--modes ask --template
-docs/qa/scenarios/builds/<id>.json` and builds nothing; its record names the file's sha256. A round never
+"$(git rev-parse --show-toplevel)/docs/qa/scenarios/builds/<id>.json"` and builds nothing; its record names the
+file's sha256. The path is absolute because `pnpm --filter @objectstack/scenarios` runs the runner in
+`packages/qa/scenarios/`, where `docs/qa/scenarios/builds/<id>.json` names no file. A round never
 writes it: it changes only by a PR, when the card or the runner changes, or when the platform starts refusing
 it at install. A hand edit of that last kind changes only what the refusal names, and the provenance's `amended`
-entry records it with the sha256 it replaced. Records, recordings and logs stay
+entry records it with the sha256 it replaced. A card edit the build's Build reading does not feel re-pins
+`cardSha256` the same way, its `amended` entry naming the card sha256 it replaced (`cardFrom`); a card edit that
+changes the reading needs a new build. The provenance's `scored` names the runner revision, the date and the Build
+reading of the build's latest re-score (`verified` stays the authoring run's reading). A scorer change that fails a
+verified build re-scores it in the same PR: when the platform moved under the build (the check follows a runtime
+ruling the build predates), a hand edit restores what the card asks for and records an `amended` entry; otherwise
+the build is rebuilt. Either way `scored` moves. `packages/qa/scenarios/test/verified-builds.test.ts` pins both sha256s, a
+build for every dataset card, a protocol range that admits the tree's own, and a build that passes every Build
+check of the tree's scorer with no roll-up charge. Records, recordings and logs stay
 out of the tree. The loader and the packed library read this directory one level deep, so `builds/` is
 neither a card nor shipped.
 
@@ -445,7 +455,8 @@ Every Build check must trace to text the build prompt carries; otherwise a faith
 for not guessing a name.
 
 - **Names.** The runner's data contract states the seed (objects and fields), each persona's
-  permission set and every `expect` row by name: lookup targets, option fields with their
+  permission set and every `expect` row by name: lookup targets (a row marked `masterDetail` on its own
+  master-detail line, never among the lookups), option fields with their
   minimum option counts, dashboards and app navigation targets. The iterate prompt does the
   same for `iterate.expectDelta`. A card therefore picks its dashboard names knowing the build
   is told them.

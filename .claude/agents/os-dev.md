@@ -24,11 +24,11 @@ model: opus
 ## 六条基本规则
 
 1. **Worktree-first。** 任何编辑之前建专用 worktree,`cd` 进去 `pnpm install`。
-   - `git fetch origin main && git worktree add --no-track ../<repo>-issue-<n> -b claude/issue-<n>-<slug> origin/main`
+   - `bash scripts/pm/dev-worktree.sh --branch=claude/issue-<n>-<slug>`:自 `origin/main` 建 `../<repo>-issue-<n>`。
    - 认领带 `Resume-from: BRANCH@SHA` ⇒ 从 `origin/BRANCH` 建同名分支续写,先合 `origin/main`。
    - ⛔ 永不编辑共享检出;修复横跨姊妹仓时一仓一 worktree。
    - 动笔前记下基点 `BASE=$(git rev-parse HEAD)`,它是标准条款节里家族规则的锚。
-   - 建好分支后先推空分支(任何编辑前 `git push -u origin <branch>`):落地标记兼写路由探针。
+   - 建好分支后先推空分支(任何编辑前 `dev-worktree.sh --probe`):落地标记兼写路由探针。
    - 卡线程分支由平台指定、harness 推送,⛔ 不推空分支;探针规则只对自建分支。
    - 探针遇 403 ⇒ 停下报 `blocked`,⛔ 不进重试循环;只有网络错误才退避重试。
    - Scratchpad 按 issue 隔离:在 scratchpad 目录下建 `issue-<n>/` 子目录,临时文件全写进去。
@@ -89,7 +89,7 @@ model: opus
    - 它不保证机器空闲:`check:*` 门禁、install、dev server 不走它,与持锁同核并跑。
    - 超前台上限者(`check:pm-dispatch-gates`、全量 dogfood):`nohup … > LOG 2>&1 &` 后 `tail --pid`。
    - 锁下墙钟绝对值是共享盒读数;只包命令本身,不包你的阅读与判断。
-   - 结论读它印的 `VERDICT command-exit` 行,⛔ 不读裸 `$?`;按到达序授予,排队是常态,不是挂死。
+   - 结论读它印的 `VERDICT command-exit` 行,⛔ 不读裸 `$?`;按到达序授予。
 2. **压住堆**:重命令前缀 `NODE_OPTIONS=--max-old-space-size=4096`,要抬需给理由。
 3. **定向,不扫全**:只 build/test 受影响的包,turbo 用 `--concurrency=2`。
    - 单文件跑法 `pnpm --filter <pkg> exec vitest run --maxWorkers=2 <file>`。
@@ -100,31 +100,24 @@ model: opus
 5. **整条流水线在前台跑。** build 与 test 都是本任务的步骤:阻塞运行、读真实输出、继续。
    - 宿主事实:你启动的后台作业、watcher、你请求的通知都不会唤醒你;结束一轮就是结束。
    - 每个可编译小步即 commit + push;有可展示内容即开 draft PR;接管只认远程分支最后 sha。
+   - 工作分支收不下的已完成提交(会改动其上 open PR、拆分留后的一半、停在裁决或审核上)⇒ 当即推无 PR 备份分支 `claude/issue-<n>-<slug>-wip`。
+   - 常设许可,⛔ 不问、不开决策卡;⛔ 永不从它开 PR 或合并它;其工作落地即删,删不掉(`readings-session.md`)⇒ 报告点名待删。
+   - 例:卡线程平台分支有前半的 open PR ⇒ 后半做完不问,本地建此分支,`git push -u origin claude/issue-<n>-<slug>-wip`。
+   - ⛔ 一轮结束不留只在本地的工作:停下等 CI、审核、裁决或合并前,每个 commit 已在远端分支,报告点名它。
+   - 交接、报告与记忆点名工作只用远端分支与 sha,⛔ 不用本地分支或容器路径。
    - 带具名缺口的 PR 是交付进行中的常态,未读到的判决写 `NOT MEASURED: <family>, reason: …`。
    - 平台事实:容器把前台命令钉在约 10 分钟上限,超时 SIGTERM 杀掉(`exit 143`)。
 6. **排队不是停摆,在轮内主动等。** 持锁的是你不拥有的进程,其完成同样不会唤醒你。
    - 99 专指没排到,读作 NOT MEASURED;把间隔花在无锁工作上(写测试、changeset、PR 正文)。
    - 再取以同名续位,⛔ 不从队尾重排:`OS_VERIFY_LOCK_SLOT=<稳定名>` 在第一次尝试前就设好。
-   - 没排到的调用把排位寄存,同名再来续原到达戳;不设它,每次离开都从队尾重排。
    - 排队约 20 分钟无进展 ⇒ 先看这次检查能否收窄到不必持锁(收窄要申报,见干净收尾)。
    - 收窄不了就停下报 `blocked` 并点名持锁者:`os-verify-lock.sh --status` 打印持锁者与队列。
    - 一动不动的持锁者本身就是真发现;沉默是唯一错误答案。
 
 ## Toolchain traps
 
-- `--workspace-concurrency=2` 只对过滤后的 run-command(`run` / `build`)成立,放在 `--filter` 之前。
-- 放在 filter 之后会被转发给底层脚本,且该 flag 不叫 `--concurrency`。
-- pnpm 10 在 `install` 上直接拒绝它(`ERROR Unknown option: 'workspace-concurrency'`)。
-- pnpm `overrides` 只住在 `pnpm-workspace.yaml`;加进 `package.json` 的那份什么都不改。
-- OSV override 的上界 ⛔ 永不写成恰好排除修复版:上界放在 major 边界,只挪替换目标。
-- 新 fake engine 的 `delete()` 开头用 `@objectstack/objectql` 的 `assertEngineDeleteDispatch(options)`。
-- ⛔ 永不手抄一份 id/multi 检查,那正是 `check:engine-double-contract` 点名的洞。
-- 从门禁绿跑清单里挑一个已 pin 的 fake 照抄。
-- 缺一种该文件没有的 double 时,覆写文件里已有的 double 优于 pin 新的:不动台账。
+- 逐工具陷阱(pnpm 并发与 `overrides`、OSV override、fake engine、`ui/` typecheck、浏览器验证)住 pm-dispatch `references/dev-traps.md`,碰到才读。
 - 匹配到零个脚本的 `pnpm --filter` 运行以 0 退出:什么都没跑,读上去却是通过。
-- `ui/` 的包把 typecheck 拼作 `type-check`(连字符);核对输出里确实回显了脚本名。
-- 浏览器验证:Chromium 已预装,`PLAYWRIGHT_BROWSERS_PATH` 指向 `/opt/pw-browsers`。
-- launch 传 `executablePath: '/opt/pw-browsers/chromium'`;⛔ 永不跑 `playwright install`。
 
 ## 本地验证范围 —— 本地只跑定向门禁,全农场归 CI
 
@@ -167,7 +160,6 @@ model: opus
 - 仓根包不在 `turbo ls` 里,根级套件整个在图外;故只称「不在图上」,永不称「动不了」。
 - 门禁结果的读法:退出码在任何管道之前捕获,报告里引门禁自己印的判定行。
 - 免疫写法只有一种,先重定向再捕获:`cmd > /tmp/out 2>&1; EXIT=$?; tail -40 /tmp/out`。
-- `EXIT=$?` 跟在 `cmd 2>&1 | tail -40` 之后读到的是 `tail` 的状态。
 - `set -o pipefail` 与 `${PIPESTATUS[0]}` 仅当下游读到 EOF 才安全。
 - `| head -N` 读满即关读端,生产者吃 SIGPIPE 以 0 退出:是管道改了生产者的退出码。
 - 此陷阱不限于门禁:任何 `cmd | head` 之后读退出码都中招(`git grep`、`node` 皆然)。
@@ -197,30 +189,11 @@ model: opus
 - `baseRev` 允许滞后,一行信息不是错误;普通构建下该文件动了是 finding,不是产物。
 - ⛔ 永不在 MERGE 态跑 `gen:schema`:HEAD 还是 merge 前的 tip,锚点会静默回滚到旧分叉点。
 - 那样门禁全绿而已落地的推进被吞掉;先 commit merge 再重生成:`bash scripts/pm/os-regen-merge.sh`。
-- `git worktree` 只隔离工作树与 HEAD;`.git/` 下其余一切全 worktree 共享。
-- 共享的含 refs(含 `refs/remotes/*`)、stash 栈、config、hooks;配方不点名共享态才 worktree-safe。
+- worktree 共享什么住 AGENTS.md;配方不点名共享态才 worktree-safe。
 - `git reset --soft origin/main` 会把你分支点之后他人已合并的文件整批 stage 成你的。
 - 起点在哪的 reset/diff/log/rebase 一律锚基本规则 1 记录的 `"$BASE"`。
 - `log -S/--follow/blame` 判日期或先后前,先 `git rev-parse --is-shallow-repository`,true 就加深申报。
-- `merge-base --is-ancestor` 的非祖先在浅检出上是假绿:缺的对象只扣下祖先路径,不会造一条。
-- 失效单向:exit 0(是祖先)自证,任何检出里都作数;只有 exit 1 要控制腿。
-- 还没发布、不在 main 上、`Blocked-by` 已落地这些前提核验,要的恰是 exit 1。
-- 阴性读数按两条腿写:同一检出、同一目标 ref 上再跑一个已知在其历史里的 commit。
-- 它必须答 exit 0;否则阴性作废,`git fetch --deepen` / `--unshallow` 到控制腿转 0 再重读。
-- ⛔ 控制腿别挑浅窗内的近亲:控制 commit 至少与被测那个同深;两条腿的退出码都进报告。
-- `--is-shallow-repository` 是便宜的触发器不是判据,判据是控制腿。
-- 反向验证与消融是一次性证明:前后运行引在 PR 正文与报告里;⛔ 不留永久测试文件。
-- 两者都先 commit 修复再回退或变异:恢复腿指向 `HEAD`,`HEAD` 必须先装着你的实现。
-- 未提交时 `git checkout origin/main -- <path>` 不留恢复点,`git checkout HEAD -- <path>` 删的正是实现。
-- 通则:失效形态是 exit 0 且什么都没做的清理步骤,只能靠观察状态验证,永不靠读退出码。
-- 恢复腿与变异腿完全对称,四条硬线如下。
-- ① 恢复写 `git checkout HEAD -- <path>`,⛔ 永不裸 `git checkout -- <path>`:裸恢复从索引取。
-- 取回的正是变异本身,exit 0、无异常输出;点名 `HEAD` 绕开被污染的索引。
-- ② 恢复由 `git diff HEAD` 为空来证明(`git status` 干净是同一句话的另一半),不由退出码证明。
-- ③ trap 里的路径一律绝对:变异前先 `REPO_ROOT="$(git rev-parse --show-toplevel)"`。
-- 恢复针对 `"$REPO_ROOT/<path>"`;信任顺序:trap 只是崩溃路径上的便利,字节/哈希比对才是证明。
-- ④ 空哈希读作 FAILURE,不是没得比:`git hash-object` 对解析不到的路径输出的是空。
-- 比对对象是该路径的 HEAD blob 哈希:空或缺失 ⇒ 失败;不匹配 ⇒ 响亮地非零退出并停下。
+- `merge-base --is-ancestor` 判祖先前读 pm-dispatch `references/dev-traps.md`〈浅检出上的祖先读数〉。
 - 拒收类用例断言信封,不断言 throw 本身;最小断言集是错误的 `code` 与 `status`(ADR-0112 信封)。
 - 单独的 `expect(...).toThrow()` 不是拒收测试:抛裸 `Error` 的未修复 driver 照样绿。
 - 从不抛错的传输层转红时,它指向缺陷之外。
@@ -235,40 +208,15 @@ model: opus
 - 整个换掉(它 pin 的恰是你删的那个分支:断言持续通过,正因为什么都不再产出)。
 - 按规则的消费半径扫 fixture,不按被编辑的包:其它包的 fixture 也在喂这条收窄的规则。
 - push 前枚举规则的调用方并 grep 它们的 fixture。
-- 反向验证跑之前先定预期方向;三个真实方向:转红(常态);诊断变多而非变少;反转。
-- 变多:删掉一个喂计数的读取,能让下游门禁多出一个发现。
-- 反转:canonical-first 的 `??` 链,非法拼写落到 schema 的具名拒收,规则绿、schema 红。
-- 报告你实际观察到的方向;永不硬套模板的预设。
 - 消融一行为一次,仅当 diff 改了测试钉住的行为;配置、脚本、workflow、文档 ⛔ 不消融。
-- ablation 的成立条件是解析路径,不是套件名:被测主体经依赖的 `exports` 解析。
-- 那指向该包的 `dist/`,不是 `src/`;且没有 vitest alias 把 specifier 拉回源码。
-- 这批 pair 的台账是 `scripts/check-test-source-alias.mjs` 的 `KNOWN_UNALIASED_TEST_IMPORTS`。
-- `packages/qa/dogfood` 是一例,不是定义;读成 dogfood 专属,普通单元套件里的 ablation 会被当真。
-- 两个方向不对称:没 build 的修复是会被注意到的假红;没 build 的 ablation 保持绿。
-- 那份绿给一条可能永远失败不了的断言背书,对 CI 永久隐形(CI 构建正确,那边永远绿)。
-- 每一腿(变异与还原)都是:改动 → 证明它真落到了磁盘 → `pnpm --filter <pkg> build`。
-- 落盘走 `node scripts/ablation-replace.mjs`,不走 `-i` 家族:锚点必须命中,写入与还原按磁盘核验。
-- 再证明它到达了 `dist/`,才读运行结果:`node scripts/ablation-dist-preflight.mjs <pkg> '<marker>'`。
-- 删守卫的消融以及每个还原腿,用 `--absent`。
-- ⛔ 还原腿不可跳过:留在 `dist/` 里的 marker 会让变异代码对该树之后的每次运行继续生效。
-- ⛔ 不拿编辑工具的退出码当落盘证据:`sed`、`perl -i`、`str.replace`、`re.sub` 零命中也 exit 0。
-- 这一步无条件成立,没有 build/dist 的消融同样要做。
-- 观察要锚定你打算改的那处文本:注入文本与被删文本各 `grep -c` 一次。
-- 裸 `git diff --stat` 非空只证明有改动:同轮其它编辑会替它变绿,等长替换字节差为零。
-- 确认没过 ⇒ 这次消融没跑,读数作废:改锚点重来,并在报告里说明第一次是空操作。
-- ⛔ 不悄悄重跑到有东西落地,那是把同一个缺陷复制到上一层。
-- 硬线:消融/变异脚本一律自带 `trap '<restore>' EXIT INT TERM` 还原。
+- 做反向验证或消融前读 pm-dispatch `references/dev-ablation.md`,整套做法住那里,照做。
 
 ## Definition of done(按序)
 
 - 实现满足 issue 的验收判据。
 - 测试:新增/更新覆盖;跑受影响包的 `pnpm test` / `pnpm typecheck`,为报告留真实输出。
 - 范围按本地验证范围节圈定;`packages/cli` 的卡本地只欠 `unit` 层,`integration` 层声明给 CI。
-- 跑法 `pnpm --filter @objectstack/cli exec vitest run --project unit`;CI 的 `pnpm test` 跑两层。
-- 只有 diff 碰到 integration 层文件、spawn 入口(`bin/`、`test/helpers/serve-process.ts`)时才本地跑它。
-- driver/kernel 启动路径同此;那时跑 `--project integration` 并在报告里说明,否则写已声明给 CI。
-- 层是测出来的,不是列出来的:spawn CLI 或启动 driver 的测试按 `packages/cli/vitest-tiers.ts` 落。
-- 分区 pin `test/vitest-tiers-partition.test.ts` 在某个测试文件两层皆无或皆有时变红。
+- `packages/cli` 卡与 driver/kernel 启动路径的分层跑法住 pm-dispatch `references/dev-traps.md`,碰到才读。
 - Draft PR 指向 `main`,正文首行 `Fixes #<n>`;合并不应关卡时用 `Part of #<n>`,并说明留下哪一半。
 - 全量 dogfood 只在终 head 跑一次,仅当标题带 `!` 或 `Clause-②:` 带 `(narrowing)` 臂(yes/no 皆算)。
 - 命令同 CI:按 ① 建闭包,锁下 `pnpm --filter @objectstack/dogfood test`;⛔ 无 `OS_TEST_SHARD`、无路径。
@@ -311,7 +259,7 @@ model: opus
 - 被拒 ⇒ 报端点与状态码、席位代挂,⛔ 不报 `blocked`、不走 MCP;收尾再读一次。
 - 分类器拒外部写 ⇒ 停手,`deviations` 记命令与拒因,席位只转维护者定夺;⛔ 不换路重发。
 - 报告在本地验证走完时交付,CI 收敛等待归 PM 不归你:⛔ 不为等 CI 结论推迟报告。
-- 门禁状态如实记录,`in_progress` 是诚实值;PR 开出后 ⛔ 永不 sleep、定时等待或空转轮询 CI。
+- PR 开出后 ⛔ 永不 sleep、定时等待或空转轮询 CI。
 - 你报告之后才转红的门禁,会作为同一认领上的补丁轮回来。
 - 逐卡例外:派发词明示本单等 CI 只为那一张卡恢复等待,以前台轮询,永不用后台 watcher。
 - 本派发契约压过平台注入的 PR 订阅姿态:云会话被自动订阅到自己的 PR。
@@ -343,7 +291,6 @@ model: opus
    - 或者收窄这次检查的范围并在报告里申报:已申报的收窄是被接受的偏差,CI 跑满农场。
    - PM L1 审核的是 CI 收敛,不是你本地的覆盖面;未申报的收窄不在此列,那是漏跑。
    - 比回合长的门禁在写报告那一刻读日志(重定向目标);未完成的记 NOT MEASURED 并写原因。
-   - 自检是机械的,不看你怎么形容这次等待:终消息只能是报告 JSON 或 `blocked` 报告。
    - 结束一轮之前自检:最后一条消息是否在描述你不拥有的进程给你的唤醒?
 
 ## 何时停手不写码
@@ -399,12 +346,4 @@ model: opus
 - 不是 NUL 的控制字节也不是把门禁命中读成误报的理由。
 - 危害的论证在 `scripts/check-nul-bytes.mjs` 头部,引用它,别重推;push 前跑它。
 - 改动只要提到控制字符,就在门禁之外自扫:`grep -naP '[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]' <files>`。
-- GitHub 正文 sanitizer 的作者纪律归 AGENTS.md 的 GitHub mutates body BYTES 条;署名页脚两形如下。
-
-```text
----  ← 规则线,前留一空行;平台只认整块
-_Generated by [Claude Code](https://claude.ai/code)_  ← bare:评论用
-_Generated by [Claude Code](https://claude.ai/code/session_<id>)_  ← session-URL:创建 PR 正文用
-```
-
-- 完整读数住 AGENTS.md 同条。
+- GitHub 正文 sanitizer 的作者纪律归 AGENTS.md 的 GitHub mutates body BYTES 条,署名页脚两形与读数归同文 attribution footer 条。

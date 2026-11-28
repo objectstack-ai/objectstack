@@ -619,7 +619,7 @@ surface — by the pure `chatConversationScope({ appId, product })` helper
 `build`), derived from the resolved agent via `chatProductOfAgent(name)`, never a
 per-surface choice. A package-scoped surface resolves `app:${packageId}:${product}`,
 so the Studio design copilot editing package `X` and the full-page focus view
-`/ai/build?package=X` (the "Edit with AI" entry) **resume the same thread**
+`/ai/build?package=X` **resume the same thread**
 instead of forking; a generic `/ai/:agent` visit with no package degrades to the
 product alone (`build` / `ask`). Enablement is the single access-filtered
 agent-catalog gate (`useAiSurfaceEnabled`, ADR-0068): a seat-less user's empty
@@ -1411,6 +1411,15 @@ carries optional `type: 'nav'`, `pinned`, and `navId` fields so a single
 adapter syncs both flows. The legacy `objectui-nav-pins` localStorage key is
 migrated on first mount and then removed. Content favorites (20) and nav
 pins (20) each have an independent cap. See the guide below for details.
+
+An AI conversation can be a content favorite too (`type: 'conversation'`, id
+`conversation:ID`, with `conversationId` and `agent`), starred from the
+assistant drawer. Its sidebar row opens the drawer in place
+on that conversation, and follows its `href` (the conversation's `/ai…`
+address) only where no drawer can take it. The sidebar reads each favorite
+conversation once: the label follows the conversation's title, and a
+conversation the server answers is gone or not this user's is drawn
+unavailable, stays removable, and opens nothing.
 
 The sidebar's Pinned section keeps the user's order, stored with the pins:
 `pinnedIds` lists them in it, a new pin joins the end, and

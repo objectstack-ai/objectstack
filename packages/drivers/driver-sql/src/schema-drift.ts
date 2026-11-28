@@ -38,6 +38,7 @@ import {
   FILE_REFERENCE_TYPES,
   MULTI_OPTION_TYPES,
   isMultiValueField,
+  isNowDefaultToken,
 } from '@objectstack/spec/data';
 import type { SchemaDiffEntry } from '@objectstack/spec/shared';
 import { SystemFieldName } from '@objectstack/spec/system';
@@ -901,6 +902,7 @@ export type PhysicalDefault =
 
 const BARE_NUMBER = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/;
 const EXPRESSION_KEYWORD = /^(current_timestamp|current_date|current_time|localtimestamp|localtime|now|sysdate|uuid|gen_random_uuid|nextval)\b/i;
+const MYSQL_INTRODUCED_STRING = /^_[A-Za-z0-9]+\\'[\s\S]*\\'$/;
 const TRAILING_CAST = /^::\s*[A-Za-z_][\w\s"]*(\(\s*\d+(\s*,\s*\d+)?\s*\))?(\[\])?$/;
 
 /** See {@link PhysicalDefault}. */
@@ -936,6 +938,15 @@ export function physicalDefaultLiteral(raw: unknown): PhysicalDefault {
   if (BARE_NUMBER.test(s)) return { kind: 'literal', text: s };
   if (/^(true|false)$/i.test(s)) return { kind: 'literal', text: s.toLowerCase() };
   if (s.includes('(') || EXPRESSION_KEYWORD.test(s)) return { kind: 'expression' };
+  // [#37320] MySQL 8 reports an EXPRESSION default over a string — the
+  // `DEFAULT ('d')` `createColumn` gives a TEXT column, the only DEFAULT such a
+  // column takes — as the charset-introduced, backslash-escaped `_utf8mb4\'d\'`
+  // (`EXTRA = DEFAULT_GENERATED`; measured on 8.0.46). It is an expression to
+  // MySQL and is read as one here, so neither literal arm acts on it: the
+  // restating `ALTER COLUMN … SET DEFAULT` is refused on a TEXT column
+  // (`ER_BLOB_CANT_HAVE_DEFAULT`, measured, the parenthesised form included),
+  // and read as a bare literal it compared unequal to every declaration.
+  if (MYSQL_INTRODUCED_STRING.test(s)) return { kind: 'expression' };
   // MySQL 8 reports a string literal bare; anything else bare is a keyword
   // this module does not know, which is not worth guessing at.
   return /\s/.test(s) || /^[A-Z_]+$/.test(s) ? { kind: 'expression' } : { kind: 'literal', text: s };
@@ -1491,7 +1502,10 @@ export function diffManagedTable(args: {
     // token (`NOW()` has its own expression, the app-resolved ones the arm
     // above), an object, a multi-value column (no scalar DEFAULT at all) and a
     // physical EXPRESSION are left alone, and so is a column with no DEFAULT
-    // under a declared one (on MySQL a TEXT column cannot carry the literal).
+    // under a declared one (on MySQL a TEXT column cannot carry the literal;
+    // since #37320 a fresh one carries the EXPRESSION form, read as an
+    // expression by `physicalDefaultLiteral`, and one an earlier release
+    // created carries no DEFAULT at all).
     {
       const dv = field.defaultValue;
       const physical = physicalDefaultLiteral(col.defaultValue);
@@ -1572,6 +1586,47 @@ export function diffManagedTable(args: {
           }
         }
       }
+    }
+
+    // ── absent NOW() column DEFAULT on SQLite (#37413) ──────────
+    // `createColumn` gives a scalar column whose field declares `NOW()` the
+    // expression DEFAULT (`sqliteNowColumnDefaultSql`) — except on an `ADD
+    // COLUMN` to a table that already holds a row, where SQLite refuses a
+    // non-constant DEFAULT: there the column is added with none and its rows
+    // are filled by the sync. The DEFAULT is then still owed, so later inserts
+    // that omit the field store NULL where a new database stores the instant.
+    // Reported so the ceremony's table rebuild, which re-emits every declared
+    // DEFAULT, imposes it. Only a column with NO DEFAULT is judged: whatever
+    // expression a column carries is left alone, as above. `safe`, as the
+    // literal arm's restatement is: the DEFAULT rewrites no stored row — so
+    // `autoMigrate: 'safe'`, the publish and the artifact-pinned boot apply it
+    // unattended on local SQLite, by a table rebuild. The remedy is stated in
+    // the message itself rather than `SAFE_COLUMN_REMEDY`, which would promise
+    // `os migrate apply` on the Turso remote face, where it is skipped.
+    if (
+      dialect === 'sqlite'
+      && isNowDefaultToken(field.defaultValue)
+      && physicalDefaultLiteral(col.defaultValue).kind === 'none'
+      && !isMultiValueField({ type: String(field.type ?? ''), multiple: field.multiple === true })
+    ) {
+      out.push({
+        kind: 'default_mismatch',
+        remoteName: table,
+        table,
+        column: fieldName,
+        expected: 'DEFAULT NOW()',
+        actual: '(no column default)',
+        severity: 'warning',
+        category: 'safe',
+        op: { type: 'set_column_default', table, column: fieldName },
+        message:
+          `${table}.${fieldName}: the field declares the NOW() default, but the column carries no DEFAULT — every ` +
+          `insert that omits the field stores NULL here, where a new database stores the current instant. A column ` +
+          `added to a table that already held rows is added without it, because SQLite refuses a non-constant ` +
+          `DEFAULT there. On a local SQLite database the table rebuild that restates it rewrites no stored value: ` +
+          `publishing the object applies it, or run "os migrate apply" for an object a package provides. A Turso ` +
+          `remote database cannot apply it yet — that face does not run the table rebuild it needs.`,
+      });
     }
 
     // ── base type: a multi-value field over a stale textual column (#11535) ──

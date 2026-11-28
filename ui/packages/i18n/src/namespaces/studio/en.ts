@@ -1051,12 +1051,12 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.pageBlock.field.record:quick_actions.actionNames': 'Action names',
   'engine.inspector.pageBlock.placeholder.record:quick_actions.actionNames': 'action name',
   'engine.inspector.pageBlock.field.record:quick_actions.location': 'Location',
-  'engine.inspector.pageBlock.option.location.record_header': 'Record header',
-  'engine.inspector.pageBlock.option.location.record_more': 'Record more menu',
+  'engine.inspector.pageBlock.option.location.record': 'Record · page and rows',
+  'engine.inspector.pageBlock.option.location.record_page': 'Record page',
   'engine.inspector.pageBlock.option.location.record_section': 'Record section',
   'engine.inspector.pageBlock.option.location.record_related': 'Record related',
-  'engine.inspector.pageBlock.option.location.list_toolbar': 'List toolbar',
-  'engine.inspector.pageBlock.option.location.list_item': 'List item',
+  'engine.inspector.pageBlock.option.location.list': 'List toolbar',
+  'engine.inspector.pageBlock.option.location.record_row': 'List row',
   // `…option.location.global_nav` retired with the location itself
   // (objectstack#6888, @objectstack/spec 17.0.0-rc.6). Its only reader was the
   // dropdown option removed from `previews/block-config.ts`; a key kept past its
@@ -1097,12 +1097,12 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.action.paramType.date': 'Date',
   'engine.inspector.action.paramType.datetime': 'Date/time',
   'engine.inspector.action.paramType.lookup': 'Lookup',
-  'engine.inspector.action.location.record_header': 'Record header',
-  'engine.inspector.action.location.record_more': 'Record · more menu',
+  'engine.inspector.action.location.record': 'Record · page and rows',
+  'engine.inspector.action.location.record_page': 'Record · page',
   'engine.inspector.action.location.record_section': 'Record · section',
   'engine.inspector.action.location.record_related': 'Record · related list',
-  'engine.inspector.action.location.list_toolbar': 'List toolbar',
-  'engine.inspector.action.location.list_item': 'List · row',
+  'engine.inspector.action.location.list': 'List toolbar',
+  'engine.inspector.action.location.record_row': 'List · row',
   'engine.inspector.action.target.url.label': 'URL',
   'engine.inspector.action.target.url.placeholder': 'https://… or /path?x=${param.x}',
   'engine.inspector.action.target.url.hint': 'Supports ${param.x} and ${ctx.x} interpolation.',
@@ -1834,12 +1834,39 @@ const STUDIO_EN: Record<string, string> = {
   'engine.form.addFieldPlain': 'Add field',
   'engine.form.searchFields': 'Search fields…',
   'engine.form.allFieldsAdded': 'All fields added',
+  // objectstack#37143 — a context pack's related lists (the `related-list-entries`
+  // block under `ai_context`): the add picker, one entry's link and columns.
+  // `{max}` is the schema's bound, `{field}` a reference field's label, `{list}`
+  // the child object's name.
+  'engine.form.contextPack.addList': 'Add related list…',
+  'engine.form.contextPack.chooseRootFirst': 'Choose the root object first',
+  'engine.form.contextPack.noLinks': 'No object has a reference field that points at the root object',
+  'engine.form.contextPack.allListed': 'Every related list is added',
+  'engine.form.contextPack.listsFull': 'A pack reads at most {max} related lists',
+  'engine.form.contextPack.via': 'via {field}',
+  'engine.form.contextPack.notLinked': 'No reference field to the root: reported when saved',
+  'engine.form.contextPack.columnsDefault': 'No columns: each row is read by its name.',
+  'engine.form.contextPack.addColumn': 'Add column…',
+  'engine.form.contextPack.addColumnTo': 'Add a column to {list}',
+  'engine.form.contextPack.columnsFull': 'A related list reads at most {max} columns',
   // objectui#12126 — the `ref-multi:permission` picker's add control: its
   // accessible name, its placeholder, and the placeholder once every declared
   // permission set is picked.
   'engine.form.addPermissionSetPlain': 'Add permission set',
   'engine.form.addPermissionSet': 'Add permission set…',
   'engine.form.allPermissionSetsAdded': 'All permission sets added',
+  // The `ref-multi:capability` picker of an audience gate (`requiredPermissions`
+  // on a list view or a dashboard) and its position preview.
+  'engine.form.addCapabilityPlain': 'Add capability',
+  'engine.form.addCapability': 'Add capability…',
+  'engine.form.allCapabilitiesAdded': 'All capabilities added',
+  'engine.form.audienceEveryone': 'No capability picked: everyone who can see the list sees it.',
+  'engine.form.audiencePositions': 'Positions that will see it: {positions}.',
+  'engine.form.audienceNoPosition': 'No single position holds every picked capability: only people who hold all of them, directly or through several positions, will see it.',
+  'engine.form.capabilityGrantedBy': 'Granted by {sets}',
+  'engine.form.capabilitiesUnread': 'The capability list is not available here, so none can be added.',
+  'engine.form.capabilitiesNone': 'No capability is defined yet. Capabilities are granted on permission sets, in Setup.',
+  'engine.form.audiencePositionsUnread': 'The positions could not be read, so who will see it is not shown.',
   'engine.form.noObjectFields': 'No object fields ({error}).',
   // objectui#10862, slice 4 — the not-found `error` the field and dataset
   // catalogue hooks (`useObjectFields`, `useDatasetSemantics`) publish, read
@@ -1854,6 +1881,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.form.noRows': 'No rows. Click + to add.',
   'engine.form.masterDetailSchemaError': 'master-detail widget requires items.properties on the JSON schema (or an anyOf branch that has them).',
   'engine.form.missingField': 'Field {field} declared in form layout but missing from schema. Skipping.',
+  'engine.form.inactiveRetained': 'Not in effect: this field does not apply to the current settings. Its value is still saved, and saving may be refused because of it. Clear it to remove it.',
+  'engine.form.inactiveRetainedClear': 'Clear value',
   'engine.form.fallbackJson': 'widget {widget} — falling back to JSON until a custom renderer is registered.',
   'engine.form.key': 'Key',
   'engine.form.keyRequired': 'Key is required',
@@ -1988,6 +2017,10 @@ const STUDIO_EN: Record<string, string> = {
   'engine.packages.create.failed': 'Failed to create package',
   'engine.packages.create.exists': 'A package with this id already exists.',
   'engine.packages.create.created': 'Created package “{name}”.',
+  // objectstack#37134 — the create dialog's 「同时创建应用」 choice, ticked by default.
+  'engine.packages.create.alsoApp': 'Also create an app',
+  'engine.packages.create.alsoAppHint': 'The package gets an app with the same name, ready to open. Untick this for a package that only holds objects or flows for other packages to use.',
+  'engine.packages.create.createdWithApp': 'Created package “{name}” and its app.',
   // objectstack#8270 — the server refuses package writes without the ADR-0066
   // `manage_metadata` capability, and its refusal is an English sentence that
   // reached a zh console verbatim. Deployments that withhold the capability do
@@ -2024,6 +2057,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.packages.customizations.failed': 'Couldn’t read customizations',
   'engine.packages.customizations.none': 'No changes in this environment yet',
   'engine.packages.customizations.customized': '{count} customized',
+  'engine.packages.customizations.arranged': '{count} rearranged',
   'engine.packages.customizations.separator': ', ',
   'engine.packages.customizations.switchedOff': '{count} switched off',
   'engine.packages.customizations.tab.all': 'All',
@@ -2678,7 +2712,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.data.columnMenu': 'Sort and hide',
   'engine.studio.data.draftObjectTitle': 'Unpublished new object',
   'engine.studio.data.draftObjectHint':
-    'The Records grid queries real data, but this object has no table until it’s published. Design fields and groups in “Form · Layout” first, then click “Publish” in the top bar — after publishing, this becomes its live data grid.',
+    'The Records grid queries real data, but this object has no table until it’s published. Design fields and groups in “Form · Layout” first, then publish it from Overview › Pending — after publishing, this becomes its live data grid.',
   'engine.studio.data.goDesignFields': 'Go to “Form · Layout” to design fields',
   'engine.studio.data.form.layout': 'Layout',
   'engine.studio.data.form.preview': 'Preview',
@@ -2812,17 +2846,14 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.access.title': 'Permission matrix',
   'engine.studio.access.subtitle': 'Object permissions · field-level read/write',
   'engine.studio.access.bannerTitle':
-    'Only this app’s objects are listed here, and saving changes only this app’s grants — grants from other apps stay as they are. Changes go live when you press Save in the top bar, as in Data and Interfaces.',
+    'Only this app’s objects are listed here, and saving changes only this app’s grants — grants from other apps stay as they are. Changes go live when you press Save in the page header, as in Data and Interfaces.',
   'engine.studio.access.banner': 'This app’s objects · live on save',
   // objectstack#29674 — the note on an open set the base's pair adds: its matrix lists the base's objects too.
   'engine.studio.access.bannerPair': 'This app’s and {package}’s objects · live on save',
   // objectstack#35018 — the open set's origin in the builder's words (the Studio title note).
   'engine.studio.access.origin.app': 'Included with the app',
-  // objectstack#35018 — the word before the open item's label on the copilot's "Viewing" line.
-  'engine.studio.copilot.subject.access': 'Access',
-  'engine.studio.copilot.subject.flow': 'Flow',
   'engine.studio.access.bannerTitlePair':
-    'This permission set is part of the customization of {package}, so {package}’s objects are listed as well as this app’s, and saving changes only these grants — grants from other apps stay as they are. Changes go live when you press Save in the top bar.',
+    'This permission set is part of the customization of {package}, so {package}’s objects are listed as well as this app’s, and saving changes only these grants — grants from other apps stay as they are. Changes go live when you press Save in the page header.',
   // objectui#11781 — a read-only package saves no draft; objectui#12453 makes this the header link's title.
   'engine.studio.access.bannerTitleReadOnly':
     'Only this app’s objects are listed here. This app is read-only: you can view its permission sets but not change them.',
@@ -3116,6 +3147,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.skillPreview.missingTitle': 'Required by SkillTriggerConditionSchema — this draft will be rejected on save.',
   'engine.toolPreview.openApiConsole': 'Open in API Console',
   'engine.toolPreview.openApiConsoleTitle': 'Open API Console to test invocation',
+  'engine.toolPreview.openApiConsoleNote':
+    'Runs the tool directly, outside a chat. On the hosted cloud a call that needs the server-side model is refused here: try it in a chat.',
   'engine.toolPreview.empty': 'Set name, description, and parameters to see the tool preview.',
   'engine.toolPreview.inputParameters': 'Input Parameters',
   'engine.toolPreview.noParameters': 'This tool takes no input parameters.',
@@ -3499,21 +3532,15 @@ const STUDIO_EN: Record<string, string> = {
   // where Studio's entries that name no package land since the Studio home went.
   'engine.studio.notFound.packageList': 'Open the package list',
   // The same way out for a principal who may enter Studio but not open
-  // Setup → Packages: the "All metadata" area across packages.
-  'engine.studio.notFound.allMetadata': 'Open All metadata',
+  // Setup → Packages: the organization's flows (`~org`), which every
+  // principal who may enter Studio may open (objectstack#37565).
+  'engine.studio.notFound.allMetadata': 'Open organization flows',
   'engine.studio.notFound.pillar': 'This page does not exist. Studio has no "{pillar}" section; pick Data, Automations, Interfaces, Access or All metadata above.',
-  'engine.studio.aiCopilot': 'AI Assistant',
-  // objectui#12725 — the Studio right slot: properties OR the copilot.
+  // objectui#12725 — the Studio right slot (the properties panel).
   'engine.studio.slot.label': 'Right panel',
-  'engine.studio.slot.switchHint': 'Switch with ⌘. (Ctrl+.)',
   'engine.studio.slot.collapse': 'Hide the right panel',
   'engine.studio.slot.expand': 'Show the right panel',
-  'engine.studio.slot.backToChat': 'Back to the conversation',
-  'engine.studio.slot.planPending': 'a plan awaits your approval',
-  'engine.studio.slot.pendingCount': '{count} awaiting your approval',
-  'engine.studio.slot.openFullPage': 'Open full page',
-  // objectstack#34725 — the slot header's History button and its resize handle.
-  'engine.studio.slot.history': 'History',
+  // objectstack#34725 — the slot's resize handle.
   'engine.studio.slot.resize': 'Resize the right panel',
   // objectstack#34725 — the line over the Data canvas while the AI assistant's drafts are on it.
   'engine.studio.copilotChanges.lineOne': 'The AI assistant just made {count} change',
@@ -3530,12 +3557,42 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.menu.noMatches': 'Nothing in the menu matches.',
   'engine.studio.menu.expand': 'Show the menu',
   'engine.studio.menu.collapse': 'Hide the menu',
-  'engine.studio.menu.typeCount': '{count} types',
   'engine.studio.menu.itemCount': '{count} items',
   'engine.studio.menu.orgFlows': 'Organization flows',
   'engine.studio.menu.owd': 'Default sharing',
   'engine.studio.menu.diagnostics': 'Diagnostics',
   'engine.studio.menu.environment': 'Positions and permissions',
+  'engine.setup.accessDirectory.notAllowed': 'Opening this page needs the {capability} capability, the one Studio asks.',
+  // objectstack#37201 — the 「高级」 fold (ADR-0084, amended 2026-11-25), and a 常用 type with no item yet.
+  'engine.studio.menu.advanced': 'Advanced',
+  'engine.studio.menu.emptyType': 'None yet: open the list to make the first',
+  // objectstack#37360 — the fold's last row, under no group (ADR-0084, amended 2026-11-25).
+  'engine.studio.menu.allTypes': 'All types',
+  // objectstack#37454 — 概览 Overview, the package's own page (ADR-0084, amended 2026-11-26).
+  'engine.studio.menu.overview': 'Overview',
+  'engine.studio.menu.overviewPending': '{count} changes wait for a publish',
+  'engine.studio.menu.overviewPendingOne': '{count} change waits for a publish',
+  'engine.studio.overview.chip.readOnly': 'Built-in',
+  'engine.studio.overview.chip.writable': 'Writable',
+  'engine.studio.overview.chip.enabled': 'In use',
+  'engine.studio.overview.chip.disabled': 'Disabled',
+  'engine.studio.overview.tab.info': 'Info',
+  'engine.studio.overview.tab.pending': 'Pending',
+  'engine.studio.overview.basics': 'Basic information',
+  'engine.studio.overview.field.name': 'Name',
+  'engine.studio.overview.field.description': 'Description',
+  'engine.studio.overview.field.source': 'Source',
+  'engine.studio.overview.field.version': 'Version',
+  'engine.studio.overview.field.app': 'Open app',
+  'engine.studio.overview.field.id': 'ID',
+  'engine.studio.overview.field.namespace': 'Namespace',
+  'engine.studio.overview.field.type': 'Type',
+  'engine.studio.overview.technical': 'Technical details',
+  'engine.studio.overview.notSet': 'Not set',
+  'engine.studio.overview.readOnlySource': '{source}. Read-only: it cannot be changed directly.',
+  'engine.studio.overview.pendingNote': 'Changes the AI assistant drafted wait here until you publish them. Your own saves go live at once.',
+  'engine.studio.overview.loadFailed': 'Could not read this package: {error}',
+  'engine.studio.overview.loading': 'Reading this package…',
   // objectstack#36502 — the notice on a retired Interfaces link's landing.
   'engine.studio.interfacesRetired.sentence': 'Interface edits have moved into the app.',
   'engine.studio.interfacesRetired.backToApp': 'Back to the app',
@@ -3547,7 +3604,30 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.backToApp': 'Back to app',
   'engine.studio.backToAppTitle': 'Leave Studio and go back to {app}',
   'engine.studio.backToAppTitleNoApp': 'Leave Studio and go back to your apps',
-  'engine.studio.mark': 'Studio',
+  // The Studio brand (ADR-0084): App Studio; a Chinese interface reads 应用搭建.
+  'engine.studio.mark': 'App Studio',
+  // objectstack#37456 — the package row of the top left (ADR-0084, amended
+  // 2026-11-26): the way back, then the package switcher. Studio's row reads
+  // `engine.studio.mark` for its name.
+  'engine.studio.pkg.switcher': 'Switch package',
+  'engine.studio.pkg.search': 'Search packages',
+  'engine.studio.pkg.noMatches': 'No package matches',
+  'engine.studio.pkg.newPackage': 'New package',
+  // The switcher's name for the package-less scope (`~org`): its menu lists more
+  // than flows, so it is not named after its flow entry.
+  'engine.studio.pkg.orgScope': 'Organization metadata',
+  // objectstack#37139 — the 「⋯」 package menu beside the app or package name:
+  // the development face's whole-package actions, for a manage_metadata holder.
+  'engine.studio.packageMenu.trigger': 'Package actions',
+  'engine.studio.packageMenu.editInfo': 'Edit package info',
+  'engine.studio.packageMenu.duplicate': 'Duplicate as a new package',
+  'engine.studio.packageMenu.revert': 'Revert to last publish',
+  'engine.studio.packageMenu.manageInSetup': 'Manage in Setup…',
+  'engine.studio.packageMenu.noChanges': 'Nothing has changed since the last publish.',
+  'engine.studio.packageMenu.duplicateTitle': 'Duplicate “{name}” as a new package',
+  'engine.studio.packageMenu.duplicateDescription': 'The copy is a new package you can change on its own. Its objects are renamed to the new package’s namespace.',
+  'engine.studio.packageMenu.revertTitle': 'Revert “{name}” to its last publish?',
+  'engine.studio.packageMenu.revertDescription': 'Every change made since the last publish is discarded, and the package goes back to its last published version. Discarded changes cannot be recovered.',
   'engine.studio.publishTitle': 'Review and publish every pending draft in this package together',
   'engine.studio.publishNoneTitle': 'No drafts pending publish',
   'engine.studio.publishedAll': 'Published all drafts in this package',
@@ -3587,8 +3667,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.customize.overrides': 'Overrides {package}',
   'engine.studio.customize.overridesTitle': 'This item replaces {package}’s item of the same name on this deployment. It was taken from {package} {basedOn}.',
   'engine.studio.customize.draftFooter': 'Edits save as a draft of this deployment’s customization; Publish applies them.',
-  // objectstack#36511 — the same footer in a Studio pillar, where the top bar's Save makes an edit live.
-  'engine.studio.customize.saveFooter': 'Edits go into this deployment’s customization when you press Save in the top bar.',
+  // objectstack#36511 — the same footer in a Studio pillar, where the header's Save makes an edit live (objectstack#37455).
+  'engine.studio.customize.saveFooter': 'Edits go into this deployment’s customization when you press Save in the page header.',
   'engine.studio.customize.restore': 'Restore package original',
   'engine.studio.customize.restoreConfirm': 'Restore {package}’s “{item}”?',
   'engine.studio.customize.restoreBody': 'This deployment’s customization of “{item}” is deleted, and {package}’s version is served again.',
@@ -3628,28 +3708,10 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.org.description': 'The organization’s own flows that belong to no package, such as a clone of a packaged flow. They open editable.',
   // ADR-0146 D11 — no link out: no Setup page copies a flow into this scope any more.
   'engine.studio.org.none': 'No flows outside a package. To change a packaged flow, open its package and use New similar.',
-  // objectstack#36748 — the new-app step of the package dialog (`newAppDoor.ts`):
-  // one dialog creates the package and its app, worded for an app throughout.
-  // The Studio home that opened it was removed (objectstack#36908); the step
-  // stays for the create-package dialog's create-app choice (objectstack#37134).
-  'engine.studio.newApp.title': 'New app',
-  'engine.studio.newApp.description': 'Give your app a name; everything else is filled in for you. It opens as soon as it is created.',
-  'engine.studio.newApp.advancedHint': 'App ID, namespace, version and type, filled in from the name.',
-  'engine.studio.newApp.id': 'App ID',
-  'engine.studio.newApp.help.id': 'The app’s unique ID, in reverse-domain form. It is also the app’s address.',
-  'engine.studio.newApp.help.name': 'The app’s name, as people see it.',
-  'engine.studio.newApp.help.description': 'What the app is for.',
-  'engine.studio.newApp.help.namespace': 'A short identifier that starts the name of every object in this app (e.g. “todo” → “todo_task”, “todo_project”).',
-  'engine.studio.newApp.help.version': 'The app’s version (semantic versioning).',
-  'engine.studio.newApp.help.type': 'The app’s kind.',
-  'engine.studio.newApp.help.defaultDatasource': 'Where every object in this app stores its data by default.',
-  'engine.studio.newApp.help.dependencies': 'Other apps or modules this app builds on.',
-  'engine.studio.newApp.nsDerived': 'Filled in from the app ID until you edit it.',
-  'engine.studio.newApp.created': 'Created app “{name}”.',
-  'engine.studio.newApp.exists': 'An app with the same ID already exists.',
-  'engine.studio.newApp.failed': 'Could not create the app',
+  // objectstack#36748 — the new-app step of the package dialog (`newAppDoor.ts`),
+  // run by the create-package dialog's 「同时创建应用」 (objectstack#37134).
   'engine.studio.newApp.nameTaken': 'The app “{label}” already uses the identifier “{name}”. Change the namespace under Advanced.',
-  'engine.studio.newApp.appFailed': '“{name}” was created, but its app could not go live: {reason}. Use Create app in the Studio top bar to try again.',
+  'engine.studio.newApp.appFailed': '“{name}” was created, but its app could not go live: {reason}. Open Application in the package’s menu and use New to try again.',
   // objectstack#28561 — assignments are Setup's (ADR-0146 D7): the area links
   // the Setup page in place of the section.
   'engine.studio.area.assignments.position': 'The people who hold this position are assigned in Setup.',
@@ -3965,6 +4027,10 @@ const STUDIO_EN: Record<string, string> = {
   'engine.directory.invalidTooltip': '{count} invalid item(s) — click to fix',
   'engine.directory.warnTooltip': '{count} item(s) with warnings',
   'engine.directory.itemCountTooltip': '{count} item(s) of this type',
+  // objectstack#37360 — a type the package holds no item of yet, listed under 全部类型 All types.
+  'engine.directory.notHeld': 'None yet',
+  'engine.directory.notHeldTitle': 'This package holds none yet: open the list to make the first',
+  'engine.directory.notHeldReadOnlyTitle': 'This package holds none, and none can be made here',
   // objectstack ADR-0146 D3 (#28568) — the customization marks, counts and
   // filter of the All metadata area, from a base's customization read.
   'engine.customizationMark.customized': 'Customized ({baseName})',
@@ -3998,6 +4064,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.diagnostics.warnN': '{count} warning(s)',
   'engine.diagnostics.more': '+{count} more…',
   'engine.list.create': 'New',
+  'engine.list.createNamed': 'New {type}',
+  'engine.list.createInPairHint': '{package} is read-only. A new {type} is created in its customization package, {pair}.',
   'engine.list.refresh': 'Refresh',
   'engine.list.search': 'Search name, label, description…',
   'engine.list.empty': 'No items yet.',
@@ -4029,6 +4097,12 @@ const STUDIO_EN: Record<string, string> = {
   'engine.list.source.runtime': 'Runtime',
   'engine.list.source.artifactDesc': 'Shipped by code package',
   'engine.list.source.runtimeDesc': 'Authored at runtime',
+  'engine.list.source.system': 'System-shipped',
+  'engine.list.source.modified': 'Modified',
+  'engine.list.source.new': 'New',
+  'engine.list.sourceFilter.all': 'All sources ({count})',
+  'engine.list.sourceFilter.changed': 'Modified and new ({count})',
+  'engine.list.sourceFilter.system': 'System-shipped ({count})',
   'engine.list.col.name': 'Name',
   'engine.list.col.label': 'Label',
   'engine.list.col.source': 'Source',
@@ -4063,6 +4137,11 @@ const STUDIO_EN: Record<string, string> = {
   'engine.list.emptyType': 'No {type} items registered',
   'engine.list.emptyQuery': 'No matches for "{query}"',
   'engine.list.createHint': 'Click "New" above to create the first {type}.',
+  // objectstack#36907 — a Studio dashboard list's New opens an app's design mode.
+  'engine.list.dashboardNewNoApp':
+    'A new dashboard is made in an app\'s design mode, so that it hangs in a menu. This package has no app to make it in.',
+  'engine.list.dashboardNewWiderScreen':
+    'A new dashboard is made in an app\'s design mode, on a wider screen.',
   'engine.list.readOnlyHint':
     'This type is read-only — instances are defined by code artifacts in packages.',
   // objectui#7611 — the environment scope (Setup catalog). See `catalog-scope.ts`.
@@ -4379,6 +4458,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.bookPreview.tree': 'Resolved tree',
   'engine.bookPreview.audience.public': 'Public',
   'engine.bookPreview.audience.permissionSet': 'Permission set: {name}',
+  'engine.bookPreview.audience.systemPermission': 'Capability: {name}',
   'engine.bookPreview.audience.org': 'Org',
   'engine.bookPreview.slug': 'Slug: {slug}',
   'engine.bookPreview.noGroups': 'No groups yet',
@@ -4648,7 +4728,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.draftConflict.publishedOverwriteDescription':
     'Your version of {type} “{name}” will go live in place of the saved one, and the changes saved after you opened it will be lost.',
   'engine.studio.inspector.props': 'Properties',
-  'engine.studio.inspector.draftFooter': 'Edits go live when you press Save in the top bar.',
+  'engine.studio.inspector.draftFooter': 'Edits go live when you press Save in the page header.',
   'engine.studio.inspector.collapse': 'Collapse properties',
   'engine.studio.inspector.expand': 'Show properties',
   'engine.studio.inspector.emptyLine1': 'Click a block on the canvas,',
@@ -4762,6 +4842,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.translationPreview.category.dashboards': 'Dashboards',
   'engine.translationPreview.category.datasets': 'Datasets',
   'engine.translationPreview.category.reports': 'Reports',
+  'engine.translationPreview.category.forms': 'Forms',
   'engine.translationPreview.category.pages': 'Pages',
   'engine.translationPreview.category.flows': 'Flows',
   'engine.translationPreview.category.hooks': 'Hooks',
@@ -4769,6 +4850,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.translationPreview.category.permissions': 'Permission Sets',
   'engine.translationPreview.category.books': 'Doc Books',
   'engine.translationPreview.category.mappings': 'Import Mappings',
+  'engine.translationPreview.category.packages': 'Packages',
   'engine.translationPreview.category.metadataForms': 'Metadata Forms',
   'engine.translationPreview.category.settingsCommon': 'Settings UI',
   'engine.translationPreview.coverage': 'Category coverage:',

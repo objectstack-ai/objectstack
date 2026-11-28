@@ -40,6 +40,14 @@ import { describe, it, expect, vi } from 'vitest';
 import '@objectstack/metadata';
 import { HttpDispatcher } from '../http-dispatcher.js';
 import type { HttpProtocolContext, KernelResolver } from '../http-dispatcher.js';
+import { BUILTIN_OPERATION_MESSAGES } from '@objectstack/spec/system';
+import { PERSONAL_VIEWS_BRIDGE } from './personal-views.js';
+import { ATTACHMENTS_BRIDGE } from './attachments.js';
+import { PRINT_BRIDGE } from './print.js';
+import type { OwnDoorBridge } from './own-door-bridge.js';
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const ORIGIN = 'http://tenant.example';
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
@@ -366,5 +374,370 @@ describe.each(FAMILIES)('[#36506] $prefix forwards its doors to the $slot member
             expect(result.response?.body?.error?.details?.code ?? result.response?.body?.error?.code).toBe('PASSWORD_EXPIRED');
             expect(door.fn).not.toHaveBeenCalled();
         });
+    });
+});
+
+// [#37273] The bridge's two `501` sentences are the operation-message
+// catalog's, in the request's top `Accept-Language` tag, for a bridge that
+// names its noun's key (the print door). Code and status are unchanged, no
+// `userMessage` is added.
+describe('[#37273] the print door\'s 501 follows the request\'s language', () => {
+    const [method, path, body] = ['POST', '/print/records', { app: 'sales', object: 'invoice', recordId: 'inv_1', page: 'invoice_document' }] as const;
+    const withHeaders = (headers: Record<string, string>) => {
+        const request = new Request(`${ORIGIN}/api/v1${path}`, { method, headers: { ...JSON_HEADERS, ...headers }, body: JSON.stringify(body) });
+        return ctx(request);
+    };
+    const SITES = [
+        {
+            name: 'no print service on the kernel',
+            services: {},
+            zh: '打印接口不可用：此内核上未注册 print 服务。该服务由 @objectstack/service-print (PrintServicePlugin) 注册。',
+            en: 'The print door is not available: no print service is registered on this kernel. @objectstack/service-print (PrintServicePlugin) registers it.',
+        },
+        {
+            name: 'a print service without handlePrintDoor',
+            services: { print: { somethingElse: vi.fn() } },
+            zh: '打印接口不可用：已注册的 print 服务未实现 handlePrintDoor。',
+            en: 'The print door is not available: the registered print service does not implement handlePrintDoor.',
+        },
+    ];
+
+    it.each(SITES)('$name: under accept-language zh-CN, 501 NOT_IMPLEMENTED in Chinese', async (site) => {
+        const { dispatcher } = makeDispatcher(site.services);
+        const result = await dispatcher.dispatch(method, path, {}, {}, withHeaders({ 'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8' }));
+        expect(envelope(result)).toEqual({ status: 501, code: 'NOT_IMPLEMENTED' });
+        // [#37737] The body is in the request's language, so the answer says it varies by it.
+        expect(result.response?.headers?.Vary, 'Vary').toBe('Accept-Language');
+        expect(result.response?.body?.error?.message).toBe(site.zh);
+        expect(result.response?.body?.error?.userMessage).toBeUndefined();
+    });
+
+    it.each(SITES)('$name: the control — an English or absent accept-language keeps today\'s English, byte for byte', async (site) => {
+        for (const headers of [{ 'accept-language': 'en-US,en;q=0.9' }, {}] as Array<Record<string, string>>) {
+            const { dispatcher } = makeDispatcher(site.services);
+            const result = await dispatcher.dispatch(method, path, {}, {}, withHeaders(headers));
+            expect(envelope(result), JSON.stringify(headers)).toEqual({ status: 501, code: 'NOT_IMPLEMENTED' });
+            // [#37737] The body is in the request's language, so the answer says it varies by it.
+            expect(result.response?.headers?.Vary, JSON.stringify(headers)).toBe('Accept-Language');
+            expect(result.response?.body?.error?.message, JSON.stringify(headers)).toBe(site.en);
+        }
+    });
+
+    // [#37610] The English-only arm is gone: `nounKey` is required, so no
+    // bridge can ship a `501` that stays English under another language.
+});
+
+// [#37352] The personal-view and attachment doors sit on the same bridge as the
+// print door and now name their noun keys, so one failure mode answers in one
+// language whichever of the three doors was hit. The English stays byte for
+// byte, the code and status are unchanged, and no `userMessage` is added.
+describe('[#37352] the personal-view and attachment doors\' 501s follow the request\'s language', () => {
+    const PV = { slot: 'personal-views', member: 'handlePersonalViewDoor', producer: '@objectstack/plugin-auth (AuthPlugin)' };
+    const AT = { slot: 'file-attachments', member: 'handleAttachmentDoor', producer: '@objectstack/service-storage (StorageServicePlugin)' };
+    const DOORS = [
+        {
+            name: 'personal-view delete',
+            ...PV,
+            requests: [['DELETE', '/personal-views/pv_1']] as Array<[string, string, unknown?]>,
+            unregistered: {
+                en: 'The personal view delete door is not available: no personal-views service is registered on this kernel. @objectstack/plugin-auth (AuthPlugin) registers it.',
+                'zh-CN': '个人视图删除接口不可用：此内核上未注册 personal-views 服务。该服务由 @objectstack/plugin-auth (AuthPlugin) 注册。',
+                'ja-JP': '個人ビュー削除エンドポイントは利用できません。このカーネルには personal-views サービスが登録されていません。このサービスは @objectstack/plugin-auth (AuthPlugin) が登録します。',
+                'es-ES': 'El punto de acceso para eliminar vistas personales no está disponible: no hay ningún servicio personal-views registrado en este kernel. Lo registra @objectstack/plugin-auth (AuthPlugin).',
+            },
+            memberMissing: {
+                en: 'The personal view delete door is not available: the registered personal-views service does not implement handlePersonalViewDoor.',
+                'zh-CN': '个人视图删除接口不可用：已注册的 personal-views 服务未实现 handlePersonalViewDoor。',
+                'ja-JP': '個人ビュー削除エンドポイントは利用できません。登録されている personal-views サービスは handlePersonalViewDoor を実装していません。',
+                'es-ES': 'El punto de acceso para eliminar vistas personales no está disponible: el servicio personal-views registrado no implementa handlePersonalViewDoor.',
+            },
+        },
+        {
+            name: 'attachment removal and rename',
+            ...AT,
+            requests: [['DELETE', '/attachments/att_1'], ['PATCH', '/attachments/att_1', { file_name: 'renamed.pdf' }]] as Array<[string, string, unknown?]>,
+            unregistered: {
+                en: 'The attachment removal and rename doors are not available: no file-attachments service is registered on this kernel. @objectstack/service-storage (StorageServicePlugin) registers it.',
+                'zh-CN': '附件删除和重命名接口不可用：此内核上未注册 file-attachments 服务。该服务由 @objectstack/service-storage (StorageServicePlugin) 注册。',
+                'ja-JP': '添付ファイルの削除・名前変更エンドポイントは利用できません。このカーネルには file-attachments サービスが登録されていません。このサービスは @objectstack/service-storage (StorageServicePlugin) が登録します。',
+                'es-ES': 'Los puntos de acceso para eliminar y renombrar adjuntos no están disponibles: no hay ningún servicio file-attachments registrado en este kernel. Lo registra @objectstack/service-storage (StorageServicePlugin).',
+            },
+            memberMissing: {
+                en: 'The attachment removal and rename doors are not available: the registered file-attachments service does not implement handleAttachmentDoor.',
+                'zh-CN': '附件删除和重命名接口不可用：已注册的 file-attachments 服务未实现 handleAttachmentDoor。',
+                'ja-JP': '添付ファイルの削除・名前変更エンドポイントは利用できません。登録されている file-attachments サービスは handleAttachmentDoor を実装していません。',
+                'es-ES': 'Los puntos de acceso para eliminar y renombrar adjuntos no están disponibles: el servicio file-attachments registrado no implementa handleAttachmentDoor.',
+            },
+        },
+    ];
+    const HEADERS: Record<'en' | 'zh-CN' | 'ja-JP' | 'es-ES', Array<Record<string, string>>> = {
+        en: [{ 'accept-language': 'en-US,en;q=0.9' }, {}],
+        'zh-CN': [{ 'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8' }],
+        'ja-JP': [{ 'accept-language': 'ja-JP,ja;q=0.9' }],
+        'es-ES': [{ 'accept-language': 'es-ES,es;q=0.9' }],
+    };
+
+    async function answer(services: Record<string, unknown>, [method, path, body]: [string, string, unknown?], headers: Record<string, string>) {
+        const { dispatcher } = makeDispatcher(services);
+        const request = new Request(`${ORIGIN}/api/v1${path}`, {
+            method,
+            headers: { ...JSON_HEADERS, ...headers },
+            ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        });
+        return dispatcher.dispatch(method, path, body ?? {}, {}, ctx(request));
+    }
+
+    for (const door of DOORS) {
+        for (const site of [
+            { name: `no ${door.slot} service on the kernel`, services: {} as Record<string, unknown>, sentences: door.unregistered },
+            { name: `a ${door.slot} service without ${door.member}`, services: { [door.slot]: { somethingElse: vi.fn() } }, sentences: door.memberMissing },
+        ]) {
+            it(`${door.name} — ${site.name}: 501 NOT_IMPLEMENTED in en (and with no header), zh-CN, ja-JP and es-ES`, async () => {
+                for (const request of door.requests) {
+                    for (const [locale, list] of Object.entries(HEADERS) as Array<[keyof typeof HEADERS, Array<Record<string, string>>]>) {
+                        for (const headers of list) {
+                            const label = `${request[0]} ${request[1]} ${JSON.stringify(headers)}`;
+                            const result = await answer(site.services, request, headers);
+                            expect(envelope(result), label).toEqual({ status: 501, code: 'NOT_IMPLEMENTED' });
+                            // [#37737] The body is in the request's language, so the answer says it varies by it.
+                            expect(result.response?.headers?.Vary, label).toBe('Accept-Language');
+                            expect(result.response?.body?.error?.message, label).toBe(site.sentences[locale]);
+                            expect(result.response?.body?.error?.userMessage, label).toBeUndefined();
+                        }
+                    }
+                }
+            });
+        }
+    }
+
+    it('the English the catalog keys carry is each bridge\'s noun, byte for byte', () => {
+        expect(BUILTIN_OPERATION_MESSAGES.en[PERSONAL_VIEWS_BRIDGE.nounKey]).toBe(PERSONAL_VIEWS_BRIDGE.noun);
+        expect(BUILTIN_OPERATION_MESSAGES.en[ATTACHMENTS_BRIDGE.nounKey]).toBe(ATTACHMENTS_BRIDGE.noun);
+        expect(BUILTIN_OPERATION_MESSAGES.en[PRINT_BRIDGE.nounKey]).toBe(PRINT_BRIDGE.noun);
+    });
+});
+
+/**
+ * [#37662] Every bridge's flags against the catalog, found rather than listed:
+ * each module of this directory that builds a bridge domain
+ * (`createOwnDoorBridgeDomain(`) or answers through the bridge's handler
+ * directly (`handleOwnDoorBridgeRequest(`, #37737) is imported and its
+ * exported bridges walked, so a fourth bridge is held to the same rules the
+ * day it lands, whichever way it is mounted.
+ */
+describe('[#37662] every own-door bridge is tied to the catalog', () => {
+    const isBridge = (value: unknown): value is OwnDoorBridge =>
+        !!value && typeof value === 'object'
+        && typeof (value as OwnDoorBridge).nounKey === 'string'
+        && typeof (value as OwnDoorBridge).slot === 'string'
+        && Array.isArray((value as OwnDoorBridge).doors);
+    const here = dirname(fileURLToPath(import.meta.url));
+    const builders = readdirSync(here)
+        .filter((name) => name.endsWith('.ts') && !name.endsWith('.test.ts') && name !== 'own-door-bridge.ts')
+        .filter((name) => {
+            const source = readFileSync(join(here, name), 'utf8');
+            return source.includes('createOwnDoorBridgeDomain(') || source.includes('handleOwnDoorBridgeRequest(');
+        });
+
+    it('finds the shipped bridges, each module exporting the bridge it builds', async () => {
+        const found: Array<[string, OwnDoorBridge]> = [];
+        for (const name of builders) {
+            const mod = await import(/* @vite-ignore */ `./${name.replace(/\.ts$/, '.js')}`) as Record<string, unknown>;
+            const bridges = Object.entries(mod).filter(([, value]) => isBridge(value)) as Array<[string, OwnDoorBridge]>;
+            expect(bridges.length, `${name} builds a bridge domain but exports no bridge`).toBeGreaterThan(0);
+            found.push(...bridges);
+        }
+        expect(found.map(([exported]) => exported).sort())
+            .toEqual(expect.arrayContaining(['ATTACHMENTS_BRIDGE', 'PERSONAL_VIEWS_BRIDGE', 'PRINT_BRIDGE']));
+
+        const locales = Object.keys(BUILTIN_OPERATION_MESSAGES);
+        for (const [exported, bridge] of found) {
+            // The noun key is in every locale, and its English is the noun.
+            for (const locale of locales) {
+                expect(BUILTIN_OPERATION_MESSAGES[locale][bridge.nounKey], `${exported} ${locale}`).toBeTruthy();
+            }
+            expect(BUILTIN_OPERATION_MESSAGES.en[bridge.nounKey], exported).toBe(bridge.noun);
+            // [#37737] The English noun names its door(s) last, so whether it is
+            // plural is read off the word and never guessed (`the … endpoints`
+            // would read as plural with no flag to say so).
+            expect(bridge.noun, exported).toMatch(/\bdoors?$/);
+            // `nounPlural` is set exactly when the English noun is plural (`the … doors`).
+            expect(bridge.nounPlural === true, `${exported}: '${bridge.noun}'`).toBe(/\bdoors$/.test(bridge.noun));
+            // The pair of sentences the bridge reads is in every locale.
+            const suffix = bridge.nounPlural ? '_plural' : '';
+            for (const key of ['own_door_service_unregistered', 'own_door_member_missing']) {
+                for (const locale of locales) {
+                    expect(BUILTIN_OPERATION_MESSAGES[locale][key + suffix], `${exported} ${locale} ${key}${suffix}`).toBeTruthy();
+                }
+            }
+        }
+    });
+});
+
+/**
+ * A dispatcher door is served only by the request's own kernel. Every door
+ * bridge forwards to one member on one slot; on a host that routes a request
+ * to a kernel of its own, that member is read off the request's kernel alone.
+ * A request kernel without the slot answers the door's typed not-available
+ * `501`, and a member registered on the host kernel is never called.
+ *
+ * Driven through the REAL `HttpDispatcher.dispatch()`, with a `kernel-resolver`
+ * that places the request on its own kernel and names its environment.
+ */
+describe('a dispatcher door is served only by the request\'s own kernel', () => {
+    interface Door {
+        name: string;
+        slot: string;
+        member: string;
+        method: string;
+        path: string;
+        query?: Record<string, string>;
+        body?: unknown;
+    }
+    const ownDoor = (bridge: OwnDoorBridge): Door => ({
+        name: bridge.tag,
+        slot: bridge.slot,
+        member: bridge.member,
+        method: bridge.doors[0]!.method,
+        path: bridge.doors[0]!.pattern.replace(/:[a-z]+/gi, 'id_1'),
+    });
+    const DOORS: Door[] = [
+        { name: 'comments', slot: 'comments', member: 'handleCommentDoor', method: 'DELETE', path: '/comments/c_1' },
+        { name: 'approvals', slot: 'approvals', member: 'handleActionPage', method: 'GET', path: '/approvals/act', query: { token: 't_1' } },
+        { name: 'webhooks', slot: 'webhooks', member: 'handleRedeliver', method: 'POST', path: '/webhooks/redeliver', body: { deliveryId: 'd_1' } },
+        { name: 'automation-hooks', slot: 'trigger-api', member: 'handleInboundHook', method: 'POST', path: '/automation/hooks/flow_x/default', body: { event: 'e' } },
+        { name: 'auth', slot: 'auth', member: 'handleRequest', method: 'POST', path: '/auth/sign-in/email', body: { email: 'a@example.com' } },
+        ownDoor(PERSONAL_VIEWS_BRIDGE),
+        ownDoor(ATTACHMENTS_BRIDGE),
+        ownDoor(PRINT_BRIDGE),
+    ];
+
+    const served = () => vi.fn(async () => new Response(JSON.stringify({ success: true }), { status: 200, headers: JSON_HEADERS }));
+
+    /** A host whose resolver places every request on `requestKernel`, in its own environment. */
+    function hostWith(hostKernel: any, requestKernel: any) {
+        const resolver: KernelResolver = {
+            resolveKernel: async (context: HttpProtocolContext) => {
+                context.environmentId = 'env_request';
+                return requestKernel;
+            },
+        };
+        return new HttpDispatcher(hostKernel, undefined, { kernelResolver: resolver, enforceProjectMembership: false });
+    }
+
+    async function knock(dispatcher: HttpDispatcher, door: Door) {
+        const search = door.query ? `?${new URLSearchParams(door.query)}` : '';
+        const request = wire(door.method, `${door.path}${search}`, door.body);
+        return dispatcher.dispatch(door.method, door.path, door.body ?? {}, door.query ?? {}, ctx(request));
+    }
+
+    for (const door of DOORS) {
+        for (const [variant, throwing] of [['throws', [door.slot]], ['answers nothing', []]] as const) {
+            it(`${door.name}: a request kernel without the slot (its lookup ${variant}) answers 501, and the host kernel's member is never called`, async () => {
+                const hostMember = served();
+                const dispatcher = hostWith(kernelWith({ [door.slot]: { [door.member]: hostMember } }), kernelWith({}, throwing));
+
+                const result = await knock(dispatcher, door);
+
+                expect(envelope(result), JSON.stringify(result.response?.body)).toEqual({ status: 501, code: 'NOT_IMPLEMENTED' });
+                expect(hostMember).not.toHaveBeenCalled();
+            });
+        }
+
+        it(`${door.name}: the request kernel's member serves the door`, async () => {
+            const hostMember = served();
+            const ownMember = served();
+            const dispatcher = hostWith(
+                kernelWith({ [door.slot]: { [door.member]: hostMember } }),
+                kernelWith({ [door.slot]: { [door.member]: ownMember } }),
+            );
+
+            const result = await knock(dispatcher, door);
+
+            expect(result.response, JSON.stringify(result.response?.body)).toBeUndefined();
+            expect((result.result as Response).status).toBe(200);
+            expect(ownMember).toHaveBeenCalledTimes(1);
+            expect(hostMember).not.toHaveBeenCalled();
+        });
+    }
+
+    /**
+     * A qualified hook's address is judged by the engine of the kernel whose
+     * member serves the hook: the request's own.
+     */
+    const QUALIFIED_HOOK: Door = {
+        name: 'automation-hooks (qualified)', slot: 'trigger-api', member: 'handleInboundHook',
+        method: 'POST', path: '/automation/hooks/ns_x/flow_x/default', body: { event: 'e' },
+    };
+    const engineSpies = () => ({ packagedFlowOwner: vi.fn(() => undefined), inboundHookSlot: vi.fn(() => undefined) });
+    const triggerDoor = () => ({ handleInboundHook: served(), handleInboundSlotHook: served() });
+
+    it('automation-hooks: a request kernel without the automation engine never consults another kernel\'s engine for a qualified hook\'s address', async () => {
+        const hostEngine = engineSpies();
+        const dispatcher = hostWith(
+            kernelWith({ automation: hostEngine, 'trigger-api': triggerDoor() }),
+            kernelWith({ 'trigger-api': triggerDoor() }, ['automation']),
+        );
+
+        await knock(dispatcher, QUALIFIED_HOOK);
+
+        expect(hostEngine.inboundHookSlot).not.toHaveBeenCalled();
+        expect(hostEngine.packagedFlowOwner).not.toHaveBeenCalled();
+    });
+
+    it('automation-hooks: the request kernel\'s engine judges a qualified hook\'s address', async () => {
+        const hostEngine = engineSpies();
+        const ownEngine = engineSpies();
+        const dispatcher = hostWith(
+            kernelWith({ automation: hostEngine, 'trigger-api': triggerDoor() }),
+            kernelWith({ automation: ownEngine, 'trigger-api': triggerDoor() }),
+        );
+
+        await knock(dispatcher, QUALIFIED_HOOK);
+
+        expect(ownEngine.inboundHookSlot).toHaveBeenCalledTimes(1);
+        expect(hostEngine.inboundHookSlot).not.toHaveBeenCalled();
+        expect(hostEngine.packagedFlowOwner).not.toHaveBeenCalled();
+    });
+
+    /**
+     * The net, stated exactly. A DOOR MODULE is any non-test module under
+     * `src/domains/` (any depth) that takes the transport's request whole
+     * (`context.request as Request`, the spelling every door here hands it on
+     * with) or is built on the shared bridge body (`createOwnDoorBridgeDomain(`
+     * / `handleOwnDoorBridgeRequest(`). A door module reads no service through
+     * `deps.resolveService`, `deps.resolveServiceOrLoud`, `deps.getService` or a
+     * `deps.getObjectQL` given an environment id anywhere in it, and one that reads
+     * a slot itself reads it through `readDoorSlot`. Found, not listed, so a new
+     * door module is held to this the day it lands. NOT covered: a module that
+     * hands the request on some other way (building its own request from
+     * `context.request`), and anything outside `src/domains/`.
+     */
+    it('every door module reads its services through the request-kernel-only reader and no other', () => {
+        const here = dirname(fileURLToPath(import.meta.url));
+        const FALLING_BACK = /\bdeps\.(?:resolveServiceOrLoud|resolveService|getService)\s*(?:<[^(]*>)?\(|\bdeps\.getObjectQL\(\s*[\w.]+\s*,/g;
+        const READS = /\b(readDoorSlot|deps\.getRequestKernelService|deps\.resolveServiceOrLoud|deps\.resolveService|deps\.getService|deps\.getObjectQL)\s*(?:<[^(]*>)?\(/g;
+        const modules = (readdirSync(here, { recursive: true }) as string[])
+            .filter((n) => n.endsWith('.ts') && !n.endsWith('.test.ts'))
+            .map((n) => ({ name: n, source: readFileSync(join(here, n), 'utf8') }));
+        const doors = modules.filter(({ source }) => source.includes('context.request as Request')
+            || source.includes('createOwnDoorBridgeDomain(') || source.includes('handleOwnDoorBridgeRequest('));
+
+        for (const { name, source } of doors) {
+            expect([...source.matchAll(FALLING_BACK)].map((m) => m[0]), name).toEqual([]);
+            if (source.includes('context.request as Request')) {
+                expect(source.includes('readDoorSlot('), `${name} reads its member through readDoorSlot`).toBe(true);
+            }
+        }
+        expect(doors.map(({ name }) => name)).toEqual(expect.arrayContaining([
+            'approvals.ts', 'attachments.ts', 'auth.ts', 'automation-hooks.ts', 'comments.ts',
+            'own-door-bridge.ts', 'personal-views.ts', 'print.ts', 'webhooks.ts',
+        ]));
+
+        // The reader itself reads the request kernel's slot and nothing else.
+        const bridge = readFileSync(join(here, 'own-door-bridge.ts'), 'utf8');
+        const body = bridge.slice(bridge.indexOf('export async function readDoorSlot'));
+        const reader = body.slice(0, body.indexOf('\n}\n'));
+        expect([...reader.matchAll(READS)].map((m) => m[1])).toEqual(['readDoorSlot', 'deps.getRequestKernelService']);
     });
 });

@@ -1,14 +1,14 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * Which `object` knowledge sources a caller's search may reach — the exposure
+ * Which knowledge sources a caller's search may reach — the exposure
  * decision and the field-level read rules, asked at SOURCE granularity before
  * a source is searched.
  *
  * ## Why the knowledge service owes them
  *
  * A knowledge passage is built at index time, under a system context, from
- * every `contentFields` member of its source (plus the object's display field
+ * every `content` member of its source (plus the object's display field
  * as the title, and the source's `metadataFields`). The row re-check in `applyPermissionFilter` asks
  * only "may this caller read the row?". Every other door that serves object
  * rows outside the data routes also asks the spec's one exposure decision
@@ -27,18 +27,18 @@
  *    `@objectstack/core` — the one the data route and the analytics door ask).
  * 2. **API exposure.** `canServeApiOperation(enable, 'search')` — the decision
  *    and operation the cross-object search asks: a knowledge search is a search
- *    over the object's rows. `apiEnabled: false` and an `apiMethods` whitelist
- *    that does not grant `search` both refuse.
+ *    over the object's rows. `apiEnabled: false` refuses, and so does an
+ *    `apiMethods` whitelist that does not grant `list` (search derives from
+ *    `list`; `search` itself is a retired list value the parse strips) or that
+ *    grants `list` beside `enable.searchable: false`.
  * 3. **System objects.** A `sys_*` object is served only when it opts into AI
  *    reads by its one reading, `isAiReadExposed` (`enable.aiReadable: true`,
  *    the stored-metadata family never) — the posture the MCP record tools take.
  *
  * Then, per source, the **field gate**: every field the source serves (each
- * `contentFields` member — `'*'` meaning every field the object declares — each
- * `metadataFields` member, the title field — `documentTitleField` — and,
- * while the index may hold documents assembled under the earlier title rule, a
- * declared `title`), less the credential-class and `internal` fields the index
- * never carries, must be QUERYABLE by the caller.
+ * `content` member, each `metadataFields` member and the title field —
+ * `documentTitleField`), less the credential-class and `internal` fields the
+ * index never carries, must be QUERYABLE by the caller.
  * Queryable, not merely readable: a passage carries the value the index read
  * under a system context, unmasked, and the search matches on it — a field the
  * caller is served masked is readable and not queryable, exactly the fields
@@ -47,6 +47,38 @@
  * cannot be partially withheld after the fact (its text and its embedding are
  * one unit), and searching it at all would make row presence an oracle on the
  * hidden value.
+ *
+ * ## An index built under an earlier title rule
+ *
+ * A document indexed before the title became the display field carries the
+ * value of a field named `title`, which the field gate no longer asks about
+ * (it serves the display field, ADR-0161 K5). A complete build under the
+ * current recipe rewrites every such document it walks (its `docHash` covers
+ * the title), and removes the rest only when it purges: the recipe hash
+ * names the title rule (ADR-0161 K7) and was first recorded by code that
+ * already read the display field. So a source over which such a document
+ * could be served ({@link mayServeEarlierRuleTitle}) is searched only once
+ * its adapter's `indexStatus` reports the fingerprint and the recipe hash
+ * the service computes now, and only where the builds that record that hash
+ * purge: never for a source with `refresh.onRecordChange: false`, nor on an
+ * adapter with no `listDocuments`, no `completeBuild` or no `indexStatus`
+ * (`KnowledgeService.unprovenIndex`). Until then it is refused
+ * `KNOWLEDGE_REBUILD_REQUIRED` (`KnowledgeService.search`), never served
+ * through a gate that asks about `title`.
+ *
+ * The proof speaks for the index as its last complete build left it, not for
+ * a document left in place by that build's purge or written after it. So each
+ * hit of a proven source is also checked against its record as it reads now
+ * (`KnowledgeService.dropUnverifiedHits`): it is served only when the record
+ * still belongs to the source and the stored `docHash` is the one the current
+ * recipe assembles from it. A check that cannot be made drops the hit, and the
+ * check's read decides only whether a hit is served.
+ *
+ * The fields the source's `where` reads ({@link selectingFieldsOf}) are judged
+ * by the same rule, at save and at search: the source selects its records by
+ * them, so they are part of what the source reads of the object. None is
+ * subtracted for being withheld from the index; the filter reads the field
+ * whether or not a passage carries it.
  *
  * ## Where the field answer comes from
  *
@@ -69,6 +101,7 @@
  */
 
 import {
+  FieldReferenceSchema,
   canServeApiOperation,
   isAiReadExposed,
   resolveDisplayField,
@@ -101,12 +134,18 @@ export type KnowledgeSourceRefusal =
   | 'object-api-not-served'
   | 'system-object-not-ai-readable'
   | 'field-not-queryable'
-  | 'fields-not-enumerable'
   | 'field-answer-unavailable';
 
 export type KnowledgeSourceAdmission =
   | { admitted: true }
-  | { admitted: false; reason: KnowledgeSourceRefusal; object: string; field?: string };
+  | {
+      admitted: false;
+      reason: KnowledgeSourceRefusal;
+      object: string;
+      field?: string;
+      /** For `field-not-queryable`: how the source uses the field. Absent means it serves it. */
+      use?: 'where';
+    };
 
 /** What the gates read, handed over by the service. Any member may throw: the caller refuses on a throw. */
 export interface KnowledgeAdmissionDeps {
@@ -131,7 +170,7 @@ type FieldAnswer =
 export interface ObjectAdmission {
   readonly object: string;
   readonly schema: unknown;
-  readonly refused?: Exclude<KnowledgeSourceRefusal, 'field-not-queryable' | 'fields-not-enumerable' | 'field-answer-unavailable'>;
+  readonly refused?: Exclude<KnowledgeSourceRefusal, 'field-not-queryable' | 'field-answer-unavailable'>;
   readonly fields?: FieldAnswer;
 }
 
@@ -240,38 +279,83 @@ export async function admitObject(
 /**
  * The fields a source serves in a passage, a hit's `title` or its `metadata`,
  * less the ones the index never carries (`recordToDocument`'s withheld set).
- * `undefined` when `'*'` is declared and the object's fields cannot be
- * enumerated.
+ * A source lists every field it serves (ADR-0161 K5: `content` takes no
+ * wildcard), so the set never depends on what else the object declares.
  */
-export function servedFieldsOf(objSource: ObjectKnowledgeSource, schema: unknown): Set<string> | undefined {
+export function servedFieldsOf(objSource: ObjectKnowledgeSource, schema: unknown): Set<string> {
   const withheld = new Set<string>([
     ...collectCredentialWriteResponseFields(schema),
     ...collectInternalWriteResponseFields(schema),
   ]);
-  const declared = declaredFields(schema);
   const served = new Set<string>();
-  for (const field of objSource.contentFields) {
-    if (field === '*') {
-      if (!declared) return undefined;
-      for (const [name] of declared) if (name !== 'id') served.add(name);
-    } else {
-      served.add(field);
-    }
-  }
+  for (const field of objSource.content) served.add(field);
   for (const field of objSource.metadataFields ?? []) served.add(field);
   // `recordToDocument` serves the title field's value whatever the source names.
   const titleField = documentTitleField(schema);
   if (titleField !== undefined) served.add(titleField);
-  // A document indexed before the title became the display field carries the
-  // value of a field named `title`, and stays in the index until a complete
-  // reindex writes it again. So `title` stays a served field whenever the
-  // object declares one (or its fields cannot be enumerated), as it was.
-  // Retire this arm once the index is proven rebuilt under the display-field
-  // rule: the recipe hash that names the title rule (ADR-0161 K7) and the
-  // rebuild of a stale source.
-  if (!declared || declared.some(([name]) => name === 'title')) served.add('title');
   for (const field of withheld) served.delete(field);
   return served;
+}
+
+/**
+ * Whether an index of `objSource` built under the earlier title rule could
+ * serve a field the field gate does not ask about: the object declares a
+ * field named `title` (or its fields cannot be enumerated), the index may
+ * carry it (it is neither credential-class nor `internal`), and the source
+ * does not serve it ({@link servedFieldsOf}). A source for which this is
+ * `true` is searched for a caller only once its index is proven built under
+ * the current recipe; for any other source the earlier rule served nothing
+ * the gate does not ask about.
+ */
+export function mayServeEarlierRuleTitle(objSource: ObjectKnowledgeSource, schema: unknown): boolean {
+  const declared = declaredFields(schema);
+  if (declared && !declared.some(([name]) => name === 'title')) return false;
+  const withheld = new Set<string>([
+    ...collectCredentialWriteResponseFields(schema),
+    ...collectInternalWriteResponseFields(schema),
+  ]);
+  if (withheld.has('title')) return false;
+  return !servedFieldsOf(objSource, schema).has('title');
+}
+
+/** Logical keys of the filter grammar: never field names. */
+const WHERE_LOGICAL_KEYS: ReadonlySet<string> = new Set(['$and', '$or', '$not']);
+
+/**
+ * The fields a source's `where` reads: every condition key and every
+ * cross-field comparand (`FieldReferenceSchema`, `{ $field }`), each by its
+ * first segment, so a dotted path is judged on the local field it starts
+ * from. It is the reading the engine's own predicate guard takes of a
+ * caller's filter. A key that is no logical key is a field name, so an
+ * operator the grammar does not know is judged as a field no caller may query
+ * and the source is refused: the direction is closed.
+ */
+export function selectingFieldsOf(objSource: Pick<ObjectKnowledgeSource, 'where'>): Set<string> {
+  const out = new Set<string>();
+  const comparands = (operand: unknown): void => {
+    if (!operand || typeof operand !== 'object') return;
+    if (Array.isArray(operand)) {
+      for (const member of operand) comparands(member);
+      return;
+    }
+    const reference = FieldReferenceSchema.safeParse(operand);
+    if (reference.success) out.add(reference.data.$field.split('.')[0]!);
+    for (const member of Object.values(operand as Record<string, unknown>)) comparands(member);
+  };
+  const walk = (condition: unknown): void => {
+    if (!condition || typeof condition !== 'object' || Array.isArray(condition)) return;
+    for (const [key, value] of Object.entries(condition as Record<string, unknown>)) {
+      if (WHERE_LOGICAL_KEYS.has(key)) {
+        if (Array.isArray(value)) for (const member of value) walk(member);
+        else walk(value);
+        continue;
+      }
+      out.add(key.split('.')[0]!);
+      comparands(value);
+    }
+  };
+  walk(objSource.where);
+  return out;
 }
 
 /** The field gate for one source over an object the object-level gates admitted. */
@@ -284,16 +368,16 @@ export function admitSourceFields(
     return { admitted: false, reason: 'field-answer-unavailable', object };
   }
   const served = servedFieldsOf(objSource, admission.schema);
-  if (fields.kind === 'masked-only') {
-    // No declaration known ⇒ nothing is masked, so an unenumerable `'*'` serves nothing masked either.
-    for (const field of served ?? []) {
-      if (fields.masked.has(field)) return { admitted: false, reason: 'field-not-queryable', object, field };
-    }
-    return { admitted: true };
-  }
-  if (!served) return { admitted: false, reason: 'fields-not-enumerable', object };
+  const selecting = selectingFieldsOf(objSource);
+  const queryable =
+    fields.kind === 'masked-only'
+      ? (field: string) => !fields.masked.has(field)
+      : (field: string) => fields.queryable.has(field);
   for (const field of served) {
-    if (!fields.queryable.has(field)) return { admitted: false, reason: 'field-not-queryable', object, field };
+    if (!queryable(field)) return { admitted: false, reason: 'field-not-queryable', object, field };
+  }
+  for (const field of selecting) {
+    if (!queryable(field)) return { admitted: false, reason: 'field-not-queryable', object, field, use: 'where' };
   }
   return { admitted: true };
 }

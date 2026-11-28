@@ -35,7 +35,7 @@ import {
   useRecordContext,
   useRecordPagePreferences,
 } from '@object-ui/react';
-import { resolveFieldAffordance, isDeadlineSettled } from '@object-ui/core';
+import { fieldReadOnlyByHand, resolveFieldAffordance, isDeadlineSettled } from '@object-ui/core';
 import { withHomeAmountSource } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import {
@@ -55,7 +55,7 @@ import {
   ReferenceChipContext,
 } from '@object-ui/fields';
 import type { DetailViewSection as DetailViewSectionType, DetailViewField, FieldMetadata } from '@object-ui/types';
-import { applyDetailAutoLayout } from './autoLayout';
+import { applyDetailAutoLayout, isWideDetailField } from './autoLayout';
 import { useDetailTranslation } from './useDetailTranslation';
 import { useSafeFieldLabel } from '@object-ui/react';
 import { NON_EDITABLE_SYSTEM_FIELDS } from './systemFields';
@@ -648,7 +648,10 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
     // framework flags `readonly:true` even when the view schema doesn't). And
     // never offer inline edit on immutable audit/identity fields by name
     // (created_at / id / …), in case a schema surfaces one as a section row.
-    const isReadonly = field.readonly === true || objectDefField?.readonly === true;
+    // The object field's lock goes through the one hand-lock verdict — `readonly`,
+    // `readonlyWhen`, `uiReadonly`, `uiReadonlyWhen` over this record
+    // (`fieldReadOnlyByHand`, `@object-ui/core`) — never `readonly` alone.
+    const isReadonly = field.readonly === true || fieldReadOnlyByHand(objectDefField, data, { object: objectSchema, scope: predicateScope });
     const isSystemField = NON_EDITABLE_SYSTEM_FIELDS.has(field.name);
     // Types the fields package excludes from in-place editing — the SAME
     // alias-aware contract the grid consults, not a second list (objectui#4221).
@@ -952,6 +955,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
           } : undefined}
           role={copyOffered ? 'button' : undefined}
           tabIndex={copyOffered ? 0 : undefined}
+          data-detail-field={field.name}
         >
           <span className="text-[15px] text-muted-foreground shrink-0">{fieldLabelText}</span>
           <span className="text-[15px] text-foreground text-right break-words min-w-0 leading-snug">{displayValue}</span>
@@ -967,17 +971,32 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
     // The frameless face (the default record page) draws a dense row: the
     // label left in a fixed-width 12 px muted column, the value right at
     // 13 px, one 32 px line for a one-line value.
+    // objectstack#37801 — a WIDE field (long text, markdown, html, rich text,
+    // a multi-file list: the one `isWideDetailField` predicate the auto layout
+    // spans by, never a second type list) draws its label ABOVE the value
+    // instead, and the value takes the column's whole width rather than what a
+    // 112 px label column leaves of it. The row keeps its attributes and its
+    // click target; only its direction moves.
+    const labelOnTop =
+      frameless && isWideDetailField(enrichedField as DetailViewField, objectSchema?.fields);
     return (
       <div
         key={field.name}
         className={cn(
-          frameless ? 'group flex min-w-0 items-start gap-3' : 'space-y-1.5 group min-w-0',
+          frameless
+            ? labelOnTop
+              ? 'group flex min-w-0 flex-col'
+              : 'group flex min-w-0 items-start gap-3'
+            : 'space-y-1.5 group min-w-0',
           frameless ? framelessSpanClass(field.span, framelessColumns) : spanClass,
           // The field list (objectstack#36147): one row under the other, a
           // hairline between them.
           listFace && 'border-b border-border/50 py-1.5 last:border-b-0',
         )}
         data-detail-field-row={frameless ? '' : undefined}
+        // The field this row draws: how a page finds a field's place, e.g. to
+        // open a record at a cited section of its body (ADR-0160 D9).
+        data-detail-field={field.name}
       >
         {/* The label as authored, in the header highlights' style: no case
             transform, which only Latin text takes, so a translated label and
@@ -985,7 +1004,9 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
         <div
           className={
             frameless
-              ? 'w-28 shrink-0 truncate py-1 text-xs leading-6 text-muted-foreground'
+              ? labelOnTop
+                ? 'truncate pt-1 text-xs leading-6 text-muted-foreground'
+                : 'w-28 shrink-0 truncate py-1 text-xs leading-6 text-muted-foreground'
               : 'text-xs font-medium text-muted-foreground'
           }
           title={frameless ? fieldLabelText : undefined}

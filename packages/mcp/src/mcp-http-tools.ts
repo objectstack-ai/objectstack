@@ -66,7 +66,7 @@ import { SystemFieldName } from '@objectstack/spec/system';
 // [#23701] The one key every door that translates the engine's unique-violation
 // envelope asks (the registered code AND the class name, never message text),
 // and the one classification whose arm states the wire code for it.
-import { actionsDoorAnswerOf, earnedAnswerOf, isEngineDuplicateRecordEnvelope, isSandboxCrash, isServerFault, logServerFault, mapDataError, resolveQueryReadLimits, resolveThrownHttpError, sandboxBusinessMessage, serverFaultProvenance, staleSummaryAnswerLines, structuredCodeAnswer, type SummaryRecomputeRefusal } from '@objectstack/types';
+import { actionsDoorAnswerOf, declaredRefusalLines, declaredUserMessage, earnedAnswerOf, isEngineDuplicateRecordEnvelope, isSandboxCrash, isServerFault, logServerFault, mapDataError, resolveQueryReadLimits, resolveThrownHttpError, sandboxBusinessMessage, serverFaultProvenance, staleSummaryAnswerLines, structuredCodeAnswer, type SummaryRecomputeRefusal } from '@objectstack/types';
 import {
   MCP_OAUTH_SCOPE_DATA_READ,
   MCP_OAUTH_SCOPE_DATA_WRITE,
@@ -98,6 +98,7 @@ import {
   type AIToolDefinition,
   type ActionConfirmationRequiredDetails,
   type ImportObjectResult,
+  type Logger,
   type RemoteTable,
 } from '@objectstack/spec/contracts';
 import {
@@ -119,6 +120,7 @@ import type { AuthoredExpressionSite } from '@objectstack/lint';
 // the `packages/spec` campaign standardised on — already carried in
 // `api-surface/shared.json`, so reusing it adds nothing to any public surface.
 import { strictUnknownKeyError } from '@objectstack/spec/shared';
+import { MAX_ECHOED_KEYS, echoedKey } from './argument-echo.js';
 // [#27411] The input schemas the save/build gate parses an expression slot
 // with. `validate_expression` parses with the SAME schema before it runs the
 // formula checks, so a blank source gets the gate's verdict and its published
@@ -137,7 +139,7 @@ import {
 } from './metadata-completeness.js';
 // [#30892] The file seam and what `read_file` renders from it.
 import { READ_FILE_MAX_BYTES, ReadFileExtractionBusyError, renderReadFile, type McpFileBridge } from './file-content.js';
-import { actionConfirmationElicitorFor, type McpActionCallDoor } from './action-confirmation-elicitation.js';
+import { actionCallDoorFor, type McpActionCallDoor, type McpActionCallDoorFacts } from './action-confirmation-elicitation.js';
 import type { McpLatestPer } from './types.js';
 // [#35145] `expand` and `related`: the relation reads, judged before any read.
 import {
@@ -566,6 +568,15 @@ export interface RegisterObjectToolsOptions {
    * still runs under the principal's permissions and RLS.
    */
   grantedScopes?: readonly string[];
+  /**
+   * [#37666] Where a tool's 5xx fault lines go (`logServerFault`,
+   * `@objectstack/types`, and `run_action` / `resume_run`'s operator lines):
+   * the host's logger, so they go through its sink and its configured redact
+   * list. `MCPServerRuntime` hands its own (the kernel's `ObjectLogger`,
+   * through the plugin context). Omitted, the lines fall back to the console.
+   * It changes where a line is written, never what the tool answers.
+   */
+  logger?: Logger;
 }
 
 /** One declared input parameter of a business action, LLM-facing. */
@@ -684,6 +695,10 @@ export interface McpActionBridge {
    * the person through `door.elicitConfirmation` first, once every admission
    * gate has passed: `accept` runs the call, any other answer refuses it, and
    * nothing is handed off. Without `door` the call is handed off as above.
+   * [#34325] `facts.elicitsCapableClients`, passed only without `door`, says
+   * this door would have asked a client that advertised `elicitation`: the
+   * `no_confirmation_service` refusal then names that route too. A bridge
+   * that does not read `facts` answers exactly as before.
    */
   runAction(
     name: string,
@@ -699,6 +714,7 @@ export interface McpActionBridge {
       params?: Record<string, unknown>;
     } & AIActionConfirmation,
     door?: McpActionCallDoor,
+    facts?: McpActionCallDoorFacts,
   ): Promise<unknown>;
   /**
    * [#30771] The capability refusal `runAction` would throw for an action on
@@ -727,7 +743,8 @@ export interface McpActionBridge {
    * gated action resolves to `ActionConfirmationPending` instead, as
    * {@link runAction} does, and the run stays parked. [#33712] `door` as on
    * {@link runAction}: an elicited `accept` resumes the run, any other
-   * answer refuses it and the run stays parked.
+   * answer refuses it and the run stays parked. [#34325] `facts` as on
+   * {@link runAction}.
    *
    * OPTIONAL, like {@link McpDataBridge.aggregate}. A host that cannot resume
    * runs omits it, and `resume_run` is then not registered.
@@ -736,6 +753,7 @@ export interface McpActionBridge {
     runId: string,
     input: { values?: Record<string, unknown> } & AIActionConfirmation,
     door?: McpActionCallDoor,
+    facts?: McpActionCallDoorFacts,
   ): Promise<unknown>;
 }
 
@@ -781,6 +799,8 @@ export interface RegisterActionToolsOptions {
    * tools require `actions:execute`; undefined = not scope-limited.
    */
   grantedScopes?: readonly string[];
+  /** [#37666] `list_actions`', `run_action`'s and `resume_run`'s fault lines, as {@link RegisterObjectToolsOptions.logger}. */
+  logger?: Logger;
 }
 
 const DEFAULT_MAX_LIMIT = 50;
@@ -1357,9 +1377,13 @@ function fixedAmountCurrencies(
  * [#31317] A driver string code (`SQLITE_BUSY`) answers what `/actions`
  * answers, which is the `/api/v1/data` door's fault: `500 DATABASE_ERROR`.
  */
-function errorResultFromThrown(err: unknown, request: string, objectName?: string) {
+function errorResultFromThrown(err: unknown, request: string, objectName: string | undefined, logger: Logger | undefined) {
   const answer = actionsDoorAnswerOf(err, objectName);
-  for (const line of answer.operatorLines) console.error(`[MCP] ${request}: ${line}`);
+  // [#37666] The host's logger when one is handed ({@link RegisterActionToolsOptions.logger}), else the console.
+  for (const line of answer.operatorLines) {
+    if (logger) logger.error(`[MCP] ${request}: ${line}`);
+    else console.error(`[MCP] ${request}: ${line}`);
+  }
   const envelope = {
     code: answer.code,
     message: answer.message,
@@ -1367,7 +1391,11 @@ function errorResultFromThrown(err: unknown, request: string, objectName?: strin
     ...(answer.declaredCode !== undefined ? { declaredCode: answer.declaredCode } : {}),
     ...(answer.userMessage !== undefined ? { userMessage: answer.userMessage } : {}),
   };
-  if (answer.code === StandardErrorCode.enum.PERMISSION_DENIED) return codedErrorResult(envelope);
+  // [#37512] Its `details` stay withheld; a listed refusal an app declared at
+  // 403 still names its lines ({@link withRefusalReasonsRelay} says which).
+  if (answer.code === StandardErrorCode.enum.PERMISSION_DENIED) {
+    return withRefusalReasonsRelay(codedErrorResult(envelope), err, envelope);
+  }
   // A fault (5xx) carries nothing but the door's sanitised answer: a thrown
   // `details` rides only on a refusal, as `/actions` serves no producer
   // context on a fault.
@@ -1377,9 +1405,96 @@ function errorResultFromThrown(err: unknown, request: string, objectName?: strin
   // is the one arm whose `details` are the run's artefacts; `satisfies` keeps
   // the spelling checked against the registered vocabulary.
   const relay = answer.code === ('FLOW_FAILED' satisfies ErrorCode) ? flowFailureRelaySentence(details, answer.userMessage) : undefined;
-  return relay === undefined
+  const flowed = relay === undefined
     ? result
     : { ...result, content: [...result.content, { type: 'text' as const, text: `${FLOW_FAILURE_RELAY_LEAD}${relay}` }] };
+  // [#37416] A declared refusal thrown as a `reasons` list names each line.
+  return withRefusalReasonsRelay(flowed, err, envelope);
+}
+
+/**
+ * [#37416] The lead of the plain text a refusal thrown as a declared `reasons`
+ * list carries beside its envelope ({@link withRefusalReasonsRelay}). Exported
+ * for the pin; not on the package entry.
+ */
+export const REFUSAL_REASONS_RELAY_LEAD =
+  'Tell the user every line below, whole and in this order, in place of userMessage:\n';
+
+/**
+ * [#37416] A refusal thrown as a declared `reasons` list (#36877, ruling
+ * 7178348458 term 3) names every line to the agent, whole, in order, with the
+ * refusal's closing line last — as a second text block, the
+ * {@link flowFailureRelaySentence} pattern: `content[0]` stays the door's
+ * envelope byte for byte, and the lines ride beside it as plain text.
+ *
+ * ## Why
+ *
+ * The runtime's refusal catalogue renders each listed reason in the caller's
+ * locale and answers them as `userMessage`, the lines joined by a line break
+ * with the code's own `message` closing them. The `/data` door bounds that
+ * `userMessage` at 500 characters (#5423), and the record data tools serve the
+ * door's value, so on a long list an agent read a cut sentence with its
+ * closing line lost. The doors carry the lines structured as
+ * `details.refusals`, unbounded; the closing line is on no list.
+ *
+ * ## How it is read
+ *
+ * - The lines through `declaredRefusalLines` (`@objectstack/types`), the one
+ *   recogniser every door reads `details.refusals` with: a non-empty list of
+ *   `{ reason, message }` on an error that also carries a declared
+ *   `userMessage`. ⛔ Never a second reading of the shape here. A thrown value
+ *   it does not recognise — a single-reason refusal among them — gets no block,
+ *   so it reads exactly as before.
+ * - The closing line from the thrown value's own declared `userMessage`
+ *   (`declaredUserMessage`, unbounded: the bound is the `/data` door's, applied
+ *   when it builds its answer), the part after the listed lines. When that
+ *   text does not begin with the listed lines, no closing line is invented and
+ *   the block carries the lines alone.
+ *
+ * ## When it is withheld
+ *
+ * - [#37512] The security gate's own refusal gets no block: a served
+ *   `PERMISSION_DENIED` with no `declaredCode` (the ruling on #7450,
+ *   {@link errorResultFromThrown}). A refusal an app's catalogue declared at
+ *   `403` under its own code is served as `PERMISSION_DENIED` too, the doors'
+ *   demotion of an unregistered code, with that code in `declaredCode`; it
+ *   gets the block. It is not the gate's refusal, and both REST doors serve
+ *   its lines whole to the same caller as `details.refusals` (`mapDataError`,
+ *   `thrownAnswerOf`). The relay never reads `details`, so the gate's
+ *   `positions` and `permissionSets` reach it on no path, and the `details`
+ *   withholding in {@link errorResultFromThrown} is unchanged.
+ * - An answer that serves no `userMessage` gets none: there is no sentence for
+ *   the lines to stand in for.
+ * - A fault (5xx) gets none. The block's lines are a refusal's reasons, and a
+ *   refusal catalogue declares only a 4xx (`declaredRefusalEntrySchema`,
+ *   `@objectstack/spec`), so a listed throw at a 5xx is no catalogue refusal.
+ *   The doors still serve its `userMessage` (and `/data` its
+ *   `details.refusals`); this tool serves the `userMessage` in the envelope,
+ *   and serves a fault no `details`.
+ */
+function withRefusalReasonsRelay<R extends { content: Array<{ type: 'text'; text: string }> }>(
+  result: R,
+  err: unknown,
+  served: { code?: string; status?: number; declaredCode?: string; userMessage?: string },
+): R {
+  if (served.code === StandardErrorCode.enum.PERMISSION_DENIED && served.declaredCode === undefined) return result;
+  if (served.userMessage === undefined) return result;
+  if (served.status !== undefined && isServerFault(served.status)) return result;
+  const text = refusalReasonsRelayText(err);
+  return text === undefined
+    ? result
+    : { ...result, content: [...result.content, { type: 'text' as const, text: `${REFUSAL_REASONS_RELAY_LEAD}${text}` }] };
+}
+
+/** [#37416] The listed lines, then the closing line when the declared `userMessage` carries it after them. */
+function refusalReasonsRelayText(err: unknown): string | undefined {
+  const lines = declaredRefusalLines(err);
+  if (lines === undefined) return undefined;
+  const listed = lines.map((line) => line.message);
+  const joined = listed.join('\n');
+  const whole = declaredUserMessage(err);
+  const closing = whole !== undefined && whole.startsWith(`${joined}\n`) ? whole.slice(joined.length + 1) : '';
+  return [...listed, ...(closing.trim() !== '' ? [closing] : [])].join('\n');
 }
 
 /**
@@ -1668,10 +1783,12 @@ function dataDoorErrorResult(
   err: unknown,
   tool: DataDoorTool | typeof DELETE_RECORDS_TOOL,
   objectName: string,
+  logger: Logger | undefined,
   beside?: NotRecordedMembers,
 ) {
   const envelope = dataDoorRefusalEnvelope(err, objectName);
-  if (envelope) return codedErrorResult({ ...envelope }, beside);
+  // [#37416] The door may cut `userMessage` at 500; a listed refusal's lines ride whole beside it.
+  if (envelope) return withRefusalReasonsRelay(codedErrorResult({ ...envelope }, beside), err, envelope);
   const door = dataDoorAnswerOf(err, objectName);
   if (isServerFault(door.status)) {
     logServerFault({
@@ -1679,7 +1796,7 @@ function dataDoorErrorResult(
       error: err,
       ...(door.code !== undefined ? { code: door.code } : {}),
       request: { method: 'tools/call', path: `${tool} ${objectName}` },
-    });
+    }, logger);
   }
   return codedErrorResult(door, isServerFault(door.status) ? undefined : beside);
 }
@@ -1746,7 +1863,10 @@ function sentFieldHead(name: string): string {
 /**
  * The field names a `where` the caller sent addresses, in order: each
  * condition key, through the logical operators. Other `$` keys are operators,
- * never names.
+ * never names. Nor is the search companion key (`SEARCH_COMPANION_FIELD`): it
+ * is the engine's own column, present only where search provisions it and in
+ * no schema's field list, so a `where` refused for another reason never names
+ * it as not recorded.
  */
 function whereFieldNames(where: unknown, into: string[]): string[] {
   if (Array.isArray(where)) {
@@ -1759,6 +1879,7 @@ function whereFieldNames(where: unknown, into: string[]): string[] {
       if (WHERE_LOGICAL_OPERATORS.has(key)) whereFieldNames(value, into);
       continue;
     }
+    if (key === SEARCH_COMPANION_FIELD) continue;
     into.push(key);
   }
   return into;
@@ -1846,11 +1967,12 @@ async function recordReadErrorResult(
   tool: 'query_records' | 'aggregate_records' | 'get_record' | 'get_record_context',
   objectName: string,
   sentFields: readonly string[],
+  logger: Logger | undefined,
 ) {
   const refusal = dataDoorRefusalEnvelope(err, objectName) !== undefined
     || !isServerFault(dataDoorAnswerOf(err, objectName).status);
   const beside = refusal ? await notRecordedMembersOf(bridge, objectName, sentFields) : undefined;
-  return dataDoorErrorResult(err, tool, objectName, beside);
+  return dataDoorErrorResult(err, tool, objectName, logger, beside);
 }
 
 /**
@@ -1887,7 +2009,7 @@ type MetaDoorTool = 'list_objects' | 'describe_object' | 'validate_expression' |
  * code-less 4xx keeps its bare message. This is {@link rowRefusalOf}'s line,
  * drawn with the same reader.
  */
-function metaDoorErrorResult(err: unknown, tool: MetaDoorTool, objectName?: string) {
+function metaDoorErrorResult(err: unknown, tool: MetaDoorTool, objectName: string | undefined, logger: Logger | undefined) {
   const door = dataDoorAnswerOf(err);
   if (!isServerFault(door.status)) return errorResultWithCode(err);
   logServerFault({
@@ -1895,7 +2017,7 @@ function metaDoorErrorResult(err: unknown, tool: MetaDoorTool, objectName?: stri
     error: err,
     ...(door.code !== undefined ? { code: door.code } : {}),
     request: { method: 'tools/call', path: objectName !== undefined ? `${tool} ${objectName}` : tool },
-  });
+  }, logger);
   // [#31373] The `/data` door's `declaredCode` / `userMessage` are the record
   // data faces' members; this answer is unchanged by them.
   return codedErrorResult({ ...(door.code !== undefined ? { code: door.code } : {}), message: door.message, status: door.status });
@@ -2306,6 +2428,13 @@ interface DeleteEachOutcome {
  *
  * Measured on a booted stack: REST `DELETE` answers the sandboxed refusal
  * `400 HOOK_ABORTED` and the code hook's bare throw `500 INTERNAL_ERROR`.
+ *
+ * [#37512] A refusal thrown as a declared `reasons` list needs no relay block
+ * here ({@link withRefusalReasonsRelay}). It is coded, so its `reason` is the
+ * thrown value's own sentence, never the door's 500-character cut: the
+ * runtime's refusal catalogue sets that sentence to the same text as
+ * `userMessage`, every listed line whole and in order, its closing line last.
+ * So the group already names each line as ruling 7178348458 term 3 asks.
  */
 function rowRefusalOf(err: unknown, objectName: string): Omit<DeleteRefusalGroup, 'count' | 'recordIds'> | undefined {
   const door = dataDoorAnswerOf(err, objectName);
@@ -2666,6 +2795,16 @@ const WITHHELD_FIELDS_DESCRIPTION =
  */
 const OBJECT_QUERY_SOURCE_DESCRIPTION =
   'Quote the answer\'s source.line as the source of any figure you give from it.';
+
+/**
+ * [#35138] The one line `query_records`, `aggregate_records` and `get_record`
+ * describe the `notRecorded` / `ifNotRecorded` members with
+ * ({@link NotRecordedMembers}): read up front, so a refusal that carries them
+ * is never read as an empty answer. It names nothing; the members do.
+ */
+const NOT_RECORDED_DESCRIPTION =
+  'A refusal that carries notRecorded means what it names is not recorded in this app: '
+  + 'follow its ifNotRecorded, and never report 0 or empty for it.';
 
 /**
  * [#35138] The caller's locale ladder for a sentence the tools compose into a
@@ -3029,6 +3168,27 @@ function withoutHistorySentence(map: z.core.$ZodErrorMap): z.core.$ZodErrorMap {
 }
 
 /**
+ * [#37411] Name a rejected object's unknown keys bounded and sanitised
+ * (`argument-echo.ts`): the factory is handed at most `MAX_ECHOED_KEYS` of
+ * them, each through {@link echoedKey}, and the rest are counted in one
+ * closing sentence. The keys the factory sees are the ones it renders AND the
+ * ones it looks up in the alias table, so a plain misspelling (`sort`) still
+ * gets its rename advice: {@link echoedKey} hands such a key back unchanged.
+ * Only the rendering is bounded; the issue's own `keys` are not edited.
+ */
+function withBoundedKeyEcho(map: z.core.$ZodErrorMap): z.core.$ZodErrorMap {
+  return (issue) => {
+    if (issue.code !== 'unrecognized_keys') return map(issue);
+    const keys: readonly string[] = issue.keys ?? [];
+    const shown = keys.slice(0, MAX_ECHOED_KEYS).map(echoedKey);
+    const answer = map({ ...issue, keys: shown });
+    const notShown = keys.length - shown.length;
+    if (typeof answer !== 'string' || notShown <= 0) return answer;
+    return `${answer} ${notShown} more unrecognized key(s) not shown.`;
+  };
+}
+
+/**
  * Close an MCP tool's argument shape against keys it does not declare.
  *
  * ## Why the shape has to become a real schema
@@ -3111,7 +3271,7 @@ function strictToolInput<T extends z.ZodRawShape>(
 ) {
   return z
     .object(shape, {
-      error: withoutHistorySentence(strictUnknownKeyError({
+      error: withBoundedKeyEcho(withoutHistorySentence(strictUnknownKeyError({
         surface: options.surface,
         knownKeys: Object.keys(shape),
         aliases: options.aliases,
@@ -3124,7 +3284,7 @@ function strictToolInput<T extends z.ZodRawShape>(
         // HERE opt out; the dataset pair takes spec `strictObject` schemas and
         // keeps the spec refusal.
         retiredKeyUpgradeGuide: false,
-      })),
+      }))),
     })
     .strict();
 }
@@ -3746,6 +3906,8 @@ export function registerObjectTools(
   };
   const allowSystem = options.allowSystemObjects === true;
   const maxLimit = options.maxQueryLimit ?? DEFAULT_MAX_LIMIT;
+  // [#37666] The host's logger for the tools' 5xx fault lines; undefined = the console fallback.
+  const faultLogger = options.logger;
   // OAuth tool-family gating (#2698). undefined = not scope-limited.
   // A tool outside the grant is NOT registered at all — the SDK then
   // rejects it as unknown, which doubles as dispatch-time enforcement.
@@ -3841,20 +4003,29 @@ export function registerObjectTools(
             status: 503,
           });
         } catch (err) {
-          return metaDoorErrorResult(err, 'list_objects');
+          return metaDoorErrorResult(err, 'list_objects', undefined, faultLogger);
         }
       },
     );
 
+    // #36806, #37448: the uiReadonly clause names the console as a whole — every
+    // console surface honours the hand lock but the in-app assistant acting for
+    // a person, whose writes run in the AI service and do not read it yet.
     server.registerTool(
       note('describe_object'),
       {
         description:
           'Get the schema of a data object as you may read it, with what a write needs: name, label, description; '
           + 'each field\'s name, type, label, description (where set: the author\'s, or the platform\'s on a column '
-          + 'it injects), required, readonly (leave it out of a write), system, '
+          + 'it injects), required, readonly (leave it out of a write), uiReadonly / uiReadonlyWhen where set '
+          + '(a person cannot edit the field on any console surface, though the in-app assistant acting for a person '
+          + 'does not honour it yet; '
+          + 'your write may still set it, judged by the validations), system, '
           + 'options (send the value) and defaultValue (omit the field to get it; never copy the value); the active '
-          + 'validations; the enabled features. readonly is the schema\'s, not your edit permission.',
+          + 'validations; the enabled features; the object\'s uiReadonlyWhen where set (while true no person edits '
+          + 'the record at the console, but a field listing its own uiReadonly / uiReadonlyWhen is judged by that, '
+          + 'which may lock it too; use an action; your write may still set every field). '
+          + 'readonly is the schema\'s, not your edit permission.',
         inputSchema: strictToolInput(
           { surface: 'this describe_object call', aliases: { ...OBJECT_NAME_ALIASES, name: 'objectName' } },
           { objectName: z.string().describe('The object/table name, e.g. "task"') },
@@ -3869,7 +4040,7 @@ export function registerObjectTools(
           if (!def) return errorResult(`Object "${objectName}" not found`);
           return textResult(def);
         } catch (err) {
-          return metaDoorErrorResult(err, 'describe_object', objectName);
+          return metaDoorErrorResult(err, 'describe_object', objectName, faultLogger);
         }
       },
     );
@@ -4097,7 +4268,7 @@ export function registerObjectTools(
             },
           });
         } catch (err) {
-          return metaDoorErrorResult(err, 'validate_expression', objectName);
+          return metaDoorErrorResult(err, 'validate_expression', objectName, faultLogger);
         }
       },
     );
@@ -4111,6 +4282,7 @@ export function registerObjectTools(
           'matched, so do not sum, count or rank the rows as if whole: read on with offset, or use aggregate_records ' +
           'where offered. ' +
           OBJECT_QUERY_SOURCE_DESCRIPTION + ' ' +
+          NOT_RECORDED_DESCRIPTION + ' ' +
           'A filter value "{current_user_id}" stands for you, e.g. approvals waiting on you: objectName ' +
           '"sys_approval_request", where {"status":"pending","pending_approvers":{"$contains":"{current_user_id}"}}. ' +
           // [ruling B] A person field holds a user id; names repeat, so email.
@@ -4251,7 +4423,7 @@ export function registerObjectTools(
           return textResult(withDelegationNotice(answer, diagnosed.statement));
         } catch (err) {
           // [#35138] …with what the call named that the caller's schema does not show.
-          return recordReadErrorResult(bridge, err, 'query_records', objectName, queryRecordsSentFields({ where, fields, orderBy }));
+          return recordReadErrorResult(bridge, err, 'query_records', objectName, queryRecordsSentFields({ where, fields, orderBy }), faultLogger);
         }
       },
     );
@@ -4267,6 +4439,7 @@ export function registerObjectTools(
             'totals and breakdowns. An amount whose records each carry their own currency is answered only grouped by ' +
             'its currency code field. Name a lookup group by its <key>__label, never by the id. ' +
             OBJECT_QUERY_SOURCE_DESCRIPTION + ' ' +
+            NOT_RECORDED_DESCRIPTION + ' ' +
             // [aggregate order and cut] A ranking question ("the top five
             // customers by revenue") is answered by the database: ordered,
             // cut, and the number of groups before the cut stated.
@@ -4463,7 +4636,7 @@ export function registerObjectTools(
           } catch (err) {
             // [#35138] …with what the call named that the caller's schema does not show.
             return recordReadErrorResult(
-              bridge, err, 'aggregate_records', objectName, aggregateRecordsSentFields({ where, groupBy, aggregations }),
+              bridge, err, 'aggregate_records', objectName, aggregateRecordsSentFields({ where, groupBy, aggregations }), faultLogger,
             );
           }
         },
@@ -4481,6 +4654,8 @@ export function registerObjectTools(
           `To read it with the records that point at it, pass related: up to ${GET_RECORD_MAX_RELATED_LISTS} child ` +
           `objects, e.g. [{"object":"crm_opportunity"}], each list at most ${relatedMaxRows} rows; the answer is then ` +
           '{ record, related: [...] }. ' +
+          // [#35138] get_record sends no field names, so its notRecorded only ever names an object.
+          NOT_RECORDED_DESCRIPTION + ' ' +
           WITHHELD_FIELDS_DESCRIPTION,
         inputSchema: strictToolInput(
           { surface: 'this get_record call', aliases: { ...OBJECT_NAME_ALIASES, ...RECORD_ID_ALIASES } },
@@ -4585,7 +4760,7 @@ export function registerObjectTools(
           return textResult({ record: served, related: lists });
         } catch (err) {
           // [#35138] …and an object the caller's schema does not show is said to be not recorded.
-          return recordReadErrorResult(bridge, err, 'get_record', refusedOn ?? objectName, []);
+          return recordReadErrorResult(bridge, err, 'get_record', refusedOn ?? objectName, [], faultLogger);
         }
       },
     );
@@ -4612,7 +4787,7 @@ export function registerObjectTools(
             // The record tools' renderer: a root the caller is not served is
             // answered as `get_record` answers it, and every coded refusal of
             // the executor keeps its code, sentence and status.
-            return recordReadErrorResult(bridge, err, GET_RECORD_CONTEXT_TOOL_NAME, args.objectName, []);
+            return recordReadErrorResult(bridge, err, GET_RECORD_CONTEXT_TOOL_NAME, args.objectName, [], faultLogger);
           }
         },
       );
@@ -4642,7 +4817,7 @@ export function registerObjectTools(
         try {
           return textResult(await bridge.create(objectName, data));
         } catch (err) {
-          return landedWriteResultOrError(err, objectName, (e) => dataDoorErrorResult(e, 'create_record', objectName));
+          return landedWriteResultOrError(err, objectName, (e) => dataDoorErrorResult(e, 'create_record', objectName, faultLogger));
         }
       },
     );
@@ -4676,7 +4851,7 @@ export function registerObjectTools(
         try {
           return textResult(await bridge.update(objectName, recordId, data));
         } catch (err) {
-          return landedWriteResultOrError(err, objectName, (e) => dataDoorErrorResult(e, 'update_record', objectName));
+          return landedWriteResultOrError(err, objectName, (e) => dataDoorErrorResult(e, 'update_record', objectName, faultLogger));
         }
       },
     );
@@ -4726,7 +4901,7 @@ export function registerObjectTools(
         try {
           return textResult(await bridge.remove(objectName, recordId));
         } catch (err) {
-          return landedWriteResultOrError(err, objectName, (e) => dataDoorErrorResult(e, 'delete_record', objectName));
+          return landedWriteResultOrError(err, objectName, (e) => dataDoorErrorResult(e, 'delete_record', objectName, faultLogger));
         }
       },
     );
@@ -4880,7 +5055,7 @@ export function registerObjectTools(
             // (`declaredCode`, `userMessage`). A code-less throw keeps this
             // catch's rendering (#31218 says why).
             if (thrownRefusalEnvelope(err) !== undefined) {
-              return dataDoorErrorResult(err, DELETE_RECORDS_TOOL, objectName);
+              return dataDoorErrorResult(err, DELETE_RECORDS_TOOL, objectName, faultLogger);
             }
             return errorResultWithCode(err);
           }
@@ -4922,6 +5097,8 @@ export function registerActionTools(
     return name;
   };
   const allowSystem = options.allowSystemObjects === true;
+  // [#37666] `list_actions`' fault line goes to the host's logger when one is handed.
+  const faultLogger = options.logger;
   // OAuth tool-family gating (#2698): the whole action surface requires
   // `actions:execute`. Not registered = unknown tool = fail-closed.
   if (options.grantedScopes && !options.grantedScopes.includes(MCP_OAUTH_SCOPE_ACTIONS)) {
@@ -4955,7 +5132,7 @@ export function registerActionTools(
           ...(faced.refusedFaces.length > 0 ? { refusedFaces: faced.refusedFaces } : {}),
         });
       } catch (err) {
-        return metaDoorErrorResult(err, 'list_actions');
+        return metaDoorErrorResult(err, 'list_actions', undefined, faultLogger);
       }
     },
   );
@@ -4977,6 +5154,10 @@ export function registerActionTools(
         'you are answered status "pending_confirmation" with a pendingId: do not retry, tell the user to approve ' +
         'it. A refusal ACTION_CONFIRMATION_REQUIRED (declined, cancelled, timed out, or no confirmation service) ' +
         'means nothing ran; do not retry unless the user asks. ' +
+        // [#35778] The no-service reason's next step, door-neutral: true
+        // whether or not the client could have confirmed in place.
+        'On details.reason "no_confirmation_service" a person performs it in the app: do not make the same change ' +
+        'with another tool. ' +
         // [ADR-0151 D3 rule 3] An AI service account is refused, never handed off.
         'Under an AI service account\'s own key the call is refused whatever it sends: hand the action to a ' +
         'person, or its author declares ai.requiresConfirmation: false when it is safe unattended. ' +
@@ -5093,18 +5274,23 @@ export function registerActionTools(
         };
         // [#33712] Step 1 of the amended confirmation contract: a client that
         // advertised `elicitation` on a server that read its `initialize` (the
-        // stdio door) is asked in place. Otherwise the bridge is called
-        // exactly as before and hands a gated call off.
-        const elicitConfirmation = actionConfirmationElicitorFor(server, extra);
-        const result = elicitConfirmation
-          ? await bridge.runAction(actionName, request, { elicitConfirmation })
-          : await bridge.runAction(actionName, request);
+        // stdio door) is asked in place. Otherwise the bridge hands a gated
+        // call off. [#34325] On that door a client without the capability is
+        // named to the bridge (`facts.elicitsCapableClients`), so a no-service
+        // refusal names the client route; the per-request HTTP server calls
+        // the bridge exactly as before.
+        const { door, facts } = actionCallDoorFor(server, extra);
+        const result = door
+          ? await bridge.runAction(actionName, request, door)
+          : facts
+            ? await bridge.runAction(actionName, request, undefined, facts)
+            : await bridge.runAction(actionName, request);
         return textResult(result);
       } catch (err) {
         return landedWriteResultOrError(
           err,
           objectName,
-          (thrown) => errorResultFromThrown(thrown, `run_action ${actionName}`, objectName),
+          (thrown) => errorResultFromThrown(thrown, `run_action ${actionName}`, objectName, faultLogger),
         );
       }
     },
@@ -5184,13 +5370,16 @@ export function registerActionTools(
           // at the closed input, as on `run_action`.
           const request = { values };
           // [#33712] As `run_action`: asked in place where the client can be.
-          const elicitConfirmation = actionConfirmationElicitorFor(server, extra);
-          const result = elicitConfirmation
-            ? await resumeRun(runId, request, { elicitConfirmation })
-            : await resumeRun(runId, request);
+          // [#34325] And the same door facts for a no-service refusal.
+          const { door, facts } = actionCallDoorFor(server, extra);
+          const result = door
+            ? await resumeRun(runId, request, door)
+            : facts
+              ? await resumeRun(runId, request, undefined, facts)
+              : await resumeRun(runId, request);
           return textResult(result);
         } catch (err) {
-          return errorResultFromThrown(err, `resume_run ${runId}`);
+          return errorResultFromThrown(err, `resume_run ${runId}`, undefined, faultLogger);
         }
       },
     );

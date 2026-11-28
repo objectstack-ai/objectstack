@@ -31,6 +31,20 @@ export default defineConfig({
       // `platform-objects` takes explicit subpaths: its export map is not uniform.
       { find: /^@objectstack\/service-settings$/, replacement: path.resolve(__dirname, '../service-settings/src/index.ts') },
       { find: /^@objectstack\/types$/, replacement: path.resolve(__dirname, '../../types/src/index.ts') },
+      // The plugin builds its settings-configured embedder from
+      // `@objectstack/embedder-openai`; its source, like every sibling here.
+      {
+        find: /^@objectstack\/embedder-openai$/,
+        replacement: path.resolve(__dirname, '../../plugins/embedder-openai/src/index.ts'),
+      },
+      // The record-sync queue suite boots a real kernel over the SQL driver and
+      // the platform's queue service; their source, like every sibling here.
+      { find: /^@objectstack\/driver-sql$/, replacement: path.resolve(__dirname, '../../drivers/driver-sql/src/index.ts') },
+      { find: /^@objectstack\/service-queue$/, replacement: path.resolve(__dirname, '../service-queue/src/index.ts') },
+      {
+        find: /^@objectstack\/platform-objects\/audit$/,
+        replacement: path.resolve(__dirname, '../../platform-objects/src/audit/index.ts'),
+      },
       {
         find: /^@objectstack\/platform-objects\/system$/,
         replacement: path.resolve(__dirname, '../../platform-objects/src/system/index.ts'),

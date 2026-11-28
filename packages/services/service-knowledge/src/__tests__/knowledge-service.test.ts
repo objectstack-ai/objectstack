@@ -10,6 +10,7 @@ import {
   LIST_DOCUMENTS_PAGE_SIZE,
   REINDEX_PAGE_SIZE,
   SEARCH_FIRST_ROUND_FACTOR,
+  SEARCH_FRESHNESS_ROUNDS,
   SEARCH_REFILL_FACTOR,
   computeDocHash,
   documentIdFor,
@@ -48,13 +49,13 @@ function makeAdapter(id: string, hits: KnowledgeHit[] = []): IKnowledgeAdapter &
 
 function objectSource(id: string, object: string, adapter = 'memory'): KnowledgeSource {
   return {
-    id,
+    name: id,
     label: id,
     adapter,
     source: {
       kind: 'object',
       object,
-      contentFields: ['title', 'notes'],
+      content: ['title', 'notes'],
       metadataFields: ['status'],
     } as ObjectKnowledgeSource,
   };
@@ -67,51 +68,20 @@ describe('KnowledgeService — adapter & source registry', () => {
     svc.registerAdapter('memory', a);
     expect(svc.getAdapter('memory')).toBe(a);
     expect(svc.listAdapters()).toEqual(['memory']);
-    expect(() => svc.getAdapter('nope')).toThrow(/unknown adapter/);
+    expect(() => svc.getAdapter('nope')).toThrow(/adapter 'nope' is not mounted/);
   });
 
   it('registerSource / listSources / getSource / unregister', () => {
     const svc = new KnowledgeService();
     const s = objectSource('s1', 'task');
     svc.registerSource(s);
-    expect(svc.getSource('s1')).toEqual(s);
+    // The source as parsed: what the author wrote, with the schema's defaults stated.
+    expect(svc.getSource('s1')).toEqual({ ...s, refresh: {}, aiExposed: true });
     expect(svc.listSources()).toHaveLength(1);
     svc.unregisterSource('s1');
     expect(svc.getSource('s1')).toBeUndefined();
   });
 
-  it('indexDocument / deleteDocument route to the right adapter', async () => {
-    const svc = new KnowledgeService();
-    const a = makeAdapter('memory');
-    svc.registerAdapter('memory', a);
-    svc.registerSource(objectSource('s1', 'task'));
-    const doc: KnowledgeDocument = { id: 'd1', sourceId: 's1', content: 'hello' };
-    await svc.indexDocument('s1', doc);
-    // The service computes `docHash` and stamps it on the document it hands the adapter.
-    expect(a.upsertSpy).toHaveBeenCalledWith(
-      [{ ...doc, docHash: computeDocHash(doc) }],
-      expect.objectContaining({ reason: 'manual' }),
-    );
-    await svc.deleteDocument('s1', 'd1');
-    expect(a.deleteSpy).toHaveBeenCalledWith(['d1'], expect.objectContaining({ reason: 'manual' }));
-  });
-
-  it('indexDocument refuses a caller-supplied docHash, naming it, and writes nothing', async () => {
-    const svc = new KnowledgeService();
-    const a = makeAdapter('memory');
-    svc.registerAdapter('memory', a);
-    svc.registerSource(objectSource('s1', 'task'));
-    const doc: KnowledgeDocument = { id: 'd1', sourceId: 's1', content: 'hello', docHash: 'v1:caller-supplied' };
-    await expect(svc.indexDocument('s1', doc)).rejects.toThrow(
-      /indexDocument refused document 'd1': docHash is computed by the knowledge service/,
-    );
-    expect(a.upsertSpy).not.toHaveBeenCalled();
-  });
-
-  it('indexDocument throws on unknown source', async () => {
-    const svc = new KnowledgeService();
-    await expect(svc.indexDocument('nope', { id: 'd', sourceId: 'nope', content: '' })).rejects.toThrow(/unknown source/);
-  });
 });
 
 describe('KnowledgeService — permission-aware search', () => {
@@ -144,24 +114,6 @@ describe('KnowledgeService — permission-aware search', () => {
     expect(findSpy).not.toHaveBeenCalled(); // dropped without a lookup
   });
 
-  it('keeps file/http hits but drops object hits when no executionContext (#2981)', async () => {
-    // The fail-closed drop is scoped to record-backed hits; ACL-less
-    // file/http hits still flow (their adapter owns any enforcement).
-    const hits: KnowledgeHit[] = [
-      { chunkId: 'c1', documentId: 'd1', sourceId: 's1', sourceRecordId: 'rec_1', score: 0.9, snippet: '' },
-      { chunkId: 'c2', documentId: 'd2', sourceId: 'http_src', score: 0.5, snippet: 'web' },
-    ];
-    const { svc } = buildSetup(hits);
-    // The fixture's http hit names a source, so the source is registered: a
-    // hit is served only as a registered source it was searched for.
-    svc.registerSource({
-      id: 'http_src', label: 'HTTP', adapter: 'memory',
-      source: { kind: 'http', urls: ['https://x.test'] } as KnowledgeSource['source'],
-    });
-    const out = await svc.search('q');
-    expect(out.map((h) => h.documentId)).toEqual(['d2']);
-  });
-
   it('passes through every hit when context is isSystem:true', async () => {
     const hits: KnowledgeHit[] = [
       { chunkId: 'c1', documentId: 'd1', sourceId: 's1', sourceRecordId: 'rec_1', score: 0.9, snippet: '' },
@@ -182,48 +134,15 @@ describe('KnowledgeService — permission-aware search', () => {
       executionContext: { userId: 'u1', positions: ['member'], permissions: [], isSystem: false },
     });
     expect(out.map((h) => h.documentId)).toEqual(['d1']);
-    expect(findSpy).toHaveBeenCalledOnce();
-    const [obj, opts] = findSpy.mock.calls[0];
-    expect(obj).toBe('task');
-    expect(opts.context.isSystem).toBe(false);
-    expect(opts.where).toEqual({ id: { $in: ['rec_1', 'rec_2'] } });
-  });
-
-  it('keeps hits without sourceRecordId (file/http) regardless of RLS', async () => {
-    const hits: KnowledgeHit[] = [
-      { chunkId: 'c1', documentId: 'd1', sourceId: 'http_src', score: 0.5, snippet: 'web' },
-    ];
-    const adapter = makeAdapter('memory', hits);
-    const engine = { find: vi.fn(async () => []) } as unknown as IDataEngine;
-    const svc = new KnowledgeService({ dataEngine: engine });
-    svc.registerAdapter('memory', adapter);
-    svc.registerSource({
-      id: 'http_src', label: 'HTTP', adapter: 'memory',
-      source: { kind: 'http', urls: ['https://x.test'] } as KnowledgeSource['source'],
-    });
-    const out = await svc.search('q', {
-      executionContext: { userId: 'u1', positions: [], permissions: [], isSystem: false },
-    });
-    expect(out).toHaveLength(1);
-  });
-
-  it('without dataEngine, drops object-source hits but keeps file/http hits', async () => {
-    const adapter = makeAdapter('memory');
-    adapter.search = vi.fn(async (_q, opts) => {
-      if (opts.source.id === 's1') {
-        return [{ chunkId: 'c1', documentId: 'd1', sourceId: 's1', sourceRecordId: 'rec_1', score: 0.9, snippet: '' }];
-      }
-      return [{ chunkId: 'c2', documentId: 'd2', sourceId: 'http', score: 0.5, snippet: 'web' }];
-    });
-    const svc = new KnowledgeService();
-    svc.registerAdapter('memory', adapter);
-    svc.registerSource(objectSource('s1', 'task'));
-    svc.registerSource({
-      id: 'http', label: 'HTTP', adapter: 'memory',
-      source: { kind: 'http', urls: ['https://x.test'] } as KnowledgeSource['source'],
-    });
-    const out = await svc.search('q', { executionContext: { userId: 'u', positions: [], permissions: [], isSystem: false } });
-    expect(out.map((h) => h.documentId)).toEqual(['d2']);
+    // Two reads, both as the caller: the records they may read (which narrows
+    // the search to rec_1), then the re-check of the hits that search answered.
+    expect(findSpy).toHaveBeenCalledTimes(2);
+    for (const [obj, opts] of findSpy.mock.calls) {
+      expect(obj).toBe('task');
+      expect(opts.context.isSystem).toBe(false);
+    }
+    expect(findSpy.mock.calls[0][1]).toEqual({ fields: ['id'], limit: 501, context: expect.objectContaining({ userId: 'u1' }) });
+    expect(findSpy.mock.calls[1][1].where).toEqual({ id: { $in: ['rec_1'] } });
   });
 
   it('topK honoured + hits sorted by score desc', async () => {
@@ -249,7 +168,7 @@ describe('KnowledgeService — permission-aware search', () => {
     await svc.search('q', { sourceIds: ['s2'], executionContext: { positions: [], permissions: [], isSystem: true } });
     expect(a.searchSpy).toHaveBeenCalledOnce();
     const callArg = a.searchSpy.mock.calls[0][1] as { source: KnowledgeSource };
-    expect(callArg.source.id).toBe('s2');
+    expect(callArg.source.name).toBe('s2');
   });
 });
 
@@ -331,6 +250,94 @@ describe('KnowledgeService — reindex', () => {
     expect(adapter.upsertSpy).not.toHaveBeenCalled();
   });
 
+  it("a refusal's remedy (operator text) reaches the warn log, never refused[].message or the thrown message", async () => {
+    const over = (name: string, adapter: string): KnowledgeSource => objectSource(name, 'task', adapter);
+    // The system identity: a source is searched for it with no engine to re-check with.
+    const asSystem = { positions: [], permissions: [], isSystem: true };
+    const remedy = 'Run as a database owner:\nDELETE FROM "os_knowledge"."knowledge_generation" WHERE source_id = \'refusing\';';
+    const refusing = Object.assign(makeAdapter('refusing'), {
+      search: vi.fn(async () => {
+        throw Object.assign(new Error("Knowledge source 'refusing' needs a rebuild."), {
+          code: 'KNOWLEDGE_REBUILD_REQUIRED', status: 409, remedy,
+        });
+      }),
+    });
+    const answering = makeAdapter('answering', [{ chunkId: 'c1', documentId: 'd1', sourceId: 'answering', score: 0.9, snippet: 'ok' }]);
+    const warn = vi.fn();
+    const svc = new KnowledgeService({ logger: { warn } as never });
+    svc.registerAdapter('refusing', refusing);
+    svc.registerAdapter('answering', answering);
+    svc.registerSource(over('refusing', 'refusing'));
+    svc.registerSource(over('answering', 'answering'));
+
+    // Some sources answer: the refused one is named, its message alone.
+    const report = await svc.searchWithRefusals('q', { executionContext: asSystem });
+    expect(report.hits.map((h) => h.documentId)).toEqual(['d1']);
+    expect(report.refused).toEqual([
+      { sourceId: 'refusing', code: 'KNOWLEDGE_REBUILD_REQUIRED', status: 409, message: "Knowledge source 'refusing' needs a rebuild." },
+    ]);
+    expect(warn.mock.calls.some(([line]) => String(line).includes('DELETE FROM'))).toBe(true);
+
+    // None answers: the thrown refusal carries no remedy either.
+    const thrown = await svc.searchWithRefusals('q', { sourceIds: ['refusing'], executionContext: asSystem }).then(
+      () => undefined,
+      (e: unknown) => e as { code?: string; message: string; refused?: Array<{ message: string }> },
+    );
+    expect(thrown).toMatchObject({ code: 'KNOWLEDGE_REBUILD_REQUIRED', status: 409 });
+    expect(thrown?.message).not.toContain('DELETE');
+    expect(thrown?.refused?.every((r) => !r.message.includes('DELETE'))).toBe(true);
+  });
+
+  it('a refused beginBuild stops a complete reindex before any listing or write: ok:false, the remedy carried', async () => {
+    const find = vi.fn(async () => [{ id: 'r1', title: 'T1', notes: 'N1' }]);
+    const listDocuments = vi.fn(async () => ({ documents: [] }));
+    const completeBuild = vi.fn(async () => undefined);
+    const adapter = Object.assign(makeAdapter('memory'), {
+      listDocuments,
+      completeBuild,
+      beginBuild: vi.fn(async () => {
+        throw Object.assign(new Error("Knowledge source 's1' needs a rebuild."), {
+          code: 'KNOWLEDGE_REBUILD_REQUIRED',
+          status: 409,
+          remedy: 'DELETE FROM "os_knowledge"."knowledge_generation" WHERE source_id = \'s1\';',
+        });
+      }),
+    });
+    const svc = new KnowledgeService({ dataEngine: { find } as unknown as IDataEngine });
+    svc.registerAdapter('memory', adapter);
+    svc.registerSource(objectSource('s1', 'task'));
+    const res = await svc.reindexSource('s1');
+    expect(res).toMatchObject({ ok: false, indexed: 0, purged: null });
+    expect(res.message).toContain('needs a rebuild');
+    expect(res.message).toContain('DELETE FROM');
+    expect(listDocuments).not.toHaveBeenCalled();
+    expect(find).not.toHaveBeenCalled();
+    expect(adapter.upsertSpy).not.toHaveBeenCalled();
+    expect(adapter.deleteSpy).not.toHaveBeenCalled();
+    expect(completeBuild).not.toHaveBeenCalled();
+  });
+
+  it('a completeBuild that throws turns a complete reindex into ok:false, though every page was written', async () => {
+    const find = vi.fn(async (_obj: string, query: { where?: unknown }) =>
+      (query.where === undefined ? [{ id: 'r1', title: 'T1', notes: 'N1' }] : []));
+    const adapter = Object.assign(makeAdapter('memory'), {
+      listDocuments: vi.fn(async () => ({ documents: [] })),
+      beginBuild: vi.fn(async () => undefined),
+      completeBuild: vi.fn(async () => {
+        throw new Error('the generation row could not be written');
+      }),
+    });
+    const svc = new KnowledgeService({ dataEngine: { find } as unknown as IDataEngine });
+    svc.registerAdapter('memory', adapter);
+    svc.registerSource(objectSource('s1', 'task'));
+    const res = await svc.reindexSource('s1');
+    expect(res).toMatchObject({ ok: false, indexed: 1 });
+    expect(res.message).toContain('did not complete the build');
+    expect(res.message).toContain('the generation row could not be written');
+    expect(adapter.upsertSpy).toHaveBeenCalledOnce();
+    expect(adapter.completeBuild).toHaveBeenCalledOnce();
+  });
+
   it('returns ok:false when no dataEngine is bound', async () => {
     const svc = new KnowledgeService();
     svc.registerAdapter('memory', makeAdapter('memory'));
@@ -340,17 +347,6 @@ describe('KnowledgeService — reindex', () => {
     expect(res.message).toMatch(/IDataEngine/);
   });
 
-  it('returns ok:false for non-object sources (delegates to adapter)', async () => {
-    const svc = new KnowledgeService({ dataEngine: { find: vi.fn() } as unknown as IDataEngine });
-    svc.registerAdapter('memory', makeAdapter('memory'));
-    svc.registerSource({
-      id: 'http', label: 'HTTP', adapter: 'memory',
-      source: { kind: 'http', urls: ['https://x.test'] } as KnowledgeSource['source'],
-    });
-    const res = await svc.reindexSource('http');
-    expect(res.ok).toBe(false);
-    expect(res.message).toMatch(/adapter/);
-  });
 });
 
 describe('Pure helpers', () => {
@@ -358,7 +354,7 @@ describe('Pure helpers', () => {
     expect(documentIdFor('s', 'r')).toBe('s:r');
   });
 
-  it('recordToDocument concatenates contentFields and projects metadataFields', () => {
+  it('recordToDocument concatenates content and projects metadataFields', () => {
     const src = objectSource('s1', 'task');
     const objSrc = src.source as ObjectKnowledgeSource;
     const doc = recordToDocument(src, objSrc, { id: 'r1', title: 'Hello', notes: 'World', status: 'open' });
@@ -368,23 +364,21 @@ describe('Pure helpers', () => {
     expect(doc.metadata?.status).toBe('open');
   });
 
-  it('recordToDocument supports * for contentFields', () => {
+  it('recordToDocument reads the listed fields, in the listed order, and no other field', () => {
     const src: KnowledgeSource = {
-      id: 's1', label: 'all', adapter: 'memory',
-      source: { kind: 'object', object: 'task', contentFields: ['*'] } as ObjectKnowledgeSource,
+      name: 's1', label: 'listed', adapter: 'memory',
+      source: { kind: 'object', object: 'task', content: ['notes', 'title'] },
     };
-    const objSrc = src.source as ObjectKnowledgeSource;
-    const doc = recordToDocument(src, objSrc, { id: 'r1', title: 'A', notes: 'B', count: 7 });
-    expect(doc.content).toContain('A');
-    expect(doc.content).toContain('B');
-    expect(doc.content).not.toContain('r1'); // id excluded
+    const doc = recordToDocument(src, src.source, { id: 'r1', title: 'A', notes: 'B', private_note: 'C', count: 7 });
+    expect(doc.content).toBe('B\n\nA');
+    expect(JSON.stringify(doc)).not.toContain('C');
   });
 });
 
 // An index document is searchable text served to every reader its source
 // admits, so it never carries a credential-class field (the set the engine
-// masks on read) or an `internal: true` field (the set it omits) — under `*`,
-// or when a source names one explicitly. The field sets come from the same
+// masks on read) or an `internal: true` field (the set it omits), even when a
+// source names one. The field sets come from the same
 // collectors the write-response helper uses. Synthetic values.
 describe('recordToDocument withholds credential-class and internal fields', () => {
   const CREDENTIAL = 'synthetic-credential-a27f';
@@ -404,17 +398,9 @@ describe('recordToDocument withholds credential-class and internal fields', () =
     id: 'r1', title: 'Visible', notes: 'Body',
     api_token: CREDENTIAL, passphrase: `${CREDENTIAL}-p`, lookup_digest: INTERNAL,
   });
-  const source = (contentFields: string[], metadataFields: string[] = []): KnowledgeSource => ({
-    id: 's1', label: 's1', adapter: 'memory',
-    source: { kind: 'object', object: 'probe_doc', contentFields, metadataFields } as ObjectKnowledgeSource,
-  });
-
-  it("skips them under '*'", () => {
-    const src = source(['*']);
-    const doc = recordToDocument(src, src.source as ObjectKnowledgeSource, record(), schema);
-    expect(doc.content).toBe('Visible\n\nBody');
-    expect(JSON.stringify(doc)).not.toContain(CREDENTIAL);
-    expect(JSON.stringify(doc)).not.toContain(INTERNAL);
+  const source = (content: string[], metadataFields: string[] = []): KnowledgeSource => ({
+    name: 's1', label: 's1', adapter: 'memory',
+    source: { kind: 'object', object: 'probe_doc', content, metadataFields } as ObjectKnowledgeSource,
   });
 
   it('skips them when named explicitly as content or metadata', () => {
@@ -430,9 +416,9 @@ describe('recordToDocument withholds credential-class and internal fields', () =
   // source's `where` decides membership), and that row carries every column —
   // the payload here carries only the id. The re-read row goes through the same
   // gate as the reindex walk, so a withheld field stays out of the document
-  // whether the source takes `'*'` or names it.
+  // when the source names it.
   it.each([
-    ["'*'", ['*'], [] as string[], 'Visible\n\nBody', {}],
+    ['named as content only', ['title', 'notes', 'api_token'], [] as string[], 'Visible\n\nBody', {}],
     ['named explicitly', ['title', 'api_token', 'lookup_digest'], ['passphrase', 'notes'], 'Visible', { notes: 'Body' }],
   ])('the event-sync path withholds them from the re-read row (%s)', async (_label, content, meta, text, metadata) => {
     const getSchema = vi.fn((name: string) => (name === 'probe_doc' ? schema : undefined));
@@ -458,7 +444,7 @@ describe('recordToDocument withholds credential-class and internal fields', () =
     const svc = new KnowledgeService({ dataEngine: { find, getSchema } as unknown as IDataEngine });
     const adapter = makeAdapter('memory');
     svc.registerAdapter('memory', adapter);
-    svc.registerSource(source(['*']));
+    svc.registerSource(source(['title', 'notes', 'api_token', 'lookup_digest']));
     const res = await svc.reindexSource('s1');
     expect(res).toMatchObject({ ok: true, indexed: 1 });
     const [docs] = adapter.upsertSpy.mock.calls[0] as unknown as [KnowledgeDocument[]];
@@ -1153,11 +1139,12 @@ describe('KnowledgeService — the purge never deletes on an answer it cannot re
     expect(la.stored.has('s1:r001')).toBe(true);
   });
 
-  it('the purge re-reads by the id text only: a numeric id restored mid-walk is not found (the stated limit)', async () => {
+  it('the purge re-reads by the id text: a caller-supplied numeric id, unsupported on driver-mongodb / driver-memory, restored mid-walk is not found', async () => {
     // The engine double compares with `!==`, as driver-mongodb and driver-memory
     // do: a row stored under the number 2 is not found by `{ id: '2' }`. The
     // purge does not ask again by the number (on driver-sql that number is
-    // bound against a text column), so this pins the limit the docs state.
+    // bound against a text column), so this pins what the docs state: a
+    // numeric record id is not supported there.
     const la = listingAdapter();
     const rows = taskRows(5).map((r) => ({ ...r, id: Number(String(r.id).slice(1)) + 1 }));
     const h = reindexHarness(rows, objectSource('s1', 'task'), la.adapter);
@@ -1230,17 +1217,6 @@ describe('KnowledgeService — documents carry their organization (ADR-0161 K8, 
     expect(computeDocHash({ ...body, organizationId: 'org_a' })).not.toBe(computeDocHash({ ...body, organizationId: 'org_b' }));
   });
 
-  it('indexDocument refuses a caller-supplied organizationId, and writes nothing', async () => {
-    const adapter = makeAdapter('memory');
-    const svc = new KnowledgeService();
-    svc.registerAdapter('memory', adapter);
-    svc.registerSource(src);
-    await expect(
-      svc.indexDocument('s1', { id: 'd1', sourceId: 's1', content: 'x', organizationId: 'org_b' }),
-    ).rejects.toThrow(/organizationId/);
-    expect(adapter.upsertSpy).not.toHaveBeenCalled();
-  });
-
   it('the reindex walk and the event sync stamp the organization under a walled posture', async () => {
     const adapter = makeAdapter('memory');
     const find = vi.fn(async (_o: string, q: { where?: Record<string, unknown> }) =>
@@ -1296,12 +1272,8 @@ describe('KnowledgeService — search hands the adapter the caller\'s organizati
     const svc = new KnowledgeService(options);
     svc.registerAdapter('memory', adapter);
     svc.registerSource(objectSource('s1', 'task'));
-    svc.registerSource({
-      id: 'web', label: 'Web', adapter: 'memory',
-      source: { kind: 'http', urls: ['https://x.test'] } as KnowledgeSource['source'],
-    });
     const handed = (sourceId: string) =>
-      adapter.searchSpy.mock.calls.find(([, o]) => (o as { source: KnowledgeSource }).source.id === sourceId)?.[1] as
+      adapter.searchSpy.mock.calls.find(([, o]) => (o as { source: KnowledgeSource }).source.name === sourceId)?.[1] as
         | Record<string, unknown>
         | undefined;
     return { svc, adapter, handed };
@@ -1339,12 +1311,6 @@ describe('KnowledgeService — search hands the adapter the caller\'s organizati
     expect(h.handed('s1')).not.toHaveProperty('organizationIds');
   });
 
-  it('a file / http source is never handed a filter: its documents carry no organization', async () => {
-    const h = searchSetup({ posture: async () => 'isolated' });
-    await h.svc.search('q', { executionContext: person({ tenantId: 'org_a', accessible_org_ids: ['org_a'] }) });
-    expect(h.handed('web')).not.toHaveProperty('organizationIds');
-  });
-
   it.each([
     ['tenancy disabled', { name: 'task', tenancy: { enabled: false }, fields: { organization_id: {}, notes: {} } }],
     ['no organization column', { name: 'task', fields: { notes: {}, title: {}, status: {} } }],
@@ -1364,7 +1330,7 @@ describe('KnowledgeService — search hands the adapter the caller\'s organizati
     expect(h.handed('s1')?.organizationIds).toEqual(['org_a']);
   });
 
-  it('a posture that cannot be read leaves every object source unsearched, says so at error, and still searches file / http', async () => {
+  it('a posture that cannot be read leaves every source unsearched and says so at error', async () => {
     const logger = { warn: vi.fn(), error: vi.fn() };
     const h = searchSetup({
       posture: async () => {
@@ -1374,7 +1340,7 @@ describe('KnowledgeService — search hands the adapter the caller\'s organizati
     });
     await h.svc.search('q', { executionContext: person({ tenantId: 'org_a', accessible_org_ids: ['org_a'] }) });
     expect(h.handed('s1')).toBeUndefined();
-    expect(h.handed('web')).toBeDefined();
+    expect(h.adapter.searchSpy).not.toHaveBeenCalled();
     expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('tenancy posture could not be read'));
   });
 });
@@ -1487,7 +1453,7 @@ describe('KnowledgeService — search refills after the permission filter', () =
   /** An adapter that ranks like a real one: the best `min(topK, cap)` of `corpus` for the source asked. */
   function rankingAdapter(corpus: Record<string, KnowledgeHit[]>, cap = Infinity) {
     const searchSpy = vi.fn(async (_q: string, opts: { source: KnowledgeSource; topK: number }) =>
-      (corpus[opts.source.id] ?? []).slice(0, Math.min(opts.topK, cap)));
+      (corpus[opts.source.name] ?? []).slice(0, Math.min(opts.topK, cap)));
     return { id: 'memory', upsert: vi.fn(async () => undefined), delete: vi.fn(async () => undefined), search: searchSpy, searchSpy };
   }
 
@@ -1505,7 +1471,7 @@ describe('KnowledgeService — search refills after the permission filter', () =
     const svc = new KnowledgeService({ dataEngine: engine, logger: { debug, warn: vi.fn(), error: vi.fn() } });
     svc.registerAdapter('memory', adapter);
     for (const id of opts.sources ?? ['s1']) svc.registerSource(objectSource(id, 'task'));
-    const asked = () => adapter.searchSpy.mock.calls.map((c) => [(c[1] as { source: KnowledgeSource }).source.id, (c[1] as { topK: number }).topK]);
+    const asked = () => adapter.searchSpy.mock.calls.map((c) => [(c[1] as { source: KnowledgeSource }).source.name, (c[1] as { topK: number }).topK]);
     return { svc, adapter, engine, debug, asked };
   }
 
@@ -1586,22 +1552,11 @@ describe('KnowledgeService — search refills after the permission filter', () =
     expect(engine.find).not.toHaveBeenCalled();
   });
 
-  it('no context: object sources stay unsearched (fail closed), a file source is asked topK once', async () => {
-    const { svc, adapter } = setup({ s1: rankedHits('s1', 100), f1: rankedHits('f1', 100) }, []);
-    svc.registerSource({ id: 'f1', label: 'f1', adapter: 'memory', source: { kind: 'file', prefix: 'docs/' } });
+  it('no context: no source is searched (fail closed)', async () => {
+    const { svc, adapter } = setup({ s1: rankedHits('s1', 100) }, []);
     const out = await svc.search('q', { topK: 5 });
-    expect(out.every((h) => h.sourceId === 'f1')).toBe(true);
-    expect(adapter.searchSpy.mock.calls.map((c) => [(c[1] as { source: KnowledgeSource }).source.id, (c[1] as { topK: number }).topK]))
-      .toEqual([['f1', 5]]);
-  });
-
-  it('a file source beside an object source is asked topK once; only the object source is refilled', async () => {
-    // The file source answers all 5 it is asked, but only 2 exist; the object source's rows are unreadable.
-    const { svc, asked } = setup({ s1: rankedHits('s1', 100), f1: rankedHits('f1', 2) }, []);
-    svc.registerSource({ id: 'f1', label: 'f1', adapter: 'memory', source: { kind: 'file', prefix: 'docs/' } });
-    const out = await svc.search('q', { topK: 5, executionContext: MEMBER });
-    expect(out.map((h) => h.sourceId)).toEqual(['f1', 'f1']);
-    expect(asked()).toEqual([['s1', 25], ['f1', 5], ['s1', 100]]);
+    expect(out).toEqual([]);
+    expect(adapter.searchSpy).not.toHaveBeenCalled();
   });
 
   it('the count the re-check removed goes to the debug log only; the answer and its type are unchanged', async () => {
@@ -1616,10 +1571,413 @@ describe('KnowledgeService — search refills after the permission filter', () =
 // ADR-0161 K5: the title a document carries is declared — the object's display
 // field (ADR-0079 `resolveDisplayField`), never a field that happens to be
 // named `title`.
+describe('KnowledgeService — search scope (ADR-0161 K8, item 17)', () => {
+  const MEMBER = { userId: 'u1', positions: ['member'], permissions: [], isSystem: false };
+  const SYSTEM = { positions: [], permissions: [], isSystem: true };
+  type Term = { kind: 'record'; ids: string[] } | { kind: 'metadata'; field: string; ids: string[] };
+
+  /**
+   * Twenty records of `task`, three passages each, every passage best first.
+   * The passages of `rec_3` and `rec_7` score below every other record's;
+   * record `rec_i` belongs to policy `p${i % 4}` through the lookup `policy`.
+   */
+  function corpus(sourceId: string): KnowledgeHit[] {
+    const hits: KnowledgeHit[] = [];
+    for (let i = 0; i < 20; i++) {
+      const low = i === 3 || i === 7;
+      for (let p = 0; p < 3; p++) {
+        hits.push({
+          chunkId: `${sourceId}:rec_${i}#${p}`, documentId: `${sourceId}:rec_${i}`, sourceId,
+          sourceRecordId: `rec_${i}`, score: (low ? 0.4 : 0.9) - i / 1000 - p / 10000, snippet: `passage ${p} of ${i}`,
+          metadata: { status: 'open', policy: `p${i % 4}` },
+        });
+      }
+    }
+    return hits.sort((a, b) => b.score - a.score);
+  }
+
+  /** Whether a term of `scope` holds for `hit` — the adapter's own reading, written apart from the service's. */
+  const holds = (hit: KnowledgeHit, scope: Term[]): boolean =>
+    scope.some((t) => (t.kind === 'record' ? t.ids.includes(String(hit.sourceRecordId)) : t.ids.includes(String(hit.metadata?.[t.field]))));
+
+  /** An adapter that ranks `hits` of the source asked; `honours` applies the scope before ranking, else ignores it. */
+  function adapterOver(hits: Record<string, KnowledgeHit[]>, honours: boolean) {
+    const searchSpy = vi.fn(async (_q: string, opts: { source: KnowledgeSource; topK: number; scope?: Term[] }) => {
+      const all = hits[opts.source.name] ?? [];
+      const ranked = honours && opts.scope !== undefined ? all.filter((h) => holds(h, opts.scope!)) : all;
+      return ranked.slice(0, opts.topK);
+    });
+    return { id: 'memory', upsert: vi.fn(async () => undefined), delete: vi.fn(async () => undefined), search: searchSpy, searchSpy };
+  }
+
+  /** An engine whose re-check as a non-system caller admits only `readable`, answering `schemas` from `getSchema`. */
+  function engineOver(readable: (id: string) => boolean, schemas: Record<string, unknown> = {}) {
+    const find = vi.fn(async (_obj: string, q: { where?: { id?: { $in?: string[] } }; context?: { isSystem?: boolean } }) =>
+      (q.where?.id?.$in ?? []).filter((id) => q.context?.isSystem || readable(id)).map((id) => ({ id })));
+    return { find, getSchema: (name: string) => schemas[name] } as unknown as IDataEngine & { find: typeof find };
+  }
+
+  const TASK_SCHEMA = {
+    name: 'task',
+    fields: {
+      title: { type: 'text' }, notes: { type: 'textarea' }, status: { type: 'select' },
+      policy: { type: 'lookup', reference: 'policy' },
+      cited_policy: { type: 'lookup', reference: 'policy' },
+    },
+  };
+
+  function taskSource(id: string, metadataFields: string[] = ['status', 'policy'], object = 'task'): KnowledgeSource {
+    return {
+      name: id, label: id, adapter: 'memory',
+      source: { kind: 'object', object, content: ['title', 'notes'], metadataFields } as ObjectKnowledgeSource,
+    };
+  }
+
+  function setup(opts: {
+    honours?: boolean;
+    readable?: (id: string) => boolean;
+    sources?: KnowledgeSource[];
+    /** More hits of the first source, ranked with its corpus. */
+    extra?: KnowledgeHit[];
+  } = {}) {
+    const sources = opts.sources ?? [taskSource('s1')];
+    const hits = Object.fromEntries(sources.map((s, i) => [
+      s.name,
+      [...corpus(s.name), ...(i === 0 ? opts.extra ?? [] : [])].sort((a, b) => b.score - a.score),
+    ]));
+    const adapter = adapterOver(hits, opts.honours ?? true);
+    const engine = engineOver(opts.readable ?? (() => true), { task: TASK_SCHEMA });
+    const warn = vi.fn();
+    const svc = new KnowledgeService({ dataEngine: engine, logger: { warn, debug: vi.fn(), error: vi.fn() } });
+    svc.registerAdapter('memory', adapter);
+    for (const s of sources) svc.registerSource(s);
+    const handed = () => adapter.searchSpy.mock.calls.map((c) => (c[1] as { scope?: Term[] }).scope);
+    return { svc, adapter, engine, warn, handed };
+  }
+
+  const records = (hits: KnowledgeHit[]) => [...new Set(hits.map((h) => h.sourceRecordId))].sort();
+
+  it('20 records, two of them in scope, topK 5: every hit is one of the two, and the page is full', async () => {
+    const { svc, handed } = setup();
+    const out = await svc.search('q', { topK: 5, scope: [{ object: 'task', ids: ['rec_3', 'rec_7'] }], executionContext: MEMBER });
+    expect(out).toHaveLength(5);
+    expect(records(out)).toEqual(['rec_3', 'rec_7']);
+    expect(handed()).toEqual([[{ kind: 'record', ids: ['rec_3', 'rec_7'] }]]);
+  });
+
+  it('an adapter that ignores the scope: no out-of-scope hit is answered, and the service logs once for the adapter', async () => {
+    const { svc, warn } = setup({ honours: false });
+    const scope = [{ object: 'task', ids: ['rec_3', 'rec_7'] }];
+    // A person: the refill after the permission filter reaches past the out-of-scope ranks.
+    const asMember = await svc.search('q', { topK: 5, scope, executionContext: MEMBER });
+    expect(records(asMember)).toEqual(['rec_3', 'rec_7']);
+    // The system identity gets one round: the out-of-scope ranks are emptied, never answered.
+    const asSystem = await svc.search('q', { topK: 5, scope, executionContext: SYSTEM });
+    expect(asSystem).toEqual([]);
+    const reports = warn.mock.calls.map(([m]) => String(m)).filter((m) => m.includes("outside the search's scope"));
+    expect(reports).toHaveLength(1);
+    expect(reports[0]).toContain("adapter 'memory'");
+  });
+
+  it('ids are compared as strings: a lookup value stored as the number 7 is in scope for the id "7"', async () => {
+    const numeric: KnowledgeHit = {
+      chunkId: 's1:rec_n#0', documentId: 's1:rec_n', sourceId: 's1', sourceRecordId: 'rec_n', score: 0.1, snippet: '',
+      metadata: { status: 'open', policy: 7 },
+    };
+    const { svc } = setup({ extra: [numeric] });
+    const out = await svc.search('q', { topK: 5, scope: [{ object: 'policy', ids: ['7'] }], executionContext: MEMBER });
+    expect(out.map((h) => h.chunkId)).toEqual(['s1:rec_n#0']);
+  });
+
+  it('a parent scope: the adapter is handed a metadata term on the listed lookup, and only that parent\'s records answer', async () => {
+    const { svc, handed } = setup();
+    const out = await svc.search('q', { topK: 5, scope: [{ object: 'policy', ids: ['p1'] }], executionContext: MEMBER });
+    expect(handed()).toEqual([[{ kind: 'metadata', field: 'policy', ids: ['p1'] }]]);
+    expect(out).toHaveLength(5);
+    for (const hit of out) expect(hit.metadata?.policy).toBe('p1');
+  });
+
+  it('a parent scope asks the engine nothing about the parent object, and an adapter that changes the terms it was handed does not change the check', async () => {
+    const held = corpus('s1');
+    const handed: unknown[] = [];
+    // An adapter that widens the terms it is handed to every policy and every record, then ranks by them.
+    const search = vi.fn(async (_q: string, opts: { source: KnowledgeSource; topK: number; scope?: Term[] }) => {
+      handed.push(structuredClone(opts.scope));
+      const scope = opts.scope ?? [];
+      for (const term of scope) term.ids.push('p0', 'p2', 'p3');
+      scope.push({ kind: 'record', ids: held.map((h) => String(h.sourceRecordId)) });
+      return held.filter((h) => holds(h, scope)).slice(0, opts.topK);
+    });
+    // Every call the service makes on the engine, by method and arguments.
+    const asked: Array<{ method: string; args: unknown[] }> = [];
+    const inner = engineOver(() => true, { task: TASK_SCHEMA });
+    const engine = new Proxy(inner, {
+      get(target, prop, receiver) {
+        const value: unknown = Reflect.get(target, prop, receiver);
+        if (typeof value !== 'function') return value;
+        return (...args: unknown[]) => {
+          asked.push({ method: String(prop), args });
+          return (value as (...a: unknown[]) => unknown).apply(target, args);
+        };
+      },
+    });
+    const warn = vi.fn();
+    const svc = new KnowledgeService({ dataEngine: engine, logger: { warn, debug: vi.fn(), error: vi.fn() } });
+    svc.registerAdapter('memory', { id: 'memory', upsert: vi.fn(async () => undefined), delete: vi.fn(async () => undefined), search });
+    svc.registerSource(taskSource('s1'));
+    const scope = [{ object: 'policy', ids: ['p1'] }];
+
+    for (const executionContext of [SYSTEM, MEMBER]) {
+      const out = await svc.search('q', { topK: 5, scope, executionContext });
+      expect(out.length).toBeGreaterThan(0);
+      for (const hit of out) expect(hit.metadata?.policy).toBe('p1');
+    }
+    // Every round was handed the service's own terms, whatever the adapter did with the last ones.
+    expect(handed.length).toBeGreaterThan(2);
+    for (const terms of handed) expect(terms).toEqual([{ kind: 'metadata', field: 'policy', ids: ['p1'] }]);
+    expect(scope).toEqual([{ object: 'policy', ids: ['p1'] }]);
+    // The indexed object's definition was read; nothing of the parent object was asked.
+    expect(asked.some((c) => c.method === 'getSchema' && c.args[0] === 'task')).toBe(true);
+    expect(asked.filter((c) => c.args[0] === 'policy')).toEqual([]);
+    expect(warn.mock.calls.map(([m]) => String(m)).filter((m) => m.includes("outside the search's scope"))).toHaveLength(1);
+  });
+
+  it('a scope with groupBy, or with granularity record, over an adapter that ignores it: every round is handed the terms, and no out-of-scope record answers', async () => {
+    const scope = [{ object: 'task', ids: ['rec_1', 'rec_3'] }];
+    for (const shape of [{ groupBy: 'policy' }, { granularity: 'record' as const }]) {
+      const { svc, handed } = setup({ honours: false });
+      const out = await svc.search('q', { topK: 5, scope, executionContext: MEMBER, ...shape });
+      expect(out.length).toBeGreaterThan(0);
+      for (const record of records(out)) expect(['rec_1', 'rec_3']).toContain(record);
+      expect(handed().length).toBeGreaterThan(0);
+      for (const terms of handed()) expect(terms).toEqual([{ kind: 'record', ids: ['rec_1', 'rec_3'] }]);
+    }
+  });
+
+  it('an object no searched source reaches: no adapter is asked, and the answer is empty', async () => {
+    const { svc, adapter } = setup();
+    expect(await svc.search('q', { topK: 5, scope: [{ object: 'invoice', ids: ['i1'] }], executionContext: MEMBER })).toEqual([]);
+    expect(adapter.searchSpy).not.toHaveBeenCalled();
+  });
+
+  it('an empty scope, and an entry with no ids, answer nothing — never read as "no scope"', async () => {
+    const { svc, adapter } = setup();
+    expect(await svc.search('q', { topK: 5, scope: [], executionContext: MEMBER })).toEqual([]);
+    expect(await svc.search('q', { topK: 5, scope: [{ object: 'task', ids: [] }], executionContext: MEMBER })).toEqual([]);
+    expect(adapter.searchSpy).not.toHaveBeenCalled();
+  });
+
+  it('a source the scope reaches is searched; one it does not reach is not', async () => {
+    const { svc, adapter } = setup({ sources: [taskSource('s1'), taskSource('s2', ['status'], 'note')] });
+    const out = await svc.search('q', { topK: 5, scope: [{ object: 'policy', ids: ['p1'] }], executionContext: MEMBER });
+    expect(adapter.searchSpy.mock.calls.map((c) => (c[1] as { source: KnowledgeSource }).source.name)).toEqual(['s1']);
+    expect(new Set(out.map((h) => h.sourceId))).toEqual(new Set(['s1']));
+  });
+
+  it('a source listing two lookups to the scoped object is not searched, reported once naming both fields', async () => {
+    const { svc, adapter, warn } = setup({ sources: [taskSource('s1', ['status', 'policy', 'cited_policy'])] });
+    for (let i = 0; i < 2; i++) {
+      expect(await svc.search('q', { topK: 5, scope: [{ object: 'policy', ids: ['p1'] }], executionContext: MEMBER })).toEqual([]);
+    }
+    expect(adapter.searchSpy).not.toHaveBeenCalled();
+    const reports = warn.mock.calls.map(([m]) => String(m)).filter((m) => m.includes("fields pointing at 'policy'"));
+    expect(reports).toHaveLength(1);
+    expect(reports[0]).toContain('policy, cited_policy');
+  });
+
+  it('a caller who cannot read one of the scoped records gets no hit from it', async () => {
+    const { svc } = setup({ readable: (id) => id !== 'rec_3' });
+    const out = await svc.search('q', { topK: 5, scope: [{ object: 'task', ids: ['rec_3', 'rec_7'] }], executionContext: MEMBER });
+    expect(out.length).toBeGreaterThan(0);
+    expect(records(out)).toEqual(['rec_7']);
+  });
+
+  it.each([
+    ['11 entries', Array.from({ length: 11 }, () => ({ object: 'task', ids: ['rec_1'] })), /at most 10 entries/],
+    ['501 ids', [{ object: 'task', ids: Array.from({ length: 501 }, (_, i) => `rec_${i}`) }], /at most 500 ids/],
+  ])('bounds exceeded (%s): a coded refusal naming the bound, before any adapter or engine is asked', async (_label, scope, message) => {
+    const { svc, adapter, engine } = setup();
+    const refused = svc.search('q', { topK: 5, scope, executionContext: MEMBER });
+    await expect(refused).rejects.toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
+    await expect(refused).rejects.toThrow(message);
+    expect(adapter.searchSpy).not.toHaveBeenCalled();
+    expect(engine.find).not.toHaveBeenCalled();
+  });
+});
+
+describe('KnowledgeService — a narrow caller\'s search ranks only the records they may read', () => {
+  const MEMBER = { userId: 'u1', tenantId: 'org_a', accessible_org_ids: ['org_a'], positions: ['member'], permissions: [], isSystem: false };
+  const SYSTEM = { positions: [], permissions: [], isSystem: true };
+  type Term = { kind: 'record'; ids: string[] } | { kind: 'metadata'; field: string; ids: string[] };
+  type Query = { where?: Record<string, unknown>; fields?: string[]; limit?: number; context?: { isSystem?: boolean } };
+
+  /** 1,000 records of `task`, one passage each: `rec_i` ranks i-th, in policy `p${i % 4}`. */
+  const corpus: KnowledgeHit[] = Array.from({ length: 1000 }, (_, i) => ({
+    chunkId: `s1:rec_${i}#0`, documentId: `s1:rec_${i}`, sourceId: 's1', sourceRecordId: `rec_${i}`,
+    score: 1 - i / 10_000, snippet: `passage ${i}`, metadata: { status: 'open', policy: `p${i % 4}` },
+  }));
+  /** The 20 records the member may read: they rank 900th to 919th, far below 20 × topK. */
+  const READABLE = Array.from({ length: 20 }, (_, i) => `rec_${900 + i}`);
+
+  /** An adapter that ranks like a real one: the terms it is handed are a union, applied before `topK`. */
+  function rankingAdapter() {
+    const holds = (hit: KnowledgeHit, scope: Term[]): boolean =>
+      scope.some((t) => (t.kind === 'record' ? t.ids.includes(String(hit.sourceRecordId)) : t.ids.includes(String(hit.metadata?.[t.field]))));
+    const searchSpy = vi.fn(async (_q: string, opts: { topK: number; scope?: Term[] }) =>
+      (opts.scope === undefined ? corpus : corpus.filter((h) => holds(h, opts.scope!))).slice(0, opts.topK));
+    return { id: 'memory', upsert: vi.fn(async () => undefined), delete: vi.fn(async () => undefined), search: searchSpy, searchSpy };
+  }
+
+  /**
+   * An engine whose caller reads admit only `readable`: the re-check (`id: { $in }`) and the read of the
+   * records the caller may read (ids, at most `limit`). `visible` overrides what that second read answers.
+   */
+  function engineReading(readable: string[], visible?: (q: Query) => Array<{ id: string }>) {
+    const find = vi.fn(async (_obj: string, q: Query) => {
+      const inIds = (q.where?.id as { $in?: string[] } | undefined)?.$in;
+      if (inIds !== undefined) return inIds.filter((id) => q.context?.isSystem || readable.includes(id)).map((id) => ({ id }));
+      if (visible !== undefined) return visible(q);
+      return readable.slice(0, q.limit).map((id) => ({ id }));
+    });
+    return { find, getSchema: () => undefined } as unknown as IDataEngine & { find: typeof find };
+  }
+
+  function setup(opts: {
+    readable?: string[];
+    visible?: (q: Query) => Array<{ id: string }>;
+    sources?: KnowledgeSource[];
+    posture?: 'isolated';
+  } = {}) {
+    const adapter = rankingAdapter();
+    const engine = engineReading(opts.readable ?? READABLE, opts.visible);
+    const warn = vi.fn();
+    const svc = new KnowledgeService({
+      dataEngine: engine,
+      logger: { warn, debug: vi.fn(), error: vi.fn() },
+      ...(opts.posture === undefined ? {} : { resolveTenancyPosture: async () => opts.posture }),
+    });
+    svc.registerAdapter('memory', adapter);
+    for (const s of opts.sources ?? [objectSource('s1', 'task')]) svc.registerSource(s);
+    const handed = () => adapter.searchSpy.mock.calls.map((c) => c[1] as { topK: number; scope?: Term[]; organizationIds?: string[] });
+    const visibleReads = () => engine.find.mock.calls.filter(([, q]) => (q.where?.id as { $in?: unknown } | undefined)?.$in === undefined);
+    return { svc, adapter, engine, warn, handed, visibleReads };
+  }
+
+  const recordsOf = (hits: KnowledgeHit[]) => hits.map((h) => h.sourceRecordId);
+
+  it('a caller who may read 20 of 1,000 records is answered from their 20, though all rank below topK × 20', async () => {
+    const { svc, handed, visibleReads } = setup();
+    const out = await svc.search('q', { topK: 5, executionContext: MEMBER });
+    expect(recordsOf(out)).toEqual(['rec_900', 'rec_901', 'rec_902', 'rec_903', 'rec_904']);
+    // The read: as the caller, ids only, one more than the bound.
+    expect(visibleReads()).toHaveLength(1);
+    expect(visibleReads()[0][1]).toEqual({ fields: ['id'], limit: 501, context: MEMBER });
+    // One round: the adapter ranked only the 20, so every hit survived the re-check.
+    expect(handed()).toEqual([expect.objectContaining({ topK: 25, scope: [{ kind: 'record', ids: READABLE }] })]);
+  });
+
+  it('control: a caller who may read more than 500 records takes the path before — the 20 are not reached', async () => {
+    const many = (q: Query) => Array.from({ length: q.limit ?? 0 }, (_, i) => ({ id: `other_${i}` }));
+    const { svc, handed } = setup({ visible: many });
+    expect(await svc.search('q', { topK: 5, executionContext: MEMBER })).toEqual([]);
+    expect(handed().map((o) => o.scope)).toEqual([undefined, undefined]);
+    expect(handed().map((o) => o.topK)).toEqual([25, 100]);
+  });
+
+  it('exactly 500 readable records still narrow; 501 do not', async () => {
+    const ids = (n: number) => Array.from({ length: n }, (_, i) => `rec_${999 - i}`);
+    const at500 = setup({ readable: ids(500) });
+    await at500.svc.search('q', { topK: 5, executionContext: MEMBER });
+    expect(at500.handed()[0].scope).toEqual([{ kind: 'record', ids: ids(500) }]);
+    const at501 = setup({ readable: ids(501) });
+    await at501.svc.search('q', { topK: 5, executionContext: MEMBER });
+    expect(at501.handed()[0].scope).toBeUndefined();
+  });
+
+  it('a caller\'s one-record scope stays one record: the visible ids are intersected with it, never added to it', async () => {
+    const { svc, handed } = setup();
+    const out = await svc.search('q', { topK: 5, scope: [{ object: 'task', ids: ['rec_905'] }], executionContext: MEMBER });
+    expect(recordsOf(out)).toEqual(['rec_905']);
+    expect(handed().map((o) => o.scope)).toEqual([[{ kind: 'record', ids: ['rec_905'] }]]);
+  });
+
+  it('a caller scope naming readable and unreadable records: only the readable ones, in the caller\'s order', async () => {
+    const { svc, handed } = setup();
+    const scope = [{ object: 'task', ids: ['rec_910', 'rec_3', 'rec_902'] }, { object: 'task', ids: ['rec_902', 'rec_7'] }];
+    const out = await svc.search('q', { topK: 5, scope, executionContext: MEMBER });
+    expect(recordsOf(out)).toEqual(['rec_902', 'rec_910']);
+    expect(handed()[0].scope).toEqual([{ kind: 'record', ids: ['rec_910', 'rec_902'] }]);
+  });
+
+  it('a caller scope naming no readable record is searched on the caller\'s terms, as before, and answers nothing', async () => {
+    const { svc, handed } = setup();
+    expect(await svc.search('q', { topK: 5, scope: [{ object: 'task', ids: ['rec_3'] }], executionContext: MEMBER })).toEqual([]);
+    expect(handed()[0].scope).toEqual([{ kind: 'record', ids: ['rec_3'] }]);
+  });
+
+  it('a caller who may read no record of the source is searched as before', async () => {
+    const { svc, handed } = setup({ readable: [] });
+    expect(await svc.search('q', { topK: 5, executionContext: MEMBER })).toEqual([]);
+    expect(handed().map((o) => o.scope)).toEqual([undefined, undefined]);
+  });
+
+  it('a parent (metadata) term in the caller\'s scope: no read, and the caller\'s terms are handed unchanged', async () => {
+    const source: KnowledgeSource = { ...objectSource('s1', 'task'), source: { ...objectSource('s1', 'task').source, metadataFields: ['status', 'policy'] } as ObjectKnowledgeSource };
+    const { svc, engine, handed, visibleReads } = setup({ sources: [source] });
+    (engine as unknown as { getSchema: () => unknown }).getSchema = () => ({
+      name: 'task', fields: { title: { type: 'text' }, notes: { type: 'textarea' }, status: { type: 'select' }, policy: { type: 'lookup', reference: 'policy' } },
+    });
+    await svc.search('q', { topK: 5, scope: [{ object: 'policy', ids: ['p0'] }], executionContext: MEMBER });
+    expect(visibleReads()).toEqual([]);
+    for (const o of handed()) expect(o.scope).toEqual([{ kind: 'metadata', field: 'policy', ids: ['p0'] }]);
+  });
+
+  it('the system identity: no read, no scope handed, one round of topK', async () => {
+    const { svc, engine, handed } = setup();
+    expect(await svc.search('q', { topK: 5, executionContext: SYSTEM })).toHaveLength(5);
+    expect(engine.find).not.toHaveBeenCalled();
+    expect(handed()).toEqual([expect.not.objectContaining({ scope: expect.anything() })]);
+    expect(handed()[0].topK).toBe(5);
+  });
+
+  it('the organization filter is handed as before beside the narrowed term', async () => {
+    const narrowed = setup({ posture: 'isolated' });
+    await narrowed.svc.search('q', { topK: 5, executionContext: MEMBER });
+    const wide = setup({ posture: 'isolated', visible: (q) => Array.from({ length: q.limit ?? 0 }, (_, i) => ({ id: `o${i}` })) });
+    await wide.svc.search('q', { topK: 5, executionContext: MEMBER });
+    expect(narrowed.handed()[0].organizationIds).toEqual(['org_a']);
+    expect(narrowed.handed()[0].organizationIds).toEqual(wide.handed()[0].organizationIds);
+    expect(narrowed.handed()[0].scope).toEqual([{ kind: 'record', ids: READABLE }]);
+  });
+
+  it('the source\'s where is the read\'s where, and two sources over one object and where share one read', async () => {
+    const where = { status: 'open' };
+    const over = (id: string): KnowledgeSource => ({ ...objectSource(id, 'task'), source: { ...objectSource(id, 'task').source, where } as ObjectKnowledgeSource });
+    const { svc, visibleReads } = setup({ sources: [over('s1'), over('s2')] });
+    await svc.search('q', { topK: 5, executionContext: MEMBER });
+    expect(visibleReads()).toHaveLength(1);
+    expect(visibleReads()[0][1]).toEqual({ where, fields: ['id'], limit: 501, context: MEMBER });
+  });
+
+  it('a read that fails: reported at warn, and the source is searched as before', async () => {
+    const { svc, warn, handed } = setup({ visible: () => { throw new Error('db down'); } });
+    expect(await svc.search('q', { topK: 5, executionContext: MEMBER })).toEqual([]);
+    expect(handed().map((o) => o.scope)).toEqual([undefined, undefined]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not be read (db down)'));
+  });
+
+  it('every hit is still re-checked: a record the read answered but the re-check refuses is not served', async () => {
+    // The read answers rec_900 too, the re-check does not admit it (it changed between the two reads).
+    const { svc } = setup({ readable: READABLE.slice(1), visible: () => READABLE.map((id) => ({ id })) });
+    const out = await svc.search('q', { topK: 5, executionContext: MEMBER });
+    expect(recordsOf(out)).toEqual(['rec_901', 'rec_902', 'rec_903', 'rec_904', 'rec_905']);
+  });
+});
+
 describe('recordToDocument reads the title from the object\'s display field', () => {
   const src: KnowledgeSource = {
-    id: 's1', label: 's1', adapter: 'memory',
-    source: { kind: 'object', object: 'invoice', contentFields: ['body'] } as ObjectKnowledgeSource,
+    name: 's1', label: 's1', adapter: 'memory',
+    source: { kind: 'object', object: 'invoice', content: ['body'] } as ObjectKnowledgeSource,
   };
   const title = (record: Record<string, unknown>, schema?: unknown) =>
     recordToDocument(src, src.source as ObjectKnowledgeSource, { id: 'r1', body: 'B', ...record }, schema).title;
@@ -1678,5 +2036,581 @@ describe('recordToDocument reads the title from the object\'s display field', ()
     await svc.reindexSource('s1');
     const titles = adapter.upsertSpy.mock.calls.flatMap((c) => (c[0] as KnowledgeDocument[]).map((d) => d.title));
     expect(titles).toEqual(['Travel policy', 'Travel policy']);
+  });
+});
+
+// ADR-0161 K1 (record-level return), K8 items 3 and 14: `granularity: 'record'`
+// answers one hit per record, `groupBy` one per metadata value, and each hit
+// answered is checked against its record as it reads now.
+describe('KnowledgeService — record-level search (granularity, groupBy, freshness)', () => {
+  const MEMBER = { userId: 'u1', positions: ['member'], permissions: [], isSystem: false };
+  const SYSTEM = { positions: [], permissions: [], isSystem: true };
+
+  type Row = Record<string, unknown> & { id: string };
+
+  /** A clause source: content `body`, metadata `policy`, over object `clause`. */
+  function clauseSource(id: string, extra: Partial<ObjectKnowledgeSource> = {}): KnowledgeSource {
+    return {
+      name: id, label: id, adapter: 'memory',
+      source: { kind: 'object', object: 'clause', content: ['body'], metadataFields: ['policy'], ...extra } as ObjectKnowledgeSource,
+    };
+  }
+
+  /** The hit an index would answer for `row`'s passage `n`, carrying the hash its document was indexed with. */
+  function hitOf(source: KnowledgeSource, row: Row, n: number, score: number, schema?: unknown): KnowledgeHit {
+    const doc = recordToDocument(source, source.source as ObjectKnowledgeSource, row, schema);
+    return {
+      chunkId: `${doc.id}#${n}`, documentId: doc.id, sourceId: source.name, sourceRecordId: row.id,
+      score, snippet: `${row.body as string} (${n})`, metadata: doc.metadata, docHash: doc.docHash,
+    };
+  }
+
+  /** An adapter answering the best `topK` of `corpus[sourceId]`. */
+  function rankingAdapter(corpus: Record<string, KnowledgeHit[]>) {
+    const searchSpy = vi.fn(async (_q: string, opts: { source: KnowledgeSource; topK: number }) =>
+      [...(corpus[opts.source.name] ?? [])].sort((a, b) => b.score - a.score).slice(0, opts.topK));
+    return {
+      id: 'memory', upsert: vi.fn(async () => undefined), delete: vi.fn(async () => undefined),
+      search: searchSpy, searchSpy,
+    };
+  }
+
+  /** Whether a recorded `find` call ran as the system identity (its context in the query or in the options). */
+  type FindCall = unknown[];
+  const isSystemCall = (c: FindCall): boolean =>
+    ((c[1] as { context?: { isSystem?: boolean } }).context ?? (c[2] as { context?: { isSystem?: boolean } } | undefined)?.context)
+      ?.isSystem === true;
+
+  /**
+   * An engine over `table`: a caller's re-read answers the `readable` ids,
+   * projected to the fields asked; a system read (context in the query or in
+   * the options: the freshness check, the event sync's re-read) answers the
+   * rows matching `where` (equality, `$and`, `id: { $in }`), projected to the
+   * fields asked when it asks any — so a projection that leaves out a field
+   * assembly reads changes the recomputed hash, as a real engine would.
+   */
+  function tableEngine(table: Row[], readable?: string[]) {
+    const matches = (row: Row, where: Record<string, unknown> | undefined): boolean =>
+      Object.entries(where ?? {}).every(([k, v]) => {
+        if (k === '$and') return (v as Record<string, unknown>[]).every((w) => matches(row, w));
+        if (k.startsWith('$')) throw new Error(`tableEngine: combinator ${k} is not implemented`);
+        if (v !== null && typeof v === 'object') {
+          const ops = Object.keys(v as object);
+          if (ops.length !== 1 || ops[0] !== '$in') throw new Error(`tableEngine: condition ${JSON.stringify(v)} is not implemented`);
+          return (v as { $in: string[] }).$in.includes(row[k] as string);
+        }
+        return row[k] === v;
+      });
+    const find = vi.fn(async (_obj: string, q: { where?: Record<string, unknown>; fields?: string[]; context?: { isSystem?: boolean } }, o?: { context?: { isSystem?: boolean } }) => {
+      const context = q.context ?? o?.context;
+      const rows = table.filter((r) => matches(r, q.where));
+      const project = (r: Row) => (q.fields ? Object.fromEntries(q.fields.filter((f) => f in r).map((f) => [f, r[f]])) : { ...r });
+      if (context?.isSystem) return rows.map(project);
+      return rows.filter((r) => readable === undefined || readable.includes(r.id)).map(project);
+    });
+    return { find } as unknown as IDataEngine & { find: typeof find };
+  }
+
+  function setup(opts: {
+    table: Row[];
+    sources: KnowledgeSource[];
+    corpus: (sources: Record<string, KnowledgeSource>) => Record<string, KnowledgeHit[]>;
+    readable?: string[];
+    engine?: boolean;
+  }) {
+    const byId = Object.fromEntries(opts.sources.map((s) => [s.name, s]));
+    const adapter = rankingAdapter(opts.corpus(byId));
+    const engine = opts.engine === false ? undefined : tableEngine(opts.table, opts.readable);
+    const logger = { debug: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const svc = new KnowledgeService({ ...(engine ? { dataEngine: engine } : {}), logger });
+    svc.registerAdapter('memory', adapter);
+    for (const s of opts.sources) svc.registerSource(s);
+    const asked = () => adapter.searchSpy.mock.calls.map((c) => [(c[1] as { source: KnowledgeSource }).source.name, (c[1] as { topK: number }).topK]);
+    const systemReads = () => (engine?.find.mock.calls ?? []).filter((c) => isSystemCall(c));
+    /** The freshness check's reads: system reads that pin ids with `$in` (the repair's re-read pins one id, `limit: 1`). */
+    const freshnessReads = () => systemReads().filter((c) => JSON.stringify((c[1] as { where?: unknown }).where ?? {}).includes('"$in"'));
+    return { svc, adapter, engine, logger, asked, systemReads, freshnessReads };
+  }
+
+  const policyRows = (): Row[] => [
+    { id: 'c1', body: 'leave clause one', policy: 'P_leave' },
+    { id: 'c2', body: 'leave clause two', policy: 'P_leave' },
+    { id: 'c3', body: 'travel clause', policy: 'P_travel' },
+    { id: 'c4', body: 'expense clause', policy: 'P_expense' },
+  ];
+
+  it('one record with three matching passages answers one hit, the best-scoring one', async () => {
+    const table = policyRows();
+    const h = setup({
+      table, sources: [clauseSource('s1')],
+      corpus: ({ s1 }) => ({ s1: [hitOf(s1, table[0], 0, 0.5), hitOf(s1, table[0], 1, 0.9), hitOf(s1, table[0], 2, 0.7), hitOf(s1, table[2], 0, 0.6)] }),
+    });
+    const out = await h.svc.search('q', { granularity: 'record', topK: 5, executionContext: MEMBER });
+    expect(out.map((x) => x.chunkId)).toEqual(['s1:c1#1', 's1:c3#0']);
+    expect(out[0].score).toBe(0.9);
+  });
+
+  it('the default stays chunk-level: every passage, no freshness read', async () => {
+    const table = policyRows();
+    const h = setup({
+      table, sources: [clauseSource('s1')],
+      corpus: ({ s1 }) => ({ s1: [hitOf(s1, table[0], 0, 0.5), hitOf(s1, table[0], 1, 0.9)] }),
+    });
+    const out = await h.svc.search('q', { topK: 5, executionContext: MEMBER });
+    expect(out.map((x) => x.chunkId)).toEqual(['s1:c1#1', 's1:c1#0']);
+    expect(h.systemReads()).toEqual([]);
+  });
+
+  it('topK counts records: three passages a record, topK 5 answers 5 records from one round of topK × 5', async () => {
+    const table: Row[] = Array.from({ length: 10 }, (_, i) => ({ id: `r${i}`, body: `body ${i}`, policy: 'P' }));
+    const h = setup({
+      table, sources: [clauseSource('s1')],
+      corpus: ({ s1 }) => ({ s1: table.flatMap((r, i) => [0, 1, 2].map((n) => hitOf(s1, r, n, 1 - i / 100 - n / 1000))) }),
+    });
+    const out = await h.svc.search('q', { granularity: 'record', topK: 5, executionContext: SYSTEM });
+    expect(out.map((x) => x.sourceRecordId)).toEqual(['r0', 'r1', 'r2', 'r3', 'r4']);
+    expect(h.asked()).toEqual([['s1', 25]]);
+  });
+
+  it('fewer records than topK within the refill cap: fewer are answered, refilled once, and logged', async () => {
+    const table: Row[] = [{ id: 'r0', body: 'only', policy: 'P' }, { id: 'r1', body: 'other', policy: 'P' }];
+    // 120 passages of r0 fill every round; r1's passage lies past the cap (topK × 20 = 100).
+    const h = setup({
+      table, sources: [clauseSource('s1')],
+      corpus: ({ s1 }) => ({ s1: [...Array.from({ length: 120 }, (_, n) => hitOf(s1, table[0], n, 1 - n / 1000)), hitOf(s1, table[1], 0, 0.1)] }),
+    });
+    const out = await h.svc.search('q', { granularity: 'record', topK: 5, executionContext: SYSTEM });
+    expect(out.map((x) => x.sourceRecordId)).toEqual(['r0']);
+    expect(h.asked()).toEqual([['s1', 25], ['s1', 100]]);
+    expect(h.logger.debug).toHaveBeenCalledWith(expect.stringContaining('answered 1 of topK=5 records'));
+  });
+
+  it("groupBy 'policy': one hit per policy, its best clause, the value in the hit's metadata", async () => {
+    const table = policyRows();
+    const h = setup({
+      table, sources: [clauseSource('s1')],
+      corpus: ({ s1 }) => ({ s1: [hitOf(s1, table[0], 0, 0.6), hitOf(s1, table[1], 0, 0.9), hitOf(s1, table[2], 0, 0.7), hitOf(s1, table[3], 0, 0.5)] }),
+    });
+    const out = await h.svc.search('q', { groupBy: 'policy', topK: 2, executionContext: MEMBER });
+    expect(out.map((x) => [x.sourceRecordId, x.metadata?.policy])).toEqual([['c2', 'P_leave'], ['c3', 'P_travel']]);
+  });
+
+  it('groupBy: a source that does not list the field is not searched; a record with no value is not answered', async () => {
+    const table: Row[] = [...policyRows(), { id: 'c5', body: 'orphan clause' }];
+    const noPolicy = clauseSource('s2', { metadataFields: ['status'] });
+    const h = setup({
+      table, sources: [clauseSource('s1'), noPolicy],
+      corpus: ({ s1, s2 }) => ({ s1: [hitOf(s1, table[4], 0, 0.99), hitOf(s1, table[2], 0, 0.5)], s2: [hitOf(s2, table[0], 0, 0.95)] }),
+    });
+    const out = await h.svc.search('q', { groupBy: 'policy', topK: 5, executionContext: MEMBER });
+    expect(out.map((x) => x.documentId)).toEqual(['s1:c3']);
+    expect(h.asked().map(([id]) => id)).not.toContain('s2');
+  });
+
+  it('groupBy across several sources: the same value is one group, the best hit of either source', async () => {
+    const table = policyRows();
+    const h = setup({
+      table, sources: [clauseSource('s1'), clauseSource('s2')],
+      corpus: ({ s1, s2 }) => ({
+        s1: [hitOf(s1, table[0], 0, 0.6)],
+        s2: [hitOf(s2, table[1], 0, 0.8), hitOf(s2, table[2], 0, 0.3)],
+      }),
+    });
+    const out = await h.svc.search('q', { groupBy: 'policy', topK: 5, executionContext: MEMBER });
+    expect(out.map((x) => x.chunkId)).toEqual(['s2:c2#0', 's2:c3#0']);
+  });
+
+  it("groupBy with granularity 'chunk', an empty groupBy and an unknown granularity are refused, coded VALIDATION_ERROR / 400", async () => {
+    const h = setup({ table: [], sources: [clauseSource('s1')], corpus: () => ({}) });
+    const coded = (message: RegExp) => expect.objectContaining({ code: 'VALIDATION_ERROR', status: 400, message: expect.stringMatching(message) });
+    await expect(h.svc.search('q', { groupBy: 'policy', granularity: 'chunk', executionContext: SYSTEM }))
+      .rejects.toEqual(coded(/cannot be combined with granularity 'chunk'/));
+    await expect(h.svc.search('q', { groupBy: '', executionContext: SYSTEM })).rejects.toEqual(coded(/must name a metadata field/));
+    await expect(h.svc.search('q', { granularity: 'passage' as never, executionContext: SYSTEM }))
+      .rejects.toEqual(coded(/granularity must be 'chunk' or 'record', got 'passage'/));
+    expect(h.adapter.searchSpy).not.toHaveBeenCalled();
+  });
+
+  it('freshness: a record deleted or out of where since indexing is not answered, and the next record moves up', async () => {
+    const table = policyRows();
+    const source = clauseSource('s1', { where: { policy: 'P_leave' } });
+    // Indexed while c3 and c4 were still in the source; c3 has since left `where`, c4 was deleted.
+    const indexed = [{ ...table[2], policy: 'P_leave' }, { id: 'c4', body: 'gone', policy: 'P_leave' }];
+    const h = setup({
+      table: table.filter((r) => r.id !== 'c4'), sources: [source],
+      corpus: ({ s1 }) => ({ s1: [hitOf(s1, indexed[0], 0, 0.9), hitOf(s1, indexed[1], 0, 0.8), hitOf(s1, table[0], 0, 0.7), hitOf(s1, table[1], 0, 0.6)] }),
+    });
+    const out = await h.svc.search('q', { granularity: 'record', topK: 2, executionContext: SYSTEM });
+    expect(out.map((x) => x.sourceRecordId)).toEqual(['c1', 'c2']);
+    // Round one read the two leads with the source's where; round two the two that moved up.
+    const reads = h.freshnessReads();
+    expect(reads.map((c) => (c[1] as { where: { $and: [unknown, { id: { $in: string[] } }] } }).where)).toEqual([
+      { $and: [{ policy: 'P_leave' }, { id: { $in: ['c3', 'c4'] } }] },
+      { $and: [{ policy: 'P_leave' }, { id: { $in: ['c1', 'c2'] } }] },
+    ]);
+  });
+
+  it('freshness: a record changed since indexing is not answered (no stale snippet), and is repaired once', async () => {
+    const table = policyRows();
+    const source = clauseSource('s1');
+    const before = { ...table[0], body: 'leave clause one, before the edit' };
+    const h = setup({
+      table, sources: [source],
+      corpus: ({ s1 }) => ({ s1: [hitOf(s1, before, 0, 0.9), hitOf(s1, table[2], 0, 0.5)] }),
+    });
+    const first = await h.svc.search('q', { granularity: 'record', topK: 5, executionContext: SYSTEM });
+    expect(first.map((x) => x.sourceRecordId)).toEqual(['c3']);
+    await vi.waitFor(() => expect(h.adapter.upsert).toHaveBeenCalledTimes(1));
+    const [[docs]] = h.adapter.upsert.mock.calls as unknown as [[KnowledgeDocument[]]];
+    expect(docs.map((d) => [d.id, d.content])).toEqual([['s1:c1', 'leave clause one']]);
+    // The index (this double) still answers the old hash: the next search drops it again, without a second repair.
+    await h.svc.search('q', { granularity: 'record', topK: 5, executionContext: SYSTEM });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(h.adapter.upsert).toHaveBeenCalledTimes(1);
+  });
+
+  it('freshness: a hash that matches is answered and clears the repair, so a later change is repaired again', async () => {
+    const table = policyRows();
+    const source = clauseSource('s1');
+    const corpus: Record<string, KnowledgeHit[]> = { s1: [] };
+    const h = setup({ table, sources: [source], corpus: () => corpus });
+    corpus.s1 = [hitOf(source, { ...table[0], body: 'old' }, 0, 0.9)];
+    await h.svc.search('q', { granularity: 'record', executionContext: SYSTEM });
+    await vi.waitFor(() => expect(h.adapter.upsert).toHaveBeenCalledTimes(1));
+    corpus.s1 = [hitOf(source, table[0], 0, 0.9)];
+    expect((await h.svc.search('q', { granularity: 'record', executionContext: SYSTEM })).map((x) => x.sourceRecordId)).toEqual(['c1']);
+    table[0].body = 'edited again';
+    await h.svc.search('q', { granularity: 'record', executionContext: SYSTEM });
+    await vi.waitFor(() => expect(h.adapter.upsert).toHaveBeenCalledTimes(2));
+  });
+
+  it('freshness: a hit whose adapter stores no hash is checked for membership only', async () => {
+    const table = policyRows();
+    const h = setup({
+      table, sources: [clauseSource('s1')],
+      corpus: ({ s1 }) => ({ s1: [{ ...hitOf(s1, { ...table[0], body: 'old' }, 0, 0.9), docHash: undefined }] }),
+    });
+    const out = await h.svc.search('q', { granularity: 'record', executionContext: SYSTEM });
+    expect(out.map((x) => x.sourceRecordId)).toEqual(['c1']);
+    expect(h.adapter.upsert).not.toHaveBeenCalled();
+  });
+
+  it('freshness: a read that fails answers none of that source\'s checked hits, reported at warn', async () => {
+    const table = policyRows();
+    const h = setup({ table, sources: [clauseSource('s1')], corpus: ({ s1 }) => ({ s1: [hitOf(s1, table[0], 0, 0.9)] }) });
+    h.engine!.find.mockImplementation(async (_o, q, o) => {
+      if ((q.context ?? o?.context)?.isSystem) throw new Error('db down');
+      return [{ id: 'c1' }];
+    });
+    expect(await h.svc.search('q', { granularity: 'record', executionContext: MEMBER })).toEqual([]);
+    expect(h.logger.warn).toHaveBeenCalledWith(expect.stringContaining('could not read its records (db down)'));
+  });
+
+  it('the permission re-read stays one query as the caller, reads the display field too, and the hit carries the title as it reads now', async () => {
+    const table: Row[] = [{ id: 'c1', body: 'clause', policy: 'P', name: 'Leave policy (2026)' }];
+    const source = clauseSource('s1');
+    const h = setup({
+      table, sources: [source], readable: ['c1'],
+      corpus: ({ s1 }) => ({ s1: [{ ...hitOf(s1, table[0], 0, 0.9), title: 'Leave policy (2025)', docHash: undefined }] }),
+    });
+    (h.engine as unknown as { getSchema: (o: string) => unknown }).getSchema = () => ({
+      name: 'clause', nameField: 'name', fields: { body: { type: 'textarea' }, policy: { type: 'text' }, name: { type: 'text' } },
+    });
+    const out = await h.svc.search('q', { granularity: 'record', executionContext: MEMBER });
+    expect(out.map((x) => x.title)).toEqual(['Leave policy (2026)']);
+    // As the caller: the records they may read (ids only), then ONE re-read of the hits.
+    const callerReads = h.engine!.find.mock.calls.filter((c) => !isSystemCall(c));
+    expect(callerReads).toHaveLength(2);
+    expect(callerReads[0][1]).toMatchObject({ fields: ['id'], limit: 501, context: MEMBER });
+    expect(callerReads[1][1]).toMatchObject({ where: { id: { $in: ['c1'] } }, fields: ['id', 'name'], context: MEMBER });
+    // The freshness read is projected to the fields assembly reads.
+    expect(h.freshnessReads()[0][1]).toEqual({ where: { id: { $in: ['c1'] } }, fields: ['id', 'body', 'policy', 'name'] });
+    expect(h.freshnessReads()[0][2]).toEqual({ context: expect.objectContaining({ isSystem: true }) });
+  });
+
+  it('a record the caller may not read is not answered; the system identity is answered without a caller re-read', async () => {
+    const table = policyRows();
+    const h = setup({
+      table, sources: [clauseSource('s1')], readable: ['c3'],
+      corpus: ({ s1 }) => ({ s1: [hitOf(s1, table[0], 0, 0.9), hitOf(s1, table[2], 0, 0.5)] }),
+    });
+    expect((await h.svc.search('q', { granularity: 'record', executionContext: MEMBER })).map((x) => x.sourceRecordId)).toEqual(['c3']);
+    h.engine!.find.mockClear();
+    expect((await h.svc.search('q', { granularity: 'record', executionContext: SYSTEM })).map((x) => x.sourceRecordId)).toEqual(['c1', 'c3']);
+    expect(h.engine!.find.mock.calls.every((c) => isSystemCall(c))).toBe(true);
+  });
+
+  it('freshness: a source an external indexer owns (refresh.onRecordChange: false) drops its stale hits and is never repaired', async () => {
+    const table = policyRows();
+    const external = clauseSource('s1', { where: { policy: 'P_leave' } });
+    const ext: KnowledgeSource = { ...external, refresh: { onRecordChange: false } } as KnowledgeSource;
+    const owned = clauseSource('s2');
+    // s1: c1 changed since indexing, c9 deleted. s2 (synced by the service): c3 changed.
+    const h = setup({
+      table, sources: [ext, owned],
+      corpus: ({ s1, s2 }) => ({
+        s1: [hitOf(s1, { ...table[0], body: 'old' }, 0, 0.9), hitOf(s1, { id: 'c9', body: 'gone', policy: 'P_leave' }, 0, 0.8), hitOf(s1, table[1], 0, 0.3)],
+        s2: [hitOf(s2, { ...table[2], body: 'old' }, 0, 0.7)],
+      }),
+    });
+    const out = await h.svc.search('q', { granularity: 'record', topK: 5, executionContext: SYSTEM });
+    expect(out.map((x) => `${x.sourceId}:${x.sourceRecordId}`)).toEqual(['s1:c2']);
+    await vi.waitFor(() => expect(h.adapter.upsert).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 0));
+    const upserted = (h.adapter.upsert.mock.calls as unknown as [KnowledgeDocument[]][]).flatMap(([docs]) => docs.map((d) => d.id));
+    expect(upserted).toEqual(['s2:c3']);
+    expect(h.adapter.delete).not.toHaveBeenCalled();
+  });
+
+  it(`freshness: stale leads past ${SEARCH_FRESHNESS_ROUNDS} rounds leave the rest unanswered, read ${SEARCH_FRESHNESS_ROUNDS} times, logged as the round cap`, async () => {
+    const table: Row[] = Array.from({ length: 6 }, (_, i) => ({ id: `r${i}`, body: `body ${i}`, policy: 'P' }));
+    // r0–r3 changed since indexing; each round checks one lead (topK 1), so three rounds clear r0–r2 and r3 is still unchecked.
+    const h = setup({
+      table, sources: [clauseSource('s1')],
+      corpus: ({ s1 }) => ({ s1: table.map((r, i) => hitOf(s1, i < 4 ? { ...r, body: 'old' } : r, 0, 1 - i / 10)) }),
+    });
+    const out = await h.svc.search('q', { granularity: 'record', topK: 1, executionContext: SYSTEM });
+    expect(out).toEqual([]);
+    expect(h.freshnessReads().map((c) => (c[1] as { where: { id: { $in: string[] } } }).where.id.$in)).toEqual([['r0'], ['r1'], ['r2']]);
+    expect(h.logger.debug).toHaveBeenCalledWith(expect.stringContaining(`stopped checking freshness after ${SEARCH_FRESHNESS_ROUNDS} rounds; 1 unchecked hit(s) not answered`));
+    expect(h.logger.debug).not.toHaveBeenCalledWith(expect.stringContaining('no more within the refill cap'));
+  });
+
+  it('freshness: a source naming a field the object does not declare reads the whole row, so its record hashes as assembly did', async () => {
+    const table: Row[] = [{ id: 'c1', body: 'clause', policy: 'P', created_at: '2026-11-01' }];
+    const schema = { name: 'clause', fields: { body: { type: 'textarea' }, policy: { type: 'text' } } };
+    const source = clauseSource('s1', { metadataFields: ['policy', 'created_at'] });
+    // Assembly (the walk, the event sync) read the whole row, so the stored hash covers `created_at`.
+    const h = setup({ table, sources: [source], corpus: ({ s1 }) => ({ s1: [hitOf(s1, table[0], 0, 0.9, schema)] }) });
+    (h.engine as unknown as { getSchema: (o: string) => unknown }).getSchema = () => schema;
+    const out = await h.svc.search('q', { granularity: 'record', executionContext: SYSTEM });
+    expect(out.map((x) => x.sourceRecordId)).toEqual(['c1']);
+    expect(h.freshnessReads().map((c) => c[1])).toEqual([{ where: { id: { $in: ['c1'] } } }]);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(h.adapter.upsert).not.toHaveBeenCalled();
+  });
+
+  it('freshness: a projected read recomputes the hash assembly stored, so an unchanged record is answered and not repaired', async () => {
+    const table: Row[] = [{ id: 'c1', body: 'clause', policy: 'P', name: 'Leave policy', notes: 'not indexed' }];
+    const schema = {
+      name: 'clause', nameField: 'name',
+      fields: { body: { type: 'textarea' }, policy: { type: 'text' }, name: { type: 'text' }, notes: { type: 'text' } },
+    };
+    const h = setup({ table, sources: [clauseSource('s1')], corpus: ({ s1 }) => ({ s1: [hitOf(s1, table[0], 0, 0.9, schema)] }) });
+    (h.engine as unknown as { getSchema: (o: string) => unknown }).getSchema = () => schema;
+    const out = await h.svc.search('q', { granularity: 'record', executionContext: SYSTEM });
+    expect(out.map((x) => x.sourceRecordId)).toEqual(['c1']);
+    // The double answers only the fields asked, as a real engine does.
+    expect(h.freshnessReads().map((c) => c[1])).toEqual([{ where: { id: { $in: ['c1'] } }, fields: ['id', 'body', 'policy', 'name'] }]);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(h.adapter.upsert).not.toHaveBeenCalled();
+  });
+
+  it('a hit carries its passage heading path through', async () => {
+    const table = policyRows();
+    const h = setup({
+      table, sources: [clauseSource('s1')],
+      corpus: ({ s1 }) => ({ s1: [{ ...hitOf(s1, table[0], 0, 0.9), headingPath: ['Leave', 'Annual'] }] }),
+    });
+    const [hit] = await h.svc.search('q', { granularity: 'record', executionContext: SYSTEM });
+    expect(hit.headingPath).toEqual(['Leave', 'Annual']);
+  });
+});
+
+/**
+ * ADR-0161 — a source whose named adapter is not mounted (the runtime mounts
+ * one store per database, so a source naming the other is the common case):
+ * the service mounts, the boot says so once at `error`, and indexing and
+ * searching that source answer `SERVICE_UNAVAILABLE` naming the adapters that
+ * are mounted. Never an empty answer that reads as "nothing matched".
+ */
+describe('KnowledgeService — a source naming an adapter that is not mounted', () => {
+  function serviceWith() {
+    const logs: Array<[string, string]> = [];
+    const logger = {
+      info: () => undefined,
+      debug: () => undefined,
+      warn: (m: string) => logs.push(['warn', m]),
+      error: (m: string) => logs.push(['error', m]),
+    };
+    const svc = new KnowledgeService({ logger });
+    const turso = makeAdapter('turso', [{ chunkId: 'c1', documentId: 'd1', sourceId: 'notes', snippet: 'x', score: 1 }]);
+    svc.registerAdapter('turso', turso);
+    svc.registerSource(objectSource('notes', 'task', 'turso'));
+    svc.registerSource(objectSource('docs', 'doc', 'pgvector'));
+    return { svc, logs, turso };
+  }
+
+  it('the boot reading names each such source once, at error, with the mounted choices', () => {
+    const { svc, logs } = serviceWith();
+    expect(svc.reportUnmountedAdapters()).toEqual(['docs']);
+    const errors = logs.filter(([level]) => level === 'error').map(([, m]) => m);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain("source 'docs' names adapter 'pgvector', which is not mounted (mounted: turso)");
+  });
+
+  it('indexing it answers SERVICE_UNAVAILABLE naming the choices', async () => {
+    const { svc } = serviceWith();
+    const err = await svc.reindexSource('docs').catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
+    expect((err as Error).message).toContain("adapter 'pgvector' is not mounted (mounted: turso)");
+  });
+
+  it('searching it alone is refused whole; beside a mounted source it is named as refused', async () => {
+    const { svc, logs } = serviceWith();
+    const system = { isSystem: true } as never;
+    const alone = await svc.search('q', { sourceIds: ['docs'], executionContext: system }).catch((e: unknown) => e);
+    expect(alone).toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
+    expect((alone as { refused: unknown }).refused).toEqual([
+      expect.objectContaining({ sourceId: 'docs', code: 'SERVICE_UNAVAILABLE', status: 503 }),
+    ]);
+    const both = await svc.searchWithRefusals('q', { executionContext: system });
+    expect(both.hits.map((h) => h.sourceId)).toEqual(['notes']);
+    expect(both.refused).toEqual([expect.objectContaining({ sourceId: 'docs', code: 'SERVICE_UNAVAILABLE' })]);
+    // Said once at boot, never a line per search.
+    expect(logs.filter(([, m]) => m.includes("'docs'"))).toEqual([]);
+  });
+
+  it('the plugin takes the reading at kernel:bootstrapped, after every store has registered; boot goes on', async () => {
+    const reading = vi.spyOn(KnowledgeService.prototype, 'reportUnmountedAdapters');
+    try {
+      const kernel = new LiteKernel({ logger: { level: 'silent' } } as never);
+      const late: Plugin = {
+        name: 'test.late-store',
+        init: async () => undefined,
+        start: async (ctx: PluginContext) => {
+          ctx.getService<KnowledgeService>('knowledge').registerAdapter('turso', makeAdapter('turso'));
+        },
+      };
+      kernel.use(
+        new KnowledgeServicePlugin({
+          sources: [objectSource('notes', 'task', 'turso'), objectSource('docs', 'doc', 'pgvector')],
+          enableEventSync: false,
+        }),
+      );
+      kernel.use(late);
+      await kernel.bootstrap();
+      // Taken once, after the store that started last registered: only 'docs' is named.
+      expect(reading).toHaveBeenCalledTimes(1);
+      expect(reading.mock.results[0]?.value).toEqual(['docs']);
+      await kernel.shutdown();
+    } finally {
+      reading.mockRestore();
+    }
+  });
+});
+
+/**
+ * [ADR-0161 K4 ◆] A source that names no `adapter` binds to the deployment's
+ * adapter — the store the runtime marked when it mounted it
+ * (`deploymentAdapter`) — else to the only adapter registered. Several
+ * registered and none the deployment's: refused at registration, naming them.
+ */
+describe('KnowledgeService — a source that names no adapter (the deployment\'s store)', () => {
+  const ec = { positions: [], permissions: [], isSystem: true };
+  /** `objectSource` with its `adapter` left out, as an author may now write it. */
+  function unnamed(id: string, object = 'task'): KnowledgeSource {
+    const { adapter: _omitted, ...source } = objectSource(id, object);
+    return source as KnowledgeSource;
+  }
+
+  it('binds to the deployment\'s store when the runtime marked one, beside an adapter application code registered', async () => {
+    const deployment = makeAdapter('turso');
+    const app = makeAdapter('memory');
+    const svc = new KnowledgeService({ deploymentAdapter: 'turso' });
+    svc.registerAdapter('memory', app);
+    svc.registerAdapter('turso', deployment);
+    svc.registerSource(unnamed('s1'));
+    expect(svc.adapterIdFor(svc.getSource('s1')!)).toBe('turso');
+    await svc.search('q', { sourceIds: ['s1'], executionContext: ec });
+    expect(deployment.searchSpy).toHaveBeenCalledOnce();
+    expect(app.searchSpy).not.toHaveBeenCalled();
+    await svc.handleRecordUpsert('task', { id: 'r1', title: 'T', notes: 'N' });
+    expect(deployment.upsertSpy).toHaveBeenCalledOnce();
+    expect(app.upsertSpy).not.toHaveBeenCalled();
+  });
+
+  it('a named adapter is kept as named, whatever the deployment\'s store is', async () => {
+    const deployment = makeAdapter('turso');
+    const app = makeAdapter('memory');
+    const svc = new KnowledgeService({ deploymentAdapter: 'turso' });
+    svc.registerAdapter('turso', deployment);
+    svc.registerAdapter('memory', app);
+    svc.registerSource(objectSource('s1', 'task', 'memory'));
+    await svc.search('q', { sourceIds: ['s1'], executionContext: ec });
+    expect(app.searchSpy).toHaveBeenCalledOnce();
+    expect(deployment.searchSpy).not.toHaveBeenCalled();
+  });
+
+  it('with no mark, binds to the only adapter registered — placed where it is used, so a store registering after the source is found', async () => {
+    const svc = new KnowledgeService();
+    // A source registered in code at init(), before any store's start().
+    svc.registerSource(unnamed('s1'));
+    const only = makeAdapter('memory');
+    svc.registerAdapter('memory', only);
+    await svc.search('q', { sourceIds: ['s1'], executionContext: ec });
+    expect(only.searchSpy).toHaveBeenCalledOnce();
+  });
+
+  it('two adapters registered by application code and none the deployment\'s: refused at registration, naming both', () => {
+    const svc = new KnowledgeService();
+    svc.registerAdapter('memory', makeAdapter('memory'));
+    svc.registerAdapter('pgvector', makeAdapter('pgvector'));
+    let refused: unknown;
+    try {
+      svc.registerSource(unnamed('s1'));
+    } catch (err) {
+      refused = err;
+    }
+    expect(refused).toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
+    expect(String((refused as Error).message)).toContain("source 's1' names no adapter, and 2 adapters are registered (memory, pgvector)");
+    expect(svc.getSource('s1')).toBeUndefined();
+    // The metadata door refuses the same way.
+    expect(() => svc.registerMetadataSource(unnamed('s2'))).toThrow(/Name one of 'memory', 'pgvector'/);
+    expect(svc.getSource('s2')).toBeUndefined();
+  });
+
+  it('two adapters registered after the source, none the deployment\'s: the search refuses it with the same code, naming both', async () => {
+    const svc = new KnowledgeService();
+    svc.registerSource(unnamed('s1'));
+    svc.registerAdapter('memory', makeAdapter('memory'));
+    svc.registerAdapter('pgvector', makeAdapter('pgvector'));
+    // The only source asked for cannot be searched, so the search answers its refusal.
+    const refused = await svc.search('q', { sourceIds: ['s1'], executionContext: ec }).catch((e: unknown) => e);
+    expect(refused).toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
+    expect(String((refused as Error).message)).toContain('2 adapters are registered (memory, pgvector)');
+    expect(svc.reportUnmountedAdapters()).toEqual(['s1']);
+  });
+
+  it('the deployment\'s store marked but not mounted, and nothing else: SERVICE_UNAVAILABLE naming the store', async () => {
+    const svc = new KnowledgeService({ deploymentAdapter: 'turso' });
+    svc.registerSource(unnamed('s1'));
+    expect(() => svc.adapterFor(svc.getSource('s1')!)).toThrow(/the deployment's store 'turso' is not mounted/);
+    const refused = await svc.search('q', { sourceIds: ['s1'], executionContext: ec }).catch((e: unknown) => e);
+    expect(refused).toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
+  });
+
+  it('the save of an unplaceable source is refused to its author, naming the adapters', async () => {
+    const svc = new KnowledgeService({ dataEngine: {} as IDataEngine });
+    svc.registerAdapter('memory', makeAdapter('memory'));
+    svc.registerAdapter('pgvector', makeAdapter('pgvector'));
+    const verdict = await svc.admitAuthoredSource(unnamed('s1'), { userId: 'u1', positions: [], permissions: [] } as never);
+    expect(verdict).toMatchObject({ admitted: false, code: 'VALIDATION_ERROR', status: 400 });
+    expect((verdict as { message: string }).message).toContain("Name one of 'memory', 'pgvector'");
+  });
+
+  it('KnowledgeServicePlugin hands its `deploymentAdapter` option to the service', async () => {
+    const kernel = new LiteKernel();
+    await kernel.use(new KnowledgeServicePlugin({ deploymentAdapter: 'turso', enableEventSync: false, buildAtBoot: false }));
+    await kernel.bootstrap();
+    try {
+      const svc = kernel.getService<KnowledgeService>('knowledge');
+      svc.registerAdapter('memory', makeAdapter('memory'));
+      svc.registerAdapter('turso', makeAdapter('turso'));
+      svc.registerSource(unnamed('s1'));
+      expect(svc.adapterIdFor(svc.getSource('s1')!)).toBe('turso');
+    } finally {
+      await kernel.shutdown();
+    }
   });
 });

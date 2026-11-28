@@ -400,13 +400,13 @@ const baseDefaultPermissionSets: PermissionSet[] = [
         viewAllRecords: true,
         modifyAllRecords: true,
         // [Field-axis split, ruling of record 6912661484, letter A] The
-        // read-only "every field" vote, said explicitly. Today it duplicates
-        // the vote `viewAllRecords`/`modifyAllRecords` already cast on every
-        // field (`superuserFieldVote`, `@objectstack/core`), so nothing
-        // answers differently; it is what keeps an organization administrator
-        // reading every field once those two bits stop voting on fields. The
-        // explicit entries below carry no super-user bit and so no field vote
-        // either: an explicit entry is the set's whole answer for its object.
+        // read-only "every field" vote (`viewAllFieldsReadVote`,
+        // `@objectstack/core`). `viewAllRecords`/`modifyAllRecords` cast no
+        // field vote, so this bit is what keeps an organization administrator
+        // reading every field another set hides. It votes no edit: a field
+        // another set locks stays locked for a holder of both sets. The
+        // explicit entries below carry no `viewAllFields` and so no field vote:
+        // an explicit entry is the set's whole answer for its object.
         // `deriveWallLessOrgAdmin` drops it with the two bypass bits.
         viewAllFields: true,
         // [#3544] The super-user bits do not imply export.
@@ -469,6 +469,14 @@ const baseDefaultPermissionSets: PermissionSet[] = [
       // so an administrator edits every unit of their organization without
       // them.
       sys_unit: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false },
+      // [ADR-0158 U6, Open item 10 option A] The organization's display decimal
+      // places for a standard unit code: set, changed and cleared here.
+      // Clearing is deleting the row, so this line keeps the delete the
+      // wildcard gives (unlike `sys_unit`, whose rows hold codes records use).
+      // WITHOUT the superuser bits, like the line above: settings carry no
+      // owner scope for an administrator, so an administrator edits every
+      // setting of their organization without them.
+      sys_standard_unit_setting: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true },
     },
     // `manage_mailboxes` (ruling 6116489638, Q4 → A): an organization
     // administrator reads its organization's mailboxes and their unassociated
@@ -936,6 +944,15 @@ const baseDefaultPermissionSets: PermissionSet[] = [
       // (ADR-0090 D5). An external member resolves `external_default` and gets
       // no such line.
       sys_unit: { allowRead: true, allowCreate: false, allowEdit: false, allowDelete: false },
+      // [ADR-0158 U6, Open item 10 option A] The organization's display decimal
+      // places for a standard unit code, READ only, on the `sys_unit` line's
+      // reasoning: a quantity displays with the same default for every member
+      // who reads it. ⛔ No row policy (every row is the member's own
+      // organization's reference data, behind Layer 0, ADR-0095 D1) and ⛔ no
+      // write bit: organization administrators set and clear these through
+      // `organization_admin`'s line. An external member resolves
+      // `external_default` and gets no such line, as with `sys_unit`.
+      sys_standard_unit_setting: { allowRead: true, allowCreate: false, allowEdit: false, allowDelete: false },
       // [#36942 — maintainer ruling 7131539862, verbatim 「1. #36942 任务/备忘默认权限： A。」]
       // The platform's built-in tasks and notes (`@objectstack/platform-objects`
       // `work/`), for every member, whichever application is installed: read,
@@ -1801,11 +1818,11 @@ function deriveWallLessOrgAdmin(base: PermissionSet): PermissionSet {
   // deployment-wide data superuser is genuinely intended.
   //
   // [Field-axis split, ruling of record 6912661484] `viewAllFields` leaves
-  // with the two bypass bits. The variant never held the field vote those
-  // bits cast, so keeping the parent's `viewAllFields` would hand its holders
-  // every field another set hides, a behaviour change the additive step must
-  // not make. It is a field vote, not a record bypass: dropping it is about
-  // keeping today's answer, not about the tenant wall.
+  // with the two bypass bits. The variant never read the fields another set
+  // hides, so keeping the parent's `viewAllFields` would hand its holders
+  // every such field, a widening nobody ruled. It is a field vote, not a
+  // record bypass: dropping it is about keeping the variant's answer, not
+  // about the tenant wall.
   const objects: Record<string, any> = { ...(base.objects ?? {}) };
   const { viewAllRecords: _v, modifyAllRecords: _m, viewAllFields: _f, ...wildcardWithoutBypass } =
     (objects['*'] ?? {}) as Record<string, unknown>;

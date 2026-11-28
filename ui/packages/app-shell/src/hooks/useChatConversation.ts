@@ -22,7 +22,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 // `@object-ui/plugin-chatbot` is already a static member of this package's
 // barrel closure (`index.ts` re-exports `AiChatPage`, which imports it), so
 // this adds no package edge and no eager bundle weight.
-import { chartAnswerParts, detectPendingApproval } from '@object-ui/plugin-chatbot/core';
+import { detectPendingApproval, QUESTION_SKIP_STORAGE_PREFIX, storedAnswerParts } from '@object-ui/plugin-chatbot/core';
+import type { StoredAnswerData } from '@object-ui/plugin-chatbot/core';
 // Type-only, so it is erased and pulls no barrel closure into the hook.
 import type { AnswerSource } from '@object-ui/plugin-chatbot';
 import { createAuthenticatedFetch } from '@object-ui/auth';
@@ -65,6 +66,14 @@ export interface UseChatConversationOptions {
    * When omitted the hook keeps its cache-first behaviour.
    */
   activeId?: string;
+  /**
+   * `activeId`'s conversation as the host has already read it (the route's
+   * answer, history included). The first resolve of that id hydrates from it
+   * instead of reading the same history again; any later resolve of the id
+   * reads afresh. A record of another id is ignored. Read when the resolve
+   * runs, never as an effect dependency.
+   */
+  activeRecord?: ServerConversation;
   /**
    * Explicit "start a NEW conversation" intent (the sidebar's New button,
    * `/ai?new=1`). Without it a bare `/ai` visit resumes the last cached
@@ -112,6 +121,15 @@ export interface UseChatConversationOptions {
    * fetch failing) falls through to creating a fresh conversation.
    */
   adoptLegacy?: (messages: HydratedUIMessage[]) => boolean;
+  /**
+   * The `metadata` the create on the first send carries
+   * (`CreateAiConversationRequestSchema.metadata`, `@objectstack/spec/api`).
+   * Absent = the create sends an empty body, as every caller did before. The
+   * app's AI inquiry page passes `{ activePackageId }`, so the row records the
+   * app it belongs to (ui ADR-0057 Amendment A4). Read at the moment of the
+   * create, so its identity does not matter.
+   */
+  createMetadata?: Readonly<Record<string, unknown>>;
 }
 
 export interface UseChatConversationReturn {
@@ -124,6 +142,21 @@ export interface UseChatConversationReturn {
    */
   conversationScope: string | undefined;
   initialMessages: HydratedUIMessage[];
+  /**
+   * objectstack#37861 — the `metadata` of the row `conversationId` names, as
+   * the conversation routes returned it when the hook read or created that
+   * row (`AiConversationSchema.metadata`, `@objectstack/spec/api`). `undefined`
+   * while no conversation is held, or for a row served without one.
+   */
+  conversationMetadata: Readonly<Record<string, unknown>> | undefined;
+  /**
+   * objectstack#37861 — the id of the row this hook's own create minted last
+   * (a first send, through `ensureConversation`), `undefined` before any. It
+   * is never cleared: a host that reads it as "the row this send created"
+   * compares it with the value it saw when the send was made, since a thread
+   * an earlier send created can be resolved again or opened from history.
+   */
+  createdConversationId: string | undefined;
   isLoading: boolean;
   /**
    * Create the conversation on the FIRST SEND. The hook never mints a row on
@@ -176,67 +209,11 @@ export interface UseChatConversationReturn {
   rekeyScope: (newScope: string) => void;
 }
 
-/**
- * The subset of plugin-chatbot's `DraftReview` (mapMessages.ts) that the chat's
- * draft/publish + ADR-0038 verification cards are derived from. Mirrored here —
- * rather than imported — to keep this low-level hook free of a `@object-ui/
- * plugin-chatbot` dependency; the round-trip test in
- * `useChatConversation.test.tsx` runs these through the REAL detectors, so any
- * incompatible drift fails CI.
- */
-interface CachedDraftReview {
-  items: Array<{ type: string; name: string }>;
-  summary?: string;
-  packageId?: string;
-  autoPublishable?: boolean;
-  failedCount?: number;
-  materialized?: boolean;
-  verification?: { errors: number; warnings: number };
-  issues?: Array<{ severity: 'error' | 'warning'; code: string; message: string; fix?: string }>;
-  nextSteps?: string[];
-  /**
-   * objectui#10109 — the producer's incremental-edit marker (`apply_edit`
-   * answers `kind: 'edit'`). Kept through the cache because an edit's `items`
-   * can include the `app` it re-staged: without it a cache-fallback reload
-   * reads the edit as a whole-app build.
-   */
-  kind?: 'edit';
-}
-
-/** Mirrors the subset of plugin-chatbot's `ProposedPlan` the "Proposed plan" card needs. */
-interface CachedProposedPlan {
-  summary?: string;
-  objects: Array<{ name: string; label?: string; fieldCount: number }>;
-  counts: { objects: number; views: number; dashboards: number; seedData: number };
-  questions: string[];
-  assumptions: string[];
-  targetApp?: string;
-  /**
-   * objectstack#27480 — the extend-or-new question a `decision: 'iterate_or_new'`
-   * plan asks. Kept through the cache because without it a cache-fallback
-   * reload turns the question back into a plan with a "Build it" button.
-   */
-  iterateOrNew?: { app?: { name: string; label?: string } };
-}
-
 interface CacheableChatToolInvocation {
   toolCallId: string;
   toolName: string;
   state?: string;
   errorText?: string;
-  /**
-   * The detect-relevant shapes the live render already derived from the tool
-   * result (`uiMessageToChatMessage`). Present on assistant tool invocations
-   * that staged a draft (`apply_blueprint` …) or proposed a plan
-   * (`propose_blueprint`). We re-serialize these into a COMPACT tool `output`
-   * so the cards survive a cache-fallback reload — see
-   * `sanitizeChatMessagesForCache`.
-   */
-  draftReview?: CachedDraftReview;
-  proposedPlan?: CachedProposedPlan;
-  /** objectui#5695 — the confirm-replay verdict, so the 确认修改 card's terminal
-   *  state (已生效 / 已暂存为草稿 / 未生效) survives a cache-fallback reload. */
-  replayOutcome?: { kind: 'published' | 'drafted' | 'failed'; outcome?: string; error?: string; packageId?: string; dispatchError?: boolean };
   /**
    * objectui#9232 — the two halves of an ACTIONABLE approval, mirroring
    * objectui#8442 on the way IN to the cache. They travel differently and that
@@ -272,97 +249,14 @@ interface CacheableChatMessage {
   content?: string;
   toolInvocations?: CacheableChatToolInvocation[];
   /** The answer's charts, each at its `textOffset` into `content`. */
-  charts?: Parameters<typeof chartAnswerParts>[1];
-}
-
-/**
- * Rebuild the MINIMAL `{ status:'drafted', … }` envelope that
- * `mapMessages.detectDraftResult` re-parses, from the already-derived
- * `DraftReview`. Inverse of the detector: we keep only the fields it reads, so
- * the draft "Review N changes / Publish" card and the ADR-0038 verification
- * chip survive without re-storing the (potentially large) blueprint JSON.
- * `failed` is materialized to the right length because the detector counts
- * `failed.length`.
- */
-function draftReviewToCachedResult(dr: CachedDraftReview): Record<string, unknown> {
-  return {
-    status: 'drafted',
-    drafted: dr.items,
-    ...(dr.summary ? { summary: dr.summary } : {}),
-    ...(dr.packageId ? { packageId: dr.packageId } : {}),
-    ...(dr.autoPublishable ? { autoPublishable: true } : {}),
-    ...(dr.failedCount ? { failed: Array.from({ length: dr.failedCount }, () => null) } : {}),
-    ...(dr.materialized ? { materialized: true } : {}),
-    ...(dr.verification ? { verification: dr.verification } : {}),
-    ...(dr.issues && dr.issues.length ? { issues: dr.issues } : {}),
-    ...(dr.nextSteps && dr.nextSteps.length ? { nextSteps: dr.nextSteps } : {}),
-    ...(dr.kind === 'edit' ? { kind: 'edit' } : {}),
-  };
-}
-
-/**
- * Rebuild the MINIMAL `{ status:'blueprint_proposed', … }` envelope that
- * `mapMessages.detectProposedPlan` re-parses, from the already-derived
- * `ProposedPlan`. Object `fields` are materialized to the right length because
- * the detector reads `fields.length` as the per-object field count — the field
- * definitions themselves are dropped (the lean win).
- */
-function proposedPlanToCachedResult(pp: CachedProposedPlan): Record<string, unknown> {
-  return {
-    status: 'blueprint_proposed',
-    ...(pp.summary ? { summary: pp.summary } : {}),
-    counts: pp.counts,
-    questions: pp.questions,
-    ...(pp.targetApp ? { targetApp: pp.targetApp } : {}),
-    // objectstack#27480 — the two keys `detectProposedPlan` reads the question from.
-    ...(pp.iterateOrNew
-      ? {
-          decision: 'iterate_or_new',
-          ...(pp.iterateOrNew.app ? { existingAppOverlap: pp.iterateOrNew.app } : {}),
-        }
-      : {}),
-    blueprint: {
-      objects: pp.objects.map((o) => ({
-        name: o.name,
-        ...(o.label ? { label: o.label } : {}),
-        fields: Array.from({ length: o.fieldCount }, () => null),
-      })),
-      assumptions: pp.assumptions,
-    },
-  };
-}
-
-/**
- * Rebuild the MINIMAL replay envelope `mapMessages.detectReplayOutcome`
- * re-parses (objectui#5695). The detector keys off the persisted `replay_*`
- * toolCallId plus these fields; `detectDraftResult` stays quiet over the
- * drafted shapes because they carry no `drafted` items — so a rolled-back
- * publish can never rehydrate from cache as a live draft card.
- */
-function replayOutcomeToCachedResult(
-  ro: NonNullable<CacheableChatToolInvocation['replayOutcome']>,
-): Record<string, unknown> {
-  if (ro.kind === 'published') return { status: 'published' };
-  // A dispatch error round-trips as the bare `{error}` shape it was detected
-  // from, so re-detection keeps its provisional (supersedable) semantics.
-  if (ro.kind === 'failed' && ro.dispatchError) return { error: ro.error ?? 'replay dispatch failed' };
-  return {
-    status: 'drafted',
-    ...(ro.packageId ? { packageId: ro.packageId } : {}),
-    ...(ro.kind === 'failed'
-      ? {
-          publishFailed: true,
-          ...(ro.outcome ? { publishOutcome: ro.outcome } : {}),
-          ...(ro.error ? { publishError: ro.error } : {}),
-        }
-      : {}),
-  };
+  charts?: StoredAnswerData['charts'];
+  /** objectstack#37487 — the answer's verified record citations, cached as persisted. */
+  recordCitations?: StoredAnswerData['recordCitations'];
 }
 
 /**
  * Rebuild the MINIMAL HITL envelope `mapMessages.detectPendingApproval`
- * re-parses (objectui#9232). Inverse of that detector, exactly as
- * `draftReviewToCachedResult` is the inverse of `detectDraftResult`.
+ * re-parses (objectui#9232). Inverse of that detector.
  *
  * This exists because the id travels asymmetrically. The AI SDK `approval`
  * envelope is a persisted PART key, so the cache can write it and the
@@ -374,9 +268,8 @@ function replayOutcomeToCachedResult(
  *
  * The two keys the detector reads are the only two written: the framework's
  * real envelope also carries a human `message` and the proposed arguments, and
- * none of that is re-serialized — the same leanness the draft/plan inverses
- * take, and the reason a cached thread does not grow a copy of every pending
- * action's payload.
+ * none of that is re-serialized, which is why a cached thread does not grow a
+ * copy of every pending action's payload.
  */
 function pendingApprovalToCachedResult(pendingActionId: string): Record<string, unknown> {
   return { status: 'pending_approval', pendingActionId };
@@ -412,7 +305,8 @@ function messageCacheKey(conversationId: string): string {
 
 /**
  * Security — clear ALL cached AI-chat state from localStorage (per-user
- * conversation-id pointers AND per-conversation message bodies). Conversation
+ * conversation-id pointers, per-conversation message bodies, and the question
+ * card's per-conversation skip marks). Conversation
  * content + tool payloads are cached in plaintext (keyed by `objectstack:
  * ai-chat-*`); without this, on a shared machine the next profile user could
  * read the previous user's AI threads (which may contain data surfaced by the
@@ -424,7 +318,12 @@ export function purgeChatCaches(): void {
     const doomed: string[] = [];
     for (let i = 0; i < localStorage.length; i += 1) {
       const key = localStorage.key(i);
-      if (key && (key.startsWith(CACHE_PREFIX) || key.startsWith(MESSAGE_CACHE_PREFIX))) {
+      if (
+        key &&
+        (key.startsWith(CACHE_PREFIX) ||
+          key.startsWith(MESSAGE_CACHE_PREFIX) ||
+          key.startsWith(QUESTION_SKIP_STORAGE_PREFIX))
+      ) {
         doomed.push(key);
       }
     }
@@ -451,9 +350,8 @@ export function purgeChatCaches(): void {
  *      undefined for a result that is not one. An old entry restores exactly
  *      as it does today.
  *   2. A version bump or a discard would throw away everything the old writer
- *      got RIGHT — the transcript text, the draft "Review N changes / Publish"
- *      card, the ADR-0038 chip, the proposed plan, the objectui#5695 replay
- *      verdict — to recover one affordance. This cache is only ever read when
+ *      got RIGHT — the transcript text, the charts, the answer sources — to
+ *      recover one affordance. This cache is only ever read when
  *      the server returned no messages, so the discarded thread is the only
  *      thread the operator would have seen: a strictly worse trade.
  *   3. Old entries self-heal. The cache is rewritten from `runtimeMessages` on
@@ -515,45 +413,28 @@ export function sanitizeChatMessagesForCache(
       // the stream's own chart part is never stored, and a tool part carries
       // no position, so this is the one record that keeps both the chart and
       // its place. `hydratedMessagesToChatMessages` reads them back.
-      const parts: HydratedUIMessagePart[] = chartAnswerParts(
+      // objectstack#37487 — with every other kept data part
+      // (`STORED_ANSWER_DATA_PARTS`): the verified citations list is cached as
+      // the `data-record-citations` part, so its chips survive a cache reload.
+      const parts: HydratedUIMessagePart[] = storedAnswerParts(
         message.content ?? '',
-        message.role === 'assistant' ? message.charts : undefined,
+        message.role === 'assistant'
+          ? { charts: message.charts, recordCitations: message.recordCitations }
+          : {},
       );
       if (message.role === 'assistant') {
         for (const tool of message.toolInvocations ?? []) {
-          // Re-serialize the draft/plan affordance into a compact tool `output`.
-          // Without it, a cache-fallback reload (server returns no messages →
-          // `readMessageCache`) drops the draft "Review N changes / Publish"
-          // card, the ADR-0038 verification chip, and the "Proposed plan" card,
-          // because `mapMessages.detect*` read the result `output` that the
-          // earlier cache shape never kept. `output` (not a custom part field)
-          // is used because the AI SDK preserves it through `useChat` init,
-          // exactly as the server-backed tool-result merge relies on.
+          // objectui#9232 — the pending approval is re-minted into a compact
+          // tool `output`. `state` already survived this rebuild, so without
+          // it a cached `approval-requested` came back carrying nothing to
+          // decide with: the operator got Approve / Reject buttons whose only
+          // possible outcome was "No pending-action id found for this tool
+          // call". `output` (not a custom part field) is used because the AI
+          // SDK preserves it through `useChat` init, exactly as the
+          // server-backed tool-result merge relies on.
           //
-          // objectui#9232 — the pending-approval arm, and it is LAST on
-          // purpose. `state` already survived this rebuild, so a cached
-          // `approval-requested` came back carrying nothing to decide with:
-          // the operator got Approve / Reject buttons whose only possible
-          // outcome was "No pending-action id found for this tool call". That
-          // is the divergence objectui#8442 closed on the way OUT of server
-          // history, reopened on the way IN to the cache.
-          //
-          // ⚠️ `output` holds ONE envelope, and an invocation can carry more
-          // than one affordance at a time — `draftReview` and `pendingActionId`
-          // are independent KEYS on the invocation, not two readings of one
-          // result. Putting the pending arm first therefore did not merely
-          // reorder equals: it stopped the draft envelope reaching the cache
-          // for any turn carrying both, which is the same loss (the "Review N
-          // changes / Publish" card on a cache-fallback reload) that the other
-          // three arms exist to prevent, and which
-          // `AiChatPage.runtimeMessageSeam.test.tsx` already pinned. So the
-          // three existing arms keep `output` exactly as before and the
-          // pending envelope is minted only when none of them claims it.
-          //
-          // Losing the id is not the price of that, because the id does NOT
-          // depend on `output` alone here — it is also written as a part key
-          // below. The two carriers are not redundant; each reaches where the
-          // other cannot, and that is the whole design:
+          // The id is also written as a part key below. The two carriers are
+          // not redundant; each reaches where the other cannot:
           //
           //   * `output` is the only carrier that survives API mode's SDK
           //     store, because `useObjectChat`'s `aiInitialMessages` rebuilds
@@ -562,31 +443,13 @@ export function sanitizeChatMessagesForCache(
           //     that carries `output` and has no place for a cache-side key —
           //     and drops every other key, after which
           //     `extractToolInvocations` re-derives the id by re-parsing the
-          //     result. A pending-only turn — the only shape API mode can
-          //     actually produce, since `detectDraftResult` and
-          //     `detectPendingApproval` read ONE `parseResultEnvelope(result)`
-          //     and require different `status` values — lands here.
-          //   * the PART KEY is the only carrier left when a richer envelope
-          //     has taken `output`. Local mode keeps it, because
+          //     result.
+          //   * the PART KEY is the carrier local mode keeps, because
           //     `normalizeMessages` passes `toolInvocations` through verbatim,
           //     and `hydratedMessagesToChatMessages` lifts it on the way back.
-          //
-          // objectstack#25887 — a replay that still carries a `draftReview` is
-          // a drafted whole-app build (the live mapper keeps the review for
-          // that replay alone). Its draft envelope is cached, not the bare
-          // replay verdict: the verdict has no `drafted[]`, and without them a
-          // cache-fallback reload draws no result card. Re-detected under the
-          // same `replay_` id, the draft envelope still reads as a drafted
-          // replay, so the verdict survives too.
-          const cachedOutput = tool.replayOutcome && !tool.draftReview
-            ? replayOutcomeToCachedResult(tool.replayOutcome)
-            : tool.draftReview
-              ? draftReviewToCachedResult(tool.draftReview)
-              : tool.proposedPlan
-                ? proposedPlanToCachedResult(tool.proposedPlan)
-                : tool.pendingActionId
-                  ? pendingApprovalToCachedResult(tool.pendingActionId)
-                  : undefined;
+          const cachedOutput = tool.pendingActionId
+            ? pendingApprovalToCachedResult(tool.pendingActionId)
+            : undefined;
           // objectstack#31868 — the source block is a top-level key of the
           // data tool's result, so it is written as one into `output`, BESIDE
           // the envelope above rather than as a rival arm: it is not an
@@ -641,9 +504,11 @@ interface ServerMessage {
   content: unknown;
 }
 
-interface ServerConversation {
+export interface ServerConversation {
   id: string;
   messages?: ServerMessage[];
+  /** `AiConversationSchema.metadata` (`@objectstack/spec/api`), as the conversation routes return it. */
+  metadata?: Record<string, unknown>;
 }
 
 function contentToParts(content: unknown): HydratedUIMessagePart[] {
@@ -695,10 +560,9 @@ const APPROVAL_STATES = new Set(['approval-requested', 'approval-responded']);
  * tool-call parts that requested them. The server persists conversations in
  * ModelMessage format, where a tool CALL (assistant message) and its RESULT (a
  * separate `tool` row) live in different messages. The chat UI needs the output
- * ON the call part so `detectDraftResult` can rebuild the publish/preview
- * affordances after a reload — otherwise the result, and the whole `tool` row
- * (which the UI never renders directly), is dropped and the build card + publish
- * button vanish on refresh.
+ * ON the call part so the result detectors can rebuild the cards after a
+ * reload — otherwise the result, and the whole `tool` row (which the UI never
+ * renders directly), is dropped and the cards vanish on refresh.
  *
  * ⚠️ The state rewrite below is deliberately NARROW (objectui#9233). Collapsing
  * a dangling `input-streaming` / `input-available` into a terminal state is why
@@ -868,12 +732,15 @@ export async function fetchConversation(apiBase: string, id: string): Promise<Se
   return (await res.json()) as ServerConversation;
 }
 
-async function createConversation(apiBase: string): Promise<ServerConversation> {
+async function createConversation(
+  apiBase: string,
+  metadata?: Readonly<Record<string, unknown>>,
+): Promise<ServerConversation> {
   const res = await authFetch(`${apiBase}/conversations`, {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
-    body: '{}',
+    body: metadata ? JSON.stringify({ metadata }) : '{}',
   });
   if (!res.ok) throw notSentCreateError(`POST conversation failed: ${res.status}`, res.status);
   return (await res.json()) as ServerConversation;
@@ -901,11 +768,17 @@ export function useChatConversation(
     scope,
     apiBase,
     activeId,
+    activeRecord,
     forceNew,
     resumeMode = 'resume',
     legacyScope,
     adoptLegacy,
+    createMetadata,
   } = options;
+  // The host's read of `activeId`, spent by the first resolve that uses it.
+  const activeRecordRef = useRef(activeRecord);
+  const spentActiveRecordRef = useRef<ServerConversation | undefined>(undefined);
+  activeRecordRef.current = activeRecord;
   // Ref'd so the resolve effect reads the LATEST predicate without depending on
   // its identity (hosts pass inline closures; re-resolving on every render of
   // the host would defeat the resolved-once guard).
@@ -913,6 +786,12 @@ export function useChatConversation(
   adoptLegacyRef.current = adoptLegacy;
   const [conversationId, setConversationId] = useState<string | undefined>(undefined);
   const [initialMessages, setInitialMessages] = useState<HydratedUIMessage[]>([]);
+  // The metadata of the row last read or created, tagged with its id so a
+  // stale row never answers for another conversation.
+  const [heldMetadata, setHeldMetadata] = useState<
+    { id: string; metadata: Readonly<Record<string, unknown>> | undefined } | undefined
+  >(undefined);
+  const [createdConversationId, setCreatedConversationId] = useState<string | undefined>(undefined);
   const [isLoading, setIsLoading] = useState<boolean>(Boolean(userId));
   const [createError, setCreateError] = useState<Error | undefined>(undefined);
   const mountedRef = useRef(true);
@@ -930,14 +809,14 @@ export function useChatConversation(
   // event handler, after commit) acts for the surface the user is looking at.
   // Synced in a LAYOUT effect: those run before every passive effect of the
   // commit, the host's replay effect included.
-  const latestRef = useRef({ userId, scope, apiBase });
+  const latestRef = useRef({ userId, scope, apiBase, createMetadata });
   // Mirror of `conversationId`, written eagerly beside every create/settle so
   // a call landing before the re-render still sees the held id.
   const conversationIdRef = useRef<string | undefined>(conversationId);
   useLayoutEffect(() => {
-    latestRef.current = { userId, scope, apiBase };
+    latestRef.current = { userId, scope, apiBase, createMetadata };
     conversationIdRef.current = conversationId;
-  }, [userId, scope, apiBase, conversationId]);
+  }, [userId, scope, apiBase, createMetadata, conversationId]);
   // The cache key the hook has SETTLED on with no conversation: nothing to
   // resume, so the first send mints the row. `undefined` while a resolve runs
   // or once a conversation is held.
@@ -961,7 +840,7 @@ export function useChatConversation(
       if (mountedRef.current) setCreateError(undefined);
       entry.promise = (async (): Promise<string | undefined> => {
         try {
-          const fresh = await createConversation(base);
+          const fresh = await createConversation(base, latestRef.current.createMetadata);
           // The row exists and is the (user, scope)'s, whatever happens next.
           writeCache(key, fresh.id);
           // Adopt only while the hook is still waiting on THIS key. A resolve
@@ -972,6 +851,8 @@ export function useChatConversation(
             resolvedForUserRef.current = forUser;
             resolvedScopeRef.current = forScope;
             setConversationId(fresh.id);
+            setCreatedConversationId(fresh.id);
+            setHeldMetadata({ id: fresh.id, metadata: fresh.metadata });
             setInitialMessages(toUIMessages(fresh.messages));
           }
           return fresh.id;
@@ -1084,11 +965,15 @@ export function useChatConversation(
       let targetId: string | undefined = activeId;
       try {
         if (activeId) {
-          const existing = await fetchConversation(apiBase, activeId);
+          const held = activeRecordRef.current;
+          const reuse = held?.id === activeId && spentActiveRecordRef.current !== held;
+          const existing = reuse ? held : await fetchConversation(apiBase, activeId);
           if (cancelled) return;
+          if (reuse) spentActiveRecordRef.current = held;
           if (existing) {
             writeCache(key, existing.id);
             setConversationId(existing.id);
+            setHeldMetadata({ id: existing.id, metadata: existing.metadata });
             const messages = toUIMessages(existing.messages);
             const next = messages.length > 0 ? messages : readMessageCache(existing.id);
             // A re-resolve of the conversation we ALREADY hold (e.g. the scope
@@ -1140,6 +1025,7 @@ export function useChatConversation(
                   if (adoptLegacyRef.current?.(judged)) {
                     writeCache(key, legacy.id);
                     setConversationId(legacy.id);
+                    setHeldMetadata({ id: legacy.id, metadata: legacy.metadata });
                     setInitialMessages(judged);
                     resolvedForUserRef.current = userId;
                     resolvedScopeRef.current = scope;
@@ -1166,6 +1052,7 @@ export function useChatConversation(
               const reuse = resumeMode !== 'fresh' || messages.length === 0;
               if (reuse) {
                 setConversationId(existing.id);
+                setHeldMetadata({ id: existing.id, metadata: existing.metadata });
                 setInitialMessages(
                   resumeMode === 'fresh'
                     ? []
@@ -1206,6 +1093,7 @@ export function useChatConversation(
           if (createdId) {
             conversationIdRef.current = createdId;
             setConversationId(createdId);
+            setCreatedConversationId(createdId);
             setInitialMessages([]);
             resolvedForUserRef.current = userId;
             resolvedScopeRef.current = scope;
@@ -1368,6 +1256,9 @@ export function useChatConversation(
     conversationId,
     conversationScope: resolvedScopeRef.current,
     initialMessages,
+    conversationMetadata:
+      conversationId && heldMetadata?.id === conversationId ? heldMetadata.metadata : undefined,
+    createdConversationId,
     isLoading,
     ensureConversation,
     createError: conversationId ? undefined : createError,

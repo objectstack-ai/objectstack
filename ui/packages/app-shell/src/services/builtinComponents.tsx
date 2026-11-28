@@ -23,6 +23,7 @@ import { CONNECTOR_CREDENTIALS_REF } from '../views/setup/connectorCredentials.j
 import { CONNECTOR_CONNECTIONS_REF } from '../views/setup/connectorConnections.js';
 import { PERMISSION_SET_ASSIGNMENT_REF, POSITION_HOLDERS_REF } from '../views/setup/peopleAssignments.js';
 import { RECYCLE_BIN_REF } from '../views/setup/recycleBin.js';
+import { ACCESS_DIRECTORY_REF } from '../views/setup/accessDirectoryRef.js';
 import { PUBLIC_FORMS_REF } from '../views/setup/publicFormsRef.js';
 import {
   isAggregatedViewContainer,
@@ -32,6 +33,7 @@ import {
 // plugin-designer writers share it; `@object-ui/data-objectstack` is already on
 // the console's eager path (its data source), so this adds no eager chunk.
 import { dropServedPicklistOptions } from '@object-ui/data-objectstack';
+import { AI_CHAT_COMPONENT_REF } from '@objectstack/spec/ui';
 
 /* -------------------------------------------------------------------------- */
 /* 1) Top-level admin pages — bound to `metadata:directory` + `metadata:resource` */
@@ -133,6 +135,9 @@ const PositionHoldersPage = lazyPage('position holders', () =>
 );
 const PermissionSetAssignmentPage = lazyPage('permission set assignments', () =>
   import('../views/setup/PermissionSetAssignmentPage.js').then((m) => m.PermissionSetAssignmentPage),
+);
+const AccessDirectoryPage = lazyPage('positions and permissions', () =>
+  import('../views/setup/AccessDirectoryPage.js').then((m) => m.AccessDirectoryPage),
 );
 const RecycleBinPage = lazyPage('recycle bin', () =>
   import('../views/setup/RecycleBinPage.js').then((m) => m.RecycleBinPage),
@@ -269,6 +274,19 @@ registerAppComponent({
 });
 
 /**
+ * Setup → Access control → Positions and permissions (ADR-0084, amendment of
+ * 2026-11-26): the environment directory, moved out of Studio's menu. The entry
+ * naming this ref is `@objectstack/platform-objects`' Setup navigation
+ * contribution; the shell declares no entry for it.
+ */
+registerAppComponent({
+  ref: ACCESS_DIRECTORY_REF,
+  label: 'Positions and Permissions',
+  source: '@object-ui/app-shell',
+  component: AccessDirectoryPage,
+});
+
+/**
  * Setup → Configuration → Recycle bin (ADR-0148, objectstack#30239): the
  * deleted records of each object whose bin the caller manages, to restore one
  * or empty the bin. The entry naming this ref is `@objectstack/platform-objects`'
@@ -305,6 +323,21 @@ registerAppComponent({
   label: 'Slack',
   source: '@object-ui/app-shell',
   component: SlackSetupPage,
+});
+
+/**
+ * An app's AI inquiry page (ui ADR-0057 Amendment A4): the `ai:chat` entry an
+ * app places on its menu, its copy judged by `AiChatNavParamsSchema`. The page
+ * module reaches the whole chat UI, so it loads the first time it is drawn.
+ */
+const AppAskPage = lazyPage('AI inquiry', () =>
+  import('../console/ai/AppAskPage.js').then((m) => m.AppAskPage),
+);
+registerAppComponent({
+  ref: AI_CHAT_COMPONENT_REF,
+  label: 'AI Inquiry',
+  source: '@object-ui/app-shell',
+  component: AppAskPage,
 });
 
 /* -------------------------------------------------------------------------- */

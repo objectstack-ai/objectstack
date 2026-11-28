@@ -90,9 +90,6 @@ vi.mock('../../components/SuggestedBindingsPanel', () => ({
 vi.mock('../metadata-admin/AccessExplainPanel', () => ({
   AccessExplainPanel: () => null,
 }));
-vi.mock('./StudioAiCopilot', () => ({
-  StudioChatDock: () => null,
-}));
 vi.mock('../../preview/DraftChangesPanel', () => ({
   DraftChangesPanel: () => null,
 }));
@@ -107,6 +104,7 @@ vi.mock('../metadata-admin/index.js', () => ({
 
 import { t } from '../metadata-admin/i18n';
 import { StudioDesignSurface } from './StudioDesignSurface';
+import { StudioPillarRedirect } from './StudioPillarRedirect';
 import { confirmUnsavedLeave } from '../../chrome/unsavedEdits';
 
 // jsdom has no matchMedia — useIsMobile / useIsWideViewport need a stub.
@@ -216,7 +214,7 @@ async function renderSurfaceAt(url: string) {
   render(
     <MemoryRouter initialEntries={[url]}>
       <Routes>
-        <Route path="/studio/:packageId/:tab" element={<StudioDesignSurface />} />
+        <Route path="/studio/:packageId/:tab" element={<StudioPillarRedirect><StudioDesignSurface /></StudioPillarRedirect>} />
         {/* objectstack#36899 — a menu type entry opens that type's area list. */}
         <Route path="/studio/:packageId/metadata/*" element={<StudioDesignSurface area="metadata" />} />
         <Route path="/studio" element={<div data-testid="studio-landing-page" />} />
@@ -240,7 +238,6 @@ async function renderSurfaceOnOwd() {
   await renderSurfaceAt('/studio/app.a/owd');
   await screen.findByTestId('owd-internal-a_account', undefined, { timeout: 8000 });
 }
-
 
 /** objectstack#36899 — a left-menu entry: a real router Link. */
 const menuEntry = (key: string) => within(screen.getByTestId('studio-menu')).getByTestId(`studio-menu-entry-${key}`);
@@ -362,20 +359,20 @@ describe('Studio — unsaved pillar edits guard (#2600)', () => {
     dirtyTheMatrix();
 
     confirmSpy.mockReturnValueOnce(false);
-    fireEvent.click(screen.getByTestId('studio-back-to-app'));
+    fireEvent.click(screen.getByTestId('studio-package-back'));
     expect(confirmSpy).toHaveBeenCalledTimes(1);
     expect(inSetHeader().getByTitle('set_a')).toBeInTheDocument();
     matrixEditSurvived();
 
     confirmSpy.mockReturnValueOnce(true);
-    fireEvent.click(screen.getByTestId('studio-back-to-app'));
+    fireEvent.click(screen.getByTestId('studio-package-back'));
     expect(await screen.findByTestId('left-studio')).toBeInTheDocument();
   });
 
   it('never prompts a clean 「‹ Back to app」', async () => {
     await renderSurfaceOnSet();
 
-    fireEvent.click(screen.getByTestId('studio-back-to-app'));
+    fireEvent.click(screen.getByTestId('studio-package-back'));
 
     expect(confirmSpy).not.toHaveBeenCalled();
     expect(await screen.findByTestId('left-studio')).toBeInTheDocument();

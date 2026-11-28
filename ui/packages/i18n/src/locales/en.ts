@@ -33,6 +33,7 @@ const en = {
       manage_metadata: 'Manage Metadata',
       manage_mailboxes: 'Manage Mailboxes',
       manage_connector_connections: 'Manage Connector Connections',
+      manage_knowledge_sources: 'Manage Knowledge Sources',
       manage_platform_settings: 'Manage Platform Settings',
       setup_access: 'Setup Access',
       setup_write: 'Write Settings',
@@ -280,6 +281,7 @@ const en = {
     // `validation.formInvalidJoiner` — because the fix is to the metadata, not
     // to anything the person filling the form can type.
     visibleWhenFaulted: "Can't submit: the visibleWhen rule of {{fields}} could not be evaluated. The rule must be fixed before this form can be submitted.",
+    uiReadonlyWhenFaulted: "Can't submit: the uiReadonlyWhen rule of {{fields}} could not be evaluated. The rule must be fixed before this form can be submitted.",
     fieldRequired: 'This field is required',
     saveError: 'Failed to save',
     unsavedChanges: 'You have unsaved changes. Are you sure you want to leave?',
@@ -1096,6 +1098,9 @@ const en = {
       errorRowPrefix: 'Row {{row}}: ',
       referenceNotFound: 'No matching record for "{{value}}"',
       referenceAmbiguous: '"{{value}}" matches more than one record — use a unique value or the record id',
+      referenceOutOfScope: '"{{value}}" was found, but not under {{scope}}',
+      scopeEntry: '{{label}} "{{value}}"',
+      scopeSeparator: ', ',
       invalidBoolean: '"{{value}}" is not a valid true/false value',
       invalidNumber: '"{{value}}" is not a valid number',
       invalidDate: '"{{value}}" is not a valid date',
@@ -1361,6 +1366,8 @@ const en = {
       kanbanAddCardField: "Add field",
       kanbanShowFieldLabels: "Show field names",
       kanbanHideEmptyFields: "Hide empty fields",
+      kanbanFooterComments: "Show comment count",
+      kanbanFooterAttachments: "Show attachment count",
       kanbanSummary: "Column summary",
       kanbanSummaryAvg: "Average",
       kanbanSummaryMin: "Minimum",
@@ -1420,10 +1427,16 @@ const en = {
       createIn: "New record in {{column}}",
       create: "New",
     },
+    // objectstack#36423 — a card's foot counts (`kanban.cardFooter`).
+    cardFooter: {
+      comments: "Open comments: {{count}}",
+      attachments: "Attachments: {{count}}",
+    },
     addCard: 'Add card',
     addColumn: 'Add column',
     moveCard: 'Move card',
     noCards: 'No cards',
+    notLoaded: 'Cards not loaded: {{count}}',
     columnCards: '{{column}} cards',
     laneCards: '{{column}} - {{lane}} cards',
     dropBlocked: 'A card in {{from}} cannot be moved to {{to}}.',
@@ -1648,7 +1661,21 @@ const en = {
       typeLabel: 'View type',
       includeCurrent: 'Include the current filters and sort',
       scopeShared: 'Shared',
-      scopeHint: 'Shared views are seen by everyone who can see this list',
+      scopeHint: 'Shared views are seen by everyone who can see this list, unless the view is limited to the holders of a capability',
+      // objectstack#34908 — who a shared view reaches: the capability picker and its position preview.
+      audienceLabel: 'Who sees this view',
+      audienceEveryone: 'Everyone who can see this list',
+      audienceAdd: 'Limit to a capability…',
+      audienceAllAdded: 'All capabilities added',
+      audienceLoading: 'Loading capabilities…',
+      audienceLoadFailed: 'The capabilities could not be loaded, so none can be added: {{message}}',
+      audienceNone: 'No capability is defined yet. Capabilities are granted on permission sets, in Setup.',
+      audienceGrantedBy: 'Granted by {{sets}}',
+      audienceRemove: 'Remove {{name}}',
+      audiencePositions: '{{positions}} will see this view',
+      audienceNoPosition: 'No single position holds every picked capability: only people who hold all of them, directly or through several positions, will see this view',
+      audienceSelf: 'This applies to you too: if you do not hold every capability picked, the view leaves your own list once it is created',
+      audiencePositionsUnread: 'The positions could not be read, so who will see this view is not shown',
       // objectstack#36409 — a shared view's name already taken, and a view that is gone.
       shareNameTaken: 'An unpublished draft already uses this view’s name, so nothing was shared. Give the view another name and try again.',
       viewGone: 'The view you opened is no longer available, so the list shows its default view.',
@@ -2645,9 +2672,10 @@ const en = {
   console: {
     // The fixed crumb `AppHeader`'s `studio` variant draws on the Studio front
     // door (objectui#11863), as `organizations.title` is the `orgs` variant's.
-    // A product name, which every pack writes as is.
+    // A product name (ADR-0084): App Studio, which a Chinese pack writes as
+    // 应用搭建 and every other pack writes as is.
     studio: {
-      title: 'Studio',
+      title: 'App Studio',
       // What a principal without `studio.access` reads at the Studio URL they
       // opened (objectui#12035), in place of the silent redirect home.
       accessRequired: 'You need Studio access to open Studio. An administrator can grant it with a permission set in Setup → Permission Set Assignment.',
@@ -2810,6 +2838,9 @@ const en = {
       savedCleared: 'Saved value cleared',
       deprecatedBadge: 'Deprecated',
       deprecatedBadgeReplacedBy: 'Deprecated → {{replacedBy}}',
+      // `selectValueRetired` names a stored select value the setting no longer offers
+      // (an option removed in a later release); `{{value}}` is the stored code.
+      selectValueRetired: '{{value}} (no longer available)',
       unsupportedSpecifierType: 'Unsupported specifier type: {{type}}',
       // The `map` control (objectstack#31391): keyed rows over the keys the server
       // serves. `mapAddRow` is the picker that adds a row by its key, `{{key}}` in
@@ -3008,21 +3039,7 @@ const en = {
     },
     ai: {
       pendingDrafts: {
-        // objectstack#34610 — the line points to the shell's draft bar and shows a publish receipt.
-        publishFromBar: '{{count}} unpublished changes. Publish them from the draft bar at the top.',
-        publishFromBar_one: '{{count}} unpublished change. Publish it from the draft bar at the top.',
-        publishFromBar_other: '{{count}} unpublished changes. Publish them from the draft bar at the top.',
-        showDraftToPublish: '{{count}} unpublished changes. Show the draft to review and publish them.',
-        showDraftToPublish_one: '{{count}} unpublished change. Show the draft to review and publish it.',
-        showDraftToPublish_other: '{{count}} unpublished changes. Show the draft to review and publish them.',
-        showDraft: 'Show draft',
-        receipt: 'Published. Your changes are live.',
-        dismissReceipt: 'Dismiss',
         count: '{{count}} change(s) are not published yet — users cannot see them.',
-        publish: 'Publish',
-        published: 'All pending changes are live.',
-        failed: 'Publish failed.',
-        publishedWithFindings: 'Published, but the runtime probes reported problems: {{detail}}',
       },
       usage: {
         title: 'AI usage',
@@ -3050,6 +3067,10 @@ const en = {
         ctaUpgrade: 'Upgrade to keep going',
         ctaTopUp: 'Add credits to continue',
         ariaLabel: 'AI usage: {{status}}',
+        // cloud#5159 — a paid plan's two allowance tiers, one popover row each,
+        // shown only when the usage answer carries `tiers`.
+        tierPersonal: 'Personal allowance',
+        tierTeamPool: 'Team pool',
       },
       openChats: 'Open chats',
       chats: 'Chats',
@@ -3057,44 +3078,23 @@ const en = {
       share: 'Share',
       shareTitle: 'Share this conversation',
       shareDisabledTitle: 'Start chatting to enable sharing',
-      // The build conversation's Build Doctor button (its accessible name,
-      // and its tooltip enabled / before the first message) and the drawer
-      // title it opens (objectui#10900).
-      buildDoctor: 'Build Doctor',
-      buildDoctorTitle: 'Build Doctor — what actually landed?',
-      buildDoctorDisabledTitle: 'Send a message first',
-      // The Build Doctor drawer's body (objectui#10969): its description, the
-      // loading and not-found states, the summary line, the verdict, and each
-      // section's title and hint. What the report itself carries (tool, artifact
-      // and status names, timeline text) is data and stays verbatim.
-      buildDoctorDrawer: {
-        description: 'What the agent claimed vs what is actually live. Read-only diagnostic.',
-        reconciling: 'Reconciling…',
-        notAvailable: 'Not available — the conversation was not found or you are not authorized.',
-        untitled: '(untitled)',
-        summary: '{{turns}} turn(s) · {{messages}} msgs · {{tokens}} tok · {{seconds}}s LLM',
-        allLive: 'All {{count}} attempted change(s) are live — nothing evaporated.',
-        discrepancies: "{{count}} discrepancy(ies) — what the chat said doesn't match what's live.",
-        orphanedTitle: 'Proposed but never applied',
-        orphanedHint: 'A confirm card the agent proposed but no later turn applied — the change silently evaporated.',
-        missingTitle: 'Claimed but missing',
-        missingHint: "A tool result said it was applied, but the artifact isn't live in sys_metadata.",
-        toolErrorsTitle: 'Tool errors',
-        toolErrorsHint: 'Tool calls that returned an error during the build.',
-        verifyTitle: 'Build check (verify_build)',
-        yourApp: 'Your app:',
-        noIssues: '0 issues',
-        issueCount: '{{count}} issue(s)',
-        platformNoise: '{{count}} platform sys_* finding(s) hidden',
-        pendingActions: 'Pending actions',
-        timeline: 'Timeline ({{count}})',
-      },
       newChat: 'New',
       searchChats: 'Search chats…',
       noChatsYet: 'No chats yet',
       noChatsDescription: 'Start a new conversation to see it here.',
       noMatchingChats: 'No matching chats.',
       newConversation: 'New conversation',
+      // ui ADR-0057 Amendment A4 — the app's AI inquiry page: its static scope badge.
+      askPage: {
+        scopeBadge: 'Answers prefer this app',
+        recentTitle: 'Recent conversations',
+        recentEmpty: 'Questions you ask here will appear here.',
+        restoreFailedTitle: "Couldn't open this conversation",
+        restoreFailedDescription: "It couldn't be read just now. Try again, or ask a new question.",
+        restoreRetry: 'Try again',
+        noPackageTitle: "This app can't keep conversations here",
+        noPackageDescription: "This page keeps its conversations with the app's package, and this app isn't part of one.",
+      },
       renameConversation: 'Rename conversation',
       deleteConversation: 'Delete conversation',
       saveRename: 'Save rename',
@@ -3112,53 +3112,15 @@ const en = {
       liveCanvasLive: 'Live app — {{app}}',
       loadingAgents: 'Loading agents…',
       askAnything: 'Ask anything…',
-      askOrChangeApp: 'Ask about your data, or ask me to change this app…',
-      describeAppToBuild: 'Describe the app you want to build, or what to change…',
       emptyTitle: 'Start a conversation',
       emptyDescription: 'Ask anything — the assistant has access to your current app context.',
       switchAssistant: 'Switch assistant',
       chooseAgent: 'Choose assistant…',
-      // objectui#8329 — the maker's empty-state prose, and the FIRST sentence a
-      // new user reads on the build surface (it sits above the start chips).
-      // Same ADR-0112 v1 boundary the chips answer to (cloud#1984 /
-      // objectui#7709 for the starters, cloud#2022 for the model's own closing
-      // suggestions): these two descriptions are the product PROMISING, so they
-      // may only name what v1 BUILDS — objects, fields, views, pages,
-      // dashboards, sample data, apps and navigation. `build.description` used
-      // to offer "an app or workflow … objects, screens and automations" and
-      // `editApp.description` "… view or automation"; v1 has no flows, actions
-      // or schedules, so a user who took either at its word was refused
-      // outright — the worst possible answer to the first line on the page.
-      //
-      // NOT the same thing as the platform's manual automation surfaces, which
-      // are real and stay as they are: `home.build.subtitle` (that card opens
-      // Studio, which does author flows), `packagedAutomation.*` and the
-      // marketplace `automation` category. The boundary is v1 AI AUTHORING, not
-      // the word "automation".
-      //
-      // REVERT both sentences when ADR-0112 v2 re-adds flows and actions — same
-      // line of the version roadmap as the chips. Every pack's wording is
-      // guarded, in its own script, by
-      // `packages/i18n/src/__tests__/makerEmptyState-v1-scope-8329.test.ts`.
       empty: {
-        build: {
-          title: 'Build with AI',
-          description:
-            'Describe an app in plain language — I draft the objects, screens and sample data, then you review and publish.',
-        },
         ask: {
           title: 'Ask your data',
           description:
             'Ask questions about your records — counts, lists, and summaries across the data you can access.',
-        },
-        editApp: {
-          title: 'Editing “{{app}}”',
-          titleGeneric: 'Edit this app',
-          description:
-            'What would you like to change? I’ll modify this app in place — add a field, object, view or dashboard, or adjust what’s already there.',
-          // objectstack#34608 — the builder's empty state names both halves: data questions and changes.
-          askOrChangeDescription:
-            'Ask about this app’s data — counts, lists and summaries — or tell me what to change, and I’ll modify the app in place: a field, an object, a view or a dashboard.',
         },
       },
       clearConversation: 'Clear',
@@ -3175,9 +3137,6 @@ const en = {
       // "Open in Builder" handoff card. The card's Approve / Reject buttons
       // borrow `aiApprovals.approveAndExecute` / `aiApprovals.reject`.
       toolDenyReason: 'Operator rejected from chat',
-      builderHandoffTitle: 'Build this in the Builder',
-      builderHandoffOpen: 'Open in Builder →',
-      builderHandoffSuperseded: 'A newer request is available',
       // cloud#3565 — the record-write card: ONE record the chat proposes and the user confirms (确认 / 打开完整表单 / 取消).
       recordWriteCreateTitle: 'New {{object}}',
       recordWriteUpdateTitle: 'Change {{object}}',
@@ -3225,64 +3184,15 @@ const en = {
       stopResponse: 'Stop response',
       trace: 'trace',
       viewTrace: 'View trace',
-      // Build-flow draft + "Proposed plan" confirm-gate card (AiChatPage /ai/build).
-      // Mirror the ConsoleFloatingChatbot locale object so both AI surfaces match.
-      nextSteps: "What's next",
-      publishDrafts: 'Publish',
-      publishOk: 'Published — objects are now live.',
-      seedWarn: 'Published, but some sample data failed to load.',
-      openBuiltApp: 'Open app',
-      viewBuiltAppInStudio: 'View in Studio',
-      previewDraft: 'Preview',
       previewApp: 'Preview app',
       resizeSplit: 'Resize chat and preview',
       hideChats: 'Hide chats',
       showChats: 'Show chats',
-      planTitle: 'Proposed plan',
-      planQuestions: 'Confirm before building',
-      planAssumptions: 'Assumptions',
-      planApproveHint: 'Reply to approve or adjust this plan.',
-      planApprove: 'Build it',
-      planAdjust: 'Adjust',
-      planApproveMessage: 'Looks good — build it as proposed.',
-      planApproveDefaultsMessage:
-        'Build it with your best assumptions; use sensible defaults for the open questions.',
-      planAnswerMessage: 'For "{{question}}", go with: {{option}}.',
-      planExtendExistingMessage: 'Keep improving "{{app}}" instead of building a new app.',
-      planBuildNewAppMessage: 'Build a separate, new app.',
-      changesTitle: 'Confirm changes',
-      changesConfirmed: 'Confirmed',
-      changesConfirm: 'Confirm',
-      changesConfirmHint: 'Reply to confirm or adjust this change.',
-      changesApplying: 'Applying…',
-      changesApplied: 'Applied',
-      changesDrafted: 'Saved as draft',
-      changesFailed: 'Not applied',
       discussing: 'Viewing: {{target}}',
-      // objectstack#36999 — the conversation focus: the record the chat is pinned to.
+      // objectstack#36999 — the conversation focus: the record the conversation is about.
       focus: {
-        pin: 'Keep asking about this record',
         pinned: 'Asking about: {{target}}',
         remove: 'Stop asking about this record',
-        switchPrompt: 'Ask about "{{target}}" instead?',
-        switchAccept: 'Switch',
-        switchDecline: 'Keep',
-      },
-      // Wording is load-bearing: this is SENT to the agent and must satisfy the
-      // cloud confirm gate's English clause `apply (this|the) change`
-      // (service-ai-studio confirm-gate.ts APPROVAL_RE). "apply what you just
-      // proposed" did NOT match, so the button was inert. Singular "the change"
-      // so it still matches if the gate ever adds a word boundary.
-      changesConfirmMessage: 'Confirm — apply the change you just proposed.',
-      changeVerb: {
-        createObject: 'Create object',
-        addField: 'Add field',
-        modifyField: 'Modify field',
-        deleteField: 'Delete field',
-        createMetadata: 'Create',
-        updateMetadata: 'Modify',
-        createSeed: 'Generate sample data',
-        createPackage: 'Create app package',
       },
       justNow: 'just now',
       minutesAgo: '{{count}}m ago',
@@ -3290,10 +3200,8 @@ const en = {
       daysAgo: '{{count}}d ago',
       agentLabels: {
         ask: 'Ask',
-        build: 'Build',
         // Legacy keys kept for back-compat with any external overrides.
         dataChat: 'Assistant',
-        metadataAssistant: 'Metadata Assistant',
       },
       suggestions: {
         dataChat: {
@@ -3301,77 +3209,47 @@ const en = {
           recentRecords: 'List the 5 most recently created records.',
           recordCounts: 'Count records for each object.',
         },
-        // cloud#1984 — these five chips are the maker's own recommendations, so
-        // they may only ask for what ADR-0112 v1 BUILDS: objects, fields, views
-        // (grid/kanban/calendar/gallery), pages, dashboards and sample data. No
-        // wording that promises autonomous behaviour (alert / remind / notify /
-        // automate / status workflow) — v1 has no flows, actions or schedules, and
-        // the model silently degrades such a request into a board or a filtered
-        // view, so the chip would promise an alert and deliver a page. REVERT to
-        // the automation wording when ADR-0112 v2 re-adds flows and actions.
-        metadataAssistant: {
-          buildCrm: 'Build a sales CRM — customers, contacts, and deals with a stage field, plus a dashboard that totals deal value by stage.',
-          buildApp: 'Create a project tracker — projects, tasks with owners and due dates, a board grouped by status, and a calendar of due dates.',
-          buildFlow: 'Design a support desk — tickets with priority and status fields, a board grouped by status, and links to customers.',
-          buildInventory: 'Build an inventory app — products, stock levels, suppliers, and a view that filters the items below their reorder point.',
-          buildRecruiting: 'Make an applicant tracker — candidates, open roles, an interview-stage field, and a board grouped by stage.',
-        },
         generic: {
           help: 'What can you help me with?',
           availableObjects: 'List the available data objects.',
           recentActivity: 'Summarize my recent activity.',
         },
-        // objectui#7709 — the edit-mode starters, shown when the maker is bound
-        // to an EXISTING app (`?package=`). Same rule as the five above: they
-        // may only ask for what ADR-0112 v1 BUILDS. The fourth chip used to be
-        // `addAutomation` ("an approval, a status flow, or a notification") and
-        // every capability it named is refused by v1 (cloud#1956 / PR #1970), so
-        // it now asks for sample data — `seed` IS on v1's whitelist, and having
-        // no data is what an existing app most often lacks. REVERT: when
-        // ADR-0112 v2 re-adds flows and actions, THIS chip's automation wording
-        // comes back as `addAutomation`; the retired string is pinned for every
-        // pack in `packages/i18n/src/__tests__/makerEditChips-v1-scope-7709.test.ts`.
-        editApp: {
-          addField: 'Add a field to one of the objects.',
-          addObject: 'Add a new object and relate it to an existing one.',
-          addDashboard: 'Add a dashboard for the key metrics.',
-          addSampleData: 'Fill the existing objects with realistic sample records so I can demo the app.',
+        // objectstack#37862 — the drawer's empty conversation: the platform's
+        // suggestions by the kind of page in view (`emptyConversationModel.ts`).
+        page: {
+          record: {
+            summarize: 'Summarize this record',
+            related: 'What is related to this record?',
+          },
+          list: {
+            summarize: 'Summarize the records in this list',
+            recent: 'Which records were added this week?',
+          },
+          dashboard: {
+            explain: 'What does this dashboard show?',
+            standOut: 'What stands out on this dashboard?',
+          },
+          report: {
+            summarize: 'Summarize this report',
+            takeaways: 'What are the key takeaways from this report?',
+          },
         },
       },
+      // objectstack#37862 — the accessible name of the empty conversation's suggestions.
+      suggestionsLabel: 'Suggested questions',
       // objectui#3546 slice four — the AI console surfaces: the /ai chat page's app switcher,
       // connection banner and plan/publish cards, the ChatDock chrome, and the
       // conversation-list date buckets. `group.*` is the template-key family
       // `console.ai.group.${key}` (ConversationsSidebar), enumerated from the
       // ConversationGroupKey union — all five members, no wildcard.
       collapseToDock: 'Collapse to side panel',
-      switchApp: 'Switch app',
-      switchAppLabel: 'Build conversations by app',
-      newApp: 'New app',
       connectionWaiting: 'Waiting for server…',
       connectionStalled: 'Still working…',
       connectionOffline: 'Connection lost — reconnecting…',
-      designingPlan: 'Designing your app…',
-      designingPlanHint: {
-        data: 'Mapping out the data you’ll track…',
-        objects: 'Shaping objects and their fields…',
-        relations: 'Connecting related records…',
-        lookups: 'Setting up relationships and lookups…',
-        views: 'Planning the screens and views…',
-        forms: 'Laying out forms and lists…',
-        defaults: 'Adding sensible defaults and validations…',
-        dashboard: 'Sketching a dashboard to track it…',
-        review: 'Double-checking the structure hangs together…',
-        finalize: 'Pulling the plan together…',
-      },
-      planBuilding: 'Building…',
-      planBuilt: 'Built',
-      planDeferred: 'Not yet built',
-      planReady: 'The plan is ready. Build it now, or tell me what to adjust.',
-      published: 'Published',
-      publishFailed: 'Publish failed',
       unavailableTitle: 'AI assistant unavailable',
       unavailableDescription: "This deployment doesn't have an AI assistant enabled. Everything else works as usual.",
       unavailableError: "Couldn't reach the AI service. It may be temporarily offline — try again, or head back home.",
+      unavailableErrorDesktop: "Couldn't reach the AI service. It may be temporarily offline — try again, or go back to the app start page.",
       unavailableRetry: 'Try again',
       unavailableHome: 'Back to home',
       dock: {
@@ -3386,8 +3264,8 @@ const en = {
         expand: 'Expand',
         restore: 'Restore side panel',
         open: 'Open assistant',
-        // objectui#11666 — the launchers' marker while a proposed plan awaits approval.
-        planAwaitingApproval: 'A proposed plan is waiting for your approval',
+        // objectui#11666 — the launchers' marker while a proposed write awaits approval.
+        planAwaitingApproval: 'An action is waiting for your approval',
         close: 'Close',
         more: 'More actions',
       },
@@ -3914,6 +3792,10 @@ const en = {
         twoFactorTooManyAttempts: 'Too many incorrect codes. Sign in with your password again.',
         twoFactorExpired: 'This sign-in has expired. Sign in with your password again.',
         twoFactorLocked: 'Too many failed attempts. Your account is temporarily locked. Try again later.',
+        // objectstack#34171 — a cloud-managed runtime's 409 `RESOURCE_CONFLICT` on the
+        // password doors (`signInRefusalMessages`, `passwordDoorRefusalMessages`).
+        managedPasswordSignIn: "This deployment signs you in through its identity provider, so a password can't be used here. Use the identity provider's button above to sign in.",
+        managedPasswordReset: "This deployment signs you in through its identity provider, so no password is set or reset here. Sign in with the identity provider's button on the sign-in page.",
       },
     },
     register: {
@@ -4361,6 +4243,7 @@ const en = {
     recent: 'Recent',
     starred: 'Starred',
     removeFromFavorites: 'Remove {{name}} from favorites',
+    conversationUnavailable: 'This conversation is no longer available',
     allReports: 'All reports',
     collapse: 'Collapse sidebar',
     expand: 'Expand sidebar',
@@ -4395,6 +4278,7 @@ const en = {
         report: 'Reports',
         page: 'Pages',
         url: 'Link',
+        aiChat: 'AI inquiry',
       },
       linkLabel: 'Label',
       linkUrl: 'URL',
@@ -4420,6 +4304,17 @@ const en = {
       creating: 'Creating…',
       newItemPendingDraft: 'A draft with this name is already pending. Try again.',
       newItemLeft: 'The new dashboard "{{name}}" could not be removed again; remove it in Studio.',
+      aiChatName: 'Ask AI',
+      aiChatDefaults: 'Leave a field empty to show the page\'s default.',
+      aiChatTitle: 'Heading',
+      aiChatSubtitle: 'Subtitle',
+      aiChatPlaceholder: 'Question box hint',
+      aiChatSuggestions: 'Suggested questions',
+      aiChatSuggestionsHint: 'One per line, at most 4.',
+      aiChatTooLong: 'At most {{max}} characters.',
+      aiChatTooMany: 'At most {{max}} questions.',
+      aiChatEdit: 'Edit inquiry page',
+      setAsHome: 'Set as home',
     },
     pins: {
       button: 'Header buttons',
@@ -4467,11 +4362,11 @@ const en = {
   },
   topbar: {
     aiAssistant: 'AI Assistant',
-    designInStudio: 'Design in Studio',
+    designInStudio: 'Design in App Studio',
     designLayout: 'Design layout',
     editApp: 'Edit app',
-    openAppInStudio: 'Open {{app}} in Studio',
-    viewInStudio: 'View in Studio',
+    openAppInStudio: 'Open {{app}} in App Studio',
+    viewInStudio: 'View in App Studio',
     openAssistant: 'Open {{name}} assistant',
     offline: 'Offline',
     usersOnline: 'Users currently online',
@@ -4536,7 +4431,6 @@ const en = {
     // `appTileOpenedLine-12601.test.ts` (app-shell).
     appOpened: '{{time}}',
     build: {
-      title: 'Build an app',
       noCapability: 'Building apps isn\'t available in this system — it requires the “Manage Metadata” permission, which your account doesn\'t have.',
       inStudio: 'New blank app',
     },
@@ -4547,13 +4441,11 @@ const en = {
     open: 'Open',
     loading: 'Loading…',
     welcome: 'Build your business system with AI',
-    welcomeAdminDescription: 'Describe your business in one sentence — AI generates the objects, screens, APIs and agent tools. Or set things up yourself from the menu on the left.',
     welcomeAdminDescriptionNoBuild: 'Set up your first application from the Administration menu on the left. Once you have data, the AI assistant can help you explore it.',
     welcomeAdminDescriptionNoAi: 'Set up your first application from the Administration menu on the left.',
     noAppsTitle: 'No applications yet',
     noAppsDescription: 'The system is being set up — apps your admin shares with you will show up here.',
     noAppsAddDescription: 'Build your first app, or start from a template or the app marketplace.',
-    buildWithAI: 'Build with AI',
     askAI: 'Ask AI',
     recoveryReminder: {
       message: 'Set a recovery password so you can still sign in if single sign-on is ever unavailable.',
@@ -4634,8 +4526,8 @@ const en = {
       backToAppHome: 'Back to the app menu',
       appsAvailable: '{{count}} apps available',
       allApps: 'All apps',
-      editAppInStudio: 'Edit {{app}} in Studio',
-      openAppInStudio: 'Open {{app}} in Studio',
+      editAppInStudio: 'Edit {{app}} in App Studio',
+      openAppInStudio: 'Open {{app}} in App Studio',
       backToHome: 'Back to app start page',
       settings: 'Settings',
       productHome: '{{product}} home',
@@ -4915,6 +4807,12 @@ const en = {
         ai_context: '{{count}} AI context packs',
         ai_context_one: '{{count}} AI context pack',
         ai_context_other: '{{count}} AI context packs',
+        form: '{{count}} forms',
+        form_one: '{{count}} form',
+        form_other: '{{count}} forms',
+        knowledge_source: '{{count}} knowledge sources',
+        knowledge_source_one: '{{count}} knowledge source',
+        knowledge_source_other: '{{count}} knowledge sources',
         datasource: '{{count}} datasources',
         datasource_one: '{{count}} datasource',
         datasource_other: '{{count}} datasources',
@@ -5098,6 +4996,8 @@ const en = {
     bulkDeleteSuccess_one: 'Deleted {{count}} {{label}} record',
     bulkDeleteSuccess_other: 'Deleted {{count}} {{label}} records',
     bulkDeletePartial: '{{succeeded}} deleted, {{failed}} failed',
+    bulkDeleteRefusedNamed: '{{names}}: {{reason}}',
+    bulkDeleteMoreReasons: 'And {{more}} more',
   },
   objectViewActions: {
     renameFailed: 'Failed to rename view',
@@ -5154,10 +5054,12 @@ const en = {
       slugTaken: 'That URL slug is already taken',
       notAllowedToCreate: 'You are not allowed to create a new organization',
       organizationLimitReached: 'You have reached the limit on organizations you can create. Organizations you were invited to do not count toward it.',
+      unpaidOrganizationLimitReached: 'You already own as many free organizations as one account may. To create another, upgrade one of them to a paid plan or contact support. Organizations you were invited to do not count.',
       notTheRecipient: 'You are not the recipient of the invitation',
       invitationNotFound: 'This invitation has already been used, has expired, or was revoked. If you accepted it, the organization is in your organization list.',
       unknown: 'Something went wrong. Please try again.',
     },
+    viewPlans: 'View plans and upgrade',
     backToList: 'Back to organizations',
     notFound: 'Organization not found',
     notFoundDescription: 'This organization does not exist or you do not have access.',
@@ -5455,18 +5357,6 @@ const en = {
       derivedAiAccess: 'AI access turned on',
     },
   },
-  excelImport: {
-    noImportableFields: 'That object has no importable fields.',
-    schemaReadFailed: 'Could not read the object schema.',
-    imported: 'Imported {{count}} row(s) into {{object}}.',
-    imported_one: 'Imported {{count}} row into {{object}}.',
-    imported_other: 'Imported {{count}} rows into {{object}}.',
-    importFrom: 'Import the real rows from',
-    into: 'into',
-    opening: 'Opening…',
-    importAction: 'Import',
-    dismiss: 'Dismiss',
-  },
   // `cloud:workspace-timezone-notice` — the Cloud welcome page's line naming the
   // timezone a workspace was seeded with at creation (objectui#11930). `{{zone}}`
   // is the seed, an IANA id printed verbatim.
@@ -5522,6 +5412,8 @@ const en = {
     statusExecuted: 'Executed',
     statusFailed: 'Failed',
     statusRejected: 'Rejected',
+    statusExpired: 'Expired',
+    expiredDetail: 'Not answered in time, or the person who asked for it lost access.',
     colTool: 'Tool',
     colAction: 'Action',
     colObject: 'Object',
@@ -5655,6 +5547,41 @@ const en = {
       metrics: 'Metrics',
       noAddedFilter: 'No filter added to the dataset definition',
     },
+    recordCitations: {
+      title: 'Cited from records',
+    },
+    // The drafts an ask turn saved, with their verdicts and Studio review links.
+    draftReview: {
+      title: 'Drafts saved in this turn',
+      hint: 'Nothing is published yet. Review the drafts and publish them in Studio.',
+      package: 'Package {{name}}',
+      reviewAndPublish: 'Review and publish',
+      reviewAndPublishAria: 'Review and publish the drafts of package {{name}} in Studio',
+      review: 'Review',
+      reviewAria: 'Review the draft {{name}} in Studio',
+      willPublish: 'Will publish',
+      verdictWithheld: 'Verdict withheld',
+      checkedAtSave: 'checked when saved',
+      problems: '{{count}} problems',
+      problems_one: '{{count}} problem',
+      problems_other: '{{count}} problems',
+      more: '+{{count}} more',
+      more_one: '+{{count}} more',
+      more_other: '+{{count}} more',
+    },
+    // The question card the AI asks a clarifying question on, in the composer's place.
+    questionCard: {
+      aiAsks: 'AI asks:',
+      progress: 'Question {{current}} of {{total}}',
+      typeYourOwn: 'Type something else…',
+      recommended: 'Recommended',
+      skip: 'Skip',
+      back: 'Back',
+      next: 'Next',
+      send: 'Send',
+      pending: 'A question is waiting for your answer',
+      answerLine: '{{header}}: {{answer}}',
+    },
     tool: {
       aggregate_data: 'Aggregate the data',
       get_record: 'Read the record',
@@ -5670,6 +5597,7 @@ const en = {
       add_field: 'Add a field',
       apply_blueprint: 'Build the app from the plan',
       apply_edit: 'Apply the change',
+      ask_which: 'Clarify the question',
       create_metadata: 'Create a metadata item',
       create_object: 'Create an object',
       create_package: 'Create a package',
@@ -5715,122 +5643,17 @@ const en = {
       failed: 'Failed',
     },
     phase: {
-      build: 'Build',
-      design: 'Design the plan',
       stepCount: '{{count}} steps',
       stepCount_one: '{{count}} step',
       stepCount_other: '{{count}} steps',
       expand: 'Show steps',
       collapse: 'Hide steps',
     },
-    plan: {
-      countObjects: '{{count}} objects',
-      countObjects_one: '{{count}} object',
-      countObjects_other: '{{count}} objects',
-      countViews: '{{count}} views',
-      countViews_one: '{{count}} view',
-      countViews_other: '{{count}} views',
-      countDashboards: '{{count}} dashboards',
-      countDashboards_one: '{{count}} dashboard',
-      countDashboards_other: '{{count}} dashboards',
-      countSeedData: 'sample data',
-      extendTarget: 'Adding to existing app: {{app}}',
-      awaitingConfirm: 'Awaiting confirmation',
-      // objectstack#32984 — the plan card's build states.
-      confirmed: 'Confirmed',
-      buildFailed: 'Not built — nothing was created',
-      iterateOrNew: {
-        question: 'This overlaps "{{app}}", an app you already have. Keep improving it, or build a separate app?',
-        questionUnnamed: 'This overlaps an app you already have. Keep improving that app, or build a separate one?',
-        extend: 'Keep improving "{{app}}"',
-        buildNew: 'Build a separate app',
-        replyHint: 'Reply to say which.',
-      },
-      objectsAndFields: 'Objects and fields',
-      views: 'Views',
-      suggestedField: 'suggested',
-      suggestedFieldLegend: 'Fields marked “{{mark}}” were added by the AI; you didn’t ask for them.',
-      nameField: 'Name: {{field}}',
-    },
     build: {
-      building: 'Building {{app}}…',
-      built: 'Built {{app}}',
-      builtAndLive: 'Built and live · {{app}}',
-      appFallback: 'your app',
-      addingSampleData: 'adding sample data',
-      group: {
-        object: 'Objects',
-        view: 'Views',
-        dashboard: 'Dashboards',
-        app: 'App',
-        seed: 'Sample data',
-        dataset: 'Datasets',
-        permission: 'Permissions',
-        other: 'Other',
-      },
-      moreArtifacts: '+{{n}} more',
-      verifying: 'Checking the change…',
-      verifyStep: 'step {{n}}',
-      verified: 'Checked the change',
-      // objectstack#32984 — the build card's issues line, in the customer's words.
-      issuesCount: '{{count}} to fix',
       issuesSummary: 'Some parts of this build need fixing before it is ready. Reply "fix the problems" and the assistant will repair them.',
-      warningsSummary: 'The build is ready, with a few things worth checking. Ask the assistant what they are if you want to improve them.',
-      issuesDetails: 'Technical details',
-      // objectstack#32984 — the published draft badge's failed-item count, which was English in every locale.
-      needsAttention: '{{count}} need attention',
-      needsAttention_one: '{{count}} needs attention',
-      needsAttention_other: '{{count}} need attention',
       // objectstack#32984 — the publish-health line under a Published badge, which was English in every locale.
       health: {
-        sampleRowsLive: '{{count}} sample rows live',
-        sampleRowsLive_one: '{{count}} sample row live',
-        sampleRowsLive_other: '{{count}} sample rows live',
-        views: '{{count}} views',
-        views_one: '{{count}} view',
-        views_other: '{{count}} views',
-        widgets: '{{count}} widgets',
-        widgets_one: '{{count}} widget',
-        widgets_other: '{{count}} widgets',
-        seeds: '{{count}} sample data sets',
-        seeds_one: '{{count}} sample data set',
-        seeds_other: '{{count}} sample data sets',
-        verified: '{{checks}} verified',
         seedFailed: 'Sample data failed to load.',
-      },
-      unknownPhase: 'Unknown build phase',
-      nextStepsLead: 'Next, you can say: {{steps}}',
-      nextStepQuote: '“{{step}}”',
-      draftPosture: 'Later changes are saved as drafts; click Publish here in the chat to make them live.',
-      checksPassed: 'Checks passed {{passed}}/{{total}}',
-    },
-    changes: {
-      planTitle: 'Change plan · {{count}} changes',
-      planTitle_one: 'Change plan · {{count}} change',
-      planTitle_other: 'Change plan · {{count}} changes',
-      saveDraft: 'Save as draft',
-      reviewAndPublish: 'Review changes and publish',
-      undo: 'Undo',
-      undoWithOthers: 'Undo (and {{count}} other drafts)',
-      undoWithOthers_one: 'Undo (and {{count}} other draft)',
-      undoWithOthers_other: 'Undo (and {{count}} other drafts)',
-      undoConfirm: 'Undo discards all {{total}} unpublished drafts of this package, including {{count}} that are not part of this change.',
-      undoConfirm_one: 'Undo discards all {{total}} unpublished drafts of this package, including {{count}} that is not part of this change.',
-      undoConfirm_other: 'Undo discards all {{total}} unpublished drafts of this package, including {{count}} that are not part of this change.',
-      undoConfirmUnknown: 'Undo discards every unpublished draft of this package, not only this change.',
-      undoConfirmAction: 'Undo all',
-      undoCancel: 'Cancel',
-      undoing: 'Undoing…',
-      undone: 'Undone',
-      undoFailed: 'Undo failed',
-      kind: {
-        field: 'Field',
-        object: 'Object',
-        view: 'View',
-        dashboard: 'Dashboard',
-        app: 'App',
-        seed: 'Sample data',
-        package: 'App package',
       },
     },
   },
@@ -5843,6 +5666,7 @@ const en = {
   },
   chatbotQuota: {
     title: 'Upgrade needed',
+    limitTitle: 'AI limit reached',
     fallbackMessage: 'You have reached your AI quota.',
     buyCredits: 'Buy a credit pack',
     upgradePlan: 'Upgrade plan',
@@ -6467,6 +6291,13 @@ const en = {
     alreadySubmitted: 'Your previous submission went through. The flow has moved on to this step.',
     // ...or the run waits on no screen any more, so Submit is withdrawn.
     noLongerWaiting: 'This step may already have been processed. Close this dialog and check the record before trying again.',
+    // The engine refused this step's values (objectstack#37526): the banner,
+    // beside a message under each field it names. The engine's own sentence
+    // names API field names and is never shown.
+    invalidScreenInput: "Some values on this step weren't accepted. Check them and try again.",
+    // Under a field the engine refused for a reason other than `required` or a
+    // declared bound (a wrong value type, a value the field takes none of).
+    fieldNotAccepted: "{{field}}: this value isn't accepted",
   },
   // Console › System › Applications (objectui#4307). The page's OWN chrome —
   // headings, controls, badges and the frames of its toasts.
@@ -6504,8 +6335,6 @@ const en = {
     openAppNamed: 'Open {{name}}',
     editApp: 'Edit app',
     editAppNamed: 'Edit {{name}}',
-    editWithAi: 'Edit with AI',
-    editWithAiNamed: 'Edit {{name}} with AI',
     enableApp: 'Enable app',
     disableApp: 'Disable app',
     enableAppNamed: 'Enable {{name}}',
@@ -6531,6 +6360,7 @@ const en = {
       toggleFailed: 'Failed to toggle app status: {{reason}}',
       setDefaultDone: '{{name}} set as default',
       setDefaultFailed: 'Failed to set default app: {{reason}}',
+      restoreDefaultFailed: 'Could not restore {{name}} as the default app, so it is no longer the default: {{reason}}',
       appDeleted: '{{name}} deleted',
       deleteFailed: 'Failed to delete app: {{reason}}',
       // A `reset: false` answer: no customization row existed, so nothing was

@@ -56,7 +56,7 @@ const result = KnowledgeChunkSchema.parse(data);
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **id** | `string` | ✅ | Document id |
-| **sourceId** | `string` | ✅ | Owning KnowledgeSource id |
+| **sourceId** | `string` | ✅ | Index key of the owning knowledge source |
 | **sourceRecordId** | `string` | optional |  |
 | **content** | `string` | ✅ |  |
 | **title** | `string` | optional |  |
@@ -94,6 +94,8 @@ const result = KnowledgeChunkSchema.parse(data);
 | **snippet** | `string` | ✅ |  |
 | **title** | `string` | optional |  |
 | **metadata** | `Record<string, any>` | optional (default: `{}`) |  |
+| **docHash** | `string` | optional | Stored docHash of the hit's document, returned as stored by the adapter |
+| **headingPath** | `string[]` | optional | Headings the hit's chunk sits under, outermost first |
 
 
 ---

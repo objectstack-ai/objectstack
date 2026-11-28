@@ -129,6 +129,27 @@ export interface DomainRoute {
 }
 
 /**
+ * [#16402] What {@link DomainHandlerDeps.classifyServiceOrLoud} answers: the
+ * classified service lookup's three non-fault outcomes.
+ *
+ *  - `resolved`: an instance.
+ *  - `never-registered`: every registry in the chain answered the branded
+ *    "nothing was ever registered under this name", or the probe tail found
+ *    nothing. The supported no-service composition.
+ *  - `no-instance-in-scope`: a registry did know the name, and the read made
+ *    in this scope produced no instance.
+ *
+ * A caller that named no scope and asked for a `SCOPED` registration is not
+ * here: that stays the unbranded rejection `packages/core` raises, so
+ * `Scope ID required for scoped service 'NAME'` keeps reaching the one caller
+ * it is true about.
+ */
+export type ClassifiedServiceLookup =
+    | { readonly outcome: 'resolved'; readonly value: any }
+    | { readonly outcome: 'never-registered' }
+    | { readonly outcome: 'no-instance-in-scope'; readonly scopeId: string };
+
+/**
  * The dispatcher facilities an extracted domain body is allowed to use — the
  * WHOLE dependency contract, made explicit. Growing this interface is a
  * design decision, not a convenience: every addition couples all domains to
@@ -199,8 +220,10 @@ export interface DomainHandlerDeps {
      *    service the same way it reads a deployment with none. ⚠️ It is a
      *    DIFFERENT fact from the one above with the same licence, and the
      *    lookup tells the two apart internally (`HttpDispatcher.classifyService`)
-     *    — it is collapsed HERE because no door needs to act on the difference,
-     *    ⛔ not because they are the same state;
+     *    — it is collapsed HERE because both misses license the same answer at
+     *    the doors that read this member, ⛔ not because they are the same
+     *    state. A door whose ANSWER differs between them asks
+     *    {@link classifyServiceOrLoud} instead;
      *  - every other rejection (a factory that threw, a scoped registration
      *    resolved without a scope id, a circular service dependency) →
      *    re-raised, for the gate to answer as an OUTAGE rather than as an
@@ -246,6 +269,23 @@ export interface DomainHandlerDeps {
      */
     resolveServiceOrLoud(context: HttpProtocolContext, name: string, environmentId?: string): Promise<any>;
     /**
+     * {@link resolveServiceOrLoud} with its two quiet misses told apart, for a
+     * door that tells its caller something different for each: today the
+     * `knowledge_source` save doors (ADR-0161 K4), where "this deployment runs
+     * no knowledge service" is false for a host whose scoped `knowledge`
+     * factory serves no instance for the request's environment. The same
+     * chain, the same scope travel, and the same loud rejections; only the
+     * answer is classified ({@link ClassifiedServiceLookup}). It claims no
+     * more than the registry did: `no-instance-in-scope` never asserts that the
+     * registration is `SCOPED`.
+     *
+     * Optional, so an implementation of this exported interface written
+     * before it existed (a host's own deps, a test double) still compiles; a
+     * door reading a deps without it falls back to {@link resolveServiceOrLoud}
+     * and answers both misses as `never-registered`, the answer it gave before.
+     */
+    classifyServiceOrLoud?(context: HttpProtocolContext, name: string, environmentId?: string): Promise<ClassifiedServiceLookup>;
+    /**
      * Unscoped service lookup on the current kernel, typed by the slot.
      *
      * [#4127] Returned `any`, which is why nothing could tell a domain calling
@@ -283,18 +323,24 @@ export interface DomainHandlerDeps {
     getObjectQL(context: HttpProtocolContext, environmentId?: string): Promise<IObjectQLEngine | null>;
     /**
      * Service lookup on the request's RESOLVED (per-environment) kernel —
-     * NOT the default kernel and NOT the scoped-factory path. Domains whose
-     * data must live in the same store as their service bindings (e.g.
-     * share-links: the token row and the shared record sit next to the
-     * `shareLinks` service's engine) read through this and fall back to
-     * `resolveService` themselves.
+     * NOT the default kernel and NOT the scoped-factory path.
+     *
+     * ⭐ A dispatcher DOOR reads its member through `readDoorSlot`
+     * (`./domains/own-door-bridge.ts`), which wraps this and nothing else: a
+     * door is served only by the request's own kernel, so a door ⛔ never adds
+     * a `resolveService` fall-back after this lookup.
+     *
+     * Elsewhere, a domain whose data must live in the same store as its service
+     * bindings (share-links: the token row and the shared record sit next to
+     * the `shareLinks` service's engine) reads its engine through this first and
+     * falls back to `resolveService` itself.
      *
      * [#4127 batch 4] The third and last lookup path on this contract, split by
      * the same rule as `resolveService`. It resolves the SAME slots off a
      * different kernel, so a slot's contract cannot depend on which path
-     * reached it — and its one caller proves the point: `share-links` tries
-     * this path and falls back to `resolveService` for the same `'objectql'`
-     * slot, so before this the two arms of one expression had different types.
+     * reached it: `share-links` tries this path and falls back to
+     * `resolveService` for the same `'objectql'` slot, so before the split the
+     * two arms of one expression had different types.
      */
     getRequestKernelService<K extends keyof ServiceSlotContracts>(context: HttpProtocolContext, name: K): Promise<ServiceSlotContract<K> | undefined>;
     getRequestKernelService(context: HttpProtocolContext, name: string): Promise<any>;

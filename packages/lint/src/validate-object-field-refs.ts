@@ -119,14 +119,25 @@
  *    one behind a single-valued hop — is refused too: the comparand is ONE
  *    value under a scalar operator, and a list has no such value. The
  *    predicate is `isMultiValueField` (`@objectstack/spec/data`), the one
- *    `FieldSchema` reads. A registry-injected column, and a leaf on an object
- *    outside this stack, stay unjudged. A `{ $record }` nested
+ *    `FieldSchema` reads. A plain path to, or a leaf behind a hop at, a
+ *    STRUCTURED field (#34562) — a member of `STRUCTURED_JSON_TYPES`
+ *    (`@objectstack/spec/data`): json, address, location, … — is refused the
+ *    same way, with the same hint: it holds a list or an object rather than
+ *    one value. A
+ *    registry-injected column, and a leaf on an object outside this stack,
+ *    stay unjudged. A `{ $record }` nested
  *    deeper inside a literal (`value: { any: { $record: 'x' } }`) is an
  *    opaque literal to the parse, and this rule does not name it either: no
  *    reader resolves that shape, nothing first-party writes it, and the
  *    unresolved-`$record` refusal belongs to the server door that meets it.
  *  - **`dependsOn[]`** (both arms: a name, or `{ field, param }`) — the fields
  *    whose values gate this field and, on a picker, scope its candidates.
+ *    The filter half (`param`, or the bare name) is also refused when it names
+ *    a field of the referenced object computed on read (a `formula`,
+ *    `isVirtualSearchField`, #37717): the picker's candidate query and the
+ *    importer's scoped lookup filter by it, and the engine's filter seam
+ *    refuses every such filter, so the picker gets no answer and every import
+ *    of the column fails its lookup.
  *  - **`summaryOperations.filter`** — every field key of a roll-up's child-row
  *    predicate (#31224), judged against the CHILD object
  *    `summaryOperations.object` names, never the object that owns the summary
@@ -296,7 +307,12 @@ import {
   type GraphField,
   type ObjectGraph,
 } from './object-graph.js';
-import { classifyDottedFilterHead, isMultiValueField, isVirtualSearchField } from '@objectstack/spec/data';
+import {
+  classifyDottedFilterHead,
+  isMultiValueField,
+  isVirtualSearchField,
+  STRUCTURED_JSON_TYPES,
+} from '@objectstack/spec/data';
 
 /**
  * A field-name list entry — object-level, or on one of the object's fields —
@@ -488,7 +504,8 @@ interface FieldNameSlot {
   ownFinding?: boolean;
   /**
    * [#34378] `true` when the path must read ONE value: its first segment and,
-   * behind a hop, its leaf may not be multi-valued (`isMultiValueField`). A
+   * behind a hop, its leaf may not be multi-valued (`isMultiValueField`) or
+   * structured (`STRUCTURED_JSON_TYPES`, #34562). A
    * path whose head is multi-valued is refused whether it ends there or hops
    * through it, at the head; a multi-valued leaf behind a single-valued hop is
    * refused at the leaf. Judged only on a path the family's resolution did
@@ -498,6 +515,15 @@ interface FieldNameSlot {
   singleValued?: boolean;
   /** [#34378] The hint when {@link singleValued} refuses a path. */
   singleValuedPrescription?: string;
+  /**
+   * [#37717] `true` when the reader FILTERS by the name: a name that resolves
+   * to a field computed on read (`isVirtualSearchField`, the predicate the
+   * engine's filter seam refuses by) has no column to filter, so it is refused
+   * too. Judged only on an AUTHORED field of the addressed object.
+   */
+  filtered?: boolean;
+  /** [#37717] The hint when {@link filtered} refuses a name. */
+  filteredPrescription?: string;
 }
 
 function nameOf(v: unknown): string | undefined {
@@ -601,6 +627,15 @@ const FIELD_NAME_SLOTS: readonly FieldNameSlot[] = [
       'When the two sides are spelled differently, write the entry as '
       + '`{ field: \'this_record_field\', param: \'referenced_object_field\' }`; otherwise fix '
       + 'the name.',
+    // [#37717] The picker's candidate query and the importer's scoped lookup
+    // both filter the referenced object by this key, and the engine refuses
+    // every filter on a field computed on read: the picker then lists nothing
+    // and every import of the column fails its lookup.
+    filtered: true,
+    filteredPrescription:
+      'Point the entry at a stored field of the referenced object that holds the same value, '
+      + 'written as `{ field: \'this_record_field\', param: \'stored_referenced_field\' }`, or drop '
+      + 'the entry.',
   },
 ];
 
@@ -703,23 +738,38 @@ export function validateObjectFieldRefs(stack: AnyRec): ObjectFieldRefFinding[] 
    * [#34378] Where a path that resolved stops reading ONE value: its AUTHORED
    * first segment on `objectName` when that is multi-valued (a plain path to
    * it, or a hop through it), else — behind a single-valued hop — its
-   * authored leaf when that is. `undefined` = single-valued, or not
-   * judgeable here (a registry-injected column, an object outside the stack).
+   * authored leaf when that is. A STRUCTURED field (#34562: a member of
+   * `STRUCTURED_JSON_TYPES`, `@objectstack/spec/data` — json, address,
+   * location, …) holds a list or an object rather than one value, so it has
+   * no scalar value either and is
+   * named at the same two positions. `what` is the finding's noun for the
+   * field. `undefined` = one scalar value, or not judgeable here (a
+   * registry-injected column, an object outside the stack).
    */
   const multiValuedSegment = (
     objectName: string,
     segments: readonly string[],
-  ): { how: string; field: string; object: string } | undefined => {
-    const isMulti = (m: GraphField | undefined): boolean =>
-      typeof m?.type === 'string' && isMultiValueField({ type: m.type, multiple: m.multiple === true });
+  ): { how: string; field: string; object: string; what: string } | undefined => {
+    const nonScalar = (m: GraphField | undefined): string | undefined => {
+      if (typeof m?.type !== 'string') return undefined;
+      if (isMultiValueField({ type: m.type, multiple: m.multiple === true })) return 'a multi-valued field';
+      return STRUCTURED_JSON_TYPES.has(m.type) ? 'a structured field' : undefined;
+    };
     const head = graph.get(objectName)?.fields.get(segments[0]!);
-    if (isMulti(head)) {
-      return { how: segments.length > 1 ? 'goes through' : 'names', field: segments[0]!, object: objectName };
+    const headWhat = nonScalar(head);
+    if (headWhat) {
+      return {
+        how: segments.length > 1 ? 'goes through' : 'names',
+        field: segments[0]!,
+        object: objectName,
+        what: headWhat,
+      };
     }
     if (segments.length < 2) return undefined;
     const verdict = resolveFieldPath(graph, objectName, segments.join('.'));
-    if (verdict?.kind !== 'ok' || verdict.injected || !isMulti(verdict.meta)) return undefined;
-    return { how: 'ends at', field: verdict.field, object: verdict.object };
+    if (verdict?.kind !== 'ok' || verdict.injected) return undefined;
+    const leafWhat = nonScalar(verdict.meta);
+    return leafWhat ? { how: 'ends at', field: verdict.field, object: verdict.object, what: leafWhat } : undefined;
   };
 
   /** The declared slice of `name` on `objectName` — authored, else registry-injected. */
@@ -1023,15 +1073,31 @@ export function validateObjectFieldRefs(stack: AnyRec): ObjectFieldRefFinding[] 
           });
           if (hit && !slot.ownFinding) reported.add(`${at}=${read.name}`);
 
+          // [#37717] A name the reader filters by must name a field it can
+          // filter: one computed on read has no column, so the engine refuses
+          // the filter and the reader gets no answer at all.
+          if (!hit && slot.filtered) {
+            const named = graph.get(against)?.fields.get(read.name);
+            if (named && isVirtualSearchField(named as never)) {
+              refuseKey(
+                { where, path },
+                `${subject} "${read.name}" is a ${named.type} field of "${against}", computed on read: `
+                  + 'no record-picker query or import lookup can filter on it.',
+                slot.filteredPrescription ?? slot.prescription,
+              );
+            }
+          }
+
           // [#34378] A path that names real fields can still read a LIST: a
-          // multi-valued head, or a multi-valued leaf behind one hop. The
-          // comparand is one value under a scalar operator, so it is refused.
+          // multi-valued head, or a multi-valued leaf behind one hop — or
+          // (#34562) an OBJECT: a structured head or leaf. The comparand is
+          // one value under a scalar operator, so it is refused.
           if (!hit && slot.singleValued) {
             const multi = multiValuedSegment(against, segments);
             if (multi) {
               refuseKey(
                 { where, path },
-                `${subject} "${read.name}" ${multi.how} "${multi.field}", a multi-valued field on object `
+                `${subject} "${read.name}" ${multi.how} "${multi.field}", ${multi.what} on object `
                   + `"${multi.object}"; a $record comparand is one value under a scalar operator.`,
                 slot.singleValuedPrescription ?? slot.prescription,
               );

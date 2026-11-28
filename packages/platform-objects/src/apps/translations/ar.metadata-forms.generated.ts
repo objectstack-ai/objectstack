@@ -114,7 +114,12 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "fieldGroups.collapse": {
         label: "الطي",
-        helpText: "ما إذا كان يمكن طي القسم. يتبع نموذج الإدخال الإعداد كما هو. في صفحة السجل الافتراضية يمكن للقارئ طي كل مجموعة لها عنوان، لذا يحدد الإعداد هناك الحالة الأولى فقط: Collapsed تبدأ مطوية والبقية مفتوحة. عند عدم التعيين: لا."
+        helpText: "ما إذا كان يمكن طي القسم. يتبع نموذج الإدخال الإعداد كما هو. في صفحة السجل الافتراضية يمكن للقارئ طي كل مجموعة لها عنوان، لذا يحدد الإعداد هناك الحالة الأولى فقط: Collapsed تبدأ مطوية والبقية مفتوحة. عند عدم التعيين: لا.",
+        options: {
+          none: "لا شيء — مفتوح دائمًا في نموذج الإدخال، بلا مفتاح طي",
+          expanded: "موسّع — قابل للطي، يبدأ مفتوحًا",
+          collapsed: "مطوي — قابل للطي، يبدأ مغلقًا"
+        }
       },
       "fieldGroups.visibleWhen": {
         label: "مرئي عندما",
@@ -134,7 +139,56 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "fields.type": {
         label: "النوع",
-        helpText: "نوع الحقل"
+        helpText: "نوع الحقل",
+        options: {
+          text: "نص",
+          textarea: "منطقة نص",
+          email: "بريد إلكتروني",
+          url: "رابط URL",
+          phone: "هاتف",
+          password: "كلمة مرور",
+          markdown: "نص Markdown",
+          html: "محتوى HTML",
+          richtext: "نص منسّق",
+          number: "رقم",
+          currency: "عملة",
+          percent: "نسبة مئوية",
+          date: "تاريخ",
+          datetime: "التاريخ والوقت",
+          time: "وقت",
+          boolean: "منطقي",
+          toggle: "مفتاح تبديل",
+          select: "اختيار",
+          multiselect: "اختيار متعدد",
+          radio: "أزرار اختيار",
+          checkboxes: "مربعات اختيار",
+          lookup: "بحث (مرجع)",
+          master_detail: "رئيسي–تفصيلي",
+          tree: "شجرة",
+          image: "صورة",
+          file: "ملف",
+          avatar: "صورة رمزية",
+          video: "فيديو",
+          audio: "صوت",
+          formula: "صيغة (محسوبة)",
+          summary: "ملخص (تجميع)",
+          autonumber: "ترقيم تلقائي",
+          composite: "مركّب (مضمّن)",
+          repeater: "مكرِّر (مصفوفة مضمّنة)",
+          record: "سجل (خريطة بمفاتيح)",
+          location: "الموقع (GPS)",
+          address: "العنوان",
+          code: "شيفرة",
+          json: "بيانات JSON",
+          color: "لون",
+          rating: "تقييم",
+          slider: "شريط تمرير",
+          signature: "توقيع",
+          qrcode: "QR / رمز شريطي",
+          progress: "تقدّم",
+          tags: "وسوم",
+          vector: "تضمين متجهي"
+        }
       },
       "fields.description": {
         label: "الوصف",
@@ -186,7 +240,12 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "fields.valueDomain": {
         label: "نطاق القيم",
-        helpText: "المعيار الذي يجب أن تنتمي إليه القيمة المكتوبة؛ وتُرفض الكتابة التي تحمل قيمة من خارجه"
+        helpText: "المعيار الذي يجب أن تنتمي إليه القيمة المكتوبة؛ وتُرفض الكتابة التي تحمل قيمة من خارجه",
+        options: {
+          iana_time_zone: "منطقة زمنية IANA",
+          iso_4217_currency: "رمز العملة ISO 4217",
+          iso_3166_alpha2: "رمز الدولة ISO 3166-1 alpha-2"
+        }
       },
       "fields.rows": {
         label: "الصفوف",
@@ -226,7 +285,12 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "fields.options.kind": {
         label: "النوع",
-        helpText: "فئة دورة الحياة (للاختيار ذي القيمة الواحدة / أزرار الاختيار فقط): خطوة على الطريق، أو النهاية الناجحة، أو النهاية غير الناجحة. مطلوبة في كل خيار من خيارات حقل المرحلة."
+        helpText: "فئة دورة الحياة (للاختيار ذي القيمة الواحدة / أزرار الاختيار فقط): خطوة على الطريق، أو النهاية الناجحة، أو النهاية غير الناجحة. مطلوبة في كل خيار من خيارات حقل المرحلة.",
+        options: {
+          open: "مفتوح",
+          won: "فوز",
+          lost: "خسارة"
+        }
       },
       "fields.reference": {
         label: "المرجع",
@@ -238,11 +302,20 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "fields.deleteBehavior": {
         label: "سلوك الحذف",
-        helpText: "ما يحدث عند حذف السجل المُشار إليه"
+        helpText: "ما يحدث عند حذف السجل المُشار إليه",
+        options: {
+          set_null: "تعيين إلى فارغ",
+          cascade: "تتالي (حذف السجلات الفرعية)",
+          restrict: "تقييد (منع الحذف)"
+        }
       },
       "fields.transferBehavior": {
         label: "سلوك تغيير المالك",
-        helpText: "ما إذا كان «تغيير المالك» على السجل المشار إليه يمكنه أيضًا نقل السجلات التي تشير إليه عبر هذا الحقل"
+        helpText: "ما إذا كان «تغيير المالك» على السجل المشار إليه يمكنه أيضًا نقل السجلات التي تشير إليه عبر هذا الحقل",
+        options: {
+          none: "لا شيء (تبقى مع مالكها)",
+          cascade: "تتالي (اقتراح النقل مع السجل المرجعي)"
+        }
       },
       "fields.multiple": {
         label: "متعدد",
@@ -254,7 +327,15 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "fields.returnType": {
         label: "نوع الإرجاع",
-        helpText: "نوع النتيجة للصيغ"
+        helpText: "نوع النتيجة للصيغ",
+        options: {
+          text: "نص",
+          number: "رقم",
+          boolean: "منطقي",
+          date: "تاريخ",
+          currency: "عملة",
+          percent: "نسبة مئوية"
+        }
       },
       "fields.summaryOperations": {
         label: "عمليات التلخيص",
@@ -270,7 +351,14 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "fields.summaryOperations.function": {
         label: "الدالة",
-        helpText: "دالة التجميع"
+        helpText: "دالة التجميع",
+        options: {
+          count: "العدد",
+          sum: "المجموع",
+          avg: "المتوسط",
+          min: "الحد الأدنى",
+          max: "الحد الأقصى"
+        }
       },
       "fields.autonumberFormat": {
         label: "تنسيق الترقيم التلقائي",
@@ -337,6 +425,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "قواعد التحقق",
         helpText: "قواعد التحقق على مستوى الكائن — مصفوفة من كائنات القواعد، مثل [{ \"type\": \"script\", \"name\": \"amount_positive\", \"condition\": \"amount > 0\", \"message\": \"Amount must be positive\" }]. وتُعلَن هنا أيضًا جداول انتقالات آلة الحالة (ADR-0020)"
       },
+      uiReadonlyWhen: {
+        label: "السجل كله للقراءة فقط في الواجهة عندما",
+        helpText: "شرط CEL على السجل (مثل record.status in ['confirmed', 'done']) — ما دام TRUE لا يستطيع أحد تعديل أي حقل من سجل موجود في وحدة التحكم (مربع حوار التعديل، صفحة السجل، الجداول، كانبان، السحب في التقويم ومخطط جانت، جدول الدوام)؛ ولا يُقيَّم مربع حوار إنشاء سجل جديد. الحقل الذي يعلن قفله اليدوي الخاص (تفعيل uiReadonly، أو uiReadonlyWhen) يُحكم عليه بإعلانه، لذا فإن uiReadonlyWhen: false على حقل يبقيه قابلاً للتعديل؛ أما إيقاف uiReadonly فلا يُحتسب، ويتبع الحقل هذا القفل. تستمر الإجراءات والاستيراد وواجهة API والتدفقات في كتابة كل حقل، وتحكم عليها قواعد التحقق للكائن. يقرأ أعمدة السجل نفسه. المساعد داخل التطبيق الذي يعمل نيابة عن شخص لا يلتزم بهذا بعد."
+      },
       activityMilestones: {
         label: "معالم النشاط",
         helpText: "إدخالات في الخط الزمني يُطلقها وصول حقل إلى قيمة (ADR-0052 §5b.2): عندما ينقل تحديثٌ الحقلَ المراقَب إلى القيمة، يكتب مكوّن التدقيق الإضافي ملخّص المَعلم في الخط الزمني لنشاط السجل بدلًا من إدخال تغيير الحقل. يفوز أول مَعلم يطابق."
@@ -375,15 +467,31 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "indexes.unique": {
         label: "فريد",
-        helpText: "نطاق التفرّد (ADR-0120). عند عدم التعيين: غير فريد. لا تُعرض القيمة المجرّدة المُهمَلة true (وتعني عامًا)؛ والفهرس الذي يحملها يحتفظ بها إلى أن تختار نطاقًا."
+        helpText: "نطاق التفرّد (ADR-0120). عند عدم التعيين: غير فريد. لا تُعرض القيمة المجرّدة المُهمَلة true (وتعني عامًا)؛ والفهرس الذي يحملها يحتفظ بها إلى أن تختار نطاقًا.",
+        options: {
+          global: "عام — مالك واحد على مستوى التثبيت، على هذه الأعمدة بالضبط",
+          organization: "المؤسسة — مالك واحد لكل مؤسسة (يضيف برنامج التشغيل عمود المؤسسة في البداية)"
+        }
       },
       ownership: {
         label: "الملكية",
-        helpText: "نموذج ملكية السجلات. عند الغياب يُحَلّ إلى user."
+        helpText: "نموذج ملكية السجلات. عند الغياب يُحَلّ إلى user.",
+        options: {
+          user: "المستخدم — owner_id قابل لإعادة التعيين مع owning_business_unit_id",
+          business_unit: "وحدة العمل — owning_business_unit_id فقط، بلا owner_id",
+          org: "المؤسسة",
+          none: "لا شيء — بلا مالك لكل سجل، ولا أيٌّ من المرتكزين"
+        }
       },
       sharingModel: {
         label: "نموذج المشاركة",
-        helpText: "رؤية السجلات الافتراضية على مستوى المؤسسة للمستخدمين الداخليين. الكائن المخصّص الذي يُغفله يُحَلّ إلى private وقت التشغيل (ADR-0090 D1)."
+        helpText: "رؤية السجلات الافتراضية على مستوى المؤسسة للمستخدمين الداخليين. الكائن المخصّص الذي يُغفله يُحَلّ إلى private وقت التشغيل (ADR-0090 D1).",
+        options: {
+          private: "خاص — المالك فقط",
+          public_read: "قراءة عامة — الجميع يقرأ، المالك يكتب",
+          public_read_write: "قراءة/كتابة عامة — الجميع يقرأ ويكتب",
+          controlled_by_parent: "يتحكم به الأصل — مشتق من السجل الرئيسي"
+        }
       },
       sharing: {
         label: "المشاركة",
@@ -407,7 +515,11 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "access.default": {
         label: "الافتراضي",
-        helpText: "public: تشمله منح '*' الشاملة. private: يحتاج إلى منح صريح لكل كائن، ويُستثنى من أمان مستوى الصف الشامل."
+        helpText: "public: تشمله منح '*' الشاملة. private: يحتاج إلى منح صريح لكل كائن، ويُستثنى من أمان مستوى الصف الشامل.",
+        options: {
+          public: "عام — مشمول بمنح البدل (*)",
+          private: "خاص — يحتاج إلى منح صريح لكل كائن"
+        }
       },
       requiredPermissions: {
         label: "الأذونات المطلوبة",
@@ -423,11 +535,22 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "publicSharing.allowedAudiences": {
         label: "فئات الجمهور المستهدف المسموح بها",
-        helpText: "فئات الجمهور المستهدف التي يجوز للرابط الجديد تسميتها؛ وتُرفض أي فئة أخرى. عند عدم التعيين: الرابط فقط. تظل كل فئة بحاجة إلى الرابط نفسه: «مسجّل الدخول» يحتاج أيضًا إلى مستخدم مسجّل الدخول، و«البريد الإلكتروني» يحتاج أيضًا إلى أن يكون عنوان المستلم في قائمة الرابط."
+        helpText: "فئات الجمهور المستهدف التي يجوز للرابط الجديد تسميتها؛ وتُرفض أي فئة أخرى. عند عدم التعيين: الرابط فقط. تظل كل فئة بحاجة إلى الرابط نفسه: «مسجّل الدخول» يحتاج أيضًا إلى مستخدم مسجّل الدخول، و«البريد الإلكتروني» يحتاج أيضًا إلى أن يكون عنوان المستلم في قائمة الرابط.",
+        options: {
+          public: "عام",
+          link_only: "الرابط فقط — أي شخص لديه الرابط",
+          signed_in: "مسجّل الدخول — المستخدمون المسجّلون ممن لديهم الرابط",
+          email: "بريد إلكتروني — المستلمون المدرجون ممن لديهم الرابط"
+        }
       },
       "publicSharing.allowedPermissions": {
         label: "الأذونات المسموح بها",
-        helpText: "مستويات الأذونات التي يجوز للرابط الجديد منحها؛ ويُرفض أي مستوى آخر. عند عدم التعيين: العرض فقط."
+        helpText: "مستويات الأذونات التي يجوز للرابط الجديد منحها؛ ويُرفض أي مستوى آخر. عند عدم التعيين: العرض فقط.",
+        options: {
+          view: "عرض",
+          comment: "تعليق",
+          edit: "تحرير"
+        }
       },
       "publicSharing.maxExpiryDays": {
         label: "الحد الأقصى لأيام الانتهاء",
@@ -487,7 +610,11 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       editMode: {
         label: "وضع التحرير",
-        helpText: "نية تفاعل التحرير لسجلات هذا الكائن. عند الغياب، يختار العارض إعداده الافتراضي. نية عابرة للعارضات، وليست تنسيقًا."
+        helpText: "نية تفاعل التحرير لسجلات هذا الكائن. عند الغياب، يختار العارض إعداده الافتراضي. نية عابرة للعارضات، وليست تنسيقًا.",
+        options: {
+          modal: "نافذة منبثقة — نموذج التحرير كمربع حوار فوق العرض الحالي",
+          page: "صفحة — الانتقال إلى مسار تحرير مخصص بصفحة كاملة"
+        }
       },
       fileAccessDelegate: {
         label: "مفوَّض الوصول إلى الملفات",
@@ -499,7 +626,14 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "lifecycle.class": {
         label: "الفئة",
-        helpText: "عقد الاستمرارية لصفوف هذا الكائن"
+        helpText: "عقد الاستمرارية لصفوف هذا الكائن",
+        options: {
+          record: "سجل (حقيقة الأعمال — دائم)",
+          audit: "تدقيق (سجل امتثال — احتفاظ ← أرشفة ← حذف)",
+          telemetry: "قياس عن بعد (سجل عالي التردد — احتفاظ قصير)",
+          transient: "مؤقت (حالة عابرة — انتهاء بانقضاء TTL)",
+          event: "حدث (رسائل الناقل — TTL قصير جدًا)"
+        }
       },
       "lifecycle.retention": {
         label: "الاحتفاظ",
@@ -527,7 +661,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "lifecycle.storage.strategy": {
         label: "الاستراتيجية",
-        helpText: "استراتيجية التخزين"
+        helpText: "استراتيجية التخزين",
+        options: {
+          rotation: "تدوير (تقسيم زمني + حذف الأقدم)"
+        }
       },
       "lifecycle.storage.shards": {
         label: "الشرائح",
@@ -535,7 +672,12 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "lifecycle.storage.unit": {
         label: "الوحدة",
-        helpText: "العرض الزمني لشريحة واحدة"
+        helpText: "العرض الزمني لشريحة واحدة",
+        options: {
+          day: "يوم",
+          week: "أسبوع",
+          month: "شهر"
+        }
       },
       "lifecycle.archive": {
         label: "الأرشفة",
@@ -666,7 +808,11 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       percentDisplay: {
         label: "عرض النسبة المئوية",
-        helpText: "كيف تُعرض القيمة للقراءة فقط، في خلايا القوائم وصفحة السجل. عند عدم التعيين: شريط تقدّم بجانب النسبة المئوية. الشريط: شريط التقدّم دائمًا، للتقدّم. عادي: النسبة المئوية وحدها، لمعدّل أو احتمال."
+        helpText: "كيف تُعرض القيمة للقراءة فقط، في خلايا القوائم وصفحة السجل. عند عدم التعيين: شريط تقدّم بجانب النسبة المئوية. الشريط: شريط التقدّم دائمًا، للتقدّم. عادي: النسبة المئوية وحدها، لمعدّل أو احتمال.",
+        options: {
+          bar: "شريط",
+          plain: "نص عادي"
+        }
       },
       currencyConfig: {
         label: "تهيئة العملة",
@@ -674,7 +820,12 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "currencyConfig.currencyMode": {
         label: "وضع العملة",
-        helpText: "dynamic (الافتراضي): ليست للحقل عملة خاصة به، وتُعرض المبالغ بالعملة الافتراضية للمستأجر (الإعداد localization.currency). fixed: للحقل عملة واحدة هي defaultCurrency. record: لكل سجل عملته الخاصة، المخزَّنة في الحقل الذي يسمّيه currencyField."
+        helpText: "dynamic (الافتراضي): ليست للحقل عملة خاصة به، وتُعرض المبالغ بالعملة الافتراضية للمستأجر (الإعداد localization.currency). fixed: للحقل عملة واحدة هي defaultCurrency. record: لكل سجل عملته الخاصة، المخزَّنة في الحقل الذي يسمّيه currencyField.",
+        options: {
+          dynamic: "ديناميكي — العملة الافتراضية للمستأجر",
+          fixed: "ثابت — عملة واحدة لهذا الحقل",
+          record: "سجل — كل سجل يحدد عملته"
+        }
       },
       "currencyConfig.currencyField": {
         label: "حقل العملة",
@@ -771,11 +922,19 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       deleteBehavior: {
         label: "سلوك الحذف",
-        helpText: "ما يحدث عند حذف السجل المُشار إليه"
+        helpText: "ما يحدث عند حذف السجل المُشار إليه",
+        options: {
+          cascade: "تتالي (حذف السجلات الفرعية)",
+          restrict: "تقييد (منع الحذف)"
+        }
       },
       transferBehavior: {
         label: "سلوك تغيير المالك",
-        helpText: "ما إذا كان «تغيير المالك» على السجل المشار إليه يمكنه أيضًا نقل السجلات التي تشير إليه عبر هذا الحقل"
+        helpText: "ما إذا كان «تغيير المالك» على السجل المشار إليه يمكنه أيضًا نقل السجلات التي تشير إليه عبر هذا الحقل",
+        options: {
+          none: "لا شيء (تبقى مع مالكها)",
+          cascade: "تتالي (اقتراح النقل مع السجل المرجعي)"
+        }
       },
       relatedListFilter: {
         label: "عامل تصفية القائمة المرتبطة",
@@ -819,7 +978,11 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       inlineEdit: {
         label: "Inline Edit",
-        helpText: "How the parent's form edits this child's rows when a field group of the parent names this child (fieldGroups[].relatedList). Unset: picked from this object's fields."
+        helpText: "How the parent's form edits this child's rows when a field group of the parent names this child (fieldGroups[].relatedList). Unset: picked from this object's fields.",
+        options: {
+          grid: "شبكة (تحرير الصفوف في جدول)",
+          form: "نموذج (فتح كل صف في نموذجه الكامل)"
+        }
       },
       inlineTitle: {
         label: "العنوان المضمَّن",
@@ -855,7 +1018,15 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       returnType: {
         label: "نوع الإرجاع",
-        helpText: "نوع القيمة المُعلَن للصيغة، يُختم من نوع CEL المُستنتَج. يقرؤه المستهلكون بدلًا من إعادة تحليل التعبير. Currency: مبلغ مالي، بالعملة التي تعلنها تهيئة العملة لهذا الحقل (dynamic عند عدم التعيين)."
+        helpText: "نوع القيمة المُعلَن للصيغة، يُختم من نوع CEL المُستنتَج. يقرؤه المستهلكون بدلًا من إعادة تحليل التعبير. Currency: مبلغ مالي، بالعملة التي تعلنها تهيئة العملة لهذا الحقل (dynamic عند عدم التعيين).",
+        options: {
+          text: "نص",
+          number: "رقم",
+          boolean: "منطقي",
+          date: "تاريخ",
+          currency: "عملة",
+          percent: "نسبة مئوية"
+        }
       },
       summaryOperations: {
         label: "عمليات التلخيص",
@@ -867,7 +1038,14 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "summaryOperations.function": {
         label: "الدالة",
-        helpText: "دالة التجميع"
+        helpText: "دالة التجميع",
+        options: {
+          count: "العدد",
+          sum: "المجموع",
+          min: "الحد الأدنى",
+          max: "الحد الأقصى",
+          avg: "المتوسط"
+        }
       },
       "summaryOperations.field": {
         label: "الحقل",
@@ -893,6 +1071,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "للقراءة فقط",
         helpText: "الحقل للقراءة فقط في النماذج"
       },
+      uiReadonly: {
+        label: "للقراءة فقط في الواجهة",
+        helpText: "لا يمكن لأحد تعديل هذا الحقل يدويًا في وحدة التحكم (مربعات الحوار وصفحة السجل والشبكات والسحب في كانبان والتقويم ومخطط جانت، وجدول ساعات العمل)، بينما تواصل الإجراءات والاستيرادات وواجهة API والتدفقات الكتابة فيه، وتحكم قواعد التحقق الخاصة بالكائن على كل كتابة. اتركه معطلًا عند تفعيل للقراءة فقط: فهو يمنع بالفعل كل كتابة من العميل. لا يلتزم به بعدُ المساعد داخل التطبيق الذي يتصرف نيابةً عن شخص."
+      },
       hidden: {
         label: "مخفي",
         helpText: "إخفاء الحقل من طرق عرض الواجهة الافتراضية"
@@ -916,6 +1098,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       readonlyWhen: {
         label: "للقراءة فقط عندما",
         helpText: "شرط CEL على السجل (مثل record.status == 'paid') — يكون الحقل للقراءة فقط ما دام صحيحًا (TRUE)، ويُفرض من جهة الخادم: يُسقَط تغيير التحديث على حقل مقفل وتُحفظ القيمة المخزَّنة. يقرأ أعمدة السجل نفسه؛ ويرفض objectstack validate القراءة عبر حقل مرجعي."
+      },
+      uiReadonlyWhen: {
+        label: "للقراءة فقط في الواجهة عندما",
+        helpText: "شرط CEL على السجل (مثل record.status != 'draft') — ما دام TRUE، لا يمكن لأحد تعديل الحقل في سجل موجود من وحدة التحكم (مربع التعديل، صفحة السجل، الجداول، والسحب في كانبان والتقويم ومخطط جانت، وجدول ساعات العمل)؛ ولا يُقيَّم في مربع إنشاء سجل جديد. تواصل الإجراءات والاستيراد وواجهة API والتدفقات الكتابة فيه، وتحكم عليها قواعد التحقق الخاصة بالكائن. يقرأ أعمدة السجل نفسه، مثل للقراءة فقط عندما. لا يلتزم به بعدُ المساعد داخل التطبيق الذي يتصرف نيابةً عن شخص."
       },
       requiredWhen: {
         label: "مطلوب عندما",
@@ -999,7 +1185,11 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "body.language": {
         label: "اللغة",
-        helpText: "expression = صيغة خالصة؛ js = JavaScript معزول"
+        helpText: "expression = صيغة خالصة؛ js = JavaScript معزول",
+        options: {
+          expression: "تعبير (L1)",
+          js: "JavaScript (L2 في بيئة معزولة)"
+        }
       },
       "body.source": {
         label: "المصدر",
@@ -1062,7 +1252,11 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "التشغيل في الخلفية، دون حجب المعاملة"
       },
       onError: {
-        label: "عند الخطأ"
+        label: "عند الخطأ",
+        options: {
+          abort: "إيقاف",
+          log: "تسجيل"
+        }
       },
       timeoutMs: {
         label: "المهلة (مللي ثانية)",
@@ -1070,7 +1264,12 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       runAs: {
         label: "التشغيل بهوية",
-        helpText: "الهوية لعمليات بيانات ctx.api: وراثة الكتابة المُطلِقة (الافتراضي)، أو system (مرتفعة الصلاحيات)، أو user (المستخدم المُطلِق)"
+        helpText: "الهوية لعمليات بيانات ctx.api: وراثة الكتابة المُطلِقة (الافتراضي)، أو system (مرتفعة الصلاحيات)، أو user (المستخدم المُطلِق)",
+        options: {
+          inherit: "وراثة (عملية الكتابة المُطلِقة)",
+          system: "النظام (صلاحيات مرفوعة)",
+          user: "المستخدم (المستخدم المُطلِق)"
+        }
       },
       condition: {
         label: "الشرط",
@@ -1282,7 +1481,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       compactToolbar: {
         label: "شريط أدوات مضغوط",
-        helpText: "طيّ التجميع/اللون/الكثافة/إخفاء الحقول في نافذة منبثقة واحدة لإعدادات طريقة العرض"
+        helpText: "طيّ التجميع/اللون/الكثافة/إخفاء الحقول في نافذة «إعدادات العرض» المنبثقة الواحدة. مفعّل افتراضيًا: عند الإغفال أو `true` يرسم العارض شريط الأدوات المضغوط هذا؛ و`false` يرسم شريط الأدوات العريض، بزر واحد لكل عنصر تحكم. لا يرسم شريط الأدوات المضغوط زر التحديث، لذا يتحكم `userActions.refresh` في شريط الأدوات العريض فقط؛ ولا يتأثر السحب للتحديث بأيٍّ من المفتاحين."
       },
       rowHeight: {
         label: "ارتفاع الصف",
@@ -1450,7 +1649,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "navigation.size": {
         label: "الحجم",
-        helpText: "فئة حجم الطبقة العلوية لتفاصيل الدرج الجانبي: 'auto' (الافتراضي — يشتقه العارض من عدد الحقول ومساحة العرض؛ ولا يكتب الذكاء الاصطناعي شيئًا) أو تجاوز تقريبي sm/md/lg/xl/full. فضّله على `width` بالبكسل؛ ويتجاهله وضع page."
+        helpText: "فئة عرض الدرج الجانبي للسجل: 'auto' (الافتراضي) يُبقي العرض الافتراضي الثابت للمضيف، وهو نفسه لكل كائن أيًا كان عدد حقوله (تُفتح اللوحة الجانبية للسجل في وحدة التحكم بعرض 460px)، أو تجاوز تقريبي sm/md/lg/xl/full (حد أقصى 480/720/960/1200/1600px، مقيّد دائمًا بمساحة العرض). العرض الذي يسحبه القارئ يتقدّم على كليهما. فضّله على `width` بالبكسل؛ ولا أثر له حيث يُفتح السجل كصفحة (في وحدة التحكم، كل سجل على الهاتف)، ولا على شاشة بعرض الهاتف حيث يملؤها الدرج."
       },
       "navigation.width": {
         label: "العرض",
@@ -1464,10 +1663,17 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "مقفل بواسطة",
         helpText: "المستخدم الذي قفل تهيئة طريقة العرض"
       },
+      requiredPermissions: {
+        label: "Required Permissions",
+        helpText: "Who sees this view: the capabilities a person must hold, every one listed. Permission sets grant capabilities, and a position passes on the ones its permission sets grant. Leave it empty and everyone who can see the list sees this view. To show it to several groups, pick one capability and grant it to each group's permission set. The server enforces it: anyone else does not find the view in the list and is refused if they open it directly. The gate applies to you too: list a capability you do not hold, or misspell one, and you no longer see this view in the list either."
+      },
       object: {
         label: "الكائن"
       }
     }
+  },
+  form: {
+    label: "نموذج"
   },
   page: {
     label: "الصفحة",
@@ -1508,7 +1714,14 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       type: {
         label: "النوع",
-        helpText: "نوع الصفحة. «قائمة / واجهة» تربط طريقة عرض مصدرية بسطح منسَّق — أما شكلها (شبكة / كانبان / تقويم / …) فهو تصوّر يُضبط ضمن «الواجهة»، وليس نوع صفحة."
+        helpText: "نوع الصفحة. «قائمة / واجهة» تربط طريقة عرض مصدرية بسطح منسَّق — أما شكلها (شبكة / كانبان / تقويم / …) فهو تصوّر يُضبط ضمن «الواجهة»، وليس نوع صفحة.",
+        options: {
+          list: "صفحة قائمة / واجهة",
+          record: "صفحة السجل",
+          home: "الصفحة الرئيسية",
+          app: "صفحة التطبيق",
+          utility: "لوحة الأدوات"
+        }
       },
       template: {
         label: "القالب",
@@ -1621,7 +1834,12 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "interfaceConfig.recordAction": {
         label: "إجراء السجل",
-        helpText: "كيف يفتح النقر على سجل تفاصيله"
+        helpText: "كيف يفتح النقر على سجل تفاصيله",
+        options: {
+          drawer: "درج (معاينة من الجانب الأيمن)",
+          page: "صفحة كاملة",
+          none: "غير قابل للنقر"
+        }
       },
       "interfaceConfig.showRecordCount": {
         label: "إظهار عدد السجلات",
@@ -1663,6 +1881,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       filters: {
         label: "عوامل التصفية",
         description: "عوامل التصفية الافتراضية والعامة المطبَّقة على عناصر الواجهة."
+      },
+      access: {
+        label: "Access",
+        description: "Who can see this dashboard."
       },
       advanced: {
         label: "متقدم",
@@ -1786,7 +2008,26 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "dateRange.defaultRange": {
         label: "Default Period",
-        helpText: "The period the dashboard opens with."
+        helpText: "The period the dashboard opens with.",
+        options: {
+          today: "اليوم",
+          yesterday: "أمس",
+          this_week: "هذا الأسبوع",
+          last_week: "الأسبوع الماضي",
+          this_month: "هذا الشهر",
+          last_month: "الشهر الماضي",
+          next_month: "الشهر القادم",
+          this_quarter: "هذا الربع",
+          last_quarter: "الربع الماضي",
+          next_quarter: "الربع القادم",
+          this_year: "هذه السنة",
+          last_year: "السنة الماضية",
+          last_7_days: "آخر 7 أيام",
+          last_30_days: "آخر 30 يومًا",
+          last_90_days: "آخر 90 يومًا",
+          next_30_days: "الـ 30 يومًا القادمة",
+          custom: "مخصص…"
+        }
       },
       "dateRange.allowCustomRange": {
         label: "Allow Custom Range",
@@ -1825,6 +2066,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "globalFilters.targetWidgets": {
         label: "عناصر الواجهة المستهدفة"
+      },
+      requiredPermissions: {
+        label: "Required Permissions",
+        helpText: "Who sees this dashboard: the capabilities a person must hold, every one listed. Permission sets grant capabilities, and a position passes on the ones its permission sets grant. Leave it empty and everyone sees this dashboard. To show it to several groups, pick one capability and grant it to each group's permission set. The server enforces it: anyone else does not find the dashboard in the list and is refused if they open it directly. The gate applies to you too: list a capability you do not hold, or misspell one, and you can no longer open this dashboard either."
       }
     }
   },
@@ -1962,7 +2207,13 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       mode: {
         label: "الوضع",
-        helpText: "الوضع الدلالي للإجراء. لا يقرؤه حاليًا إلا استدلال إشراك الإنسان في حلقة الذكاء الاصطناعي — ولا يتفرّع عليه أي عارض."
+        helpText: "الوضع الدلالي للإجراء. لا يقرؤه حاليًا إلا استدلال إشراك الإنسان في حلقة الذكاء الاصطناعي — ولا يتفرّع عليه أي عارض.",
+        options: {
+          create: "إنشاء",
+          edit: "تحرير",
+          delete: "حذف",
+          custom: "مخصص"
+        }
       },
       order: {
         label: "الترتيب",
@@ -1982,7 +2233,11 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "body.language": {
         label: "اللغة",
-        helpText: "expression = صيغة خالصة؛ js = JavaScript معزول"
+        helpText: "expression = صيغة خالصة؛ js = JavaScript معزول",
+        options: {
+          expression: "تعبير (L1)",
+          js: "JavaScript (L2 في بيئة معزولة)"
+        }
       },
       "body.source": {
         label: "المصدر",
@@ -2099,7 +2354,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       operation: {
         label: "العملية",
-        helpText: "كتابة حقول تصريحية في سجل واحد: 'update' تطبّق `patch`، مدموجًا تحت `params` المُجمَّعة، على السجل الحالي بهوية المستدعي — دون رفع صلاحيات النظام أبدًا، فتسري أذونات المستدعي وخطافات الكائن وعمليات التحقق الخاصة به كما في تحرير يجريه المستخدم."
+        helpText: "كتابة حقول تصريحية في سجل واحد: 'update' تطبّق `patch`، مدموجًا تحت `params` المُجمَّعة، على السجل الحالي بهوية المستدعي — دون رفع صلاحيات النظام أبدًا، فتسري أذونات المستدعي وخطافات الكائن وعمليات التحقق الخاصة به كما في تحرير يجريه المستخدم.",
+        options: {
+          update: "تحديث السجل الحالي"
+        }
       },
       patch: {
         label: "الرقعة",
@@ -2345,7 +2603,26 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "dateRange.defaultRange": {
         label: "Default Period",
-        helpText: "The period the report opens with."
+        helpText: "The period the report opens with.",
+        options: {
+          today: "اليوم",
+          yesterday: "أمس",
+          this_week: "هذا الأسبوع",
+          last_week: "الأسبوع الماضي",
+          this_month: "هذا الشهر",
+          last_month: "الشهر الماضي",
+          next_month: "الشهر القادم",
+          this_quarter: "هذا الربع",
+          last_quarter: "الربع الماضي",
+          next_quarter: "الربع القادم",
+          this_year: "هذه السنة",
+          last_year: "السنة الماضية",
+          last_7_days: "آخر 7 أيام",
+          last_30_days: "آخر 30 يومًا",
+          last_90_days: "آخر 90 يومًا",
+          next_30_days: "الـ 30 يومًا القادمة",
+          custom: "مخصص…"
+        }
       },
       "dateRange.allowCustomRange": {
         label: "Allow Custom Range",
@@ -3018,7 +3295,11 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       surface: {
         label: "الواجهة",
-        helpText: "واجهة المنتج التي يرتبط بها هذا الوكيل (ADR-0063 §1). لا تُرفق إلا المهارات التي تطابق واجهتها — أو تكون 'both' — ومجموعة أدوات الوكيل هي اتحاد أدوات تلك المهارات. الافتراضي 'ask'."
+        helpText: "واجهة المنتج التي يرتبط بها هذا الوكيل (ADR-0063 §1). لا تُرفق إلا المهارات التي تطابق واجهتها — أو تكون 'both' — ومجموعة أدوات الوكيل هي اتحاد أدوات تلك المهارات. الافتراضي 'ask'.",
+        options: {
+          ask: "Ask (واجهات المحادثة)",
+          build: "Build (واجهات التأليف)"
+        }
       },
       instructions: {
         label: "التعليمات",
@@ -3026,11 +3307,11 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       model: {
         label: "النموذج",
-        helpText: "تهيئة نموذج الذكاء الاصطناعي (المزوّد، واسم النموذج، ودرجة الحرارة، إلخ)"
+        helpText: "تهيئة نموذج الذكاء الاصطناعي (اسم النموذج، ودرجة الحرارة، إلخ)"
       },
       planning: {
         label: "التخطيط",
-        helpText: "تهيئة الاستدلال الذاتي: الحد الأقصى لعدد دورات الاستدلال قبل أن يتوقف الوكيل (1–100، الافتراضي 10)."
+        helpText: "تهيئة الاستدلال الذاتي: صمام أمان ضد الحلقات الجامحة يُحسب باستدعاءات النموذج، كل منها استدعاء واحد للنموذج مع دفعة أدواته، يتوقف الوكيل بعده (1–1000، الافتراضي 10)."
       },
       memory: {
         label: "الذاكرة",
@@ -3135,7 +3416,12 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       surface: {
         label: "الواجهة",
-        helpText: "واجهة الوكيل التي ترتبط بها هذه المهارة (ADR-0063 §3). ربطها بوكيل تختلف واجهته عنها فشلٌ صريح وقت الحل، لا تخطٍّ صامت. الافتراضي 'ask'."
+        helpText: "واجهة الوكيل التي ترتبط بها هذه المهارة (ADR-0063 §3). ربطها بوكيل تختلف واجهته عنها فشلٌ صريح وقت الحل، لا تخطٍّ صامت. الافتراضي 'ask'.",
+        options: {
+          ask: "Ask (واجهات المحادثة)",
+          build: "Build (واجهات التأليف)",
+          both: "كلاهما"
+        }
       },
       instructions: {
         label: "التعليمات",
@@ -3144,6 +3430,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       tools: {
         label: "الأدوات",
         helpText: "أسماء الأدوات (تدعم حرف البدل: action_*)"
+      },
+      context: {
+        label: "حزمة السياق",
+        helpText: "حزمة السياق التي تعمل منها هذه المهارة (اسمها). تتطلب get_record_context في الأدوات. عبر MCP تأخذ المطالبة عندئذٍ معرّف سجل اختياريًا"
       },
       triggerConditions: {
         label: "شروط التشغيل",
@@ -3161,6 +3451,49 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     }
   },
   ai_context: {
-    label: "حزمة سياق الذكاء الاصطناعي"
+    label: "حزمة سياق الذكاء الاصطناعي",
+    sections: {
+      basics: {
+        label: "Basics",
+        description: "The pack's identity and the object whose records it reads."
+      },
+      material: {
+        label: "Material",
+        description: "What of the record is handed to the model. Each picker offers the fields of the root object, or of the related list's own object."
+      }
+    },
+    fields: {
+      name: {
+        label: "Name",
+        helpText: "Unique identifier (snake_case). A skill's context key and the get_record_context tool name the pack by it."
+      },
+      label: {
+        label: "Label",
+        helpText: "Display name, the header of the tool answer. A pack has no description: write its purpose here."
+      },
+      object: {
+        label: "Root object",
+        helpText: "The root object: the pack reads one record of it."
+      },
+      fields: {
+        label: "Fields",
+        helpText: "The root object's fields handed to the model, in order (at most 30). A lookup among them is answered with the name of the record it points at."
+      },
+      related: {
+        label: "Related lists",
+        helpText: "Child lists that point at the record, one level deep (at most 3). Each list names its child object, the reference field that points at the root, and the columns read for each row (at most 10); with no columns a row is read by its name."
+      },
+      body: {
+        label: "Body",
+        helpText: "The one long-text field read as the record's body."
+      },
+      "body.field": {
+        label: "Body field",
+        helpText: "A long-text field of the root object (textarea, markdown, html, richtext). Any other field is reported when the pack is saved, and the pack then carries no body."
+      }
+    }
+  },
+  knowledge_source: {
+    label: "مصدر معرفة"
   }
 };

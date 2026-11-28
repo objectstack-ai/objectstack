@@ -30,11 +30,11 @@ import { resolveConditionalFormatting } from "@object-ui/core"
 import type { KanbanConditionalFormattingRule } from "@object-ui/types"
 import type { KanbanCard, KanbanColumn } from './types'
 import { createSafeTranslation } from "@object-ui/i18n"
-import { EyeOff, FoldHorizontal, MoreHorizontal, Plus, Sigma, UnfoldHorizontal } from "lucide-react"
+import { EyeOff, FoldHorizontal, MessageSquare, MoreHorizontal, Paperclip, Plus, Sigma, UnfoldHorizontal } from "lucide-react"
 import { useKanbanRecordsSettled } from './KanbanRecordsSettled'
 import { useKanbanColumnSummary, sumLaneField } from './KanbanColumnSummary'
 import { laneFigureOf } from './KanbanLaneStatistic'
-import { useKanbanCardDisplay } from './KanbanCardDisplay'
+import { cardFooterCountsOf, useKanbanCardDisplay } from './KanbanCardDisplay'
 import { laneCount, useKanbanLanePaging } from './KanbanLanePaging'
 import { readCollapsedLanes, useKanbanLaneMenu, writeCollapsedLanes } from './KanbanLaneMenu'
 import { ownerInitials, type KanbanCardOwner } from './KanbanCardOwner'
@@ -50,6 +50,9 @@ const useKanbanT = createSafeTranslation(
   {
     'kanban.addCard': 'Add card',
     'kanban.noCards': 'No cards',
+    // objectstack#37327 — a lane whose whole count the board knows and none of
+    // whose cards are on the page it was handed.
+    'kanban.notLoaded': 'Cards not loaded: {{count}}',
     'kanban.cardTitlePlaceholder': 'Enter card title…',
     'kanban.loadMore': 'Load more',
     // The heading of the swimlane that holds cards with no value in the
@@ -88,6 +91,9 @@ const useKanbanT = createSafeTranslation(
     'kanban.laneMenu.hideHint': 'Its cards move to Uncategorized',
     'kanban.laneMenu.createIn': 'New record in {{column}}',
     'kanban.laneMenu.create': 'New',
+    // objectstack#36423 — a card's foot counts (`kanban.cardFooter`).
+    'kanban.cardFooter.comments': 'Open comments: {{count}}',
+    'kanban.cardFooter.attachments': 'Attachments: {{count}}',
   },
   'kanban.noCards',
 )
@@ -271,6 +277,32 @@ export interface KanbanBoardProps {
    */
   countsAreWindowed?: boolean
   /**
+   * objectstack#37327 — each lane's whole record count, by lane id, on a board
+   * its host hands ONE PAGE of its query to (`ListView`'s board over a lookup
+   * lane). `ObjectKanban` reads it off the grouped lane read
+   * (`readLaneCounts`). Absent: the board counts its cards, as before. `null`:
+   * the read has not answered or cannot (no door, a refusal, a partial
+   * answer), so a lane writes its page count marked `+` (`laneCountLabel`).
+   * Drawn on both layouts: a flat lane's header, and a swimlane board's column
+   * title row and foot statistic (objectstack#37326), where it is the column's
+   * across every swimlane (`swimlaneColumnCount`). A swimlane row's own count
+   * stays the cards drawn; this only decides whether it is marked `+`
+   * (`swimlaneCountIsWhole`). A PROP, never a schema key.
+   */
+  laneCounts?: Readonly<Record<string, number>> | null
+  /**
+   * objectstack#37844 — each swimlane row's whole record count, by the key
+   * `laneKeyOf` gives the swimlane value (the no-value swimlane under `''`),
+   * on a board drawn in swimlanes that holds a window of its query.
+   * `ObjectKanban` reads it off one grouped read on the lane field and the
+   * swimlane field (`readLaneCounts` folded by the swimlane key). Absent: the
+   * row counts its cards, marked `+` where `swimlaneCountIsWhole` says the
+   * board holds part of its query. `null`: the read has not answered or cannot
+   * (no door, a refusal, a cut answer), so the row stays marked. A PROP, never
+   * a schema key.
+   */
+  swimlaneCounts?: Readonly<Record<string, number>> | null
+  /**
    * Whether the cards may be dragged at all (default `true`). `ObjectKanban`
    * passes `false` when the caller may not make the move its `onCardMove`
    * writes — the `kanbanCardMove` row of the affordance-to-grant map
@@ -380,7 +412,10 @@ function SortableCard({ card, onCardClick, conditionalFormatting, objectFields }
   const movable = React.useContext(KanbanCardsMovable)
   const opens = React.useContext(KanbanCardsOpenRecord)
   // objectstack#36370 — `kanban.showFieldLabels: false` draws the values alone.
-  const { showFieldLabels } = useKanbanCardDisplay()
+  // objectstack#36423 — and the board's read of each card's foot counts.
+  const { showFieldLabels, footerCounts } = useKanbanCardDisplay()
+  const footer = cardFooterCountsOf(footerCounts, card.id)
+  const { t } = useKanbanT()
   // A card that neither drags nor opens (objectstack#33548) is no control: no
   // `button` role, no tab stop, no key activation and no hover-as-link face.
   // Its click still reaches `onCardClick`, which the host routes to nothing.
@@ -523,6 +558,34 @@ function SortableCard({ card, onCardClick, conditionalFormatting, objectFields }
               </div>
             )}
           </CardContent>
+        )}
+        {/* objectstack#36423 — the card's foot: its open comment threads and
+            its attachments, each only when the view asks it and above zero. */}
+        {footer && (
+          <div className="flex items-center gap-3 px-2 sm:px-4 pb-2 text-xs text-muted-foreground" data-kanban-card-footer="">
+            {footer.comments !== undefined && (
+              <span
+                className="inline-flex items-center gap-1"
+                data-kanban-card-comments={footer.comments}
+                title={t('kanban.cardFooter.comments', { count: footer.comments })}
+                aria-label={t('kanban.cardFooter.comments', { count: footer.comments })}
+              >
+                <MessageSquare className="size-3.5" aria-hidden="true" />
+                {footer.comments}
+              </span>
+            )}
+            {footer.attachments !== undefined && (
+              <span
+                className="inline-flex items-center gap-1"
+                data-kanban-card-attachments={footer.attachments}
+                title={t('kanban.cardFooter.attachments', { count: footer.attachments })}
+                aria-label={t('kanban.cardFooter.attachments', { count: footer.attachments })}
+              >
+                <Paperclip className="size-3.5" aria-hidden="true" />
+                {footer.attachments}
+              </span>
+            )}
+          </div>
         )}
       </Card>
     </div>
@@ -769,6 +832,94 @@ function laneCountLabel(count: number, countsAreWindowed?: boolean): string {
 }
 
 /**
+ * objectstack#37327 — a lane's count on a board its host hands one page of its
+ * query to (`KanbanBoardProps.laneCounts`): the grouped read's whole count of
+ * the lane, else the page's count marked as a floor. `null` when the board was
+ * handed no such counts (absent), so the lane counts as before.
+ *
+ * A lane the read named no group for holds no record past the page: it is
+ * `0` when it draws no card. One that draws cards the read did not count (a
+ * write landed between the two reads) keeps its page count, marked. A whole
+ * count below the cards drawn (the same race) reads as the cards drawn.
+ */
+function wholeLaneCount(
+  laneCounts: Readonly<Record<string, number>> | null | undefined,
+  laneId: string,
+  cards: number,
+): { count: number; atLeast: boolean } | null {
+  if (laneCounts === undefined) return null
+  if (laneCounts !== null && Object.prototype.hasOwnProperty.call(laneCounts, laneId)) {
+    return { count: Math.max(cards, laneCounts[laneId]), atLeast: false }
+  }
+  if (laneCounts !== null && cards === 0) return { count: 0, atLeast: false }
+  return { count: cards, atLeast: true }
+}
+
+/**
+ * objectstack#37326 — a column's count on the swimlane layout, across every
+ * swimlane: the whole lane's where the host hands them (`wholeLaneCount`),
+ * else the cards it holds, marked over a windowed fetch (`laneCountLabel`).
+ * The same figure the flat header writes, so the two layouts never disagree.
+ */
+function swimlaneColumnCount(
+  laneCounts: Readonly<Record<string, number>> | null | undefined,
+  column: { id: string | number; cards: readonly unknown[] },
+  countsAreWindowed?: boolean,
+): { count: number; atLeast: boolean } {
+  return wholeLaneCount(laneCounts, String(column.id), column.cards.length)
+    ?? { count: column.cards.length, atLeast: countsAreWindowed === true }
+}
+
+/** A count as a header writes it: `12`, or `12+` where it is a floor. */
+function countText(count: { count: number; atLeast: boolean }): string {
+  return `${count.count}${count.atLeast ? '+' : ''}`
+}
+
+/**
+ * objectstack#37326 — may a swimlane row write the cards it holds as its
+ * count, unmarked? No read groups by the swimlane field, so a row's count is
+ * always the cards drawn. That is the whole count only when the board holds
+ * every record of its query: not a windowed fetch, and, on a board its host
+ * hands one page (`laneCounts`), only when the grouped read answered and every
+ * lane it counted is drawn with all its records. Otherwise the row's count is
+ * a floor and carries `+`.
+ */
+function swimlaneCountIsWhole(
+  laneCounts: Readonly<Record<string, number>> | null | undefined,
+  columns: ReadonlyArray<{ id: string | number; cards: readonly unknown[] }>,
+  countsAreWindowed?: boolean,
+): boolean {
+  if (countsAreWindowed) return false
+  if (laneCounts === undefined) return true
+  if (laneCounts === null) return false
+  const drawn = new Map(columns.map((col) => [String(col.id), col.cards.length]))
+  for (const [laneId, count] of Object.entries(laneCounts)) {
+    if (count > (drawn.get(laneId) ?? 0)) return false
+  }
+  return true
+}
+
+/**
+ * objectstack#37844 — a swimlane row's whole count from the swimlane read
+ * (`KanbanBoardProps.swimlaneCounts`), or `null` where it gives none and the
+ * row falls back to its cards (`swimlaneCountIsWhole`). The no-value row
+ * (`UNCATEGORIZED_LANE`) reads the read's no-value group (`''`); a row keyed
+ * `''` (a stored empty text) shares that group with it, so it reads none. A
+ * row the whole answer names no group for holds no record of the query when it
+ * draws no card, and is a floor when it draws some (a write landed between the
+ * two reads).
+ */
+function swimlaneRowCount(
+  swimlaneCounts: Readonly<Record<string, number>> | null | undefined,
+  lane: string,
+  cards: number,
+): { count: number; atLeast: boolean } | null {
+  if (!swimlaneCounts) return null
+  if (lane === '') return null
+  return wholeLaneCount(swimlaneCounts, lane === UNCATEGORIZED_LANE ? '' : lane, cards)
+}
+
+/**
  * What a lane header shows IN PLACE OF its count while the board's records
  * have not settled (objectstack#30431).
  *
@@ -811,12 +962,20 @@ function LaneCountPending() {
  * The field's label is the tooltip and the screen-reader name, and a `Sigma`
  * glyph (hidden from assistive technology) tells the total from the count
  * badge beside it, so no new user-facing string enters the product.
+ *
+ * objectstack#37327 — on a board its host hands one page of its query to, the
+ * total is the grouped lane read's `SUM` over every record of the lane
+ * (`KanbanColumnSummary.figures`). Until that read answers, or where it cannot
+ * (no door, a refusal, a partial answer), the total is the page's, marked `+`.
  */
 function LaneTotal({
+  laneId,
   cards,
   countsAreWindowed,
   className,
 }: {
+  /** The lane's id, to read its whole figure by. Absent: the cards' sum. */
+  laneId?: string
   cards: KanbanCard[]
   countsAreWindowed?: boolean
   className?: string
@@ -824,8 +983,14 @@ function LaneTotal({
   const summary = useKanbanColumnSummary()
   // objectstack#36370 — the view's lane statistic is drawn at the foot.
   if (!summary || summary.placement === 'foot') return null
-  const total = sumLaneField(cards, summary.field)
+  const whole =
+    summary.figures && laneId !== undefined
+      ? laneFigureOf(summary.figures, laneId, 'sum', cards.length > 0)
+      : null
+  const wholeTotal = typeof whole === 'number' ? whole : null
+  const total = wholeTotal ?? sumLaneField(cards, summary.field)
   if (total === null) return null
+  const marked = wholeTotal === null && (countsAreWindowed || (summary.figures !== undefined && laneId !== undefined))
   return (
     <span
       className={cn("inline-flex items-center gap-0.5 text-xs font-medium text-muted-foreground tabular-nums whitespace-nowrap", className)}
@@ -835,7 +1000,7 @@ function LaneTotal({
       <Sigma aria-hidden="true" className="h-3 w-3 shrink-0" />
       <span className="sr-only">{`${summary.label} `}</span>
       {summary.renderTotal(total)}
-      {countsAreWindowed ? '+' : null}
+      {marked ? '+' : null}
     </span>
   )
 }
@@ -855,9 +1020,14 @@ function LaneTotal({
  * (lanes over a lookup field) one page of rows and that query, so its figures
  * are the whole lane's too, never the page's. Only over cards a host hands in
  * WITHOUT its query (rows handed in whole) is a `sum` added up here, and the
- * other three draw nothing there. A board drawn in swimlanes (a view with
- * grouping) draws no lane foot. Renders nothing without the statistic, or
- * while the figure is pending or unknowable.
+ * other three draw nothing there. objectstack#37326 — a board drawn in
+ * swimlanes (a view with grouping, or `swimlaneField`) draws it once per
+ * column, in a foot row under every swimlane (the swimlane layout's
+ * `data-kanban-swimlane-foot` row): the figure is the column's across every
+ * swimlane, the one the flat board draws. No read groups by the swimlane
+ * field, so no cell draws one of its own.
+ * Renders nothing without the statistic, or while the figure is pending or
+ * unknowable.
  */
 function LaneFootStatistic({
   laneId,
@@ -1010,6 +1180,7 @@ function KanbanColumnView({
   columnStyle,
   suppressEmptyPlaceholder,
   countsAreWindowed,
+  laneCounts,
   collapsed,
   dropBlocked,
   dropBlockedReason,
@@ -1034,6 +1205,8 @@ function KanbanColumnView({
   suppressEmptyPlaceholder?: boolean
   /** The cards handed in are a fetched window — see `laneCountLabel` (`5591f03bd`). */
   countsAreWindowed?: boolean
+  /** Each lane's whole count on a board handed one page — see `KanbanBoardProps.laneCounts`. */
+  laneCounts?: Readonly<Record<string, number>> | null
   /**
    * Whether this lane renders collapsed right now — the authored
    * `KanbanColumn.collapsed` until the viewer says otherwise (objectui#9628).
@@ -1078,18 +1251,30 @@ function KanbanColumnView({
   const lanePaging = useKanbanLanePaging()
   const lanePage = lanePaging?.pages[String(column.id)]
   const pagedCount = lanePage ? laneCount(lanePage, safeCards.length) : null
+  // objectstack#37327 — a lane of a board handed one page of its query writes
+  // the grouped read's whole count, and its page count marked `+` while the
+  // read has not answered or cannot (see `KanbanBoardProps.laneCounts`).
+  // Read beside a lane page too (objectstack#37517): that board's lanes carry
+  // a page for their "Load more", and a lane none of whose records is on the
+  // board still says so. `laneCounts` is set only on a board handed one page,
+  // which never pages its lanes itself, so a self-paged lane reads `null` here.
+  const hostCount = wholeLaneCount(laneCounts, String(column.id), safeCards.length)
+  const laneCountOf = pagedCount ?? hostCount
+  // A lane that holds records none of which is on the page draws that, never
+  // "No cards" under a count above zero.
+  const notLoaded = safeCards.length === 0 && hostCount !== null && !hostCount.atLeast && hostCount.count > 0
   // objectstack#30431 — no count before the records settle; see `LaneCountPending`.
   const countPending = !useKanbanRecordsSettled()
   const laneCountText = countPending
     ? <LaneCountPending />
-    : pagedCount
-      ? `${pagedCount.count}${pagedCount.atLeast ? '+' : ''}`
+    : laneCountOf
+      ? `${laneCountOf.count}${laneCountOf.atLeast ? '+' : ''}`
       : laneCountLabel(safeCards.length, countsAreWindowed)
   // A lane total over a lane that holds more than it drew is a total of what
   // it drew, so it carries the `+` the windowed count carries.
-  const laneTotalPartial = countsAreWindowed || lanePage?.hasMore === true
+  const laneTotalPartial = countsAreWindowed || lanePage?.hasMore === true || hostCount?.atLeast === true
 
-  const isLimitExceeded = column.limit && (pagedCount ? pagedCount.count : safeCards.length) >= column.limit
+  const isLimitExceeded = column.limit && (laneCountOf ? laneCountOf.count : safeCards.length) >= column.limit
 
   // When the parent passes inline width, drop the viewport-relative classes
   // so they don't fight with the container-derived value. A collapsed lane
@@ -1161,7 +1346,7 @@ function KanbanColumnView({
               </Badge>
             )}
             {/* A total over cards that have not arrived is the same false `0`. */}
-            {!isCollapsed && !countPending && <LaneTotal cards={safeCards} countsAreWindowed={laneTotalPartial} />}
+            {!isCollapsed && !countPending && <LaneTotal laneId={String(column.id)} cards={safeCards} countsAreWindowed={laneTotalPartial} />}
             {!isCollapsed && <LaneHeaderActions column={column} collapsed={isCollapsed} onToggleCollapse={onToggleCollapse} />}
           </div>
         </div>
@@ -1189,8 +1374,8 @@ function KanbanColumnView({
                 {!isOver && quickAdd && onQuickAdd && (
                   <Plus className="h-3.5 w-3.5 opacity-60" aria-hidden />
                 )}
-                <span className="text-xs">
-                  {isOver ? '↓ ' : ''}{t('kanban.noCards')}
+                <span className="text-xs" {...(notLoaded ? { 'data-kanban-lane-not-loaded': '' } : {})}>
+                  {isOver ? '↓ ' : ''}{notLoaded ? t('kanban.notLoaded', { count: hostCount?.count ?? 0 }) : t('kanban.noCards')}
                 </span>
               </div>
             )}
@@ -1223,7 +1408,7 @@ function KanbanColumnView({
         <LaneFootStatistic
           laneId={String(column.id)}
           cards={safeCards}
-          count={pagedCount ?? { count: safeCards.length, atLeast: countsAreWindowed === true }}
+          count={laneCountOf ?? { count: safeCards.length, atLeast: countsAreWindowed === true }}
         />
       )}
     </div>
@@ -1255,7 +1440,7 @@ function moveOutcomeSentence(outcome: unknown, movedSentence: string): string | 
   return movedSentence
 }
 
-export default function KanbanBoard({ columns, onCardMove, onCardClick, className, quickAdd, onQuickAdd, coverImageField, conditionalFormatting, objectFields, swimlaneTargetDef, swimlaneField, countsAreWindowed, cardsMovable = true, rowOpensRecord = true, canDropCard, dropBlockedReason, onLaneRowsChange }: KanbanBoardProps) {
+export default function KanbanBoard({ columns, onCardMove, onCardClick, className, quickAdd, onQuickAdd, coverImageField, conditionalFormatting, objectFields, swimlaneTargetDef, swimlaneField, countsAreWindowed, laneCounts, swimlaneCounts, cardsMovable = true, rowOpensRecord = true, canDropCard, dropBlockedReason, onLaneRowsChange }: KanbanBoardProps) {
   const hasDnd = useHasDndProvider()
 
   if (hasDnd) {
@@ -1263,7 +1448,7 @@ export default function KanbanBoard({ columns, onCardMove, onCardClick, classNam
       <KanbanCardsMovable.Provider value={cardsMovable}>
       <KanbanCardsOpenRecord.Provider value={rowOpensRecord}>
         <DndBridge>
-          {(dnd) => <KanbanBoardInner columns={columns} onCardMove={onCardMove} onCardClick={onCardClick} className={className} dnd={dnd} quickAdd={quickAdd} onQuickAdd={onQuickAdd} coverImageField={coverImageField} conditionalFormatting={conditionalFormatting} objectFields={objectFields} swimlaneTargetDef={swimlaneTargetDef} swimlaneField={swimlaneField} countsAreWindowed={countsAreWindowed} canDropCard={canDropCard} dropBlockedReason={dropBlockedReason} onLaneRowsChange={onLaneRowsChange} />}
+          {(dnd) => <KanbanBoardInner columns={columns} onCardMove={onCardMove} onCardClick={onCardClick} className={className} dnd={dnd} quickAdd={quickAdd} onQuickAdd={onQuickAdd} coverImageField={coverImageField} conditionalFormatting={conditionalFormatting} objectFields={objectFields} swimlaneTargetDef={swimlaneTargetDef} swimlaneField={swimlaneField} countsAreWindowed={countsAreWindowed} laneCounts={laneCounts} swimlaneCounts={swimlaneCounts} canDropCard={canDropCard} dropBlockedReason={dropBlockedReason} onLaneRowsChange={onLaneRowsChange} />}
         </DndBridge>
       </KanbanCardsOpenRecord.Provider>
       </KanbanCardsMovable.Provider>
@@ -1273,13 +1458,13 @@ export default function KanbanBoard({ columns, onCardMove, onCardClick, classNam
   return (
     <KanbanCardsMovable.Provider value={cardsMovable}>
       <KanbanCardsOpenRecord.Provider value={rowOpensRecord}>
-      <KanbanBoardInner columns={columns} onCardMove={onCardMove} onCardClick={onCardClick} className={className} dnd={null} quickAdd={quickAdd} onQuickAdd={onQuickAdd} coverImageField={coverImageField} conditionalFormatting={conditionalFormatting} objectFields={objectFields} swimlaneTargetDef={swimlaneTargetDef} swimlaneField={swimlaneField} countsAreWindowed={countsAreWindowed} canDropCard={canDropCard} dropBlockedReason={dropBlockedReason} onLaneRowsChange={onLaneRowsChange} />
+      <KanbanBoardInner columns={columns} onCardMove={onCardMove} onCardClick={onCardClick} className={className} dnd={null} quickAdd={quickAdd} onQuickAdd={onQuickAdd} coverImageField={coverImageField} conditionalFormatting={conditionalFormatting} objectFields={objectFields} swimlaneTargetDef={swimlaneTargetDef} swimlaneField={swimlaneField} countsAreWindowed={countsAreWindowed} laneCounts={laneCounts} swimlaneCounts={swimlaneCounts} canDropCard={canDropCard} dropBlockedReason={dropBlockedReason} onLaneRowsChange={onLaneRowsChange} />
     </KanbanCardsOpenRecord.Provider>
       </KanbanCardsMovable.Provider>
   )
 }
 
-function KanbanBoardInner({ columns, onCardMove, onCardClick, className, dnd, quickAdd, onQuickAdd, coverImageField: _coverImageField, conditionalFormatting, objectFields, swimlaneTargetDef, swimlaneField, countsAreWindowed, canDropCard, dropBlockedReason, onLaneRowsChange }: KanbanBoardProps & { dnd: ReturnType<typeof useDnd> | null }) {
+function KanbanBoardInner({ columns, onCardMove, onCardClick, className, dnd, quickAdd, onQuickAdd, coverImageField: _coverImageField, conditionalFormatting, objectFields, swimlaneTargetDef, swimlaneField, countsAreWindowed, laneCounts, swimlaneCounts, canDropCard, dropBlockedReason, onLaneRowsChange }: KanbanBoardProps & { dnd: ReturnType<typeof useDnd> | null }) {
   const { t } = useKanbanT()
   // The prefix of each swimlane cell's drop-reason element id (#27099).
   const dropReasonIdBase = React.useId()
@@ -1301,6 +1486,8 @@ function KanbanBoardInner({ columns, onCardMove, onCardClick, className, dnd, qu
    * measured reproduction and the settle contract live on the context.
    */
   const recordsSettled = useKanbanRecordsSettled()
+  // objectstack#37326 — whether the swimlane layout draws its foot row.
+  const columnSummary = useKanbanColumnSummary()
 
   /**
    * Container-aware column sizing — replaces hard-coded `w-[85vw] sm:w-80`
@@ -2061,11 +2248,11 @@ function KanbanBoardInner({ columns, onCardMove, onCardClick, className, dnd, qu
                       records like the flat header's do (`LaneCountPending`). */}
                   {!collapsed && (
                     <span className="ml-2 text-xs text-muted-foreground">
-                      {recordsSettled ? `(${laneCountLabel(col.cards.length, countsAreWindowed)})` : <LaneCountPending />}
+                      {recordsSettled ? `(${countText(swimlaneColumnCount(laneCounts, col, countsAreWindowed))})` : <LaneCountPending />}
                     </span>
                   )}
                   {!collapsed && recordsSettled && (
-                    <LaneTotal cards={col.cards} countsAreWindowed={countsAreWindowed} className="ml-2" />
+                    <LaneTotal laneId={String(col.id)} cards={col.cards} countsAreWindowed={countsAreWindowed} className="ml-2" />
                   )}
                 </div>
               )
@@ -2091,7 +2278,10 @@ function KanbanBoardInner({ columns, onCardMove, onCardClick, className, dnd, qu
                   <span className={cn("transition-transform text-xs", isCollapsed ? "" : "rotate-90")}>▶</span>
                   <span className=" text-xs font-medium text-muted-foreground uppercase tracking-wider">{laneLabel}</span>
                   <span className=" text-xs text-muted-foreground">
-                    {recordsSettled ? `(${laneCountLabel(laneCardCount, countsAreWindowed)})` : <LaneCountPending />}
+                    {recordsSettled
+                      ? `(${countText(swimlaneRowCount(swimlaneCounts, lane, laneCardCount)
+                          ?? { count: laneCardCount, atLeast: !swimlaneCountIsWhole(laneCounts, boardColumns, countsAreWindowed) })})`
+                      : <LaneCountPending />}
                   </span>
                 </button>
 
@@ -2142,6 +2332,40 @@ function KanbanBoardInner({ columns, onCardMove, onCardClick, className, dnd, qu
               </div>
             )
           })}
+
+          {/* objectstack#37326 — the view's lane statistic (`kanban.summary`),
+              once per column under every swimlane: the column's figure across
+              all of them, the one the flat board draws at each lane's foot.
+              The row joins the board's ONE horizontal axis (objectui#8448) and
+              takes each cell's width from `laneBox`, like the title row, so a
+              figure sits under its column. `shrink-0` for the reason the title
+              row carries it (objectui#7303). A collapsed column draws an empty
+              cell, as it withholds its cards in every swimlane. */}
+          {recordsSettled && columnSummary?.placement === 'foot' && columnSummary.type && (
+            <div
+              className={`flex shrink-0 gap-3 sm:gap-4 overflow-x-auto ${SWIMLANE_AXIS_X_PADDING}`}
+              ref={adoptSwimlaneScroll}
+              onScroll={syncSwimlaneScroll}
+              data-swimlane-scroll-row=""
+              data-kanban-swimlane-foot=""
+            >
+              {boardColumns.map(col => {
+                const collapsed = isColumnCollapsed(col)
+                const box = laneBox(columnInlineStyle, collapsed)
+                return (
+                  <div key={col.id} style={box.style} className={box.className}>
+                    {!collapsed && (
+                      <LaneFootStatistic
+                        laneId={String(col.id)}
+                        cards={col.cards}
+                        count={swimlaneColumnCount(laneCounts, col, countsAreWindowed)}
+                      />
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          )}
         </div>
       ) : (
         /* Standard flat layout */
@@ -2176,6 +2400,7 @@ function KanbanBoardInner({ columns, onCardMove, onCardClick, className, dnd, qu
               // clause above is TRUE there instead of merely vacuous.
               suppressEmptyPlaceholder={isBoardEmpty || !recordsSettled}
               countsAreWindowed={countsAreWindowed}
+              laneCounts={laneCounts}
               // objectui#9628 — the authored lane default, the viewer's toggle
               // over it, and the disclosure only where the author asked for one.
               collapsed={isColumnCollapsed(column)}

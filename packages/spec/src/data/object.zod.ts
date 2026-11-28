@@ -193,6 +193,24 @@ export function stripLegacyApiMethods(
 }
 
 /**
+ * Where a retired key that promised history sends the author for FIELD
+ * history — the `enable.trash` and `versioning` tombstones share it, so the
+ * two prescriptions cannot drift apart. It states the model
+ * `resolveFieldHistory` (`field-history-default.ts`) enforces: values show by
+ * default except for the `FIELD_HISTORY_DEFAULT_OFF_TYPES` (media and
+ * structured JSON), which opt in with `fieldHistory: true`; the object's off
+ * switch is `enable.fieldHistory: false`, a field's is its own
+ * `fieldHistory: false`. ⛔ Never `trackHistory` here: on a field it
+ * only opts a media or structured-JSON type in, and `false` is not an off
+ * switch; on the object it opens the history ledger, not the values.
+ */
+const FIELD_HISTORY_PRESCRIPTION =
+  'Field history is on by default: a changed field\'s old → new values show on the record ' +
+  'activity timeline, except a media or structured-JSON field, which opts in with ' +
+  '`fieldHistory: true`. `enable.fieldHistory: false` turns them off for the object, and a ' +
+  'field opts out with its own `fieldHistory: false`.';
+
+/**
  * Tombstones for RETIRED capability flags — same doctrine as the tenancy
  * block and the top-level `UNKNOWN_KEY_GUIDANCE` map below: a retired
  * key's rejection must carry the upgrade prescription, because the parse
@@ -209,8 +227,8 @@ const CAPABILITIES_RETIRED_KEY_GUIDANCE: Record<string, string> = {
     'soft-delete that never ran). Delete the key. The recycle bin that shipped ' +
     'later (ADR-0148) has no flag: it takes every by-id delete of a business ' +
     'object, and none of a platform object (`sys_`, `cloud_`, `ai_`), whose ' +
-    'deletes stay permanent. For history use per-field `trackHistory` (audit ' +
-    'trail), and for retention a `lifecycle` policy. ' +
+    'deletes stay permanent. ' + FIELD_HISTORY_PRESCRIPTION + ' For retention, ' +
+    'a `lifecycle` policy. ' +
     'This edit left `os migrate meta` with the protocol-16.x conversions: apply it by hand, or run the tool on a release that still carries the conversion — https://objectstack.ai/docs/protocol-upgrade.',
   mru:
     '`enable.mru` was removed from @objectstack/spec in the 16.x line (' +
@@ -1174,9 +1192,18 @@ export const LifecycleSchema = lazySchema(() => strictObject({
   }).optional().describe(
     'Seals the rows into signed, chained checkpoints (ADR-0154), so a change, insert or delete made outside ' +
     "the platform shows. Only `class: 'audit'` may declare it, and not beside a `retention` or `ttl` " +
-    "`onlyWhen`, a `ttl` on another field than `created_at`, or rotation `storage`. Until expiry amendments " +
-    'ship (ADR-0154 P4), the retention sweeper still deletes sealed rows, which then read as missing. A ' +
-    'deployment with no crypto provider seals nothing and reports that at error.',
+    "`onlyWhen`, a `ttl` on another field than `created_at`, or rotation `storage`. Signed expiry covers " +
+    'objects whose lifecycle is declared in packaged metadata: their sealed rows past their `retention`, `ttl` ' +
+    'or `archive.keep` window leave only by whole checkpoints, after a signed expiry amendment names them, so ' +
+    'the verifier reads them as expired rather than missing, and on such an object with no `archive` a ' +
+    'retention override cannot shorten the declared window. On an object created at runtime the retention ' +
+    'sweeper still deletes sealed rows at their row cutoff, which then read as missing. A tenant-scoped window is set on `organization_id`, so it applies to ' +
+    "that organization's chain only where `chainField` is `organization_id`; every other chain (the chain of " +
+    'rows about no organization, and every chain of an object chained by another column) keeps its rows to ' +
+    'the longest window set. The window is counted to the start of a ' +
+    'UTC day and at most 10,000 rows leave per sweep, so a row can stay past it: a day, or longer while a ' +
+    'backlog drains. While no sealer is running, the sweeper keeps them. A deployment with no crypto ' +
+    'provider seals nothing and reports that at error.',
   ),
   reclaim: z.boolean().optional().describe('Run driver space reclamation (SQLite incremental_vacuum) after sweeping this object. Default true for non-record classes.'),
 }).superRefine((lc, ctx) => {
@@ -1950,9 +1977,9 @@ const UNKNOWN_KEY_GUIDANCE: Record<string, string> = {
     'deletes are permanent.',
   versioning:
     '`versioning` was removed from the spec in 16.0 (ADR-0049) — no ' +
-    'record-versioning engine ever read it (it snapshotted no history). Use ' +
-    'per-field `Field.trackHistory` for field-level history, or a data ' +
-    'lifecycle policy (`lifecycle`) for retention.',
+    'record-versioning engine ever read it (it snapshotted no history). ' +
+    FIELD_HISTORY_PRESCRIPTION + ' For retention, use a data lifecycle ' +
+    'policy (`lifecycle`).',
   search:
     '`search` (the SearchConfig block) was removed from the spec in 16.0 ' +
     '(ADR-0049) — no search-engine config was consumed. Declare the ' +
@@ -4690,8 +4717,9 @@ const ObjectSchemaBase = strictObject(
   /**
    * Declarative semantic activity milestones (ADR-0052 §5b.2). When a watched
    * field transitions INTO `value`, the platform emits a templated activity-row
-   * on the record timeline — no `*.hook.ts` / `*.flow.ts`. Complements field-level
-   * `trackHistory` (which renders raw "Field: old → new"): use milestones for
+   * on the record timeline — no `*.hook.ts` / `*.flow.ts`. Complements the
+   * field-change rows (raw "Field: old → new", shown by default; off with
+   * `enable.fieldHistory: false` or a field's `fieldHistory: false`): use milestones for
    * business-meaningful events ("Deal won", "Task completed"). `summary` supports
    * `{field}` tokens interpolated from the record; the milestone summary takes
    * precedence over the field-change summary for the same update. Consumed by
@@ -4735,6 +4763,34 @@ const ObjectSchemaBase = strictObject(
   // per state field). Parallel lifecycles = multiple rules. The write path
   // enforces the transition table; UIs read the legal next states via the
   // `/meta/objects/:name/state/:field?from=` introspection endpoint.
+
+  /**
+   * The WHOLE-RECORD hand lock (ruling on the two-tier field-lock model, the
+   * object level of `Field.uiReadonlyWhen`): while TRUE no person edits any
+   * field of an existing record at the console — the same surfaces a field's
+   * own `uiReadonlyWhen` locks — and every other write keeps them. For a
+   * record that changes only through actions once it reaches a state, e.g. a
+   * confirmed order: P`record.status in ['confirmed', 'done']`.
+   *
+   * It is a DEFAULT for every field: a field that declares a hand lock of its
+   * own — `uiReadonly: true` or a `uiReadonlyWhen` — is judged by that instead,
+   * so `uiReadonlyWhen: P\`false\`` on a field keeps it editable inside a
+   * locked record (notes, internal tags). `uiReadonly: false` is NOT such a
+   * declaration: it is that key's default, and the field follows the object lock. The server lock of a field (`readonly`,
+   * `readonlyWhen`) is not a hand-lock declaration and still locks on its own.
+   * A create is not judged, as at the field level.
+   *
+   * Same scope and fault direction as the field key: the bound record's OWN
+   * columns; a predicate the console cannot evaluate fails CLOSED (every field
+   * that inherits it locks) because no server judges this key (ADR-0137 D2).
+   * `objectstack validate` checks the predicate.
+   *
+   * Read by the console only, through the one hand-lock verdict in
+   * `@object-ui/core` (`fieldReadOnlyByHand`); `describe_object` (MCP)
+   * reports it. The engine never reads it: a TRUE predicate refuses no REST,
+   * import, action or flow write, and drops nothing from one.
+   */
+  uiReadonlyWhen: EvaluatedExpressionInputSchema.optional().describe("Predicate (CEL) — every field of an existing record is read-only BY HAND while TRUE: the console surfaces a field's own `uiReadonlyWhen` locks (the edit dialog, record-page inline edit and the stage path, the highlight-strip chip, grid inline edit and multi-row save, kanban column drag, calendar drag, the Gantt, the timesheet cell, the line-item grid) do not let a person edit the record, while REST, import, action and flow writes keep every field, judged by the object's validations. e.g. P`record.status in ['confirmed', 'done']` on an order moved by Confirm / Cancel actions. A default for every field: a field that declares `uiReadonly: true` or its own `uiReadonlyWhen` is judged by that instead, so a field whose own `uiReadonlyWhen` is P`false` stays editable inside a locked record; `uiReadonly: false` is not such a declaration and the field follows the object lock. A create is not judged. A predicate the console cannot evaluate locks every field that inherits it. Same scope as a field's `readonlyWhen`: the record's OWN columns. The engine never reads this key."),
 
   /**
    * Display & UI Hints (Data-Layer)

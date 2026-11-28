@@ -110,6 +110,12 @@ const NARROW = 'usr_narrow';
 const ERIN = 'usr_erin';
 /** Holds Modify All under the two wideners; owns nothing, and created only what a case seeds as theirs. */
 const WIDE_MANAGER = 'usr_wide_manager';
+/**
+ * [#37535] A delegator who holds the two wideners and no Modify All: an
+ * ordinary member, so her half of an on-behalf-of write keeps a sharing write
+ * scope (the rows she owns, none of the matrix) for an authored scope to widen.
+ */
+const FRANK = 'usr_frank';
 
 const CRUD = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true };
 const MODIFY_ALL = { ...CRUD, viewAllRecords: true, modifyAllRecords: true };
@@ -139,6 +145,18 @@ const WIDENER_SET = PermissionSetSchema.parse({
   name: 'pwf_widener',
   objects: { [DEAL]: CRUD },
   rowLevelSecurity: [OPEN_DEALS_UPDATE, OPEN_DEALS_DELETE],
+});
+/** [#37535] The update widener alone: it widens update and never delete. */
+const UPDATE_WIDENER_SET = PermissionSetSchema.parse({
+  name: 'pwf_update_widener',
+  objects: { [DEAL]: CRUD },
+  rowLevelSecurity: [OPEN_DEALS_UPDATE],
+});
+/** [#37535] The delete widener alone: it widens delete and never update. */
+const DELETE_WIDENER_SET = PermissionSetSchema.parse({
+  name: 'pwf_delete_widener',
+  objects: { [DEAL]: CRUD },
+  rowLevelSecurity: [OPEN_DEALS_DELETE],
 });
 /** Modify All, under the same two wideners. */
 const MODIFY_ALL_WIDENER_SET = PermissionSetSchema.parse({
@@ -173,7 +191,7 @@ const EMEA_CHECK_SET = PermissionSetSchema.parse({
 });
 const SETS = [
   MEMBER_DEFAULT, REP_SET, MANAGER_SET, NARROW_SET, WIDENER_SET, EMEA_CHECK_SET,
-  MODIFY_ALL_WIDENER_SET, WIDENER_EMEA_CHECK_SET, MEMO_WIDENER_SET,
+  MODIFY_ALL_WIDENER_SET, WIDENER_EMEA_CHECK_SET, MEMO_WIDENER_SET, UPDATE_WIDENER_SET, DELETE_WIDENER_SET,
 ];
 
 /** The execution context `resolveAuthzContext` hands the middleware for an organization member holding the sets. */
@@ -218,8 +236,10 @@ let securityPlugin: SecurityPlugin;
 let sharing: SharingService | undefined;
 let seq = 0;
 
-/** Every write verdict the sharing service was asked, in order. */
+/** Every write verdict the sharing service was asked, in order: per row, or per id of a set-form call. */
 const verdictCalls: { verb: 'edit' | 'delete'; object: string; recordId: string }[] = [];
+/** [#35934] Every set-form call (`checkEditMany` / `checkDeleteMany`) the sharing service was asked. */
+const setFormCalls: { verb: 'edit' | 'delete'; object: string; count: number }[] = [];
 /** The `where` each update of a deal reached the driver side of the middleware chain with, while `captureWhere` is on. */
 const capturedWheres: unknown[] = [];
 let captureWhere = false;
@@ -295,7 +315,7 @@ beforeAll(async () => {
     ],
   } as never);
   await engine.syncSchemas();
-  await engine.insert('sys_user', [ALICE, BOB, CAROL, MANAGER, DAVE, NARROW, ERIN, WIDE_MANAGER].map((id) => ({
+  await engine.insert('sys_user', [ALICE, BOB, CAROL, MANAGER, DAVE, NARROW, ERIN, WIDE_MANAGER, FRANK].map((id) => ({
     id, name: id, email: `${id}@pwf.test`,
   })), SYS);
   await engine.insert('sys_organization', [{ id: ORG, name: 'PWF', slug: 'pwf' }], SYS);
@@ -308,6 +328,7 @@ beforeAll(async () => {
   await engine.insert('sys_member', [
     { id: 'mem_carol', user_id: CAROL, organization_id: ORG, role: 'member' },
     { id: 'mem_erin', user_id: ERIN, organization_id: ORG, role: 'admin' },
+    { id: 'mem_frank', user_id: FRANK, organization_id: ORG, role: 'member' },
   ], SYS);
   const grants = (engine as any).getDriver('sys_user_permission_set');
   for (const userId of [CAROL, ERIN]) {
@@ -315,6 +336,9 @@ beforeAll(async () => {
       id: `ups_${userId}`, user_id: userId, permission_set: MANAGER_SET.name, organization_id: ORG,
     });
   }
+  await grants.create('sys_user_permission_set', {
+    id: `ups_${FRANK}`, user_id: FRANK, permission_set: WIDENER_SET.name, organization_id: ORG,
+  });
 
   let securityService: unknown;
   const services: Record<string, unknown> = {
@@ -355,6 +379,19 @@ beforeAll(async () => {
   service.checkDelete = (object: string, recordId: string, context: unknown) => {
     verdictCalls.push({ verb: 'delete', object, recordId });
     return checkDelete(object, recordId, context);
+  };
+  // [#35934] The set form, recorded per id the same way, and per call.
+  const checkEditMany = service.checkEditMany.bind(service);
+  const checkDeleteMany = service.checkDeleteMany.bind(service);
+  service.checkEditMany = (object: string, recordIds: string[], context: unknown) => {
+    setFormCalls.push({ verb: 'edit', object, count: recordIds.length });
+    for (const recordId of recordIds) verdictCalls.push({ verb: 'edit', object, recordId });
+    return checkEditMany(object, recordIds, context);
+  };
+  service.checkDeleteMany = (object: string, recordIds: string[], context: unknown) => {
+    setFormCalls.push({ verb: 'delete', object, count: recordIds.length });
+    for (const recordId of recordIds) verdictCalls.push({ verb: 'delete', object, recordId });
+    return checkDeleteMany(object, recordIds, context);
   };
   engine.registerMiddleware(buildSharingMiddleware(sharing, ctx.logger) as never, { object: '*' });
   // Registered last, so it runs after this plugin's and the sharing
@@ -475,6 +512,7 @@ async function expectPredicateMatchesById(
 
 /** A caller acting on behalf of `delegator` (ADR-0090 D10). */
 const onBehalfOf = (caller: object, delegator: string) => ({ ...caller, onBehalfOf: { userId: delegator } });
+
 
 describe('[#35802] a predicate write composes the platform ownership floor per row, as the by-id write does', () => {
   describe('(a) the owner who created some of what they own — ALICE', () => {
@@ -604,19 +642,18 @@ describe('[#35802] a predicate write composes the platform ownership floor per r
     it('an owner-creator under an authored widener still writes the closed row she created and owns, and no verdict is asked', async () => {
       // [#35917] The by-id write of r1 is admitted as well: replacing the
       // floor never takes it out of an OR an authored term stands in, so the
-      // floor still admits r1, which she created, closed or not. (By id, the
+      // floor still admits r1, which she created, closed or not. By id, the
       // open r3 and r4 are written too: an authored row-write policy that
-      // admits a row answers the sharing gate there, while the predicate
-      // path's bulk sharing scope stays the owner set. Not the floor's
-      // composition, and not this change's; the #35917 matrix below keeps
-      // such rows closed.)
+      // admits a row answers the sharing gate there. [#37535] And so they are
+      // by predicate: the sharing middleware ORs the authored policies' own
+      // scope into its bulk write scope (ruling record 7190344023, term (v)).
       const caller = memberOf(ALICE, WIDENER_SET.name);
       const overrides: Overrides = { r1: { stage: 'closed' } };
       const copy = await seedDeals(overrides);
       const from = verdictCalls.length;
       await predicateWrite(DEAL, 'update', copy.batch, caller);
       expect(verdictsAsked(from, copy.ids)).toEqual([]);
-      expect(await changedRows(DEAL, copy.ids, 'update')).toEqual(['r1', 'r2']);
+      expect(await changedRows(DEAL, copy.ids, 'update')).toEqual(['r1', 'r2', 'r3', 'r4']);
 
       const byIdCopy = await seedDeals(overrides);
       expect(await byIdAdmits(DEAL, 'update', byIdCopy.ids, caller)).toEqual(['r1', 'r2', 'r3', 'r4']);
@@ -725,6 +762,19 @@ describe('[#35802] a predicate write composes the platform ownership floor per r
     expect(rows.filter((r) => r.name === 'written').map((r) => r.id).sort()).toEqual(ids);
   });
 
+  it('[#35934] those 60 candidates are asked in ONE set-form call, not one verdict per row', async () => {
+    const batch = `bulk_set_${++seq}`;
+    const ids = Array.from({ length: 60 }, (_, i) => `${batch}_${String(i).padStart(2, '0')}`);
+    await engine.insert(DEAL, ids.map((id) => ({
+      id, name: 'as seeded', batch, stage: 'open', region: 'emea', organization_id: ORG, owner_id: BOB, created_by: CAROL,
+    })), SYS);
+    const fromSet = setFormCalls.length;
+    const from = verdictCalls.length;
+    await predicateWrite(DEAL, 'update', batch, memberOf(BOB, REP_SET.name));
+    expect(setFormCalls.slice(fromSet)).toEqual([{ verb: 'edit', object: DEAL, count: 60 }]);
+    expect(verdictCalls.slice(from).filter((c) => c.object === DEAL)).toHaveLength(60);
+  });
+
   it('the tenant wall (Layer 0) is composed back around the relieved Layer 1', async () => {
     const { batch, ids } = await seedDeals();
     capturedWheres.length = 0;
@@ -768,11 +818,11 @@ describe('[#35917] beside an authored widener, the by-id write keeps the floor a
   // stays, so the replacement adds rows and never takes one away.
   //
   // The matrix keeps closed every row the caller neither owns nor holds a
-  // share on: an OPEN such row is admitted by id through the authored-policy
-  // lift of the sharing refusal, which the predicate path's bulk sharing
-  // scope does not take (the corner the test above records). Each case names
-  // its expected set and compares the two paths row for row, as the #35802
-  // cases do.
+  // share on, so these cases measure the floor's term alone: an OPEN such row
+  // is admitted through the authored-policy lift of the sharing refusal, by id
+  // and (since #37535) by predicate, and the #37535 matrix below measures
+  // that. Each case names its expected set and compares the two paths row for
+  // row, as the #35802 cases do.
   const ALL_CLOSED: Overrides = {
     r1: { stage: 'closed' }, r2: { stage: 'closed' }, r3: { stage: 'closed' }, r4: { stage: 'closed' },
   };
@@ -900,6 +950,178 @@ describe('[#35917] beside an authored widener, the by-id write keeps the floor a
   });
 });
 
+describe('[#37535] a predicate write honours an app-authored update / delete policy, as the by-id write does', () => {
+  // Ruling record 7190344023 (2a). By id, a row an APP-AUTHORED `using` policy
+  // admits is written although the caller neither owns it nor holds a share on
+  // it: the sharing gate defers to `checkAuthoredRowWrite`. The predicate write
+  // now reaches the same rows: the sharing middleware ORs the authored
+  // policies' own scope (`getAuthoredRowWriteFilter`, floor taken out, tenant
+  // wall kept) into its bulk write scope, verb for verb; this plugin's own
+  // layers are untouched and still decide. Every case is the #35802
+  // comparison: the rows the predicate write changes, the rows the by-id
+  // write of each admits, and the set the case names.
+  describe('the authored policy widens the predicate write to the rows it admits', () => {
+    for (const verb of ['update', 'delete'] as const) {
+      it(`ALICE under the wideners, ${verb}, every deal open: r1 to r4 — r3 and r4 by the policy alone`, async () => {
+        await expectPredicateMatchesById(verb, memberOf(ALICE, WIDENER_SET.name), ['r1', 'r2', 'r3', 'r4']);
+      });
+    }
+    it('BOB under the wideners, update, r1 closed: r3 and r4 (his) and the open r2 — not the closed r1', async () => {
+      await expectPredicateMatchesById('update', memberOf(BOB, WIDENER_SET.name), ['r2', 'r3', 'r4'], {
+        r1: { stage: 'closed' },
+      });
+    });
+    it('CAROL (owns nothing) under the wideners, delete, r2 closed: the open r1, r3 and r4 — not r2, which she created', async () => {
+      await expectPredicateMatchesById('delete', memberOf(CAROL, WIDENER_SET.name), ['r1', 'r3', 'r4'], {
+        r2: { stage: 'closed' },
+      });
+    });
+    it('the tenant wall stays in the authored scope: an open deal in another organization is not written', async () => {
+      await expectPredicateMatchesById('update', memberOf(ALICE, WIDENER_SET.name), ['r1', 'r2', 'r3'], {
+        r4: { organization_id: 'org_other' },
+      });
+    });
+  });
+
+  describe('verb for verb', () => {
+    it('an update policy widens update (r1 to r4) and not delete (r1, r2)', async () => {
+      await expectPredicateMatchesById('update', memberOf(ALICE, UPDATE_WIDENER_SET.name), ['r1', 'r2', 'r3', 'r4']);
+      await expectPredicateMatchesById('delete', memberOf(ALICE, UPDATE_WIDENER_SET.name), ['r1', 'r2']);
+    });
+    it('a delete policy widens delete (r1 to r4) and not update (r1, r2)', async () => {
+      await expectPredicateMatchesById('delete', memberOf(ALICE, DELETE_WIDENER_SET.name), ['r1', 'r2', 'r3', 'r4']);
+      await expectPredicateMatchesById('update', memberOf(ALICE, DELETE_WIDENER_SET.name), ['r1', 'r2']);
+    });
+  });
+
+  describe('CONTROLS: nothing is widened', () => {
+    for (const verb of ['update', 'delete'] as const) {
+      it(`a caller who holds no authored policy, ${verb}: ALICE r1 and r2, CAROL nothing — the scope answers none`, async () => {
+        await expectPredicateMatchesById(verb, memberOf(ALICE, REP_SET.name), ['r1', 'r2']);
+        await expectPredicateMatchesById(verb, memberOf(CAROL, REP_SET.name), []);
+        expect(await securityPlugin.getAuthoredRowWriteFilter(DEAL, verb, memberOf(ALICE, REP_SET.name))).toBeUndefined();
+      });
+    }
+    it('a check-only policy declares no rows: ALICE r1 and r2, and the scope answers none', async () => {
+      await expectPredicateMatchesById('update', memberOf(ALICE, EMEA_CHECK_SET.name), ['r1', 'r2']);
+      expect(await securityPlugin.getAuthoredRowWriteFilter(DEAL, 'update', memberOf(ALICE, EMEA_CHECK_SET.name))).toBeUndefined();
+    });
+    // Both principals hold the wideners, so each one's own row-level layer
+    // admits every open deal; ALICE owns r1 and r2, FRANK nothing. By id,
+    // sharing refuses every row for one principal or the other and the
+    // authored-policy deferral abstains on a delegated write. Were the
+    // authored scope ORed in here, the predicate write would change r1 to r4.
+    for (const verb of ['update', 'delete'] as const) {
+      it(`a delegated write, ${verb}: ALICE on behalf of FRANK, both under the wideners, writes nothing, as by id, and the scope is never asked`, async () => {
+        const spy = vi.spyOn(securityPlugin, 'getAuthoredRowWriteFilter');
+        try {
+          const caller = onBehalfOf(memberOf(ALICE, WIDENER_SET.name), FRANK);
+          await expectPredicateMatchesById(verb, caller, []);
+          expect(spy, 'the by-id probe abstains on a delegated write, and the bulk scope is not asked').not.toHaveBeenCalled();
+        } finally {
+          spy.mockRestore();
+        }
+      });
+    }
+  });
+
+  describe("an absent or failing member leaves today's scope", () => {
+    /** The predicate update by ALICE under the wideners, every deal open, with the security service the sharing service sees replaced. */
+    async function predicateUpdateWithService(replace: (svc: Record<string, unknown>) => Record<string, unknown>): Promise<Role[]> {
+      const service = sharing as any;
+      const kept = service.securityService;
+      service.securityService = () => replace({ ...kept() });
+      try {
+        const copy = await seedDeals();
+        await predicateWrite(DEAL, 'update', copy.batch, memberOf(ALICE, WIDENER_SET.name));
+        return await changedRows(DEAL, copy.ids, 'update');
+      } finally {
+        service.securityService = kept;
+      }
+    }
+    it('a security service without the member: the sharing scope alone (r1, r2)', async () => {
+      expect(await predicateUpdateWithService((svc) => ({ ...svc, getAuthoredRowWriteFilter: undefined }))).toEqual(['r1', 'r2']);
+    });
+    it('a member that rejects: the sharing scope alone (r1, r2), and the write still answers', async () => {
+      expect(await predicateUpdateWithService((svc) => ({
+        ...svc,
+        getAuthoredRowWriteFilter: async () => { throw new Error('authored scope unavailable'); },
+      }))).toEqual(['r1', 'r2']);
+    });
+    it('an internal failure answers none, never a throw', async () => {
+      const spy = vi.spyOn(securityPlugin as any, 'computeLayeredRlsFilter').mockRejectedValueOnce(new Error('compile failed'));
+      try {
+        expect(await securityPlugin.getAuthoredRowWriteFilter(DEAL, 'update', memberOf(ALICE, WIDENER_SET.name))).toBeUndefined();
+      } finally {
+        spy.mockRestore();
+      }
+    });
+  });
+
+  it('one answer: a row matches the scope iff checkAuthoredRowWrite admits it, for both verbs', async () => {
+    const caller = memberOf(ALICE, WIDENER_SET.name);
+    const { batch, ids } = await seedDeals({ r1: { stage: 'closed' }, r3: { organization_id: 'org_other' } });
+    for (const verb of ['update', 'delete'] as const) {
+      const scope = await securityPlugin.getAuthoredRowWriteFilter(DEAL, verb, caller);
+      expect(scope, `the ${verb} scope`).toBeDefined();
+      const matched = (await engine.find(DEAL, { where: { $and: [{ batch }, scope] }, fields: ['id'], context: { isSystem: true } } as never)) as { id: string }[];
+      const byScope = ROLES.filter((role) => matched.some((row) => row.id === ids[role]));
+      const byVerdict: Role[] = [];
+      for (const role of ROLES) {
+        if ((await securityPlugin.checkAuthoredRowWrite(DEAL, ids[role], verb, caller)) === 'admit') byVerdict.push(role);
+      }
+      expect(byScope, `${verb}: the scope and the verdict name the same rows`).toEqual(byVerdict);
+      expect(byScope).toEqual(['r2', 'r4']);
+    }
+  });
+});
+
+describe('[#35934] a sharing service without the set form keeps the per-row path, with the same answers', () => {
+  // The set form is optional on `ISharingService`: plugin-security
+  // feature-detects `checkEditMany` / `checkDeleteMany` and asks
+  // `checkEdit` / `checkDelete` once per row where they are absent. Each case
+  // runs the #35802 comparison twice, with and without the set form, and
+  // holds both to the same rows written and the same rows asked about.
+  async function withoutSetForm<T>(run: () => Promise<T>): Promise<T> {
+    const service = sharing as any;
+    const kept = { checkEditMany: service.checkEditMany, checkDeleteMany: service.checkDeleteMany };
+    service.checkEditMany = undefined;
+    service.checkDeleteMany = undefined;
+    try {
+      return await run();
+    } finally {
+      Object.assign(service, kept);
+    }
+  }
+
+  const CASES: [string, object, readonly Role[], readonly Role[]][] = [
+    ['ALICE, the owner-creator', memberOf(ALICE, REP_SET.name), ['r1', 'r2'], ['r1', 'r2']],
+    ['BOB, the non-creator owner', memberOf(BOB, REP_SET.name), ['r3', 'r4'], ['r3', 'r4']],
+    ['CAROL, the creator who owns nothing', memberOf(CAROL, REP_SET.name), [], []],
+    ['the Modify All manager', memberOf(MANAGER, MANAGER_SET.name), ['r1', 'r2', 'r3', 'r4'], ['r1', 'r2', 'r3', 'r4']],
+    ['DAVE, the edit-share target', memberOf(DAVE, REP_SET.name), ['r2', 'r3'], []],
+    ['BOB on behalf of CAROL (delegated)', onBehalfOf(memberOf(BOB, REP_SET.name), CAROL), [], []],
+    ['ALICE on behalf of ERIN (delegated)', onBehalfOf(memberOf(ALICE, REP_SET.name), ERIN), ['r1', 'r3'], ['r1', 'r3']],
+  ];
+  for (const [name, caller, updates, deletes] of CASES) {
+    for (const verb of ['update', 'delete'] as const) {
+      it(`${name}, ${verb}: the same rows, asked about row by row`, async () => {
+        const expected = verb === 'update' ? updates : deletes;
+        const fromSet = setFormCalls.length;
+        const askedWithSet = await expectPredicateMatchesById(verb, caller, expected);
+        const usedSet = setFormCalls.length > fromSet;
+
+        const fromSetAgain = setFormCalls.length;
+        const askedPerRow = await withoutSetForm(() => expectPredicateMatchesById(verb, caller, expected));
+        expect(setFormCalls.length, 'no set-form call where the service serves none').toBe(fromSetAgain);
+        expect(askedPerRow, 'the per-row path asks about the rows the set form asked about').toEqual(askedWithSet);
+        // A predicate write that asks anything at all asks it as one set where it can.
+        expect(usedSet).toBe(askedWithSet.length > 0);
+      });
+    }
+  }
+});
+
 describe('[#35802] predicateWriteFloorDropIds: the by-id floor decision, asked per row', () => {
   // A double of the by-id decision that answers like a write authority with an
   // `edit` share on every row: the floor is replaced for an update, never for
@@ -943,6 +1165,60 @@ describe('[#35802] predicateWriteFloorDropIds: the by-id floor decision, asked p
     expect(asked).toEqual(ids.map(String));
     expect(dropped).toEqual(ids.filter((i) => i % 2 === 0));
     expect(peak).toBe(25);
+  });
+});
+
+describe('[#35934] predicateWriteFloorDropIds through the set form: one call, normalised, fail-closed', () => {
+  // A host whose floor test is the plugin's own (the platform floor binds an
+  // ordinary member) and whose kernel `sharing` service is a double.
+  const hostWith = (sharingDouble: Record<string, unknown>, errors: unknown[] = []) => ({
+    collectRLSPolicies: (...a: unknown[]) => (securityPlugin as any).collectRLSPolicies(...a),
+    logger: { error: (...a: unknown[]) => errors.push(a), warn: () => undefined },
+    resolveKernelService: (name: string) => (name === 'sharing' ? sharingDouble : undefined),
+    resolvePermissionSetsForContext: async () => [MEMBER_DEFAULT, REP_SET],
+    resolveWriteScopeForSharing: async () => 'own',
+    resolvePreImageFloorDrop: async () => {
+      throw new Error('the per-row decision is not asked where the set form is served');
+    },
+  });
+  const caller = memberOf(ALICE, REP_SET.name);
+  const sets = [MEMBER_DEFAULT, REP_SET];
+
+  it('asks the verb it is handed once, with every id as a string, and drops exactly the allowed rows', async () => {
+    const asked: unknown[] = [];
+    const host = hostWith({
+      checkEditMany: async (object: string, ids: string[], ctx: any) => {
+        asked.push(['edit', object, ids, ctx.__writeScope]);
+        return ids.map((id) => (id === '2' ? 'deny' : id === '3' ? 'abstain' : 'allow'));
+      },
+      checkDeleteMany: async (object: string, ids: string[]) => {
+        asked.push(['delete', object, ids]);
+        return ids.map(() => 'deny');
+      },
+    });
+    expect(await predicateWriteFloorDropIds.call(host as never, 'update', DEAL, [1, 2, 3, 4n], caller, sets, false)).toEqual([1, 4n]);
+    expect(await predicateWriteFloorDropIds.call(host as never, 'delete', DEAL, ['a'], caller, sets, false)).toEqual([]);
+    expect(asked).toEqual([['edit', DEAL, ['1', '2', '3', '4'], 'own'], ['delete', DEAL, ['a']]]);
+  });
+
+  it('an answer that is not a verdict is no allow, and a probe that throws or answers the wrong length denies every row, logged once', async () => {
+    const strange = hostWith({ checkEditMany: async (_o: string, ids: string[]) => ids.map(() => true) });
+    expect(await predicateWriteFloorDropIds.call(strange as never, 'update', DEAL, ['a', 'b'], caller, sets, false)).toEqual([]);
+    for (const answer of [async () => { throw new Error('sharing store down'); }, async () => ['allow']]) {
+      const errors: unknown[] = [];
+      const host = hostWith({ checkEditMany: answer }, errors);
+      expect(await predicateWriteFloorDropIds.call(host as never, 'update', DEAL, ['a', 'b'], caller, sets, false)).toEqual([]);
+      expect(errors).toHaveLength(1);
+    }
+  });
+
+  it('a delegated write asks nothing, and a write the floor does not bind asks nothing', async () => {
+    let asked = 0;
+    const host = hostWith({ checkEditMany: async (_o: string, ids: string[]) => { asked += 1; return ids.map(() => 'allow'); } });
+    expect(await predicateWriteFloorDropIds.call(host as never, 'update', DEAL, ['a'], caller, sets, true)).toEqual([]);
+    const admin = { ...caller, positions: ['org_admin'] };
+    expect(await predicateWriteFloorDropIds.call(host as never, 'update', DEAL, ['a'], admin, sets, false)).toEqual([]);
+    expect(asked).toBe(0);
   });
 });
 

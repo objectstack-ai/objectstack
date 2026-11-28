@@ -57,7 +57,6 @@ vi.mock('@object-ui/react', async (importOriginal) => {
 
 vi.mock('../../components/SuggestedBindingsPanel', () => ({ SuggestedBindingsPanel: () => null }));
 vi.mock('../metadata-admin/AccessExplainPanel', () => ({ AccessExplainPanel: () => null }));
-vi.mock('./StudioAiCopilot', () => ({ StudioChatDock: () => null }));
 vi.mock('../../preview/DraftChangesPanel', () => ({ DraftChangesPanel: () => null }));
 
 // The console's preview and authoring code loads `@objectstack/lint` lazily;
@@ -67,6 +66,7 @@ import '@objectstack/lint';
 // `lazy()` detail entry: its first load is paid here too, not in a test's clock.
 import '@object-ui/plugin-detail';
 import { StudioDesignSurface } from './StudioDesignSurface';
+import { StudioPillarRedirect } from './StudioPillarRedirect';
 
 window.matchMedia = ((query: string) => ({
   matches: false,
@@ -146,7 +146,7 @@ describe('StudioDesignSurface — entry reads each question once (objectui#11797
       <MemoryRouter initialEntries={[`/studio/${PACKAGE_ID}/data`]}>
         <Routes>
           <Route path="/studio/:packageId/metadata/*" element={<StudioDesignSurface area="metadata" />} />
-          <Route path="/studio/:packageId/:tab" element={<StudioDesignSurface />} />
+          <Route path="/studio/:packageId/:tab" element={<StudioPillarRedirect><StudioDesignSurface /></StudioPillarRedirect>} />
         </Routes>
       </MemoryRouter>,
     );
@@ -160,9 +160,9 @@ describe('StudioDesignSurface — entry reads each question once (objectui#11797
       for (const h of held) h.release();
       await drain();
     });
-    // The writability gate's answer reaches the top bar: the package is served
-    // read-only, so Create app turns disabled. (The package switcher, the
-    // third reader, was removed by objectstack#36501.)
-    await waitFor(() => expect(screen.getByRole('button', { name: /Create app/ })).toBeDisabled());
+    // The writability gate's answer reaches the left column: the package is
+    // served read-only, so the package switcher draws its lock
+    // (objectstack#37456; the top bar's Create app, which said it before, is gone).
+    await waitFor(() => expect(screen.getByTestId('studio-pkg-readonly')).toBeInTheDocument());
   });
 });

@@ -18,7 +18,7 @@ import {
 import { scopeDirectoryEntries } from '../metadata-admin/directoryScope.js';
 import { useMetadataRefreshNonce } from './useMetadataRefreshNonce.js';
 import {
-  STUDIO_MENU_DESIGNER_TYPES,
+  STUDIO_MENU_ALWAYS_TYPES,
   studioMenuScope,
   type StudioMenuEntry,
   type StudioMenuGroup,
@@ -39,8 +39,17 @@ export const STUDIO_MENU_ENTRY_LABEL_KEYS: Readonly<Record<Exclude<StudioMenuEnt
   orgFlows: 'engine.studio.menu.orgFlows',
   owd: 'engine.studio.menu.owd',
   diagnostics: 'engine.studio.menu.diagnostics',
-  environment: 'engine.studio.menu.environment',
+  allTypes: 'engine.studio.menu.allTypes',
 };
+
+/** 概览 Overview's name (objectstack#37454): the package's own page, the menu's first row. */
+export const STUDIO_MENU_OVERVIEW_LABEL_KEY = 'engine.studio.menu.overview';
+
+/** The title of 概览 Overview's badge: how many drafts wait for a publish. */
+export const STUDIO_MENU_OVERVIEW_PENDING_KEY = 'engine.studio.menu.overviewPending';
+
+/** {@link STUDIO_MENU_OVERVIEW_PENDING_KEY}'s singular, for a count of one (the catalogue's `…One` form). */
+export const STUDIO_MENU_OVERVIEW_PENDING_ONE_KEY = 'engine.studio.menu.overviewPendingOne';
 
 /** The menu's served data, for one `/studio/:segment` (see {@link useStudioMenuTypes}). */
 export interface StudioMenuData {
@@ -52,6 +61,12 @@ export interface StudioMenuData {
   counts: Readonly<Record<string, number>>;
   /** Both reads have answered: the registry's types and the diagnostics sweep. */
   settled: boolean;
+  /**
+   * The diagnostics sweep answered with its counts (objectstack#37201): a type
+   * it counts nothing of holds none. False while it reads, and when it failed
+   * (a server without the sweep answers no counts, not "none of each").
+   */
+  countsAnswered: boolean;
 }
 
 /**
@@ -69,6 +84,7 @@ export function useStudioMenuTypes(segment: string): StudioMenuData {
     countsByType,
     packagesByType,
     loading: sweepLoading,
+    error: sweepError,
     reload,
   } = useGlobalDiagnostics(client, 'error', packageId ?? undefined);
   const refresh = useMetadataRefreshNonce();
@@ -83,9 +99,10 @@ export function useStudioMenuTypes(segment: string): StudioMenuData {
     environment: scope.kind !== 'package',
     packageId,
     packagesByType,
-    always: STUDIO_MENU_DESIGNER_TYPES,
+    always: STUDIO_MENU_ALWAYS_TYPES,
   });
-  return { segment, types, counts: countsByType, settled: !typesLoading && !sweepLoading };
+  const settled = !typesLoading && !sweepLoading;
+  return { segment, types, counts: countsByType, settled, countsAnswered: settled && !sweepError };
 }
 
 /**

@@ -205,3 +205,69 @@ describe('[#34946] the flow publish door refuses date arithmetic on a date field
         expect(await rig.state('loan_due_ordering')).toEqual(['active']);
     }, 60_000);
 });
+
+/**
+ * [#36377] The flow publish door refuses a condition that orders the BARE date
+ * name against a text literal before it does arithmetic on the field's
+ * `record.` / `previous.` read. The business case: an administrator publishes a
+ * record-triggered flow on a loan that runs for loans due this year and a day
+ * past due (`due_date > "2026-01-01" && record.due_date + 1 > 5`, the date
+ * written as if it were a number). The run holds the field as its `YYYY-MM-DD`
+ * text and the evaluator cannot add a number to it, so the flow fails on every
+ * run; the door refused the all-bare and all-`record.` spellings and published
+ * the mixed one. Now all three are refused, in the same finding.
+ */
+describe('[#36377] the flow publish door refuses a bare date ordering before date arithmetic on a record. / previous. read', () => {
+    /** The door's date-arithmetic findings (both families) on a refused publish. */
+    const dateArithmeticIssues = (err: any) =>
+        (err?.issues ?? []).filter((i: any) => i.rule === 'expression-invalid' && /^date arithmetic/.test(i.message));
+
+    it('⭐ LIT — refuses the mixed spelling with INVALID_METADATA / 422 and the all-root spelling\'s words, leaving the draft', async () => {
+        const rig = await boot();
+        for (const [root, op] of [['record', '+ 1'], ['previous', '- 7']] as const) {
+            const allRoot: any = await rig.publish(flowOn(`loan_all_${root}`, `${root}.due_date > "2026-01-01" && ${root}.due_date ${op} > 5`));
+            const name = `loan_mixed_${root}`;
+            const err: any = await rig.publish(flowOn(name, `due_date > "2026-01-01" && ${root}.due_date ${op} > 5`));
+            expect(err, `${root}: the publish was admitted`).toBeInstanceOf(Error);
+            expect({ code: err.code, status: err.status }, root).toEqual({ code: 'INVALID_METADATA', status: 422 });
+            const issues = dateArithmeticIssues(err);
+            expect(issues, `${root}: ${JSON.stringify(err.issues)}`).toHaveLength(1);
+            expect(issues[0].message).toContain(`— \`${root}.due_date\` is a date field, and the runtime holds`);
+            // The door's message ends by quoting the source; the finding before it is the all-root spelling's.
+            const finding = (i: any) => String(i.message).split(' — source: ')[0];
+            expect(issues.map(finding), root).toEqual(dateArithmeticIssues(allRoot).map(finding));
+            expect(await rig.state(name), root).toEqual(['draft']);
+        }
+    }, 60_000);
+
+    it('⭐ CONTROL — the same bare ordering before an ordering of the root read against today() publishes', async () => {
+        const rig = await boot();
+        const err = await rig.publish(flowOn('loan_mixed_ordering', 'due_date > "2026-01-01" && record.due_date < today()'));
+        expect(err?.issues ?? err, 'the door refused').toBeUndefined();
+        expect(await rig.state('loan_mixed_ordering')).toEqual(['active']);
+    }, 60_000);
+});
+
+/**
+ * [#38135] The flow publish door accepts a condition that compares a date field
+ * with `addDays(today(), N)`, as it always did. Before the fix the published
+ * flow failed every run (ordering) or never fired (equality); the runtime now
+ * evaluates it as it evaluates the `today()` comparison (pinned in
+ * `@objectstack/service-automation`'s `flow-registration-schema-e2e.test.ts`),
+ * so the door is unchanged and this is its control: it publishes and goes
+ * `active`, with no date finding.
+ */
+describe('[#38135] the flow publish door accepts a date field compared with addDays(today(), N)', () => {
+    it('⭐ CONTROL — the ordering and equality spellings publish and go active', async () => {
+        const rig = await boot();
+        for (const [name, condition] of [
+            ['loan_due_within_month', 'record.due_date < addDays(today(), 30)'],
+            ['loan_due_within_month_bare', 'due_date > "2026-01-01" && addDays(today(), 30) > record.due_date'],
+            ['loan_due_tomorrow', 'record.due_date == addDays(today(), 1)'],
+        ] as const) {
+            const err = await rig.publish(flowOn(name, condition));
+            expect(err?.issues ?? err, `${condition}: the door refused`).toBeUndefined();
+            expect(await rig.state(name), condition).toEqual(['active']);
+        }
+    }, 60_000);
+});

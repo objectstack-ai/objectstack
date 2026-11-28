@@ -66,6 +66,27 @@ describe('operation message catalog', () => {
       .toBe('不能删除:还有 1 条下级记录。');
   });
 
+  it('a deployment override written with spaces inside the braces is filled, as the Console fills it', () => {
+    const translate = (key: string) =>
+      key === 'errors.duplicate_record_field' ? '{{ field }} taken' : key;
+    expect(renderOperationMessage({ messageKey: 'duplicate_record_field', params: { field: 'Email' } }, { translate }))
+      .toBe('Email taken');
+  });
+
+  it.each([
+    ['no spaces', 'Hi {{name}}!', 'Hi Ada!'],
+    ['spaces inside the braces', 'Hi {{ name }}!', 'Hi Ada!'],
+    ['a tab and two spaces', 'Hi {{  name\t}}!', 'Hi Ada!'],
+    ['single braces (not a placeholder)', 'Hi {name}!', 'Hi {name}!'],
+    ['a spaced hole with no value', 'Hi {{ missing }}!', 'Hi {{ missing }}!'],
+  ])('a deployment override is filled the way the Console does: %s', (_form, template, console) => {
+    // Each expected value is what the Console's i18next answers for the same
+    // template and params; a hole with no value stays exactly as written.
+    const translate = (key: string) => (key === 'errors.duplicate_record_field' ? template : key);
+    expect(renderOperationMessage({ messageKey: 'duplicate_record_field', params: { name: 'Ada' } }, { translate }))
+      .toBe(console);
+  });
+
   it('an override key that misses (echoed back) falls through to the built-in', () => {
     const translate = (key: string) => key;
     expect(renderOperationMessage({ messageKey: 'delete_restricted', params: PARAMS }, { locale: 'zh-CN', translate }))
@@ -763,3 +784,29 @@ describe('operation message catalog — the print door\'s own 5xx sentences', ()
     }
   });
 });
+
+// [#37811] The dispatcher domains' remaining `501`s: each key is translated in
+// every locale (no English echo outside `en`) and keeps exactly the
+// placeholders the English names, so no locale drops a member, table or name.
+describe('operation message catalog — the domain modules\' 501 sentences (#37811)', () => {
+  const placeholders = (template: string): string[] => [...template.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]).sort();
+  const KEYS = Object.keys(BUILTIN_OPERATION_MESSAGES.en).filter((key) =>
+    /^(auth_service_unavailable|i18n_service_unavailable|mcp_server_unavailable|meta_|packages_|automation_(connector|flow|resume|run|screen)|action_activation_|catalog_activation_|permission_set_clone_|security_audience_|share_links_)/.test(key),
+  );
+
+  // [#38150] +1: `packages_move_in_unsupported`, the move-in door's 501.
+  it('names the thirty-eight keys (thirty-two sentences, six activation nouns)', () => {
+    expect(KEYS).toHaveLength(38);
+  });
+
+  it.each(KEYS)('%s: every locale translates it and keeps the English placeholders', (key) => {
+    const en = BUILTIN_OPERATION_MESSAGES.en[key];
+    for (const locale of ['zh-CN', 'ja-JP', 'es-ES']) {
+      const text = BUILTIN_OPERATION_MESSAGES[locale][key];
+      expect(text, `${locale} ${key}`).toBeTruthy();
+      expect(text, `${locale} ${key}`).not.toBe(en);
+      expect(placeholders(text), `${locale} ${key}`).toEqual(placeholders(en));
+    }
+  });
+});
+

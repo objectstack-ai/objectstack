@@ -1,5 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { formTypeWriteRefusal } from './protocol-form-writes.js';
+import { readInFormRequest, readUnreadableFormBodies } from './protocol-form-reads.js';
 import type {
     DataProtocol,
     FlowRegistration,
@@ -81,7 +83,6 @@ import { PLURAL_TO_SINGULAR, unrecognisedMetaTypeRefusal } from '@objectstack/sp
 // live transport in through `attachMetadataMutationPubSub`.
 import type { IPubSub } from '@objectstack/spec/contracts';
 import type { ConversionNotice, ConversionTodoNotice } from '@objectstack/spec';
-import { type I18nLabel } from '@objectstack/spec/ui';
 // [commit ece4dad31] Emitted-specifier pin. This module's inferred public declarations
 // structurally mention `FormFieldInput` (FormView `sections[].fields`), and
 // this file imports BOTH `@objectstack/spec` (root, for
@@ -97,7 +98,7 @@ import { type I18nLabel } from '@objectstack/spec/ui';
 // reference on the narrow `/ui` entry; the export statement is what keeps
 // no-unused-locals green. index.ts deliberately does not re-export it
 // (curated entry, unchanged).
-import { type FormFieldInput } from '@objectstack/spec/ui';
+import { type FormFieldInput, type I18nLabel, type UnreadableFormBody } from '@objectstack/spec/ui';
 export type { FormFieldInput };
 import { type TranslationBundle } from '@objectstack/spec/system';
 import {
@@ -625,6 +626,7 @@ import { ProtocolHistoryAndPublishFacet } from './protocol-history-and-publish.j
 import type { RegistryQuestion } from './registry-question.js';
 // [#29985 codemod] Package revert, duplicate, import, orphans, commits, revertCommit, rollback: the members below delegate to its facet, `ProtocolPackageCommitsFacet`.
 import { ProtocolPackageCommitsFacet } from './protocol-package-commits.js';
+import { ProtocolPackageMoveInFacet, type MoveIntoPackageRequest } from './protocol-package-move-in.js';
 // [#29985 codemod] Diff, deleteMetaItem, loadMetaFromDb, load reports, findReferencesToMeta: the members below delegate to its facet, `ProtocolDiffDeleteLoadFacet`.
 import { ProtocolDiffDeleteLoadFacet } from './protocol-diff-delete-load.js';
 
@@ -1588,6 +1590,11 @@ export class ObjectStackProtocolImplementation implements
         return restoredBodyDerivation.call(host, type);
     }
 
+    /** [ADR-0159 card ② items 5 and 7] {@link formTypeWriteRefusal}, asked of a restored body against its binding. */
+    private formRestoreRefusal(type: string, item: unknown, name: string, binding: string | null): Promise<Error | undefined> {
+        return formTypeWriteRefusal(protocolHost(this), type, item, name, binding);
+    }
+
     /**
      * [#21470] What a restore passes to `repo.restoreVersion` as
      * `deriveRestoredBody`: the divergent `name` refusal FIRST, then
@@ -1623,6 +1630,7 @@ export class ObjectStackProtocolImplementation implements
     private restoredBodyWriter(type: string, name: string, binding: string | null, source: string): (historyBody: unknown) => Promise<unknown> {
         // [#25467 cut 8] The body moved to `protocol-authoring-gate.ts` (see `AuthoringGateHost`).
         const host: ThisParameterType<typeof restoredBodyWriter> = {
+            formRestoreRefusal: (...a) => this.formRestoreRefusal(...a),
             objectExtensionItemRefusal: (...a) => this.objectExtensionItemRefusal(...a),
             refuseRestoredBodyTheSaveDoorRefuses: (...a) => this.refuseRestoredBodyTheSaveDoorRefuses(...a),
             restoredBodyDerivation: (...a) => this.restoredBodyDerivation(...a),
@@ -3046,6 +3054,11 @@ export class ObjectStackProtocolImplementation implements
         return ProtocolDiscoveryAndBasesFacet.getPackagedMappingBase(protocolHost(this), name);
     }
 
+    /** Contract: the shared docblock on {@link getPackagedPageBase}; [ADR-0159 D5] an old-shape base's form is its projection. */
+    getPackagedFormBase(name: string): unknown {
+        return ProtocolDiscoveryAndBasesFacet.getPackagedFormBase(protocolHost(this), name);
+    }
+
     /**
      * [#30062, ADR-0146 D2] The base package a SERVED metadata document is the
      * declared override of, or `undefined` when it is none — read off the
@@ -3523,6 +3536,16 @@ export class ObjectStackProtocolImplementation implements
         return getMetaItemsPerPackage(protocolHost(this), request);
     }
 
+    /** Contract: {@link readUnreadableFormBodies} [ADR-0159 D6 rule 7]; a server-only extension the anonymous form doors feature-detect. */
+    async getUnreadableFormBodies(): Promise<UnreadableFormBody[]> {
+        return readUnreadableFormBodies(protocolHost(this));
+    }
+
+    /** Contract: {@link readInFormRequest} [ADR-0159 D5, D6]; the doors' five reads as one request reading, feature-detected likewise. */
+    async readFormRequest<T>(read: () => Promise<T>): Promise<T> {
+        return readInFormRequest(read);
+    }
+
     /**
      * [#28411, ADR-0146 D8 item 4] The served overrides of a base package's
      * items: each ACTIVE row of its paired `<base>.custom` package that
@@ -3611,30 +3634,25 @@ export class ObjectStackProtocolImplementation implements
     }
 
     /**
-     * The one body behind {@link getMetaItems},
-     * {@link getMetaItemsForExecution} and {@link getMetaItemsPerPackage}.
-     * `audience` decides ONLY whether the serving decorations are applied at
-     * the very end; every source, merge and filter above that line is shared,
-     * so the list the engine executes and the list a caller is served cannot
+     * The one body behind {@link getMetaItems}, {@link getMetaItemsForExecution} and {@link getMetaItemsPerPackage}.
+     * `audience` decides ONLY whether the serving decorations are applied at the very end; every source, merge and
+     * filter above that line is shared, so the list the engine executes and the list a caller is served cannot
      * disagree about which items exist.
      *
-     * [#28409] `layer` decides ONLY whether the two steps of the one
-     * effective read are taken (ADR-0146 D8): a package's declared override
-     * served over its slot ({@link servedOverlayRowCandidates}'
-     * `servedOverride`), and, naming no package, a name exactly one code
-     * package ships listed once, under that package
-     * ({@link soleShippingPackageOf}). `'effective'` takes both; the
-     * per-package layer takes neither.
-     *
-     * `request` arrives already folded by the calling face (#4432).
+     * [#28409] `layer` decides ONLY whether the two steps of the one effective read are taken (ADR-0146 D8): a
+     * package's declared override served over its slot ({@link servedOverlayRowCandidates}' `servedOverride`), and,
+     * naming no package, a name exactly one code package ships listed once, under that package
+     * ({@link soleShippingPackageOf}). `'effective'` takes both; the per-package layer takes neither.
+     * `request` arrives already folded by the calling face (#4432). [ADR-0159 D5] `rows`, when given, is one
+     * request's stored-row reader (`formRequestScope`); omitted, {@link readActiveOverlayRows}.
      */
     private async readFlattenedMetaItems(
         request: { type: string; packageId?: string; names?: readonly string[]; previewDrafts?: boolean },
         audience: 'served' | 'execution',
-        layer: 'effective' | 'per-package' = 'effective',
+        layer: 'effective' | 'per-package' = 'effective', rows?: (request: { type: string; packageId?: string }) => Promise<any[]>,
     ) {
         // [#25467 E1] The body moved to `protocol-meta-list-reads.ts`; it reaches this class through `protocol-host.ts`.
-        return readFlattenedMetaItems(protocolHost(this), request, audience, layer);
+        return readFlattenedMetaItems(protocolHost(this), request, audience, layer, rows);
     }
 
     /**
@@ -5091,16 +5109,16 @@ export class ObjectStackProtocolImplementation implements
     /**
      * [#22737] A NESTED-RELATION condition is evaluated on its TARGET object
      * (`ObjectQL.lowerRelationConditions` reads it as the caller), so the
-     * target is asked the spec's one exposure decision for
-     * {@link RELATION_CONDITION_TARGET_OPERATION}. A target it does not serve
-     * is REFUSED in the data door's own exposure answer: `404
-     * OBJECT_API_DISABLED` for the off switch, `405
-     * OBJECT_API_METHOD_NOT_ALLOWED` with the effective operation set for a
-     * whitelist. Refused, not withheld as {@link servedExpand} withholds:
-     * dropping a condition would widen the result, and a related object the
-     * caller may not read already answers this position with a refusal. The
-     * decision takes no caller. The target is named, as the `internal: true`
-     * refusal at this hop names it: it is the lookup's declared target.
+     * target is asked FIRST [#35427] whether its package is disabled (the data
+     * route's predicate and order: `404 OBJECT_PACKAGE_DISABLED`, unexposed or
+     * not), then the spec's one exposure decision for
+     * {@link RELATION_CONDITION_TARGET_OPERATION}: `404 OBJECT_API_DISABLED` for
+     * the off switch, `405 OBJECT_API_METHOD_NOT_ALLOWED` with the effective
+     * operation set for a whitelist. Refused, not withheld as {@link servedExpand}
+     * withholds: dropping a condition would widen the result, and a related
+     * object the caller may not read already answers this position with a
+     * refusal. The decision takes no caller. The target is named, as the
+     * `internal: true` refusal at this hop names it: the lookup's declared target.
      */
     private refuseUnservedRelationTarget(target: string, param: string): void {
         // [#25467 cut 3] The body moved to `protocol-query-validation.ts` (see `QueryValidationHost`).
@@ -5120,11 +5138,11 @@ export class ObjectStackProtocolImplementation implements
      * `enable` block (`apiEnabled: false` answers 404, an `apiMethods` whitelist
      * that does not grant the verb answers 405); the expansion's target was
      * never asked, so `GET /data/{source}?$expand={lookup}` served the row
-     * fields of an object `GET /data/{target}` refuses. Every level is asked the
-     * spec's one decision, `canServeApiOperation(enable, 'get')`
-     * ({@link EXPANSION_TARGET_OPERATION} says why `get`), against that level's
-     * own target, and the decision takes no caller, so an administrator and a
-     * member get the same tree.
+     * fields of an object `GET /data/{target}` refuses. Every level's own target
+     * is asked the spec's one decision, `canServeApiOperation(enable, 'get')`
+     * ({@link EXPANSION_TARGET_OPERATION} says why `get`), and [#35427] whether
+     * its package is disabled (its route's `404 OBJECT_PACKAGE_DISABLED`); both
+     * take no caller, so an administrator and a member get the same tree.
      *
      * Withheld, not refused, and that is the precedent measured on this door: a
      * related record the caller may not READ is answered by the engine's
@@ -5155,7 +5173,7 @@ export class ObjectStackProtocolImplementation implements
         return servedExpand.call(host, source, expand, depth);
     }
 
-    /** [#22661] Does the target's declared exposure serve an expansion read of it? */
+    /** [#22661, #35427] Do the target's declared exposure and its package (not disabled) serve an expansion read of it? */
     private servesExpansionTarget(target: string): boolean {
         // [#25467 cut 3] The body moved to `protocol-query-validation.ts` (see `QueryValidationHost`).
         const readEngine = () => this.engine;
@@ -9780,6 +9798,8 @@ export class ObjectStackProtocolImplementation implements
         userTextLocales?: readonly (string | undefined)[];
         /** [#36601] The caller's pin on the active row this promotion replaces (`PublishMetaItemRequestSchema.parentVersion`). */
         parentVersion?: string | null;
+        /** [#36350] The caller's pin on the draft this promotion reads (`PublishMetaItemRequestSchema.draftVersion`). */
+        draftVersion?: string;
         /** The registry question this promotion asks (`registry-question.ts`). */
         registryQuestion: RegistryQuestion;
         /** [#32396] Judge every refusal, write nothing: the answer then carries no `result`. */
@@ -9798,8 +9818,8 @@ export class ObjectStackProtocolImplementation implements
          * discipline — per the maintainer's ruling, no parallel top-level map.
          */
         advisories: RuntimeAuthoringIssue[];
-        /** What the promotion wrote. Absent exactly when `judgeOnly` was stated. */
-        result?: { version: string; seq: number; item: MetadataItem; packageId: string | null };
+        /** What the promotion wrote (with a `form`'s removed old-shape rows). Absent exactly when `judgeOnly` was stated. */
+        result?: { version: string; seq: number; item: MetadataItem; packageId: string | null; removedOldShapeRows?: readonly import('./protocol-form-writes.js').AppliedOldShapeFormRowRemoval[] };
         /** [#32396] The draft row the promotion consumed. Absent when nothing was written. */
         promotedDraft?: { body: unknown; hash: string };
         /** [#32369] What a judge-only call judged: the draft body and the package it would go live in. */
@@ -10651,11 +10671,15 @@ export class ObjectStackProtocolImplementation implements
      *    target is refused with {@link permissionSetOwnerBindingRefusal}
      *    (`VALIDATION_ERROR` / 400, the save door's words).
      *
-     * The namespace-prefix judge is deliberately NOT asked here: every
-     * installed package declares a namespace, so it would refuse nearly every
-     * real orphan object, and whether an adoption refuses, renames or leaves
-     * the prefix unjudged is the maintainer's question (#28776's ruling). A
-     * draft is judged by both owner judges when it is promoted.
+     * The namespace-prefix judge is not asked here ({@link moveIntoPackage}, this door's replacement, asks it); a draft meets both owner judges when promoted.
+     *
+     * ## [#37604] The platform's own record is no orphan
+     *
+     * A package-less row whose body carries the platform's mark is the record
+     * the platform registers at every boot (`isPlatformRecordRow`,
+     * `@objectstack/metadata`), kept beside a package's item of the name in a
+     * slot of its own. It is left as it is stored, as an artifact-backed
+     * overlay is: rebound, it would become the target's item, mark and all.
      */
     async reassignOrphanedMetadata(request: {
         targetPackageId: string;
@@ -10668,6 +10692,10 @@ export class ObjectStackProtocolImplementation implements
     }> {
         // [#29985 codemod] The body moved to `protocol-package-commits.ts`; it reaches this class through `protocol-host.ts`.
         return ProtocolPackageCommitsFacet.reassignOrphanedMetadata(protocolHost(this), request);
+    }
+
+    async moveIntoPackage(request: MoveIntoPackageRequest) {
+        return ProtocolPackageMoveInFacet.moveIntoPackage(protocolHost(this), request);
     }
 
     /**
@@ -11316,7 +11344,6 @@ export class ObjectStackProtocolImplementation implements
         // [#25467 cut 33] The body moved to `protocol-sdui-manifest.ts`; it reads no member.
         return reportPageRequiresAbsentAtLoad(name, body, sduiManifest);
     }
-
 
     /**
      * [ADR-0131 D6, triage ruling Q1 → C] Say out loud which stored

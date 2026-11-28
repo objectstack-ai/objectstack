@@ -50,8 +50,8 @@ import {
   isDeclaredFieldType, isMultiValuedColumn, refuseRejectedReferenceAlias, refuseUndeclaredFieldType,
 } from './sql-driver-top-level.js';
 import type { RowWidthContribution } from './sql-driver-top-level.js';
-import { emitsDeclaredColumnDefault } from './sql-driver-schema-sync.js';
-import { SqlDriverStatics as SqlDriver } from './sql-driver.js';
+import { declaresSqliteNowColumnDefault, emitsDeclaredColumnDefault } from './sql-driver-schema-sync.js';
+import { isNowDefaultValue, SqlDriverStatics as SqlDriver } from './sql-driver.js';
 import type { SqlDriver as SqlDriverClass } from './sql-driver.js';
 
 /**
@@ -705,7 +705,7 @@ export class ColumnCreationFacet {
   }
 
   /** The body of `SqlDriver#createColumn`; the method's docblock there is its contract. */
-  static createColumn(this: Pick<ColumnCreationHost, 'applyDeclaredColumnDefault' | 'declaredVarcharLength' | 'isMysql' | 'jsonColumn' | 'keyableTextLength' | 'mediaColumnIsJson'>, table: Knex.CreateTableBuilder, name: string, field: any, keyed?: { unique: boolean }, tenantColumn: boolean = false, addedToPopulatedTable: boolean = false) {
+  static createColumn(this: Pick<ColumnCreationHost, 'applyDeclaredColumnDefault' | 'declaredVarcharLength' | 'isMysql' | 'isSqlite' | 'jsonColumn' | 'keyableTextLength' | 'mediaColumnIsJson'>, table: Knex.CreateTableBuilder, name: string, field: any, keyed?: { unique: boolean }, tenantColumn: boolean = false, addedToPopulatedTable: boolean = false) {
     // [#37258] `storage.notNull` on a column ADDED to a table that already
     // holds rows: every existing row would hold NULL in it, so the database
     // refuses `ADD COLUMN … NOT NULL` with no DEFAULT (SQLite: `Cannot add a
@@ -717,12 +717,20 @@ export class ColumnCreationFacet {
     // (backfill first)". So the column is added nullable, the differ — which
     // compares the column against `storage.notNull` — reports
     // `tighten_not_null`, and the ceremony imposes the constraint after the
-    // backfill. A literal or NOW() DEFAULT the existing rows take
+    // backfill. A literal DEFAULT the existing rows take
     // ({@link emitsDeclaredColumnDefault}) leaves nothing to defer, and an
     // empty table nothing to declare over: both keep the constraint here.
     // `required`, the engine's write contract, is not read here at all.
+    //
+    // [#37413] The `NOW()` DEFAULT on SQLite is the exception: SQLite refuses a
+    // non-constant DEFAULT on `ADD COLUMN` to a table that holds a row, so that
+    // column is added nullable with NO DEFAULT, the schema sync fills the
+    // existing rows in one statement (`sqliteNowBackfillSql`), and the differ
+    // reports `set_column_default` (plus `tighten_not_null` under
+    // `storage.notNull`) for the ceremony's rebuild to impose.
+    const withholdsNowDefault = addedToPopulatedTable && this.isSqlite && declaresSqliteNowColumnDefault(field);
     const notNull = declaresColumnNotNull(field)
-      && !(addedToPopulatedTable && !emitsDeclaredColumnDefault(field));
+      && !(addedToPopulatedTable && (!emitsDeclaredColumnDefault(field) || withholdsNowDefault));
     // [#11567] Stated BEFORE the `multiple` short-circuit and before the type
     // switch, because the spec's refusal is gated on neither: `FieldSchema`
     // answers `unrecognized_keys` for `reference_to` on ANY field, whatever its
@@ -787,6 +795,31 @@ export class ColumnCreationFacet {
     if (!isDeclaredFieldType(field)) refuseUndeclaredFieldType(name);
     const type: string = field.type;
     let col: any;
+    // [#37320] An unbounded text column, on every branch below that builds one.
+    // knex's MySQL column compiler silently drops ANY default on a `text`
+    // builder (its `defaultTo` answers '' for a text/blob type, a raw
+    // expression included), and MySQL refuses a literal DEFAULT on a TEXT
+    // column anyway (`ER_BLOB_CANT_HAVE_DEFAULT`). So a declared literal
+    // `defaultValue` never reached the DDL there: `ALTER TABLE … ADD COLUMN …
+    // TEXT NOT NULL` on a populated table filled every existing row with the
+    // implicit '' instead of the declared value, and every insert that omitted
+    // the field was refused (`Field '…' doesn't have a default value`).
+    // MySQL 8.0.13+ (and MariaDB 10.2+, the floor `nowColumnDefault` already
+    // states) accepts the EXPRESSION form, `DEFAULT ('d')`, on TEXT — measured
+    // on MySQL 8.0.46: existing rows take it on ADD COLUMN and an omitting
+    // insert stores it. So the column is declared through `specificType`,
+    // which knex's compiler does not strip, and {@link applyDeclaredColumnDefault}
+    // is asked for the expression form. Only for a literal default: `NOW()`
+    // on a text column keeps the old behaviour (no DEFAULT), because
+    // `nowColumnDefault` has no text-column expression on MySQL.
+    let mysqlTextDefault = false;
+    const textColumn = () => {
+      if (this.isMysql && emitsDeclaredColumnDefault(field) && !isNowDefaultValue(field.defaultValue)) {
+        mysqlTextDefault = true;
+        return table.specificType(name, 'text');
+      }
+      return table.text(name);
+    };
     switch (type) {
       case 'string':
       case 'email':
@@ -825,7 +858,7 @@ export class ColumnCreationFacet {
         // untouched. What this removes is the permanent, self-inflicted drift
         // report a fresh table used to raise against itself.
         const declared = this.declaredVarcharLength(field);
-        col = declared === null ? table.text(name) : table.string(name, declared);
+        col = declared === null ? textColumn() : table.string(name, declared);
         break;
       }
       case 'text':
@@ -926,7 +959,7 @@ export class ColumnCreationFacet {
         //     {@link explainUnkeyableTextColumn} for what happens next, which is
         //     a named refusal and never a silently weaker constraint.
         const keyable = keyed ? this.keyableTextLength(field) : null;
-        col = keyable === null ? table.text(name) : table.string(name, keyable);
+        col = keyable === null ? textColumn() : table.string(name, keyable);
         break;
       }
       case 'integer':
@@ -1200,7 +1233,7 @@ export class ColumnCreationFacet {
       // added to a populated table with no DEFAULT its rows can take — see the
       // head of this method.
       if (notNull || tenantColumn) col.notNullable();
-      this.applyDeclaredColumnDefault(col, field, type);
+      if (!withholdsNowDefault) this.applyDeclaredColumnDefault(col, field, type, mysqlTextDefault);
     }
   }
 }

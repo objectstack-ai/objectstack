@@ -18,10 +18,12 @@
  *                        the app's MCP draft door with no project, publishes
  *                        the drafts as a person, then scores and runs the Run
  *                        half (`door.ts`, `doorMode`); the live `claude`
- *                        driver or a replay only
+ *                        driver, an external command on contract
+ *                        `objectstack-scenario-driver/2`, or a replay only
  *   --door-skills DIR    door mode: give the client the Claude Code skills in
  *                        DIR (the published `skills/`), as --ask-skills gives
- *                        them; absent ⇒ none
+ *                        them (an external command: in `door.skillsDir`);
+ *                        absent ⇒ none
  *   --door-skill-omit N[,N]
  *                        door mode: leave these skills of --door-skills out,
  *                        the arm without them; a name DIR holds no skill of
@@ -33,7 +35,8 @@
  *                        instead, a rules file the maintainer supplies from
  *                        outside the repository (`door.ts` states the format);
  *                        default the OS_SCENARIOS_DOOR_RULES variable (a file
- *                        or `builtin`); absent ⇒ none
+ *                        or `builtin`); absent ⇒ none; the live `claude`
+ *                        driver only
  *   --door-rules-omit S[,S]
  *                        door mode: leave these rule ids or named sets of the
  *                        rules out, the arm without them (the built-in sets:
@@ -142,7 +145,7 @@
 import { execSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { formatRefusal, libraryOf, loadScenarios, readCapabilityAreas, type LoadedScenario } from '../loader.js';
@@ -345,7 +348,7 @@ export type DriverModels = Pick<CliArgs, 'model' | 'authorModel' | 'askModel'>;
 /** The effort levels a run may ask the live driver for: `--effort`, `--author-effort`, `--ask-effort`. */
 export type DriverEfforts = Pick<CliArgs, 'effort' | 'authorEffort' | 'askEffort'>;
 
-/** The skills a run may give the live `claude` driver: `--ask-skills`, and door mode's arm (`--door-*`). */
+/** The skills a run may give the live driver: `--ask-skills` (`claude` only), and door mode's arm (`--door-*`; an external command takes its skills, not its rules). */
 export type DriverSkills = Pick<CliArgs, 'askSkills' | 'doorSkills' | 'doorSkillOmit' | 'doorRules' | 'doorRulesOmit'>;
 
 const LIVE_FLAGS: ReadonlyArray<readonly [keyof (DriverLimits & DriverModels & DriverEfforts & DriverSkills), string]> = [
@@ -400,7 +403,12 @@ export function makeDriver(spec: string, opts: DriverLimits & DriverModels & Dri
     throw new Error(`--ask-skills applies to the live \`claude\` driver only: it places Claude Code skills where a \`claude\` session discovers them and allows its \`Skill\` tool, and \`${spec}\` has neither`);
   }
   const door = givenFlags(opts, ['doorSkills', 'doorSkillOmit', 'doorRules', 'doorRulesOmit']);
-  if (door.length && spec !== 'claude' && !spec.startsWith('recorded:')) throw new Error(`${door.join(', ')}: ${doorModeRefusal(`\`${spec}\``)}`);
+  if (door.length && spec !== 'claude' && !spec.startsWith('recorded:') && !spec.startsWith('external:')) throw new Error(`${door.join(', ')}: ${doorModeRefusal(`\`${spec}\``)}`);
+  // An external command takes door mode's skills (contract `/2`, `drivers/external.ts`); the rules arm is a Claude Code session's `CLAUDE.md`.
+  const rules = givenFlags(opts, ['doorRules', 'doorRulesOmit']);
+  if (rules.length && spec.startsWith('external:')) {
+    throw new Error(`${rules.join(', ')} ${rules.length === 1 ? 'applies' : 'apply'} to the live \`claude\` driver only: the rules reach its client as the \`CLAUDE.md\` a Claude Code session reads, and the external driver contract carries no rules (\`--door-skills\` reaches an external command)`);
+  }
   if (spec.startsWith('recorded:')) {
     const given = givenFlags(opts);
     if (given.length) throw new Error(`${given.join(', ')} ${given.length === 1 ? 'applies' : 'apply'} to the live driver only: a replay re-reads each turn as it was recorded`);
@@ -434,6 +442,8 @@ export function makeDriver(spec: string, opts: DriverLimits & DriverModels & Dri
       ...(opts.effort !== undefined ? { effort: opts.effort } : {}),
       ...(opts.authorEffort !== undefined ? { authorEffort: opts.authorEffort } : {}),
       ...(opts.askEffort !== undefined ? { askEffort: opts.askEffort } : {}),
+      ...(opts.doorSkills !== undefined ? { doorSkillsDir: opts.doorSkills } : {}),
+      ...(opts.doorSkillOmit !== undefined ? { doorSkillOmit: opts.doorSkillOmit } : {}),
     });
   }
   throw new Error(`unknown driver \`${spec}\` (claude, codex, external:COMMAND, recorded:FILE)`);
@@ -468,6 +478,46 @@ export function withSuppliedTemplate(record: Record<string, unknown>, cardRun: C
  */
 export function loadedCardStamp(loaded: Pick<LoadedScenario, 'fileSha256' | 'card'>): CardStamp {
   return { id: loaded.card.id, sha256: loaded.fileSha256 };
+}
+
+/** The provenance file beside a verified build: `builds/F.json` → `builds/F.provenance.json` (`docs/qa/scenarios/README.md`, Verified builds). */
+export function templateProvenancePath(path: string): string {
+  return path.replace(/(\.json)?$/, '.provenance.json');
+}
+
+/**
+ * The line `run` prints when the `--template` file's provenance names another
+ * card file than the one the run grades: its `cardSha256` is the sha256 of the
+ * card file's bytes, the hash the record stamps (`CardStamp`), and it changes
+ * by PR with the card. Undefined when the two agree, when the template has no
+ * provenance file beside it, or when the provenance is another card's. A
+ * warning, never a refusal: the run still grades the card it loaded.
+ */
+export function templateProvenanceWarning(
+  path: string,
+  card: CardStamp,
+  read: (provenancePath: string) => string | undefined = (p) => {
+    try {
+      return readFileSync(p, 'utf8');
+    } catch {
+      return undefined;
+    }
+  },
+): string | undefined {
+  const provenancePath = templateProvenancePath(path);
+  const text = read(provenancePath);
+  if (text === undefined) return undefined;
+  const file = basename(provenancePath);
+  let provenance: { card?: unknown; cardSha256?: unknown };
+  try {
+    provenance = JSON.parse(text);
+  } catch {
+    return `template provenance: ${file} is not JSON, so nothing says which card the template was verified against`;
+  }
+  if (typeof provenance.card === 'string' && provenance.card !== card.id) return undefined;
+  if (typeof provenance.cardSha256 !== 'string') return `template provenance: ${file} names no cardSha256, so nothing says which ${card.id} card the template was verified against`;
+  if (provenance.cardSha256 === card.sha256) return undefined;
+  return `template provenance: ${file} names card ${card.id} sha256 ${provenance.cardSha256.slice(0, 12)}, but the card this run grades is sha256 ${card.sha256.slice(0, 12)} — refresh its cardSha256 by PR`;
 }
 
 export async function main(argv: readonly string[]): Promise<number> {
@@ -519,8 +569,13 @@ export async function main(argv: readonly string[]): Promise<number> {
     args.doorRules = envRules;
     console.log(`door rules: ${DOOR_RULES_ENV} names the rules file`);
   }
-  if (args.modes.includes('door') && args.driver !== 'claude' && !args.driver.startsWith('recorded:')) throw new Error(doorModeRefusal(`\`--driver ${args.driver}\``));
+  if (args.doorRules === undefined && envRules && args.modes.includes('door') && args.driver.startsWith('external:')) {
+    console.log(`door rules: ${DOOR_RULES_ENV} is set and not used — the rules arm is the live \`claude\` driver's, and an external command is given none`);
+  }
+  if (args.modes.includes('door') && args.driver !== 'claude' && !args.driver.startsWith('recorded:') && !args.driver.startsWith('external:')) throw new Error(doorModeRefusal(`\`--driver ${args.driver}\``));
   const live = makeDriver(args.driver, args, checkout ? { repoRoot: repo } : {});
+  // Door mode hands an external command a door only on contract `/2`: a `/1` command is refused here, before any card runs.
+  if (args.modes.includes('door') && live instanceof ExternalDriver) live.assertDoor();
   // A replay reads the first N asks of each question turn: refused here, before any card runs, when it holds fewer.
   if (args.askRepeats !== undefined && live instanceof RecordedDriver) live.assertAskRepeats(args.askRepeats, chosen.map((c) => c.card));
   // A replay under other prompts than its recording's would grade one choice's answers as another's: refused here, before any card runs.
@@ -592,11 +647,14 @@ export async function main(argv: readonly string[]): Promise<number> {
     if (loaded.card.asOf !== undefined && loaded.card.asOf !== scenario.card.asOf) {
       console.log(`dates: the card's ${loaded.card.asOf} is run as ${scenario.card.asOf}, every card date moved by the same days`);
     }
+    // The card file the run graded, as it was loaded (`CardStamp`): the record and the scorecard name its hash.
+    const card = loadedCardStamp(loaded);
+    // A verified build's provenance names the card file it was verified against; one that names another is stale.
+    const staleProvenance = args.template ? templateProvenanceWarning(args.template, card) : undefined;
+    if (staleProvenance) console.log(`warning: ${staleProvenance}`);
     publishedVersions = new Set();
     const cardRun = await runCard(scenario, driver, ops, { modes: args.modes, iterateRun: args.iterateRun, admin: ADMIN, ...(template ? { templateArtifact: template } : {}), ...(args.askRepeats !== undefined ? { askRepeats: args.askRepeats } : {}), ...(promptChoice ? { promptChoice } : {}), ...(schemaMasking === 'off' ? { schemaMasking } : {}) });
     const packages: PackageSource = workspace ? workspace.source : { source: 'published', versions: [...publishedVersions].sort() };
-    // The card file the run graded, as it was loaded (`CardStamp`): the record and the scorecard name its hash.
-    const card = loadedCardStamp(loaded);
     const record = withSuppliedTemplate(runRecord({ run: `${date}-scenario-${scenario.card.id}`, date, ...(framework ? { framework } : {}), packages, driver: info, runner: 'scenario-runner', evidenceDir: work, card, ...(schemaMasking === 'off' ? { schemaMasking: 'off' as const } : {}) }, cardRun), cardRun, supplied);
     const file = join(outDir, `${date}-scenario-${scenario.card.id}.json`);
     writeFileSync(file, JSON.stringify(record, null, 2));

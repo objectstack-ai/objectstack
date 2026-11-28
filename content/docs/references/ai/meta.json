@@ -8,7 +8,6 @@
     "solution-blueprint",
     "tool",
     "---Knowledge & RAG---",
-    "embedding",
     "knowledge-document",
     "knowledge-source",
     "---Models & Runtime---",
@@ -17,9 +16,12 @@
     "usage",
     "---More---",
     "ai-context",
+    "ask-question",
     "build-progress",
     "dataset-tools",
+    "draft-review",
     "object-query-source",
+    "record-citation",
     "record-context-tools"
   ]
 }

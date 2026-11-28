@@ -98,6 +98,9 @@ import { useWorkspacePreference } from '../utils/workspacePreference.js';
 import { SidebarItemMenu, sidebarItemDesignPath, favoriteDesignPath } from './SidebarItemMenu.js';
 import { SortableFavoriteRows, type FavoriteRowDragProps } from './SortableFavoriteRows.js';
 import { favoriteAppSegment } from './listViewFavorites.js';
+import { useChatDockControl } from './chatDockControl.js';
+import { conversationFavoriteTarget, useUnavailableConversationFavorites } from './conversationFavorites.js';
+import { resolveAiApiBase } from '../hooks/aiApiBase.js';
 import { useDesignModeActive } from './designMode.js';
 import { electSidebarArea, type SidebarAreaRoute } from './sidebarAreaElection.js';
 import type { FavoriteItem } from '../hooks/useFavorites.js';
@@ -224,6 +227,28 @@ function isOverviewGroup(item: NavigationItem): boolean {
   return id === 'overview' || label === 'overview';
 }
 
+/**
+ * The ⋯ menu every entry carries (objectui#12427), as the `renderItemAction`
+ * the navigation renderer calls per row. Built once per pin store and app
+ * (objectstack#37575), so the memoised rows see the same callback across
+ * renders.
+ */
+function navItemActionRenderer(
+  togglePin: ReturnType<typeof useNavPins>['togglePin'],
+  activeApp: Parameters<typeof sidebarItemDesignPath>[1],
+) {
+  return (item: NavigationItem, row: NavItemActionContext) => (
+    <SidebarItemMenu
+      label={row.label}
+      href={row.href}
+      external={row.external}
+      isFavorite={!!item.pinned}
+      onToggleFavorite={() => togglePin(item.id, !item.pinned, item, row.basePath)}
+      designPath={sidebarItemDesignPath(item, activeApp)}
+    />
+  );
+}
+
 export function UnifiedSidebar({
   activeAppName,
   onAppChange,
@@ -314,7 +339,8 @@ export function UnifiedSidebar({
   // A recent entry's text is the item's own, resolved on this render
   // (objectui#11678); the entry stores identity only.
   const recentLabel = useRecentItemLabel();
-  const { favorites, removeFavorite, reorderFavorites } = useFavorites();
+  const { favorites, removeFavorite, reorderFavorites, refreshLabel: refreshFavoriteLabel } = useFavorites();
+  const chatDock = useChatDockControl();
 
   const metadata = useMetadata();
   const { apps: metadataApps } = metadata;
@@ -385,11 +411,22 @@ export function UnifiedSidebar({
   // The template context every navigation href here resolves with; the area
   // election below matches routes with it too, so it agrees with the drawn
   // highlight.
-  const navTemplateContext = {
-    currentUserId: user?.id ?? null,
-    currentOrgId: activeOrganization?.id ?? null,
-    contextValues,
-  };
+  //
+  // objectstack#37575 — kept by content, not rebuilt per render: every row of
+  // the menu takes it as a prop and is memoised (`NavigationItemRenderer`), so
+  // a fresh object here redrew all of them each time the shell re-rendered.
+  // `contextValues` is a fresh map every render, so it is keyed by its text.
+  const contextValuesKey = JSON.stringify(contextValues);
+  const currentUserId = user?.id ?? null;
+  const currentOrgId = activeOrganization?.id ?? null;
+  const navTemplateContext = React.useMemo(
+    () => ({
+      currentUserId,
+      currentOrgId,
+      contextValues: JSON.parse(contextValuesKey) as Record<string, string>,
+    }),
+    [currentUserId, currentOrgId, contextValuesKey],
+  );
 
   // Area management.
   //
@@ -609,16 +646,10 @@ export function UnifiedSidebar({
   // draws no per-entry control (objectui#1055) and pinning stays off. Its
   // Design entry opens what the app bar's Edit app opens for the entry, in the
   // app whose navigation this is (objectui#12520).
-  const renderNavItemAction = (item: NavigationItem, row: NavItemActionContext) => (
-    <SidebarItemMenu
-      label={row.label}
-      href={row.href}
-      external={row.external}
-      isFavorite={!!item.pinned}
-      onToggleFavorite={() => togglePin(item.id, !item.pinned, item, row.basePath)}
-      designPath={sidebarItemDesignPath(item, activeApp)}
-    />
-  );
+  //
+  // objectstack#37575 — one callback across renders while the pin store and
+  // the app are the same, for the same reason as `navTemplateContext` above.
+  const renderNavItemAction = React.useMemo(() => navItemActionRenderer(togglePin, activeApp), [togglePin, activeApp]);
 
   // The favorites that are not navigation entries (an object, a record, a
   // dashboard, a page or an app the user starred) are rows of the same
@@ -663,15 +694,48 @@ export function UnifiedSidebar({
     .filter(f => f.type !== 'nav')
     .filter(f => f.type !== 'view' || matchAppBySegment(apps.filter((a: any) => a.active !== false), favoriteAppSegment(f.href)) === activeApp)
     .slice(0, 8);
+  // objectstack#37863 — a favourite conversation's row opens the drawer in
+  // place on it (the target its history row opens), and its address only where
+  // no drawer takes it: no host, the app's AI inquiry page (A4), or a click
+  // that asks for a new tab. A conversation the server answers is gone or not
+  // this user's is drawn unavailable and opens nothing; its ⋯ still removes it.
+  const unavailableConversations = useUnavailableConversationFavorites(
+    contentFavorites,
+    resolveAiApiBase(),
+    refreshFavoriteLabel,
+  );
+  const openConversationFavorite = (item: FavoriteItem, event: React.MouseEvent) => {
+    const target = conversationFavoriteTarget(item);
+    if (!target) return;
+    if (unavailableConversations.has(item.id)) {
+      event.preventDefault();
+      return;
+    }
+    if (!chatDock || chatDock.askPageActive) return;
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    chatDock.open(target);
+    if (isMobile) setOpenMobile(false);
+  };
   const contentFavoriteRow = (item: FavoriteItem, drag?: FavoriteRowDragProps) => {
+    const unavailable = unavailableConversations.has(item.id);
+    const unavailableText = t('sidebar.conversationUnavailable', { defaultValue: 'This conversation is no longer available' });
     return (
       <>
-        <SidebarMenuButton asChild tooltip={item.label}>
-          <Link to={item.href} {...(drag ?? {})}>
+        <SidebarMenuButton asChild tooltip={unavailable ? `${item.label} · ${unavailableText}` : item.label}>
+          <Link
+            to={item.href}
+            {...(drag ?? {})}
+            onClick={item.type === 'conversation' ? (event) => openConversationFavorite(item, event) : undefined}
+            aria-disabled={unavailable || undefined}
+            data-unavailable={unavailable || undefined}
+            className={unavailable ? 'text-muted-foreground line-through decoration-muted-foreground/60' : undefined}
+          >
             {/* objectstack#36141 — the menu's tiles: an object, one of its
                 views or records is that object's tile, the rest neutral. */}
             {contentTile(item.type, favoriteItemObject(item), item.type === 'view' ? item.icon : undefined)}
             <span className="truncate">{item.label}</span>
+            {unavailable ? <span className="sr-only">{`(${unavailableText})`}</span> : null}
           </Link>
         </SidebarMenuButton>
         <SidebarItemMenu

@@ -25,7 +25,6 @@ import { createPortal } from 'react-dom';
 import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { extractDraftBody, formatMetadataError, readDraftChanges, type DraftChange } from '@object-ui/data-objectstack';
 import type { MetadataClient } from '@object-ui/data-objectstack';
-import { type StudioSurfaceLabel } from './StudioAiCopilot.js';
 import { isSlotEscapeExempt, useStudioRightSlot } from './studioRightSlotState.js';
 import { AUTOMATIONS_CONFIG_FOLD_WIDTH, useIsNarrowerThan } from './wideViewport.js';
 import { STUDIO_FOLD_LABEL } from './studio-tokens.js';
@@ -183,7 +182,6 @@ export function AutomationsPillar({
   readOnly: packageReadOnly = false,
   customization = null,
   onHeldEditChange,
-  onSurfaceLabelChange,
 }: {
   /**
    * The package whose flow this is, or `null` for the package-less scope
@@ -201,11 +199,6 @@ export function AutomationsPillar({
   customization?: StudioBaseCustomization | null;
   /** objectui#11786 — the clause of the edit the autosave holds unsent, for the surface's Publish. */
   onHeldEditChange?: (clause: string | null) => void;
-  /**
-   * objectstack#35018 — the open flow's label for the copilot's chip:
-   * 「正在看：流程 · 新会议提醒」, never the type word and machine name.
-   */
-  onSurfaceLabelChange?: (surface: StudioSurfaceLabel | null) => void;
 }): React.ReactElement {
   const client = useMetadataClient();
   const locale = useMetadataLocale();
@@ -338,35 +331,13 @@ export function AutomationsPillar({
     // objectstack#36726 — and the published flow the buffer was loaded at, for the Save's publish.
     recordPublished: recordFlowPublished,
     publish: publishFlow,
+    // objectstack#37440 — the version the buffer's own Save wrote, which pins its publish.
+    heldDraftVersion: heldFlowDraftVersion,
     dialog: flowConflictDialog,
   } = useDraftSaveGuard(client, reloadFlowDraft);
   const [selection, setSelection] = React.useState<MetadataSelection | null>(null);
   // The package's translations of the flow label and its approval-step labels (flow-label-translations.tsx).
   const flowLabels = useFlowLabelTranslations(current?.name ?? '');
-  // objectstack#35018 — lift the open flow's label to the copilot's chip, the
-  // pillar's word first: 「正在看：流程 · 新会议提醒」 — the label the canvas
-  // header reads. Keyed on primitives, the callback read through a ref.
-  const onSurfaceLabelChangeRef = React.useRef(onSurfaceLabelChange);
-  React.useEffect(() => {
-    onSurfaceLabelChangeRef.current = onSurfaceLabelChange;
-  });
-  const currentFlowType = current?.type;
-  const currentFlowName = current?.name;
-  const currentFlowLabel = current ? flowLabels?.flowLabel || current.label : undefined;
-  const flowSubject = t('engine.studio.copilot.subject.flow', locale);
-  React.useEffect(() => {
-    onSurfaceLabelChangeRef.current?.(
-      currentFlowType && currentFlowName && currentFlowLabel
-        ? { type: currentFlowType, name: currentFlowName, label: `${flowSubject} · ${currentFlowLabel}` }
-        : null,
-    );
-  }, [currentFlowType, currentFlowName, currentFlowLabel, flowSubject]);
-  React.useEffect(
-    () => () => {
-      onSurfaceLabelChangeRef.current?.(null);
-    },
-    [],
-  );
   const [loading, setLoading] = React.useState(false);
   const [saving, setSaving] = React.useState<false | 'draft' | 'publish'>(false);
   const [hasDraft, setHasDraft] = React.useState(false);
@@ -747,7 +718,13 @@ export function AutomationsPillar({
       // objectstack#36726 — pinned to the published flow this buffer was loaded at.
       const live = await publishSavedItem(
         client,
-        { type: 'flow', name: current.name, packageId: target.packageId ?? null },
+        {
+          type: 'flow',
+          name: current.name,
+          packageId: target.packageId ?? null,
+          // objectstack#37440 — and to the draft this Save just wrote (its receipt).
+          draftVersion: heldFlowDraftVersion('flow', current.name, target.packageId),
+        },
         hadDraft,
         publishFlow,
       );
@@ -785,7 +762,7 @@ export function AutomationsPillar({
     } finally {
       setSaving(false);
     }
-  }, [saveFlowDraft, publishFlow, client, current, draft, hasDraft, draftPackageId, locale, rereadFlowVerdict, readOnly, pairForFlow, recordFlowRead, recordFlowPublished]);
+  }, [saveFlowDraft, publishFlow, heldFlowDraftVersion, client, current, draft, hasDraft, draftPackageId, locale, rereadFlowVerdict, readOnly, pairForFlow, recordFlowRead, recordFlowPublished]);
   // objectui#11786 — an edit that leaves a step's required input out (a step
   // just added, before it is filled in) is held, not sent: the server would
   // refuse the flow with a 422 naming that input. The step's inspector hints the
@@ -899,7 +876,13 @@ export function AutomationsPillar({
       // objectstack#36726 — pinned to the published flow this buffer was loaded at, as the Save is.
       const live = await publishSavedItem(
         client,
-        { type: 'flow', name: flowName, packageId: draftPackageId ?? null },
+        {
+          type: 'flow',
+          name: flowName,
+          packageId: draftPackageId ?? null,
+          // objectstack#37440 — and to the draft the flip just wrote (its receipt).
+          draftVersion: heldFlowDraftVersion('flow', flowName, draftPackageId),
+        },
         hadDraft,
         publishFlow,
       );
@@ -928,7 +911,7 @@ export function AutomationsPillar({
     } finally {
       setSaving(false);
     }
-  }, [saveFlowDraft, publishFlow, client, current, draft, draftFor, hasDraft, draftPackageId, locale, readOnly, recordFlowRead, rereadFlowVerdict]);
+  }, [saveFlowDraft, publishFlow, heldFlowDraftVersion, client, current, draft, draftFor, hasDraft, draftPackageId, locale, readOnly, recordFlowRead, rereadFlowVerdict]);
 
   // #27356 row 19 — Delete flow (`FlowItemMoreMenu`): the autosave disarmed,
   // the draft (so none is left to publish the flow back) and then the flow

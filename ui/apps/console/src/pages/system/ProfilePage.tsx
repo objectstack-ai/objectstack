@@ -37,8 +37,8 @@ import {
 } from '@object-ui/components';
 import { useUpload } from '@object-ui/fields';
 import { toast } from 'sonner';
-import { ConsolePageHeader } from '@object-ui/app-shell';
-import { resolveBuiltInLanguage, useDisplayLocale, useObjectTranslation, type TranslateFn } from '@object-ui/i18n';
+import { ConsolePageHeader, passwordDoorRefusalMessages } from '@object-ui/app-shell';
+import { resolveBuiltInLanguage, useAppContentLanguages, useDisplayLocale, useObjectTranslation, type TranslateFn } from '@object-ui/i18n';
 import { useAdapter, extractFieldErrors, extractWriteErrorMessage } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import { resolveFieldAffordance } from '@object-ui/core';
@@ -589,7 +589,7 @@ interface LanguageCardProps {
  * (every platform locale table language, as table tags, objectstack#35425),
  * which is what `LocaleSwitcher` renders too. ⛔ No second list is introduced here.
  * A chosen language the deployment's own content is not translated into
- * (outside the provider's `appContentLanguages`, when that is known) carries
+ * (outside `useAppContentLanguages()`, when that is known) carries
  * the same one-line hint the globe menu shows on that row.
  * A stored tag that is not in that set is prepended so the control shows the
  * truth rather than rendering blank.
@@ -606,7 +606,8 @@ interface LanguageCardProps {
  * card's own "hidden ... rather than rendering a control that answers 403".
  */
 function LanguageCard({ userId }: LanguageCardProps) {
-  const { t, offerableLanguages, appContentLanguages } = useObjectTranslation();
+  const { t, offerableLanguages } = useObjectTranslation();
+  const appContentLanguages = useAppContentLanguages();
   const adapter = useAdapter();
   const perms = usePermissions();
 
@@ -879,7 +880,15 @@ function PasswordCard({ changePassword, setInitialPassword, hasLocalPassword, hi
       }
       reset();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      // A refusal's `code` picks the localized sentence, as on the set-password
+      // and reset-password pages: a cloud-managed runtime, an SSO-only account
+      // or a pending SSO person refuses both doors with 409
+      // `RESOURCE_CONFLICT`, whose server text is English in every language.
+      // Any other code keeps the server's own message.
+      const code = err instanceof Error ? (err as Error & { code?: string }).code : undefined;
+      const refusals = passwordDoorRefusalMessages(t);
+      const localized = code && Object.prototype.hasOwnProperty.call(refusals, code) ? refusals[code] : undefined;
+      setError(localized ?? (err instanceof Error ? err.message : String(err)));
     } finally {
       setSubmitting(false);
     }

@@ -123,7 +123,7 @@ const lintPerPackage = (issues: unknown[]): string[] =>
 const CONFIG_FLIP = `
 const coreManifest = {
   id: 'com.example.ppflip.core', name: 'ppflip core', namespace: 'pp',
-  version: '1.0.0', type: 'app', engines: { protocol: '^18' },
+  version: '1.0.0', type: 'app', engines: { protocol: '^19' },
 };
 const coreObjects = [{
   name: 'pp_account', label: 'Account', pluralLabel: 'Accounts', sharingModel: 'private',
@@ -142,8 +142,13 @@ const coreApps = [{
 
 const ordersManifest = {
   id: 'com.example.ppflip.orders', name: 'ppflip orders', namespace: 'pp',
-  version: '1.0.0', type: 'module', engines: { protocol: '^18' },
+  version: '1.0.0', type: 'module', engines: { protocol: '^19' },
   dependencies: { 'com.example.ppflip.core': '^1.0.0' },
+  // [#35143] Orders puts its object into core's app (ADR-0029 D7), so the
+  // union run reaches \`pp_order\` and raises nothing for it.
+  navigationContributions: [
+    { app: 'pp_crm', items: [{ id: 'nav_orders', type: 'object', objectName: 'pp_order', label: 'Orders' }] },
+  ],
 };
 const ordersObjects = [{
   name: 'pp_order', label: 'Order', pluralLabel: 'Orders', sharingModel: 'private',
@@ -194,7 +199,7 @@ import { defineStack } from '@objectstack/spec';
 export default defineStack({
   manifest: {
     id: 'com.example.ppsingle', name: 'ppsingle', namespace: 'ps',
-    version: '1.0.0', type: 'app', engines: { protocol: '^18' },
+    version: '1.0.0', type: 'app', engines: { protocol: '^19' },
   },
   objects: [{
     name: 'ps_thing', label: 'Thing', pluralLabel: 'Things', sharingModel: 'private',

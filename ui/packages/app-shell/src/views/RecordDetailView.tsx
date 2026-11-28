@@ -66,7 +66,8 @@ import {
 import { applySavedRecordEcho } from './recordSaveEcho.js';
 import { authoredRecordPageApplies } from './recordPageSurface.js';
 import { withPageTabsUrlSync } from '../utils/pageTabsUrlSync.js';
-import { RECORD_COMMENT_PARAM, RECORD_COMMENTS_PARAM, RECORD_COMMENTS_PUSHED_STATE as COMMENTS_PUSHED, RECORD_DETAIL_TAB_PARAM, RECORD_DRAWER_PARAM, RECORD_RELATED_ENLARGE_PARAM, RECORD_RELATED_ENLARGE_PUSHED_STATE as RELATED_ENLARGE_PUSHED, RECORD_TRAIL_PARAM, decodeRecordTrail, buildRecordTrailHref } from '../urlParams.js';
+import { RECORD_COMMENT_PARAM, RECORD_COMMENTS_PARAM, RECORD_SECTION_PARAM, RECORD_SECTION_OPENED_STATE, RECORD_COMMENTS_PUSHED_STATE as COMMENTS_PUSHED, RECORD_DETAIL_TAB_PARAM, RECORD_DRAWER_PARAM, RECORD_RELATED_ENLARGE_PARAM, RECORD_RELATED_ENLARGE_PUSHED_STATE as RELATED_ENLARGE_PUSHED, RECORD_TRAIL_PARAM, decodeRecordTrail, buildRecordTrailHref } from '../urlParams.js';
+import { focusRecordSection, sectionCandidates } from './recordSectionAnchor.js';
 import { resolveActionParams } from '@object-ui/fields';
 import { createConsoleServerActionHandler } from '../utils/consoleServerAction.js';
 import { withNewTabUrlFastPath } from '../utils/newTabUrlFastPath.js';
@@ -182,7 +183,7 @@ const RECORD_PAGE_APPEND_INSET = 'px-3 md:px-4 lg:px-6';
  * action on the record surface, and `ActionEngine.getActionsForLocation` reads the
  * capability gate off `runner.getContext().user.systemPermissions`. The engine
  * fails OPEN on `undefined` (unknown ≠ denied), so shipping identity alone
- * silently un-gated every `record_header` / `record_more` action that declared
+ * silently un-gated every `record` / `record_page` action that declared
  * `requiredPermissions` — the button rendered, and only the server's 403 stopped
  * it (and only for platform action routes at that).
  *
@@ -199,7 +200,7 @@ const RECORD_PAGE_APPEND_INSET = 'px-3 md:px-4 lg:px-6';
  * predating ADR-0066), which is exactly the "unknown" case the engine's own
  * `Array.isArray(held)` check fails OPEN on — not "holds nothing". Defaulting
  * it to `[]` here would silently re-introduce the same collapse at this one
- * call site and gate every `record_header` / `record_more` action closed on
+ * call site and gate every `record` / `record_page` action closed on
  * such a deployment. A REPORTED empty array still forwards as `[]` and gates
  * strictly, unchanged.
  */
@@ -912,6 +913,25 @@ function ApprovalGroupBeacon({ onHosted }: { onHosted: (update: (n: number) => n
 
 /** The reader's arrangement is not written while the design mode's tab editor previews the default (objectstack#36499, objectstack#36737). */
 const ignoreArrangementChange = (): void => {};
+
+/**
+ * objectstack#37487 (S5) — the cited section the record page last opened, as
+ * `{ target: RECORD\nANCHOR, opened: CLICK }`, kept beside the component so it
+ * outlives a remount or a swapped page root: a record-form overlay pushed over
+ * the page (and Back after it) redraws the page without the click's history
+ * state, and that redraw is no new click. It is dropped once no record page is
+ * mounted any more, so a later visit to the same link opens its section again.
+ */
+let lastCitedSectionOpen: { target: string; opened: string } | null = null;
+let mountedRecordPages = 0;
+
+/** Whether a cited-section open is a new one, and record it when it is. */
+function claimCitedSectionOpen(target: string, opened: string): boolean {
+  const last = lastCitedSectionOpen;
+  if (last && last.target === target && (opened === '' || opened === last.opened)) return false;
+  lastCitedSectionOpen = { target, opened };
+  return true;
+}
 
 export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverride, recordIdOverride, embedded }: RecordDetailViewProps) {
 
@@ -1926,8 +1946,21 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     },
   });
 
-  const toastHandler = useCallback((message: string, options?: { type?: string; duration?: number; undo?: { label?: string } }) => {
+  const toastHandler = useCallback((message: string, options?: { type?: string; duration?: number; description?: string; undo?: { label?: string } }) => {
     if (options?.type === 'error') { toast.error(message); return; }
+    // objectstack#37867 — a write that went through with warnings: the
+    // runner's success toast on its warning variant, the warnings under the
+    // title, the Undo button kept (the same toast a record save raises).
+    if (options?.type === 'warning') {
+      toast.warning(message, {
+        duration: options.duration,
+        ...(options.description ? { description: options.description } : {}),
+        ...(options.undo
+          ? { action: { label: options.undo.label || 'Undo', onClick: () => { void undoCtl.undo(); } } }
+          : {}),
+      });
+      return;
+    }
     if (options?.undo) {
       toast.success(message, {
         duration: options.duration,
@@ -2038,7 +2071,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         // action doesn't retarget another object (a child action interpolated
         // from the parent's fields would hit the wrong record; same guard as
         // the recordIdParam fallback below). Without the page-record fallback,
-        // a `record_header` action reaching here through any dispatch path
+        // a `record_page` action reaching here through any dispatch path
         // that doesn't stash `_rowRecord` sent the literal `{id}` on the wire.
         const interpolationRecord = rowRecord
           ?? (!action.objectName || action.objectName === objectName
@@ -2064,7 +2097,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           // about — a literal `recordId` override (not a declared ActionDef
           // field; nothing in this repo's metadata sets it today, hence the
           // cast) and the same page-record fallback `interpolationRecord`
-          // above uses for `record_header` actions dispatched with no
+          // above uses for `record_page` actions dispatched with no
           // `rowRecord`. Preserve that priority (row -> override ->
           // page record) and let the helper decide — and word — the
           // refusal only once every source has been tried, instead of the
@@ -2076,7 +2109,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           // (the only state the <SkeletonDetail> early return reads) is flipped
           // false in a route-keyed microtask, while `pageRecord` lands one
           // `findOne` round-trip later; for that whole window the real header
-          // renders with every `record_header` action live. Clicking inside it
+          // renders with every `record_page` action live. Clicking inside it
           // seeded from `null`, which `resolveRecordIdParamSeed` deliberately
           // abstains on (no value AND no error — "no row context" is not that
           // guard's business), so the request went out naming no record and the
@@ -2249,7 +2282,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
 
   /**
    * Flow action handler — triggered when an Action with `type: 'flow'` is
-   * invoked from a record-level location (record_header, record_more, …) or
+   * invoked from a record-level location (record, record_page, …) or
    * from a related list on this page. It starts the flow through one of two
    * doors (objectui#12037, triage ruling B; the rule and its reasons live in
    * `utils/flowLaunch`):
@@ -4304,6 +4337,10 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
             { method: 'DELETE', credentials: 'include' },
           );
           if (!res.ok) throw new Error(`The comment was not deleted (HTTP ${res.status}).`);
+          // objectstack#36423 — the own-comment door is not the data source,
+          // so no mutation event carries this delete: announce it, for a
+          // reader that counts this record's threads (a board card's footer).
+          notifyDataChanged({ objectName: COMMENT_OBJECT, recordId: String(itemId) });
         }
       } catch (err) {
         toast.error(
@@ -4363,6 +4400,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           },
         );
         if (!res.ok) throw new Error(`The thread was not updated (HTTP ${res.status}).`);
+        // objectstack#36423 — the resolution door is not the data source
+        // either (see the own-comment delete): announce the stored write.
+        notifyDataChanged({ objectName: COMMENT_OBJECT, recordId: String(itemId) });
         const envelope = (await res.json().catch(() => null)) as { data?: unknown } | null;
         stored = envelope && typeof envelope.data === 'object' ? (envelope.data as Record<string, unknown> | null) : null;
       } catch (err) {
@@ -4710,10 +4750,11 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     // `@object-ui/plugin-detail/RecordDetailDrawer`.
 
     // Filter actions for the record page header and deduplicate by name.
-    // Both header locations are included: `record_header` renders inline,
-    // `record_more` renders inside the header's ⋯ overflow menu (the spec's
-    // "overflow menu under the More/⋯ button" location — PageHeaderRenderer
-    // routes record_more-only actions into the overflow; #2358 trap 2).
+    // Both record page words are included: `record_page` and `record` (which
+    // `actionRendersAt` draws on the record page too). An action folded into
+    // the header's ⋯ overflow menu says so with `component: 'action:menu'`,
+    // which PageHeaderRenderer routes into the overflow (#2358 trap 2;
+    // until protocol 19 the `record_more` location said it, objectstack#36495).
     // The set is `placedHeaderActions` (`@object-ui/types`): the ONE reader an
     // authored `page:header` with `placedActions: true` reads too
     // (objectstack#29951), so the synthesized header and such a page draw the
@@ -4939,6 +4980,60 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // only for a loaded record with nothing to be named by.
   const holdsRouteRecord =
     pageRecordFor === routeRecordKey && !!readablePageRecord && typeof readablePageRecord === 'object';
+  // ADR-0160 D9 — `?section=ANCHOR`, a passage the assistant cited: once the
+  // record is held, the body heading the anchor names is scrolled to and
+  // marked (`recordSectionAnchor.ts`); a stale anchor leaves the page at its
+  // top. Judged once per record, anchor and chip click: a click carries a
+  // fresh `RECORD_SECTION_OPENED_STATE`, so the same chip clicked again opens
+  // the section again, while a tab switch (which keeps the state) does not.
+  // Opening another section takes the earlier mark off.
+  // objectstack#37487 (S5) — the click is the last string value the state
+  // carried, kept until a NEW one arrives: a navigation that drops the history
+  // state (an overlay's `replace`, a pushed form and Back) is no new click, so
+  // it neither re-runs the effect nor scrolls the page back to the heading;
+  // `claimCitedSectionOpen` carries the same judgement across a redraw of the
+  // page itself (the record-form overlay remounts it without the state).
+  const sectionAnchor = tabSearchParams.get(RECORD_SECTION_PARAM) || null;
+  const sectionOpenedState = (location.state as Record<string, unknown> | null)?.[RECORD_SECTION_OPENED_STATE];
+  const [sectionOpened, setSectionOpened] = useState('');
+  if (typeof sectionOpenedState === 'string' && sectionOpenedState !== sectionOpened) {
+    setSectionOpened(sectionOpenedState);
+  }
+  const citedSectionCandidates = useMemo(
+    () =>
+      holdsRouteRecord
+        ? sectionCandidates(objectDef?.fields, readablePageRecord as Record<string, unknown>, sectionAnchor)
+        : [],
+    [holdsRouteRecord, objectDef?.fields, readablePageRecord, sectionAnchor],
+  );
+  const citedSectionKey =
+    citedSectionCandidates.length > 0
+      ? `${routeRecordKey}\n${sectionAnchor}\n${sectionOpened}`
+      : null;
+  const citedSectionCandidatesRef = useRef(citedSectionCandidates);
+  citedSectionCandidatesRef.current = citedSectionCandidates;
+  useEffect(() => {
+    if (!pageRootEl || !citedSectionKey) return undefined;
+    // Claimed when the page would move, so a re-run before that does not spend
+    // it; a redraw at a section already opened marks it again and scrolls nothing.
+    const target = `${routeRecordKey}\n${sectionAnchor}`;
+    const opened = sectionOpened;
+    return focusRecordSection(pageRootEl, citedSectionCandidatesRef.current, undefined, () =>
+      claimCitedSectionOpen(target, opened),
+    );
+    // The key spells the record, anchor and click; the effect reads them through it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageRootEl, citedSectionKey]);
+  useEffect(() => {
+    mountedRecordPages += 1;
+    return () => {
+      mountedRecordPages -= 1;
+      // A remount mounts the next page in the same commit, before this runs.
+      setTimeout(() => {
+        if (mountedRecordPages === 0) lastCitedSectionOpen = null;
+      }, 0);
+    };
+  }, []);
   const landedRecordName = holdsRouteRecord && !recordTitle && objectDef
     ? getRecordDisplayName(objectDef, readablePageRecord)
     : undefined;
@@ -5255,7 +5350,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   const hasAttachments = hasExplicitAttachments(effectivePage as any);
 
   // System actions (Edit / Share / Delete) — synthesized for every record
-  // page so objects without authored record_header actions still surface
+  // page so objects without authored record_page actions still surface
   // the basic affordances.
   //
   // Placement metadata (objectui#2361): the page header now renders up to
@@ -5289,7 +5384,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         label: t('detail.claim', { defaultValue: 'Claim' }),
         icon: 'hand',
         type: 'script',
-        locations: ['record_header'],
+        locations: ['record_page'],
         order: 95,
         disabled: claiming,
         onClick: handleClaim,
@@ -5306,7 +5401,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         label: t('detail.cancel', { defaultValue: 'Cancel' }),
         icon: 'x',
         type: 'script',
-        locations: ['record_header'],
+        locations: ['record_page'],
         variant: 'outline',
         order: 99,
         disabled: recordEditSaving,
@@ -5319,7 +5414,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           : t('detail.save', { defaultValue: 'Save' }),
         icon: 'check',
         type: 'script',
-        locations: ['record_header'],
+        locations: ['record_page'],
         // objectstack#35816 — Save is the edit state's one filled button, and
         // keeps its place after Cancel, as a form's footer orders them.
         variant: 'primary',
@@ -5356,7 +5451,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         // to read.
         icon: 'pencil',
         type: 'script',
-        locations: ['record_header'],
+        locations: ['record_page'],
         order: 100,
         // objectui#2572 item 4 — while a shared inline-edit draft is live,
         // the page:header renderer greys this CTA out so the classic form
@@ -5427,7 +5522,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           : t('common.addToFavorites', { defaultValue: 'Add to favorites' }),
         icon: 'star',
         type: 'script',
-        locations: ['record_header'],
+        locations: ['record_page'],
         variant: 'outline',
         order: 105,
         component: 'action:menu',
@@ -5439,7 +5534,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       label: t('detail.share', { defaultValue: 'Share' }),
       icon: 'share',
       type: 'script',
-      locations: ['record_header'],
+      locations: ['record_page'],
       variant: 'outline',
       order: 110,
       component: 'action:menu',
@@ -5491,7 +5586,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         label: t('console.changeOwner.title', { defaultValue: 'Change Owner' }),
         icon: 'user-cog',
         type: 'script',
-        locations: ['record_header'],
+        locations: ['record_page'],
         variant: 'outline',
         order: 112,
         component: 'action:menu',
@@ -5508,7 +5603,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         label: t('detail.openAsFullPage', { defaultValue: 'Open as full page' }),
         icon: 'arrow-up-right',
         type: 'script',
-        locations: ['record_header'],
+        locations: ['record_page'],
         variant: 'outline',
         order: 115,
         component: 'action:menu',
@@ -5523,7 +5618,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         label: t('detail.copyRecordId', { defaultValue: 'Copy record ID' }),
         icon: 'copy',
         type: 'script',
-        locations: ['record_header'],
+        locations: ['record_page'],
         variant: 'outline',
         order: 113,
         component: 'action:menu',
@@ -5547,7 +5642,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         // destructive entry apart at the bottom of the menu (objectui#12529).
         icon: 'trash',
         type: 'script',
-        locations: ['record_header'],
+        locations: ['record_page'],
         variant: 'danger',
         order: 120,
         component: 'action:menu',
@@ -5645,7 +5740,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     : (synthSystemActions.find((action) => action.name === 'sys_edit') as RecordHeaderEditEntry | undefined);
 
   // The synth path hands ONLY business actions (authored on objectDef and
-  // routed to the record_header location, e.g. Lead.convert) to the page
+  // routed to the record_page location, e.g. Lead.convert) to the page
   // schema. System actions (Edit / Share / Delete) ride through
   // `RecordContext.headerSystemActions` instead, so they reach both
   // synth/slotted pages AND authored full-Lightning pages without
@@ -6362,8 +6457,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
                   that declares `print` holds only the printable component
                   types, and `page:header` is not one of them, so the record's
                   header actions have no block to draw them on such a page.
-                  This row draws them: the object's declared `record_header` /
-                  `record_more` actions and the system set the
+                  This row draws them: the object's declared `record` / `record_page` actions and the system set the
                   `RecordContextProvider` above hands over (Edit / Share /
                   Delete), through `PageHeaderActions`, the ONE resolver
                   `page:header` draws them with, so each is gated, ordered,

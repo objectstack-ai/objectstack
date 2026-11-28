@@ -2,12 +2,15 @@
 
 import type { TranslationData } from '@objectstack/spec/system';
 import { frObjects } from './fr.objects.generated.js';
+import { standardUnitMessages } from './standard-unit-names.js';
 
 /**
  * Français (fr) — Setup App Translations
  */
 export const fr: TranslationData = {
   objects: frObjects,
+  // ADR-0158 L2 (2A): each standard unit code's name (`standard-unit-names.ts`).
+  messages: standardUnitMessages('fr'),
   apps: {
     account: {
       label: 'Compte',
@@ -77,6 +80,7 @@ export const fr: TranslationData = {
         // of `sys_scim_connection_credential.pluralLabel`.
         nav_scim_credentials: { label: 'Identifiants SCIM' },
         nav_api_keys: { label: 'Clés API' },
+        nav_access_directory: { label: 'Postes et autorisations' },
 
         // Centre d’approbations = the Approvals Inbox component (#7234) — the
         // surface with decision actions. The three below are the engine's raw
@@ -97,6 +101,7 @@ export const fr: TranslationData = {
         nav_settings_localization: { label: 'Localisation' },
         nav_exchange_rates: { label: 'Taux de change' },
         nav_units_of_measure: { label: 'Unités de mesure' },
+        nav_standard_unit_settings: { label: 'Paramètres des unités standard' },
         nav_work_calendars: { label: 'Calendriers de travail' },
         nav_work_calendar_exceptions: { label: 'Exceptions de calendrier' },
         nav_settings_company: { label: 'Entreprise' },
@@ -134,7 +139,7 @@ export const fr: TranslationData = {
       },
     },
     studio: {
-      label: 'Studio',
+      label: 'App Studio',
       description: 'Atelier de métadonnées pour les développeurs, les analystes et les intégrateurs',
       navigation: {
         group_overview: { label: 'Aperçu' },

@@ -120,6 +120,7 @@ import { carryForwardRedactedValues, redactMetadataItem } from '@objectstack/met
 // [#20679] Only the verdict's SIGNATURE — the locked-base refusal is asked of
 // the `protocol` service at request time, never re-derived here.
 import type { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
+import { catalogNotImplemented } from './own-door-bridge.js';
 
 /**
  * Translate a trigger request body into the canonical `AutomationContext` the
@@ -891,10 +892,11 @@ async function refuseWalledConnectorCredentialAccess(
     };
 }
 
-/** [#27237] The verbs the mounted service must implement, named in the door's 501. */
-const CONNECTOR_CREDENTIAL_UNSUPPORTED_MESSAGE = (member: string): string =>
-    'Connector credentials are not supported by the automation service this deployment mounts — it does not '
-    + `implement \`${member}\`, an optional member of \`IAutomationService\`. Nothing was read or changed.`;
+/**
+ * [#27237] The verbs the mounted service must implement, named in the door's 501. [#37811] The catalog
+ * sentence names the missing member (`{{member}}`), in the request's language.
+ */
+const CONNECTOR_CREDENTIAL_UNSUPPORTED_KEY = 'automation_connector_credentials_unsupported';
 
 /**
  * [#27237] The service's own refusals — `400` / `403` / `404` / `409` / `503`,
@@ -937,7 +939,7 @@ async function respondToConnectorCredentialDoor(
     try {
         if (method === 'GET') {
             if (typeof svc.listConnectorCredentialRefs !== 'function') {
-                return { handled: true, response: deps.error(CONNECTOR_CREDENTIAL_UNSUPPORTED_MESSAGE('listConnectorCredentialRefs'), 501) };
+                return catalogNotImplemented(deps, context, CONNECTOR_CREDENTIAL_UNSUPPORTED_KEY, { member: 'listConnectorCredentialRefs' });
             }
             const credentialRefs = await svc.listConnectorCredentialRefs();
             return { handled: true, response: deps.success({ credentialRefs, total: credentialRefs.length }) };
@@ -953,7 +955,7 @@ async function respondToConnectorCredentialDoor(
         }
         if (method === 'DELETE') {
             if (typeof svc.clearConnectorCredential !== 'function') {
-                return { handled: true, response: deps.error(CONNECTOR_CREDENTIAL_UNSUPPORTED_MESSAGE('clearConnectorCredential'), 501) };
+                return catalogNotImplemented(deps, context, CONNECTOR_CREDENTIAL_UNSUPPORTED_KEY, { member: 'clearConnectorCredential' });
             }
             const entry = await svc.clearConnectorCredential({ ref, context: executionContext });
             return { handled: true, response: deps.success(entry) };
@@ -976,7 +978,7 @@ async function respondToConnectorCredentialDoor(
             };
         }
         if (typeof svc.setConnectorCredential !== 'function') {
-            return { handled: true, response: deps.error(CONNECTOR_CREDENTIAL_UNSUPPORTED_MESSAGE('setConnectorCredential'), 501) };
+            return catalogNotImplemented(deps, context, CONNECTOR_CREDENTIAL_UNSUPPORTED_KEY, { member: 'setConnectorCredential' });
         }
         const entry = await svc.setConnectorCredential({
             ref,
@@ -1150,9 +1152,8 @@ function refuseUngrantedConnectorConnectionAccess(
     };
 }
 
-const CONNECTOR_CONNECTION_UNSUPPORTED_MESSAGE = (member: string): string =>
-    'Connector connections are not supported by the automation service this deployment mounts — it does not '
-    + `implement \`${member}\`, an optional member of \`IAutomationService\`. Nothing was read or changed.`;
+/** [#37811] As {@link CONNECTOR_CREDENTIAL_UNSUPPORTED_KEY}, for the connection doors. */
+const CONNECTOR_CONNECTION_UNSUPPORTED_KEY = 'automation_connector_connections_unsupported';
 
 /** The callback's parameters, each one value: a repeated one is refused naming it, never read as either. */
 function callbackQueryOf(query: unknown): { query: Record<string, string> } | { refusal: string } {
@@ -1202,7 +1203,7 @@ async function respondToConnectorConnectionDoor(
             const read = callbackQueryOf(query);
             if ('refusal' in read) return { handled: true, response: deps.error(read.refusal, 400, { code: 'VALIDATION_ERROR' }) };
             if (typeof svc.completeConnectorConnection !== 'function') {
-                return { handled: true, response: deps.error(CONNECTOR_CONNECTION_UNSUPPORTED_MESSAGE('completeConnectorConnection'), 501) };
+                return catalogNotImplemented(deps, context, CONNECTOR_CONNECTION_UNSUPPORTED_KEY, { member: 'completeConnectorConnection' });
             }
             const state = await svc.completeConnectorConnection({ query: read.query, context: executionContext });
             return { handled: true, response: deps.success(state) };
@@ -1219,7 +1220,7 @@ async function respondToConnectorConnectionDoor(
         const member = method === 'GET' ? 'getConnectorConnection' : method === 'POST' ? 'beginConnectorConnection' : 'revokeConnectorConnection';
         const call = svc[member] as ((request: ConnectorConnectionRequest) => Promise<unknown>) | undefined;
         if (typeof call !== 'function') {
-            return { handled: true, response: deps.error(CONNECTOR_CONNECTION_UNSUPPORTED_MESSAGE(member), 501) };
+            return catalogNotImplemented(deps, context, CONNECTOR_CONNECTION_UNSUPPORTED_KEY, { member });
         }
         // Only the begin leg reads a body (the installer's OAuth client); the
         // read and revoke legs read none, as before.
@@ -1735,16 +1736,9 @@ const RESTORE_REFUSAL_UNKNOWN_STATUS = 500;
  * the condition — and it would be indistinguishable, on the wire, from a real
  * engine answering about a run it could not find.
  */
-const RUN_CANCEL_UNSUPPORTED_MESSAGE =
-    'Cancelling a run is not supported by the automation service this deployment mounts — it does not implement '
-    + '`cancelRun`, an optional member of `IAutomationService`. No run was cancelled.';
-const RUNS_LIST_UNSUPPORTED_MESSAGE =
-    'Listing the runs of a flow is not supported by the automation service this deployment mounts — it does not '
-    + 'implement `listRunsPage`, an optional member of `IAutomationService`. No runs were listed.';
-const RUN_RESTORE_UNSUPPORTED_MESSAGE =
-    'Restoring a consumed suspension is not supported by the automation service this deployment mounts — it does '
-    + 'not implement `restoreConsumedSuspension`, an optional member of `IAutomationService`. No suspension was '
-    + 'restored.';
+const RUN_CANCEL_UNSUPPORTED_KEY = 'automation_run_cancel_unsupported';
+const RUNS_LIST_UNSUPPORTED_KEY = 'automation_runs_list_unsupported';
+const RUN_RESTORE_UNSUPPORTED_KEY = 'automation_run_restore_unsupported';
 
 /**
  * [#13953] The message for a refusal this door could not classify — no
@@ -2949,16 +2943,7 @@ async function resolveCloneTarget(
     if (typeof protocol?.ensureCustomizationPackage !== 'function'
         || typeof protocol.packagedArtifactOwner !== 'function'
         || typeof protocol.saveMetaItem !== 'function') {
-        return {
-            refused: {
-                handled: true,
-                response: deps.error(
-                    'Flow clone not supported: a copy lands in a package, and this deployment has no metadata '
-                    + 'protocol that can ensure a customization package and save a flow into it.',
-                    501,
-                ),
-            },
-        };
+        return { refused: catalogNotImplemented(deps, context, 'automation_flow_clone_unsupported') };
     }
     const subject = `flow '${sourceName}'`;
     const owner = protocol.packagedArtifactOwner({ type: FLOW_METADATA_TYPE, name: sourceName });
@@ -3700,7 +3685,20 @@ export async function classifyResumeResult(
     const row = code !== undefined ? RESUME_REFUSAL_ROWS.get(code) : undefined;
     // [#21724] The engine's code travels with its status: a row carries the
     // code it matched, so the builder promotes it and never derives one.
-    if (code !== undefined && row) return { message: result.error ?? row.fallback, status: row.status, details: { code } };
+    if (code !== undefined && row) {
+        // [#37526] A screen refusal's field-addressed findings ride in
+        // `details.fields`, the slot `VALIDATION_FAILED` serves the same
+        // entries in, so a runner places each at its field instead of
+        // showing the sentence (which names the screen's declared fields).
+        const fields = code === 'INVALID_SCREEN_INPUT' && Array.isArray(result.fields) && result.fields.length > 0
+            ? result.fields
+            : undefined;
+        return {
+            message: result.error ?? row.fallback,
+            status: row.status,
+            details: fields ? { code, fields } : { code },
+        };
+    }
     const verdict = await resumeFailureDetails(deps, automationService, runId, result);
     // [#24914, ruling B′] The run's artefacts through the shared builder
     // (`FlowFailureDetailsSchema`: `errorMessage` / `summary` / `innerRefusal`),
@@ -3789,7 +3787,7 @@ async function respondToRecordUpdateStarts(
     }
     const { object, recordId, changes } = parsed.data;
     const svc = automationService as Pick<IAutomationService, 'listRecordUpdateStarts'>;
-    if (typeof svc.listRecordUpdateStarts !== 'function') return capabilityUnavailable(deps, 'automation');
+    if (typeof svc.listRecordUpdateStarts !== 'function') return capabilityUnavailable(deps, context, 'automation');
     let stored: Record<string, unknown>;
     try {
         const read = await callData(
@@ -4146,7 +4144,7 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
     // 501, not the `handled: false` this used to return: `/automation` IS
     // mounted, so the dispatcher's ROUTE_NOT_FOUND exit ("No handler matched
     // this request") described neither half truthfully. See ./unavailable.ts.
-    if (!isServiceServeable(automationService)) return capabilityUnavailable(deps, 'automation');
+    if (!isServiceServeable(automationService)) return capabilityUnavailable(deps, context, 'automation');
 
     // [ADR-0150 D5, epic child G1] THE ADDRESS, judged: an addressed path is
     // served when its qualifier names the one holder the bare name resolves
@@ -4800,7 +4798,9 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
         // resume ran and the flow failed"):
         //   PERMISSION_DENIED  → 403, the suspension is service-owned (#3801)
         //   INVALID_SIGNAL     → 400, the signal wrote the engine's `$` variable
-        //                        namespace (#3853 follow-up)
+        //                        namespace (#3853 follow-up), or named a key
+        //                        whose name or any dot-separated part of it is
+        //                        `__proto__`, `constructor` or `prototype`
         //   INVALID_SCREEN_INPUT → 400, the bag violates the suspended screen's
         //                        declared field contract — a required field the
         //                        caller was asked for is missing, or an
@@ -5040,7 +5040,7 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                 }
                 return { handled: true, response: deps.success(result) };
             }
-            return { handled: true, response: deps.error('Resume not supported', 501) };
+            return catalogNotImplemented(deps, context, 'automation_resume_unsupported');
         }
 
         // POST /:name/runs/:runId/cancel → cancel a suspended run (ADR-0044).
@@ -5096,7 +5096,7 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
         // while hiding the condition.
         if (isRunLifecycleWrite(parts, m) && parts[3] === RUN_CANCEL_SEGMENT) {
             if (typeof automationService.cancelRun !== 'function') {
-                return { handled: true, response: deps.error(RUN_CANCEL_UNSUPPORTED_MESSAGE, 501) };
+                return catalogNotImplemented(deps, context, RUN_CANCEL_UNSUPPORTED_KEY);
             }
             const bodyRefusal = refuseInvalidRunLifecycleBody(deps, body, 'cancel');
             if (bodyRefusal) return bodyRefusal;
@@ -5156,7 +5156,7 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
         // unregistered members at a call site.
         if (isRunLifecycleWrite(parts, m) && parts[3] === RUN_RESTORE_SEGMENT) {
             if (typeof automationService.restoreConsumedSuspension !== 'function') {
-                return { handled: true, response: deps.error(RUN_RESTORE_UNSUPPORTED_MESSAGE, 501) };
+                return catalogNotImplemented(deps, context, RUN_RESTORE_UNSUPPORTED_KEY);
             }
             const bodyRefusal = refuseInvalidRunLifecycleBody(deps, body, 'restore-suspension');
             if (bodyRefusal) return bodyRefusal;
@@ -5234,7 +5234,7 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                 if (refusal) return refusal;
                 return { handled: true, response: deps.success({ runId: parts[2], screen }) };
             }
-            return { handled: true, response: deps.error('Screen lookup not supported', 501) };
+            return catalogNotImplemented(deps, context, 'automation_screen_lookup_unsupported');
         }
 
         // GET /:name/runs/:runId → getRun
@@ -5392,7 +5392,7 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
             // above runs first and is unaffected — its own note says a
             // 501-vs-403 must not be what tells an ungranted caller whether
             // automation is mounted here.
-            return { handled: true, response: deps.error(RUNS_LIST_UNSUPPORTED_MESSAGE, 501) };
+            return catalogNotImplemented(deps, context, RUNS_LIST_UNSUPPORTED_KEY);
         }
 
         // GET /:name → getFlow (no sub-path)

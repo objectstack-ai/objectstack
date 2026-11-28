@@ -47,6 +47,12 @@ import type { GetPackageCustomizationsResponse } from '@objectstack/spec/api';
 // [ADR-0131 D3 · D12 items 7–8] The walled refusal's one predicate, asked by
 // every package write door below, never restated here.
 import { walledCatalogWriteVerdict } from '@objectstack/metadata-core';
+// [ADR-0161 K4, guard two] Source admission, asked for each knowledge source a
+// duplicate would copy (`refuseDuplicatedKnowledgeSources`).
+import { authoredKnowledgeSourceRefusal } from '@objectstack/metadata-core';
+import { resolveKnowledgeServiceForSave } from '../knowledge-service-lookup.js';
+import { canonicalMetaUrlType } from '@objectstack/spec/shared';
+import { isMissingTableError } from '@objectstack/types';
 import { readEffectiveTenancyPosture } from './activation-gate.js';
 // [#21727] ADR-0087 D1's protocol handshake and the brand predicate for its
 // refusal. The install branch asks the predicate ahead of its generic catch,
@@ -152,6 +158,9 @@ import { ManifestSchema, SEMVER_2_0_0_VERSION_PATTERN, manifestIdRefusal } from 
 // parameter a door does not read (`packages/rest/src/query-allowlist.ts`),
 // asked by every write door (`refusePackageWriteDoorQuery`, #26857).
 import { repeatedQueryParamMessage, unknownQueryParamRefusalMessage } from '@objectstack/rest';
+// [ADR-0161 K4, guard one] The `/meta` type-level write admission, asked by the
+// package verbs that reach a `knowledge_source` (`refuseKnowledgeSourcePackageWrite`).
+import { metaTypeWriteRefusal } from '@objectstack/rest';
 // [commit 0862063ba] The repo's ONE coercion for a query parameter its schema declares
 // `z.boolean()`, from the module whose header is the authority on the rule
 // (`packages/runtime/src/query-param.ts`). Imported, never restated: the list
@@ -181,6 +190,7 @@ import {
     PackageInstallManifestSchema,
     PackageInstallRequestSchema,
     PublishPackageDraftsRequestSchema,
+    MoveIntoPackageRequestSchema,
 } from '@objectstack/spec/api';
 // [#28640 ruling ③A] The export names each connector map the served read
 // withheld: the declaration of that list, and the redactor that decided it.
@@ -194,6 +204,7 @@ import { getMetadataTypeRedactor } from '@objectstack/spec/kernel';
 // the spec's one reference arbiter: never a second parser.
 import { analyzeRelationshipTraversals } from '@objectstack/formula';
 import { referenceTargetOf } from '@objectstack/spec/data';
+import { catalogNotImplemented } from './own-door-bridge.js';
 
 /**
  * [#13598] The `protocol` service slot **as this domain reaches it** — one
@@ -277,6 +288,11 @@ export type PackagesDomainProtocol =
          * from the producer's own signature.
          */
         getMetaItemForExecution?: ObjectStackProtocolImplementation['getMetaItemForExecution'];
+        /**
+         * [ADR-0161 K4, guard one] The pending-draft listing the knowledge
+         * source gate reads, typed from the producer's own signature.
+         */
+        listDrafts?: ObjectStackProtocolImplementation['listDrafts'];
         /** ⚠️ Undeclared request shapes — see "Where the ledger honestly ends". */
         publishPackageDrafts?(request: any): Promise<any>;
         discardPackageDrafts?(request: any): Promise<any>;
@@ -284,6 +300,7 @@ export type PackagesDomainProtocol =
         revertCommit?(request: any): Promise<any>;
         rollbackToPackageCommit?(request: any): Promise<any>;
         reassignOrphanedMetadata?(request: any): Promise<any>;
+        moveIntoPackage?(request: { targetPackageId: string; items: ReadonlyArray<{ type: string; name: string; member?: string }>; dryRun?: boolean; actor?: string }): Promise<unknown>;
         duplicatePackage?(request: any): Promise<any>;
         updatePackage?(request: any): Promise<any>;
         /**
@@ -404,6 +421,257 @@ function requireManageMetadata(deps: DomainHandlerDeps, context: HttpProtocolCon
             handled: true,
             response: deps.error('Managing packages requires the `manage_metadata` capability.', 403),
         };
+    }
+    return null;
+}
+
+/** The governed type {@link refuseKnowledgeSourcePackageWrite} asks about. */
+const KNOWLEDGE_SOURCE_PACKAGE_TYPE = 'knowledge_source';
+
+/**
+ * Where a package can hold a knowledge source, for {@link refuseKnowledgeSourcePackageWrite}:
+ *
+ *  - `drafts`: its pending drafts;
+ *  - `items`: the items it holds, as the per-package layer lists them;
+ *  - `history`: its commit timeline, read by the verbs that rewrite items from
+ *    it. The per-commit revert reads the one commit named (`commitId`), the
+ *    rollback every commit.
+ */
+type KnowledgeSourcePackageReach = 'drafts' | 'items' | 'history';
+
+/**
+ * [ADR-0161 K4, guard one, at the package doors] A write to a package that
+ * holds a `knowledge_source` asks `manage_knowledge_sources` beside
+ * `manage_metadata`, as the `/meta` doors do for one item.
+ *
+ * The package doors act on many items at once: publish-drafts makes every
+ * pending draft live, discard-drafts and revert drop them, the commit revert
+ * and the rollback rewrite items from the timeline, duplicate copies a
+ * package's items into a new one, adopt-orphans binds items to it, and enable,
+ * disable and delete decide whether its items are served at all. Where one of
+ * those items is a knowledge source the verb does to it what a `/meta` write
+ * would. So the rule is stated on the package and is the same at every door
+ * that writes an existing package: one that holds a knowledge source is
+ * written by a holder of the capability that write asks
+ * (`metaTypeWriteRefusal`, the one decision).
+ *
+ * Asked right after {@link requireManageMetadata} and the wall, and before
+ * anything is written. A holder of the capability, and the engine's own call
+ * (`isSystem`), are answered without a read. For anyone else the package is
+ * read ({@link KnowledgeSourcePackageReach}); one that holds no knowledge
+ * source is untouched by this gate, so the doors behave as before for it.
+ *
+ * Fail direction: closed. A read that throws refuses the verb `503`; nothing
+ * was changed. A protocol with no such listing cannot hold the items the
+ * listing would name, so an absent member is not a refusal: it is the
+ * capability probe every door of this file already asks.
+ *
+ * Not asked by the install door (`POST /packages`): a packaged source arrives
+ * by that door's own admission, as ADR-0161 K4 leaves it. Not asked by the
+ * ensure-customization door either: it writes nothing of the package its path
+ * names, and the pair it creates is empty.
+ */
+async function refuseKnowledgeSourcePackageWrite(
+    deps: DomainHandlerDeps,
+    context: HttpProtocolContext,
+    input: {
+        packageId: string;
+        /** The refused write, as the message names it, e.g. `Deleting package "x"`. */
+        action: string;
+        reach: readonly KnowledgeSourcePackageReach[];
+        /** With `history`: the one commit the verb reverts. Absent: the whole timeline. */
+        commitId?: string;
+    },
+): Promise<HttpDispatcherResult | null> {
+    const ec: any = context?.executionContext;
+    if (ec?.isSystem) return null;
+    const refusal = metaTypeWriteRefusal('POST', KNOWLEDGE_SOURCE_PACKAGE_TYPE, ec);
+    if (!refusal) return null;
+
+    const { packageId, action } = input;
+    let found: string | undefined;
+    try {
+        const protocol = await resolveProtocol(deps, context);
+        found = await knowledgeSourceInPackageReach(protocol, input);
+    } catch (e) {
+        return {
+            handled: true,
+            response: deps.error(
+                `${action} is refused: whether package "${packageId}" holds a knowledge source could not be read `
+                + `(${clientFacingFailureText(e, 'the listing failed')}), and a change that reaches one requires the `
+                + '`manage_knowledge_sources` capability. Nothing was changed; try again.',
+                503,
+            ),
+        };
+    }
+    if (found === undefined) return null;
+    return {
+        handled: true,
+        response: deps.error(
+            `${action} is refused: package "${packageId}" holds ${found}, and creating, changing or removing a `
+            + 'knowledge source requires the `manage_knowledge_sources` capability beside `manage_metadata`. '
+            + 'Nothing was changed. Ask someone who holds that capability to do this.',
+            refusal.status,
+        ),
+    };
+}
+
+/** The metadata store objects the knowledge-source listings read. */
+const KNOWLEDGE_SOURCE_ITEM_STORE = 'sys_metadata';
+const KNOWLEDGE_SOURCE_HISTORY_STORE = 'sys_metadata_commit';
+
+/**
+ * Whether a listing failed because this host has no metadata store to list:
+ * the store's table was never created (`isMissingTableError`, the predicate the
+ * protocol's own overlay reads use), or the engine holds no such object
+ * (`OBJECT_NOT_FOUND` carrying the store's own name). A store that does not
+ * exist holds no draft, item or commit, so the listing's answer is "none" and
+ * the door goes on as it does on that host today.
+ *
+ * Conservative in the direction the protocol's rule is: only those two
+ * positively identified shapes read as absent. Every other failure is a
+ * listing that could not be read, and the gate refuses.
+ */
+function knowledgeSourceStoreIsAbsent(error: unknown, store: string): boolean {
+    if (isMissingTableError(error, store)) return true;
+    for (let node: any = error, depth = 0; node !== null && typeof node === 'object' && depth < 8; node = node.cause, depth += 1) {
+        if (node.code === 'OBJECT_NOT_FOUND' && node.object === store) return true;
+    }
+    return false;
+}
+
+/**
+ * The knowledge sources a package holds, read from the per-package layer
+ * (`getMetaItemsPerPackage`): the package's own items, never another
+ * package's item served under the same name. A protocol with no such layer,
+ * and a host with no metadata store ({@link knowledgeSourceStoreIsAbsent}),
+ * answer none. Throws when the listing throws for any other reason.
+ */
+async function packageKnowledgeSourceItems(protocol: PackagesDomainProtocol, packageId: string): Promise<any[]> {
+    if (typeof protocol.getMetaItemsPerPackage !== 'function') return [];
+    try {
+        const listed: any = await protocol.getMetaItemsPerPackage({ type: KNOWLEDGE_SOURCE_PACKAGE_TYPE, packageId });
+        return Array.isArray(listed?.items) ? listed.items : [];
+    } catch (e) {
+        if (knowledgeSourceStoreIsAbsent(e, KNOWLEDGE_SOURCE_ITEM_STORE)) return [];
+        throw e;
+    }
+}
+
+/**
+ * The first knowledge source a verb's reach holds, as a phrase the refusal
+ * can name, or `undefined` when the reach holds none. Throws when a listing
+ * throws; the gate refuses then.
+ */
+async function knowledgeSourceInPackageReach(
+    protocol: PackagesDomainProtocol | undefined,
+    input: { packageId: string; reach: readonly KnowledgeSourcePackageReach[]; commitId?: string },
+): Promise<string | undefined> {
+    if (!protocol) return undefined;
+    const { packageId, reach } = input;
+    const isKnowledgeSource = (type: unknown): boolean =>
+        typeof type === 'string' && (PLURAL_TO_SINGULAR[type] ?? type) === KNOWLEDGE_SOURCE_PACKAGE_TYPE;
+    const named = (name: unknown): string => (typeof name === 'string' && name ? ` "${name}"` : '');
+
+    if (reach.includes('drafts') && typeof protocol.listDrafts === 'function') {
+        let drafts: Array<{ type: string; name: string }> = [];
+        try {
+            drafts = (await protocol.listDrafts({ packageId, type: KNOWLEDGE_SOURCE_PACKAGE_TYPE }))?.drafts ?? [];
+        } catch (e: any) {
+            // `INVALID_REQUEST` is the listing's own answer for an id no
+            // installed package and no draft carries: there is nothing pending
+            // to reach, and the door answers that id as it always has. A host
+            // with no metadata store holds no draft either.
+            if (e?.code !== 'INVALID_REQUEST' && !knowledgeSourceStoreIsAbsent(e, KNOWLEDGE_SOURCE_ITEM_STORE)) throw e;
+        }
+        const draft = drafts.find((d) => isKnowledgeSource(d?.type));
+        if (draft) return `a pending draft of the knowledge source${named(draft.name)}`;
+    }
+    if (reach.includes('items')) {
+        const items = await packageKnowledgeSourceItems(protocol, packageId);
+        if (items.length > 0) return `the knowledge source${named(items[0]?.name)}`;
+    }
+    if (reach.includes('history') && typeof protocol.listCommits === 'function') {
+        let commits: any[] = [];
+        try {
+            commits = (await protocol.listCommits({ packageId })) ?? [];
+        } catch (e) {
+            if (!knowledgeSourceStoreIsAbsent(e, KNOWLEDGE_SOURCE_HISTORY_STORE)) throw e;
+        }
+        const one = input.commitId === undefined ? undefined : commits.find((c) => c?.id === input.commitId);
+        // A named commit the timeline lists is judged alone; one it does not
+        // list, and the rollback, are judged on the whole timeline.
+        for (const commit of one ? [one] : commits) {
+            const item = (Array.isArray(commit?.items) ? commit.items : []).find((i: any) => isKnowledgeSource(i?.type));
+            if (item) return `the knowledge source${named(item.name)} in its commit history`;
+        }
+    }
+    return undefined;
+}
+
+/**
+ * [ADR-0161 K4, guard two, at the duplicate door] A duplicate saves each of
+ * the source package's knowledge sources again, in the copy, and the caller
+ * is the author of every one of them. So each is admitted for that caller
+ * before anything is copied, by the predicate the `/meta` save asks
+ * (`authoredKnowledgeSourceRefusal`): the caller must themselves be allowed to
+ * search what the source indexes. The first source refused refuses the whole
+ * duplicate with the predicate's own status and sentence, worded for this
+ * door (`door: 'duplicate'`: duplicate the package again); nothing was copied,
+ * which the prefix says once.
+ *
+ * Asked of every caller but the engine's own call, a holder of
+ * `manage_knowledge_sources` included: the capability says who may author a
+ * source, and this says what a given author may index.
+ *
+ * The item is judged as the source package holds it. The copy renames the
+ * package's objects, and the renamed object carries the same fields, so the
+ * source's own object is the one whose rules the caller can be asked about
+ * before the copy exists.
+ *
+ * Fail direction: closed, as the predicate's is. A listing that throws
+ * refuses `503`; a protocol with no per-package listing holds nothing to
+ * judge.
+ */
+async function refuseDuplicatedKnowledgeSources(
+    deps: DomainHandlerDeps,
+    context: HttpProtocolContext,
+    protocol: PackagesDomainProtocol,
+    packageId: string,
+): Promise<HttpDispatcherResult | null> {
+    const ec: any = context?.executionContext;
+    if (ec?.isSystem) return null;
+    const action = `Duplicating package "${packageId}"`;
+    let items: any[] = [];
+    try {
+        items = await packageKnowledgeSourceItems(protocol, packageId);
+    } catch (e) {
+        return {
+            handled: true,
+            response: deps.error(
+                `${action} is refused: the knowledge sources of the package could not be read `
+                + `(${clientFacingFailureText(e, 'the listing failed')}), and each one a duplicate copies is admitted for `
+                + 'the caller first. Nothing was copied; try again.',
+                503,
+            ),
+        };
+    }
+    for (const item of items) {
+        const refused = await authoredKnowledgeSourceRefusal({
+            type: KNOWLEDGE_SOURCE_PACKAGE_TYPE,
+            item,
+            executionContext: ec,
+            resolveKnowledgeService: () => resolveKnowledgeServiceForSave(deps, context),
+            // This door's caller is told to duplicate the package again; the
+            // prefix below says once that nothing was copied.
+            door: 'duplicate',
+        });
+        if (refused) {
+            return {
+                handled: true,
+                response: deps.error(`${action} is refused, and nothing was copied. ${refused.message}`, refused.status),
+            };
+        }
     }
     return null;
 }
@@ -2832,6 +3100,12 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // [ADR-0131 D12 items 7–8] Under a wall, the platform operator's.
             const walled = await refuseWalledCatalogPackageWrite(deps, _context, `Enabling package "${id}"`);
             if (walled) return walled;
+            // [ADR-0161 K4, guard one] A package that holds a knowledge source
+            // where this verb reaches asks `manage_knowledge_sources` too.
+            const sourceGate = await refuseKnowledgeSourcePackageWrite(deps, _context, {
+                packageId: id, action: `Enabling package "${id}"`, reach: ['drafts', 'items'],
+            });
+            if (sourceGate) return sourceGate;
             // [cloud#3814 D1] Declared replicas on the Redis driver: this change
             // would reach the serving replica only. Refused before anything is written.
             const oneReplica = await refuseMultiReplicaPackageChange(deps, _context, `Enabling package "${id}"`);
@@ -2895,6 +3169,12 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // [ADR-0131 D12 items 7–8] Under a wall, the platform operator's.
             const walled = await refuseWalledCatalogPackageWrite(deps, _context, `Disabling package "${id}"`);
             if (walled) return walled;
+            // [ADR-0161 K4, guard one] A package that holds a knowledge source
+            // where this verb reaches asks `manage_knowledge_sources` too.
+            const sourceGate = await refuseKnowledgeSourcePackageWrite(deps, _context, {
+                packageId: id, action: `Disabling package "${id}"`, reach: ['drafts', 'items'],
+            });
+            if (sourceGate) return sourceGate;
             // [cloud#3814 D1] Declared replicas on the Redis driver: this change
             // would reach the serving replica only. Refused before anything is written.
             const oneReplica = await refuseMultiReplicaPackageChange(deps, _context, `Disabling package "${id}"`);
@@ -2970,6 +3250,12 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // [ADR-0131 D12 items 7–8] Under a wall, the platform operator's.
             const walled = await refuseWalledCatalogPackageWrite(deps, _context, `Publishing package "${id}"`);
             if (walled) return walled;
+            // [ADR-0161 K4, guard one] A package that holds a knowledge source
+            // asks `manage_knowledge_sources` too.
+            const sourceGate = await refuseKnowledgeSourcePackageWrite(deps, _context, {
+                packageId: id, action: `Publishing package "${id}"`, reach: ['drafts', 'items'],
+            });
+            if (sourceGate) return sourceGate;
             const queryRefused = refusePackageWriteDoorQuery(deps, query, PACKAGE_WRITE_NO_QUERY_PARAMS); if (queryRefused) return queryRefused;
             // [#22113] ADR-0070 D2: a code or installed package is read-only, so
             // this door refuses it BEFORE `publishPackage`, which would otherwise
@@ -3012,6 +3298,12 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // [ADR-0131 D12 items 7–8] Under a wall, the platform operator's.
             const walled = await refuseWalledCatalogPackageWrite(deps, _context, `Publishing the drafts of package "${id}"`);
             if (walled) return walled;
+            // [ADR-0161 K4, guard one] A package that holds a knowledge source
+            // where this verb reaches asks `manage_knowledge_sources` too.
+            const sourceGate = await refuseKnowledgeSourcePackageWrite(deps, _context, {
+                packageId: id, action: `Publishing the drafts of package "${id}"`, reach: ['drafts', 'items'],
+            });
+            if (sourceGate) return sourceGate;
             const queryRefused = refusePackageWriteDoorQuery(deps, query, PACKAGE_WRITE_NO_QUERY_PARAMS); if (queryRefused) return queryRefused;
             const protocol = await resolveProtocol(deps, _context);
             if (protocol && typeof protocol.publishPackageDrafts === 'function') {
@@ -3447,7 +3739,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                     return { handled: true, response: deps.errorFromThrown(e, 500) };
                 }
             }
-            return { handled: true, response: deps.error('Draft publishing not supported', 501) };
+            return catalogNotImplemented(deps, _context, 'packages_draft_publish_unsupported');
         }
 
         // POST /packages/:id/discard-drafts → drop every pending DRAFT bound
@@ -3463,6 +3755,12 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // [ADR-0131 D12 items 7–8] Under a wall, the platform operator's.
             const walled = await refuseWalledCatalogPackageWrite(deps, _context, `Discarding the drafts of package "${id}"`);
             if (walled) return walled;
+            // [ADR-0161 K4, guard one] A package that holds a knowledge source
+            // where this verb reaches asks `manage_knowledge_sources` too.
+            const sourceGate = await refuseKnowledgeSourcePackageWrite(deps, _context, {
+                packageId: id, action: `Discarding the drafts of package "${id}"`, reach: ['drafts', 'items'],
+            });
+            if (sourceGate) return sourceGate;
             const queryRefused = refusePackageWriteDoorQuery(deps, query, PACKAGE_WRITE_NO_QUERY_PARAMS); if (queryRefused) return queryRefused;
             const protocol = await resolveProtocol(deps, _context);
             if (protocol && typeof protocol.discardPackageDrafts === 'function') {
@@ -3486,7 +3784,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                     return { handled: true, response: deps.errorFromThrown(e, 500) };
                 }
             }
-            return { handled: true, response: deps.error('Draft discarding not supported', 501) };
+            return catalogNotImplemented(deps, _context, 'packages_draft_discard_unsupported');
         }
 
         // ── ADR-0067: package-scoped commit history & rollback ──────────
@@ -3514,7 +3812,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                     return { handled: true, response: deps.errorFromThrown(e, 500) };
                 }
             }
-            return { handled: true, response: deps.error('Commit history not supported', 501) };
+            return catalogNotImplemented(deps, _context, 'packages_commit_history_unsupported');
         }
 
         // POST /packages/:id/commits/:commitId/revert → revert ONE commit
@@ -3537,6 +3835,12 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // [ADR-0131 D12 items 7–8] Under a wall, the platform operator's.
             const walled = await refuseWalledCatalogPackageWrite(deps, _context, `Reverting commit "${commitId}"`);
             if (walled) return walled;
+            // [ADR-0161 K4, guard one] A package that holds a knowledge source
+            // where this verb reaches asks `manage_knowledge_sources` too.
+            const sourceGate = await refuseKnowledgeSourcePackageWrite(deps, _context, {
+                packageId: id, action: `Reverting commit "${commitId}"`, reach: ['drafts', 'items', 'history'], commitId,
+            });
+            if (sourceGate) return sourceGate;
             const queryRefused = refusePackageWriteDoorQuery(deps, query, PACKAGE_WRITE_NO_QUERY_PARAMS); if (queryRefused) return queryRefused;
             const protocol = await resolveProtocol(deps, _context);
             if (protocol && typeof protocol.revertCommit === 'function') {
@@ -3555,7 +3859,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                     return { handled: true, response: deps.errorFromThrown(e, 500) };
                 }
             }
-            return { handled: true, response: deps.error('Commit revert not supported', 501) };
+            return catalogNotImplemented(deps, _context, 'packages_commit_revert_unsupported');
         }
 
         // POST /packages/:id/rollback  body { commitId } → roll the package
@@ -3567,6 +3871,12 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // [ADR-0131 D12 items 7–8] Under a wall, the platform operator's.
             const walled = await refuseWalledCatalogPackageWrite(deps, _context, `Rolling back package "${id}"`);
             if (walled) return walled;
+            // [ADR-0161 K4, guard one] A package that holds a knowledge source
+            // where this verb reaches asks `manage_knowledge_sources` too.
+            const sourceGate = await refuseKnowledgeSourcePackageWrite(deps, _context, {
+                packageId: id, action: `Rolling back package "${id}"`, reach: ['drafts', 'items', 'history'],
+            });
+            if (sourceGate) return sourceGate;
             const queryRefused = refusePackageWriteDoorQuery(deps, query, PACKAGE_WRITE_NO_QUERY_PARAMS); if (queryRefused) return queryRefused;
             const protocol = await resolveProtocol(deps, _context);
             if (protocol && typeof protocol.rollbackToPackageCommit === 'function') {
@@ -3588,7 +3898,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                     return { handled: true, response: deps.errorFromThrown(e, 500) };
                 }
             }
-            return { handled: true, response: deps.error('Commit rollback not supported', 501) };
+            return catalogNotImplemented(deps, _context, 'packages_commit_rollback_unsupported');
         }
 
         // POST /packages/:id/revert → revert package to last published state
@@ -3598,6 +3908,12 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // [ADR-0131 D12 items 7–8] Under a wall, the platform operator's.
             const walled = await refuseWalledCatalogPackageWrite(deps, _context, `Reverting package "${id}"`);
             if (walled) return walled;
+            // [ADR-0161 K4, guard one] A package that holds a knowledge source
+            // where this verb reaches asks `manage_knowledge_sources` too.
+            const sourceGate = await refuseKnowledgeSourcePackageWrite(deps, _context, {
+                packageId: id, action: `Reverting package "${id}"`, reach: ['drafts', 'items'],
+            });
+            if (sourceGate) return sourceGate;
             const queryRefused = refusePackageWriteDoorQuery(deps, query, PACKAGE_WRITE_NO_QUERY_PARAMS); if (queryRefused) return queryRefused;
             // [#22090] A package's members live in one of two places, and each
             // is reverted by the service that holds it. A Studio-authored
@@ -3724,6 +4040,12 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // [ADR-0131 D12 items 7–8] Under a wall, the platform operator's.
             const walled = await refuseWalledCatalogPackageWrite(deps, _context, `Adopting orphaned metadata into package "${id}"`);
             if (walled) return walled;
+            // [ADR-0161 K4, guard one] A package that holds a knowledge source
+            // asks `manage_knowledge_sources` too.
+            const sourceGate = await refuseKnowledgeSourcePackageWrite(deps, _context, {
+                packageId: id, action: `Adopting orphaned metadata into package "${id}"`, reach: ['drafts', 'items'],
+            });
+            if (sourceGate) return sourceGate;
             const queryRefused = refusePackageWriteDoorQuery(deps, query, PACKAGE_WRITE_NO_QUERY_PARAMS); if (queryRefused) return queryRefused;
             // [#24813] ADR-0070 D2: a package the deployment ships is not a
             // base, so nothing is adopted into it. `reassignOrphanedMetadata`
@@ -3737,7 +4059,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             const readOnly = requireWritablePackage(deps, qlService, id, 'adopt items into'); if (readOnly) return readOnly;
             const protocol = await resolveProtocol(deps, _context);
             if (!protocol || typeof protocol.reassignOrphanedMetadata !== 'function') {
-                return { handled: true, response: deps.error('Orphan adoption not supported', 501) };
+                return catalogNotImplemented(deps, _context, 'packages_orphan_adoption_unsupported');
             }
             try {
                 const actor = resolvePackageWriteActor(_context);
@@ -3745,6 +4067,145 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                     targetPackageId: id,
                     ...(actor !== undefined ? { actor } : {}),
                 });
+                return { handled: true, response: deps.success(result) };
+            } catch (e: any) {
+                return { handled: true, response: deps.errorFromThrown(e, 500) };
+            }
+        }
+
+        // POST /packages/:id/move-in → move a SELECTION of loose items into
+        // this package (ADR-0084 amendment of 2026-11-26, "Loose items stay
+        // where they are, and one door moves them"). Body
+        // `MoveIntoPackageRequestSchema`: `{ items: [{ type, name, member? }],
+        // dryRun? }`. The door's gates are the package write doors'; what each
+        // item is judged by is the save door's, inside the protocol.
+        if (parts.length === 2 && parts[1] === 'move-in' && m === 'POST') {
+            const denied = requireManageMetadata(deps, _context); if (denied) return denied;
+            const id = decodeURIComponent(parts[0]);
+            // [ADR-0131 D12 items 7–8] Under a wall, the platform operator's.
+            const walled = await refuseWalledCatalogPackageWrite(deps, _context, `Moving loose metadata into package "${id}"`);
+            if (walled) return walled;
+            // [ADR-0161 K4, guard one] A package that holds a knowledge source
+            // asks `manage_knowledge_sources` too.
+            const sourceGate = await refuseKnowledgeSourcePackageWrite(deps, _context, {
+                packageId: id, action: `Moving loose metadata into package "${id}"`, reach: ['drafts', 'items'],
+            });
+            if (sourceGate) return sourceGate;
+            const queryRefused = refusePackageWriteDoorQuery(deps, query, PACKAGE_WRITE_NO_QUERY_PARAMS); if (queryRefused) return queryRefused;
+            // A package the deployment ships is not a target, answered as every
+            // package write door answers it. An id nothing installed passes
+            // this predicate; the protocol refuses it with the save door's own
+            // named-base judge (`422 WRITABLE_PACKAGE_REQUIRED`), never by
+            // moving anything into it.
+            const readOnly = requireWritablePackage(deps, qlService, id, 'move items into'); if (readOnly) return readOnly;
+            const declared = MoveIntoPackageRequestSchema.safeParse(body);
+            if (!declared.success) {
+                const located = declared.error.issues
+                    .map((issue) => `${issue.path.map(String).join('.') || '(body)'}: ${issue.message}`)
+                    .join('; ');
+                return {
+                    handled: true,
+                    response: deps.error(
+                        `Invalid move-in body — ${located}. Nothing was moved: the body is { "items": [{ "type": string, `
+                        + '"name": string, "member"?: string }, …], "dryRun"?: boolean }, naming at least one loose item.',
+                        400,
+                    ),
+                };
+            }
+            // [ADR-0161 K4] What the door writes is the selection, so each
+            // selected item's type is admitted as a `/meta` write of it is: a
+            // `knowledge_source` asks `manage_knowledge_sources` and a
+            // `datasource` asks `manage_platform_settings`
+            // (`metaTypeWriteRefusal`, the one decision), before anything is
+            // read or written. The engine's own call is answered without it.
+            const moveCaller: any = _context?.executionContext;
+            if (!moveCaller?.isSystem) {
+                for (const item of declared.data.items) {
+                    const typeRefusal = metaTypeWriteRefusal('POST', item.type, moveCaller);
+                    if (!typeRefusal) continue;
+                    return {
+                        handled: true,
+                        response: deps.error(
+                            `Nothing was moved into package "${id}": moving ${item.type} '${item.name}' removes it from `
+                            + `its package-less address and saves it into the package. ${typeRefusal.message}`,
+                            typeRefusal.status,
+                            { code: typeRefusal.code },
+                        ),
+                    };
+                }
+            }
+            const protocol = await resolveProtocol(deps, _context);
+            if (!protocol || typeof protocol.moveIntoPackage !== 'function') {
+                return catalogNotImplemented(deps, _context, 'packages_move_in_unsupported');
+            }
+            // [ADR-0161 K4, guard two] A knowledge source is saved again under
+            // the package with the caller as its author, so the author is
+            // admitted as the `/meta` save admits one: may they search what it
+            // indexes (`authoredKnowledgeSourceRefusal`, read off the stored body).
+            for (const item of declared.data.items) {
+                if (canonicalMetaUrlType(item.type) !== KNOWLEDGE_SOURCE_PACKAGE_TYPE || moveCaller?.isSystem || typeof protocol.getMetaItem !== 'function') continue;
+                let stored: unknown;
+                try {
+                    stored = await protocol.getMetaItem({ type: item.type, name: item.name, ...(item.member ? { member: item.member } : {}) });
+                } catch (e: any) {
+                    // No such item: the protocol answers it `NOT_LOOSE`, and
+                    // there is no body to admit. Any other failure refuses the
+                    // move, as the duplicate door refuses an unreadable source.
+                    if (e?.status === 404) continue;
+                    return {
+                        handled: true,
+                        response: deps.error(
+                            `Nothing was moved into package "${id}": knowledge_source '${item.name}' could not be read `
+                            + `(${clientFacingFailureText(e, 'the read failed')}), and a knowledge source is admitted for `
+                            + 'the caller before it moves. Try again.',
+                            503,
+                        ),
+                    };
+                }
+                const body = (stored as { item?: unknown } | undefined)?.item ?? stored;
+                const refused = await authoredKnowledgeSourceRefusal({
+                    type: item.type,
+                    item: body,
+                    executionContext: moveCaller,
+                    resolveKnowledgeService: () => resolveKnowledgeServiceForSave(deps, _context),
+                });
+                if (refused) {
+                    return {
+                        handled: true,
+                        response: deps.error(
+                            `Nothing was moved into package "${id}": knowledge_source '${item.name}' — ${refused.message}`,
+                            refused.status,
+                            { code: refused.code },
+                        ),
+                    };
+                }
+            }
+            try {
+                const actor = resolvePackageWriteActor(_context);
+                const result = await protocol.moveIntoPackage({
+                    targetPackageId: id,
+                    items: declared.data.items,
+                    ...(declared.data.dryRun ? { dryRun: true } : {}),
+                    ...(actor !== undefined ? { actor } : {}),
+                }) as { outcome?: string; refused?: ReadonlyArray<{ type: string; name: string; code: string; error: string }> };
+                // A refused move left every item loose (what had moved was
+                // moved back), and answers as the save door answers the same refusal: 422 with the first item's own code
+                // in `error.code`. `error.details` is the whole move answer
+                // (`MoveIntoPackageResponseSchema`, `outcome: 'refused'`), so a
+                // caller reads every item's refusal, not only the first.
+                if (result?.outcome === 'refused' && result.refused && result.refused.length > 0) {
+                    const first = result.refused[0];
+                    const others = result.refused.length - 1;
+                    return {
+                        handled: true,
+                        response: deps.error(
+                            `Nothing was moved into package "${id}": ${first.type} '${first.name}' — ${first.error}`
+                            + (others > 0 ? ` (and ${others} more refusal${others === 1 ? '' : 's'} in error.details.refused)` : ''),
+                            422,
+                            { ...result, code: first.code },
+                        ),
+                    };
+                }
                 return { handled: true, response: deps.success(result) };
             } catch (e: any) {
                 return { handled: true, response: deps.errorFromThrown(e, 500) };
@@ -3769,6 +4230,12 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // [ADR-0131 D12 items 7–8] Under a wall, the platform operator's.
             const walled = await refuseWalledCatalogPackageWrite(deps, _context, `Duplicating package "${id}"`);
             if (walled) return walled;
+            // [ADR-0161 K4, guard one] A package that holds a knowledge source
+            // where this verb reaches asks `manage_knowledge_sources` too.
+            const sourceGate = await refuseKnowledgeSourcePackageWrite(deps, _context, {
+                packageId: id, action: `Duplicating package "${id}"`, reach: ['drafts', 'items'],
+            });
+            if (sourceGate) return sourceGate;
             // [cloud#3814 D1] Declared replicas on the Redis driver: this change
             // would reach the serving replica only. Refused before anything is written.
             const oneReplica = await refuseMultiReplicaPackageChange(deps, _context, `Duplicating package "${id}"`);
@@ -3776,7 +4243,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             const queryRefused = refusePackageWriteDoorQuery(deps, query, PACKAGE_WRITE_NO_QUERY_PARAMS); if (queryRefused) return queryRefused;
             const protocol = await resolveProtocol(deps, _context);
             if (!protocol || typeof protocol.duplicatePackage !== 'function') {
-                return { handled: true, response: deps.error('Package duplication not supported', 501) };
+                return catalogNotImplemented(deps, _context, 'packages_duplication_unsupported');
             }
             const targetPackageId = typeof body?.targetPackageId === 'string' ? body.targetPackageId.trim() : '';
             if (!targetPackageId) {
@@ -3786,6 +4253,11 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // the target package record (`installPackage`) ahead of its copy
             // loop, so a refusal any later still leaves the empty shell behind.
             const notABase = requireDuplicableSource(deps, qlService, id); if (notABase) return notABase;
+            // [ADR-0161 K4, guard two] Each knowledge source the copy would
+            // hold is admitted for this caller, before the copy's package
+            // record is minted.
+            const sourceAdmission = await refuseDuplicatedKnowledgeSources(deps, _context, protocol, id);
+            if (sourceAdmission) return sourceAdmission;
             try {
                 const actor = resolvePackageWriteActor(_context);
                 const result = await protocol.duplicatePackage({
@@ -3816,6 +4288,10 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // [ADR-0131 D12 items 7–8] Under a wall, the platform operator's.
             const walled = await refuseWalledCatalogPackageWrite(deps, _context, `Ensuring the customization package of "${id}"`);
             if (walled) return walled;
+            // [ADR-0161 K4] Not asked `manage_knowledge_sources`, as the install
+            // door is not: this door writes nothing of the base and creates an
+            // empty pair, so no knowledge source is created, changed or removed
+            // by it (pinned in `packages-ensure-customization.test.ts`).
             // [cloud#3814 D1] Declared replicas on the Redis driver: this change
             // would reach the serving replica only. Refused before anything is written.
             const oneReplica = await refuseMultiReplicaPackageChange(deps, _context, `Ensuring the customization package of "${id}"`);
@@ -3842,7 +4318,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             }
             const protocol = await resolveProtocol(deps, _context);
             if (!protocol || typeof protocol.ensureCustomizationPackage !== 'function') {
-                return { handled: true, response: deps.error('Customization package ensure not supported', 501) };
+                return catalogNotImplemented(deps, _context, 'packages_customization_ensure_unsupported');
             }
             try {
                 const result = await protocol.ensureCustomizationPackage({ basePackageId: id });
@@ -3921,6 +4397,12 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // [ADR-0131 D12 items 7–8] Under a wall, the platform operator's.
             const walled = await refuseWalledCatalogPackageWrite(deps, _context, `Updating package "${id}"`);
             if (walled) return walled;
+            // [ADR-0161 K4, guard one] A package that holds a knowledge source
+            // asks `manage_knowledge_sources` too.
+            const sourceGate = await refuseKnowledgeSourcePackageWrite(deps, _context, {
+                packageId: id, action: `Updating package "${id}"`, reach: ['drafts', 'items'],
+            });
+            if (sourceGate) return sourceGate;
             // [cloud#3814 D1] Declared replicas on the Redis driver: this change
             // would reach the serving replica only. Refused before anything is written.
             const oneReplica = await refuseMultiReplicaPackageChange(deps, _context, `Updating package "${id}"`);
@@ -4023,6 +4505,12 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // [ADR-0131 D12 items 7–8] Under a wall, the platform operator's.
             const walled = await refuseWalledCatalogPackageWrite(deps, _context, `Deleting package "${id}"`);
             if (walled) return walled;
+            // [ADR-0161 K4, guard one] A package that holds a knowledge source
+            // where this verb reaches asks `manage_knowledge_sources` too.
+            const sourceGate = await refuseKnowledgeSourcePackageWrite(deps, _context, {
+                packageId: id, action: `Deleting package "${id}"`, reach: ['drafts', 'items'],
+            });
+            if (sourceGate) return sourceGate;
             // [cloud#3814 D1] Declared replicas on the Redis driver: this change
             // would reach the serving replica only. Refused before anything is written.
             const oneReplica = await refuseMultiReplicaPackageChange(deps, _context, `Deleting package "${id}"`);

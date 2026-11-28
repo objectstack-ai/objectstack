@@ -73,10 +73,10 @@ vi.mock('@object-ui/react', async (importOriginal) => {
 // Rail siblings / docks irrelevant to the top bar — keep the render light.
 vi.mock('../../components/SuggestedBindingsPanel', () => ({ SuggestedBindingsPanel: () => null }));
 vi.mock('../metadata-admin/AccessExplainPanel', () => ({ AccessExplainPanel: () => null }));
-vi.mock('./StudioAiCopilot', () => ({ StudioChatDock: () => null }));
 vi.mock('../../preview/DraftChangesPanel', () => ({ DraftChangesPanel: () => null }));
 
 import { StudioDesignSurface } from './StudioDesignSurface';
+import { StudioPillarRedirect } from './StudioPillarRedirect';
 
 // jsdom ships neither of these; useIsMobile / useIsWideViewport and the Radix
 // popover's floating-ui measurement need them.
@@ -118,7 +118,7 @@ function renderSurface(tab = 'data') {
     <MemoryRouter initialEntries={[`/studio/${PACKAGE_ID}/${tab}`]}>
       <Routes>
         <Route path="/studio/:packageId/metadata/*" element={<StudioDesignSurface area="metadata" />} />
-        <Route path="/studio/:packageId/:tab" element={<StudioDesignSurface />} />
+        <Route path="/studio/:packageId/:tab" element={<StudioPillarRedirect><StudioDesignSurface /></StudioPillarRedirect>} />
         <Route path="/home" element={<div data-testid="home-page" />} />
       </Routes>
     </MemoryRouter>,
@@ -137,7 +137,7 @@ describe('Studio top bar — package-list fetch failure is reported, not swallow
     expect(screen.getByRole('navigation', { name: 'Studio menu' })).toBeInTheDocument();
     // …and its way out still works (objectstack#36501): no app is known, so
     // it goes to the console's landing.
-    fireEvent.click(screen.getByTestId('studio-back-to-app'));
+    fireEvent.click(screen.getByTestId('studio-package-back'));
     expect(await screen.findByTestId('home-page')).toBeInTheDocument();
   });
 

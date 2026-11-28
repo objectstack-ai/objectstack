@@ -486,7 +486,7 @@ The split pane beside an open record keeps the same switcher.
 A Form View is a hand-shaped form for a record. It lives in the same `defineView` container as the object's list views, and it is served only where it is asked for by name:
 
 - `formViews` holds **named forms**. Each one loads where something names it: a form action's `target` (`<object>.<key>`) or a public form (`sharing.enabled: true`) at its own link.
-- The Console's **create and edit forms load no form view**. They lay the record out by the object's `fieldGroups` and the field rules, and leave out of create every field marked `showOnCreate: false`; see [Create form vs edit form](/docs/ui/create-vs-edit-form). A non-public `form`, `formViews.default` or `formViews.create` still parses but changes nothing, and `os validate` reports it as `form-view-internal-not-loaded`.
+- The Console's **create and edit forms load no form view**. They lay the record out by the object's `fieldGroups` and the field rules, and leave out of create every field marked `showOnCreate: false`; see [Create form vs edit form](/docs/ui/create-vs-edit-form). A non-public `form`, `formViews.default` or `formViews.create` still parses but changes nothing on those two forms, and `os validate` reports it as `form-view-internal-not-loaded`. The exception is one that a form action opens by name: it still loads where that action opens it, and is not reported. The action's `target` must be the form's served name written out, since an interpolated target names no form.
 
 ### Basic Structure
 
@@ -610,7 +610,9 @@ the page. A ⌘/Ctrl or middle click on the name opens the page in a new tab.
 one that declares nothing. `none` keeps its meaning, the rows open nothing; prefer
 `navigation: { preventNavigation: true }` for that. Omit the key. `modal`, `split` and `popover`
 were removed in @objectstack/spec 18.3.0 (ADR-0087 D2): a stored value is refused with its fix,
-and `os migrate meta --from 17` drops it.
+and `os migrate meta --from 17` drops it. `none` and `preventNavigation` hold on a phone too,
+where a list draws each row as a card showing only some of its columns, so the columns a card
+does not show are unreachable there: declare either only where the rows need no detail view.
 
 The page a list opens remembers that list: its top bar counts the record among the list's
 rows (**N of M**, M being the records the list matched), steps to the previous and next of

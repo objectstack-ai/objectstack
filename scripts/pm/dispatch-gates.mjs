@@ -488,7 +488,8 @@ import {
   CHANGE_KIND_ROWS,
   UI_SCRIPTS_SUITE_ROOTS,
   SPEC_MIGRATION_ENTRY_ROOTS,
-  FIELD_SCHEMA_KEY_DECLARATIONS,
+  SERVED_KEY_SET_DECLARATIONS,
+  SERVED_KEY_SET_PINS,
   MANDATORY_TIER_GLOB_ROWS,
   SUSPECT_TIER_GLOB_ROWS,
   GENERATED_MODULE_SOURCES,
@@ -509,7 +510,8 @@ export {
   GENERATED_MODULE_SOURCES,
   UI_SCRIPTS_SUITE_ROOTS,
   SPEC_MIGRATION_ENTRY_ROOTS,
-  FIELD_SCHEMA_KEY_DECLARATIONS,
+  SERVED_KEY_SET_DECLARATIONS,
+  SERVED_KEY_SET_PINS,
 };
 
 // Re-exported so this tool's self-test drives the SAME predicates the gate
@@ -1213,6 +1215,15 @@ export function extractTriggerPaths(workflowText) {
  * It too discriminates events, never paths, and it says a different WHEN: the
  * job skips the PR and runs on the merge-queue build and the full battery.
  *
+ * ⭐ So is the QUEUE-PATH clause, under the same two conditions (ruling record
+ * 7146156389, ci.yml's `temporal-conformance`): `&& github.event_name !=
+ * 'pull_request' && (github.event_name != 'merge_group' || needs.<job>.outputs.
+ * <o> != 'false')`. It says a third WHEN: never on the PR, on the merge-queue
+ * build only when output `<o>` matched the entry's diff, and always on the full
+ * battery. The output is returned as `queueGate` so a row can say which of the
+ * two the CARD's paths get; its globs never join the population, which stays
+ * the filter outputs ahead of the clause.
+ *
  * ⛔ Stripped is not FORGOTTEN (#24073). The clause decides nothing about paths,
  * but it decides WHEN: such a job never runs on the PR, and under the
  * full-battery clause never in the merge queue either. `jobIfReading` below
@@ -1227,6 +1238,8 @@ const JOB_IF_STATUS_TERM = /(?:^|\s)!\s*cancelled\(\)\s*&&\s*/g;
 const JOB_IF_FULL_BATTERY_TERM =
   /\s*&&\s*github\.event_name\s*!=\s*'pull_request'\s*&&\s*github\.event_name\s*!=\s*'merge_group'\s*$/;
 const JOB_IF_QUEUE_AND_FULL_TERM = /\s*&&\s*github\.event_name\s*!=\s*'pull_request'\s*$/;
+const JOB_IF_QUEUE_PATH_TERM =
+  /\s*&&\s*github\.event_name\s*!=\s*'pull_request'\s*&&\s*\(\s*github\.event_name\s*!=\s*'merge_group'\s*\|\|\s*needs\.([A-Za-z_][\w-]*)\.outputs\.([A-Za-z_][\w-]*)\s*!=\s*'false'\s*\)\s*$/;
 const JOB_FILTER_OUTPUT_TERM =
   /^needs\.([A-Za-z_][\w-]*)\.outputs\.([A-Za-z_][\w-]*)\s*(?:!=\s*(['"])false\3|==\s*(['"])true\4)$/;
 
@@ -1241,29 +1254,57 @@ export function jobFilterOutputRefs(ifExpression) {
 }
 
 /**
- * The whole reading of a job `if:` — `{ refs, fullBatteryOnly, notOnPullRequest }`,
+ * The whole reading of a job `if:` — `{ refs, fullBatteryOnly, notOnPullRequest, queueGate }`,
  * or null on exactly the refusals `jobFilterOutputRefs` makes, because that
  * function IS this one with the event facts dropped. `fullBatteryOnly` is true
  * when the full-battery clause was stripped as the last conjunct: the job runs
  * on `main`'s push and hourly runs and NEVER on a `pull_request` or
- * `merge_group` event. `notOnPullRequest` is true when either clause was
- * stripped: the job never runs on the PR (alone, the queue-and-full clause —
- * the merge-queue build runs it). Both are read in the same pass as the refs,
+ * `merge_group` event. `notOnPullRequest` is true when any of the three event
+ * clauses was stripped: the job never runs on the PR (with the queue-and-full
+ * clause the merge-queue build runs it; with the queue-path clause it runs it
+ * only when `queueGate` matched). `queueGate` is `{ job, output }` when the
+ * queue-path clause was stripped (the queue build runs the job only when that
+ * output matched), else null. All are read in the same pass as the refs,
  * from the same text, so the population and the event facts cannot describe
  * two different `if:`s.
+ *
+ * ⛔ An UNPARENTHESISED `A || B` ahead of a stripped event clause is refused:
+ * GitHub binds `&&` tighter than `||`, so the clause would bind to `B` alone,
+ * and reading both refs under it would put an event fact on `A` that its text
+ * does not carry. The parenthesised `(A || B)` reads as before.
  */
+function wrappedWhole(expr) {
+  if (!expr.startsWith('(') || !expr.endsWith(')')) return false;
+  let depth = 0;
+  for (let i = 0; i < expr.length; i++) {
+    if (expr[i] === '(') depth++;
+    else if (expr[i] === ')') depth--;
+    if (depth === 0 && i < expr.length - 1) return false;
+  }
+  return true;
+}
+const bareOr = (expr) => expr.includes('||') && !wrappedWhole(expr.trim());
+
 export function jobIfReading(ifExpression) {
   if (typeof ifExpression !== 'string') return null;
   let expr = ifExpression.trim();
   const wrapped = /^\$\{\{([\s\S]*)\}\}$/.exec(expr);
   if (wrapped) expr = wrapped[1].trim();
   expr = expr.replace(JOB_IF_STATUS_TERM, ' ').trim();
+  const queuePath = JOB_IF_QUEUE_PATH_TERM.exec(expr);
+  if (queuePath) {
+    if (bareOr(expr.slice(0, queuePath.index))) return null;
+    const rest = jobIfReading(expr.slice(0, queuePath.index));
+    if (!rest || rest.notOnPullRequest) return null;
+    return { ...rest, notOnPullRequest: true, queueGate: { job: queuePath[1], output: queuePath[2] } };
+  }
   const fullFree = expr.replace(JOB_IF_FULL_BATTERY_TERM, '').trim();
   const fullBatteryOnly = fullFree !== expr;
   // Only when the full-battery clause was NOT there: stripping both would read
   // `!= 'pull_request' && != 'pull_request'` as one clause.
   const eventFree = fullBatteryOnly ? fullFree : expr.replace(JOB_IF_QUEUE_AND_FULL_TERM, '').trim();
   const notOnPullRequest = eventFree !== expr;
+  if (notOnPullRequest && bareOr(eventFree)) return null;
   expr = eventFree;
   // One balanced outer paren pair at a time — `(A || B)` is the live spelling.
   for (;;) {
@@ -1285,7 +1326,7 @@ export function jobIfReading(ifExpression) {
     if (!m) return null;
     refs.push({ job: m[1], output: m[2] });
   }
-  return refs.length ? { refs, fullBatteryOnly, notOnPullRequest } : null;
+  return refs.length ? { refs, fullBatteryOnly, notOnPullRequest, queueGate: null } : null;
 }
 
 /**
@@ -1484,7 +1525,10 @@ const EXTGLOB_CONSTRUCT = /[!?*+@]\(/;
  * The path population a job's `if:` resolves to, or null — the whole of
  * direction 1, assembled from the three readings above.
  *
- * Returns `{ paths, outputs, dropped, fullBatteryOnly, notOnPullRequest }`.
+ * Returns `{ paths, outputs, dropped, fullBatteryOnly, notOnPullRequest, queueGate, queuePaths }`;
+ * `queuePaths` are the queue-path output's translatable globs (null without the clause), and an
+ * untranslatable negation there, or an output the workflow does not declare, refuses the job;
+ * `queueUncertain` is true when a positive extglob was dropped from them or one is a plain negation.
  * `paths` is a UNION: the `if:` is an OR of filter outputs, so CI schedules the
  * job when ANY of them matched. The two flags are `jobIfReading`'s event facts,
  * carried so a row built from this population can say WHEN CI schedules it
@@ -1493,7 +1537,19 @@ const EXTGLOB_CONSTRUCT = /[!?*+@]\(/;
 export function jobFilterPopulation(job, filterStepsByOutputSource) {
   const reading = jobIfReading(job.if);
   if (!reading) return null;
-  const { refs, fullBatteryOnly, notOnPullRequest } = reading;
+  const { refs, fullBatteryOnly, notOnPullRequest, queueGate } = reading;
+  let queuePaths = null;
+  let queueUncertain = false;
+  if (queueGate) {
+    const globs = filterStepsByOutputSource.get(`${queueGate.job}.${queueGate.output}`);
+    if (!globs || globs.some((g) => g.startsWith('!') && EXTGLOB_CONSTRUCT.test(g))) return null;
+    queuePaths = globs.filter((g) => !EXTGLOB_CONSTRUCT.test(g));
+    // A dropped positive extglob narrows the list; a plain negation is read by
+    // dorny/paths-filter (picomatch, per pattern) and by GitHub's ordered
+    // `paths:` language differently. Either way "none of your paths matched"
+    // is stronger than the evidence, so the row hedges instead (N1, #38087).
+    if (queuePaths.length !== globs.length || queuePaths.some((g) => g.startsWith('!'))) queueUncertain = true;
+  }
   const paths = [];
   const outputs = [];
   let dropped = 0;
@@ -1512,12 +1568,13 @@ export function jobFilterPopulation(job, filterStepsByOutputSource) {
     }
     outputs.push(`${ref.job}.${ref.output}`);
   }
-  return paths.length ? { paths, outputs, dropped, fullBatteryOnly, notOnPullRequest } : null;
+  return paths.length ? { paths, outputs, dropped, fullBatteryOnly, notOnPullRequest, queueGate, queuePaths, queueUncertain } : null;
 }
 
 /**
  * Every job in one workflow whose `if:` resolves to a path population, WITH the
- * job's own text: `[{ job, name, text, outputs, paths, dropped, fullBatteryOnly, notOnPullRequest }]`.
+ * job's own text: `[{ job, name, text, outputs, paths, dropped, fullBatteryOnly, notOnPullRequest,
+ * queueGate, queuePaths, queueUncertain }]` — the last three from the queue-path clause, null/false without it.
  *
  * ⛔ No check filter here, and that is the whole reason this is its own
  * function. The caller below drops a job that invokes no discoverable check
@@ -2883,7 +2940,15 @@ export function alwaysRunSteps(entries) {
  * `main`'s push and hourly runs ONLY — never on this PR, never in the merge
  * queue. A row whose clause was the queue-and-full one carries
  * `notOnPullRequest: true` alone (#30461): never on this PR, first on the
- * merge-queue build. Both renderings print the fact on the row's own line, so
+ * merge-queue build. A queue-path row (ruling record 7146156389) carries
+ * `queueOutput` and decides per CARD, on a glob matching the path ITSELF
+ * (`queueGlob`, with the path in `queuePath`): a match keeps `notOnPullRequest`
+ * alone; no match sets `fullBatteryOnly` too. ⛔ Never `triggerListCovers`'
+ * directory reach here: a directory surface such as `packages/runtime` reaches
+ * into a one-file glob under it, which says CI MAY run the leg, not that it
+ * will. A surface that only reaches, or a queue list `queueUncertain` marks,
+ * carries `queueHedged` and a sentence that says it depends on the files.
+ * Both renderings print the fact on the row's own line, so
  * "scheduled BY YOUR PATHS" cannot be read as "this PR runs it".
  *
  * ⛔ NOT claimed: that a row is a test, a build or a setup step.
@@ -2971,9 +3036,25 @@ export function jobFilteredSteps(entries, paths) {
       }
       if (steps.length === 0) continue;
       counts.named += 1;
+      const queueOutput = job.queueGate ? `${job.queueGate.job}.${job.queueGate.output}` : null;
+      let queue = {};
+      let queueMiss = false;
+      if (queueOutput !== null) {
+        const exact = paths.map((p) => ({ path: p, glob: triggerListMatches(job.queuePaths, p) })).find((h) => h.glob);
+        const reach = paths.find((p) => triggerListCovers(job.queuePaths, p));
+        if (job.queueUncertain === true || (!exact && reach)) {
+          queue = { queueOutput, queueHedged: true, ...(reach ? { queuePath: reach } : {}) };
+        } else if (exact) {
+          queue = { queueOutput, queuePath: exact.path, queueGlob: exact.glob };
+        } else {
+          queue = { queueOutput };
+          queueMiss = true;
+        }
+      }
       rows.push({
         workflow: file, job: job.name, outputs: job.outputs, hits, dropped: job.dropped,
-        fullBatteryOnly: job.fullBatteryOnly === true, notOnPullRequest: job.notOnPullRequest === true, steps,
+        fullBatteryOnly: job.fullBatteryOnly === true || queueMiss,
+        notOnPullRequest: job.notOnPullRequest === true, ...queue, steps,
       });
     }
   }
@@ -7879,6 +7960,22 @@ export function triggerCovers(pattern, inputPath) {
 }
 
 /**
+ * `triggerListCovers` WITHOUT the directory reach: the deciding pattern only
+ * when one matches the path itself, in the same last-match-wins order. The
+ * queue-path row reads this (ruling record 7146156389): a directory that a
+ * one-file glob reaches into is not a changed file that glob matches.
+ */
+export function triggerListMatches(patterns, inputPath) {
+  let decided = null;
+  for (const raw of patterns ?? []) {
+    const negated = raw.startsWith('!');
+    if (!triggerPatternRegex(negated ? raw.slice(1) : raw).test(inputPath)) continue;
+    decided = negated ? null : raw;
+  }
+  return decided;
+}
+
+/**
  * Evaluate a workflow's whole `paths:` list against one input path and return
  * the pattern that DECIDED the answer, or null.
  *
@@ -12161,7 +12258,10 @@ export function readBySpecMigrationEntryConsumers(path, roots = SPEC_MIGRATION_E
 
 /**
  * The members an object literal declares at its own depth, in source order: a key by its name (a quoted key by
- * its content), a spread as `...` and the name path it spreads, a computed key as its bracketed source text.
+ * its content), a spread of a bare name path as `...` and that path, any other spread (a parenthesised cast, a
+ * conditional, an inline literal, a call) as its own source text with whitespace collapsed, and a computed key as
+ * its bracketed source text. So every spread is one member: the arrival of one the reader cannot resolve is still a
+ * change to the set, and a census over the members can name it.
  * `open` is the offset of the literal's opening brace in `source`. Returns null when the literal does not close
  * where the brackets say it does, so a reader that lost its place says so instead of answering a short list.
  *
@@ -12178,14 +12278,22 @@ export function objectLiteralMembers(source, open, masked = maskCommentsAndLiter
   let depth = 0;
   let atMember = true;
   let computedAt = -1;
+  let spreadAt = -1;
+  // A spread whose operand is not a bare name path ends at the comma or the brace that ends its member.
+  const closeSpread = (end) => {
+    if (spreadAt >= 0) members.push(source.slice(spreadAt, end).replace(/\s+/g, ' ').trim());
+    spreadAt = -1;
+  };
   for (let k = open + 1; k < masked.length; k++) {
     const c = masked[k];
     if (depth === 0 && atMember && !/\s/.test(c)) {
       atMember = false;
       const rest = masked.slice(k, k + 200);
-      const spread = /^\.\.\.\s*([A-Za-z_$][\w$.]*)/.exec(rest);
+      // A bare name path is the whole operand only when the member ends right after it (the mask blanks comments).
+      const spread = /^\.\.\.\s*([A-Za-z_$][\w$.]*)\s*(?=[,}])/.exec(rest);
       const named = /^(?:(?:get|set|async)\s+)?\*?\s*([A-Za-z_$][\w$]*)\s*\??\s*[:(,}<]/.exec(rest);
       if (spread) members.push(`...${spread[1]}`);
+      else if (rest.startsWith('...')) spreadAt = k;
       else if (c === "'" || c === '"') {
         const end = masked.indexOf(c, k + 1);
         if (end < 0) return null;
@@ -12197,19 +12305,26 @@ export function objectLiteralMembers(source, open, masked = maskCommentsAndLiter
     }
     if (c === '{' || c === '[' || c === '(') depth++;
     else if (c === '}' || c === ']' || c === ')') {
-      if (depth === 0) return c === '}' ? members : null;
+      if (depth === 0) {
+        if (c !== '}') return null;
+        closeSpread(k);
+        return members;
+      }
       depth--;
       if (depth === 0 && c === ']' && computedAt >= 0) {
         members.push(source.slice(computedAt, k + 1));
         computedAt = -1;
       }
-    } else if (c === ',' && depth === 0) atMember = true;
+    } else if (c === ',' && depth === 0) {
+      closeSpread(k);
+      atMember = true;
+    }
   }
   return null;
 }
 
 /**
- * The key set one `FIELD_SCHEMA_KEY_DECLARATIONS` row reads, sorted, or null when the declaration is not where
+ * The key set one `SERVED_KEY_SET_DECLARATIONS` row reads, sorted, or null when the declaration is not where
  * the row says it is. `declares` names the binding; `call` (when set) names the call whose argument number
  * `argument` (from 0) is the object literal; with no `call` the literal follows the `=` directly.
  */
@@ -12245,36 +12360,84 @@ export function declaredKeySet(source, { declares, call = null, argument = 0 }) 
 }
 
 /**
- * Does this change set change FieldSchema's key set? The trigger for the closure pins outside the spec package
- * (`CHANGE_KIND_ROWS`, the `field-schema-key-set` row): two tables in other packages classify every FieldSchema
- * key and a third counts them, so a key added, removed or renamed reds their suites while the spec package's
- * own stay green.
+ * Does this change set change the key set of a type a served key-set pin holds? The trigger for the whole-set pins
+ * outside the spec package (`CHANGE_KIND_ROWS`, the four key-set rows, one per pin, each bound here to its
+ * `SERVED_KEY_SET_PINS` entry): a table both ways, a property count or a fixture held equal to a type's property list,
+ * in another package, so a key added, removed or renamed reds that suite while the spec package's own stay green.
  *
- * Read from the DIFF, as the README claim net is: the declaration's members at the change set's base (the merge
- * base `readReadmeNetBase` reads, memoised once) against the working tree, per declaring file. An edit that
- * leaves the members alone (prose, a `.describe()`, a refine, a nested schema) derives nothing; a file created
- * or deleted, or a declaration this reader cannot find on either side, derives the row, because a reader that
- * lost its place must read wide, never quiet. A surface named before its code (the PM's derivation at
- * dispatch, where the file is unchanged) derives nothing either, and that asymmetry is the honest one: the
- * question is about a diff, and the dev's re-derivation off the merge base is where the missed suites cost the
+ * Read from the DIFF, as the README claim net is: each declaration's members at the change set's base (the merge
+ * base `readReadmeNetBase` reads, memoised once) against the working tree, per declaring file, for the rows that
+ * file holds. A type's own row derives when its members differ and the pin holds the type. A spread row (a member
+ * object the declarations spread) derives when its members differ, the pin reads through spreads, and a type the pin
+ * holds spreads it at the base or in the working tree, read from that type's own declaration so the spreaders are
+ * never a second list. An edit that leaves the members alone (prose, a `.describe()`, a refine, a nested schema)
+ * derives nothing; a file created or deleted, or a declaration this reader cannot find on either side, derives the
+ * row, because a reader that lost its place must read wide, never quiet. A surface named before its code (the PM's
+ * derivation at dispatch, where the file is unchanged) derives nothing either, and that asymmetry is the honest one:
+ * the question is about a diff, and the dev's re-derivation off the merge base is where the missed suites cost the
  * CI round trip.
  *
  * @param {string} path repo-relative
+ * @param {{ types: readonly string[], throughSpreads: boolean }} pin one `SERVED_KEY_SET_PINS` entry
  * @param {{ readHead?: (rel: string) => string|null, readBase?: (rel: string) => string|null,
- *           declarations?: typeof FIELD_SCHEMA_KEY_DECLARATIONS }} [io] injectable for the self-test
+ *           declarations?: typeof SERVED_KEY_SET_DECLARATIONS }} [io] injectable for the self-test
  */
-export function changesFieldSchemaKeySet(path, { readHead = readTrackedSource, readBase = readReadmeNetBase, declarations = FIELD_SCHEMA_KEY_DECLARATIONS } = {}) {
+export function changesServedKeySet(path, pin, { readHead = readTrackedSource, readBase = readReadmeNetBase, declarations = SERVED_KEY_SET_DECLARATIONS } = {}) {
   const rel = path.replace(/^\.\//, '');
-  const row = declarations.find((d) => d.path === rel);
-  if (!row) return false;
+  const rows = declarations.filter((d) => d.path === rel && (d.type !== undefined ? pin.types.includes(d.type) : pin.throughSpreads));
+  if (rows.length === 0) return false;
   const head = readHead(rel) ?? null;
   const base = readBase(rel) ?? null;
   if (head === base) return false;
   if (head === null || base === null) return true;
-  const after = declaredKeySet(head, row);
-  const before = declaredKeySet(base, row);
-  if (after === null || before === null) return true;
-  return JSON.stringify(after) !== JSON.stringify(before);
+  for (const row of rows) {
+    const after = declaredKeySet(head, row);
+    const before = declaredKeySet(base, row);
+    if (after === null || before === null) return true;
+    if (JSON.stringify(after) === JSON.stringify(before)) continue;
+    if (row.type !== undefined || spreadByAPinnedType(row.spread, pin, { readHead, readBase, declarations })) return true;
+  }
+  return false;
+}
+
+/**
+ * Does a type the pin holds spread `spread` (a member object's name) at the base or in the working tree? Read from
+ * each type's own declaration. A type with no row, or whose declaration this reader cannot find on any side it
+ * can read, answers yes: the reader lost its place, so it reads wide.
+ */
+function spreadByAPinnedType(spread, pin, { readHead, readBase, declarations }) {
+  const member = `...${spread}`;
+  for (const type of pin.types) {
+    const own = declarations.find((d) => d.type === type);
+    if (!own) return true;
+    const sides = [readHead(own.path) ?? null, readBase(own.path) ?? null].filter((text) => text !== null);
+    if (sides.length === 0) return true;
+    for (const text of sides) {
+      const keys = declaredKeySet(text, own);
+      if (keys === null || keys.includes(member)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * The pinned types that have no declaration row, as `pin-key: type`, for the load-time refusal below: a pin naming a
+ * type the reader cannot read would derive nothing for it, in silence.
+ */
+export function servedKeySetPinGaps(pins = SERVED_KEY_SET_PINS, declarations = SERVED_KEY_SET_DECLARATIONS) {
+  return Object.entries(pins).flatMap(([key, pin]) => pin.types.filter((type) => !declarations.some((d) => d.type === type)).map((type) => `${key}: ${type}`));
+}
+
+/**
+ * One change-kind predicate per served key-set pin, each bound to the types its test holds. Refused at load when a
+ * pin names a type with no declaration row: that pin would derive nothing for the type, in silence.
+ */
+function servedKeySetPredicates(pins = SERVED_KEY_SET_PINS) {
+  const gaps = servedKeySetPinGaps(pins);
+  if (gaps.length > 0) {
+    throw new Error(`dispatch-gates: a served key-set pin names a type no SERVED_KEY_SET_DECLARATIONS row declares — ${gaps.join(', ')}`);
+  }
+  return Object.fromEntries(Object.entries(pins).map(([key, pin]) => [key, (path) => changesServedKeySet(path, pin)]));
 }
 
 /**
@@ -12346,7 +12509,8 @@ const CHANGE_KIND_PREDICATES = Object.freeze({
   'adr-anchored-file': (path) => breaksAnAdrAnchor(path),
   'ui-scripts-suite-input': (path) => readByUiScriptsSuite(path),
   'spec-migration-entry': (path) => readBySpecMigrationEntryConsumers(path),
-  'field-schema-key-set': (path) => changesFieldSchemaKeySet(path),
+  // One per served key-set pin, each bound to the types its test holds.
+  ...servedKeySetPredicates(),
   // One per population net (#31257), each bound to its own net.
   ...Object.fromEntries(Object.entries(POPULATION_NETS).map(([key, net]) => [key, (path) => reachesPopulationNet(path, net)])),
   'published-readme-claim': (path) => takesAReadmeClaim(path),
@@ -12830,7 +12994,9 @@ export function alwaysRunLines(rows, counts) {
  * on the PR like any other.
  *
  * Read off `row.fullBatteryOnly` and `row.notOnPullRequest`, the facts
- * `jobIfReading` took from the job's own `if:`; ⛔ never keyed on a job name, so
+ * `jobIfReading` took from the job's own `if:`, and for a queue-path row
+ * (ruling record 7146156389) `row.queueOutput` with `row.queueGlob` or
+ * `row.queueHedged`, the per-card split `jobFilteredSteps` made; ⛔ never keyed on a job name, so
  * a job that gains or loses either event clause gains or loses the clause here
  * with nothing to update. A queue-and-full row (#30461) says the PR skips the
  * job and the merge-queue build is its first run.
@@ -12839,6 +13005,20 @@ export function alwaysRunLines(rows, counts) {
  * pins — and the first run was `main`'s push battery, red.
  */
 export function fullBatteryOnlyClause(row) {
+  const gate = typeof row?.queueOutput === 'string' ? row.queueOutput : null;
+  if (gate && row.fullBatteryOnly === true) {
+    return '⛔ does NOT run on this PR or in the merge queue: its `if:` excludes the pull_request event and admits merge_group' +
+      ` only when \`${gate}\` matched, which none of your paths does, so its first run on this change is \`main\`'s push battery, AFTER the merge`;
+  }
+  if (gate && row.notOnPullRequest === true && row.queueHedged === true) {
+    return '⛔ does NOT run on this PR: its `if:` excludes the pull_request event, and the merge-queue build runs it only if a' +
+      ` changed file is in \`${gate}\`${row.queuePath ? ` (your surface \`${row.queuePath}\` reaches into it but does not match it)` : ''};` +
+      " otherwise its first run on this change is `main`'s push battery, AFTER the merge";
+  }
+  if (gate && row.notOnPullRequest === true && typeof row.queueGlob === 'string') {
+    return '⛔ does NOT run on this PR: its `if:` excludes the pull_request event,' +
+      ` and your paths hit \`${gate}\` (\`${row.queuePath}\` ⇢ '${row.queueGlob}'), so its first run on this change is the merge-queue build, after the PR is enqueued`;
+  }
   if (row?.fullBatteryOnly === true) {
     return '⛔ does NOT run on this PR or in the merge queue: its `if:` excludes the pull_request and merge_group events,' +
       " so its first run on this change is `main`'s push battery, AFTER the merge";
@@ -13199,8 +13379,9 @@ export function residueLines(
  * review owed ONLY by a `Clause-②: yes` declaration is served at
  * `TIER_DEFAULT` by the lane seat, as its own review of record. No lane names
  * this tier. As the `--tier` note spells it, a card that WIDENS a published
- * accept set or the public surface is spec-lane work, whichever seat found
- * it; a card that only NARROWS one is `Clause-②: no`, stays in its lane, and
+ * accept set or the public surface is built and reviewed by the seat that
+ * claimed it — a contract-surface hit no longer moves the card to another
+ * lane; a card that only NARROWS one is `Clause-②: no`, stays in its lane, and
  * owes one contract-review-tier review before the queue. The
  * BUILD of such a card is at the default judgment tier, so
  * this constant is a review tier and never a dispatch mandate. Declared HERE
@@ -13433,7 +13614,7 @@ export function tierLines(result) {
     ' REVIEW too — owed by SURFACE, never by lane — at the tier of the face that made it owed:' +
     ` ${CONTRACT_REVIEW_TIER_NAME} for a published schema or governed rules text (in-seat at tier or by the at-tier` +
     ` subagent), ${TIER_DEFAULT_NAME} for the \`Clause-②: yes\` declaration alone, the lane seat's own review of record;` +
-    ' default-tier build; a hit outside the spec lane is spec-lane work and moves there. A card that only NARROWS one is' +
+    ' default-tier build; a contract-surface hit no longer moves the card — build and review stay with the claiming seat. A card that only NARROWS one is' +
     ' `Clause-②: no`, stays in its lane, and owes one contract-review-tier review before the queue — judged from' +
     ' the card CONTENT. This line is a FLOOR, never a clearance.';
   // The suspicion tail prints only on a hit — unlike the clause-② note above,
@@ -13444,7 +13625,7 @@ export function tierLines(result) {
     : [
         `  Clause ② SUSPECT surface — a hint, not a verdict: judge the tier from the card CONTENT as best you can` +
           ` (a card widening a published accept set or the public surface is reviewed at ${CONTRACT_REVIEW_TIER}` +
-          ' in the spec lane — a contract-surface hit is spec-lane work whichever seat found it — built at the default tier;' +
+          ' and built at the default tier, both by the claiming seat — a contract-surface hit no longer moves the card;' +
           ' a card that only narrows one stays in its lane and owes the same review before the queue);' +
           ` whichever tier is dispatched, the PR's actual diff passes the clause-② enqueue gate before the card may enqueue.`,
         ...suspects.map((s) => `    - ${s.path} ⇢ '${s.glob}' — ${s.why}`),

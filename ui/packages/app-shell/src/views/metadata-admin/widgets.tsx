@@ -3,7 +3,7 @@
 /**
  * Built-in widget renderers for SchemaForm.
  *
- * These cover the common widget hints declared in spec `*.form.ts`
+ * These cover the common widget hints declared in spec `*.metadata-form.ts`
  * files (e.g. `widget: 'ref:object'`, `widget: 'master-detail'`).
  *
  * Each widget receives `WidgetProps`:
@@ -53,9 +53,11 @@ import { iconNames } from 'lucide-react/dynamic.mjs';
 import { toast } from 'sonner';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useMetadataLocale, t, tFormat } from './i18n.js';
+import type { SupportedLocale } from './i18n.js';
 import { fieldHistoryChoiceOf, fieldHistoryOptions, fieldHistoryValueOf } from './fieldHistoryChoice.js';
 import { isKnownViewType, viewTypeLabel } from './viewTypeLabels.js';
 import type { FormFieldSpec, FormViewSpec, VisibilityPredicate } from './form-spec.js';
+import { positionsReached, type CapabilityAudience } from '../capabilityAudience.js';
 import { usePredicateScope } from '@object-ui/react';
 import { buildPredicateCtx, visibleOptions, type PredicateCtx } from './predicate.js';
 import { foldFilterGroupToSpecRules, FILTER_FOLD_REFUSAL_KEYS } from '../viewFilterFold.js';
@@ -68,15 +70,20 @@ import { datasetSelectOptions } from './inspectors/dataset-picker-options.js';
 import type { DatasetCatalogEntry } from './previews/useDatasetCatalog.js';
 import { useMonacoFallback } from './useMonacoFallback.js';
 import { DraftChip } from '../studio-design/StudioDraftMark.js';
+import { ContextPackRelatedEntries, isContextPackEntrySchema } from './ContextPackRelatedEntries.js';
 import {
   type LoadState,
   isLoading,
   loadErrorOf,
   loadedData,
+  mapLoaded,
   NOT_ASKED,
   offeredOptions,
   usePickerLoad,
 } from './loadState.js';
+import type { MetadataClient } from '@object-ui/data-objectstack';
+import { useMetadataClient } from './useMetadata.js';
+import { readFields } from './previews/object-fields-io.js';
 
 /* -------------------------------------------------------------------------- */
 /* The option catalogs a picker reads off {@link WidgetContext}                */
@@ -318,6 +325,22 @@ export interface WidgetContext {
    * does for a completed load that found no permission sets.
    */
   permissionSets?: LoadState<RegistryItemOption[]>;
+  /**
+   * The capabilities the environment knows, joined with the permission sets
+   * granting each and the positions holding them — fuels the
+   * `ref-multi:capability` picker of an audience gate (`requiredPermissions`
+   * on a list view or a dashboard). Absent reads as {@link NOT_ASKED}, unless
+   * {@link WidgetContext.loadCapabilityAudience} is given.
+   */
+  capabilityAudience?: LoadState<CapabilityAudience>;
+  /**
+   * Reads {@link WidgetContext.capabilityAudience} when it is not given: the
+   * `ref-multi:capability` picker calls it once it is on screen, so a host
+   * whose audience row sits in a closed section sends no request. Keep it
+   * stable (`useCapabilityAudienceLoader`), or the picker reads again on
+   * every render.
+   */
+  loadCapabilityAudience?: () => Promise<CapabilityAudience>;
 }
 
 /* Stable empties for the arms that have no catalog to offer yet — `idle` and
@@ -840,6 +863,18 @@ interface RefMultiRegistry {
   addPlaceholderKey: string;
   /** The add picker's placeholder once every declared item is picked. */
   allAddedKey: string;
+  /** What the picked names mean, drawn under the list (the capability picker's position preview). */
+  footer?: (selected: readonly string[], context: WidgetContext | undefined, locale: SupportedLocale) => React.ReactNode;
+  /** A second line under an offered item (the capability picker: the permission sets granting it). */
+  detail?: (name: string, context: WidgetContext | undefined, locale: SupportedLocale) => string | undefined;
+  /**
+   * A CLOSED list (objectstack#34908): no typed-name box on any arm. A catalog
+   * nobody fed says `unreadKey`, a completed read that found nothing says
+   * `noneKey`, a failed read shows only the failure notice — so a name that
+   * matches nothing can never be added. Names already stored stay listed and
+   * removable on every arm.
+   */
+  closed?: { unreadKey: string; noneKey: string };
 }
 
 /**
@@ -857,6 +892,11 @@ interface RefMultiRegistry {
  *    a text box that adds the typed names. ⛔ Never the raw-JSON face an
  *    unregistered hint falls back to;
  *  - LOADED — an add picker offering the declared items not yet picked.
+ *
+ * A registry declared `closed` (the capability picker, objectstack#34908)
+ * offers no text box on any arm: FAILED shows only its notice, `idle` and an
+ * empty load each say why nothing can be added, LOADING shows a disabled
+ * picker.
  *
  * A stored name the LOADED catalog does not declare stays in the list, flagged
  * `(not found)`, so it is neither dropped nor read as a declared item
@@ -975,17 +1015,39 @@ function RefMultiWidget({
             <SelectContent>
               {remaining.map((o) => (
                 <SelectItem key={o.name} value={o.name}>
-                  <span className="flex items-center gap-2">
-                    {o.label && o.label !== o.name && <span>{o.label}</span>}
-                    <code className="text-xs text-muted-foreground">{o.name}</code>
+                  <span className="flex flex-col">
+                    <span className="flex items-center gap-2">
+                      {o.label && o.label !== o.name && <span>{o.label}</span>}
+                      <code className="text-xs text-muted-foreground">{o.name}</code>
+                    </span>
+                    {registry.detail?.(o.name, context, locale) && (
+                      <span className="text-[11px] text-muted-foreground" data-testid={`${testId}-detail`}>
+                        {registry.detail(o.name, context, locale)}
+                      </span>
+                    )}
                   </span>
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
+        ) : registry.closed ? (
+          // A closed list offers no typed-name box: say why nothing can be
+          // added (a failed read already shows its notice above).
+          loadError ? null : loading ? (
+            <Select value="" disabled>
+              <SelectTrigger data-testid={`${testId}-add`} aria-label={addLabel}>
+                <SelectValue placeholder={t('engine.form.loadingOptions', locale)} />
+              </SelectTrigger>
+            </Select>
+          ) : (
+            <p className="text-xs text-muted-foreground" data-testid={`${testId}-closed`}>
+              {t(declared ? registry.closed.noneKey : registry.closed.unreadKey, locale)}
+            </p>
+          )
         ) : (
           freeform
         ))}
+      {registry.footer?.(selected, context, locale)}
     </div>
   );
 }
@@ -1001,6 +1063,86 @@ const PERMISSION_REGISTRY: RefMultiRegistry = {
 
 function RefMultiPermissionWidget(props: WidgetProps) {
   return <RefMultiWidget {...props} registry={PERMISSION_REGISTRY} />;
+}
+
+/**
+ * Who an audience gate lets in through a position: the positions whose
+ * permission sets grant every picked capability, read off the same catalog
+ * the picker offers. Advisory — the server's read gate is the authority.
+ */
+function CapabilityAudienceFooter({
+  selected,
+  context,
+  locale,
+}: {
+  selected: readonly string[];
+  context: WidgetContext | undefined;
+  locale: SupportedLocale;
+}) {
+  const state = context?.capabilityAudience ?? NOT_ASKED;
+  if (state.status !== 'loaded') return null;
+  const positions = state.data.positions;
+  let text: string;
+  if (selected.length === 0) text = t('engine.form.audienceEveryone', locale);
+  else if (positions === null) text = t('engine.form.audiencePositionsUnread', locale);
+  else {
+    const reached = positionsReached(selected, positions) ?? [];
+    text = reached.length === 0
+      ? t('engine.form.audienceNoPosition', locale)
+      : tFormat('engine.form.audiencePositions', locale, { positions: reached.map((p) => p.label ?? p.name).join(', ') });
+  }
+  return (
+    <p className="text-xs text-muted-foreground" data-testid="ref-multi-capability-audience">
+      {text}
+    </p>
+  );
+}
+
+/**
+ * The `ref-multi:capability` registration: the capabilities the environment
+ * knows (declared, or granted by a permission set), each offered with the
+ * permission sets granting it, and the positions the picked set reaches. The
+ * list is CLOSED: no arm offers a typed-name box, so a gate cannot name a
+ * capability nothing declares or grants (objectstack#34908).
+ */
+const CAPABILITY_REGISTRY: RefMultiRegistry = {
+  type: 'capability',
+  closed: { unreadKey: 'engine.form.capabilitiesUnread', noneKey: 'engine.form.capabilitiesNone' },
+  detail: (name, context, locale) => {
+    const state = context?.capabilityAudience;
+    if (state?.status !== 'loaded') return undefined;
+    const sets = state.data.capabilities.find((c) => c.name === name)?.grantedBy ?? [];
+    return sets.length > 0 ? tFormat('engine.form.capabilityGrantedBy', locale, { sets: sets.join(', ') }) : undefined;
+  },
+  catalog: (context) =>
+    context?.capabilityAudience
+      ? mapLoaded(context.capabilityAudience, (audience) =>
+          audience.capabilities.map((c) => ({ name: c.name, label: c.label })),
+        )
+      : undefined,
+  addLabelKey: 'engine.form.addCapabilityPlain',
+  addPlaceholderKey: 'engine.form.addCapability',
+  allAddedKey: 'engine.form.allCapabilitiesAdded',
+  footer: (selected, context, locale) => (
+    <CapabilityAudienceFooter selected={selected} context={context} locale={locale} />
+  ),
+};
+
+function RefMultiCapabilityWidget(props: WidgetProps) {
+  const { context } = props;
+  // The host hands down a loader, not a catalog: read it here, once the row is
+  // on screen. A catalog the host already holds wins.
+  const read = usePickerLoad<CapabilityAudience>(
+    context?.capabilityAudience ? null : context?.loadCapabilityAudience ?? null,
+  );
+  const effective = React.useMemo<WidgetContext | undefined>(
+    () =>
+      context?.capabilityAudience || !context?.loadCapabilityAudience
+        ? context
+        : { ...context, capabilityAudience: read },
+    [context, read],
+  );
+  return <RefMultiWidget {...props} context={effective} registry={CAPABILITY_REGISTRY} />;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1163,7 +1305,7 @@ function ObjectSelectorWidget({
 /* field-selector — smart field picker (depends on selected object)          */
 /* -------------------------------------------------------------------------- */
 
-/** One entry of the `field-selector` catalog, as the REST endpoint spells it. */
+/** One entry of the `field-selector` catalog, read off the served object document. */
 interface FieldSelectorOption {
   name: string;
   label: string;
@@ -1174,50 +1316,41 @@ interface FieldSelectorOption {
 const EMPTY_FIELD_SELECTOR_OPTIONS: FieldSelectorOption[] = [];
 
 /**
- * Fetch the bound object's field catalog for {@link FieldSelectorWidget}
- * (objectui#5227).
+ * Fetch the bound object's field catalog for {@link FieldSelectorWidget}.
  *
- * This is the one loader in this family that does NOT go through
- * `MetadataClient` — it is a raw `fetch` to a REST path no other widget here
- * uses — which is why objectui#5170 missed it and why the option catalogs on
- * {@link WidgetContext} do not reach it. It had TWO ways to render
- * a fault as a measurement, and a union that guarded only the first would have
- * left the second wide open:
+ * The catalog is read off the object document the server mounts at
+ * `GET /api/v1/meta/object/:name`, through the console's {@link MetadataClient}
+ * (`useMetadataClient`) and {@link readFields} — the read `useObjectFields`
+ * makes for the other field pickers in this directory. One route serves an object's fields; this
+ * widget asks it rather than a path of its own that no server mounts.
  *
- *   1. the `catch` wrote `setFields([])` — byte-identical to a successful
- *      response with no fields — and cleared the loading flag, so a dropped
- *      connection rendered as a completed, empty picker;
- *   2. it never checked `res.ok`, so a 4xx/5xx whose body happens to parse as
- *      JSON landed in the SUCCESS branch with `data.fields` undefined, and the
- *      old `|| []` rendered that refusal as "no fields" — worse than (1),
- *      because no error was ever raised for the `catch` to swallow.
+ * It reads the draft-overlaid object (`?preview=draft`) for the reason
+ * `useObjectFields` does: every host of this widget is an authoring surface,
+ * and an object's fields are picked before its first publish.
  *
- * Both now leave through the same door: a throw, which {@link usePickerLoad}
- * can only turn into the `error` arm. The message follows the convention the
- * other raw-`fetch` callers in this package already use (`useRecordApprovals`,
- * `suggestedBindingsApi`, `studio-design/packages-io`): the server's own
- * message when it sent one, otherwise the status.
+ * Three answers, kept apart:
+ *  - a refused or failed read THROWS (the client's own error, carrying the
+ *    server's message), which {@link usePickerLoad} turns into the `error` arm;
+ *  - no object of that name (the client's `null` on 404) answers `null`, which
+ *    the widget renders as a failure naming the missing object — never as a
+ *    list with no fields;
+ *  - a served object answers its fields, possibly none.
+ *
+ * The console client's transport carries the stored bearer token beside the
+ * session cookie (`metadataClientFactory.ts`), so a session held by its token
+ * alone is read as itself.
  */
-async function fetchFieldSelectorOptions(objectName: string): Promise<FieldSelectorOption[]> {
-  const res = await fetch(`/api/v1/objects/${objectName}/fields`);
-  // Read the body BEFORE branching on `ok`: a refusal usually carries the more
-  // useful sentence, and a non-JSON body must not be mistaken for a refusal
-  // that said nothing (it still throws below — it just cannot add a cause).
-  let payload: any = null;
-  try {
-    payload = await res.json();
-  } catch {
-    /* empty or non-JSON body */
-  }
-  if (!res.ok) {
-    const detail = payload?.error?.message ?? payload?.error ?? payload?.message;
-    throw new Error(
-      typeof detail === 'string' && detail ? detail : `HTTP ${res.status}`,
-    );
-  }
-  // `payload.fields` narrows to the list; anything else is an answer we cannot
-  // read, and the completed-load arm is the only one that reaches here.
-  return Array.isArray(payload?.fields) ? (payload.fields as FieldSelectorOption[]) : [];
+async function fetchFieldSelectorOptions(
+  client: MetadataClient,
+  objectName: string,
+): Promise<FieldSelectorOption[] | null> {
+  const obj = await client.withPreviewDrafts(true).get<Record<string, unknown>>('object', objectName);
+  if (!obj) return null;
+  return readFields(obj.fields).entries.map((e) => ({
+    name: e.name,
+    label: typeof e.def.label === 'string' && e.def.label ? e.def.label : e.name,
+    type: typeof e.def.type === 'string' ? e.def.type : 'text',
+  }));
 }
 
 function FieldSelectorWidget({
@@ -1241,13 +1374,25 @@ function FieldSelectorWidget({
   // directory landed for the other pickers (objectui#5170) and for the
   // References panel before them (objectui#5110). `null` while no object is
   // bound is the `idle` arm: a question never asked is not a failure.
+  //
+  // The load keys on the object name alone: the client is read through a ref
+  // when the load runs, because a re-minted client is the same transport, not
+  // a new question (ui/AGENTS.md #10 — no correctness rests on its identity).
+  const client = useMetadataClient();
+  const clientRef = React.useRef(client);
+  React.useLayoutEffect(() => {
+    clientRef.current = client;
+  }, [client]);
   const loadFields = React.useMemo(
-    () => (objectName ? () => fetchFieldSelectorOptions(objectName) : null),
+    () => (objectName ? () => fetchFieldSelectorOptions(clientRef.current, objectName) : null),
     [objectName],
   );
-  const fieldsState = usePickerLoad<FieldSelectorOption[]>(loadFields);
-  const fields = loadedData(fieldsState, EMPTY_FIELD_SELECTOR_OPTIONS);
-  const loadError = loadErrorOf(fieldsState);
+  const fieldsState = usePickerLoad<FieldSelectorOption[] | null>(loadFields);
+  const fields = loadedData(fieldsState, EMPTY_FIELD_SELECTOR_OPTIONS) ?? EMPTY_FIELD_SELECTOR_OPTIONS;
+  // A completed read that found no such object is a failure to show, in the
+  // designer's language, not an empty catalog.
+  const objectMissing = fieldsState.status === 'loaded' && fieldsState.data === null;
+  const loadError = objectMissing ? t('engine.form.objectNotFound', locale) : loadErrorOf(fieldsState);
 
   const multiple = fieldSpec?.multiple ?? false;
 
@@ -1766,7 +1911,31 @@ function relatedListEntryChipName(entry: unknown): string | undefined {
  * chip shows its title and columns beside the name. Those are edited in
  * Studio's object settings (Record page tabs), which reads the relationships.
  */
-function RelatedListEntriesWidget({
+function RelatedListEntriesWidget(props: WidgetProps) {
+  // objectstack#37143 — the same block edits a context pack's `related`
+  // (`{ object, field?, fields? }` entries, ADR-0160 D1). Told apart by the
+  // entry schema it is handed, never by the type's name; the pack's root is
+  // the row its `dependsOn` names (`object`).
+  const { schema, fieldSpec, formData } = props;
+  if (isContextPackEntrySchema(schema)) {
+    const dep = (Array.isArray(fieldSpec?.dependsOn) ? fieldSpec!.dependsOn![0] : fieldSpec?.dependsOn) || 'object';
+    const rootValue = formData?.[dep];
+    return (
+      <ContextPackRelatedEntries
+        naming={controlNaming(props)}
+        schema={schema}
+        root={typeof rootValue === 'string' && rootValue ? rootValue : undefined}
+        value={props.value}
+        onChange={props.onChange}
+        readOnly={props.readOnly}
+      />
+    );
+  }
+  return <RelatedListNameEntries {...props} />;
+}
+
+/** The object form's `relatedLists` face: names and `{ list, … }` entries as chips. */
+function RelatedListNameEntries({
   id,
   ariaLabelledBy,
   required,
@@ -2181,13 +2350,19 @@ function ViewRefWidget({ id, ariaLabelledBy, required, value, onChange, readOnly
   );
 }
 
+/** True when the array's JSON Schema refuses an empty array (`minItems` of 1 or more). */
+export function emptyArrayRefused(schema: unknown): boolean {
+  const min = (schema as { minItems?: unknown } | undefined)?.minItems;
+  return typeof min === 'number' && min >= 1;
+}
+
 /**
  * Ordered multi object-field picker. Used for props that reference a list of
  * fields (kanban card `columns`, gallery `visibleFields`, chart
  * `yAxisFields`, `searchableFields`, …). Preserves order; supports reorder
  * and removal; values outside the catalog are retained.
  */
-function FieldRefMultiWidget({ value, onChange, readOnly, context, ariaLabelledBy, copilotAdded }: WidgetProps) {
+function FieldRefMultiWidget({ value, onChange, readOnly, context, ariaLabelledBy, copilotAdded, schema }: WidgetProps) {
   const locale = useMetadataLocale();
   const fieldsState = context?.objectFields ?? NOT_ASKED;
   // objectui#5228 — the failure is decided here, before the catalog is read:
@@ -2211,7 +2386,10 @@ function FieldRefMultiWidget({ value, onChange, readOnly, context, ariaLabelledB
   const removeAt = (i: number) => {
     const next = selected.slice();
     next.splice(i, 1);
-    onChange(next);
+    // objectstack#37143 — an array its schema bounds below (`minItems: 1`, a
+    // context pack's `fields`) has no empty value: removing the last chip
+    // removes the key, never writes `[]` the save door refuses.
+    onChange(next.length === 0 && emptyArrayRefused(schema) ? undefined : next);
   };
   const move = (i: number, dir: -1 | 1) => {
     const j = i + dir;
@@ -3621,6 +3799,7 @@ export const WIDGETS = {
   'ref:component': RefComponentWidget,
   'ref:dataset': RefDatasetWidget,
   'ref-multi:permission': RefMultiPermissionWidget,
+  'ref-multi:capability': RefMultiCapabilityWidget,
   'filter-mode': FilterModeWidget,
   'object-selector': ObjectSelectorWidget,
   'field-selector': FieldSelectorWidget,
@@ -3735,6 +3914,7 @@ export const WIDGET_LABELLING: Record<RegisteredWidgetKey, WidgetLabelling> = {
   'ref:component': 'control',
   'ref:dataset': 'control',
   'ref-multi:permission': 'group',
+  'ref-multi:capability': 'group',
   'filter-mode': 'group',
   'object-selector': 'control',
   'field-selector': 'control',

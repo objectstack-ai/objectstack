@@ -8,10 +8,10 @@ description: >
   objects and fields (objectstack-data), screen flows that branch between steps
   (objectstack-automation), or `@object-ui/*` React code (objectui).
 license: Apache-2.0
-compatibility: Requires @objectstack/spec 18.x (Zod v4 schemas)
+compatibility: Requires @objectstack/spec 19.x (Zod v4 schemas)
 metadata:
   author: objectstack-ai
-  version: "18.6.0"
+  version: "19.0.0-next.2"
   domain: ui
   tags: view, app, page, dashboard, report, chart, action, widget, doc
 ---
@@ -133,7 +133,7 @@ reports success and changes nothing. Call the API, with the option `value`,
 never its label ([Actions](./rules/actions.md)):
 
 ```json
-{ "name": "mark_done", "label": "Mark as done", "objectName": "task", "locations": ["record_header"],
+{ "name": "mark_done", "label": "Mark as done", "objectName": "task", "locations": ["record"],
   "type": "script", "body": { "language": "js", "capabilities": ["api.write"],
     "source": "await ctx.api.object('task').update({ id: ctx.recordId, status: 'done' });" } }
 ```
@@ -148,9 +148,8 @@ never its label ([Actions](./rules/actions.md)):
 | `flow` | Launch a screen/auto-launched flow by name; a multi-step operation is this, with a flow you also author |
 | `api` | Call a registered API endpoint |
 | `form` | Open a FormView by name (routed to `/_console/forms/:name`) |
-| `ask_ai` | Open the in-app assistant focused on the one record the action runs on; no `target`, never `ai.exposed: true` |
 
-Every type but `script` and `ask_ai` requires `target`.
+Every type but `script` requires `target`.
 
 ## Report Types
 

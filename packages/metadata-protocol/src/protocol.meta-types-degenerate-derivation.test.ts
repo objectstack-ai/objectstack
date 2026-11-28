@@ -107,7 +107,7 @@ import { ObjectStackProtocolImplementation } from './protocol.js';
 // [#17502] The emitter's OWN strip and its predicate — the baseline below is
 // stripped with the same code the server runs, so this pin can never drift
 // into measuring a second, hand-written idea of "admits nothing".
-import { acceptsNothing, stripUnauthorableProperties } from './unauthorable-nodes.js';
+import { acceptsNothing, isPlatformStampedKey, stripUnauthorableProperties } from './unauthorable-nodes.js';
 // [#19295] The emitter's OWN erased-authoring hook, for the same reason: the
 // baseline is derived with the code the server derives with, so the only
 // difference left to find is the degeneracy retry's.
@@ -182,7 +182,10 @@ function preFixServedBaseline(type: string): Record<string, unknown> | undefined
 
 /**
  * [#17502] How many TOP-LEVEL properties the strip removes from this type's
- * served document.
+ * served document. [#35879] That is the ones no instance satisfies AND the
+ * ADR-0010 keys the platform stamps: both are declared on the type and
+ * withheld from the served offer, so both are added back to reach the declared
+ * total each count below pins.
  *
  * Counted on whichever derivation the server can actually use: `action` has no
  * properties at all on the default arm, so its three tombstones are visible
@@ -200,7 +203,7 @@ function retiredTopLevelCount(type: string): number {
         }
         const properties = json.properties as Record<string, unknown> | undefined;
         if (properties && Object.keys(properties).length > 0) {
-            return Object.values(properties).filter(acceptsNothing).length;
+            return Object.entries(properties).filter(([key, node]) => acceptsNothing(node) || isPlatformStampedKey(key)).length;
         }
     }
     return 0;
@@ -407,9 +410,15 @@ describe('#17501 — /meta/types serves a real schema for `action`, and moves no
     // actions and which are buttons, per action scope (list, record).
     // [#35315] `field` 86 → 87: `transferBehavior`, whether Change Owner on the
     // referenced record can cascade along the reference.
+    // [#36806] `field` 87 → 89: `uiReadonly` and `uiReadonlyWhen`, the hand
+    // lock (no person edits the field at the console; writes keep it).
+    // [#37141] `skill` 17 → 18: `context`, the context pack a skill works
+    // from (ADR-0160 D8), which gives its MCP prompt a record argument.
+    // [#37402] `object` 52 → 53: `uiReadonlyWhen`, the whole-record hand lock
+    // (no person edits a field of the record at the console; writes keep it).
     const CARD_PROPERTY_COUNTS: Record<string, number> = {
-        agent: 24, app: 24, dashboard: 21, dataset: 17, field: 87, flow: 24,
-        hook: 24, object: 52, page: 28, position: 14, report: 24, skill: 17, tool: 14,
+        agent: 24, app: 24, dashboard: 21, dataset: 17, field: 89, flow: 24,
+        hook: 24, object: 53, page: 28, position: 14, report: 24, skill: 18, tool: 14,
     };
 
     it.each(Object.entries(CARD_PROPERTY_COUNTS))(

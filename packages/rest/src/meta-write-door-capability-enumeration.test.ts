@@ -653,6 +653,131 @@ describe('ADR-0131 D6 — `manage_org_presentation` is refused, and no door thre
 });
 
 /**
+ * [ADR-0161 K4, guard two] Source admission at save: the save door asks the
+ * environment's knowledge service whether the AUTHOR may search what the
+ * source would index (`authoredKnowledgeSourceRefusal`), after its capability
+ * gates and before the protocol writes.
+ */
+describe('ADR-0161 K4 — the save door asks the knowledge service to admit the source for its author', () => {
+    const SAVE = DOORS.find((d) => d.protocolMethod === 'saveMetaItem')!;
+    const OTHER_ITEM_DOORS = DOORS.filter((d) => !['saveMetaItem', 'migrateStoredMetadata'].includes(d.protocolMethod));
+    const SOURCE = { name: 'faq', label: 'FAQ', adapter: 'memory', source: { kind: 'object', object: 'article', content: ['body', 'salary'] } };
+    const AUTHOR = { userId: 'u_admin', systemPermissions: ['manage_metadata', 'manage_knowledge_sources'] };
+    const REFUSAL = {
+        admitted: false, status: 403, code: 'PERMISSION_DENIED',
+        message: "The knowledge source 'faq' was not saved: you may not query field 'salary' of object 'article'.",
+    };
+    const asSource = (door: Door, body: unknown = SOURCE): Door => ({
+        ...door, params: { ...door.params, type: 'knowledge_source', name: 'faq' }, body,
+    });
+    /** Boot with a `knowledge` service on the request's environment. */
+    function bootWith(context: Record<string, unknown>, admit: (item: unknown, ctx: unknown) => unknown) {
+        const stack = boot(context);
+        const admitAuthoredSource = vi.fn(async (item: unknown, ctx: unknown) => admit(item, ctx));
+        (stack.rest as any).kernelServiceProvider = async (name: string) => (name === 'knowledge' ? { admitAuthoredSource } : undefined);
+        return { ...stack, admitAuthoredSource };
+    }
+
+    it('a source its author may not search is refused 403 FORBIDDEN with the gate\'s sentence, and nothing is saved', async () => {
+        const stack = bootWith(AUTHOR, () => REFUSAL);
+        const out = await stack.knock(asSource(SAVE));
+        expect(out.status).toBe(403);
+        expect(out.body).toEqual({ error: { code: 'FORBIDDEN', message: REFUSAL.message } });
+        expect(stack.calls.saveMetaItem).toBe(0);
+        // Asked with the item the door would save and the author's own context.
+        expect(stack.admitAuthoredSource).toHaveBeenCalledWith(SOURCE, AUTHOR);
+    });
+
+    it('the item is judged unwrapped: an `{ item }` or `{ metadata }` envelope is the same save', async () => {
+        for (const body of [{ item: SOURCE }, { metadata: SOURCE }]) {
+            const stack = bootWith(AUTHOR, () => REFUSAL);
+            const out = await stack.knock(asSource(SAVE, body));
+            expect(out.status).toBe(403);
+            expect(stack.admitAuthoredSource).toHaveBeenCalledWith(SOURCE, AUTHOR);
+            expect(stack.calls.saveMetaItem).toBe(0);
+        }
+    });
+
+    it('fails closed: a verdict that throws is 503 SERVICE_UNAVAILABLE, and nothing is saved', async () => {
+        const stack = bootWith(AUTHOR, () => { throw new Error('registry unavailable'); });
+        const out = await stack.knock(asSource(SAVE));
+        expect(out.status).toBe(503);
+        expect(out.body).toMatchObject({ error: { code: 'SERVICE_UNAVAILABLE' } });
+        expect(stack.calls.saveMetaItem).toBe(0);
+    });
+
+    /**
+     * Ruled D: on a deployment that registers no knowledge service, nothing
+     * loads, indexes or searches a source, and nothing mounts the service while
+     * the server runs. So an author's save is refused at the door, naming the
+     * reason and the remedy, instead of being kept and never served.
+     */
+    it('no knowledge service registered: an author\'s save is refused 503 SERVICE_UNAVAILABLE with the remedy, and nothing is saved', async () => {
+        // The kernel registry's branded "never registered" miss (`isServiceNotRegisteredError`),
+        // and a server built with no kernel provider at all. The engine's own write is held at the
+        // predicate (`knowledge-source-save-admission.test.ts`): inbound HTTP never carries `isSystem`.
+        const unregistered = boot(AUTHOR);
+        (unregistered.rest as any).kernelServiceProvider = async (name: string) => {
+            throw Object.assign(new Error(`Service '${name}' not found`), {
+                __objectstackServiceNotRegistered: true, code: 'SERVICE_NOT_REGISTERED', serviceName: name,
+            });
+        };
+        for (const stack of [unregistered, boot(AUTHOR)]) {
+            const out = await stack.knock(asSource(SAVE));
+            expect(out.status).toBe(503);
+            expect(out.body).toMatchObject({
+                error: {
+                    code: 'SERVICE_UNAVAILABLE',
+                    message: expect.stringMatching(/^The knowledge source 'faq' was not saved: this deployment runs no knowledge service/),
+                },
+            });
+            expect(out.body).toMatchObject({
+                error: { message: expect.stringMatching(/requires: \['knowledge'\].*restart the server.*then save the source again/) },
+            });
+            expect(stack.calls.saveMetaItem).toBe(0);
+        }
+    });
+
+    it('CONTROL: an admitted source is saved; a registered knowledge service that is not the platform\'s (no admitAuthoredSource) lets the save go on', async () => {
+        const admitted = bootWith(AUTHOR, () => ({ admitted: true }));
+        expect((await admitted.knock(asSource(SAVE))).status).not.toBe(403);
+        expect(admitted.calls.saveMetaItem).toBe(1);
+
+        const hostMounted = boot(AUTHOR);
+        (hostMounted.rest as any).kernelServiceProvider = async (name: string) => (name === 'knowledge' ? { search: async () => [] } : undefined);
+        const out = await hostMounted.knock(asSource(SAVE));
+        expect(out.status).not.toBe(403);
+        expect(out.status).not.toBe(503);
+        expect(hostMounted.calls.saveMetaItem).toBe(1);
+    });
+
+    it('the gate is behind the capability gates, and is not asked for another type', async () => {
+        // `manage_metadata` without `manage_knowledge_sources`, and the reverse.
+        for (const systemPermissions of [['manage_metadata'], ['manage_knowledge_sources']]) {
+            const uncapable = bootWith({ userId: 'u_half', systemPermissions }, () => REFUSAL);
+            expect((await uncapable.knock(asSource(SAVE))).status).toBe(403);
+            expect(uncapable.admitAuthoredSource).not.toHaveBeenCalled();
+            expect(uncapable.calls.saveMetaItem).toBe(0);
+        }
+
+        const object = bootWith(AUTHOR, () => REFUSAL);
+        await object.knock(SAVE); // the table's own params: type 'object'
+        expect(object.admitAuthoredSource).not.toHaveBeenCalled();
+        expect(object.calls.saveMetaItem).toBe(1);
+    });
+
+    it.each(OTHER_ITEM_DOORS.map((d) => [d.label, d] as const))(
+        '%s → writes no new item body, so it does not ask',
+        async (_label, door) => {
+            const stack = bootWith(AUTHOR, () => REFUSAL);
+            await stack.knock(asSource(door, door.body));
+            expect(stack.admitAuthoredSource).not.toHaveBeenCalled();
+            expect(stack.calls[door.protocolMethod]).toBe(1);
+        },
+    );
+});
+
+/**
  * [#30675] The data doors' own refusal cases. Booted with NO data engine, so a
  * caller the gate admits gets `501 NOT_IMPLEMENTED` — the answer that tells the
  * gate's verdict apart from the refusal, the role the protocol call count plays

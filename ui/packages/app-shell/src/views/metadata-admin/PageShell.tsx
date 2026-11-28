@@ -24,8 +24,9 @@ import type { RichMetadataTypeEntry } from './useMetadata.js';
 import { useMetadataLocale, t, translateMetadataType, translateMetadataDomain } from './i18n.js';
 import { environmentScopeSuffix } from './catalog-scope.js';
 import { useMetadataAreaHost } from './metadataAreaHost.js';
-import { isStudioCustomizeType } from '../studio-design/StudioCustomizeControls.js';
+import { isStudioCustomizeType } from '../studio-design/customizeOverride.js';
 import { AREA_CUSTOMIZE_EDITOR_TYPES, AREA_FORM_EDITOR_TYPES } from '../studio-design/metadataArea.js';
+import { StudioTitleRowEnd } from '../studio-design/studioTitleRow.js';
 
 export interface PageShellProps {
   /** The type entry from `/meta/types` (or a synthesized stub). */
@@ -241,6 +242,11 @@ export function PageShell({
   // Setup catalog, not to the package-scoped Studio list of the same type.
   const [search] = useSearchParams();
   const scopeSuffix = environmentScopeSuffix(search);
+  // objectstack#37520 (N3) — the hairline before the assistant separates it
+  // from the row's own stats and actions; a row with neither draws none, as
+  // the item header and the directory header already do (`StudioTitleRowEnd`
+  // still draws it before Save, which always counts as an action).
+  const rowHasOwnControls = (stats?.length ?? 0) > 0 || !!actions;
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
@@ -321,6 +327,10 @@ export function PageShell({
                 </div>
               ))}
               {actions}
+              {/* objectstack#37455 — under Studio, the page's Save and the AI
+                  assistant end the title row (nothing elsewhere, nor embedded
+                  in another page). */}
+              {!embedded && <StudioTitleRowEnd divider={rowHasOwnControls} />}
             </div>
           </div>
         </div>
@@ -376,6 +386,8 @@ export function PageShell({
                 </div>
               ))}
               {actions}
+              {/* objectstack#37455 — under Studio, the page's Save and the AI assistant end the title row. */}
+              {!embedded && <StudioTitleRowEnd divider={rowHasOwnControls} />}
             </div>
           </div>
         </div>

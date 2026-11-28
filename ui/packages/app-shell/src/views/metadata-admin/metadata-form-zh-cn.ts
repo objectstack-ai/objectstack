@@ -25,7 +25,10 @@
  *
  *  - `view`, `page`, `report` — the curated inspectors render these forms
  *    from the bundled spec, so every section and field string is here: label,
- *    description, help text, placeholder. (`dashboard` is the fourth such
+ *    description, help text, placeholder, and a select's option names
+ *    (`options: { <value>: … }`, objectstack#37607 — each map copied from the
+ *    platform pack and pinned byte-equal to it by
+ *    `./metadata-form-option-names.test.ts`). (`dashboard` is the fourth such
  *    form; its hand-worded entries live in `./metadata-form-i18n.ts`.)
  *  - every other `METADATA_FORM_REGISTRY` type — its inspector renders the
  *    form the server served, already localized. The one reader of these forms
@@ -351,10 +354,16 @@ export const ZH_CN_SPEC_FORMS: NonNullable<TranslationData['metadataForms']> = {
       // The date-grouping sentence lives on the `dateRange.dimension` child below (objectstack#36838).
       dateRange: { label: '日期范围', helpText: '打开报表时显示的时间段，以及使用者能否自己选择范围' },
       exportOptions: { label: '导出选项', helpText: '下载格式（csv、xlsx）与文件名。谁可以下载由数据来源对象上的导出权限决定' },
-      // The children `report.form.ts` declares for both composites (objectstack#36447),
+      // The children `report.metadata-form.ts` declares for both composites (objectstack#36447),
       // copied from the platform zh-CN bundle like every unmarked row here.
       'dateRange.dimension': { label: '日期字段', helpText: '时间段按数据来源里的哪个日期分组筛选；只有一个日期分组时可留空' },
-      'dateRange.defaultRange': { label: '默认时间段', helpText: '打开报表时显示的时间段' },
+      'dateRange.defaultRange': {
+        label: '默认时间段',
+        helpText: '打开报表时显示的时间段',
+        // Option names: the platform pack's map, pinned byte-equal by
+        // `metadata-form-option-names.test.ts`.
+        options: { today: '今天', yesterday: '昨天', this_week: '本周', last_week: '上周', this_month: '本月', last_month: '上月', next_month: '下月', this_quarter: '本季度', last_quarter: '上季度', next_quarter: '下季度', this_year: '今年', last_year: '去年', last_7_days: '近 7 天', last_30_days: '近 30 天', last_90_days: '近 90 天', next_30_days: '未来 30 天', custom: '自定义…' },
+      },
       'dateRange.allowCustomRange': { label: '允许自定义范围', helpText: '允许使用者自己选择开始和结束日期' },
       'exportOptions.formats': { label: '格式', helpText: '可下载的格式。不设置时提供 csv 与 xlsx；空列表则关闭下载' },
       'exportOptions.includeHeaders': { label: '包含表头', helpText: '在下载文件的第一行写入列名' },
@@ -440,7 +449,7 @@ export const ZH_CN_SPEC_FORMS: NonNullable<TranslationData['metadataForms']> = {
       'sort.order': { label: '排序方向' },
       searchableFields: { label: '可搜索字段', helpText: '可用于快速搜索的字段名' },
       resizable: { label: '可调整大小', helpText: '允许调整列宽' },
-      compactToolbar: { label: '紧凑工具栏', helpText: '将分组 / 颜色 / 密度 / 隐藏字段收进同一个“视图设置”弹出框' },
+      compactToolbar: { label: '紧凑工具栏', helpText: '将分组 / 颜色 / 密度 / 隐藏字段收进同一个“视图设置”弹出框。默认开启：省略或为 `true` 时，渲染器绘制这个紧凑工具栏；为 `false` 时绘制宽工具栏，每个控件一个按钮。紧凑工具栏不绘制刷新按钮，因此 `userActions.refresh` 只作用于宽工具栏；下拉刷新不受这两个键影响。' },
       rowHeight: { label: '行高', helpText: '行高 / 密度设置' },
       selection: { label: '选择', helpText: '行选择配置' },
       'selection.type': { label: '类型', helpText: '选择模式' },
@@ -455,7 +464,7 @@ export const ZH_CN_SPEC_FORMS: NonNullable<TranslationData['metadataForms']> = {
       chart: { label: '图表' },
       userFilters: { label: '用户筛选器', helpText: '快速筛选栏：控件样式（dropdown / tabs / toggle）+ 暴露的字段或标签页预设' },
       // #30267: every composite below now declares its children in
-      // `view.form.ts`, so each child row is named here (all of them, per
+      // `view.metadata-form.ts`, so each child row is named here (all of them, per
       // the ⛔ composite rule at the top of this file).
       'userFilters.element': { label: '控件样式', helpText: '对象视图上的筛选控件样式："dropdown"（按字段取值的筛选标签）。"toggle" 已弃用。"tabs" 仅用于页面——命名预设请使用 `listViews`。' },
       'userFilters.fields': { label: '筛选字段', helpText: '作为快速筛选暴露的字段（dropdown / toggle 控件）' },
@@ -492,6 +501,7 @@ export const ZH_CN_SPEC_FORMS: NonNullable<TranslationData['metadataForms']> = {
       'navigation.width': { label: '宽度', helpText: '[已弃用 → size] 抽屉的像素 / 百分比宽度（如 "600px"）。编写时无法预知客户端视口，因此选不出合适的像素宽度——请使用 `size` 档位。' },
       sharing: { label: '共享', helpText: '视图共享配置：谁锁定了视图配置' },
       'sharing.lockedBy': { label: '锁定者', helpText: '锁定该视图配置的用户' },
+      requiredPermissions: { label: '所需权限', helpText: '谁能看此视图：查看者必须持有的能力，列出的每一项都要具备。能力由权限集授予，岗位通过其权限集获得这些能力。留空则所有能看到该列表的人都能看到此视图。要给多类人看，请选一个能力并授予每类人的权限集。由服务器强制执行：其他人在列表中看不到此视图，直接打开也会被拒绝。这也适用于你自己：列出你未持有或拼错的能力后，你在列表中也将看不到此视图。' },
     },
   },
   app: {
@@ -619,7 +629,12 @@ export const ZH_CN_SPEC_FORMS: NonNullable<TranslationData['metadataForms']> = {
       name: { label: '名称', helpText: 'snake_case 唯一标识符' },
       label: { label: '显示名称', helpText: '展示给用户的页面标题' },
       icon: { label: '图标', helpText: '导航菜单中显示的图标' },
-      type: { label: '类型', helpText: '页面种类。"List / Interface" 把来源视图绑定为经过编排的界面——它的展现形式（grid / kanban / calendar / …）是在 Interface 中设置的可视化，不是页面类型。' },
+      type: {
+        label: '类型',
+        helpText: '页面种类。"List / Interface" 把来源视图绑定为经过编排的界面——它的展现形式（grid / kanban / calendar / …）是在 Interface 中设置的可视化，不是页面类型。',
+        // Pinned byte-equal to the platform pack, as above.
+        options: { list: '列表 / 界面页', record: '记录页', home: '首页', app: '应用页', utility: '工具面板' },
+      },
       template: { label: '模板', helpText: '布局模板（如 "header-sidebar-main"）' },
       description: { label: '描述', helpText: '用于导航的页面描述' },
       source: { label: '页面源码', helpText: '页面源码文本。kind 为 \'html\' 时，它是受约束的 JSX，在保存时被编译成组件树——只解析，绝不执行。kind 为 \'react\' 时，它是真正的 React，由受信任运行时在渲染时执行。' },
@@ -649,7 +664,12 @@ export const ZH_CN_SPEC_FORMS: NonNullable<TranslationData['metadataForms']> = {
       'interfaceConfig.addRecord.position': { label: '位置' },
       'interfaceConfig.emptyState': { label: '空状态', helpText: '列表没有记录时页面显示的内容：标题、说明、图标和一个链接。在此设置后，它将替换源视图的空状态。' },
       'interfaceConfig.buttons': { label: '按钮', helpText: '工具栏按钮——从该对象的操作中选择' },
-      'interfaceConfig.recordAction': { label: '记录操作', helpText: '点击记录时如何打开其详情' },
+      'interfaceConfig.recordAction': {
+        label: '记录操作',
+        helpText: '点击记录时如何打开其详情',
+        // Pinned byte-equal to the platform pack, as above.
+        options: { drawer: '抽屉（右侧预览）', page: '整页', none: '不可点击' },
+      },
       'interfaceConfig.showRecordCount': { label: '显示记录数', helpText: '显示记录数栏' },
       'interfaceConfig.allowPrinting': { label: '允许打印', helpText: '允许用户打印此页面' },
       isDefault: { label: '默认', helpText: '打开该对象的记录时使用此记录页。每个对象只能有一个默认记录页：第二个会被拒绝。' },
@@ -702,6 +722,18 @@ export const ZH_CN_SPEC_FORMS: NonNullable<TranslationData['metadataForms']> = {
       'triggerConditions.field': { label: '上下文字段' },
       'triggerConditions.operator': { label: '运算符' },
       'triggerConditions.value': { label: '值' },
+    },
+  },
+  ai_context: {
+    label: 'AI 上下文包',
+    fields: {
+      name: { label: '名称' },
+      label: { label: '显示名称' },
+      object: { label: '根对象' },
+      fields: { label: '字段' },
+      related: { label: '关联列表' },
+      body: { label: '正文' },
+      'body.field': { label: '正文字段' },
     },
   },
   flow: {

@@ -63,7 +63,6 @@ vi.mock('@object-ui/react', async (importOriginal) => {
 
 vi.mock('../../components/SuggestedBindingsPanel', () => ({ SuggestedBindingsPanel: () => null }));
 vi.mock('../metadata-admin/AccessExplainPanel', () => ({ AccessExplainPanel: () => null }));
-vi.mock('./StudioAiCopilot', () => ({ StudioChatDock: () => null }));
 vi.mock('../../preview/DraftChangesPanel', () => ({ DraftChangesPanel: () => null }));
 
 /** objectstack#36900 — the item page holds unsaved edits, registered with the shell's seam as `ResourceEditPage` does. */
@@ -112,6 +111,7 @@ vi.mock('./StudioBundleItemEditor.js', () => ({
 }));
 
 import { StudioDesignSurface } from './StudioDesignSurface';
+import { StudioPillarRedirect } from './StudioPillarRedirect';
 // The source under test reaches dynamic imports of `@objectstack/lint`; their first
 // load is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/lint';
@@ -171,7 +171,7 @@ function renderAt(path: string) {
       <Routes>
         <Route path="/studio" element={<div data-testid="studio-entry" />} />
         <Route path="/studio/:packageId/metadata/*" element={<StudioDesignSurface area="metadata" />} />
-        <Route path="/studio/:packageId/:tab" element={<StudioDesignSurface />} />
+        <Route path="/studio/:packageId/:tab" element={<StudioPillarRedirect><StudioDesignSurface /></StudioPillarRedirect>} />
       </Routes>
     </MemoryRouter>,
   );
@@ -221,8 +221,9 @@ describe('Studio: the "All metadata" area in the builder (objectstack#28561)', (
       host: { packageId: PACKAGE_ID, readOnly: false, basePath: `/studio/${PACKAGE_ID}/metadata` },
     });
     expect(where()).toBe(`/studio/${PACKAGE_ID}/metadata?package=${PACKAGE_ID}`);
-    // The directory is no one entry's page; the builder's menu stays beside it.
-    expect(menu().queryByRole('link', { current: 'page' })).toBeNull();
+    // objectstack#37360 — rewritten on purpose: the directory is 全部类型 All types' page, the 高级 fold's
+    // last row. It read "The directory is no one entry's page". The builder's menu stays beside it.
+    expect(menu().getByRole('link', { current: 'page' })).toHaveAttribute('data-testid', 'studio-menu-entry-allTypes');
     expect(menu().getByTestId('studio-menu-group-data')).toBeInTheDocument();
     expect(screen.queryByTestId('studio-pillar-not-found')).toBeNull();
     // The surface and the area share the one package-list read.
@@ -277,10 +278,10 @@ describe('the area\'s form editor in the builder (objectstack#28569)', () => {
     renderAt(`/studio/${PACKAGE_ID}/metadata/translation/ui_en?package=${PACKAGE_ID}`);
     const editor = await screen.findByTestId('form-editor', undefined, { timeout: 8000 });
     expect(editor).toHaveAttribute('data-customization', 'null');
-    expect(screen.queryByTestId('studio-changes-count')).toBeNull();
+    expect(screen.queryByTestId('studio-menu-overview-pending')).toBeNull();
     fireEvent.click(within(editor).getByRole('button', { name: 'save a draft' }));
     // The header counts the draft the save wrote, before its own re-read answers.
-    expect(await screen.findByTestId('studio-changes-count')).toHaveTextContent('1');
+    expect(await screen.findByTestId('studio-menu-overview-pending')).toHaveTextContent('1');
   });
 });
 
@@ -314,14 +315,17 @@ describe('⌘K on the builder (objectstack#36900)', () => {
     expect(current()).toHaveAttribute('data-testid', 'studio-menu-entry-type:flow');
   });
 
+  // objectstack#37565 — the leg's root redirects to Setup now, and the menu has no environment entry:
+  // the leg's cross-package list is a page it still draws, and its menu is the environment's.
   it('on the cross-package leg, Ctrl+K opens the palette again, with the environment menu', async () => {
     servePackages();
-    renderAt('/studio/~all/metadata');
+    renderAt('/studio/~all/metadata/flow?package=all');
     await areaPage();
 
     fireEvent.keyDown(document, { key: 'k', ctrlKey: true });
     await waitFor(() => expect(overlay()).not.toBeNull());
-    await waitFor(() => expect(paletteItem('studio-entry environment')).not.toBeNull());
+    await waitFor(() => expect(paletteItem('studio-entry orgFlows')).not.toBeNull());
+    expect(paletteItem('studio-entry environment')).toBeNull();
     expect(paletteItem('studio-entry diagnostics')).toBeNull();
   });
 
@@ -385,7 +389,7 @@ describe('⌘K and the header ask before they drop edits the item page holds (ob
     servePackages();
     renderAt(ITEM_URL);
     expect((await areaPage()).page).toBe('item');
-    fireEvent.click(await screen.findByTestId('studio-back-to-app'));
+    fireEvent.click(await screen.findByTestId('studio-package-back'));
     expect(confirmSpy).toHaveBeenCalledWith(ITEM_QUESTION);
     expect(where()).toBe(ITEM_URL);
   });

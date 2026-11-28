@@ -90,6 +90,8 @@ import { lazySchema } from '../shared/lazy-schema';
 // This file's shared refusal history (#4001), declared outside it since #21229
 // so the export options block it shares with the `object-grid` row keeps it.
 import { VIEW_HISTORY } from './view-history';
+import { anonymousFormObjectName, publicFormSlug } from './anonymous-form-intake';
+import { deriveViewContainerObject } from './view-container-object';
 // [#21229] The export options block — its format enum, the retired-`'pdf'`
 // prescription and the five-member object — declared once, outside the `ui`
 // barrel: the `object-grid` page-component row takes the object by identity.
@@ -2021,7 +2023,7 @@ export const ViewTabSchema = lazySchema(() => strictObject({
  * Rendering details (widget, options) default to inference from the field
  * definition on the source object — authors only override when needed.
  *
- * Each property carries a `.meta({ title })` because `view.form.ts` enumerates
+ * Each property carries a `.meta({ title })` because `view.metadata-form.ts` enumerates
  * `userFilters.fields` as a repeater: the title is the English column head
  * Studio reads, and the form's declared row `label` repeats it so the i18n
  * extractor emits a catalog key per column (#30267).
@@ -2387,8 +2389,11 @@ export const EmptyStateSchema = lazySchema(() => strictObject({
  * objectstack#36871: the list view hands a board whose lanes it cannot know
  * before the query (lanes over a lookup field) the page of records it fetched
  * AND the query of that page, so that board asks the same read and its four
- * aggregates cover every record of each lane too. Its `count` counts the
- * page it was handed, as its lane header does. Only a board handed its cards
+ * aggregates cover every record of each lane too. objectstack#37327: the same
+ * read answers each lane's record count, so its `count` counts the whole lane,
+ * as its lane header does, not the page it was handed; only a read that cannot
+ * answer (no grouped door, a refusal, a cut answer) leaves the page's count,
+ * marked `+`. Only a board handed its cards
  * without their query (records handed in whole) adds up a `sum` over those
  * cards, and draws none of the other three.
  */
@@ -2516,10 +2521,11 @@ export const KanbanConfigSchema = lazySchema(() => strictObject({
     + '`{ type: \'sum\', field: \'amount\' }` totals a number field over all of the lane records, '
     + '`avg` averages it, and `min` / `max` show its smallest / largest value, each computed by the query '
     + '(a field the reader may not read shows no figure); `{ type: \'none\' }` shows nothing. '
-    + 'A list view board whose lanes come from a lookup field draws one page of records: its `sum`, '
-    + '`avg`, `min` and `max` still cover every record of each lane, and its `count` counts that page. '
+    + 'A list view board whose lanes come from a lookup field draws one page of records: its `count`, '
+    + '`sum`, `avg`, `min` and `max` still cover every record of each lane (where the source cannot answer '
+    + 'that read, `count` counts the page, marked `+`). '
     + 'Only on a board handed its records whole, '
-    + 'without their query, does `sum` total the records handed in and the other three show nothing. '
+    + 'without their query, does `sum` total the records handed in and `avg`, `min` and `max` show nothing. '
     + 'Takes precedence over summarizeField. Omit to keep summarizeField\'s sum, or no statistic without it.',
   ),
   /**
@@ -2538,6 +2544,38 @@ export const KanbanConfigSchema = lazySchema(() => strictObject({
    */
   hideEmptyFields: z.boolean().optional().describe(
     'Whether a card leaves out a field that holds no value. Omit for true (left out); false keeps the field with an empty value.',
+  ),
+  /**
+   * objectstack#36423 — the counts a card shows at its foot. `comments: true`
+   * shows how many comment threads of the record are open (top-level and not
+   * resolved): the number the record page's comments icon shows, except a
+   * reply whose parent was deleted (a thread of its own there) and a comment
+   * not yet stamped with the record pair (`os migrate comment-parent-pair
+   * --apply`; the record page reads by `thread_id`). `attachments: true`
+   * shows how many files are attached to it (an object with `enable.files`).
+   * Each is read for the whole board in one grouped read per counted object
+   * over the cards it has loaded, never one read per card, under the reader's
+   * permissions; where the server cuts that answer to its default page size,
+   * one more grouped read over the cards it did not name, up to 20 in all.
+   * A count of zero draws nothing. Absent, or a member absent or `false`:
+   * that count is neither read nor drawn — the board as it was before this
+   * key.
+   *
+   * An object, so a later foot item is one more member rather than a second
+   * key. ⛔ No spec-side default.
+   */
+  cardFooter: strictObject({
+    surface: 'this kanban card footer',
+    history: VIEW_HISTORY,
+  }, {
+    comments: z.boolean().optional().describe(
+      'Show how many comment threads of the record are open (not resolved). Omit or false: not shown, and not read.',
+    ),
+    attachments: z.boolean().optional().describe(
+      'Show how many files are attached to the record (objects with enable.files). Omit or false: not shown, and not read.',
+    ),
+  }).optional().describe(
+    'The counts each card shows at its foot, each read for the whole board over its loaded cards in grouped reads, never one per card. Omit to show none.',
   ),
   /**
    * [#16894] The one item-titled view config of the family that omitted this
@@ -2657,7 +2695,7 @@ export const CalendarConfigSchema = lazySchema(() => strictObject({
   startDateField: z.string().describe('Field providing the event start date/time'),
   endDateField: z.string().optional().describe('Field providing the event end date/time (defaults to a single-day event)'),
   titleField: z.string().optional().describe('Field displayed as the event title. Omit to fall back to the record display name (ADR-0079 resolver chain)'),
-  colorField: z.string().optional().describe('Field to derive each event color from (it names a field, not a color): the option color declared on that field for the record value, else the value itself when it already is a color literal (hex, rgb() or hsl()), else the calendar theme-aware palette color hashed from the value'),
+  colorField: z.string().optional().describe('Field to derive each event color from (it names a field, not a color): the option color declared on that field for the record value, else the value itself when it already is a color literal (hex, rgb() or hsl()) or a Tailwind color utility class (bg-…, text-…), else the default event color: a value that is no color is never turned into one'),
   /**
    * [#17054] The fifth binding, and the one this schema was missing while two
    * other faces of this same package already published it as a member: the
@@ -2787,7 +2825,7 @@ export const GanttConfigSchema = lazySchema(() => strictObject({
   titleField: z.string().describe('Field displayed as the task title'),
   progressField: z.string().optional().describe('Field providing the task completion percentage'),
   dependenciesField: z.string().optional().describe("Field listing the task's predecessor (dependency) record ids"),
-  colorField: z.string().optional().describe('Field to derive each bar color from (it names a field, not a color): the option color declared on that field for the record value, else the value itself when it already is a color literal (hex, rgb() or hsl()), else a semantic color token derived from the value'),
+  colorField: z.string().optional().describe('Field to derive each bar color from (it names a field, not a color): the option color declared on that field for the record value, else the value itself when it already is a color literal (hex, rgb() or hsl()), else the default bar color: a value that is no color is never turned into one'),
   // Two-level hierarchy: a parent task id (summary bar) and a row type.
   parentField: z.string().optional().describe('Field holding the parent task id (builds the summary → step tree)'),
   typeField: z.string().optional().describe('Field whose value maps to task/summary/milestone'),
@@ -3143,8 +3181,9 @@ export const NavigationConfigSchema = lazySchema(() => strictObject({
    *
    * `'auto'` (default) is the host's fixed default width, the same for every
    * object whatever its field count — nothing is derived from the object's
-   * fields. The console's record side panel (opened from an object's list, and
-   * the drawer level over a record page) opens at `min(92vw, 460px)`; a page
+   * fields. The console's record side panel (opened from an object's list, from
+   * the bare data page or an interface list page, and the drawer level over a
+   * record page) opens at `min(92vw, 460px)`; a page
    * block's drawer opens at that block's own default (`min(960px, 60vw)` for
    * the grid, kanban, calendar, gantt and tree; 42rem for the list, gallery,
    * map and timeline). A width the reader drags is remembered and wins over
@@ -3159,9 +3198,10 @@ export const NavigationConfigSchema = lazySchema(() => strictObject({
 
   /**
    * @deprecated [#2578 → `size`] A pixel/percent width cannot be authored blind:
-   * the author (often an AI) does not know the client viewport. Kept only as a
-   * renderer fallback for pre-#2578 metadata; new metadata sets `size` (or omits
-   * it for `auto`).
+   * the author (often an AI) does not know the client viewport. It is still
+   * honoured, and where a renderer reads both keys an authored `width` wins over
+   * `size` (the console's record drawer does), so new metadata sets `size` (or
+   * omits it for `auto`) and leaves `width` out.
    */
   width: z.union([z.string(), z.number()]).optional().describe('[DEPRECATED → size] Pixel/percent width of the drawer (e.g. "600px"). A pixel width cannot be chosen at authoring time without knowing the client viewport — use the `size` bucket.'),
 }));
@@ -3496,7 +3536,7 @@ export function checkListViewTimesheetBinding(
  * migration command — the author deletes the key by hand.
  */
 const VIEW_LIST_COLUMN_STATE_RETIRED =
-  '`listView.columnState` was removed in @objectstack/spec 18.7.0 (ADR-0049 enforce-or-remove) — it was '
+  '`listView.columnState` was removed in @objectstack/spec 19.0.0 (ADR-0049 enforce-or-remove) — it was '
   + 'never a list view key: it held one column order and set of widths the console once stored on a view '
   + 'row, and that layout is no longer applied. Delete the key. To ship a column order, list `columns` in that '
   + 'order (or set `fieldOrder`); to ship a width, set `width` on the column.';
@@ -3979,7 +4019,7 @@ export const MetadataListColumnSchema = lazySchema(() => ListColumnSchema
 /**
  * The list layout of a metadata type in Studio: {@link ListViewSchema} narrowed
  * to its data binding and its columns, the list counterpart of a
- * {@link defineForm} layout. Build one with {@link defineList}.
+ * {@link defineMetadataForm} layout. Build one with {@link defineList}.
  */
 export const MetadataListViewSchema = lazySchema(() => ListViewShapeSchema
   .pick({ data: true, columns: true })
@@ -4020,7 +4060,7 @@ export const MetadataListViewSchema = lazySchema(() => ListViewShapeSchema
  * `shared/strict-object.ts` documents. The census that gates this narrowing
  * (recorded in commit c459da6bc, part of the ruling) measured ZERO occurrences of
  * `default`/`isDefault`/`selected` inside form-view options across this tree,
- * the example apps and the published `*.form.ts` corpus, with the instrument's
+ * the example apps and the published `*.metadata-form.ts` corpus, with the instrument's
  * positive control hitting the 40+ enforced object-field usages.
  *
  * The protocol-18 conversion `form-view-option-default-removed` strips the key
@@ -4233,7 +4273,7 @@ const FormFieldBaseSchema = lazySchema(() => {
    * shares by reference with the object-field face, so an enum member carrying
    * a hyphen or a capital (`system-data`, `new-tab`, `perRecord`) cannot be
    * written as one at all. On a metadata form — schema-bound, built by
-   * {@link defineForm} — an enum-typed row MAY carry an inline `options` list,
+   * {@link defineMetadataForm} — an enum-typed row MAY carry an inline `options` list,
    * for human labels or a deliberate subset (the #19331 `object.ownership` /
    * `sharingModel` rows and the master_detail `deleteBehavior` rows are the
    * reference shapes). A row whose members cannot be spelled as option values
@@ -4241,10 +4281,10 @@ const FormFieldBaseSchema = lazySchema(() => {
    * Schema, and their meanings go in `helpText` (the `object.managedBy` /
    * `action.openIn` / `action.execution` rows are the reference shape). The
    * describe below states the rule where an author meets it, and
-   * `defineForm`'s module-load refusal of an unspellable value names the
+   * `defineMetadataForm`'s module-load refusal of an unspellable value names the
    * derive path as its remedy.
    */
-  options: z.array(FormSelectOptionSchema).optional().describe('Options for select/multiselect/radio/checkboxes fields (per-option `default` is not accepted here — declare the pre-selected choice on the object definition). On a metadata form (schema-bound, built by `defineForm`), an enum-typed row may list its members here, to give them human labels or to offer a deliberate subset. An option `value` is a lowercase system identifier, so a row whose members cannot be spelled as option values (a hyphen, a capital) omits `options`: the control derives the members from the served JSON Schema, and their meanings go in `helpText`.'),
+  options: z.array(FormSelectOptionSchema).optional().describe('Options for select/multiselect/radio/checkboxes fields (per-option `default` is not accepted here — declare the pre-selected choice on the object definition). On a metadata form (schema-bound, built by `defineMetadataForm`), an enum-typed row may list its members here, to give them human labels or to offer a deliberate subset. An option `value` is a lowercase system identifier, so a row whose members cannot be spelled as option values (a hyphen, a capital) omits `options`: the control derives the members from the served JSON Schema, and their meanings go in `helpText`.'),
   
   /** Reference object for lookup/master_detail fields */
   reference: z.string().optional().describe('Target object name for lookup/master_detail fields'),
@@ -4322,7 +4362,7 @@ const FormFieldBaseSchema = lazySchema(() => {
    * The read points (`resolveColSpan`, the wide-type list, the span ladder)
    * are recorded in `packages/spec/liveness/view.json`, row `form.sections`.
    */
-  span: z.enum(['auto', 'full']).default('auto').describe("Relative field width. 'auto' (default — omit it): the renderer sizes the field from its widget type × the current column count — only textarea, markdown, html, richtext and repeater, plus a file or image field whose object field declares `multiple: true`, resolve to the full column count (repeater reaches it through the wide `field:grid` widget it maps to); an authored `colSpan` still wins over that default (`colSpan: 1` keeps such a field in one cell). 'full': resolves to the form grid's full column count. How far down the container-query tiers that span is emitted is the renderer's, not this key's: the renderer emits one clamped col-span class per multi-column tier (`@md:col-span-2 @2xl:col-span-3` for a 3-column grid), so the field takes the whole row at every multi-column tier, not just the widest."),
+  span: z.enum(['auto', 'full']).default('auto').describe("Relative field width. 'auto' (default — omit it): the renderer sizes the field from its widget type × the current column count — only textarea, markdown, html, richtext and repeater, plus a file or image field whose object field declares `multiple: true`, resolve to the full column count (repeater by its object-field type: the JSON editor it maps to is shared with json, composite and record, which stay one cell); an authored `colSpan` still wins over that default (`colSpan: 1` keeps such a field in one cell). 'full': resolves to the form grid's full column count. How far down the container-query tiers that span is emitted is the renderer's, not this key's: the renderer emits one clamped col-span class per multi-column tier (`@md:col-span-2 @2xl:col-span-3` for a 3-column grid), so the field takes the whole row at every multi-column tier, not just the widest."),
 
   /** Custom widget override — only needed when auto-inference is insufficient */
   widget: z.string().optional().describe('Custom widget/component name (overrides type-based inference)'),
@@ -4365,7 +4405,7 @@ const FormFieldBaseSchema = lazySchema(() => {
    * (ADR-0089, canonical `*When` name). Binding root depends on the surface:
    * runtime record forms bind `record` (plus `previous`, the saved record, and
    * `parent` for master-detail line items); metadata-editing forms
-   * (`*.form.ts`) bind the row under edit as `data`.
+   * (`*.metadata-form.ts`) bind the row under edit as `data`.
    *
    * ## `current_user` DOES bind here — client-side, and only under a host that
    * publishes a scope (objectui#6010)
@@ -4601,7 +4641,7 @@ export const FormSectionSchema = lazySchema(() => strictObject({
    *    translation linter (`collectViewRecord`) accepts it and `translateView`
    *    serves it. A section without a `name` has no key there and keeps its
    *    authored text in every locale.
-   *  - **A metadata-editing form** (`defineForm({ schemaId })`):
+   *  - **A metadata-editing form** (`defineMetadataForm({ schemaId })`):
    *    `metadataForms.<type>.sections.<name>`, read by
    *    `resolveMetadataFormLabels`. A section without a `name` is looked up
    *    there under a slug of its `label`.
@@ -5363,6 +5403,26 @@ const FORM_VIEW_DRAWER_WIDTH_RETIRED =
   + 'bucket, and the React `ObjectForm` block keeps its own `drawerWidth` prop for the drawer it opens. '
   + FORM_VIEW_TYPE_RETIRED_FIX;
 
+// [#36544] `modalSize` (ADR-0049 enforce-or-remove; seat ruling on the card:
+// retire). Its one form-view reader was the console's New / Edit record
+// dialog, and since #36425 that dialog loads no form view: it lays the record
+// out by the object's field groups and chooses its own size. A named or public
+// form opens on a page of its own (`/forms/NAME`), never in a dialog, and no
+// server surface reads the key, so a stored `modalSize: 'lg'` saved, served and
+// changed nothing. The one modal that reads a `modalSize` is the container the
+// React `ObjectForm` block opens with `formType='modal'`, and that block keeps
+// the prop as its own (`react-blocks.ts` overlay; the `object-form` page
+// block's `ObjectFormPropsSchema` declares it too). The
+// `form-view-modal-size-removed` conversion (ADR-0087 D2) strips it from
+// stored rows and sources. Declared with `//` on purpose, as above.
+const FORM_VIEW_MODAL_SIZE_RETIRED =
+  '`view.form.modalSize` was removed in @objectstack/spec 19.0.0 (ADR-0049) — no form view opens in a '
+  + 'dialog, so nothing reads it from a form view. Delete the key: the console\'s New and Edit dialogs lay '
+  + 'a record out by the object\'s `fieldGroups` and choose their own size, a form opened by name gets a '
+  + 'page of its own, and the React `ObjectForm` block keeps its own `modalSize` prop for the modal it '
+  + 'opens with `formType=\'modal\'`. '
+  + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+
 // Form-view `layout` retired-value prescriptions (#20221, ADR-0049
 // enforce-or-remove). Declared with `//` on purpose — the
 // `LIST_VIEW_EXPORT_PDF_RETIRED` placement note applies here too. An
@@ -5389,6 +5449,147 @@ const FORM_VIEW_LAYOUT_RETIRED: ReadonlyMap<string, string> = new Map([
     + "('vertical' is the renderer default). "
     + 'Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.'],
 ]);
+
+/**
+ * The cross-field rules of a form body: the section, wizard-step and
+ * field-predicate checks {@link FormViewSchema} runs. A named function so the
+ * `form` metadata type ({@link FormSchema}, ADR-0159 D2), whose body IS a form
+ * view's, attaches this same binding instead of a copy.
+ */
+function checkFormViewBody(view: any, ctx: z.RefinementCtx): void {
+  // Section-level checks. `.extend()` keeps this refinement (zod 4 attaches
+  // refinements to the schema), so the flattened runtime-overlay variant in
+  // ViewMetadataSchema enforces it too. [#27155] The split-only `pane` check
+  // that used to open this loop is gone: `pane` is a `retiredKey()` tombstone
+  // now, refused on every form type at the section itself.
+  //
+  // ⚠️ This refinement runs BEFORE the `.overwrite()` fold — see
+  // {@link foldFormGroupsIntoSections} — so every check here must keep
+  // reading BOTH buckets (`sections` AND the legacy `groups` alias).
+  for (const [key, sections] of [['sections', view.sections], ['groups', view.groups]] as const) {
+    sections?.forEach((section: any, index: number) => {
+      // The `features.*` scope-root exclusion (ruled 2026-08-27, objectui#6262
+      // — see {@link checkFormViewPredicateFeaturesRoot}): every predicate
+      // this form view carries — section-level, field-level at any depth,
+      // per-option — is refused when it names the root that is unbound on the
+      // standalone form routes. Runs on every form `type`.
+      const sectionRefusal = checkFormViewPredicateFeaturesRoot(section?.visibleWhen);
+      if (sectionRefusal) {
+        ctx.addIssue({ code: 'custom', path: [key, index, 'visibleWhen'], message: sectionRefusal });
+      }
+      section?.fields?.forEach((field: any, fieldIndex: number) => {
+        refineFormFieldFeaturesRoot(field, [key, index, 'fields', fieldIndex], ctx);
+      });
+      // [#13704] Wizard steps carry no predicate slot and do not collapse —
+      // objectui#6237's ruled `FormSectionConfig` split ("WizardForm steps =
+      // No"), upgraded from a renderer fact to a parse refusal (#13622 D2/T2,
+      // ruled 2026-08-31). Breadth is ruled NARROW: exactly this step-key
+      // family — no per-type presentation-key matrix.
+      //
+      // Post-parse observability decides the spellings checked here: the
+      // retired `visibleOn` never reaches this refinement (its tombstone on
+      // `FormSectionSchema` refuses it at the section, #23543 F4), so the
+      // canonical key is the one spelling to check. `collapsible` /
+      // `collapsed` carry `.default(false)`, so an authored `false` is
+      // indistinguishable from the default here — and needs no refusal: it
+      // declares exactly the behavior a wizard delivers. Only `true` declares
+      // behavior a wizard step does not have.
+      if (view.type === 'wizard' && section != null) {
+        if (section.visibleWhen != null) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [key, index, 'visibleWhen'],
+            message:
+              '`visibleWhen` on a wizard step is refused: wizard steps carry no predicate slot '
+              + '— steps are entered in array order behind the step gate, '
+              + 'never conditionally. Put the predicate on the fields inside the step, or use a '
+              + '`simple`/`tabbed` form for section-level visibility.',
+          });
+        }
+        for (const collapseKey of ['collapsible', 'collapsed'] as const) {
+          if (section[collapseKey] === true) {
+            ctx.addIssue({
+              code: 'custom',
+              path: [key, index, collapseKey],
+              message:
+                `\`${collapseKey}\` on a wizard step is refused: wizard steps do not collapse — `
+                + 'the wizard shows exactly the current step. Remove the key; collapsible '
+                + 'grouping belongs to `simple`/`tabbed` sections.',
+            });
+          }
+        }
+        // [#13855] The field-group REFERENCE form is refused on a wizard step
+        // for the same reason the two refusals above exist, one layer back: a
+        // `fieldGroups` entry carries `visibleWhen` and `collapse`, and
+        // `deriveFieldGroupLayout` passes both through to the derived section.
+        // Accepting `group` here would hand a wizard step exactly the predicate
+        // and collapse state #13704 just finished refusing — reached through
+        // the object's declaration instead of the step's own keys, so the
+        // refusals above would report clean while the behaviour arrived anyway.
+        // The section schema cannot see the group (that is cross-schema), so
+        // the honest answer at parse is to refuse the reference on this form
+        // type, not to guess what the group declares.
+        //
+        // Deliberately the CONSERVATIVE direction: a wizard step whose group
+        // declares neither key is legal metadata this refuses today, and
+        // allowing it later (once the renderer half lands and a ruling covers a
+        // derived predicate on a step) is additive.
+        if (section.group != null) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [key, index, 'group'],
+            message:
+              '`group` on a wizard step is refused: a field group carries `visibleWhen` and '
+              + '`collapse`, and `deriveFieldGroupLayout` passes both through to the section it '
+              + 'derives — neither of which a wizard step has a slot for (steps are entered in '
+              + 'array order behind the step gate, and the wizard shows exactly the current step). '
+              + 'Enumerate the step with `fields: [...]`, or use a `simple`/`tabbed` form to '
+              + 'inherit the group.',
+          });
+        }
+      }
+    });
+  }
+  // [#13704] A wizard must declare its steps (#13622 D7, ruled 2026-08-31).
+  // Before this refusal, `type: 'wizard'` with absent/empty `sections`
+  // silently fell back to plain simple rendering (objectui RecordFormPage's
+  // conditional spread + ObjectForm's `sections?.length` guard) — the
+  // accepted-but-ignored shape. ⛔ No "at least 2 steps" floor: a one-step
+  // wizard is legal and renders.
+  //
+  // Scoped to the doors where the body claims to be a COMPLETE authored form
+  // view (`ViewSchema.form` / `formViews`, the ViewItem config arms). The
+  // flattened runtime-overlay member (`FormViewOverlayWireSchema` =
+  // `.extend(flattenedViewOverlayFields()).strip()`) is exempt: an overlay is
+  // a partial patch over a shadowed registry entry — `{ type: 'wizard' }`
+  // beside the required `object`+`viewKind` binding, with `sections` supplied
+  // by the base view, is its load-bearing round-trip shape (#7025 pins that
+  // membership; moving it needs its own ruling, per #7741's precedent). The
+  // extension's required `viewKind` is the structural marker of that door: on
+  // THIS strict shape the key can never be present (unknown keys are refused
+  // before acceptance), so reading it distinguishes the doors mechanically.
+  // The step-KEY refusals above run on every door on purpose — they fire only
+  // on a key the author wrote, which is never a partial-overlay artifact.
+  if (view.type === 'wizard' && typeof (view as { viewKind?: unknown }).viewKind !== 'string') {
+    // Mirror `foldFormGroupsIntoSections`' precedence exactly (`sections`
+    // wins even when empty), and report at the bucket the author wrote —
+    // canonical `sections` when neither bucket is present.
+    const steps = view.sections !== undefined ? view.sections : view.groups;
+    if (steps === undefined || steps.length === 0) {
+      const authoredKey =
+        view.sections !== undefined ? 'sections' : view.groups !== undefined ? 'groups' : 'sections';
+      ctx.addIssue({
+        code: 'custom',
+        path: [authoredKey],
+        message:
+          "A `type: 'wizard'` form view must declare its steps: `"
+          + authoredKey + '` is ' + (steps === undefined ? 'absent' : 'empty')
+          + ', and the wizard would silently render as a plain simple form. Declare at least one '
+          + 'step — `sections: [{ label, fields: [...] }]`; sections ARE the steps, in array order.',
+      });
+    }
+  }
+}
 
 /**
  * Form View Schema
@@ -5519,16 +5720,17 @@ export const FormViewSchema = lazySchema(() => strictObject({
   /** [#29012] RETIRED — {@link FORM_VIEW_DRAWER_WIDTH_RETIRED}. */
   drawerWidth: retiredKey(FORM_VIEW_DRAWER_WIDTH_RETIRED),
   /**
-   * Size bucket of the dialog a caller opens this form in. [#36425] The
-   * console's New / Edit dialog no longer reads a form view, so it is not that
-   * caller: it sizes itself. Its liveness verdict is re-audited on #36544.
+   * [#36544] RETIRED — {@link FORM_VIEW_MODAL_SIZE_RETIRED}. Inert on a form
+   * view since the console's New / Edit dialog stopped loading one (#36425);
+   * the React `ObjectForm` block declares its own `modalSize` in its overlay
+   * (`react-blocks.ts`).
    */
-  modalSize: z.enum(['sm', 'default', 'lg', 'xl', 'full']).optional().describe("Size bucket of the dialog a caller opens this form in: the console's New / Edit dialog, or the modal container of the React `ObjectForm` block (formType 'modal')"),
+  modalSize: retiredKey(FORM_VIEW_MODAL_SIZE_RETIRED),
 
   /**
    * Data Source Configuration. NOT removed in the #3896 sweep despite the
    * ledger's dead verdict — the removal attempt broke the build and thereby
-   * re-verified the entry: `defineForm` (below) writes
+   * re-verified the entry: `defineMetadataForm` (below) writes
    * `data: { provider: 'schema', schemaId }` onto EVERY metadata form, and
    * `metadata-protocol` serves it to the metadata-admin pipeline. The
    * record-form provider values (`object`/`value`) may still be unread — that
@@ -5740,140 +5942,7 @@ export const FormViewSchema = lazySchema(() => strictObject({
   defaults: z.record(z.string(), z.unknown()).optional()
     .describe('Initial field values for create-mode forms (folded into ObjectUI ObjectForm initial values;).'),
 
-}).superRefine((view, ctx) => {
-  // Section-level checks. `.extend()` keeps this refinement (zod 4 attaches
-  // refinements to the schema), so the flattened runtime-overlay variant in
-  // ViewMetadataSchema enforces it too. [#27155] The split-only `pane` check
-  // that used to open this loop is gone: `pane` is a `retiredKey()` tombstone
-  // now, refused on every form type at the section itself.
-  //
-  // ⚠️ This refinement runs BEFORE the `.overwrite()` fold — see
-  // {@link foldFormGroupsIntoSections} — so every check here must keep
-  // reading BOTH buckets (`sections` AND the legacy `groups` alias).
-  for (const [key, sections] of [['sections', view.sections], ['groups', view.groups]] as const) {
-    sections?.forEach((section, index) => {
-      // The `features.*` scope-root exclusion (ruled 2026-08-27, objectui#6262
-      // — see {@link checkFormViewPredicateFeaturesRoot}): every predicate
-      // this form view carries — section-level, field-level at any depth,
-      // per-option — is refused when it names the root that is unbound on the
-      // standalone form routes. Runs on every form `type`.
-      const sectionRefusal = checkFormViewPredicateFeaturesRoot(section?.visibleWhen);
-      if (sectionRefusal) {
-        ctx.addIssue({ code: 'custom', path: [key, index, 'visibleWhen'], message: sectionRefusal });
-      }
-      section?.fields?.forEach((field, fieldIndex) => {
-        refineFormFieldFeaturesRoot(field, [key, index, 'fields', fieldIndex], ctx);
-      });
-      // [#13704] Wizard steps carry no predicate slot and do not collapse —
-      // objectui#6237's ruled `FormSectionConfig` split ("WizardForm steps =
-      // No"), upgraded from a renderer fact to a parse refusal (#13622 D2/T2,
-      // ruled 2026-08-31). Breadth is ruled NARROW: exactly this step-key
-      // family — no per-type presentation-key matrix.
-      //
-      // Post-parse observability decides the spellings checked here: the
-      // retired `visibleOn` never reaches this refinement (its tombstone on
-      // `FormSectionSchema` refuses it at the section, #23543 F4), so the
-      // canonical key is the one spelling to check. `collapsible` /
-      // `collapsed` carry `.default(false)`, so an authored `false` is
-      // indistinguishable from the default here — and needs no refusal: it
-      // declares exactly the behavior a wizard delivers. Only `true` declares
-      // behavior a wizard step does not have.
-      if (view.type === 'wizard' && section != null) {
-        if (section.visibleWhen != null) {
-          ctx.addIssue({
-            code: 'custom',
-            path: [key, index, 'visibleWhen'],
-            message:
-              '`visibleWhen` on a wizard step is refused: wizard steps carry no predicate slot '
-              + '— steps are entered in array order behind the step gate, '
-              + 'never conditionally. Put the predicate on the fields inside the step, or use a '
-              + '`simple`/`tabbed` form for section-level visibility.',
-          });
-        }
-        for (const collapseKey of ['collapsible', 'collapsed'] as const) {
-          if (section[collapseKey] === true) {
-            ctx.addIssue({
-              code: 'custom',
-              path: [key, index, collapseKey],
-              message:
-                `\`${collapseKey}\` on a wizard step is refused: wizard steps do not collapse — `
-                + 'the wizard shows exactly the current step. Remove the key; collapsible '
-                + 'grouping belongs to `simple`/`tabbed` sections.',
-            });
-          }
-        }
-        // [#13855] The field-group REFERENCE form is refused on a wizard step
-        // for the same reason the two refusals above exist, one layer back: a
-        // `fieldGroups` entry carries `visibleWhen` and `collapse`, and
-        // `deriveFieldGroupLayout` passes both through to the derived section.
-        // Accepting `group` here would hand a wizard step exactly the predicate
-        // and collapse state #13704 just finished refusing — reached through
-        // the object's declaration instead of the step's own keys, so the
-        // refusals above would report clean while the behaviour arrived anyway.
-        // The section schema cannot see the group (that is cross-schema), so
-        // the honest answer at parse is to refuse the reference on this form
-        // type, not to guess what the group declares.
-        //
-        // Deliberately the CONSERVATIVE direction: a wizard step whose group
-        // declares neither key is legal metadata this refuses today, and
-        // allowing it later (once the renderer half lands and a ruling covers a
-        // derived predicate on a step) is additive.
-        if (section.group != null) {
-          ctx.addIssue({
-            code: 'custom',
-            path: [key, index, 'group'],
-            message:
-              '`group` on a wizard step is refused: a field group carries `visibleWhen` and '
-              + '`collapse`, and `deriveFieldGroupLayout` passes both through to the section it '
-              + 'derives — neither of which a wizard step has a slot for (steps are entered in '
-              + 'array order behind the step gate, and the wizard shows exactly the current step). '
-              + 'Enumerate the step with `fields: [...]`, or use a `simple`/`tabbed` form to '
-              + 'inherit the group.',
-          });
-        }
-      }
-    });
-  }
-  // [#13704] A wizard must declare its steps (#13622 D7, ruled 2026-08-31).
-  // Before this refusal, `type: 'wizard'` with absent/empty `sections`
-  // silently fell back to plain simple rendering (objectui RecordFormPage's
-  // conditional spread + ObjectForm's `sections?.length` guard) — the
-  // accepted-but-ignored shape. ⛔ No "at least 2 steps" floor: a one-step
-  // wizard is legal and renders.
-  //
-  // Scoped to the doors where the body claims to be a COMPLETE authored form
-  // view (`ViewSchema.form` / `formViews`, the ViewItem config arms). The
-  // flattened runtime-overlay member (`FormViewOverlayWireSchema` =
-  // `.extend(flattenedViewOverlayFields()).strip()`) is exempt: an overlay is
-  // a partial patch over a shadowed registry entry — `{ type: 'wizard' }`
-  // beside the required `object`+`viewKind` binding, with `sections` supplied
-  // by the base view, is its load-bearing round-trip shape (#7025 pins that
-  // membership; moving it needs its own ruling, per #7741's precedent). The
-  // extension's required `viewKind` is the structural marker of that door: on
-  // THIS strict shape the key can never be present (unknown keys are refused
-  // before acceptance), so reading it distinguishes the doors mechanically.
-  // The step-KEY refusals above run on every door on purpose — they fire only
-  // on a key the author wrote, which is never a partial-overlay artifact.
-  if (view.type === 'wizard' && typeof (view as { viewKind?: unknown }).viewKind !== 'string') {
-    // Mirror `foldFormGroupsIntoSections`' precedence exactly (`sections`
-    // wins even when empty), and report at the bucket the author wrote —
-    // canonical `sections` when neither bucket is present.
-    const steps = view.sections !== undefined ? view.sections : view.groups;
-    if (steps === undefined || steps.length === 0) {
-      const authoredKey =
-        view.sections !== undefined ? 'sections' : view.groups !== undefined ? 'groups' : 'sections';
-      ctx.addIssue({
-        code: 'custom',
-        path: [authoredKey],
-        message:
-          "A `type: 'wizard'` form view must declare its steps: `"
-          + authoredKey + '` is ' + (steps === undefined ? 'absent' : 'empty')
-          + ', and the wizard would silently render as a plain simple form. Declare at least one '
-          + 'step — `sections: [{ label, fields: [...] }]`; sections ARE the steps, in array order.',
-      });
-    }
-  }
-}).overwrite(foldFormGroupsIntoSections));
+}).superRefine(checkFormViewBody).overwrite(foldFormGroupsIntoSections));
 
 /**
  * Object-scoped user filters (ADR-0047 amendment, framework #2679 / objectui #2338).
@@ -6391,7 +6460,7 @@ type ViewItemWireArmShape<K extends 'list' | 'form', C extends z.ZodTypeAny> = {
  * the measured incident).
  */
 const VIEW_COLUMN_STATE_RETIRED =
-  '`view.columnState` was removed in @objectstack/spec 18.7.0 (ADR-0049 enforce-or-remove) — it held one '
+  '`view.columnState` was removed in @objectstack/spec 19.0.0 (ADR-0049 enforce-or-remove) — it held one '
   + 'column order and set of widths on a shared view row; nothing writes it any more, and a stored layout is '
   + 'no longer applied, so every reader sees the view\'s own column order and widths. The console keeps '
   + 'column widths in each reader\'s browser and saves a column order into the view itself. '
@@ -6683,6 +6752,138 @@ export const ViewItemWireSchema: z.ZodDiscriminatedUnion<[
  */
 export function defineViewItem(config: z.input<typeof ViewItemSchema>): ViewItem {
   return ViewItemSchema.parse(config);
+}
+
+// ───────────────────────────────────────────────────────────────────────────
+// The `form` metadata type (ADR-0159)
+// ───────────────────────────────────────────────────────────────────────────
+
+/**
+ * [ADR-0159 D2] The prescription a `data` key on a `form` item answers with. A
+ * `form` item's object binding has ONE rung, its `object`; the four-rung
+ * resolution of an old-shape form ({@link anonymousFormObjectName}) lives only
+ * inside {@link projectViewForms}. A form bound to a JSON Schema
+ * (`data.provider: 'schema'`) is a Studio metadata form
+ * ({@link defineMetadataForm}), not a `form` item.
+ */
+const FORM_ITEM_DATA_REFUSED =
+  'A form item is bound with `object`, never with `data` (ADR-0159 D2): remove `data` and set `object` to the '
+  + 'object the form submits into; the name\'s prefix is that object (`OBJECT.KEY`). A form bound to a JSON '
+  + 'Schema is a Studio metadata form (`defineMetadataForm`), not a `form` item.';
+
+/** [ADR-0159 D2] The view-item keys a `form` item does not carry, each with what to do instead. */
+const FORM_ITEM_GUIDANCE = {
+  data: FORM_ITEM_DATA_REFUSED,
+  viewKind: 'A form item has no `viewKind`: the `form` type is the discriminator (ADR-0159 D2). Remove the key.',
+  config: 'A form item carries its body at the top level, not under `config` (ADR-0159 D2, question 5): move '
+    + 'the keys of `config` up beside `name` and `object`.',
+  isDefault: 'A form item has no `isDefault`: the object\'s record create and edit form is its `fieldGroups`, '
+    + 'never a `form` item (ADR-0159 D1). Remove the key.',
+  order: 'A form item has no `order`: forms are not in the view switcher (ADR-0159 D2). Remove the key.',
+  scope: 'A form item has no `scope`: the registry\'s provenance already says package or runtime (ADR-0159 D2). '
+    + 'Remove the key.',
+} as const;
+
+/**
+ * [ADR-0159 D3] The part of a `form` item's name before its last segment must
+ * equal its `object`: `crm_lead.web_to_lead` is a form of `crm_lead`. The view
+ * item never enforced it; the `form` type does from its first release. Applied
+ * to AUTHORED items only: a form the projection reads out of an old shape
+ * ({@link projectViewForms}) is served under the name it is served under today
+ * and is never parsed by {@link FormSchema} (ADR-0159 D5).
+ */
+export function checkFormItemNamePrefix(
+  form: { name?: unknown; object?: unknown },
+  ctx: z.RefinementCtx,
+): void {
+  if (typeof form.name !== 'string' || typeof form.object !== 'string') return;
+  const cut = form.name.lastIndexOf('.');
+  if (cut <= 0) return; // the name grammar refuses a name with no dot
+  const prefix = form.name.slice(0, cut);
+  if (prefix === form.object) return;
+  ctx.addIssue({
+    code: 'custom',
+    path: ['name'],
+    message:
+      `The form name '${form.name}' names the object '${prefix}', but the form is bound to '${form.object}' `
+      + '(ADR-0159 D3): a form is named `OBJECT.KEY` after the object it submits into. Rename it '
+      + `'${form.object}.${form.name.slice(cut + 1)}', or bind it to '${prefix}'.`,
+  });
+}
+
+/**
+ * [ADR-0159 D2] The body keys of a `form` item: every key of
+ * {@link FormViewSchema}'s shape BY REFERENCE (never transcribed), less
+ * `data`, which a `form` item does not author (the object binding is
+ * `object`).
+ */
+function formItemBodyShape() {
+  const { data: _data, ...body } = FormViewSchema.shape;
+  return body;
+}
+
+/**
+ * [ADR-0159 D2] A `form` metadata item: a named form with a consumer — a public
+ * form (it declares `sharing.publicLink`) or a form an action of
+ * `type: 'form'` opens. Its name is `OBJECT.KEY`, the name the form is served
+ * under (D3); it is bound to one object by `object`; and its body is a form
+ * view's, at the top level (ruled question 5: no `config` wrapper).
+ *
+ * - One Zod source: the body keys are {@link FormViewSchema}'s shape, by
+ *   reference, and its cross-field rules are the same binding
+ *   (`checkFormViewBody`, then the `groups` fold).
+ * - Not carried over from the view item: `viewKind`, `config`, `isDefault`,
+ *   `order` and `scope` — each refused by name with its prescription.
+ * - `data` is refused by name: bind the form with `object`.
+ * - `object` must name an object the package can reference; that is judged
+ *   where a view's object is judged (`os validate`, publish), not here.
+ *
+ * A record create or edit form is NOT a `form` item (ADR-0159 D1): it is the
+ * object's `fieldGroups`.
+ */
+export const FormSchema = lazySchema(() => strictObject({
+  surface: 'this form',
+  history: VIEW_HISTORY,
+  guidance: FORM_ITEM_GUIDANCE,
+}, {
+  name: ViewItemNameSchema.describe('The form\'s name, `OBJECT.KEY` (ADR-0159 D3): the name it is served under, the target of an action of `type: \'form\'`, and the key a declared override names. The part before the last segment is the form\'s `object`.'),
+  object: SnakeCaseIdentifierSchema.describe('The object the form submits into — its one binding (ADR-0159 D2). It must name an object the package can reference.'),
+  label: I18nLabelSchema.optional().describe('The form\'s name in lists (Setup, Studio). When absent a surface shows `title`, then the name.'),
+  ...formItemBodyShape(),
+  protection: ProtectionSchema.optional().describe('Package author protection block — lock policy for this form.'),
+  // ADR-0010 — runtime protection envelope (internal — set by the loader).
+  ...MetadataProtectionFields,
+  // ADR-0146 D2 / ADR-0159 D4 — the override declaration (authored; travels with the item).
+  ...OverrideDeclarationFields,
+})
+  .superRefine(checkFormViewBody)
+  .superRefine(checkFormItemNamePrefix)
+  .overwrite(foldFormGroupsIntoSections));
+
+/** A `form` metadata item as authored (ADR-0159). */
+export type Form = z.input<typeof FormSchema>;
+/** Post-parse shape of {@link Form} — defaults applied, the `groups` alias folded. */
+export type FormParsed = z.infer<typeof FormSchema>;
+
+/**
+ * Type-safe factory for a `form` metadata item (ADR-0159, ruled question 1 = A):
+ * the item a stack lists under `forms: [...]`, one per `*.form.ts` module.
+ * Validates at authoring time.
+ *
+ * @example
+ * ```ts
+ * export const webToLead = defineForm({
+ *   name: 'crm_lead.web_to_lead',
+ *   object: 'crm_lead',
+ *   label: 'Web to lead',
+ *   title: 'Contact us',
+ *   sections: [{ fields: [{ field: 'name' }, { field: 'email' }] }],
+ *   sharing: { enabled: true, allowAnonymous: true, publicLink: '/forms/contact-us' },
+ * });
+ * ```
+ */
+export function defineForm(config: z.input<typeof FormSchema>): FormParsed {
+  return FormSchema.parse(config);
 }
 
 // ───────────────────────────────────────────────────────────────────────────
@@ -8221,14 +8422,203 @@ export function expandViewContainer(object: string, container: any): ExpandedVie
   return expandViewContainerWithDiagnostics(object, container).items;
 }
 
+// ───────────────────────────────────────────────────────────────────────────
+// [ADR-0159 D5] The projection of the three old form shapes into `form` items
+// ───────────────────────────────────────────────────────────────────────────
+
+/**
+ * The read-envelope mark of a `form` item the projection read out of an old
+ * shape ({@link projectViewForms}): a surface can say "defined in a view" and
+ * offer the move (ADR-0159 D5). It names the shape: `'view'`.
+ */
+export const PROJECTED_FORM_SOURCE_KEY = '_formDefinedIn' as const;
+
+/** One `form` item a `view` body carries (ADR-0159 D5). */
+export interface ProjectedFormItem {
+  /** The name the form is served under today: a stored item's own `name`, or the name `expandViewContainer` gives a container's form. */
+  name: string;
+  /** The object the form submits into, by today's four-rung resolution ({@link anonymousFormObjectName}). */
+  object: string;
+  /** The form body, unchanged, at the top level (ruled question 5), plus the item's own `label`, `overrides` and envelope. */
+  [key: string]: unknown;
+}
+
+/** What one `view` body carries, as the `form` type reads it (ADR-0159 D5, D6 rule 7). */
+export interface ViewFormProjection {
+  /** The form items the body carries, under the names they are served as today, in scan order. */
+  forms: ProjectedFormItem[];
+  /** The names the body writes a LIST at — an item, or a container's expansion. A list is not a form (D3). */
+  lists: string[];
+  /**
+   * Set when the body carries form content the projection cannot turn into
+   * items (D6 rule 7): a `form` or `formViews` that is not an object, a
+   * `formViews` entry that is not one, a `viewKind: 'form'` item with no
+   * `config` object, or a container whose expansion throws. `links` are the
+   * `sharing.publicLink` values the content names, normalised to slugs: a
+   * reader treats each as withdrawn.
+   */
+  unreadable?: { reason: string; links: string[] };
+}
+
+/** The `view`-item keys that travel onto a projected `form` item beside its body. */
+const PROJECTED_ITEM_KEYS = ['label', 'overrides', 'protection', '_lock', '_lockReason', '_lockSource', '_packageId', '_packageVersion', '_provenance'] as const;
+
+/** Every `sharing.publicLink` slug a value names, at any depth (rule 7's "the links it names"). */
+function namedPublicLinks(value: unknown, out: Set<string> = new Set(), depth = 0): string[] {
+  if (depth > 12 || value === null || typeof value !== 'object') return [...out];
+  if (Array.isArray(value)) {
+    for (const v of value) namedPublicLinks(v, out, depth + 1);
+    return [...out];
+  }
+  const rec = value as Record<string, unknown>;
+  const sharing = rec.sharing;
+  if (sharing && typeof sharing === 'object' && typeof (sharing as Record<string, unknown>).publicLink === 'string') {
+    const link = (sharing as Record<string, unknown>).publicLink as string;
+    if (link) out.add(publicFormSlug(link));
+  }
+  for (const [k, v] of Object.entries(rec)) if (k !== 'sharing') namedPublicLinks(v, out, depth + 1);
+  return [...out];
+}
+
+function projectedItem(
+  name: string,
+  object: string,
+  body: Record<string, unknown>,
+  carrier: Record<string, unknown>,
+): ProjectedFormItem {
+  const item: ProjectedFormItem = { ...body, name, object };
+  for (const key of PROJECTED_ITEM_KEYS) {
+    if (carrier[key] !== undefined && item[key] === undefined) item[key] = carrier[key];
+  }
+  // A view item's own audience gate travels with it: a caller refused the
+  // form at `/meta/view/NAME` is refused it at `/meta/form/NAME` (card ② item 2).
+  const own = Array.isArray(carrier.requiredPermissions) ? carrier.requiredPermissions : [];
+  if (own.length > 0) {
+    const inner = Array.isArray(body.requiredPermissions) ? body.requiredPermissions : [];
+    item.requiredPermissions = [...new Set([...own, ...inner])];
+  }
+  item[PROJECTED_FORM_SOURCE_KEY] = 'view';
+  return item;
+}
+
+/**
+ * [ADR-0159 D5] THE projection: turn one `view` body into the `form` items it
+ * carries — the container's `form`, each `formViews` entry, and a
+ * `viewKind: 'form'` item's `config` — and the names it writes a list at.
+ *
+ * It is the ONLY reader of the old shapes for form content: the loader, the
+ * stored-row read, the anonymous doors, the withdrawal judgement and the lint
+ * call it, and none re-reads `formViews` by hand.
+ *
+ * - A projected item takes the name it is served under today (a stored item's
+ *   own `name`; for a container, the name {@link expandViewContainerWithDiagnostics}
+ *   gives it), `object` from today's four-rung resolution
+ *   ({@link anonymousFormObjectName}), and its body UNCHANGED, lifted to the top
+ *   level (ruled question 5). It is marked {@link PROJECTED_FORM_SOURCE_KEY}.
+ * - ⛔ A projected item is never parsed by {@link FormSchema}: the authored-only
+ *   refusals (`data` by name, the name's prefix equal to `object`) are not
+ *   applied to it, because the view item never enforced them (D3) and nothing an
+ *   author wrote stops loading.
+ * - A body it cannot turn into items at all is `unreadable` (D6 rule 7), with
+ *   the links it names; never an item that fails an authored-`form` refusal.
+ *
+ * Pure: no I/O, no registry, no module-load work.
+ */
+export function projectViewForms(body: unknown, options: { object?: string } = {}): ViewFormProjection {
+  const out: ViewFormProjection = { forms: [], lists: [] };
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return out;
+  const v = body as Record<string, any>;
+  const unreadable = (reason: string, content: unknown): ViewFormProjection => ({
+    forms: [],
+    lists: out.lists,
+    unreadable: { reason, links: namedPublicLinks(content) },
+  });
+  if (isAggregatedViewContainer(v)) {
+    if (v.form !== undefined && v.form !== null && (typeof v.form !== 'object' || Array.isArray(v.form))) {
+      return unreadable('the container\'s `form` is not an object', { form: v.form, formViews: v.formViews });
+    }
+    if (v.formViews !== undefined && v.formViews !== null) {
+      if (typeof v.formViews !== 'object' || Array.isArray(v.formViews)) {
+        return unreadable('the container\'s `formViews` is not an object', { form: v.form, formViews: v.formViews });
+      }
+      for (const [key, entry] of Object.entries(v.formViews)) {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+          return unreadable(`the container's \`formViews.${key}\` is not an object`, { form: v.form, formViews: v.formViews });
+        }
+      }
+    }
+    // The object the loaders and the runtime door expand the container under
+    // (`deriveViewContainerObject`), so the projected names are the served ones.
+    const object = deriveViewContainerObject(v) ?? options.object;
+    if (object === undefined) return unreadable('the container names no object', { form: v.form, formViews: v.formViews });
+    let expanded: ExpandedViewItem[];
+    try {
+      expanded = expandViewContainerWithDiagnostics(object, v).items;
+    } catch (err) {
+      return unreadable(`the container cannot be expanded (${err instanceof Error ? err.message : String(err)})`, { form: v.form, formViews: v.formViews });
+    }
+    for (const item of expanded) {
+      if (item.viewKind !== 'form') {
+        out.lists.push(item.name);
+        continue;
+      }
+      const config = (item.config ?? {}) as Record<string, unknown>;
+      const carrier: Record<string, unknown> = { ...v, label: item.label };
+      // The doors read a container's forms as the items it expands to, so the
+      // four rungs are asked of the expanded item: the form's own
+      // `data.object`, else the object the container expands under.
+      out.forms.push(projectedItem(item.name, anonymousFormObjectName({ object: item.object }, config) ?? item.object, config, carrier));
+    }
+    return out;
+  }
+  const name = typeof v.name === 'string' && v.name ? v.name : undefined;
+  if (v.viewKind === 'form') {
+    if (!v.config || typeof v.config !== 'object' || Array.isArray(v.config)) {
+      return unreadable('a `viewKind: \'form\'` item carries no `config` object', v);
+    }
+    if (name === undefined) return unreadable('a `viewKind: \'form\'` item names no `name`', v.config);
+    const object = anonymousFormObjectName(v, v.config);
+    if (typeof object !== 'string' || !object) return unreadable('a `viewKind: \'form\'` item names no object', v.config);
+    out.forms.push(projectedItem(name, object, v.config as Record<string, unknown>, v));
+    return out;
+  }
+  if (name !== undefined) out.lists.push(name);
+  return out;
+}
+
+/**
+ * [ADR-0159 D5] Every `form` item a set of `view` bodies carries, one per name
+ * in scan order (the first body that projects a name keeps it): the source
+ * half of the `form` read for one package's old shapes. A container comes
+ * before the items it expands, so the four-rung `object` is the container's.
+ */
+export function projectedFormsOf(bodies: ReadonlyArray<unknown>): ProjectedFormItem[] {
+  const seen = new Set<string>();
+  const out: ProjectedFormItem[] = [];
+  const ordered = [...bodies].sort((a, b) => Number(!isAggregatedViewContainer(a)) - Number(!isAggregatedViewContainer(b)));
+  for (const body of ordered) {
+    for (const form of projectViewForms(body).forms) {
+      if (seen.has(form.name)) continue;
+      seen.add(form.name);
+      out.push(form);
+    }
+  }
+  return out;
+}
+
 /**
  * Type-safe factory for a standalone {@link FormView} bound to a JSON Schema
  * rather than to an ObjectQL object.
  *
- * Use this for forms that edit **metadata** (e.g. `report.form.ts`,
- * `dashboard.form.ts`), **action inputs**, or **flow screens** — anywhere the
+ * Use this for forms that edit **metadata** (e.g. `report.metadata-form.ts`,
+ * `dashboard.metadata-form.ts`), **action inputs**, or **flow screens** — anywhere the
  * data shape is described by a Zod-derived JSON Schema instead of an Object
  * field set.
+ *
+ * Named `defineForm` until ADR-0159 (question 1, ruled A): that name belongs to
+ * the `form` metadata type's factory, so this Studio helper is
+ * `defineMetadataForm` and its modules are `*.metadata-form.ts`, after the
+ * `metadataForms` translation family they feed.
  *
  * The returned FormView is validated at definition time; the runtime form
  * renderer (`@object-ui/plugin-form`) inspects `data.provider === 'schema'`
@@ -8244,7 +8634,7 @@ export function expandViewContainer(object: string, container: any): ExpandedVie
  *
  * @example
  * ```ts
- * export const reportForm = defineForm({
+ * export const reportForm = defineMetadataForm({
  *   schemaId: 'report',
  *   type: 'tabbed',
  *   sections: [
@@ -8263,7 +8653,7 @@ export function expandViewContainer(object: string, container: any): ExpandedVie
  * });
  * ```
  */
-export function defineForm(
+export function defineMetadataForm(
   config: Omit<z.input<typeof FormViewSchema>, 'data'> & { schemaId: string },
 ): FormViewParsed {
   const { schemaId, ...rest } = config;
@@ -8273,7 +8663,7 @@ export function defineForm(
   });
   if (parsed.success) return parsed.data;
   // The refusal stays an `Error` with a stack, so an uncaught module-load throw
-  // prints its issues and the remedy, with the author's `defineForm(...)` call
+  // prints its issues and the remedy, with the author's `defineMetadataForm(...)` call
   // as the first frame. Two traps, both measured on zod 4.6.1: `new z.ZodError`
   // builds a plain object (no `Error` parent, no `stack`), which node prints as
   // `ZodError { name, message: [Getter/Setter] }`; and zod builds every
@@ -8282,13 +8672,13 @@ export function defineForm(
   // The error is built from issues that already carry the remedy, so its
   // lazily computed `message` holds it whenever it is first read.
   const refusal = new z.ZodRealError(withOptionValueDeriveRemedy(parsed.error.issues));
-  z.core.util.captureStackTrace(refusal, defineForm);
+  z.core.util.captureStackTrace(refusal, defineMetadataForm);
   throw refusal;
 }
 
 /**
  * Type-safe factory for a metadata type's Studio list layout — the list
- * counterpart of {@link defineForm}. It binds the columns to the type's JSON
+ * counterpart of {@link defineMetadataForm}. It binds the columns to the type's JSON
  * Schema (`data.provider === 'schema'`) and validates them against
  * {@link MetadataListViewSchema} at definition time, so a malformed column
  * fails at module load.
@@ -8320,31 +8710,31 @@ export function defineList(
 }
 
 /**
- * [#19678] The remedy {@link defineForm}'s refusal of an unspellable inline
+ * [#19678] The remedy {@link defineMetadataForm}'s refusal of an unspellable inline
  * option `value` carries — ruling 乙 (record 5805845085, narrowing ruling
  * 不动 + 声明): the bound stays, an enum-typed row may still list spellable
  * members inline, and the wall names the derive path for a row whose members
  * cannot be spelled.
  *
- * The refusal itself is `SystemIdentifierSchema`'s grammar message
- * (`shared/identifiers.zod.ts`), reached through `SelectOptionSchema.value`,
+ * The refusal itself is the option-value grammar message
+ * (`SelectOptionValueSchema`, `data/field.zod.ts`), reached through `SelectOptionSchema.value`,
  * which the form face reuses BY REFERENCE (pinned in
  * `form-select-option.test.ts`). That message cannot carry this remedy where it
- * is declared: the same grammar bounds object-field options and three
- * object-storage names, and "derive the members from the served JSON Schema"
- * is true only on a schema-bound form. `defineForm` is exactly that door — it
+ * is declared: the same grammar bounds object-field options and picklist
+ * items, and "derive the members from the served JSON Schema"
+ * is true only on a schema-bound form. `defineMetadataForm` is exactly that door — it
  * stamps `data.provider: 'schema'` on every form it builds — so the remedy is
  * appended here, to the issue that door raises, and nowhere else.
  */
 const FORM_OPTION_VALUE_DERIVE_REMEDY =
-  'An enum member carrying a hyphen, a capital or a single character cannot be a form option '
+  'An enum member carrying a hyphen or a capital cannot be a form option '
   + '`value`, which is a lowercase system identifier. When this row edits a spec enum whose '
   + 'members cannot be spelled as option values, omit `options`: the control derives the '
   + 'members from the served JSON Schema, and their meanings go in `helpText`.';
 
 /**
- * The two issue codes the system-identifier grammar raises on a string: the
- * pattern (`invalid_format`) and the two-character floor (`too_small`).
+ * The two issue codes the option-value grammar raises on a string: the
+ * pattern (`invalid_format`) and the empty-value floor (`too_small`).
  */
 const OPTION_VALUE_GRAMMAR_CODES: ReadonlySet<string> = new Set(['invalid_format', 'too_small']);
 

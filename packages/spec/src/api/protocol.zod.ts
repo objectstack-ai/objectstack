@@ -1530,6 +1530,15 @@ export const DestructiveChangeIssueSchema = lazySchema(() => z.object({
  * state `If-None-Match: *` pins. Both doors of the chain serve it keyed, never
  * the stored content hash.
  *
+ * On the per-item publish door the refusal judges one of two rows, and
+ * `currentVersion` names the row that refused. A refused `If-Match` /
+ * `If-None-Match: *` (`PublishMetaItemRequestSchema.parentVersion`) names the
+ * ACTIVE row's token, pinned back as `If-Match`. A refused draft pin
+ * (`PublishMetaItemRequestSchema.draftVersion`, judged first) names the
+ * DRAFT's current token, pinned back as `draftVersion` in the publish body,
+ * never as `If-Match`; there `null` means no draft is pending any more —
+ * nothing is left to publish (another writer published or discarded it).
+ *
  * Scope: this is the body of the conflicts the four `/meta` item doors answer
  * through the protocol's one conflict builder, which is how each of them
  * answers the repository's refusal. Not described here: a per-item
@@ -1551,8 +1560,11 @@ export const MetadataConflictErrorSchema = lazySchema(() => z.object({
     + 'Send it as `If-Match` to overwrite deliberately (or `If-None-Match: *` '
     + 'when it is `null`), or re-read the item to merge first. A `null` for an '
     + 'item whose read serves `editable: false` prescribes no pin: that item '
-    + 'takes no save. Opaque — echo '
-    + 'it verbatim, never parse it.',
+    + 'takes no save. On the per-item publish door a refused `draftVersion` '
+    + 'names the DRAFT\'s current token instead: send it back as `draftVersion` '
+    + 'in the publish body (never as `If-Match`, which pins the active row), and '
+    + 'there `null` means no draft is pending — nothing is left to publish. '
+    + 'Opaque — echo it verbatim, never parse it.',
   ),
 }));
 
@@ -1636,7 +1648,26 @@ export const PublishMetaItemRequestSchema = lazySchema(() => z.object({
     + '`If-None-Match: *`, which takes `*` alone and never beside `If-Match`), '
     + 'refused 409 when one exists; an ABSENT key is unpinned and promotes over '
     + 'whatever is live, as before. It pins the active row only — which draft is '
-    + 'promoted is the address\'s, as without it.',
+    + 'promoted is the address\'s, as without it; the draft\'s own pin is '
+    + '`draftVersion`.',
+  ),
+  draftVersion: z.string().optional().describe(
+    'ADR-0008 optimistic-concurrency pin on the DRAFT this publish promotes: '
+    + 'the version token of the pending draft row the caller wrote or loaded '
+    + 'and means to publish (on the REST door, the `draftVersion` member of the '
+    + 'publish body, beside `message`; a draft save\'s receipt `version` and the '
+    + 'draft read\'s `version` serve it). A token that is not the current draft '
+    + 'row\'s at the address the promotion reads is refused 409 '
+    + '`METADATA_CONFLICT`, whose `currentVersion` names the draft\'s current '
+    + 'token (`null` when no draft is pending), and nothing is promoted: a draft '
+    + 'another writer changed after the caller wrote or read it is never '
+    + 'published on that writer\'s behalf. ABSENT is unpinned and promotes '
+    + 'whichever draft is pending, as before. It pins the draft only — the active '
+    + 'row the promotion replaces is `parentVersion`\'s (`If-Match`), and the two '
+    + 'may be sent together: the draft is judged first, so a request stale on '
+    + 'both is refused naming the draft\'s token. The address is resolved before '
+    + 'either pin: no draft at the address while another package holds one '
+    + 'answers `404 NO_DRAFT`, not this conflict.',
   ),
   userTextLocales: userTextLocalesMember(),
 }));
@@ -2753,6 +2784,10 @@ const HISTORY_PACKAGE_SELECTOR_DESCRIPTION =
 export const PACKAGE_SLOTTED_METADATA_TYPES: readonly string[] = Object.freeze([
   'api', 'agent', 'skill', 'action', 'email_template', 'permission', 'flow', 'picklist', 'mapping', 'dataset',
   'webhook', 'tool', 'connector',
+  // [ADR-0150 addendum 2026-11-25] the context pack, one slot per (package, name).
+  'ai_context',
+  // [ADR-0150 addendum 2026-11-25] the knowledge source, one slot per (package, name).
+  'knowledge_source',
 ]);
 
 /**
@@ -3448,7 +3483,9 @@ export const CreateDataRequestSchema = lazySchema(() => z.object({
  * and `severity` — both members taken from `ValidationAdvisoryEventSchema`
  * (`data/data-engine.zod.ts`), the event the engine reports the hit through,
  * so an event IS an issue and the write and its preview answer in one
- * vocabulary. Declared before the write answers that reference it: a schema
+ * vocabulary. An import's `reference_out_of_scope` cell error additionally
+ * names its `scope`: the row columns the lookup was resolved within (#36794).
+ * Declared before the write answers that reference it: a schema
  * built eagerly (`OS_EAGER_SCHEMAS=1`) would otherwise read it before it exists.
  */
 export const ValidateDataIssueSchema = lazySchema(() => z.object({
@@ -3460,6 +3497,15 @@ export const ValidateDataIssueSchema = lazySchema(() => z.object({
   ),
   severity: ValidationAdvisoryEventSchema.shape.severity.optional().describe(
     'The advisory rule\'s declared severity, `warning` or `info`. Present only on an advisory rule hit.',
+  ),
+  scope: z.array(z.object({
+    field: z.string().describe('API name of the row column that scoped the lookup.'),
+    value: z.string().describe('The cell the row gave that column, as the importer typed it.'),
+  })).optional().describe(
+    'The row columns a scoped lookup cell was resolved within, each with the cell the row gave it, in the '
+    + 'order the refusal names them. Present only on an import cell error whose `code` is '
+    + '`reference_out_of_scope`: the value matches a record, but none within these columns, so a client can '
+    + 'name the scoping column and its cell in its own text instead of parsing `message`.',
   ),
 }));
 
@@ -4555,6 +4601,11 @@ export const AiModelsResponseSchema = lazySchema(() => z.object({
     z.object({
       id: z.string().describe('Model id'),
       label: z.string().describe('Display label for the picker'),
+      tierLabel: z.string().min(1).optional().describe(
+        "Display name of the model's tier alone (for example 'Fast'), in the language the response is "
+        + "served in. The closed picker shows it in place of `label`, which may also carry the model's name; the "
+        + 'open list keeps `label`. Optional: absent, the picker shows `label` as before.',
+      ),
       default: z.boolean().describe('Whether this is the environment default'),
       costMultiplier: z.number().positive().optional().describe(
         'Factor by which one message on this model draws on the AI allowance, compared with one message on the '
@@ -4678,8 +4729,8 @@ export const AiAgentCapabilitiesSchema = lazySchema(() => z.object({
   debug: z.boolean().describe('Exposes the build-doctor debug drawer'),
   resume: z.boolean().describe('Turns resume durable multi-step runs (ADR-0013)'),
   focus: z.boolean().optional().describe(
-    'Honours a conversation focus: the chat request\'s `context.focus`, the record the user pinned the '
-    + 'conversation to (`ToolExecutionContext.focus`). A client draws the pin and sends the key only when '
+    'Honours a conversation focus: the chat request\'s `context.focus`, the record the conversation is '
+    + 'about (`ToolExecutionContext.focus`). A client draws the focus chip and sends the key only when '
     + 'this is true; absent reads as false.',
   ),
 }));
@@ -4736,7 +4787,9 @@ export const AiAgentChatRequestSchema = lazySchema(() => z.object({
 // ── HITL pending actions ──────────────────────────────────────────────────
 //
 // The approval queue an embedding app has to render. `objectui` ships a whole
-// approval UI on these four routes over hand-built URLs.
+// approval UI on these four routes over hand-built URLs. They front the
+// pending-confirmation service (`IActionConfirmationService`, contracts), the
+// one store every AI door hands a gated call to.
 
 /**
  * Lifecycle of a proposed action. Mirrors `PendingActionStatus` in contracts.
@@ -4773,9 +4826,9 @@ export const AiPendingActionSchema = lazySchema(() => z.object({
 /**
  * `GET /api/v1/ai/pending-actions` query.
  *
- * Only the three the ROUTE reads. `AIService.listPendingActions` also accepts
- * `objectName`, but the route never forwards it, so declaring it here would
- * type a filter that silently does nothing.
+ * Only the three the ROUTE reads. `IActionConfirmationService.list` also
+ * accepts `objectName`, but the route never forwards it, so declaring it here
+ * would type a filter that silently does nothing.
  */
 export const ListAiPendingActionsRequestSchema = lazySchema(() => z.object({
   status: AiPendingActionStatusSchema.optional().describe('Filter by status'),
@@ -4823,9 +4876,10 @@ export const GetLocalesRequestSchema = lazySchema(() => z.object({}));
  *
  * `label` is the locale CODE, echoed back. Every descriptor on every serving
  * surface comes from one helper — `toLocaleDescriptors`
- * (`system/i18n-resolver.ts`), shared by the runtime dispatcher's `/i18n`
- * domain and `service-i18n`'s autonomous route — and it sets `label` to the
- * code, because nothing in the tree carries a locale name to set it from.
+ * (`system/i18n-resolver.ts`), called by the runtime dispatcher's `/i18n`
+ * domain, the one owner of the route (`service-i18n` mounts none since
+ * #23347) — and it sets `label` to the code, because nothing in the tree
+ * carries a locale name to set it from.
  *
  * This describe used to read "Display name of the locale" while no producer
  * ever wrote one: the declared-not-enforced shape ADR-0049 is about, one field

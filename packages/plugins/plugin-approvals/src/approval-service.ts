@@ -152,6 +152,7 @@ import {
   type NoApproverNote,
   type SubmitterApprovalRefusal,
 } from './no-approver-note.js';
+import { RECORD_DELETED_CANCEL_REASON, recordDeletedCancelNoteText } from './record-deleted-cancel-note.js';
 import {
   flowNameOfProcess,
   localizeRequestLabels,
@@ -405,6 +406,11 @@ export interface ApprovalResumeSurface {
    * Optional, and its absence is FAIL-CLOSED: a caller that cannot prove node
    * identity refuses the continuation rather than proceeding on the weaker
    * check.
+   *
+   * [#37763] Also read by {@link ApprovalService.cancelForDeletedRecord}, one
+   * hop at a time, to walk the chain of parked runs a voided request's run
+   * sits at the bottom of (each parent's correlation names its child). Absent,
+   * that door cancels the request's own run alone.
    */
   suspensionOf?(runId: string): Promise<{ runId: string; flowName: string; nodeId: string; correlation?: string } | undefined>;
   /**
@@ -808,9 +814,9 @@ type RequestStrandability = 'strandable' | 'not-strandable';
  * than an assumption. The reading: `APPROVAL_STATUSES` gained `cancelled`
  * (#13568) AFTER this subset was written, and `cancelled` is correctly outside
  * it — {@link ApprovalService.cancelForDeletedRecord} does NOT resume
- * the run, says so in its own `warn` naming the parked run ids, and reporting
- * those here would bury the real findings under expected ones, exactly the
- * `recalled` argument. ⇒ the VALUE was right; only the MECHANISM was the
+ * the run (it cancels it since #37763, and names any it could not cancel in
+ * its own `warn`), and reporting those here would bury the real findings
+ * under expected ones, exactly the `recalled` argument. ⇒ the VALUE was right; only the MECHANISM was the
  * hand-copy, and nothing recorded that `cancelled` had been considered at all,
  * so the next reader could not tell "weighed and excluded" from "written before
  * it existed".
@@ -831,7 +837,7 @@ export const REQUEST_STATUS_STRANDABILITY = {
   rejected:  'strandable',       // idem
   recalled:  'not-strandable',   // deliberate abandonment; tolerates an unresumable run
   returned:  'strandable',       // send-back resumes down the `revise` edge
-  cancelled: 'not-strandable',   // [#13568] platform void; never resumes, and says so
+  cancelled: 'not-strandable',   // [#13568] platform void; never resumes (cancels the run, #37763)
 } as const satisfies Record<ApprovalStatus, RequestStrandability>;
 
 /**
@@ -1277,6 +1283,15 @@ interface ParticipantProbe {
 const RECORD_DELETE_CANCEL_LIMIT = 200;
 
 /**
+ * [#37763] Bound on the walk {@link ApprovalService.voidedRunChain} takes down
+ * a chain of parked runs, so a corrupt correlation cannot loop it. Equal to the
+ * engine's own bound on a run's links to its parents (`MAX_DERIVATION_HOPS` in
+ * service-automation's `root-run.ts`): a chain the engine can place is one
+ * this walk can read.
+ */
+const VOIDED_RUN_CHAIN_MAX_HOPS = 32;
+
+/**
  * Who is acting, for the purpose of a data write made on their behalf (#3783).
  *
  * Reads the AUTHENTICATED principal off the execution context — deliberately not
@@ -1705,6 +1720,38 @@ export interface ApproverExpressionContext {
   trigger?: Record<string, unknown> | null;
   /** Flow variables at node entry (nested by dotted key) — bound as `vars.*`. */
   vars?: Record<string, unknown> | null;
+}
+
+/**
+ * [ADR-0162 Execution item 7] The root run of a run, as the automation service
+ * hands it to a node (`AutomationEngine.rootRunOf`, its `RootRun`): mirrored
+ * here because this plugin deliberately does not depend on service-automation.
+ * A request records the id and the start ({@link ApprovalService.openNodeRequest}).
+ */
+export interface ApprovalRootRun {
+  /** The root run's id; the request's own `flow_run_id` when its run is the root. */
+  runId: string;
+  /** The key the automation service files the root run's flow under. */
+  flowName: string;
+  /** The object the root run was started on (with or without a record id); `null` for a root run that names none. */
+  object: string | null;
+  /** When the root run started (ISO 8601). */
+  startedAt: string;
+}
+
+/**
+ * [ADR-0162 Execution item 7] The run that carries a run's record, as the
+ * automation service hands it (`AutomationEngine.recordRunOf`, its
+ * `RecordRun`): the root run, or a `map` item run whose item is a record.
+ * Mirrored for the reason {@link ApprovalRootRun} is.
+ */
+export interface ApprovalRecordRun {
+  /** The record run's id. */
+  runId: string;
+  /** The object the record run names (with or without a record id); `null` when it names none. */
+  object: string | null;
+  /** The id of the record it carries; `null` for a run on no record. */
+  recordId: string | null;
 }
 
 /**
@@ -2302,6 +2349,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   private automation?: ApprovalResumeSurface;
   private messaging?: ApprovalMessagingSurface;
   private publicBaseUrl: string;
+  /**
+   * [#37808] Where {@link inspectStrandedRequests}'s walk over every decided
+   * request resumes: the last request id the previous sweep read, `null` to
+   * start from the first. Per process, never persisted: a restart starts the
+   * walk again, which costs a repeat, never a miss.
+   */
+  private strandScanCursor: string | null = null;
   private readonly getConsoleUrl?: ConsolePageComposer;
   private tenancyPosture?: () => string | undefined;
   private fieldVisibility?: FieldVisibilitySource;
@@ -5162,6 +5216,22 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
        * to be a root run".
        */
       runRoot?: boolean;
+      /**
+       * [ADR-0162 Execution item 7] The root run of the run that opens this
+       * request: the run its tree was started on, as the automation service
+       * hands it (`rootRunOf`). Its id and its start are recorded in columns
+       * of their own (`root_run_id`, `root_run_started_at`), which the store
+       * can be asked for: they place the request in its approval. `null` or
+       * absent records none (an engine that hands no root run).
+       */
+      rootRun?: ApprovalRootRun | null;
+      /**
+       * [ADR-0162 Execution item 7] The run that carries this request's
+       * record (`recordRunOf`): the root run, or the `map` item run whose
+       * item is the record. Its id is recorded in `record_run_id`, which the
+       * store can be asked for. `null` or absent records none.
+       */
+      recordRun?: ApprovalRecordRun | null;
     },
     context: ExecutionContext,
   ): Promise<ApprovalRequestRow | ApprovalNodeAutoOutcome> {
@@ -5568,6 +5638,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       payload_json: input.record != null ? JSON.stringify(this.snapshotRecord(input.object, input.record)) : null,
       flow_run_id: input.runId,
       flow_node_id: input.nodeId,
+      // [ADR-0162 Execution item 7] The request's approval: its root run.
+      root_run_id: input.rootRun?.runId ?? null,
+      root_run_started_at: input.rootRun?.startedAt ?? null,
+      record_run_id: input.recordRun?.runId ?? null,
       node_config_json: JSON.stringify(configSnapshot),
       organization_id: requestOrg,
       created_at: now,
@@ -6845,9 +6919,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * Told nothing:
    *  - a submitter who made the decision themselves — they already know;
    *  - anyone, when the decision ENDS A STEP and not the process: a resume that
-   *    opened a further approval step on the same run (the next approval node
-   *    down the edge this decision took) leaves the outcome to that step's
-   *    decision. Measured after the resume, never read off the graph, because a
+   *    opened a further approval step on the run that carries the request's
+   *    record (the next approval node down the edge this decision took, in the
+   *    same run or, past a `subflow` child, in its parent; #37806) leaves the
+   *    outcome to that step's decision. Measured after the resume, never read off the graph, because a
    *    decision gateway can skip a later step and only the run knows whether it
    *    did. A co-sign vote that leaves the request pending never gets here;
    *  - anyone, for the SLA sweep's auto-decision ({@link ApprovalService.decideAndResume}).
@@ -6866,8 +6941,24 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (request.flow_run_id) {
       let nextStepOpened: boolean;
       try {
+        // [#37806] Across the run that carries the record (ADR-0162 Execution
+        // item 7), never the decided request's own run alone: a step decided
+        // in a `subflow` child hands the next step to its parent, which opens
+        // it under the PARENT's run id. The child inherits the parent's record
+        // run, so one probe sees both. A `map` item whose item is a record
+        // carries its own, so its outcome does not wait for the next item: "over"
+        // is judged for each record. The served row does not carry the column,
+        // so it is read off the stored row; a request opened before requests
+        // recorded it falls back to its own run, as before.
+        const own = await this.engine.find('sys_approval_request', {
+          where: { id: request.id }, fields: ['record_run_id'], limit: 1, context: SYSTEM_CTX,
+        });
+        const recordRunId = Array.isArray(own) ? own[0]?.record_run_id : undefined;
+        const where = recordRunId
+          ? { record_run_id: String(recordRunId), status: 'pending' }
+          : { flow_run_id: request.flow_run_id, status: 'pending' };
         const next = await this.engine.find('sys_approval_request', {
-          where: { flow_run_id: request.flow_run_id, status: 'pending' }, limit: 1, context: SYSTEM_CTX,
+          where, fields: ['id'], limit: 1, context: SYSTEM_CTX,
         });
         nextStepOpened = Array.isArray(next) && next.length > 0;
       } catch (err: any) {
@@ -7186,12 +7277,21 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * such parent — leaves things exactly as they were before, which for a
    * recall with no batch above it is the whole answer. The parent is the one
    * {@link batchAboveItem} read before the cancel.
+   *
+   * [#37763] The record-delete void ({@link cancelForDeletedRecord}) cancels
+   * a batch item's run for the same want of a decision, and wakes its batch
+   * through this same call; `cause` only names, in what this tells, which of
+   * the two cancelled the item.
    */
   private async resumeBatchOfRecalledItem(
     itemRunId: string,
     requestId: string,
     batch: BatchLookup,
+    cause: 'recall' | 'record-delete' = 'recall',
   ): Promise<{ resumeError?: string; resumeFailure?: ResumeFailureReport }> {
+    const recorded = cause === 'recall'
+      ? `the recall was recorded on request ${requestId}`
+      : `request ${requestId} was cancelled because its record was deleted`;
     let batchRunId: string | undefined;
     try {
       if ('lookupFailure' in batch) throw batch.lookupFailure;
@@ -7210,19 +7310,22 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // The batch advanced; a run above it (a subflow parent) did not.
       return {
         resumeError:
-          `RESUME_FAILED: the recall was recorded on request ${requestId} and cancelled its run '${itemRunId}', ` +
+          `RESUME_FAILED: ${recorded} and cancelled its run '${itemRunId}', ` +
           `and the batch run '${batchRunId}' above it resumed, but the subflow parent above that — run ` +
           `'${bubbleStrand.runId}' — consumed its suspension and is now stranded: ${bubbleStrand.error}`,
         resumeFailure: ApprovalService.parentStrandReport(bubbleStrand),
       };
     } catch (err: any) {
       const message = err?.message ?? String(err);
-      this.logger?.error?.('[approvals] resuming the batch after a revise-window recall of its item failed — the batch may stay parked', {
-        request: requestId, run: itemRunId, batchRun: batchRunId, error: message,
-      });
+      this.logger?.error?.(
+        cause === 'recall'
+          ? '[approvals] resuming the batch after a revise-window recall of its item failed — the batch may stay parked'
+          : '[approvals] resuming the batch after its item\'s record was deleted failed — the batch may stay parked',
+        { request: requestId, run: itemRunId, batchRun: batchRunId, error: message },
+      );
       const at = batchRunId ? `resuming the batch run '${batchRunId}' above it` : 'looking up the batch run above it';
       return {
-        resumeError: `the recall was recorded on request ${requestId} and cancelled its run '${itemRunId}', but ${at} failed: ${message}`,
+        resumeError: `${recorded} and cancelled its run '${itemRunId}', but ${at} failed: ${message}`,
         // Only the engine's own stranded exit is told in fields, as in `recall`.
         ...(batchRunId && ApprovalService.resumeStatusOf(err) === 'stranded'
           ? {
@@ -7256,6 +7359,15 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * for every approver forever — so {@link syncApproverIndex} clears them, the
    * same call every other exit from `pending` makes.
    *
+   * ## The run the request gated is cancelled (#37763)
+   *
+   * Maintainer ruling 2026-11-28 (option A, card comment 7237973760): the flow
+   * run parked on the voided request is cancelled in the same step, end state
+   * `cancelled`, reason "the record was deleted" — see
+   * {@link cancelRunsOfVoidedRequest}, which also cancels a `subflow` chain
+   * above it and wakes a batch whose item it was. Runs parked by deletes that
+   * landed before this are not cleaned up (ruled with the option).
+   *
    * ## Three things this deliberately does NOT do
    *
    * 1. **No status mirror-back.** Every other terminal transition calls
@@ -7266,21 +7378,20 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *    forensics recorded on the reject door. Skipped by construction, not by a
    *    swallowed error.
    *
-   * 2. **No flow resume, and no run cancel.** A cancellation is a status write
-   *    plus a reason; it is not a decision, so there is no branch to resume
-   *    down and no downstream node that should run. The suspended run this
-   *    request gated is reported (below) and left alone — what becomes of an
-   *    approval run whose request was voided is a lifecycle question that
-   *    belongs to the automation service, not to a delete hook, and answering
-   *    it here by guessing would be exactly the kind of consumer-side
-   *    accommodation PD #12 refuses.
+   * 2. **No flow resume.** A cancellation is a status write plus a reason; it
+   *    is not a decision, so there is no branch to resume down and no
+   *    downstream node that should run: neither the `approve` nor the `reject`
+   *    branch runs (a `reject` branch that writes the record back would fail
+   *    on the record this delete removed). The run ends `cancelled` instead.
    *
    * 3. **No refusal of the delete.** The delete has already landed by the time
    *    this runs, and the "forbid delete while an approval is pending"
    *    direction was VETOED in the same ruling (`lockRecord` already blocks the
    *    edit; blocking the delete too locks an author onto a record they cannot
    *    fix). So nothing here throws — a failure degrades to a warning and the
-   *    stale row, which is the pre-existing state, never to a failed delete.
+   *    stale row, which is the pre-existing state, never to a failed delete. A
+   *    run that cannot be cancelled is the same: it stays parked, named in the
+   *    warning, and the delete stands.
    *
    * Terminal rows are untouched: the `where` below names `status: 'pending'`,
    * so an `approved` / `rejected` / `recalled` / `returned` request about the
@@ -7288,13 +7399,15 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * history is kept; only the presentation of its dead record reference is
    * someone else's card.
    *
-   * @returns the request ids cancelled and the suspended run ids left behind.
+   * @returns the request ids cancelled, the run ids cancelled with them
+   *   (`cancelledRuns`), and the run ids that could not be and stay suspended
+   *   (`suspendedRuns`).
    */
   async cancelForDeletedRecord(
     objectName: string,
     recordId: string,
-  ): Promise<{ cancelled: string[]; suspendedRuns: string[] }> {
-    const empty = { cancelled: [] as string[], suspendedRuns: [] as string[] };
+  ): Promise<{ cancelled: string[]; cancelledRuns: string[]; suspendedRuns: string[] }> {
+    const empty = { cancelled: [] as string[], cancelledRuns: [] as string[], suspendedRuns: [] as string[] };
     const object = String(objectName ?? '').trim();
     const record = String(recordId ?? '').trim();
     if (!object || !record) return empty;
@@ -7321,7 +7434,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
     const now = this.clock.now().toISOString();
     const cancelled: string[] = [];
-    const suspendedRuns: string[] = [];
+    const voided: Array<{ requestId: string; runId: string; recordRunId?: string }> = [];
 
     for (const raw of pending) {
       const requestId = String(raw?.id ?? '');
@@ -7341,14 +7454,16 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           id: uid('aact'), request_id: requestId, organization_id: org,
           step_name: nodeId, step_index: 0, action: 'cancel',
           actor_id: null,
-          comment: `Auto-cancelled: the ${object} record '${record}' this request is about was deleted`,
+          // [#37531] The catalog's English; a reader with a locale is served it
+          // re-composed from the request's columns (`localizeActionRows`).
+          comment: recordDeletedCancelNoteText({ object, record }),
           created_at: now,
         }), { context: SYSTEM_CTX });
 
         await this.engine.update('sys_approval_request', {
           id: requestId,
           status: 'cancelled',
-          cancel_reason: 'record_deleted',
+          cancel_reason: RECORD_DELETED_CANCEL_REASON,
           pending_approvers: null, pending_approver_labels: null,
           completed_at: now,
           updated_at: now,
@@ -7359,7 +7474,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         cancelled.push(requestId);
 
         const runId = raw?.flow_run_id ? String(raw.flow_run_id) : '';
-        if (runId) suspendedRuns.push(runId);
+        if (runId) {
+          voided.push({
+            requestId, runId,
+            ...(raw?.record_run_id ? { recordRunId: String(raw.record_run_id) } : {}),
+          });
+        }
       } catch (err: any) {
         // Per request, so one unwritable row cannot skip the rest.
         this.logger?.warn?.(
@@ -7370,17 +7490,163 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       }
     }
 
+    // [#37763] After every request is voided, so a run that cannot be
+    // cancelled never keeps a later request in the inbox.
+    const cancelledRuns: string[] = [];
+    const suspendedRuns: string[] = [];
+    for (const v of voided) {
+      const ended = await this.cancelRunsOfVoidedRequest(v.requestId, v.runId, v.recordRunId);
+      cancelledRuns.push(...ended.cancelled);
+      suspendedRuns.push(...ended.left);
+    }
+
     if (suspendedRuns.length) {
-      // Reported, never repaired here (docstring point 2). `warn`: a run parked
-      // on an approval that can no longer be decided is a real functional
-      // degradation, and naming the run ids is what makes it actionable.
+      // `warn`: a run parked on an approval that can no longer be decided is
+      // a real functional degradation, and naming the run ids is what makes
+      // it actionable — an operator cancels each by hand. Each failed cancel
+      // was already told at `error` with its cause.
       this.logger?.warn?.(
         '[approvals] auto-cancelled approval request(s) for a deleted record — the automation run(s) '
-        + 'they gated stay suspended and are not resumed by a cancellation',
+        + 'they gated could not be cancelled and stay suspended; cancel each by hand',
         { object, record, requests: cancelled, runs: suspendedRuns },
       );
     }
-    return { cancelled, suspendedRuns };
+    return { cancelled, cancelledRuns, suspendedRuns };
+  }
+
+  /**
+   * [#37763] End the run a record-delete void left with no decision to wait
+   * for: cancel it with the reason, every `subflow` parent above it on the
+   * same record, and wake the batch whose item the top of that chain is.
+   *
+   * ## Which runs
+   *
+   * The request's `record_run_id` (ADR-0162 Execution item 7) is the highest
+   * run, from the request's own run up, over which the record does not change:
+   * the top of a `subflow` chain (a `subflow` body runs on its parent's
+   * record), or a `map` item run whose item is the record. Every run from
+   * there down to the request's run is parked on the one below it, so with the
+   * record gone none of them has anything left to do. They are found by
+   * walking DOWN from the record run along each parent's own correlation
+   * (`subflow:CHILD` / `map:CHILD`, read through
+   * {@link ApprovalResumeSurface.suspensionOf}, one keyed read per hop) until
+   * the walk reaches the request's run. The chain is cut below its LOWEST
+   * `map:` link: a batch whose items carry no record of their own is a batch
+   * still, and the ruling wakes a batch rather than ending it.
+   *
+   * ## What is never done
+   *
+   * ⛔ No resume is sent to a `subflow` parent: the engine reads a resumed
+   * subflow parent whose child is gone as the subflow having completed, and
+   * runs the rest of the parent. Every run of the chain is cancelled instead,
+   * deepest first, so a run is cancelled only after the run it waits on was
+   * (or the engine answered `false` for it: no suspension under that id, or
+   * a store it could not read, which the engine logs itself). Only the batch above the chain is resumed, through
+   * {@link resumeBatchOfRecalledItem}, which records the item as cancelled
+   * (the cancelled-item ruling) and goes on to the next one.
+   *
+   * ## What degrades, and how it is told
+   *
+   * Never throws. A request with no `record_run_id` (opened before requests
+   * recorded it, or on an engine that hands no record run) cancels the
+   * request's own run alone and says nothing: that is also every flat run on
+   * such an engine, where a warning would be noise. An engine without
+   * `suspensionOf`, or a walk that cannot reach the request's run, cancels
+   * the request's own run alone and warns that a run above it may stay
+   * parked. A cancel that throws stops the
+   * chain there, at `error` as the revise-window recall's does, and the runs
+   * not cancelled are answered in `left`.
+   */
+  private async cancelRunsOfVoidedRequest(
+    requestId: string,
+    runId: string,
+    recordRunId: string | undefined,
+  ): Promise<{ cancelled: string[]; left: string[] }> {
+    if (typeof this.automation?.cancelRun !== 'function') {
+      // Not `missingRunCapability`: its words (a recorded outcome to advance,
+      // a request to recall) are the decision door's, not a delete's.
+      this.logger?.error?.(
+        '[approvals] no automation engine in this process can cancel the run a record delete left with no '
+        + 'decision to wait for — the run stays parked',
+        { request: requestId, run: runId },
+      );
+      return { cancelled: [], left: [runId] };
+    }
+    const chain = await this.voidedRunChain(requestId, runId, recordRunId);
+    // Read the batch above the top while its suspension still carries the
+    // linkage: `cancelRun` removes it (#28230).
+    const batch = await this.batchAboveItem(chain[0]);
+    const reason = `approval request ${requestId} was cancelled because the record it is about was deleted`;
+    const cancelled: string[] = [];
+    const deepestFirst = [...chain].reverse();
+    let topCancelled = false;
+    for (let i = 0; i < deepestFirst.length; i++) {
+      const id = deepestFirst[i];
+      try {
+        // `false` is the engine's "no suspension under this id" (already
+        // ended, or a store it could not read, which it logs itself): the
+        // run is not parked, so the runs above it go on being cancelled.
+        const result = await this.automation!.cancelRun!(id, reason);
+        if (result === true) cancelled.push(id);
+        if (i === deepestFirst.length - 1) topCancelled = result === true;
+      } catch (err: any) {
+        const left = deepestFirst.slice(i);
+        this.logger?.error?.('[approvals] cancelRun after a record delete voided its approval failed — the run may stay parked', {
+          request: requestId, run: id, notCancelled: left, error: err?.message ?? String(err),
+        });
+        return { cancelled, left };
+      }
+    }
+    // Its answer is not read: a failed wake is logged there, and a strand
+    // above the batch by the engine. Nothing THIS door cancels stays parked.
+    if (topCancelled) await this.resumeBatchOfRecalledItem(chain[0], requestId, batch, 'record-delete');
+    return { cancelled, left: [] };
+  }
+
+  /**
+   * [#37763] The runs {@link cancelRunsOfVoidedRequest} cancels, top first and
+   * ending with `runId`: the walk down from `recordRunId` described there, cut
+   * below its lowest `map:` link. `[runId]` alone when there is nothing to
+   * walk (no record run, silently), or when the walk cannot be completed
+   * (told at `warn`).
+   */
+  private async voidedRunChain(
+    requestId: string,
+    runId: string,
+    recordRunId: string | undefined,
+  ): Promise<string[]> {
+    if (!recordRunId || recordRunId === runId) return [runId];
+    const alone = (why: string, error?: unknown): string[] => {
+      this.logger?.warn?.(
+        '[approvals] could not read the runs above a run whose approval a record delete voided — only that run '
+        + 'is cancelled, and a run above it may stay parked',
+        { request: requestId, run: runId, recordRun: recordRunId, why, ...(error ? { error: (error as any)?.message ?? String(error) } : {}) },
+      );
+      return [runId];
+    };
+    if (typeof this.automation?.suspensionOf !== 'function') return alone('no suspensionOf on the automation engine');
+    const chain: string[] = [];
+    let current: string | undefined = recordRunId;
+    try {
+      for (let hop = 0; current && hop < VOIDED_RUN_CHAIN_MAX_HOPS; hop++) {
+        chain.push(current);
+        if (current === runId) return chain;
+        const parked = await this.automation.suspensionOf(current);
+        const correlation: string = parked?.correlation ?? '';
+        if (correlation.startsWith('map:')) {
+          // A batch stays a batch: the chain starts again below it.
+          chain.length = 0;
+          current = correlation.slice('map:'.length) || undefined;
+        } else if (correlation.startsWith('subflow:')) {
+          current = correlation.slice('subflow:'.length) || undefined;
+        } else {
+          current = undefined;
+        }
+      }
+    } catch (err) {
+      return alone('the suspended-run store could not be read', err);
+    }
+    return alone('the walk down from the record run did not reach this run');
   }
 
   // ── Send back for revision / resubmit (ADR-0044) ─────────────
@@ -8694,6 +8960,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * at which step, and what the mirrored status field on the business record
    * still says. Whether to re-run the downstream actions or re-open the
    * approval is a judgement call this cannot make.
+   *
+   * **Which rows one sweep reads (#37808).** Two ordered windows of at most
+   * `limit` (default 500) each: the newest decisions, and the next page of a
+   * walk over every decided request by id (`strandScanCursor`). `scanned`
+   * counts the distinct rows of both. See the body for why that misses no row.
    */
   async inspectStrandedRequests(options?: { limit?: number }): Promise<{
     scanned: number;
@@ -8717,12 +8988,37 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (typeof this.automation?.hasSuspendedRun !== 'function') return empty;
     if (typeof this.automation?.getRun !== 'function') return empty;
 
+    // [#37808] Two windows of at most `limit` rows each, both ordered by the
+    // store, never an unordered page of every decided request (which, past
+    // `limit` rows, is an arbitrary page a new strand may never fall into):
+    //  - the NEWEST decisions, by `updated_at` (the `status, updated_at`
+    //    index): a decision whose run could not advance is reported on the
+    //    next sweep;
+    //  - the next page of a WALK over every decided request by id, resumed
+    //    from where the previous sweep stopped and restarted once it runs
+    //    out. A keyset on the primary key skips no row (an id never changes,
+    //    and a row that leaves the set moves no other), so every decided
+    //    request is read at least once every ceil(decided / limit) sweeps,
+    //    whatever the newest window misses: more than `limit` decisions
+    //    between two sweeps, or a run that failed after its decision.
     const limit = options?.limit ?? 500;
+    const strandable = { $in: [...STRANDABLE_REQUEST_STATUSES] };
     let rows: any[] = [];
     try {
-      rows = await this.engine.find('sys_approval_request', {
-        where: { status: { $in: [...STRANDABLE_REQUEST_STATUSES] } }, limit, context: SYSTEM_CTX,
+      const newest: any[] = await this.engine.find('sys_approval_request', {
+        where: { status: strandable },
+        orderBy: [{ field: 'updated_at', order: 'desc' }, { field: 'id', order: 'desc' }],
+        limit, context: SYSTEM_CTX,
       }) ?? [];
+      const cursor = this.strandScanCursor;
+      const walked: any[] = await this.engine.find('sys_approval_request', {
+        where: cursor ? { status: strandable, id: { $gt: cursor } } : { status: strandable },
+        orderBy: [{ field: 'id', order: 'asc' }],
+        limit, context: SYSTEM_CTX,
+      }) ?? [];
+      this.strandScanCursor = walked.length < limit ? null : String(walked[walked.length - 1].id);
+      const seen = new Set(newest.map((r) => String(r?.id)));
+      rows = [...newest, ...walked.filter((r) => !seen.has(String(r?.id)))];
     } catch (err: any) {
       this.logger?.warn?.('[approvals] stranded-request scan failed to list requests', {
         error: err?.message ?? String(err),
@@ -11867,53 +12163,101 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       const toName = a.reassign_to ? names.get(String(a.reassign_to)) : undefined;
       if (toName) a.reassign_to_name = toName;
     }
-    await this.localizeRoutingNotes(requestId, actions, context);
+    await this.localizeActionRows(actions as unknown as Array<Record<string, unknown>>, context);
     return actions;
   }
 
   /**
-   * [#25576] The administrators' routing note, in the reader's language —
-   * and [#25573] its sibling, the submitter exclusion note
-   * (`submitter-exclusion-note.ts`), read the same way.
+   * The text a reader reads on an approval action row, in the reader's
+   * language: the ONE render both doors serve an action row by — the
+   * approvals door's timeline ({@link listActions}) and [#37531] the generic
+   * data door (`action-locale-middleware.ts`: Setup's Approval Actions list,
+   * the action's record page, the export).
    *
-   * The note's code and parameters ride the request's node-config snapshot,
-   * naming the timeline row they explain (`admin-rescue-note.ts`); that row's
-   * `comment` is overlaid, in place, with the note as the reader's locale
-   * renders it — the shape {@link readerLabels} gives the request's own labels.
-   * A read, never a write. Nothing is overlaid, and the stored English stands,
-   * when the read carries no locale or no `i18n` service is registered, when
-   * the request carries no note (a request that never routed to its
-   * administrators, or one opened before the note was stored as data), or
-   * when the pack holds no note sentence.
+   *  - `step_label`, where the row carries the column: the step's label from
+   *    the reader's pack (`flows.<flow>.approvals.<step_name>.label`, the key
+   *    the request's own labels are picked by), the flow named by the parent
+   *    request's `process_name`;
+   *  - the `comment` of a system row (no actor) that is a note the platform
+   *    wrote: [#25576] the administrators' routing note, [#25573] the
+   *    submitter exclusion note and the no-approver note, each stored as data
+   *    on the request's node-config snapshot and naming the row it explains;
+   *    [#37531] the record-deleted cancellation, re-composed from the
+   *    request's `cancel_reason`, `object_name` and `record_id`
+   *    (`record-deleted-cancel-note.ts`).
+   *
+   * In place, a read, never a write. A text nothing is picked for keeps the
+   * stored value: no locale or no `i18n` service, a parent request that is
+   * gone, a row the request carries no note for (a comment a person wrote is
+   * never one), or a pack without the sentence. The parent requests are read
+   * as the system for their label facts alone; the rows were already narrowed
+   * to the reader by the door that read them.
    */
-  private async localizeRoutingNotes(
-    requestId: string,
-    actions: ApprovalActionRow[],
-    context: ExecutionContext,
-  ): Promise<void> {
-    // Only a system comment can be the note: no read for any other timeline.
-    if (!actions.some((a) => a.action === 'comment' && !a.actor_id)) return;
+  async localizeActionRows(rows: Array<Record<string, unknown>>, context: ExecutionContext): Promise<void> {
+    const isSystemRow = (row: Record<string, unknown>): boolean => row.actor_id == null || row.actor_id === '';
+    const wantsStep = (row: Record<string, unknown>): boolean =>
+      'step_label' in row && typeof row.step_name === 'string' && row.step_name !== '';
+    const wantsNote = (row: Record<string, unknown>): boolean =>
+      isSystemRow(row) && (row.action === 'comment' || row.action === 'cancel') && typeof row.id === 'string';
+    const targets = rows.filter((row) => row && typeof row === 'object'
+      && typeof row.request_id === 'string' && row.request_id !== '' && (wantsStep(row) || wantsNote(row)));
+    if (targets.length === 0) return;
     const labels = this.readerLabels(context);
     if (!labels) return;
-    const tenantOrg = (context as any)?.organizationId ?? context?.tenantId;
-    const raw = await findRequestRow(this.engine, requestId, tenantOrg ?? null);
-    const snapshot = parseJson<unknown>(raw?.node_config_json, undefined);
-    const overlay = (actionId: string, render: () => string | undefined): void => {
-      const row = actions.find((a) => a.id === actionId && a.action === 'comment' && !a.actor_id);
-      const text = row ? render() : undefined;
-      if (row && text) row.comment = text;
-    };
-    const rescue = adminRescueNoteOf(snapshot);
-    if (rescue) {
-      const positionLabels = await this.notePositionLabels(adminRescuePositions(rescue), labels);
-      overlay(rescue.action_id, () => adminRescueNoteText(rescue, labels.sentence, (name) => positionLabels.get(name)));
+
+    const requestIds = [...new Set(targets.map((row) => String(row.request_id)))];
+    const found = await this.engine.find('sys_approval_request', {
+      where: { id: requestIds.length === 1 ? requestIds[0] : { $in: requestIds } },
+      fields: ['id', 'process_name', 'node_config_json', 'cancel_reason', 'object_name', 'record_id'],
+      limit: requestIds.length,
+      context: SYSTEM_CTX,
+    });
+    const requests = new Map<string, any>();
+    for (const r of Array.isArray(found) ? found : []) if (r?.id != null) requests.set(String(r.id), r);
+
+    /** Each request's notes, keyed by the action row each one explains. */
+    const notes = new Map<string, (positionLabel: (name: string) => string | undefined) => string | undefined>();
+    const positions = new Set<string>();
+    for (const r of requests.values()) {
+      const snapshot = parseJson<unknown>(r.node_config_json, undefined);
+      const rescue = adminRescueNoteOf(snapshot);
+      if (rescue) {
+        for (const name of adminRescuePositions(rescue)) positions.add(name);
+        notes.set(rescue.action_id, (label) => adminRescueNoteText(rescue, labels.sentence, label));
+      }
+      const exclusion = submitterExclusionNoteOf(snapshot);
+      if (exclusion) notes.set(exclusion.action_id, () => submitterExclusionNoteText(exclusion, labels.sentence));
+      const noApprover = noApproverNoteOf(snapshot);
+      if (noApprover) {
+        for (const name of noApproverPositions(noApprover)) positions.add(name);
+        notes.set(noApprover.action_id, (label) => noApproverNoteText(noApprover, labels.sentence, label));
+      }
     }
-    const exclusion = submitterExclusionNoteOf(snapshot);
-    if (exclusion) overlay(exclusion.action_id, () => submitterExclusionNoteText(exclusion, labels.sentence));
-    const noApprover = noApproverNoteOf(snapshot);
-    if (noApprover) {
-      const positionLabels = await this.notePositionLabels(noApproverPositions(noApprover), labels);
-      overlay(noApprover.action_id, () => noApproverNoteText(noApprover, labels.sentence, (name) => positionLabels.get(name)));
+    const positionLabels = positions.size > 0 ? await this.notePositionLabels([...positions], labels) : new Map<string, string>();
+    const positionLabel = (name: string): string | undefined => positionLabels.get(name);
+
+    for (const row of targets) {
+      const request = requests.get(String(row.request_id));
+      if (!request) continue;
+      if (wantsStep(row)) {
+        const flow = flowNameOfProcess(request.process_name);
+        const stepLabel = flow ? labels.stepLabel(flow, String(row.step_name)) : undefined;
+        if (stepLabel) row.step_label = stepLabel;
+      }
+      if (!wantsNote(row)) continue;
+      let text: string | undefined;
+      if (row.action === 'comment') {
+        text = notes.get(String(row.id))?.(positionLabel);
+      } else if (request.cancel_reason === RECORD_DELETED_CANCEL_REASON
+        && typeof request.object_name === 'string' && request.object_name
+        && request.record_id != null && request.record_id !== '') {
+        const object = String(request.object_name);
+        text = recordDeletedCancelNoteText(
+          { object: labels.objectLabel(object) ?? object, record: String(request.record_id) },
+          labels.sentence,
+        );
+      }
+      if (text) row.comment = text;
     }
   }
 

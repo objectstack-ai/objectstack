@@ -231,6 +231,26 @@ export const EXPRESSION_SURFACE: ExprSurface[] = [
     covers: ['data/field.zod.ts:FieldSchema.settledWhen'],
   },
   {
+    // #36806 — the console hand lock's predicate. A row of its own rather than
+    // a fourth `cel-field-rule` cover, for the three reasons that row cannot
+    // speak for it: its evaluator is the console's hand-lock verdict, not the
+    // server rule-validator; a fault LOCKS the field (`fail-closed`), where
+    // that row is `fail-soft-log`; and no server reads it at all. The server
+    // lock is `readonlyWhen`, classified by `cel-field-rule`.
+    // #37402 — the object level of the same lock (`ObjectSchema.uiReadonlyWhen`)
+    // is a second cover, not a row of its own: it runs through the same verdict
+    // (`effectiveUiReadonlyWhen` folds it in as the default of every field that
+    // declares no hand lock of its own), with the same record binding, the same
+    // fail-closed answer and the same authoring check.
+    id: 'cel-field-ui-readonly-when',
+    summary: "the console hand lock (Field.uiReadonlyWhen, and the object's whole-record ObjectSchema.uiReadonlyWhen) — UI only, fails closed",
+    dialect: 'cel', mode: 'interpret', state: 'enforced', failPolicy: 'fail-closed',
+    enforcement:
+      'console (ui/) resolveFieldRuleState → evalFieldPredicate (core/evaluator/fieldRules.ts) → @objectstack/formula celEngine (interpret) — called directly by the edit dialog and the grid cell, and through the one verdict fieldReadOnlyByHand (core/evaluator/handLock.ts) everywhere else — evaluated per existing record with the row bound as `record` (plus `previous` and the host predicate scope), by the hosts that let a person edit a stored record: the edit dialog (which also refuses submit while the predicate faults), the record page (inline edit, highlight chip, save bar, stage path), grid cells and the line-item grid\'s stored rows, kanban drag, calendar drag, the Gantt\'s writes and the timesheet cell. A create is not judged. A predicate that faults answers LOCKED (UI_READONLY_WHEN_FAULTED = true), because nothing behind it judges the write. UI only: no server evaluates it, and an API or automation write is not refused by it; the server lock is `readonlyWhen`. Judged at authoring by lint\'s field-rule pass (`validate-expressions.ts`) as `readonlyWhen` is. The object\'s `uiReadonlyWhen` is the default predicate of every field that declares no hand lock of its own (`uiReadonly: true` or a `uiReadonlyWhen`): folded in by effectiveUiReadonlyWhen (core/evaluator/handLock.ts) and judged by the same verdict on the same hosts, faulting LOCKED likewise; lint checks the object slot at `object \'NAME\' uiReadonlyWhen` the same way',
+    covers: ['data/field.zod.ts:FieldSchema.uiReadonlyWhen', 'data/object.zod.ts:ObjectSchemaBase.uiReadonlyWhen'],
+    proof: 'ui/packages/core/src/evaluator/__tests__/handLock-36806.test.ts',
+  },
+  {
     // Split out of `cel-field-rule` by #15500. Both keys used to be spelled
     // `data/field.zod.ts:visibleWhen` and were therefore ONE ratchet key, so
     // this per-OPTION predicate was classified by the row describing the
@@ -608,16 +628,10 @@ export const EXPRESSION_SURFACE: ExprSurface[] = [
     proof: 'packages/runtime/src/job-schedule.test.ts',
     note: 'The ONE cron slot in the spec with a measured evaluator. `@objectstack/formula` cronEngine is NOT on this path — it has zero consumers outside packages/formula, and the five other cron slots once declared beside this one (the former `cron-declared-unwired` row: export schedules, flow schedule state, connector sync, cache warmup, DR backup/test) never reached it either; they were retired under ADR-0049 as declared-but-never-evaluated.',
   },
-  {
-    // The key and its documented hand-off arrived with #14825.
-    id: 'cron-knowledge-refresh',
-    summary: 'knowledge-source periodic reindex cron (KnowledgeRefreshPolicy.cron) — surfaced, deliberately not scheduled',
-    dialect: 'cron', mode: 'interpret', state: 'experimental', failPolicy: 'unevaluated',
-    enforcement:
-      'PARSE ONLY — `CronExpressionInputSchema` refuses a blank/non-string, non-envelope value and normalizes to `{dialect:"cron",source}`; nothing evaluates the result. service-knowledge/knowledge-service.ts reads `refresh.onRecordChange` and NEVER `refresh.cron` (measured: the only `refresh` reads in that package are the two `onRecordChange` sites)',
-    covers: ['ai/knowledge-source.zod.ts:KnowledgeRefreshPolicySchema.cron'],
-    note: 'EXPERIMENTAL by DESIGN — and that is why it survived the ADR-0049 retirement of the other declared-but-unwired cron slots (the former `cron-declared-unwired` row): the key documents its own hand-off — service-knowledge surfaces the value so an automation flow / external scheduler can call `reindexSource`, and the field docblock says so. Nothing in this repo schedules it, which is the intended state rather than an undelivered one. It still has no evaluator, so it is not `enforced`.',
-  },
+  // `cron-knowledge-refresh` sat here until the `knowledge_source` type's
+  // admission retired its one position, `ai/knowledge-source.zod.ts`
+  // `KnowledgeRefreshPolicySchema.cron` (ADR-0161 K6, #37304: nothing ever
+  // scheduled it; the key is a tombstone that names its migration).
   // `cron-declared-unwired` sat here until #16320 retired every position it
   // covered under ADR-0049 (the #15954 ruling, decision batch #56, option A —
   // retire — per family): `api/export.zod.ts` `ScheduledExportSchema.cronExpression`

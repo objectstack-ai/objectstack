@@ -58,6 +58,8 @@ export {
 } from './local-crypto-provider.js';
 export {
   type SettingsActionHandler,
+  // What the running deployment declares for a key while nothing is stored (ADR-0007 rung 4).
+  type SettingsDeclaredDefault,
   type SettingsLiveStatus,
   type SettingsLiveStatusProvider,
   type SettingsLiveValue,
@@ -184,11 +186,24 @@ export {
   // What `@objectstack/service-knowledge` contributes when it is mounted —
   // never registered by default (`builtinSettingsManifests`).
   knowledgeSettingsManifest,
-  knowledgeTestActionHandler,
   aiSettingsManifest,
   aiEmbedderSettingsSpecifiers,
   withAiEmbedderSection,
   aiTestEmbedderActionHandler,
+  // The `ai` model configuration — the providers that are on, their models,
+  // the default and structured-output models — as the AI runtime reads it,
+  // and the save rule that keeps the chosen models among them.
+  AI_PROVIDERS,
+  resolveAiModelConfiguration,
+  aiModelRuleBreaches,
+  parseAiModelList,
+  registerAiModelRules,
+  type AiProviderId,
+  type AiProviderModels,
+  type AiModelChoice,
+  type AiModelConfiguration,
+  type AiModelRule,
+  type AiModelRuleBreach,
 } from './manifests/index.js';
 
 // Re-export the spec types for convenience so plugin authors only need

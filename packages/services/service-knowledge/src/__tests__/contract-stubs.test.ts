@@ -11,7 +11,10 @@
  *   handed exactly as given, one hit per passage.
  *
  * Neither implements `listDocuments`, so the suite also runs its
- * "without listDocuments" cases against them.
+ * "without listDocuments" cases against them. Neither applies
+ * `AdapterSearchOptions.scope` (ADR-0161 K8, item 17), and their hits carry no
+ * `metadata`: an adapter written before the member, over which the service's
+ * check after the answer still answers no out-of-scope hit.
  */
 
 import type { AdapterContext, AdapterSearchOptions, IKnowledgeAdapter } from '@objectstack/spec/contracts';
@@ -22,6 +25,7 @@ interface Passage {
   chunkId: string;
   documentId: string;
   sourceRecordId?: string;
+  headingPath?: string[];
   text: string;
 }
 
@@ -47,10 +51,11 @@ function rank(passages: Passage[], query: string, opts: AdapterSearchOptions): K
     .map(({ p, score }) => ({
       chunkId: p.chunkId,
       documentId: p.documentId,
-      sourceId: opts.source.id,
+      sourceId: opts.source.name,
       sourceRecordId: p.sourceRecordId,
       score,
       snippet: p.text,
+      ...(p.headingPath === undefined ? {} : { headingPath: p.headingPath }),
     }));
 }
 
@@ -64,7 +69,7 @@ class StubAdapter implements IKnowledgeAdapter {
   }
 
   async upsert(docs: KnowledgeDocument[], ctx: AdapterContext): Promise<void> {
-    const byDoc = this.store.get(ctx.source.id) ?? new Map<string, Passage[]>();
+    const byDoc = this.store.get(ctx.source.name) ?? new Map<string, Passage[]>();
     for (const doc of docs) {
       if (this.capabilities?.chunks) {
         if (doc.chunks === undefined) throw new Error(`chunk-stub: document '${doc.id}' arrived without chunks`);
@@ -72,6 +77,7 @@ class StubAdapter implements IKnowledgeAdapter {
           chunkId: c.id,
           documentId: doc.id,
           sourceRecordId: doc.sourceRecordId,
+          ...(c.headingPath === undefined ? {} : { headingPath: c.headingPath }),
           text: c.content,
         })));
       } else {
@@ -79,15 +85,15 @@ class StubAdapter implements IKnowledgeAdapter {
         byDoc.set(doc.id, [{ chunkId: `${doc.id}#0`, documentId: doc.id, sourceRecordId: doc.sourceRecordId, text: doc.content }]);
       }
     }
-    this.store.set(ctx.source.id, byDoc);
+    this.store.set(ctx.source.name, byDoc);
   }
 
   async search(query: string, opts: AdapterSearchOptions): Promise<KnowledgeHit[]> {
-    return rank([...(this.store.get(opts.source.id)?.values() ?? [])].flat(), query, opts);
+    return rank([...(this.store.get(opts.source.name)?.values() ?? [])].flat(), query, opts);
   }
 
   async delete(documentIds: string[], ctx: AdapterContext): Promise<void> {
-    const byDoc = this.store.get(ctx.source.id);
+    const byDoc = this.store.get(ctx.source.name);
     for (const id of documentIds) byDoc?.delete(id);
   }
 }
@@ -95,11 +101,31 @@ class StubAdapter implements IKnowledgeAdapter {
 runKnowledgeAdapterContract({
   name: 'whole-stub (no capabilities)',
   makeAdapter: () => new StubAdapter(false),
-  implements: { listDocuments: false, chunks: false, organizationIds: false },
+  implements: {
+    listDocuments: false,
+    chunks: false,
+    organizationIds: false,
+    indexStatus: false,
+    builds: false,
+    refusesOtherFingerprint: false,
+    generations: false,
+    scope: false,
+    dropSource: false,
+  },
 });
 
 runKnowledgeAdapterContract({
   name: 'chunk-stub (capabilities.chunks)',
   makeAdapter: () => new StubAdapter(true),
-  implements: { listDocuments: false, chunks: true, organizationIds: false },
+  implements: {
+    listDocuments: false,
+    chunks: true,
+    organizationIds: false,
+    indexStatus: false,
+    builds: false,
+    refusesOtherFingerprint: false,
+    generations: false,
+    scope: false,
+    dropSource: false,
+  },
 });

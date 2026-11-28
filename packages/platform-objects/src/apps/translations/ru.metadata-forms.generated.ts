@@ -114,7 +114,12 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "fieldGroups.collapse": {
         label: "Сворачивание",
-        helpText: "Можно ли свернуть раздел. Форма ввода следует настройке. На стандартной странице записи читатель может свернуть любую группу с заголовком, поэтому там настройка задаёт только начальное состояние: Collapsed начинается свёрнутым, остальные — развёрнутыми. Если не задано: нельзя."
+        helpText: "Можно ли свернуть раздел. Форма ввода следует настройке. На стандартной странице записи читатель может свернуть любую группу с заголовком, поэтому там настройка задаёт только начальное состояние: Collapsed начинается свёрнутым, остальные — развёрнутыми. Если не задано: нельзя.",
+        options: {
+          none: "Нет — всегда открыт в форме ввода, без переключателя",
+          expanded: "Развёрнуто — сворачиваемый, изначально открыт",
+          collapsed: "Свёрнуто — сворачиваемый, изначально закрыт"
+        }
       },
       "fieldGroups.visibleWhen": {
         label: "Видимо, когда",
@@ -134,7 +139,56 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "fields.type": {
         label: "Тип",
-        helpText: "Тип поля"
+        helpText: "Тип поля",
+        options: {
+          text: "Текст",
+          textarea: "Многострочный текст",
+          email: "Эл. почта",
+          url: "URL-адрес",
+          phone: "Телефон",
+          password: "Пароль",
+          markdown: "Текст Markdown",
+          html: "HTML-разметка",
+          richtext: "Форматированный текст",
+          number: "Число",
+          currency: "Валюта",
+          percent: "Процент",
+          date: "Дата",
+          datetime: "Дата и время",
+          time: "Время",
+          boolean: "Логический",
+          toggle: "Переключатель-тумблер",
+          select: "Выбор",
+          multiselect: "Множественный выбор",
+          radio: "Переключатель",
+          checkboxes: "Флажки",
+          lookup: "Поиск (ссылка)",
+          master_detail: "Главная–подчинённая",
+          tree: "Дерево",
+          image: "Изображение",
+          file: "Файл",
+          avatar: "Аватар",
+          video: "Видео",
+          audio: "Аудио",
+          formula: "Формула (вычисляемая)",
+          summary: "Сводка (свёртка)",
+          autonumber: "Автонумерация",
+          composite: "Составное (встроенное)",
+          repeater: "Повторитель (встроенный массив)",
+          record: "Запись (словарь по ключам)",
+          location: "Местоположение (GPS)",
+          address: "Адрес",
+          code: "Код",
+          json: "Данные JSON",
+          color: "Цвет",
+          rating: "Рейтинг",
+          slider: "Ползунок",
+          signature: "Подпись",
+          qrcode: "QR / Штрихкод",
+          progress: "Прогресс",
+          tags: "Теги",
+          vector: "Векторное представление"
+        }
       },
       "fields.description": {
         label: "Описание",
@@ -186,7 +240,12 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "fields.valueDomain": {
         label: "Домен значений",
-        helpText: "Стандарт, которому должно принадлежать записываемое значение; запись со значением вне его отклоняется"
+        helpText: "Стандарт, которому должно принадлежать записываемое значение; запись со значением вне его отклоняется",
+        options: {
+          iana_time_zone: "Часовой пояс IANA",
+          iso_4217_currency: "Код валюты ISO 4217",
+          iso_3166_alpha2: "Код страны ISO 3166-1 alpha-2"
+        }
       },
       "fields.rows": {
         label: "Строки",
@@ -226,7 +285,12 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "fields.options.kind": {
         label: "Тип",
-        helpText: "Категория жизненного цикла (только для выбора одного значения / переключателя): шаг на пути, успешное завершение или неуспешное завершение. Обязательна для каждого варианта поля стадии."
+        helpText: "Категория жизненного цикла (только для выбора одного значения / переключателя): шаг на пути, успешное завершение или неуспешное завершение. Обязательна для каждого варианта поля стадии.",
+        options: {
+          open: "Открыто",
+          won: "Выиграно",
+          lost: "Проиграно"
+        }
       },
       "fields.reference": {
         label: "Ссылка",
@@ -238,11 +302,20 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "fields.deleteBehavior": {
         label: "Поведение при удалении",
-        helpText: "Что происходит при удалении связанной записи"
+        helpText: "Что происходит при удалении связанной записи",
+        options: {
+          set_null: "Установить null",
+          cascade: "Каскадно (удалить дочерние)",
+          restrict: "Запретить (заблокировать удаление)"
+        }
       },
       "fields.transferBehavior": {
         label: "Поведение при смене владельца",
-        helpText: "Может ли «Сменить владельца» у связанной записи заодно передать записи, которые ссылаются на неё через это поле"
+        helpText: "Может ли «Сменить владельца» у связанной записи заодно передать записи, которые ссылаются на неё через это поле",
+        options: {
+          none: "Нет (остаются у своего владельца)",
+          cascade: "Каскадно (предложить перенести вместе с указанной записью)"
+        }
       },
       "fields.multiple": {
         label: "Множественный выбор",
@@ -254,7 +327,15 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "fields.returnType": {
         label: "Тип результата",
-        helpText: "Тип результата формул"
+        helpText: "Тип результата формул",
+        options: {
+          text: "Текст",
+          number: "Число",
+          boolean: "Логический",
+          date: "Дата",
+          currency: "Валюта",
+          percent: "Процент"
+        }
       },
       "fields.summaryOperations": {
         label: "Операции сводки",
@@ -270,7 +351,14 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "fields.summaryOperations.function": {
         label: "Функция",
-        helpText: "Функция агрегации"
+        helpText: "Функция агрегации",
+        options: {
+          count: "Количество",
+          sum: "Сумма",
+          avg: "Среднее",
+          min: "Минимум",
+          max: "Максимум"
+        }
       },
       "fields.autonumberFormat": {
         label: "Формат автонумерации",
@@ -337,6 +425,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Проверки",
         helpText: "Правила проверки уровня объекта — массив объектов правил, например [{ \"type\": \"script\", \"name\": \"amount_positive\", \"condition\": \"amount > 0\", \"message\": \"Amount must be positive\" }]. Здесь же объявляются таблицы переходов конечного автомата (ADR-0020)"
       },
+      uiReadonlyWhen: {
+        label: "Вся запись только для чтения в интерфейсе, когда",
+        helpText: "Предикат CEL над записью (например, record.status in ['confirmed', 'done']) — пока он TRUE, никто не может изменить ни одно поле существующей записи в консоли (диалог редактирования, страница записи, таблицы, канбан, перетаскивание в календаре и диаграмме Ганта, табель); диалог создания новой записи не проверяется. Поле, объявившее собственную ручную блокировку (включённый uiReadonly или uiReadonlyWhen), оценивается по ней, поэтому uiReadonlyWhen: false у поля оставляет его редактируемым; выключенный uiReadonly не считается, и поле следует этой блокировке. Действия, импорт, API и потоки по-прежнему записывают каждое поле, и их оценивают проверки объекта. Читает собственные столбцы записи. Встроенный помощник, действующий от имени человека, пока это не учитывает."
+      },
       activityMilestones: {
         label: "Вехи активности",
         helpText: "Записи ленты, создаваемые, когда поле достигает значения (ADR-0052 §5b.2): когда обновление переводит отслеживаемое поле в это значение, плагин аудита записывает в ленту активности записи сводку вехи вместо записи об изменении поля. Побеждает первая подходящая веха."
@@ -375,15 +467,31 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "indexes.unique": {
         label: "Уникальный индекс",
-        helpText: "Область уникальности (ADR-0120). Если не задано: не уникален. Устаревшее голое true (означает глобальную) не предлагается; индекс с ним сохраняет его, пока вы не выберете область."
+        helpText: "Область уникальности (ADR-0120). Если не задано: не уникален. Устаревшее голое true (означает глобальную) не предлагается; индекс с ним сохраняет его, пока вы не выберете область.",
+        options: {
+          global: "Глобально — один владелец на всю установку, ровно по этим столбцам",
+          organization: "Организация — один владелец на организацию (драйвер добавляет столбец организации в начало)"
+        }
       },
       ownership: {
         label: "Владение",
-        helpText: "Модель владения записями. Если отсутствует, принимается user."
+        helpText: "Модель владения записями. Если отсутствует, принимается user.",
+        options: {
+          user: "Пользователь — переназначаемый owner_id плюс owning_business_unit_id",
+          business_unit: "Бизнес-подразделение — только owning_business_unit_id, без owner_id",
+          org: "Организация",
+          none: "Нет — без владельца записи, ни одной из привязок"
+        }
       },
       sharingModel: {
         label: "Модель общего доступа",
-        helpText: "Видимость записей по умолчанию для всей организации для внутренних пользователей. Пользовательский объект без неё во время выполнения становится private (ADR-0090 D1)."
+        helpText: "Видимость записей по умолчанию для всей организации для внутренних пользователей. Пользовательский объект без неё во время выполнения становится private (ADR-0090 D1).",
+        options: {
+          private: "Частный — только владелец",
+          public_read: "Публичное чтение — читают все, пишет владелец",
+          public_read_write: "Публичное чтение/запись — все читают и пишут",
+          controlled_by_parent: "Управляется родителем — наследуется от главной записи"
+        }
       },
       sharing: {
         label: "Общий доступ",
@@ -407,7 +515,11 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "access.default": {
         label: "По умолчанию",
-        helpText: "public: охватывается подстановочными назначениями '*'. private: требует явного назначения для объекта и не подпадает под подстановочную безопасность на уровне строк."
+        helpText: "public: охватывается подстановочными назначениями '*'. private: требует явного назначения для объекта и не подпадает под подстановочную безопасность на уровне строк.",
+        options: {
+          public: "Публичный — охватывается подстановочными (*) правами",
+          private: "Частный — нужен явный доступ к каждому объекту"
+        }
       },
       requiredPermissions: {
         label: "Требуемые разрешения",
@@ -423,11 +535,22 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "publicSharing.allowedAudiences": {
         label: "Разрешённые аудитории",
-        helpText: "Аудитории, которые может указывать новая ссылка; любые другие отклоняются. Если не задано: только по ссылке. Любой аудитории всё равно нужна сама ссылка: «вошедшие» дополнительно требует вошедшего пользователя, а «почта» — адреса получателя в списке ссылки."
+        helpText: "Аудитории, которые может указывать новая ссылка; любые другие отклоняются. Если не задано: только по ссылке. Любой аудитории всё равно нужна сама ссылка: «вошедшие» дополнительно требует вошедшего пользователя, а «почта» — адреса получателя в списке ссылки.",
+        options: {
+          public: "Публичный",
+          link_only: "Только по ссылке — любой, у кого есть ссылка",
+          signed_in: "Вошедшие — вошедшие пользователи со ссылкой",
+          email: "Эл. почта — указанные получатели со ссылкой"
+        }
       },
       "publicSharing.allowedPermissions": {
         label: "Разрешённые права",
-        helpText: "Уровни прав, которые может выдавать новая ссылка; любые другие отклоняются. Если не задано: только просмотр."
+        helpText: "Уровни прав, которые может выдавать новая ссылка; любые другие отклоняются. Если не задано: только просмотр.",
+        options: {
+          view: "Просмотр",
+          comment: "Комментирование",
+          edit: "Редактирование"
+        }
       },
       "publicSharing.maxExpiryDays": {
         label: "Максимальный срок (дней)",
@@ -487,7 +610,11 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       editMode: {
         label: "Режим редактирования",
-        helpText: "Намерение по взаимодействию при редактировании записей этого объекта. Если отсутствует, отрисовщик выбирает своё значение по умолчанию. Намерение для всех отрисовщиков, а не оформление."
+        helpText: "Намерение по взаимодействию при редактировании записей этого объекта. Если отсутствует, отрисовщик выбирает своё значение по умолчанию. Намерение для всех отрисовщиков, а не оформление.",
+        options: {
+          modal: "Модальное окно — форма редактирования в диалоге поверх текущего представления",
+          page: "Страница — переход на отдельный полностраничный маршрут редактирования"
+        }
       },
       fileAccessDelegate: {
         label: "Делегат доступа к файлам",
@@ -499,7 +626,14 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "lifecycle.class": {
         label: "Класс",
-        helpText: "Контракт хранения строк этого объекта"
+        helpText: "Контракт хранения строк этого объекта",
+        options: {
+          record: "Запись (бизнес-истина — постоянно)",
+          audit: "Аудит (журнал соответствия — хранение → архив → удаление)",
+          telemetry: "Телеметрия (высокочастотный журнал — короткое хранение)",
+          transient: "Временные (эфемерное состояние — истечение по TTL)",
+          event: "Событие (сообщения шины — очень короткий TTL)"
+        }
       },
       "lifecycle.retention": {
         label: "Хранение",
@@ -527,7 +661,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "lifecycle.storage.strategy": {
         label: "Стратегия",
-        helpText: "Стратегия хранения"
+        helpText: "Стратегия хранения",
+        options: {
+          rotation: "Ротация (временные шарды + удаление самых старых)"
+        }
       },
       "lifecycle.storage.shards": {
         label: "Сегменты",
@@ -535,7 +672,12 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "lifecycle.storage.unit": {
         label: "Единица",
-        helpText: "Временная ширина одного сегмента"
+        helpText: "Временная ширина одного сегмента",
+        options: {
+          day: "День",
+          week: "Неделя",
+          month: "Месяц"
+        }
       },
       "lifecycle.archive": {
         label: "Архив",
@@ -666,7 +808,11 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       percentDisplay: {
         label: "Отображение в процентах",
-        helpText: "Как значение показывается только для чтения — в ячейках списка и на странице записи. Если не задано: индикатор выполнения рядом с процентом. Индикатор: всегда индикатор выполнения, для прогресса. Простой: только процент, для ставки или вероятности."
+        helpText: "Как значение показывается только для чтения — в ячейках списка и на странице записи. Если не задано: индикатор выполнения рядом с процентом. Индикатор: всегда индикатор выполнения, для прогресса. Простой: только процент, для ставки или вероятности.",
+        options: {
+          bar: "Полоса",
+          plain: "Простой"
+        }
       },
       currencyConfig: {
         label: "Настройка валюты",
@@ -674,7 +820,12 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "currencyConfig.currencyMode": {
         label: "Режим валюты",
-        helpText: "dynamic (по умолчанию): у поля нет своей валюты, суммы отображаются в валюте арендатора по умолчанию (настройка localization.currency). fixed: у поля одна валюта, defaultCurrency. record: у каждой записи своя валюта, хранящаяся в поле, которое указывает currencyField."
+        helpText: "dynamic (по умолчанию): у поля нет своей валюты, суммы отображаются в валюте арендатора по умолчанию (настройка localization.currency). fixed: у поля одна валюта, defaultCurrency. record: у каждой записи своя валюта, хранящаяся в поле, которое указывает currencyField.",
+        options: {
+          dynamic: "Динамическая — валюта арендатора по умолчанию",
+          fixed: "Фиксированная — одна валюта для этого поля",
+          record: "Запись — каждая запись указывает свою валюту"
+        }
       },
       "currencyConfig.currencyField": {
         label: "Поле валюты",
@@ -771,11 +922,19 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       deleteBehavior: {
         label: "Поведение при удалении",
-        helpText: "Что происходит при удалении связанной записи"
+        helpText: "Что происходит при удалении связанной записи",
+        options: {
+          cascade: "Каскадно (удалить дочерние)",
+          restrict: "Запретить (заблокировать удаление)"
+        }
       },
       transferBehavior: {
         label: "Поведение при смене владельца",
-        helpText: "Может ли «Сменить владельца» у связанной записи заодно передать записи, которые ссылаются на неё через это поле"
+        helpText: "Может ли «Сменить владельца» у связанной записи заодно передать записи, которые ссылаются на неё через это поле",
+        options: {
+          none: "Нет (остаются у своего владельца)",
+          cascade: "Каскадно (предложить перенести вместе с указанной записью)"
+        }
       },
       relatedListFilter: {
         label: "Фильтр связанного списка",
@@ -819,7 +978,11 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       inlineEdit: {
         label: "Inline Edit",
-        helpText: "How the parent's form edits this child's rows when a field group of the parent names this child (fieldGroups[].relatedList). Unset: picked from this object's fields."
+        helpText: "How the parent's form edits this child's rows when a field group of the parent names this child (fieldGroups[].relatedList). Unset: picked from this object's fields.",
+        options: {
+          grid: "Сетка (редактировать строки в таблице)",
+          form: "Форма (открывать каждую строку в полной форме)"
+        }
       },
       inlineTitle: {
         label: "Встроенный заголовок",
@@ -855,7 +1018,15 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       returnType: {
         label: "Тип результата",
-        helpText: "Объявленный тип значения формулы, проставляемый по выведенному типу CEL. Потребители читают его вместо повторного разбора выражения. Currency: денежная сумма в валюте, которую объявляет настройка валюты этого поля (если не задана — dynamic)."
+        helpText: "Объявленный тип значения формулы, проставляемый по выведенному типу CEL. Потребители читают его вместо повторного разбора выражения. Currency: денежная сумма в валюте, которую объявляет настройка валюты этого поля (если не задана — dynamic).",
+        options: {
+          text: "Текст",
+          number: "Число",
+          boolean: "Логический",
+          date: "Дата",
+          currency: "Валюта",
+          percent: "Процент"
+        }
       },
       summaryOperations: {
         label: "Операции сводки",
@@ -867,7 +1038,14 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "summaryOperations.function": {
         label: "Функция",
-        helpText: "Функция агрегации"
+        helpText: "Функция агрегации",
+        options: {
+          count: "Количество",
+          sum: "Сумма",
+          min: "Минимум",
+          max: "Максимум",
+          avg: "Среднее"
+        }
       },
       "summaryOperations.field": {
         label: "Поле",
@@ -893,6 +1071,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Только для чтения",
         helpText: "Поле в формах только для чтения"
       },
+      uiReadonly: {
+        label: "Только для чтения в интерфейсе",
+        helpText: "Никто не может изменить это поле вручную в консоли (диалоги, страница записи, таблицы, перетаскивание в канбане, календаре и на диаграмме Ганта, табель), а действия, импорт, API и потоки продолжают записывать его, и каждая запись проверяется правилами проверки объекта. Оставьте выключенным, если включено «Только для чтения»: оно уже запрещает любую запись клиентом. Встроенный ассистент, действующий от имени человека, пока его не учитывает."
+      },
       hidden: {
         label: "Скрытое",
         helpText: "Скрывать поле в представлениях интерфейса по умолчанию"
@@ -916,6 +1098,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       readonlyWhen: {
         label: "Только для чтения, когда",
         helpText: "Предикат CEL над записью (например, record.status == 'paid') — поле доступно только для чтения, пока он ИСТИНЕН; проверяется на сервере: изменение заблокированного поля при обновлении отбрасывается, а сохранённое значение остаётся. Читает собственные столбцы записи; objectstack validate отклоняет чтение через поле ссылки."
+      },
+      uiReadonlyWhen: {
+        label: "Только для чтения в интерфейсе, когда",
+        helpText: "Предикат CEL над записью (например, record.status != 'draft') — пока он TRUE, никто не может изменить поле существующей записи в консоли (диалог редактирования, страница записи, таблицы, перетаскивание в канбане, календаре и на диаграмме Ганта, табель); диалог создания новой записи его не оценивает. Действия, импорт, API и потоки по-прежнему записывают его, и каждую запись оценивают проверки объекта. Читает собственные столбцы записи, как «Только чтение, если». Встроенный ассистент, действующий от имени человека, пока его не учитывает."
       },
       requiredWhen: {
         label: "Обязательно, когда",
@@ -999,7 +1185,11 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "body.language": {
         label: "Язык",
-        helpText: "expression = чистая формула; js = JavaScript в песочнице"
+        helpText: "expression = чистая формула; js = JavaScript в песочнице",
+        options: {
+          expression: "Выражение (L1)",
+          js: "JavaScript (L2 в песочнице)"
+        }
       },
       "body.source": {
         label: "Источник",
@@ -1062,7 +1252,11 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Выполнять в фоне, не блокируя транзакцию"
       },
       onError: {
-        label: "При ошибке"
+        label: "При ошибке",
+        options: {
+          abort: "Прервать",
+          log: "Записать в журнал"
+        }
       },
       timeoutMs: {
         label: "Тайм-аут (мс)",
@@ -1070,7 +1264,12 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       runAs: {
         label: "Выполнять от имени",
-        helpText: "Удостоверение для операций с данными ctx.api: унаследовать от вызвавшей записи (по умолчанию), system (повышенные права) или user (вызвавший пользователь)"
+        helpText: "Удостоверение для операций с данными ctx.api: унаследовать от вызвавшей записи (по умолчанию), system (повышенные права) или user (вызвавший пользователь)",
+        options: {
+          inherit: "Наследовать (запускающая запись)",
+          system: "Система (повышенные права)",
+          user: "Пользователь (запустивший пользователь)"
+        }
       },
       condition: {
         label: "Условие",
@@ -1282,7 +1481,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       compactToolbar: {
         label: "Компактная панель инструментов",
-        helpText: "Свернуть «Группировка/Цвет/Плотность/Скрыть поля» в одно всплывающее окно настроек представления"
+        helpText: "Свернуть «Группировка/Цвет/Плотность/Скрыть поля» в одно всплывающее окно «Настройки представления». Включено по умолчанию: если ключ опущен или равен `true`, отрисовщик рисует эту компактную панель инструментов; `false` рисует широкую панель, по одной кнопке на каждый элемент управления. В компактной панели нет кнопки «Обновить», поэтому `userActions.refresh` управляет только широкой панелью; обновление потягиванием не зависит ни от одного из ключей."
       },
       rowHeight: {
         label: "Высота строки",
@@ -1450,7 +1649,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "navigation.size": {
         label: "Размер",
-        helpText: "Категория размера наложения для сведений в боковой панели: 'auto' (по умолчанию — отрисовщик выводит из числа полей + области просмотра; ИИ ничего не записывает) или грубое переопределение sm/md/lg/xl/full. Предпочтительнее пиксельной `width`; режим page его игнорирует."
+        helpText: "Категория ширины боковой панели записи: 'auto' (по умолчанию) сохраняет фиксированную ширину хоста по умолчанию, одинаковую для каждого объекта независимо от числа его полей (боковая панель записи в консоли открывается шириной 460px), или грубое переопределение sm/md/lg/xl/full (предел 480/720/960/1200/1600px, всегда ограничен областью просмотра). Ширина, которую читатель задаёт перетаскиванием, важнее обоих. Предпочтительнее пиксельной `width`; не действует там, где запись открывается страницей (в консоли — любая запись на телефоне), и на экране шириной с телефон, который панель занимает целиком."
       },
       "navigation.width": {
         label: "Ширина",
@@ -1464,10 +1663,17 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Кем заблокировано",
         helpText: "Пользователь, заблокировавший настройку представления"
       },
+      requiredPermissions: {
+        label: "Required Permissions",
+        helpText: "Who sees this view: the capabilities a person must hold, every one listed. Permission sets grant capabilities, and a position passes on the ones its permission sets grant. Leave it empty and everyone who can see the list sees this view. To show it to several groups, pick one capability and grant it to each group's permission set. The server enforces it: anyone else does not find the view in the list and is refused if they open it directly. The gate applies to you too: list a capability you do not hold, or misspell one, and you no longer see this view in the list either."
+      },
       object: {
         label: "Объект"
       }
     }
+  },
+  form: {
+    label: "Форма"
   },
   page: {
     label: "Страница",
@@ -1508,7 +1714,14 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       type: {
         label: "Тип",
-        helpText: "Вид страницы. «Список / Интерфейс» привязывает исходное представление к подготовленной поверхности — её внешний вид (таблица / канбан / календарь / …) — это визуализация, задаваемая в разделе «Интерфейс», а не тип страницы."
+        helpText: "Вид страницы. «Список / Интерфейс» привязывает исходное представление к подготовленной поверхности — её внешний вид (таблица / канбан / календарь / …) — это визуализация, задаваемая в разделе «Интерфейс», а не тип страницы.",
+        options: {
+          list: "Страница списка / интерфейса",
+          record: "Страница записи",
+          home: "Главная страница",
+          app: "Страница приложения",
+          utility: "Служебная панель"
+        }
       },
       template: {
         label: "Шаблон",
@@ -1621,7 +1834,12 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "interfaceConfig.recordAction": {
         label: "Действие с записью",
-        helpText: "Как щелчок по записи открывает её сведения"
+        helpText: "Как щелчок по записи открывает её сведения",
+        options: {
+          drawer: "Боковая панель (просмотр справа)",
+          page: "Полная страница",
+          none: "Не кликабельно"
+        }
       },
       "interfaceConfig.showRecordCount": {
         label: "Показывать число записей",
@@ -1663,6 +1881,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       filters: {
         label: "Фильтры",
         description: "Фильтры по умолчанию и глобальные фильтры, применяемые ко всем виджетам."
+      },
+      access: {
+        label: "Access",
+        description: "Who can see this dashboard."
       },
       advanced: {
         label: "Дополнительно",
@@ -1786,7 +2008,26 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "dateRange.defaultRange": {
         label: "Default Period",
-        helpText: "The period the dashboard opens with."
+        helpText: "The period the dashboard opens with.",
+        options: {
+          today: "Сегодня",
+          yesterday: "Вчера",
+          this_week: "Эта неделя",
+          last_week: "Прошлая неделя",
+          this_month: "Этот месяц",
+          last_month: "Прошлый месяц",
+          next_month: "Следующий месяц",
+          this_quarter: "Этот квартал",
+          last_quarter: "Прошлый квартал",
+          next_quarter: "Следующий квартал",
+          this_year: "Этот год",
+          last_year: "Прошлый год",
+          last_7_days: "Последние 7 дней",
+          last_30_days: "Последние 30 дней",
+          last_90_days: "Последние 90 дней",
+          next_30_days: "Следующие 30 дней",
+          custom: "Произвольный…"
+        }
       },
       "dateRange.allowCustomRange": {
         label: "Allow Custom Range",
@@ -1825,6 +2066,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "globalFilters.targetWidgets": {
         label: "Целевые виджеты"
+      },
+      requiredPermissions: {
+        label: "Required Permissions",
+        helpText: "Who sees this dashboard: the capabilities a person must hold, every one listed. Permission sets grant capabilities, and a position passes on the ones its permission sets grant. Leave it empty and everyone sees this dashboard. To show it to several groups, pick one capability and grant it to each group's permission set. The server enforces it: anyone else does not find the dashboard in the list and is refused if they open it directly. The gate applies to you too: list a capability you do not hold, or misspell one, and you can no longer open this dashboard either."
       }
     }
   },
@@ -1962,7 +2207,13 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       mode: {
         label: "Режим",
-        helpText: "Семантический режим действия. Сейчас читается только эвристикой ИИ «человек в контуре» — ни один отрисовщик от него не зависит."
+        helpText: "Семантический режим действия. Сейчас читается только эвристикой ИИ «человек в контуре» — ни один отрисовщик от него не зависит.",
+        options: {
+          create: "Создание",
+          edit: "Редактирование",
+          delete: "Удаление",
+          custom: "Пользовательское"
+        }
       },
       order: {
         label: "Порядок",
@@ -1982,7 +2233,11 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "body.language": {
         label: "Язык",
-        helpText: "expression = чистая формула; js = JavaScript в песочнице"
+        helpText: "expression = чистая формула; js = JavaScript в песочнице",
+        options: {
+          expression: "Выражение (L1)",
+          js: "JavaScript (L2 в песочнице)"
+        }
       },
       "body.source": {
         label: "Источник",
@@ -2099,7 +2354,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       operation: {
         label: "Операция",
-        helpText: "Декларативная запись полей одной записи: 'update' применяет `patch`, объединённый под собранными `params`, к текущей записи ОТ ИМЕНИ ВЫЗЫВАЮЩЕГО — никогда с системными правами, поэтому разрешения вызывающего, хуки и проверки объекта срабатывают так же, как при правке пользователем."
+        helpText: "Декларативная запись полей одной записи: 'update' применяет `patch`, объединённый под собранными `params`, к текущей записи ОТ ИМЕНИ ВЫЗЫВАЮЩЕГО — никогда с системными правами, поэтому разрешения вызывающего, хуки и проверки объекта срабатывают так же, как при правке пользователем.",
+        options: {
+          update: "Обновить текущую запись"
+        }
       },
       patch: {
         label: "Изменения полей",
@@ -2345,7 +2603,26 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "dateRange.defaultRange": {
         label: "Default Period",
-        helpText: "The period the report opens with."
+        helpText: "The period the report opens with.",
+        options: {
+          today: "Сегодня",
+          yesterday: "Вчера",
+          this_week: "Эта неделя",
+          last_week: "Прошлая неделя",
+          this_month: "Этот месяц",
+          last_month: "Прошлый месяц",
+          next_month: "Следующий месяц",
+          this_quarter: "Этот квартал",
+          last_quarter: "Прошлый квартал",
+          next_quarter: "Следующий квартал",
+          this_year: "Этот год",
+          last_year: "Прошлый год",
+          last_7_days: "Последние 7 дней",
+          last_30_days: "Последние 30 дней",
+          last_90_days: "Последние 90 дней",
+          next_30_days: "Следующие 30 дней",
+          custom: "Произвольный…"
+        }
       },
       "dateRange.allowCustomRange": {
         label: "Allow Custom Range",
@@ -3018,7 +3295,11 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       surface: {
         label: "Поверхность",
-        helpText: "Поверхность продукта, к которой привязан этот агент (ADR-0063 §1). Подключаются только навыки, собственная поверхность которых совпадает или равна 'both', а набор инструментов агента — объединение инструментов этих навыков. По умолчанию 'ask'."
+        helpText: "Поверхность продукта, к которой привязан этот агент (ADR-0063 §1). Подключаются только навыки, собственная поверхность которых совпадает или равна 'both', а набор инструментов агента — объединение инструментов этих навыков. По умолчанию 'ask'.",
+        options: {
+          ask: "Ask (диалоговые поверхности)",
+          build: "Build (поверхности разработки)"
+        }
       },
       instructions: {
         label: "Инструкции",
@@ -3026,11 +3307,11 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       model: {
         label: "Модель",
-        helpText: "Настройка модели ИИ (поставщик, имя модели, температура и т. д.)"
+        helpText: "Настройка модели ИИ (имя модели, температура и т. д.)"
       },
       planning: {
         label: "Планирование",
-        helpText: "Настройка автономного рассуждения: максимальное число итераций рассуждения до остановки агента (1–100, по умолчанию 10)."
+        helpText: "Настройка автономного рассуждения: предохранитель от бесконечного цикла, считаемый в вызовах модели (один вызов модели плюс его пакет инструментов), после которого агент останавливается (1–1000, по умолчанию 10)."
       },
       memory: {
         label: "Память",
@@ -3135,7 +3416,12 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       surface: {
         label: "Поверхность",
-        helpText: "Поверхность агента, к которой привязан этот навык (ADR-0063 §3). Привязка к агенту с другой поверхностью — жёсткая ошибка при разрешении, а не тихий пропуск. По умолчанию 'ask'."
+        helpText: "Поверхность агента, к которой привязан этот навык (ADR-0063 §3). Привязка к агенту с другой поверхностью — жёсткая ошибка при разрешении, а не тихий пропуск. По умолчанию 'ask'.",
+        options: {
+          ask: "Ask (диалоговые поверхности)",
+          build: "Build (поверхности разработки)",
+          both: "Оба"
+        }
       },
       instructions: {
         label: "Инструкции",
@@ -3144,6 +3430,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       tools: {
         label: "Инструменты",
         helpText: "Имена инструментов (поддерживается подстановка: action_*)"
+      },
+      context: {
+        label: "Пакет контекста",
+        helpText: "Пакет контекста, с которым работает этот навык (его имя). Требует get_record_context в инструментах. Через MCP промпт тогда принимает необязательный ID записи"
       },
       triggerConditions: {
         label: "Условия активации",
@@ -3161,6 +3451,49 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     }
   },
   ai_context: {
-    label: "Пакет контекста ИИ"
+    label: "Пакет контекста ИИ",
+    sections: {
+      basics: {
+        label: "Basics",
+        description: "The pack's identity and the object whose records it reads."
+      },
+      material: {
+        label: "Material",
+        description: "What of the record is handed to the model. Each picker offers the fields of the root object, or of the related list's own object."
+      }
+    },
+    fields: {
+      name: {
+        label: "Name",
+        helpText: "Unique identifier (snake_case). A skill's context key and the get_record_context tool name the pack by it."
+      },
+      label: {
+        label: "Label",
+        helpText: "Display name, the header of the tool answer. A pack has no description: write its purpose here."
+      },
+      object: {
+        label: "Root object",
+        helpText: "The root object: the pack reads one record of it."
+      },
+      fields: {
+        label: "Fields",
+        helpText: "The root object's fields handed to the model, in order (at most 30). A lookup among them is answered with the name of the record it points at."
+      },
+      related: {
+        label: "Related lists",
+        helpText: "Child lists that point at the record, one level deep (at most 3). Each list names its child object, the reference field that points at the root, and the columns read for each row (at most 10); with no columns a row is read by its name."
+      },
+      body: {
+        label: "Body",
+        helpText: "The one long-text field read as the record's body."
+      },
+      "body.field": {
+        label: "Body field",
+        helpText: "A long-text field of the root object (textarea, markdown, html, richtext). Any other field is reported when the pack is saved, and the pack then carries no body."
+      }
+    }
+  },
+  knowledge_source: {
+    label: "Источник знаний"
   }
 };

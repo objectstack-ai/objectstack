@@ -189,6 +189,42 @@ describe('validateTranslationReferences — orphan keys', () => {
     expect(findings).toEqual([]);
   });
 
+  it('[ADR-0159 card ②] a `form` item\'s named section is a `_sections` anchor of the object it binds to', () => {
+    // `translateForm` reads a form item's section headings at
+    // `objects.<object>._sections.<name>`, as it reads a form view's.
+    const stackWithForm = (sectionKey: string) => ({
+      ...leadStack([{ 'zh-CN': { objects: { crm_lead: { label: '线索', _sections: { [sectionKey]: { label: '反馈', fields: { name: { label: '称呼' } } } } } } } }]),
+      forms: [{ name: 'crm_lead.feedback', object: 'crm_lead', type: 'simple', sections: [{ name: 'feedback', fields: [{ field: 'name' }] }] }],
+    });
+    expect(validateTranslationReferences(stackWithForm('feedback'))).toEqual([]);
+    // CONTROL: the same stack keyed to a section nothing declares is still reported.
+    expect(validateTranslationReferences(stackWithForm('feedbacks')).map((f) => f.path)).toEqual([
+      'translations[0]["zh-CN"].objects.crm_lead._sections.feedbacks',
+    ]);
+  });
+
+  it('[ADR-0159 D8] a `form` item\'s own `forms.<name>.sections` node is judged against the sections it names and their entries', () => {
+    const FORM = 'crm_lead.feedback';
+    const stackWithFormNode = (formKey: string, sectionKey: string, fieldKey: string) => ({
+      ...leadStack([{ 'zh-CN': {
+        objects: { crm_lead: { label: '线索' } },
+        forms: { [formKey]: { label: '反馈', sections: { [sectionKey]: { label: '反馈', fields: { [fieldKey]: { label: '称呼' } } } } } },
+      } }]),
+      forms: [{ name: FORM, object: 'crm_lead', type: 'simple', sections: [{ name: 'feedback', fields: [{ field: 'name' }, 'status'] }] }],
+    });
+    const paths = (stack: unknown) => validateTranslationReferences(stack as any).map((f) => [f.rule, f.path]);
+    expect(paths(stackWithFormNode(FORM, 'feedback', 'name'))).toEqual([]);
+    expect(paths(stackWithFormNode(FORM, 'feedbacks', 'name'))).toEqual([
+      [TRANSLATION_TARGET_UNKNOWN, `translations[0]["zh-CN"].forms["${FORM}"].sections.feedbacks`],
+    ]);
+    // An entry the section does not declare as an entry object: a bare field name authors no copy.
+    expect(paths(stackWithFormNode(FORM, 'feedback', 'status'))).toEqual([
+      [TRANSLATION_TARGET_UNKNOWN, `translations[0]["zh-CN"].forms["${FORM}"].sections.feedback.fields.status`],
+    ]);
+    // CONTROL: the node of a form the stack does not author is not judged here.
+    expect(paths(stackWithFormNode('crm_lead.elsewhere', 'feedbacks', 'status'))).toEqual([]);
+  });
+
   it('flags an unresolved view / action / section by name', () => {
     const findings = validateTranslationReferences(
       leadStack([
@@ -3855,6 +3891,7 @@ describe('validateTranslationReferences — object-branch coverage vs the schema
         fieldGroups: [{ key: 'basics', label: 'Basics' }],
         actions: [{ name: 'convert_lead', label: 'Convert' }],
         validations: [{ name: 'lead_needs_name', type: 'script', message: 'Name is required' }],
+        activityMilestones: [{ field: 'name', value: 'won', summary: 'Lead won: {name}' }],
       },
     ],
     views: [{ name: 'open_leads', objectName: 'crm_lead', label: 'Open Leads' }],
@@ -3920,6 +3957,11 @@ describe('validateTranslationReferences — object-branch coverage vs the schema
       ghost: { _validations: { ghost_rule: { message: 'Ghost' } } },
       path: 'translations[0].en.objects.crm_lead._validations.ghost_rule',
     },
+    _milestones: {
+      kind: 'reference-checked',
+      ghost: { _milestones: { name: { ghost_value: { summary: 'Ghost' } } } },
+      path: 'translations[0].en.objects.crm_lead._milestones.name.ghost_value',
+    },
   };
 
   it('classifies every key `ObjectTranslationDataSchema` declares, and no key it does not', () => {
@@ -3955,6 +3997,7 @@ describe('validateTranslationReferences — object-branch coverage vs the schema
         _actions: { convert_lead: { label: 'Convert' } },
         _tabs: { urgent: { label: 'Urgent' } },
         _validations: { lead_needs_name: { message: 'A name is required' } },
+        _milestones: { name: { won: { summary: 'Lead won: {name}' } } },
       }),
     );
     expect(findings).toEqual([]);

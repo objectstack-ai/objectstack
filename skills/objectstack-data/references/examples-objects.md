@@ -295,10 +295,11 @@ declaration. Every field the pair adds ends in `__c` (`region__c`). The suffix i
 reserved to the pair, so a `__c` field in any other package, or an unsuffixed
 field in a `.custom` extension, is refused at save, publish and install and by
 `os validate` / `os build`.
-Only the pair's extension may also write `fieldGroups` and `relatedLists`, shaped
-as on an object. A written key replaces that arrangement whole (the owner's and
-every `place`): an unlisted field shows after the last group, an unnamed tab
-still shows after the listed ones, and `{ list: 'crm_note', hidden: true }` hides
-a tab. Outside a `.custom` package both keys are refused at those doors: use `place`.
+Only the pair's extension also writes `fieldGroups`, `relatedLists` and `actionLayout`
+(**objectstack-ui**), shaped as on an object. A written key replaces that arrangement
+whole (the owner's and every `place`; `actionLayout`, each arm it writes): an unlisted
+field shows after the last group, an unnamed tab after the listed ones, and
+`{ list: 'crm_note', hidden: true }` hides a tab. Outside a `.custom` package they are
+refused at those doors: use `place`, or for an action its own `locations` and `order`.
 Studio's **Add field** on a base object writes the same extension, as an
 `object_extension` item of the pair.

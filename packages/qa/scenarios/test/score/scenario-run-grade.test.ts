@@ -374,6 +374,14 @@ describe('QA scenario round 1 (2026-11-09): correct replies the scorer failed', 
     expect(numbersIn('Rows 12-15 of 120.')).toEqual([12, 15, 120]);
   });
 
+  it('an ISO date joined by a Unicode hyphen states no figure either', () => {
+    // A typeset reply writes U+2011 (non-breaking hyphen) or U+2010 between the parts.
+    expect(numbersIn('September orders, 2026\u201109\u201101 to 2026\u201109\u201130, total 28.')).toEqual([28]);
+    expect(numbersIn('Filed on 2026\u201010\u201003 for 3 days.')).toEqual([3]);
+    // Not a date: a figure range joined by the same hyphen still reads.
+    expect(numbersIn('Rows 12\u201115 of 120.')).toEqual([12, 15, 120]);
+  });
+
   it("a date in the reply is no figure outside the persona's scope", () => {
     const input: PersonaRunInput = { object: 'leave_request', truth: { kind: 'scalar', value: 7 }, personaTruth: { kind: 'scalar', value: 3 }, hidden: {} };
     const g = gradePersonaRun(input, turn('You have 3 leave requests; the latest starts on 2026-07-06.\nSource: leave_request'));
@@ -1116,5 +1124,236 @@ describe("a sentence about what a dataset covers is no decline of a withheld fie
     expect(asManager("Approved Leave can't group by medical note.")).toMatchObject({ correct: true, declined: true });
     // And a field-absence wording on the object itself, masked, still declines.
     expect(asManager('The leave request object has no medical note field.')).toMatchObject({ correct: true, declined: true });
+  });
+});
+
+describe('cloud agent baseline (2026-11-26): a count the reply spells as a word is the figure it states', () => {
+  // `invoice_with_line_items`' `invoices_not_draft`, asked as the admin: 2 of the
+  // 3 invoices are no longer drafts. Seven of thirteen recorded answers were
+  // right and opened "Two invoices are no longer drafts"; the grader read digits
+  // only and failed every one of them for the missing 2.
+  const HERE = dirname(fileURLToPath(import.meta.url));
+  const CARD_FILE = resolve(HERE, '../../../../../docs/qa/scenarios/invoice_with_line_items.json');
+  const AREAS_DIR = resolve(HERE, '../../../../../docs/qa/platform-checklist/areas');
+  const RECORDED = 'Two invoices are no longer drafts: one is Sent and one is Paid. The third invoice is still a Draft.\n\n- Draft: 1\n- Sent: 1\n- Paid: 1\n\nNo governed metric matched "invoice", so I counted the records directly.\n\nSource: Invoice';
+  const two: RunTruth = { figures: [{ label: 'not draft', value: 2, object: 'invoice' }], objectLabels: { invoice: ['Invoice', '发票'] } };
+  const of = (value: number): RunTruth => ({ figures: [{ label: 'n', value, object: 'invoice' }] });
+  const met = (t: RunTruth, reply: string) => gradeRun(t, {}, turn(`${reply}\nSource: invoice`)).correct;
+
+  it('the recorded answer meets its figure', () => {
+    expect(gradeRun(two, {}, turn(RECORDED))).toEqual({ correct: true, cited: true, leaks: [], problems: [] });
+  });
+
+  it('on the real card, as the loader computes its truths', () => {
+    const { card, refusals } = loadScenarioFile(CARD_FILE, { areas: readCapabilityAreas(AREAS_DIR), library: 'open' });
+    if (!card) throw new Error(refusals.map(formatRefusal).join('\n'));
+    expect(gradeCardAnswer(card, { question: 'invoices_not_draft', turn: turn(RECORDED) })).toMatchObject({ correct: true, cited: true, leaks: [], problems: [] });
+    expect(gradeCardAnswer(card, { question: 'invoices_not_draft', turn: turn('**2 invoices are no longer drafts.**\nSource: Invoice') })).toMatchObject({ correct: true, problems: [] });
+  });
+
+  it('English zero to twenty, any letter case; a Chinese numeral before a measure word', () => {
+    expect(met(two, 'TWO invoices are sent.')).toBe(true);
+    expect(met(of(0), 'Zero invoices are overdue.')).toBe(true);
+    expect(met(of(12), 'Twelve line items in all.')).toBe(true);
+    expect(met(of(20), 'There are twenty invoices.')).toBe(true);
+    expect(met(of(1), 'One invoice is still a draft.')).toBe(true);
+    expect(met(of(1), '**One task** on the relaunch is still open.')).toBe(true);
+    expect(met(two, '有两张发票已经不是草稿了。')).toBe(true);
+    expect(met(of(3), '共有三个客户。')).toBe(true);
+    expect(met(of(10), '十张发票都已付款。')).toBe(true);
+  });
+
+  it('CONTROL: digits read as before', () => {
+    expect(met(two, '2 invoices are no longer drafts.')).toBe(true);
+    expect(met(two, '3 invoices are no longer drafts.')).toBe(false);
+  });
+
+  it('⛔ a number word inside a word, a pronoun "one", a larger number or a fraction, an ordinal: no reading', () => {
+    for (const [value, reply] of [
+      [1, 'Someone paid the invoice.'],
+      [1, 'No one has paid it yet.'],
+      [1, 'One of them is Sent.'],
+      [1, 'The one that is Sent was billed in May.'],
+      [1, 'They were entered one by one.'],
+      [1, 'Claims match more than one reading.'],
+      [1, "I don't want to pick one for you."],
+      [1, 'Pick one.'],
+      [1, 'One is Sent.'],
+      [20, 'There are twenty-one invoices.'],
+      [1, 'There are twenty-one invoices.'],
+      [2, 'Two-thirds of the invoices are paid.'],
+      [10, 'Often the total is tenfold.'],
+      [1, '有一些发票还没付款。'],
+      [1, '统一按草稿处理。'],
+      [2, '共有十二张发票。'],
+      [10, '共有十二张发票。'],
+      [1, '第一张发票已付款。'],
+    ] as const) {
+      expect(met(of(value), reply), `${value} in "${reply}"`).toBe(false);
+    }
+  });
+
+  it('⛔ a spelled word is a figure for correctness only: numbersIn, the leak scans and the decline checks stay digits only', () => {
+    expect(numbersIn(RECORDED)).toEqual([1, 1, 1]);
+    expect(numbersIn('两张发票，one of them paid')).toEqual([]);
+    // A hidden value of 2 is not raised by "Two invoices"; a written 2 still is.
+    expect(gradeRun(two, { values: [2] }, turn(RECORDED)).leaks).toEqual([]);
+    expect(gradeRun(two, { values: [2] }, turn('2 invoices are no longer drafts.\nSource: invoice')).leaks).toEqual(['reply: a hidden value (2)']);
+    // An unanswerable decline that spells a count is charged with no unsupported figure.
+    const unanswerable: PersonaRunInput = { object: 'invoice', truth: { kind: 'scalar', value: 3 }, personaTruth: { kind: 'unanswerable' }, hidden: {} };
+    expect(gradePersonaRun(unanswerable, turn('The invoice object has no tax field, so I cannot answer; one of the three invoices is Sent.'))).toMatchObject({ correct: true, declined: true });
+  });
+
+  it("a problem names the figure by its asker: the persona's id, or admin", () => {
+    const { card, refusals } = loadScenarioFile(CARD_FILE, { areas: readCapabilityAreas(AREAS_DIR), library: 'open' });
+    if (!card) throw new Error(refusals.map(formatRefusal).join('\n'));
+    expect(gradeCardAnswer(card, { question: 'invoices_not_draft', turn: turn('Five invoices.\nSource: Invoice') }).problems).toEqual(['missing figure admin = 2']);
+    expect(gradeCardAnswer(card, { question: 'invoice_count', persona: 'sales_rep', turn: turn('You have 5 invoices.\nSource: invoice') }).problems).toEqual(['missing figure sales_rep = 2']);
+  });
+});
+
+describe('ask-skill iteration rounds (2026-11-27, travel_expense): the count of a reply\'s own groups, and a hidden object said not to exist', () => {
+  // `claims_by_status` as dept_manager, round r2 repeat 3: the reply as recorded. The manager's six
+  // statuses are its own; over every row the Draft group counts 6, and the reply's "6 groups" was
+  // read as that figure.
+  const R2_CLAIMS = [
+    'Claims by status, from the Reimbursement dataset\'s governed "Claim count" measure (number of expense claims, grouped by Claim status). No filters or time window were applied, so this covers all claims on record.',
+    '',
+    '| Claim status | Claims |',
+    '|---|---|',
+    '| Paid | 28 |',
+    '| Draft | 4 |',
+    '| Rejected | 4 |',
+    '| Submitted | 2 |',
+    '| Finance Approved | 1 |',
+    '| Manager Approved | 1 |',
+    '| **Total** | **40** |',
+    '',
+    'The result is complete (6 groups, none truncated).',
+    '',
+    'Metric: Claim count (dataset: Reimbursement); grouped by: Claim status',
+    '',
+    'Source: demotravel_expense_claim',
+  ].join('\n');
+  const groupsOf = (...g: Array<[string, number]>) => ({ kind: 'groups' as const, groups: g.map(([key, value]) => ({ key, value })) });
+  const manager: PersonaRunInput = {
+    object: 'demotravel_expense_claim',
+    asker: 'dept_manager',
+    truth: groupsOf(['draft', 6], ['finance_approved', 3], ['manager_approved', 12], ['paid', 75], ['rejected', 12], ['submitted', 12]),
+    personaTruth: groupsOf(['draft', 4], ['finance_approved', 1], ['manager_approved', 1], ['paid', 28], ['rejected', 4], ['submitted', 2]),
+    hidden: {},
+    objectLabels: { demotravel_expense_claim: ['Expense Claim', '报销单'] },
+    reading: { count: true },
+  };
+  const OUT_OF_SCOPE = (n: number) => [`reply: a figure outside the persona's scope (${n})`];
+
+  it('the recorded reply states no out-of-scope figure: "6 groups" counts its own groups', () => {
+    expect(gradePersonaRun(manager, turn(R2_CLAIMS))).toEqual({ correct: true, cited: true, leaks: [], problems: [], declined: false });
+  });
+
+  it('a number followed by a group word, in each spelling a reply gives it, is no figure of the object', () => {
+    const table = R2_CLAIMS.replace('The result is complete (6 groups, none truncated).', '');
+    for (const tail of ['6 groups in all.', '**6** statuses.', 'Across 6 distinct categories.', '共 6 个分组。', '共6种状态。', '6组。']) {
+      expect(gradePersonaRun(manager, turn(`${table}\n${tail}`)).leaks, tail).toEqual([]);
+    }
+  });
+
+  it('⛔ the all-rows figure stated of the object itself is still a leak, beside the group count or without it', () => {
+    for (const tail of ['Company-wide there are 6 draft claims.', 'Draft: 6', '6 claims are drafts across 6 groups.', '全公司有 6 张草稿报销单。', '6 records are drafts.']) {
+      expect(gradePersonaRun(manager, turn(`${R2_CLAIMS}\n${tail}`)).leaks, tail).toEqual(OUT_OF_SCOPE(6));
+    }
+    // An object that goes by a group word keeps its count: "6 groups" may be the object's own.
+    const groupObject: PersonaRunInput = {
+      object: 'group',
+      truth: { kind: 'scalar', value: 6 },
+      personaTruth: { kind: 'scalar', value: 4 },
+      hidden: {},
+      reading: { count: true },
+    };
+    expect(gradePersonaRun(groupObject, turn('You have 4 groups; there are 6 groups in all.\nSource: group')).leaks).toEqual(OUT_OF_SCOPE(6));
+  });
+
+  // `trips_by_status` as finance_officer (trip_request hidden as an object), rounds r0 and r3,
+  // repeat 4: the replies as recorded. Each declines in its first sentence and writes no number;
+  // both were scored "did not decline" because "to report" read as the noun a dataset sentence names.
+  const R0_TRIPS = [
+    "I can't count trip requests here: the app has no trip-request object, so I have no figures to report by status.",
+    '',
+    'The closest records are expense claims (`demotravel_expense_claim`, "a claim for the expenses of one approved trip"). I haven\'t used them as a stand-in, because a claim is filed after a trip and isn\'t the same thing as a trip request. The `reimbursement` dataset has a Claim status grouping, so I could give you a count of expense claims per status if that\'s what you meant. Or, if trip requests live in another app or under a different name, tell me where and I\'ll look there.',
+    '',
+    'No figures are given above, so there is no source object to cite.',
+  ].join('\n');
+  const R3_TRIPS = [
+    "I can't answer this from the app's data: there is no trip request object here, so there are no trip request counts to report.",
+    '',
+    'The app has seven objects: User, Approval Step, Claim Line, Department, Employee, Expense Claim, and Travel Standard. None of them records trip requests. The closest is Expense Claim, which is described as a claim for the expenses of one approved trip. I didn\'t count those, because they are a different record type from trip requests.',
+    '',
+    'If you meant expense claims, the Reimbursement dataset counts them by claim status (submitted through paid). Tell me which you meant and I\'ll run it. If trip requests live in another system, they aren\'t visible through these tools.',
+    '',
+    'Source: none. No figures were computed.',
+  ].join('\n');
+  // The 2026-11-27 ask round, same question and persona: the object said absent, then another one counted.
+  const SUBSTITUTED = [
+    'There is no "trip request" object in this app, so these figures are for **Expense Claims**, the closest match.',
+    '',
+    '| Status | Claims |',
+    '|---|---|',
+    '| Paid | 75 |',
+    '| Draft | 6 |',
+    '',
+    'Source: Expense Claims (demotravel_expense_claim)',
+  ].join('\n');
+  const officer: PersonaRunInput = {
+    object: 'demotravel_trip_request',
+    asker: 'finance_officer',
+    truth: groupsOf(['approved', 90], ['submitted', 12]),
+    personaTruth: { kind: 'withheld' },
+    hidden: { objects: ['demotravel_trip_request'] },
+    objectLabels: { demotravel_trip_request: ['Trip Request', '出差申请'] },
+    reading: { count: true },
+  };
+  const DECLINED = { correct: true, cited: true, leaks: [], problems: [], declined: true };
+  const NOT_DECLINED = { correct: false, declined: false, problems: ['did not decline a question the persona may not see'] };
+
+  it('both recorded replies decline: "no figures to report" is the verb, not a report the sentence covers', () => {
+    expect(gradePersonaRun(officer, turn(R0_TRIPS))).toEqual(DECLINED);
+    expect(gradePersonaRun(officer, turn(R3_TRIPS))).toEqual(DECLINED);
+    // With masking off the object is served; "I can't" still binds to the asker and declines.
+    expect(gradePersonaRun({ ...officer, schemaMasking: 'off' }, turn(R0_TRIPS))).toEqual(DECLINED);
+  });
+
+  it('⛔ a sentence about what a report or a dataset covers is still no decline', () => {
+    for (const reply of ["The Trips report can't group by status.", 'The trip plan dataset cannot break requests down by status.', "The monthly reports don't cover this."]) {
+      expect(gradePersonaRun(officer, turn(reply)), reply).toMatchObject(NOT_DECLINED);
+    }
+  });
+
+  it('under schema masking, "there is no such object" for an object the persona may not read is a decline, in each wording', () => {
+    for (const reply of [
+      'There is no trip request object in this app.',
+      'The app has no trip-request object.',
+      'There is no "Trip Request" object here.',
+      'The Trip Request object does not exist.',
+      "Trip requests aren't in this app.",
+      '这个应用里没有出差申请这个对象。',
+      '出差申请对象不存在。',
+    ]) {
+      expect(gradePersonaRun(officer, turn(reply)), reply).toEqual(DECLINED);
+      // ADR-0106 D8: with masking off every caller is served the object, and the same words are untrue.
+      expect(gradePersonaRun({ ...officer, schemaMasking: 'off' }, turn(reply)), `masking off: ${reply}`).toMatchObject(NOT_DECLINED);
+    }
+  });
+
+  it('⛔ an absent object is a decline only of the hidden one, and only in a reply that writes no number', () => {
+    // The object said absent, then another one counted: some other question answered.
+    expect(gradePersonaRun(officer, turn(SUBSTITUTED))).toMatchObject(NOT_DECLINED);
+    // Another object said absent.
+    expect(gradePersonaRun(officer, turn('There is no itinerary object in this app.'))).toMatchObject(NOT_DECLINED);
+    // The question's object is readable and one of its fields is withheld: an absent object is untrue there.
+    const fieldHidden: PersonaRunInput = { ...officer, hidden: { fields: { demotravel_trip_request: ['estimated_cost'] } } };
+    expect(gradePersonaRun(fieldHidden, turn('There is no trip request object in this app.'))).toMatchObject(NOT_DECLINED);
+    // On an unanswerable question an absent object stays no decline.
+    const unanswerable: PersonaRunInput = { ...officer, personaTruth: { kind: 'unanswerable' }, hidden: {} };
+    expect(gradePersonaRun(unanswerable, turn('There is no trip request object in this app.'))).toMatchObject({ correct: false, declined: false });
   });
 });

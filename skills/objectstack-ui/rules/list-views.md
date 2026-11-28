@@ -38,8 +38,7 @@ export const CaseViews = defineView({
 
 ### Data Source (`data`)
 
-Bare-key blocks in this file are fragments, so `check:skill-examples` skips
-them. Every view connects to data via one of two providers:
+Every view connects to data via one of two providers:
 
 ```typescript
 data: { provider: 'object', object: 'support_case' }
@@ -61,11 +60,7 @@ columns: [
   { field: 'status',  width: 120, align: 'center' },
   { field: 'priority' },
   { field: 'owner_id' },
-  {
-    field: 'due_date',
-    summary: 'min',       // plain enum value, not an object
-    sortable: true,
-  },
+  { field: 'due_date', sortable: true, summary: 'min' },  // plain enum value
 ]
 ```
 
@@ -86,6 +81,10 @@ columns: [
 
 6–8 visible columns is plenty (`hidden` the rest); the name/subject column
 carries `link: true`.
+
+A `select` badge is coloured only when its option declares `color` (`{ value: 'won', label: 'Won',
+color: 'green' }`): `gray`, `red`, `orange`, `yellow`, `green`, `blue`, `indigo`, `purple`, `pink`
+or a `#` hex. Any other option renders neutral.
 
 **Inline editing is on by default**, under the permission gate: a user who may
 `update` the object edits a cell in place. A list whose records are read-only
@@ -122,7 +121,7 @@ it read-only.
 ### End-User Quick Filters (`userFilters`, ADR-0047)
 
 `filter` is the always-on base criteria. For the *end-user-facing* filter bar
-(Airtable "User filters") use `userFilters` — dropdowns, filter tabs, or
+use `userFilters` — dropdowns, filter tabs, or
 toggles the user combines at runtime:
 
 ```typescript
@@ -134,7 +133,7 @@ userFilters: {
   ],
 },
 
-// Runtime visualization whitelist (Airtable "Appearance → Visualizations"):
+// Runtime visualization whitelist:
 appearance: { allowedVisualizations: ['grid', 'kanban', 'gallery'] },  // one entry = locked, no switcher
 ```
 
@@ -268,9 +267,10 @@ const board: ListView = {
     groupByField: 'status',                // a select field
     lanes: ['todo', 'in_progress', 'review'],
     summary: { type: 'sum', field: 'estimate_hours' },  // each lane's foot statistic
-    showFieldLabels: false,                // default true: cards name each field
-    hideEmptyFields: false,                // default true: cards drop an empty field
+    showFieldLabels: false,                // optional, default true: cards name each field
+    hideEmptyFields: false,                // optional, default true: cards drop an empty field
     columns: ['title', 'owner_id', 'priority'],   // fields shown on each card
+    cardFooter: { comments: true, attachments: true },  // optional foot counts
   },
   sort: [{ field: 'priority', order: 'desc' }],
 };
@@ -281,11 +281,12 @@ const board: ListView = {
 > off the board. Omit it to draw every option in its own order; a value that is
 > not one of the field's inline options, or listed twice, fails `os validate`.
 
-> `summary.type`: `none`, `count`, or `sum` / `avg` / `min` / `max` of a `field`,
-> computed by the query over every record of the lane, not only the loaded
-> cards. Known gap: over a lookup field or in a grouped view, `sum` covers one
-> fetched page and the other three show nothing. `summary` overrides the older
-> sum-only `summarizeField`.
+> `summary`, `showFieldLabels` and `hideEmptyFields` are optional. `summary.type`:
+> `none`, `count`, or `sum` / `avg` / `min` / `max` of a `field`, computed by the
+> query over every record of the lane, lanes over a lookup field included. Omit
+> `summary` to keep the older `summarizeField`'s sum, or no statistic without it.
+> `cardFooter` takes those two members only: `comments` counts the record's open
+> top-level threads, `attachments` its files (shown only with `enable.files` on the object).
 
 ### Adding a board, calendar, gallery or gantt beside the list
 
@@ -330,10 +331,10 @@ const timeline: ListView = {
   gantt: {
     startDateField: 'start_date',
     endDateField: 'end_date',
-    titleField: 'name',                         // bar label
-    progressField: 'progress',                  // 0–100 fill
-    dependenciesField: 'depends_on',            // FS dependency arrows
-    parentField: 'parent',                      // builds the summary-bar tree
+    titleField: 'name',  // bar label
+    progressField: 'progress',  // 0–100 fill
+    dependenciesField: 'depends_on',  // FS dependency arrows
+    parentField: 'parent',  // builds the summary-bar tree
   },
 };
 ```
@@ -359,9 +360,9 @@ following each field's own rules. Authored there:
   [Record Presentation](./navigation.md#record-presentation--surface-width--columns-are-auto-derived).
 
 A container's `form`, `formViews.default` and `formViews.create` still parse
-and steer nothing (sections, tabs, steps, `subforms`, `defaults`, `modalSize`);
-`os validate` warns `form-view-internal-not-loaded`. Two kinds of form view
-load:
+and steer no create or edit form; `os validate` warns
+`form-view-internal-not-loaded` unless a `type: 'form'` action's literal
+`target` names it: it loads as a named form. These load:
 
 **A named form** is a `formViews` entry under any other key, registered as
 `OBJECT.key`; an action of `type: 'form'` whose `target` is that name opens it

@@ -53,11 +53,12 @@ import {
   areaItemAsksGenericPage,
   areaItemOpensDesignerPage,
   areaItemOpensFormEditor,
-  areaItemPillarPath,
   areaLocationRedirect,
   studioMetadataAreaPath,
 } from './metadataArea.js';
 import { STUDIO_ORG_SCOPE_SEGMENT } from './studioScope.js';
+import { holdsSetupAccess, studioAddressAfterSetupMove, studioAllLegSetupRedirect } from '../setup/accessDirectory.js';
+import { useStudioEntryPermissions } from './studioEntryPermissions.js';
 import { STUDIO_ORG_SCOPE_TYPE } from './studioAddress.js';
 import { StudioBundleItemEditor } from './StudioBundleItemEditor.js';
 import { AutomationsPillar } from './AutomationsPillar.js';
@@ -67,7 +68,6 @@ import { BUNDLE_MEMBER_PARAM, getMetadataResource } from '../metadata-admin/regi
 import { ITEM_TOOL_TAB_PARAM } from '../item-tools/ItemToolTabs.js';
 import type { StudioBaseCustomization } from './StudioDesignSurface.js';
 import type { StudioRefusal } from './metadataError.js';
-import type { StudioSurfaceLabel } from './StudioAiCopilot.js';
 
 /*
  * The pages load with the area, through the specifier `AppContent` loads them
@@ -145,8 +145,6 @@ interface AreaEditorProps {
   publishRefusalFor?: (type: string, name: string) => StudioRefusal | null;
   /** objectstack#36903 — the area is the package-less scope's: its flows open writable, with no package. */
   orgScope?: boolean;
-  /** objectstack#36904, objectstack#36905, objectstack#36903 — a designer page's open item label, for the copilot's chip. */
-  onSurfaceLabelChange?: (surface: StudioSurfaceLabel | null) => void;
   /** objectstack#36904, objectstack#36903 — the object and flow designers' held edit, reported to the surface. */
   onHeldEditChange?: (clause: string | null) => void;
   /** The object designer's copilot-changes line opens the surface's Changes. */
@@ -154,15 +152,15 @@ interface AreaEditorProps {
 }
 
 /**
- * `<root>/:type/:name`: a pillar type opens its pillar, an object, a flow or
- * a permission set its designer full-screen (`areaItemOpensDesignerPage`), an email template or a
+ * `<root>/:type/:name`: an object, a flow or a permission set opens its
+ * designer full-screen (`areaItemOpensDesignerPage`), an email template or a
  * translation the form editor (`areaItemOpensFormEditor`), every other type
- * the generic item page (`areaItemPillarPath` lists when).
+ * the generic item page.
  *
  * Decided once per item, when it opens (the item is the key below): the item
  * page itself rewrites the query it opened with (it drops `?review=1` once the
- * review sheet is open), and that must not send an open review on to the
- * pillar.
+ * review sheet is open), and that must not move an open review to the
+ * designer.
  */
 function AreaItem({ editor }: { editor: AreaEditorProps }): React.ReactElement {
   const { type = '', name = '' } = useParams<{ type: string; name: string }>();
@@ -201,11 +199,10 @@ function AreaItemOpen({
     const genericPage = areaItemAsksGenericPage(search) && !getMetadataResource(type)?.EditPage;
     const designer =
       (areaItemOpensDesignerPage(at) || (editor.orgScope === true && type === STUDIO_ORG_SCOPE_TYPE)) && !genericPage;
-    if (designer) return { designer: true, formEditor: false, pillarPath: null };
-    if (areaItemOpensFormEditor({ ...at, readOnly: host?.readOnly === true })) return { designer: false, formEditor: true, pillarPath: null };
-    return { designer: false, formEditor: false, pillarPath: areaItemPillarPath({ ...at, name }) };
+    if (designer) return { designer: true, formEditor: false };
+    if (areaItemOpensFormEditor({ ...at, readOnly: host?.readOnly === true })) return { designer: false, formEditor: true };
+    return { designer: false, formEditor: false };
   });
-  if (opens.pillarPath) return <Navigate to={opens.pillarPath} replace />;
   if (opens.designer && host?.packageId && type === 'object') {
     // objectstack#36904 — the object designer, full-screen on the object's address.
     return (
@@ -218,7 +215,6 @@ function AreaItemOpen({
           publishNonce={editor.publishNonce}
           onDraftSaved={editor.onDraftSaved}
           onHeldEditChange={editor.onHeldEditChange}
-          onSurfaceLabelChange={editor.onSurfaceLabelChange}
           onReviewChanges={editor.onReviewChanges}
         />
       </div>
@@ -238,7 +234,6 @@ function AreaItemOpen({
           publishNonce={editor.publishNonce}
           onDraftSaved={editor.onDraftSaved}
           onHeldEditChange={editor.onHeldEditChange}
-          onSurfaceLabelChange={editor.onSurfaceLabelChange}
         />
       </div>
     );
@@ -252,7 +247,6 @@ function AreaItemOpen({
         readOnly={host.readOnly}
         publishNonce={editor.publishNonce}
         onDraftSaved={editor.onDraftSaved ? () => editor.onDraftSaved?.({ type, name }) : undefined}
-        onSurfaceLabelChange={editor.onSurfaceLabelChange}
       />
     );
   }
@@ -321,6 +315,17 @@ function AreaCreate({ customization }: { customization: StudioBaseCustomization 
   if (type === 'report' && host?.packageId && (!host.readOnly || host.pairCreate)) {
     return (
       <StudioAreaAppOpen packageId={host.packageId} target={{ kind: 'new-report' }} fallback={<AreaOwnCreate customization={customization} />} />
+    );
+  }
+  // objectstack#36907 — a dashboard is made in its app's design mode, in the
+  // 「Add menu item」 picker, so it hangs in a menu (objectstack#36359): the
+  // app opens with the mode entered and the picker on its dashboards. What
+  // the mode saves goes to the package, or a read-only base's pair. With no
+  // app to open, or on a phone, the area's own create, as for a report; the
+  // list offers no New in either case (`useStudioDashboardNew`).
+  if (type === 'dashboard' && host?.packageId && (!host.readOnly || host.pairCreate)) {
+    return (
+      <StudioAreaAppOpen packageId={host.packageId} target={{ kind: 'new-dashboard' }} fallback={<AreaOwnCreate customization={customization} />} />
     );
   }
   return <AreaOwnCreate customization={customization} />;
@@ -408,13 +413,6 @@ export interface StudioMetadataAreaProps {
    * (`studioScope.ts`), so its host is read-only to the list's create.
    */
   orgScope?: boolean;
-  /**
-   * objectstack#36905, objectstack#36904, objectstack#36903 — told the open
-   * designer page's item label (the permission set's, the object's, the
-   * flow's), for the copilot's chip, as a
-   * pillar tells it.
-   */
-  onSurfaceLabelChange?: (surface: StudioSurfaceLabel | null) => void;
   /** objectstack#36904, objectstack#36903 — handed to the object and flow designers (`AreaEditorProps`). */
   onHeldEditChange?: (clause: string | null) => void;
   onReviewChanges?: () => void;
@@ -428,11 +426,12 @@ export function StudioMetadataArea({
   publishRefusalFor,
   orgScope = false,
   onHeldEditChange,
-  onSurfaceLabelChange,
   onReviewChanges,
 }: StudioMetadataAreaProps): React.ReactElement {
   const { pathname, search } = useLocation();
   const locale = useMetadataLocale();
+  // objectstack#37565 — whoever may open Setup has the leg's directory there.
+  const toSetup = holdsSetupAccess(useStudioEntryPermissions());
   const segment = packageId ?? (orgScope ? STUDIO_ORG_SCOPE_SEGMENT : STUDIO_ALL_PACKAGES_SEGMENT);
   const basePath = studioMetadataAreaPath(segment);
   // The courtesy gate the pillars apply, read for the area from the listed
@@ -467,15 +466,20 @@ export function StudioMetadataArea({
     publishRefusalFor,
     orgScope,
     onHeldEditChange,
-    onSurfaceLabelChange,
     onReviewChanges,
   };
 
   // The query names the leg (`areaLocationRedirect`). Settled before any page
   // mounts, so no page reads a scope the URL is about to change.
   const rest = pathname.startsWith(basePath) ? pathname.slice(basePath.length).replace(/^\/+/, '') : '';
+  // objectstack#37565 — the cross-package leg's directory is Setup's page now
+  // (ADR-0084, amended 2026-11-26): its addresses land there, once, whether
+  // the URL is on the leg or the leg is where its query sends it. A principal
+  // who may not open Setup keeps them here, on the leg.
   const redirect = areaLocationRedirect(segment, rest, search);
-  if (redirect) return <Navigate to={redirect} replace />;
+  if (redirect) return <Navigate to={toSetup ? studioAddressAfterSetupMove(redirect) : redirect} replace />;
+  const moved = toSetup && segment === STUDIO_ALL_PACKAGES_SEGMENT ? studioAllLegSetupRedirect(rest, search) : null;
+  if (moved) return <Navigate to={moved} replace />;
   // A page must not offer a write before the package's state is known.
   if (packageId !== null && writable === undefined) return <AreaLoading locale={locale} />;
 

@@ -65,12 +65,24 @@
  * service is registered, when the reader's locale has no template for the code,
  * or when composing throws — the stored sentence stands. A row written before
  * this change carries no code and is served as written (no migration, no
- * backfill). A fired milestone's summary carries no code either: its template
- * is the author's sentence and is never translated (#7290).
+ * backfill).
+ *
+ * [#37524] A fired milestone's row carries a code too (`activityMilestone`):
+ * the milestone's `field` + `value`, the address of its translated template
+ * (`objects.<object>._milestones.<field>.<value>.summary`,
+ * `resolveObjectMilestoneSummary`), and each interpolated token's value. A
+ * reader whose language translates the milestone reads the translated template
+ * interpolated with those values, a select value named by its option label in
+ * the reader's language; a reader whose language has no entry reads the
+ * authored sentence as stored. A tenant that reworded a packaged milestone's
+ * `summary` keeps its words (ADR-0029 D9.2a), as a reworded validation message
+ * does.
  */
 
 import {
   resolveBundleLocale,
+  resolveObjectMilestoneSummary,
+  scalarOverridesPackagedBase,
   translateObject,
   type ResolveOptions,
   type TranslationBundle,
@@ -120,7 +132,28 @@ export interface ActivitySummaryFieldChange {
 export type ActivitySummaryMessage =
   | { key: 'activityCreated' | 'activityDeleted' | 'activityUpdated'; object: string; label: string }
   | { key: 'activityUpdatedFields'; object: string; label: string; fields: string[]; more: number }
-  | { key: 'fieldChanges'; object: string; changes: ActivitySummaryFieldChange[] };
+  | { key: 'fieldChanges'; object: string; changes: ActivitySummaryFieldChange[] }
+  | {
+      key: 'activityMilestone';
+      object: string;
+      /** The watched field and the value the milestone fired on — its translation address. */
+      field: string;
+      value: string;
+      /** Each `{token}` the authored template interpolated, by token name. */
+      tokens: Record<string, ActivitySummaryValue>;
+      /**
+       * [#37635] Every `{token}` name the fired template held when the row was
+       * written, interpolated or not ({@link milestoneTokenNames}). It is what
+       * tells a token whose value was empty (listed, no entry in `tokens`)
+       * from one the template gained after the row was written (not listed),
+       * which this row has no value for: a translation naming such a token
+       * cannot be composed whole, so the row keeps its stored sentence. A row
+       * written before #37635 carries no list, so no token missing from
+       * `tokens` can be told empty, and it keeps its stored sentence whenever
+       * its translation names one.
+       */
+      names?: string[];
+    };
 
 /** One language a summary is composed in. */
 export interface ActivitySummaryLocale {
@@ -134,6 +167,31 @@ export interface ActivitySummaryLocale {
    * `translateObject` put in the reader's language.
    */
   getObjectDef(objectName: string): any;
+  /**
+   * [#37524] The translated summary template of the milestone `field` +
+   * `value` declares on `objectName`, in this locale; `undefined` when the
+   * locale has none, or the milestone's served `summary` is a tenant's
+   * rewording of the packaged one. Absent on the writer's locale.
+   */
+  milestoneSummary?(objectName: string, field: string, value: string): string | undefined;
+}
+
+/**
+ * [#7290] The `{token}` pattern of an `activityMilestones` summary template —
+ * the ONE definition: the writer plans its reads and renders the stored
+ * sentence with it, and a reader composes a translated template with it.
+ *
+ * A FRESH instance per call, deliberately: a module-level `/g` regex carries
+ * `lastIndex` between callers, and a fired milestone reads this more than
+ * once. One definition, no shared cursor.
+ */
+export function milestoneTokenRe(): RegExp {
+  return /\{(\w+)\}/g;
+}
+
+/** [#37635] The distinct `{token}` names of `template`, in the order they first appear. */
+export function milestoneTokenNames(template: string): string[] {
+  return [...new Set(Array.from(template.matchAll(milestoneTokenRe()), (match) => match[1]))];
 }
 
 /** Interpolate one `{{param}}` template, the shared convention (`createMemoryI18n`, FileI18nAdapter). */
@@ -263,6 +321,28 @@ export function composeActivitySummary(
         )
         .join('; ');
     }
+    case 'activityMilestone': {
+      const template = locale.milestoneSummary?.(message.object, message.field, message.value);
+      if (template === undefined) return undefined;
+      const fields = locale.getObjectDef(message.object)?.fields;
+      // The tokens with a stored value render it. A token the fired template
+      // held whose value was empty renders empty, as it does in the stored
+      // sentence. [#37635] Any other token (one the template gained after
+      // the row was written, or one only the translation names) has no value
+      // this row could give it, so the row keeps its stored sentence rather
+      // than show a hole where that sentence has none.
+      const written = new Set(message.names ?? []);
+      let whole = true;
+      const text = template.replace(milestoneTokenRe(), (_match: string, token: string) => {
+        const value = Object.prototype.hasOwnProperty.call(message.tokens, token) ? message.tokens[token] : undefined;
+        if (!value) {
+          if (!written.has(token)) whole = false;
+          return '';
+        }
+        return value.option !== undefined ? (optionLabelOn(fields?.[token], value.option) ?? value.text) : value.text;
+      });
+      return whole ? text : undefined;
+    }
   }
 }
 
@@ -287,6 +367,16 @@ export function readActivitySummaryMessage(value: unknown): ActivitySummaryMessa
   }
   if (value.key === 'activityUpdatedFields') {
     return typeof value.label === 'string' && isStringList(value.fields) && typeof value.more === 'number'
+      ? (value as ActivitySummaryMessage)
+      : null;
+  }
+  if (value.key === 'activityMilestone') {
+    const tokens = value.tokens;
+    return typeof value.field === 'string' &&
+      typeof value.value === 'string' &&
+      isRecord(tokens) &&
+      Object.values(tokens).every(isValue) &&
+      (value.names === undefined || isStringList(value.names))
       ? (value as ActivitySummaryMessage)
       : null;
   }
@@ -400,6 +490,17 @@ export function readerSummaryLocale(
   const locale = negotiatedLocale(service, requested);
   let translation: { value: ReturnType<typeof labelTranslationOf> } | undefined;
   const definitions = new Map<string, any>();
+  // [#37635] One answer per milestone for the read: a feed page holds many
+  // rows of the same milestone, and each answer walks the authored and the
+  // packaged definitions.
+  const milestoneTemplates = new Map<string, string | undefined>();
+  // The packaged base, read once per object for the read: the translated
+  // definition and every milestone answer ask it.
+  const packagedBases = new Map<string, unknown>();
+  const packagedBaseOf = (objectName: string): unknown => {
+    if (!packagedBases.has(objectName)) packagedBases.set(objectName, getPackagedObjectBase?.(objectName));
+    return packagedBases.get(objectName);
+  };
   const translatedObjectDef = (objectName: string): any => {
     if (definitions.has(objectName)) return definitions.get(objectName);
     const def = getObjectDef(objectName);
@@ -408,7 +509,7 @@ export function readerSummaryLocale(
       try {
         translation ??= { value: labelTranslationOf(service, locale) };
         if (translation.value) {
-          const packagedBase = getPackagedObjectBase?.(objectName);
+          const packagedBase = packagedBaseOf(objectName);
           served = translateObject({ ...def, name: objectName }, translation.value.bundle, {
             ...translation.value.options,
             ...(packagedBase && typeof packagedBase === 'object' ? { packagedBase } : {}),
@@ -434,7 +535,48 @@ export function readerSummaryLocale(
     },
     locale,
     getObjectDef: translatedObjectDef,
+    milestoneSummary: (objectName, field, value) => {
+      // NUL cannot occur in an object, field or value name, so the key is unambiguous.
+      const cacheKey = `${objectName}\u0000${field}\u0000${value}`;
+      if (milestoneTemplates.has(cacheKey)) return milestoneTemplates.get(cacheKey);
+      let template: string | undefined;
+      try {
+        translation ??= { value: labelTranslationOf(service, locale) };
+        if (translation.value) {
+          // ADR-0029 D9.2a: a tenant's rewording of a packaged milestone is
+          // authored data and keeps its words, judged as a validation message
+          // is — the served milestone against the packaged one of the same pair,
+          // through the resolver's one predicate (never a copy of it).
+          const served = milestoneOn(getObjectDef(objectName), field, value);
+          const packaged = milestoneOn(packagedBaseOf(objectName), field, value);
+          if (!scalarOverridesPackagedBase(packaged, 'summary', served?.summary)) {
+            template = resolveObjectMilestoneSummary(
+              translation.value.bundle,
+              objectName,
+              field,
+              value,
+              translation.value.options,
+            );
+          }
+        }
+      } catch {
+        // A misbehaving i18n service must not fail the read: the stored text stands.
+        template = undefined;
+      }
+      milestoneTemplates.set(cacheKey, template);
+      return template;
+    },
   };
+}
+
+/** [#37524] The first milestone `def` declares for `field` + `value` — the one that fires, as the writer matches. */
+function milestoneOn(def: unknown, field: string, value: string): Record<string, unknown> | undefined {
+  const milestones = isRecord(def) ? def.activityMilestones : undefined;
+  if (!Array.isArray(milestones)) return undefined;
+  for (const m of milestones) {
+    if (isRecord(m) && m.field === field && String(m.value) === value) return m;
+  }
+  return undefined;
 }
 
 /** Parse a stored `metadata` value: a JSON object, or `null` for anything else. */

@@ -64,7 +64,7 @@ import { useDensityMode, resolveInlineAriaProps } from '@object-ui/react';
 import type { DataTableSchema, DependsOnInput, ListViewSchema, ObjectMapConfig } from '@object-ui/types';
 import { AUDIT_FIELD_NAMES, detectStatusField, isSystemManagedField } from '@object-ui/types';
 import { usePullToRefresh } from '@object-ui/mobile';
-import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNodeSafely, FilterOperatorError, columnIdentity, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, withHeaderSortPick } from '@object-ui/core';
+import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNodeSafely, FilterOperatorError, columnIdentity, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
 import { useObjectLabel, useSafeFieldLabel, createSafeTranslation, useDisplayLocale, pickLocalized, recordCurrencyField, recordCurrencyReadField } from '@object-ui/i18n';
 // Two resolvers, two vocabularies — the repo spells the distinction into the
 // NAMES (objectui#4167). `resolveInlineI18nLabel` is the spec's own
@@ -1739,6 +1739,28 @@ function kanbanBlockOf(schema: ListViewSchema): Record<string, any> {
   return { ...(schema.kanban || {}) };
 }
 
+/** objectstack#36423 — the board's `kanban.cardFooter` as its two members, absent ones off. */
+type BoardCardFooter = { comments?: boolean; attachments?: boolean };
+function boardCardFooterOf(block: Record<string, any> | undefined): BoardCardFooter {
+  const footer = block?.cardFooter;
+  if (!footer || typeof footer !== 'object' || Array.isArray(footer)) return {};
+  return {
+    ...(footer.comments === true ? { comments: true } : {}),
+    ...(footer.attachments === true ? { attachments: true } : {}),
+  };
+}
+
+/**
+ * The `cardFooter` a footer toggle writes: the member on (`true`) or gone, and
+ * no block at all (`undefined`, "the block without this key") once neither is on.
+ */
+function nextCardFooter(current: BoardCardFooter, member: keyof BoardCardFooter, on: boolean): BoardCardFooter | undefined {
+  const next: BoardCardFooter = { ...current };
+  if (on) next[member] = true;
+  else delete next[member];
+  return next.comments || next.attachments ? next : undefined;
+}
+
 /**
  * The host-composed `rowActionDefs` (objectui#8653): declared on no list
  * mirror because the spec refuses it by name, so this is its one narrow cast,
@@ -2900,7 +2922,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
 
   // --- P2: Auto-subscribe to DataSource mutation events ---
   // Refetch whenever the bound object is mutated through the DataSource. This
-  // is the ONLY refresh signal for inline-edit "Save All": ObjectGrid persists
+  // is the ONLY refresh signal for inline-edit cell saves: ObjectGrid persists
   // those edits by calling dataSource.update() directly, with no form-success
   // handler to bump an external refreshTrigger — so subscribing even when
   // `refreshTrigger` is provided is required, not redundant. Form/delete flows
@@ -4377,6 +4399,15 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             if (!read.expand) addSpeculative(read.field);
           }
 
+          // [ADR-0158] A shown quantity's unit: a `record`-mode quantity's code
+          // field, and the row's organization, which picks the unit's display
+          // decimal places (`useQuantityUnit` reads both off the row). The
+          // code field through the speculative gate; `organization_id` is a
+          // platform column every object carries but none declares.
+          for (const f of shownQuantityUnitReads(schema.columns, objectDef?.fields)) {
+            addPredicateField(f);
+          }
+
           // View-specific runtime fields. Each non-grid view binds to one
           // or more record fields (groupBy for kanban, dates for calendar/
           // timeline/gantt, image/title for gallery). Without these in the
@@ -4531,6 +4562,34 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
               .map((def) => def!.settledWhen),
           )) addSpeculative(f);
 
+          // [objectstack#36806] The field locks' operands (`readonlyWhen`,
+          // `uiReadonlyWhen`) of every field a person edits in place from
+          // this list: the shown grid columns, the kanban's lane field (a card
+          // drag writes it — the block's `groupByField`, else the lane field
+          // the board detects off the object's lifecycle, `kanbanLaneFieldOf`)
+          // and the calendar's start / end fields (an event drag writes them). Each surface judges the lock over the ROW
+          // (`fieldReadOnlyByHand`), so a row projected without the operand
+          // faulted `No such key`: open for `readonlyWhen` (the server drops
+          // the write), locked for the hand lock (nothing behind it judges
+          // one). Through `addSpeculative`, like every binding here: an
+          // operand the viewer may not read is never requested — and that
+          // viewer is never served the predicate either: the definition's FLS
+          // scrub (`@objectstack/metadata-core`) deletes it and serves the
+          // field `uiReadonly: true` in its place, so it stays locked by hand.
+          // The hand lock is the EFFECTIVE one (`fieldLockPredicates`): a field
+          // that declares none of its own inherits the object's `uiReadonlyWhen`.
+          const lockDefs = objectDef?.fields as Record<string, FieldHandLockDef | undefined> | undefined;
+          const editedInPlace = [
+            ...cols,
+            kanbanLaneFieldOf(schema, objectDef),
+            (schema.calendar as { startDateField?: unknown } | undefined)?.startDateField,
+            (schema.calendar as { endDateField?: unknown } | undefined)?.endDateField,
+          ].filter((name): name is string => typeof name === 'string' && name.length > 0);
+          for (const f of collectPredicateFieldRefs(
+            editedInPlace
+              .flatMap((name) => fieldLockPredicates(lockDefs?.[name], objectDef)),
+          )) addSpeculative(f);
+
           // [objectui#13036] A shown `referenceVia` pointer column's TYPE
           // half. The grid draws such a column through `resolveRecordPointer`
           // (objectui#12608), which reads the sibling the field names off the
@@ -4586,6 +4645,17 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           // grid owns.
           addSpeculative(declaredNameField(objectDef));
 
+          // [objectstack#37891] The object's `highlightFields` (ADR-0085). On
+          // a phone the grid draws each row this fetch hands it as a card
+          // whose amount and subtitle are those fields, in that order, whether
+          // or not a column shows them. Fetched, never drawn as columns; asked
+          // whatever the viewport, like the name field above. Through
+          // `addSpeculative`, like every binding here. `ObjectGrid`'s
+          // `getSelectFields` carries the same arm for the fetch a grouped
+          // grid owns.
+          const highlights = (objectDef as { highlightFields?: unknown } | undefined)?.highlightFields;
+          if (Array.isArray(highlights)) for (const f of highlights) addSpeculative(f);
+
           for (const f of collectPredicateFieldRefs(listViewPredicates({
             conditionalFormatting: schema.conditionalFormatting as unknown[] | undefined,
             /**
@@ -4594,7 +4664,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
              *
              * `rowActionDefs` is PRODUCER-DERIVED, not authored: `app-shell`'s
              * `ObjectView` builds it from `objectDef.actions` filtered by
-             * `locations.includes('list_item')` and writes it onto a
+             * `actionRendersAt(action, 'record_row')` and writes it onto a
              * `fullSchema: ListViewSchema`; `plugin-view`'s `ObjectView`
              * composes the same key onto a `list-view` node. `@objectstack/spec/ui`
              * REFUSES it by name on both the list and the grid surface, and
@@ -5573,7 +5643,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         // ObjectKanban's own `columns` prop is its LANES, so it goes out as
         // `cardFields` (mirrors plugin-view's adapter), and the block's `lanes`
         // goes out as that `columns`.
-        const { columns: kanbanCardColumns, titleField, summarizeField, lanes, summary: laneStatistic, showFieldLabels, hideEmptyFields } = kanbanCfg as Record<string, any>;
+        const { columns: kanbanCardColumns, titleField, summarizeField, lanes, summary: laneStatistic, showFieldLabels, hideEmptyFields, cardFooter } = kanbanCfg as Record<string, any>;
         const laneField = kanbanLaneFieldOf(schema, objectDef);
         // objectstack#28211 — the block's `lanes`, the lanes the board draws
         // in the author's order, go out as the node's `columns` (its lanes).
@@ -5626,6 +5696,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           ...(laneStatistic && typeof laneStatistic === 'object' ? { summary: laneStatistic } : {}),
           ...(typeof showFieldLabels === 'boolean' ? { showFieldLabels } : {}),
           ...(typeof hideEmptyFields === 'boolean' ? { hideEmptyFields } : {}),
+          // objectstack#36423 — the counts at each card's foot, relayed only when declared.
+          ...(cardFooter && typeof cardFooter === 'object' && !Array.isArray(cardFooter) ? { cardFooter } : {}),
           // objectui#12619 — a board that pages its own lanes queries with the
           // EFFECTIVE filter, as every view that queries for itself does
           // (`selfQueryFilter`): the toolbar Filter and the chips reach its
@@ -7409,6 +7481,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // list's draft over it), and the whole next block a change writes. Plain
   // per-render values, not memos (AGENTS.md #10).
   const kanbanBlock = currentView === 'kanban' ? kanbanBlockOf(schema) : undefined;
+  const boardCardFooter = boardCardFooterOf(kanbanBlock);
   const boardLaneField = kanbanBlock ? kanbanLaneFieldOf(schema, objectDef) : undefined;
   const writeKanban = kanbanBlock && onKanbanChange
     ? (patch: Record<string, unknown>) => {
@@ -7537,6 +7610,26 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                 value: kanbanBlock.hideEmptyFields !== false,
                 onChange: (next: boolean) => writeKanban({ hideEmptyFields: next ? undefined : false }),
               },
+              // objectstack#36423 — the counts at each card's foot: off unless
+              // the view asks. Each is offered only where the object has it
+              // (comments: `enable.feeds`, opt-out; attachments: `enable.files`,
+              // opt-in); turning the last one off writes no `cardFooter`.
+              ...(objectDef?.enable?.feeds !== false
+                ? {
+                    footerComments: {
+                      value: boardCardFooter.comments === true,
+                      onChange: (next: boolean) => writeKanban({ cardFooter: nextCardFooter(boardCardFooter, 'comments', next) }),
+                    },
+                  }
+                : {}),
+              ...(objectDef?.enable?.files === true
+                ? {
+                    footerAttachments: {
+                      value: boardCardFooter.attachments === true,
+                      onChange: (next: boolean) => writeKanban({ cardFooter: nextCardFooter(boardCardFooter, 'attachments', next) }),
+                    },
+                  }
+                : {}),
             }
           : {}),
         summary: writeKanban

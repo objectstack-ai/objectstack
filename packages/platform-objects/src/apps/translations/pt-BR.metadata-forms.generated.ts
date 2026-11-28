@@ -114,7 +114,12 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "fieldGroups.collapse": {
         label: "Recolher",
-        helpText: "Se a seção pode ser recolhida. O formulário de entrada segue a configuração. Na página de registro padrão, o leitor pode recolher qualquer grupo com título, então ali ela define só o estado inicial: Collapsed começa recolhida e as demais, abertas. Não definido: nenhuma."
+        helpText: "Se a seção pode ser recolhida. O formulário de entrada segue a configuração. Na página de registro padrão, o leitor pode recolher qualquer grupo com título, então ali ela define só o estado inicial: Collapsed começa recolhida e as demais, abertas. Não definido: nenhuma.",
+        options: {
+          none: "Nenhum — sempre aberto no formulário de entrada, sem alternância",
+          expanded: "Expandido — recolhível, começa aberto",
+          collapsed: "Recolhido — recolhível, começa fechado"
+        }
       },
       "fieldGroups.visibleWhen": {
         label: "Visível quando",
@@ -134,7 +139,56 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "fields.type": {
         label: "Tipo",
-        helpText: "Tipo de campo"
+        helpText: "Tipo de campo",
+        options: {
+          text: "Texto",
+          textarea: "Área de texto",
+          email: "E-mail",
+          url: "Endereço URL",
+          phone: "Telefone",
+          password: "Senha",
+          markdown: "Texto Markdown",
+          html: "Conteúdo HTML",
+          richtext: "Texto formatado",
+          number: "Número",
+          currency: "Moeda",
+          percent: "Porcentagem",
+          date: "Data",
+          datetime: "Data e hora",
+          time: "Hora",
+          boolean: "Booleano",
+          toggle: "Alternância",
+          select: "Seleção",
+          multiselect: "Seleção múltipla",
+          radio: "Botão de opção",
+          checkboxes: "Caixas de seleção",
+          lookup: "Pesquisa (referência)",
+          master_detail: "Mestre–detalhe",
+          tree: "Árvore",
+          image: "Imagem",
+          file: "Arquivo",
+          avatar: "Foto de perfil",
+          video: "Vídeo",
+          audio: "Áudio",
+          formula: "Fórmula (calculada)",
+          summary: "Resumo (consolidação)",
+          autonumber: "Numeração automática",
+          composite: "Composto (incorporado)",
+          repeater: "Repetidor (array incorporado)",
+          record: "Registro (mapa com chaves)",
+          location: "Localização (GPS)",
+          address: "Endereço",
+          code: "Código",
+          json: "Dados JSON",
+          color: "Cor",
+          rating: "Avaliação",
+          slider: "Controle deslizante",
+          signature: "Assinatura",
+          qrcode: "QR / Código de barras",
+          progress: "Progresso",
+          tags: "Etiquetas",
+          vector: "Embedding vetorial"
+        }
       },
       "fields.description": {
         label: "Descrição",
@@ -186,7 +240,12 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "fields.valueDomain": {
         label: "Domínio de valores",
-        helpText: "Padrão ao qual o valor gravado deve pertencer; uma gravação com um valor fora dele é recusada"
+        helpText: "Padrão ao qual o valor gravado deve pertencer; uma gravação com um valor fora dele é recusada",
+        options: {
+          iana_time_zone: "Fuso horário IANA",
+          iso_4217_currency: "Código de moeda ISO 4217",
+          iso_3166_alpha2: "Código de país ISO 3166-1 alfa-2"
+        }
       },
       "fields.rows": {
         label: "Linhas",
@@ -226,7 +285,12 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "fields.options.kind": {
         label: "Tipo",
-        helpText: "Categoria do ciclo de vida (somente seleção de valor único / botão de opção): uma etapa no caminho, o fim bem-sucedido ou o fim malsucedido. Obrigatória em todas as opções do campo de etapa."
+        helpText: "Categoria do ciclo de vida (somente seleção de valor único / botão de opção): uma etapa no caminho, o fim bem-sucedido ou o fim malsucedido. Obrigatória em todas as opções do campo de etapa.",
+        options: {
+          open: "Aberto",
+          won: "Ganho",
+          lost: "Perdido"
+        }
       },
       "fields.reference": {
         label: "Referência",
@@ -238,11 +302,20 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "fields.deleteBehavior": {
         label: "Comportamento na exclusão",
-        helpText: "O que acontece quando o registro referenciado é excluído"
+        helpText: "O que acontece quando o registro referenciado é excluído",
+        options: {
+          set_null: "Definir como nulo",
+          cascade: "Cascata (excluir os filhos)",
+          restrict: "Restringir (bloquear a exclusão)"
+        }
       },
       "fields.transferBehavior": {
         label: "Comportamento na troca de proprietário",
-        helpText: "Indica se “Alterar proprietário” no registro referenciado também pode mover os registros que apontam para ele por este campo"
+        helpText: "Indica se “Alterar proprietário” no registro referenciado também pode mover os registros que apontam para ele por este campo",
+        options: {
+          none: "Nenhum (permanecem com o proprietário)",
+          cascade: "Cascata (oferecer mover junto com o registro referenciado)"
+        }
       },
       "fields.multiple": {
         label: "Múltiplo",
@@ -254,7 +327,15 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "fields.returnType": {
         label: "Tipo de retorno",
-        helpText: "Tipo do resultado das fórmulas"
+        helpText: "Tipo do resultado das fórmulas",
+        options: {
+          text: "Texto",
+          number: "Número",
+          boolean: "Booleano",
+          date: "Data",
+          currency: "Moeda",
+          percent: "Porcentagem"
+        }
       },
       "fields.summaryOperations": {
         label: "Operações de resumo",
@@ -270,7 +351,14 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "fields.summaryOperations.function": {
         label: "Função",
-        helpText: "Função de agregação"
+        helpText: "Função de agregação",
+        options: {
+          count: "Contagem",
+          sum: "Soma",
+          avg: "Média",
+          min: "Mínimo",
+          max: "Máximo"
+        }
       },
       "fields.autonumberFormat": {
         label: "Formato da numeração automática",
@@ -337,6 +425,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Validações",
         helpText: "Regras de validação no nível do objeto — um array de objetos de regra, por exemplo [{ \"type\": \"script\", \"name\": \"amount_positive\", \"condition\": \"amount > 0\", \"message\": \"Amount must be positive\" }]. As tabelas de transição de máquinas de estado também são declaradas aqui (ADR-0020)"
       },
+      uiReadonlyWhen: {
+        label: "Registro inteiro somente leitura na interface quando",
+        helpText: "Predicado CEL sobre o registro (por exemplo, record.status in ['confirmed', 'done']) — enquanto for TRUE, ninguém pode editar nenhum campo de um registro existente no console (o diálogo de edição, a página do registro, grades, kanban, arrastar no calendário e no Gantt, a planilha de horas); o diálogo de criação de um novo registro não é avaliado. Um campo que declara seu próprio bloqueio manual (uiReadonly ativado, ou uiReadonlyWhen) é julgado por ele, então uiReadonlyWhen: false em um campo o mantém editável; uiReadonly desativado não conta, e o campo segue este bloqueio. Ações, importações, a API e fluxos continuam gravando todos os campos, julgados pelas validações do objeto. Lê as colunas do próprio registro. O assistente no aplicativo que age por uma pessoa ainda não respeita isso."
+      },
       activityMilestones: {
         label: "Marcos de atividade",
         helpText: "Entradas da linha do tempo disparadas quando um campo atinge um valor (ADR-0052 §5b.2): quando uma atualização leva o campo observado para o valor, o plugin de auditoria grava o resumo do marco na linha do tempo de atividades do registro em vez da entrada de alteração de campo. O primeiro marco correspondente vence."
@@ -375,15 +467,31 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "indexes.unique": {
         label: "Índice único",
-        helpText: "Escopo de unicidade (ADR-0120). Não definido: não é único. O true simples obsoleto (que significa global) não é oferecido; um índice que o tenha o mantém até você escolher um escopo."
+        helpText: "Escopo de unicidade (ADR-0120). Não definido: não é único. O true simples obsoleto (que significa global) não é oferecido; um índice que o tenha o mantém até você escolher um escopo.",
+        options: {
+          global: "Global — um único detentor em toda a instalação, exatamente sobre estas colunas",
+          organization: "Organização — um detentor por organização (o driver antepõe a coluna de organização)"
+        }
       },
       ownership: {
         label: "Propriedade",
-        helpText: "Modelo de propriedade dos registros. Ausente equivale a user."
+        helpText: "Modelo de propriedade dos registros. Ausente equivale a user.",
+        options: {
+          user: "Usuário — owner_id reatribuível mais owning_business_unit_id",
+          business_unit: "Unidade de negócio — apenas owning_business_unit_id, sem owner_id",
+          org: "Organização",
+          none: "Nenhum — sem proprietário por registro, nenhuma das duas âncoras"
+        }
       },
       sharingModel: {
         label: "Modelo de compartilhamento",
-        helpText: "Visibilidade padrão dos registros em toda a organização para usuários internos. Um objeto personalizado que o omite equivale a private em tempo de execução (ADR-0090 D1)."
+        helpText: "Visibilidade padrão dos registros em toda a organização para usuários internos. Um objeto personalizado que o omite equivale a private em tempo de execução (ADR-0090 D1).",
+        options: {
+          private: "Privado — somente o proprietário",
+          public_read: "Leitura pública — todos leem, o proprietário grava",
+          public_read_write: "Leitura/gravação pública — todos leem e gravam",
+          controlled_by_parent: "Controlado pelo pai — derivado do registro mestre"
+        }
       },
       sharing: {
         label: "Compartilhamento",
@@ -407,7 +515,11 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "access.default": {
         label: "Padrão",
-        helpText: "public: coberto pelas concessões curinga '*'. private: precisa de uma concessão explícita por objeto e fica isento da segurança em nível de linha curinga."
+        helpText: "public: coberto pelas concessões curinga '*'. private: precisa de uma concessão explícita por objeto e fica isento da segurança em nível de linha curinga.",
+        options: {
+          public: "Público — coberto por concessões curinga (*)",
+          private: "Privado — requer uma concessão explícita por objeto"
+        }
       },
       requiredPermissions: {
         label: "Permissões exigidas",
@@ -423,11 +535,22 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "publicSharing.allowedAudiences": {
         label: "Públicos permitidos",
-        helpText: "Públicos que um novo link pode indicar; qualquer outro é recusado. Não definido: somente link. Todo público ainda precisa do próprio link: signed in também precisa de um usuário conectado, e email também precisa do endereço do destinatário na lista do link."
+        helpText: "Públicos que um novo link pode indicar; qualquer outro é recusado. Não definido: somente link. Todo público ainda precisa do próprio link: signed in também precisa de um usuário conectado, e email também precisa do endereço do destinatário na lista do link.",
+        options: {
+          public: "Público",
+          link_only: "Somente link — qualquer pessoa com o link",
+          signed_in: "Conectado — usuários conectados com o link",
+          email: "E-mail — destinatários listados com o link"
+        }
       },
       "publicSharing.allowedPermissions": {
         label: "Permissões permitidas",
-        helpText: "Níveis de permissão que um novo link pode conceder; qualquer outro é recusado. Não definido: somente visualização."
+        helpText: "Níveis de permissão que um novo link pode conceder; qualquer outro é recusado. Não definido: somente visualização.",
+        options: {
+          view: "Visualizar",
+          comment: "Comentar",
+          edit: "Editar"
+        }
       },
       "publicSharing.maxExpiryDays": {
         label: "Máximo de dias para expiração",
@@ -487,7 +610,11 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       editMode: {
         label: "Modo de edição",
-        helpText: "Intenção de interação de edição para os registros deste objeto. Ausente, o renderizador escolhe seu próprio padrão. Intenção entre renderizadores, não estilo."
+        helpText: "Intenção de interação de edição para os registros deste objeto. Ausente, o renderizador escolhe seu próprio padrão. Intenção entre renderizadores, não estilo.",
+        options: {
+          modal: "Modal — formulário de edição como diálogo sobre a visualização atual",
+          page: "Página — navegar para uma rota de edição dedicada em página inteira"
+        }
       },
       fileAccessDelegate: {
         label: "Delegado de acesso a arquivos",
@@ -499,7 +626,14 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "lifecycle.class": {
         label: "Classe",
-        helpText: "Contrato de persistência das linhas deste objeto"
+        helpText: "Contrato de persistência das linhas deste objeto",
+        options: {
+          record: "Registro (verdade do negócio — permanente)",
+          audit: "Auditoria (registro de conformidade — reter → arquivar → excluir)",
+          telemetry: "Telemetria (log de alta frequência — retenção curta)",
+          transient: "Transitório (estado efêmero — expira por TTL)",
+          event: "Evento (mensagens do barramento — TTL muito curto)"
+        }
       },
       "lifecycle.retention": {
         label: "Retenção",
@@ -527,7 +661,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "lifecycle.storage.strategy": {
         label: "Estratégia",
-        helpText: "Estratégia de armazenamento"
+        helpText: "Estratégia de armazenamento",
+        options: {
+          rotation: "Rotação (partições por tempo + descartar a mais antiga)"
+        }
       },
       "lifecycle.storage.shards": {
         label: "Shards",
@@ -535,7 +672,12 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "lifecycle.storage.unit": {
         label: "Unidade",
-        helpText: "Largura de tempo de um shard"
+        helpText: "Largura de tempo de um shard",
+        options: {
+          day: "Dia",
+          week: "Semana",
+          month: "Mês"
+        }
       },
       "lifecycle.archive": {
         label: "Arquivamento",
@@ -666,7 +808,11 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       percentDisplay: {
         label: "Exibição em porcentagem",
-        helpText: "Como o valor é exibido em modo somente leitura, nas células da lista e na página do registro. Não definido: uma barra de progresso ao lado da porcentagem. Barra: sempre a barra de progresso, para progresso. Simples: apenas a porcentagem, para uma taxa ou uma probabilidade."
+        helpText: "Como o valor é exibido em modo somente leitura, nas células da lista e na página do registro. Não definido: uma barra de progresso ao lado da porcentagem. Barra: sempre a barra de progresso, para progresso. Simples: apenas a porcentagem, para uma taxa ou uma probabilidade.",
+        options: {
+          bar: "Barra",
+          plain: "Simples"
+        }
       },
       currencyConfig: {
         label: "Configuração de moeda",
@@ -674,7 +820,12 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "currencyConfig.currencyMode": {
         label: "Modo de moeda",
-        helpText: "dynamic (o padrão): o campo não tem moeda própria, e os valores são exibidos na moeda padrão do locatário (a configuração localization.currency). fixed: o campo tem uma moeda, defaultCurrency. record: cada registro tem sua própria moeda, armazenada no campo que currencyField nomeia."
+        helpText: "dynamic (o padrão): o campo não tem moeda própria, e os valores são exibidos na moeda padrão do locatário (a configuração localization.currency). fixed: o campo tem uma moeda, defaultCurrency. record: cada registro tem sua própria moeda, armazenada no campo que currencyField nomeia.",
+        options: {
+          dynamic: "Dinâmico — a moeda padrão do locatário",
+          fixed: "Fixa — uma moeda para este campo",
+          record: "Registro — cada registro indica sua moeda"
+        }
       },
       "currencyConfig.currencyField": {
         label: "Campo de moeda",
@@ -771,11 +922,19 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       deleteBehavior: {
         label: "Comportamento na exclusão",
-        helpText: "O que acontece quando o registro referenciado é excluído"
+        helpText: "O que acontece quando o registro referenciado é excluído",
+        options: {
+          cascade: "Cascata (excluir os filhos)",
+          restrict: "Restringir (bloquear a exclusão)"
+        }
       },
       transferBehavior: {
         label: "Comportamento na troca de proprietário",
-        helpText: "Indica se “Alterar proprietário” no registro referenciado também pode mover os registros que apontam para ele por este campo"
+        helpText: "Indica se “Alterar proprietário” no registro referenciado também pode mover os registros que apontam para ele por este campo",
+        options: {
+          none: "Nenhum (permanecem com o proprietário)",
+          cascade: "Cascata (oferecer mover junto com o registro referenciado)"
+        }
       },
       relatedListFilter: {
         label: "Filtro da lista relacionada",
@@ -819,7 +978,11 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       inlineEdit: {
         label: "Inline Edit",
-        helpText: "How the parent's form edits this child's rows when a field group of the parent names this child (fieldGroups[].relatedList). Unset: picked from this object's fields."
+        helpText: "How the parent's form edits this child's rows when a field group of the parent names this child (fieldGroups[].relatedList). Unset: picked from this object's fields.",
+        options: {
+          grid: "Grade (editar linhas em uma tabela)",
+          form: "Formulário (abrir cada linha em seu formulário completo)"
+        }
       },
       inlineTitle: {
         label: "Título embutido",
@@ -855,7 +1018,15 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       returnType: {
         label: "Tipo de retorno",
-        helpText: "Tipo de valor declarado da fórmula, carimbado a partir do tipo CEL inferido. Os consumidores o leem em vez de analisar a expressão de novo. Moeda: um valor monetário, na moeda que a Configuração de moeda deste campo declara (dinâmica quando não definida)."
+        helpText: "Tipo de valor declarado da fórmula, carimbado a partir do tipo CEL inferido. Os consumidores o leem em vez de analisar a expressão de novo. Moeda: um valor monetário, na moeda que a Configuração de moeda deste campo declara (dinâmica quando não definida).",
+        options: {
+          text: "Texto",
+          number: "Número",
+          boolean: "Booleano",
+          date: "Data",
+          currency: "Moeda",
+          percent: "Porcentagem"
+        }
       },
       summaryOperations: {
         label: "Operações de resumo",
@@ -867,7 +1038,14 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "summaryOperations.function": {
         label: "Função",
-        helpText: "Função de agregação"
+        helpText: "Função de agregação",
+        options: {
+          count: "Contagem",
+          sum: "Soma",
+          min: "Mínimo",
+          max: "Máximo",
+          avg: "Média"
+        }
       },
       "summaryOperations.field": {
         label: "Campo",
@@ -893,6 +1071,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Somente leitura",
         helpText: "O campo é somente leitura nos formulários"
       },
+      uiReadonly: {
+        label: "Somente leitura na interface",
+        helpText: "Ninguém pode editar este campo manualmente no console (diálogos, página do registro, grades, arrastar no kanban, no calendário e no Gantt, a folha de horas), enquanto ações, importações, a API e fluxos continuam gravando-o, cada gravação julgada pelas validações do objeto. Deixe desativado quando Somente leitura estiver ativado: ele já bloqueia toda gravação do cliente. O assistente do aplicativo que age em nome de uma pessoa ainda não o respeita."
+      },
       hidden: {
         label: "Oculto",
         helpText: "Ocultar o campo nas visualizações padrão da interface"
@@ -916,6 +1098,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       readonlyWhen: {
         label: "Somente leitura quando",
         helpText: "Predicado CEL sobre o registro (por exemplo record.status == 'paid') — o campo fica somente leitura enquanto ele for TRUE, aplicado no servidor: a alteração de uma atualização em um campo bloqueado é descartada e o valor armazenado é mantido. Lê as próprias colunas do registro; o objectstack validate recusa uma leitura por meio de um campo de referência."
+      },
+      uiReadonlyWhen: {
+        label: "Somente leitura na interface quando",
+        helpText: "Predicado CEL sobre o registro (ex.: record.status != 'draft') — enquanto for TRUE, ninguém pode editar o campo de um registro existente no console (a caixa de edição, a página do registro, as grades e o arrastar no kanban, no calendário e no Gantt, a folha de horas); a caixa de criação de um novo registro não o avalia. Ações, importações, a API e os fluxos continuam gravando-o, julgados pelas validações do objeto. Lê as colunas do próprio registro, como Somente leitura quando. O assistente do aplicativo que age em nome de uma pessoa ainda não o respeita."
       },
       requiredWhen: {
         label: "Obrigatório quando",
@@ -999,7 +1185,11 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "body.language": {
         label: "Linguagem",
-        helpText: "expression = fórmula pura; js = JavaScript em sandbox"
+        helpText: "expression = fórmula pura; js = JavaScript em sandbox",
+        options: {
+          expression: "Expressão (L1)",
+          js: "JavaScript (L2 em sandbox)"
+        }
       },
       "body.source": {
         label: "Origem",
@@ -1062,7 +1252,11 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "Executar em segundo plano, sem bloquear a transação"
       },
       onError: {
-        label: "Em caso de erro"
+        label: "Em caso de erro",
+        options: {
+          abort: "Abortar",
+          log: "Registrar"
+        }
       },
       timeoutMs: {
         label: "Tempo limite (ms)",
@@ -1070,7 +1264,12 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       runAs: {
         label: "Executar como",
-        helpText: "Identidade para as operações de dados de ctx.api: herdar a gravação que disparou (padrão), system (elevada) ou user (o usuário que disparou)"
+        helpText: "Identidade para as operações de dados de ctx.api: herdar a gravação que disparou (padrão), system (elevada) ou user (o usuário que disparou)",
+        options: {
+          inherit: "Herdar (gravação que disparou)",
+          system: "Sistema (elevado)",
+          user: "Usuário (usuário que disparou)"
+        }
       },
       condition: {
         label: "Condição",
@@ -1282,7 +1481,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       compactToolbar: {
         label: "Barra de ferramentas compacta",
-        helpText: "Reunir Agrupar/Cor/Densidade/Ocultar campos em um único popover de configurações da visualização"
+        helpText: "Reunir Agrupar/Cor/Densidade/Ocultar campos em um único popover “Configurações da visualização”. Ativado por padrão: omitido ou `true`, o renderizador desenha esta barra de ferramentas compacta; `false` desenha a barra de ferramentas larga, com um botão por controle. A barra compacta não desenha o botão Atualizar, portanto `userActions.refresh` rege apenas a barra larga; puxar para atualizar não é afetado por nenhuma das duas chaves."
       },
       rowHeight: {
         label: "Altura da linha",
@@ -1450,7 +1649,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "navigation.size": {
         label: "Tamanho",
-        helpText: "Faixa de tamanho da sobreposição para o detalhe no painel lateral: 'auto' (padrão — o renderizador deriva da quantidade de campos + viewport; a IA não grava nada) ou uma substituição aproximada sm/md/lg/xl/full. Prefira isto à `width` em pixels; o modo page o ignora."
+        helpText: "Faixa de largura do painel lateral do registro: 'auto' (padrão) mantém a largura padrão fixa do host, a mesma para todo objeto, qualquer que seja a quantidade de campos (o painel lateral de registros do console abre com 460px), ou uma substituição aproximada sm/md/lg/xl/full (um limite de 480/720/960/1200/1600px, sempre restrito ao viewport). Uma largura que o leitor arrasta prevalece sobre ambas. Prefira isto à `width` em pixels; não tem efeito onde o registro abre como página (no console, todo registro em um celular), nem em uma tela da largura de um celular, que o painel preenche."
       },
       "navigation.width": {
         label: "Largura",
@@ -1464,10 +1663,17 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Bloqueado por",
         helpText: "Usuário que bloqueou a configuração da visualização"
       },
+      requiredPermissions: {
+        label: "Required Permissions",
+        helpText: "Who sees this view: the capabilities a person must hold, every one listed. Permission sets grant capabilities, and a position passes on the ones its permission sets grant. Leave it empty and everyone who can see the list sees this view. To show it to several groups, pick one capability and grant it to each group's permission set. The server enforces it: anyone else does not find the view in the list and is refused if they open it directly. The gate applies to you too: list a capability you do not hold, or misspell one, and you no longer see this view in the list either."
+      },
       object: {
         label: "Objeto"
       }
     }
+  },
+  form: {
+    label: "Formulário"
   },
   page: {
     label: "Página",
@@ -1508,7 +1714,14 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       type: {
         label: "Tipo",
-        helpText: "Tipo de página. \"Lista / Interface\" vincula uma visualização de origem a uma superfície selecionada — a aparência (grade / kanban / calendário / …) é uma visualização definida em Interface, não um tipo de página."
+        helpText: "Tipo de página. \"Lista / Interface\" vincula uma visualização de origem a uma superfície selecionada — a aparência (grade / kanban / calendário / …) é uma visualização definida em Interface, não um tipo de página.",
+        options: {
+          list: "Página de lista / interface",
+          record: "Página de registro",
+          home: "Página inicial",
+          app: "Página do aplicativo",
+          utility: "Painel de utilitários"
+        }
       },
       template: {
         label: "Modelo",
@@ -1621,7 +1834,12 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "interfaceConfig.recordAction": {
         label: "Ação do registro",
-        helpText: "Como clicar em um registro abre o detalhe dele"
+        helpText: "Como clicar em um registro abre o detalhe dele",
+        options: {
+          drawer: "Gaveta (prévia à direita)",
+          page: "Página inteira",
+          none: "Não clicável"
+        }
       },
       "interfaceConfig.showRecordCount": {
         label: "Mostrar contagem de registros",
@@ -1663,6 +1881,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       filters: {
         label: "Filtros",
         description: "Filtros padrão e globais aplicados a todos os widgets."
+      },
+      access: {
+        label: "Access",
+        description: "Who can see this dashboard."
       },
       advanced: {
         label: "Avançado",
@@ -1786,7 +2008,26 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "dateRange.defaultRange": {
         label: "Default Period",
-        helpText: "The period the dashboard opens with."
+        helpText: "The period the dashboard opens with.",
+        options: {
+          today: "Hoje",
+          yesterday: "Ontem",
+          this_week: "Esta semana",
+          last_week: "Semana passada",
+          this_month: "Este mês",
+          last_month: "Mês passado",
+          next_month: "Próximo mês",
+          this_quarter: "Este trimestre",
+          last_quarter: "Trimestre passado",
+          next_quarter: "Próximo trimestre",
+          this_year: "Este ano",
+          last_year: "Ano passado",
+          last_7_days: "Últimos 7 dias",
+          last_30_days: "Últimos 30 dias",
+          last_90_days: "Últimos 90 dias",
+          next_30_days: "Próximos 30 dias",
+          custom: "Personalizado…"
+        }
       },
       "dateRange.allowCustomRange": {
         label: "Allow Custom Range",
@@ -1825,6 +2066,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "globalFilters.targetWidgets": {
         label: "Widgets de destino"
+      },
+      requiredPermissions: {
+        label: "Required Permissions",
+        helpText: "Who sees this dashboard: the capabilities a person must hold, every one listed. Permission sets grant capabilities, and a position passes on the ones its permission sets grant. Leave it empty and everyone sees this dashboard. To show it to several groups, pick one capability and grant it to each group's permission set. The server enforces it: anyone else does not find the dashboard in the list and is refused if they open it directly. The gate applies to you too: list a capability you do not hold, or misspell one, and you can no longer open this dashboard either."
       }
     }
   },
@@ -1962,7 +2207,13 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       mode: {
         label: "Modo",
-        helpText: "Modo semântico da ação. Hoje é lido apenas pela heurística de IA com humano no circuito — nenhum renderizador se ramifica com base nele."
+        helpText: "Modo semântico da ação. Hoje é lido apenas pela heurística de IA com humano no circuito — nenhum renderizador se ramifica com base nele.",
+        options: {
+          create: "Criar",
+          edit: "Editar",
+          delete: "Excluir",
+          custom: "Personalizado"
+        }
       },
       order: {
         label: "Ordem",
@@ -1982,7 +2233,11 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "body.language": {
         label: "Linguagem",
-        helpText: "expression = fórmula pura; js = JavaScript em sandbox"
+        helpText: "expression = fórmula pura; js = JavaScript em sandbox",
+        options: {
+          expression: "Expressão (L1)",
+          js: "JavaScript (L2 em sandbox)"
+        }
       },
       "body.source": {
         label: "Origem",
@@ -2099,7 +2354,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       operation: {
         label: "Operação",
-        helpText: "Gravação declarativa de campos de um único registro: 'update' aplica `patch`, mesclado sob os `params` coletados, ao registro atual COMO O CHAMADOR — nunca com elevação de sistema, de modo que as permissões do chamador, os hooks do objeto e suas validações disparam como em uma edição do usuário."
+        helpText: "Gravação declarativa de campos de um único registro: 'update' aplica `patch`, mesclado sob os `params` coletados, ao registro atual COMO O CHAMADOR — nunca com elevação de sistema, de modo que as permissões do chamador, os hooks do objeto e suas validações disparam como em uma edição do usuário.",
+        options: {
+          update: "Atualizar o registro atual"
+        }
       },
       patch: {
         label: "Patch",
@@ -2345,7 +2603,26 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "dateRange.defaultRange": {
         label: "Default Period",
-        helpText: "The period the report opens with."
+        helpText: "The period the report opens with.",
+        options: {
+          today: "Hoje",
+          yesterday: "Ontem",
+          this_week: "Esta semana",
+          last_week: "Semana passada",
+          this_month: "Este mês",
+          last_month: "Mês passado",
+          next_month: "Próximo mês",
+          this_quarter: "Este trimestre",
+          last_quarter: "Trimestre passado",
+          next_quarter: "Próximo trimestre",
+          this_year: "Este ano",
+          last_year: "Ano passado",
+          last_7_days: "Últimos 7 dias",
+          last_30_days: "Últimos 30 dias",
+          last_90_days: "Últimos 90 dias",
+          next_30_days: "Próximos 30 dias",
+          custom: "Personalizado…"
+        }
       },
       "dateRange.allowCustomRange": {
         label: "Allow Custom Range",
@@ -3018,7 +3295,11 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       surface: {
         label: "Superfície",
-        helpText: "Superfície do produto à qual este agente se vincula (ADR-0063 §1). Somente as habilidades cuja própria superfície corresponde — ou é 'both' — são anexadas, e o conjunto de ferramentas do agente é a união das ferramentas dessas habilidades. Padrão 'ask'."
+        helpText: "Superfície do produto à qual este agente se vincula (ADR-0063 §1). Somente as habilidades cuja própria superfície corresponde — ou é 'both' — são anexadas, e o conjunto de ferramentas do agente é a união das ferramentas dessas habilidades. Padrão 'ask'.",
+        options: {
+          ask: "Ask (superfícies conversacionais)",
+          build: "Build (superfícies de criação)"
+        }
       },
       instructions: {
         label: "Instruções",
@@ -3026,11 +3307,11 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       model: {
         label: "Modelo",
-        helpText: "Configuração do modelo de IA (provedor, nome do modelo, temperatura etc.)"
+        helpText: "Configuração do modelo de IA (nome do modelo, temperatura etc.)"
       },
       planning: {
         label: "Planejamento",
-        helpText: "Configuração de raciocínio autônomo: o número máximo de iterações de raciocínio antes de o agente parar (1–100, padrão 10)."
+        helpText: "Configuração de raciocínio autônomo: um fusível contra loops descontrolados, contado em chamadas ao modelo (cada uma, uma chamada ao modelo mais seu lote de ferramentas), após o qual o agente para (1–1000, padrão 10)."
       },
       memory: {
         label: "Memória",
@@ -3135,7 +3416,12 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       surface: {
         label: "Superfície",
-        helpText: "Superfície de agente à qual esta habilidade se vincula (ADR-0063 §3). Vinculá-la a um agente cuja superfície difere é uma falha grave na resolução, não um salto silencioso. Padrão 'ask'."
+        helpText: "Superfície de agente à qual esta habilidade se vincula (ADR-0063 §3). Vinculá-la a um agente cuja superfície difere é uma falha grave na resolução, não um salto silencioso. Padrão 'ask'.",
+        options: {
+          ask: "Ask (superfícies conversacionais)",
+          build: "Build (superfícies de criação)",
+          both: "Ambos"
+        }
       },
       instructions: {
         label: "Instruções",
@@ -3144,6 +3430,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       tools: {
         label: "Ferramentas",
         helpText: "Nomes das ferramentas (aceita curinga: action_*)"
+      },
+      context: {
+        label: "Pacote de contexto",
+        helpText: "Pacote de contexto com o qual esta skill trabalha (seu nome). Requer get_record_context em Ferramentas. Via MCP, o prompt passa a aceitar um ID de registro opcional"
       },
       triggerConditions: {
         label: "Condições de ativação",
@@ -3161,6 +3451,49 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
     }
   },
   ai_context: {
-    label: "Pacote de contexto de IA"
+    label: "Pacote de contexto de IA",
+    sections: {
+      basics: {
+        label: "Basics",
+        description: "The pack's identity and the object whose records it reads."
+      },
+      material: {
+        label: "Material",
+        description: "What of the record is handed to the model. Each picker offers the fields of the root object, or of the related list's own object."
+      }
+    },
+    fields: {
+      name: {
+        label: "Name",
+        helpText: "Unique identifier (snake_case). A skill's context key and the get_record_context tool name the pack by it."
+      },
+      label: {
+        label: "Label",
+        helpText: "Display name, the header of the tool answer. A pack has no description: write its purpose here."
+      },
+      object: {
+        label: "Root object",
+        helpText: "The root object: the pack reads one record of it."
+      },
+      fields: {
+        label: "Fields",
+        helpText: "The root object's fields handed to the model, in order (at most 30). A lookup among them is answered with the name of the record it points at."
+      },
+      related: {
+        label: "Related lists",
+        helpText: "Child lists that point at the record, one level deep (at most 3). Each list names its child object, the reference field that points at the root, and the columns read for each row (at most 10); with no columns a row is read by its name."
+      },
+      body: {
+        label: "Body",
+        helpText: "The one long-text field read as the record's body."
+      },
+      "body.field": {
+        label: "Body field",
+        helpText: "A long-text field of the root object (textarea, markdown, html, richtext). Any other field is reported when the pack is saved, and the pack then carries no body."
+      }
+    }
+  },
+  knowledge_source: {
+    label: "Fonte de conhecimento"
   }
 };

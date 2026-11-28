@@ -85,7 +85,6 @@ vi.mock('sonner', () => ({
 }));
 vi.mock('../../components/SuggestedBindingsPanel', () => ({ SuggestedBindingsPanel: () => null }));
 vi.mock('../metadata-admin/AccessExplainPanel', () => ({ AccessExplainPanel: () => null }));
-vi.mock('./StudioAiCopilot', () => ({ StudioChatDock: () => null }));
 /** objectstack#29691 — the sheet's "saved to" line, in the sheet's own words. */
 function SheetSavedTo({ baseLabel }: { baseLabel: string }) {
   const { t } = useObjectTranslation();
@@ -118,6 +117,7 @@ vi.mock('../../preview/DraftChangesPanel', () => ({
 import '@objectstack/lint';
 import '@object-ui/plugin-detail';
 import { StudioDesignSurface } from './StudioDesignSurface';
+import { StudioPillarRedirect } from './StudioPillarRedirect';
 import { registerMetadataPreview } from '../metadata-admin/preview-registry';
 
 window.matchMedia = ((query: string) => ({
@@ -253,13 +253,12 @@ function renderWorkbench() {
     <MemoryRouter initialEntries={[`/studio/${BASE}/interfaces`]}>
       <Routes>
         <Route path="/studio/:packageId/metadata/*" element={<StudioDesignSurface area="metadata" />} />
-        <Route path="/studio/:packageId/:tab" element={<StudioDesignSurface />} />
+        <Route path="/studio/:packageId/:tab" element={<StudioPillarRedirect><StudioDesignSurface /></StudioPillarRedirect>} />
       </Routes>
     </MemoryRouter>,
   );
 }
 
-const publishButton = () => screen.getByRole('button', { name: /^Publish/ });
 const panelPackage = () => screen.getByTestId('changes-panel').getAttribute('data-package');
 /** The base label the host hands the sheet's "saved to" sentence (objectstack#29691); '' when none. */
 const panelCustomizationOf = () => screen.getByTestId('changes-panel').getAttribute('data-customization-of');
@@ -274,8 +273,9 @@ describe('a read-only base with its pair listed: Pending, the panel and Publish 
     // objectstack#29691 — the sheet names the base the pair's drafts are saved for.
     expect(panelCustomizationOf()).toBe('HotCRM');
     await waitFor(() => expect(srv.reads).toContain(`/api/v1/meta/_drafts?package=${encodeURIComponent(PAIR)}`));
-    await waitFor(() => expect(publishButton()).toBeEnabled(), { timeout: 8000 });
-    expect(publishButton().parentElement).not.toHaveAttribute('data-disabled-reason');
+    // The pair's drafts are counted: 概览's badge says so (objectstack#37456 —
+    // the top bar's Publish is gone; the sheet's Publish all is the door).
+    await waitFor(() => expect(screen.getByTestId('studio-menu-overview-pending')).toHaveTextContent('1'), { timeout: 8000 });
 
     fireEvent.click(screen.getByTestId('publish-all-drafts'));
     await waitFor(() => expect(srv.publishes).toEqual([PAIR]));

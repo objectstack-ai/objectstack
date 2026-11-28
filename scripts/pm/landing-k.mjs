@@ -613,7 +613,7 @@ export function selfTest() {
     t('both closed books still exist where the rule names their ledgers', BUDGET_BOOKS.filter((b) => !existsSync(join(REPO_ROOT, b.ledger))).map((b) => b.ledger), []);
     const runFirstLines = text(`.github/workflows/${CI_WORKFLOW}`).split('\n').filter((l, i, all) => /^\s+run: \|\s*$/.test(all[i - 1] ?? '') && l.trim() === SELECTOR_STEP).length;
     t('⭐ ci.yml\'s planner and shard steps still open their run block with the selector, the step the diff base is read from', runFirstLines >= 2, true);
-    t('ci.yml still names the aggregate, the shard and the planner jobs this file reads', [TEST_CORE_GATE, 'Test Core (${{ matrix.shard }}/10)', TEST_CORE_PLAN].filter((n) => !text(`.github/workflows/${CI_WORKFLOW}`).includes(`name: ${n}`)), []);
+    t('ci.yml still names the aggregate, the shard and the planner jobs this file reads', [TEST_CORE_GATE, 'Test Core (${{ matrix.shard }}/12)', TEST_CORE_PLAN].filter((n) => !text(`.github/workflows/${CI_WORKFLOW}`).includes(`name: ${n}`)), []);
   }
 
   battery('PRBASE: the last green Test Core run on this PR, its log line, never a branch alone');
@@ -663,7 +663,7 @@ export function selfTest() {
     t('…and the same pack under a PR off the label surface is clear', [notLabel.exit, notLabel.locale.packs.length, notLabel.locale.label_hits], [EXIT_OK, 1, []]);
     const known = read(fixture({ files: ['packages/spec/src/ui/view.zod.ts'], git: { added: { [`${BASE}..${MAIN}`]: [`${dir}/zh-CN.metadata-forms.generated.ts`] }, trees } }));
     t('a file added for a locale the directory already held is no new pack', known.locale.packs, []);
-    t('the label surface: a form module, spec, an example, a translation file and an extract-config package hit; a script does not', ['packages/spec/src/ui/x.form.ts', 'packages/spec/src/data/field.zod.ts', 'examples/app-todo/objectstack.config.ts', 'packages/x/translations/en.ts', 'packages/platform-objects/src/a.ts', 'scripts/pm/x.mjs'].map((p) => Boolean(labelSurfaceReader(['packages/platform-objects/'])(p))), [true, true, true, true, true, false]);
+    t('the label surface: a form module, spec, an example, a translation file and an extract-config package hit; a script does not', ['packages/spec/src/ui/x.metadata-form.ts', 'packages/spec/src/data/field.zod.ts', 'examples/app-todo/objectstack.config.ts', 'packages/x/translations/en.ts', 'packages/platform-objects/src/a.ts', 'scripts/pm/x.mjs'].map((p) => Boolean(labelSurfaceReader(['packages/platform-objects/'])(p))), [true, true, true, true, true, false]);
     t('the locale is the file name up to its first dot', newLocalePacks(['a/translations/ja-JP.source-hashes.generated.ts', 'a/translations/index.ts', 'a/b.ts'], () => []).packs.map((x) => x.locale), ['ja-JP']);
     const unreadFiles = read(fixture({ files: null, git: { added, trees } }));
     t('⭐ a new pack with an unread PR file list is exit 3, never a clear leg', [unreadFiles.exit, unreadFiles.gaps.some((g) => g.includes('label leg is unjudged'))], [EXIT_CANT_ANSWER, true]);

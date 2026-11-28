@@ -49,13 +49,6 @@ import { toast } from 'sonner';
 import { Button } from '@object-ui/components';
 import { Badge } from '@object-ui/components';
 import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-  SheetDescription,
-} from '@object-ui/components';
-import {
   ResizableHandle,
   ResizablePanel,
   ResizablePanelGroup,
@@ -96,7 +89,9 @@ import {
   type ItemToolTab,
 } from '../item-tools/ItemToolTabs.js';
 import { MetadataTypeActions } from './MetadataTypeActions.js';
-import { DraftReviewPanel, computeDraftChangeCount } from './DraftReviewPanel.js';
+import { computeDraftChangeCount } from './DraftReviewPanel.js';
+import { DraftReviewSheet } from './DraftReviewSheet.js';
+import { useDraftReviewArrival } from './useDraftReviewArrival.js';
 import {
   SchemaForm,
   DRAWER_METADATA_ID_SCOPE,
@@ -116,13 +111,20 @@ import {
   conditionSubjectsForMetadataType,
 } from './conditionScope.js';
 import { mapLoaded, usePickerLoad } from './loadState.js';
+import { useCapabilityAudienceLoader } from './useCapabilityAudienceLoader.js';
 import {
   useMetadataClient,
   useMetadataTypes,
   type RichMetadataTypeEntry,
 } from './useMetadata.js';
 // objectui#11773 — the draft save's optimistic-concurrency guard and its dialog.
-import { isPublishConflictKeptEditing, publishedPinOf, readDraftForSave, useDraftSaveGuard } from './DraftConflictDialog.js';
+import {
+  draftReceiptVersion,
+  isPublishConflictKeptEditing,
+  publishedPinOf,
+  readDraftForSave,
+  useDraftSaveGuard,
+} from './DraftConflictDialog.js';
 // objectstack#36902 — Save takes effect at once; the AI draft's notice is the designers'.
 import { isAiDraft, publishDetailSave } from './detailSaveAtOnce.js';
 import { StudioAiDraftNotice } from '../studio-design/StudioAiDraftNotice.js';
@@ -684,7 +686,7 @@ function MetadataResourceEditPageImpl({
   embedded,
 }: MetadataResourceEditPageImplProps) {
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
   // ADR-0048 — the owning package of the item being edited, carried on the
   // edit URL as `?package=` (emitted by the metadata list links). Scopes the
   // layered/draft read so a same-name collision resolves to the right
@@ -1075,6 +1077,8 @@ function MetadataResourceEditPageImpl({
     forget: forgetDraftVersion,
     recordPublished: recordPublishedVersion,
     publish: publishPinned,
+    // objectstack#37440 — the version the page's own Save wrote, which pins its publish.
+    heldDraftVersion,
     dialog: draftConflictDialog,
   } = useDraftSaveGuard(client, reloadFromServer);
   // objectstack#36902 — the pending draft's per-key provenance (`draftChanges`),
@@ -1395,6 +1399,14 @@ function MetadataResourceEditPageImpl({
     ),
   );
 
+  // objectstack#34908 — the audience catalog for the `ref-multi:capability`
+  // picker (a list view's or a dashboard's `requiredPermissions`): the
+  // capabilities the environment knows, the permission sets granting each and
+  // the positions holding them. The picker reads it through this loader once
+  // it is on screen, so a form without that row, or with it in a closed
+  // section, sends no request.
+  const loadCapabilityAudience = useCapabilityAudienceLoader(client);
+
   // Component ids placed on the page being edited — fuels the `ref:component`
   // picker so a page variable's `source` (the component that writes it) is
   // chosen from the real canvas components, not a free-text id. Derived from
@@ -1453,8 +1465,9 @@ function MetadataResourceEditPageImpl({
       objectViews: objectViewsState,
       componentIds,
       permissionSets: permissionSetsState,
+      loadCapabilityAudience,
     }),
-    [type, objectsState, objectCatalogState, objectViewsState, componentIds, permissionSetsState],
+    [type, objectsState, objectCatalogState, objectViewsState, componentIds, permissionSetsState, loadCapabilityAudience],
   );
 
   // Load layered view + initial draft.
@@ -1628,30 +1641,17 @@ function MetadataResourceEditPageImpl({
   // The draft review is the header's status chip (decision 8), opened here.
   const [reviewOpen, setReviewOpen] = React.useState(false);
 
-  // ADR-0033 Phase B — `?review=1` arrival (from the chat's "Review N change(s)"
-  // affordance). The AI may have drafted this item *after* the page mounted, so
-  // we first force a fresh fetch, then — once the draft is loaded — open the
-  // generic review/diff sheet and consume the query param (so a refresh/back
-  // doesn't re-trigger it). The same-item-already-open case is covered by the
-  // reload bump (the load effect keys off `reloadKey`, not the search string).
-  const reviewParam = searchParams.get('review');
-  const reviewBumpedRef = React.useRef(false);
-  React.useEffect(() => {
-    if (reviewParam !== '1' || createMode) return;
-    if (!reviewBumpedRef.current) {
-      reviewBumpedRef.current = true;
-      setReloadKey((k) => k + 1);
-      return; // wait for the reload to settle before reading hasDraft
-    }
-    if (!loading) {
-      if (hasDraft) setReviewOpen(true);
-      const next = new URLSearchParams(searchParams);
-      next.delete('review');
-      setSearchParams(next, { replace: true });
-      reviewBumpedRef.current = false;
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reviewParam, createMode, loading, hasDraft]);
+  // ADR-0033 Phase B — `?review=1` arrival (the chat's "Review N change(s)"
+  // and the Packages page's per-draft link): read the item afresh, then open
+  // the review once the draft is loaded, and drop the query param
+  // (`useDraftReviewArrival`, shared with the permission set's matrix).
+  useDraftReviewArrival({
+    enabled: !createMode,
+    loading,
+    hasDraft,
+    reload: () => setReloadKey((k) => k + 1),
+    open: () => setReviewOpen(true),
+  });
 
   // Inspector tabs: properties form vs raw JSON source view. Source view
   // is for power users who need to edit fields the form doesn't expose
@@ -2133,15 +2133,20 @@ function MetadataResourceEditPageImpl({
       // a draft instead of writing over it, and reads it as a create. A save of
       // the item this editor loaded sends the pin its load or last save held.
       let wroteDraft = true;
+      // objectstack#37440 — the version this Save's own draft write returned, which pins its publish.
+      let draftVersion: string | undefined;
       if (createMode) {
         // objectui#7611 — a type whose edit page writes the live item creates
         // it live too (`createLive`): nothing is left in the draft to publish.
         const live = !!config.createLive && !activePackage;
-        await client.save<any>(type, savedName, itemToSave, { ...(live ? { force } : saveOptions), ifNoneMatch: '*' });
+        const receipt = await client.save<any>(type, savedName, itemToSave, { ...(live ? { force } : saveOptions), ifNoneMatch: '*' });
         wroteDraft = !live;
+        draftVersion = draftReceiptVersion(receipt);
       } else if ((await saveDraftVersioned(type, savedName, itemToSave, saveOptions)) === 'reloaded') {
         // The author chose the saved version; the load effect replaces the draft.
         return;
+      } else {
+        draftVersion = heldDraftVersion(type, savedName, activePackage);
       }
       if (wroteDraft) {
         // objectstack#34818 — a flow whose Problems tab lists the draft's
@@ -2152,7 +2157,13 @@ function MetadataResourceEditPageImpl({
         try {
           live = await publishDetailSave(
             client,
-            { type, name: savedName, ...(activePackage ? { packageId: activePackage } : {}), ...memberScope },
+            {
+              type,
+              name: savedName,
+              ...(activePackage ? { packageId: activePackage } : {}),
+              ...memberScope,
+              ...(draftVersion ? { draftVersion } : {}),
+            },
             hadDraft,
             // objectstack#36601 — pinned to the published row the load read; a
             // create read nothing, and its draft's first-write pin stands.
@@ -3023,13 +3034,13 @@ function MetadataResourceEditPageImpl({
   const actionsNode = (
     <>
       {/* Declarative type-level actions (GAP-1) — e.g. datasource
-          "Test connection". Only on a saved item: record_header actions
+          "Test connection". Only on a saved item: record_page actions
           template `${ctx.recordId}` from the item name, which `(new)`
           drafts don't have yet. */}
       {!createMode && (
         <MetadataTypeActions
           entry={entry}
-          location="record_header"
+          location="record_page"
           recordId={name}
           onAfter={() => setReloadKey((k) => k + 1)}
         />
@@ -3981,24 +3992,16 @@ function MetadataResourceEditPageImpl({
 
       {/* ADR-0033 Phase B — generic draft↔published review/diff. Available for
           ANY type whenever a pending draft exists; opened by the chat's
-          "Review N change(s)" affordance (?review=1) or the toolbar button. */}
-      <Sheet open={reviewOpen} onOpenChange={setReviewOpen}>
-        <SheetContent side="right" className="w-[92vw] sm:max-w-[720px] p-0 flex flex-col gap-0">
-          <SheetHeader className="px-4 py-3 border-b">
-            <SheetTitle className="text-base">{t('designer.draftReview.title', locale)}</SheetTitle>
-            <SheetDescription className="text-xs">
-              {type} / {name} · {t('designer.canvas.reviewVsPublished', locale)}
-            </SheetDescription>
-          </SheetHeader>
-          <div className="flex-1 min-h-0 overflow-auto p-4">
-            <DraftReviewPanel
-              published={layered?.effective ?? null}
-              draft={draft}
-              locale={locale}
-            />
-          </div>
-        </SheetContent>
-      </Sheet>
+          "Review N change(s)" affordance (?review=1) or the header's chip. */}
+      <DraftReviewSheet
+        open={reviewOpen}
+        onOpenChange={setReviewOpen}
+        type={type}
+        name={name}
+        published={layered?.effective ?? null}
+        draft={draft}
+        locale={locale}
+      />
 
       <MetadataDetailDrawer
         target={relatedTarget}

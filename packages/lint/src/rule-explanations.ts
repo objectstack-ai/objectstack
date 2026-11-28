@@ -443,7 +443,8 @@ const DASHBOARD_FILTER_FIELD_NOT_INCLUDED_EXPLANATION: RuleExplanation = {
  * What an unprovisioned anchor is — the cause half of every read-side anchor
  * id (`dashboard-filter-field-unprovisioned`, `react-chart-field-unprovisioned`,
  * `sort-field-unprovisioned`, `searchable-field-unprovisioned`,
- * `page-field-unprovisioned`, `flow-template-field-unprovisioned`).
+ * `page-field-unprovisioned`, `flow-template-field-unprovisioned`,
+ * `ai-context-field-unprovisioned`).
  * The rule files share its verdict clause, `unprovisionedAnchorVerdict()`, or
  * its long form, `unprovisionedAnchorCause()`.
  */
@@ -458,7 +459,8 @@ const UNPROVISIONED_ANCHOR_CAUSE =
  * the converted anchor ids (`unprovisionedAnchorFix()`) names without the how:
  * `sort-field-unprovisioned`, `searchable-field-unprovisioned`,
  * `react-chart-field-unprovisioned`, `dashboard-filter-field-unprovisioned`,
- * `page-field-unprovisioned`, `flow-template-field-unprovisioned` and the hook,
+ * `page-field-unprovisioned`, `flow-template-field-unprovisioned`,
+ * `ai-context-field-unprovisioned` and the hook,
  * action and flow-node write-anchor ids write it out.
  */
 const UNPROVISIONED_ANCHOR_REMEDY =
@@ -833,10 +835,9 @@ const SECURITY_CBP_MASTER_REFERENCE_HIDDEN_EXPLANATION: RuleExplanation = {
       'parent record of this detail" ("no read permission" where read is the question), which names no master object, no master record and no check. The ' +
       'writer has no way to tell from the refusal which record to ask for access to.',
     'Reported for each permission set whose own entry for the master reference reads `readable: false` (an ' +
-      'omitted `readable` is `true`), on a detail this stack declares with one master. Not reported when the ' +
-      'same set holds Modify All on the detail, because that bit makes the entry inert ' +
-      '(`security-superuser-field-mask-inert`). Reported beside View All alone, where the set\'s own ' +
-      '`readable: false` binds.',
+      'omitted `readable` is `true`), on a detail this stack declares with one master. The set\'s own ' +
+      '`readable: false` binds beside any object-wide bit the set holds: View All and Modify All cast no ' +
+      'field vote, and a set\'s own row beats its own `viewAllFields`.',
     'This is a warning, not an error: hiding the reference is legal and no door refuses it. To fix it, make ' +
       'the reference readable (`readable: true`, or delete the entry) when the set\'s holders should see why ' +
       'a write is refused. Keep it hidden when a generic refusal is what is meant.',
@@ -1001,67 +1002,32 @@ const SECURITY_MODIFY_ALL_DELETE_WITHHELD_EXPLANATION: RuleExplanation = {
   ],
 };
 
-const SECURITY_SUPERUSER_FIELD_MASK_INERT_EXPLANATION: RuleExplanation = {
-  rule: 'security-superuser-field-mask-inert',
-  covers: 'why a field mask beside Modify All restricts nothing',
-  paragraphs: [
-    '`modifyAllRecords` (Modify All) is the super-user write bypass on an object. A set that holds it votes ' +
-      'on every field of that object when the field permissions are merged: `readable: true` and ' +
-      '`editable: true`, on its own field entries too (ADR-0066 D2 as amended). The merge is a union, so a ' +
-      '`readable: false` the same set declares on that object hides the field from none of the set\'s ' +
-      'holders, and its edit lock (`editable: false`, or `editable` omitted, which parses to false) holds ' +
-      'none of them back either. The stored set still reads as masked, which is why an author or a reviewer ' +
-      'takes the field to be protected.',
-    '`viewAllRecords` (View All) alone is not reported. It votes only `readable: true`, and it casts no ' +
-      'vote on a field the same set declares `readable: false`, so a set can grant View All on an object ' +
-      'and still hide a field of it from its holders. View All never widens a write, so an edit lock beside ' +
-      'it binds as well.',
-    'The set\'s bypass is read the way the runtime reads it: its own entry for the object when it has one, ' +
-      'otherwise its `\'*\'` entry, as a lookup and never a merge. Only the set that declares the entry is ' +
-      'judged here. A holder of two sets is unmasked by the other set\'s View All, Modify All or ' +
-      '`viewAllFields` too; that is `security-cross-set-field-reopen`, which skips a row this rule reports, ' +
-      'so one row earns one finding.',
-    'This is a warning, not an error: the pair is legal and no door refuses it. To fix it, decide which half ' +
-      'is meant. If the field must stay hidden or read-only, remove `modifyAllRecords` from the object entry ' +
-      'and reach every row another way, with `readScope: \'org\'` / `writeScope: \'org\'` on the entry or a ' +
-      '`rowLevelSecurity` policy whose condition every row satisfies; the mask then binds. `viewAllRecords` ' +
-      'may stay, since the set\'s own `readable: false` binds beside it. If the bypass is meant, delete the ' +
-      'field entry, which never took effect.',
-  ],
-};
-
 const SECURITY_CROSS_SET_FIELD_REOPEN_EXPLANATION: RuleExplanation = {
   rule: 'security-cross-set-field-reopen',
   covers: 'why a field one set hides is still read through another set',
   paragraphs: [
     'Field permissions from every set a caller holds are merged as a union, with no deny. A set that holds ' +
-      '`viewAllRecords` (View All), `modifyAllRecords` (Modify All) or `viewAllFields` on an object votes ' +
-      '`readable: true` on every field of it, and Modify All votes `editable: true` as well. So when one set ' +
-      'hides a field (`readable: false`) or locks it (`editable: false`, or `editable` omitted, which parses ' +
-      'to false), a caller who also holds a second set with one of those bits on the object reads the field ' +
-      '(and, under Modify All, edits it). The first set still reads as protecting the field, and nothing ' +
-      'refuses the pair, which is why an author takes the field to be hidden.',
-    'The bits are read the way the runtime reads them: the second set\'s own entry for the object when it ' +
-      'has one, otherwise its `\'*\'` entry, as a lookup and never a merge. Inside one set the specific row ' +
-      'beats the general bit: a second set whose own row declares the field `readable: false` beside View ' +
-      'All or `viewAllFields` casts no read vote on it, so it is not reported. View All and `viewAllFields` ' +
-      'never vote an edit, so an edit lock beside them binds and is not reported either. A row its own set\'s ' +
-      'Modify All already unbinds is `security-superuser-field-mask-inert`, not this rule, so one row earns ' +
-      'one finding.',
+      '`viewAllFields` on an object votes `readable: true` on every field of it, including fields added ' +
+      'later. So when one set hides a field (`readable: false`), a caller who also holds a second set with ' +
+      '`viewAllFields` on the object reads the field. The first set still reads as protecting the field, and ' +
+      'nothing refuses the pair, which is why an author takes the field to be hidden.',
+    '`viewAllRecords` (View All) and `modifyAllRecords` (Modify All) are not reported: they widen which ' +
+      'records a caller reaches and cast no vote on any field, so they re-open nothing. `viewAllFields` never ' +
+      'votes an edit, so an edit lock beside it binds and is not reported either.',
+    'The bit is read the way the runtime reads it: the second set\'s own entry for the object when it has ' +
+      'one, otherwise its `\'*\'` entry, as a lookup and never a merge. Inside one set the specific row beats ' +
+      'the general bit: a second set whose own row declares the field `readable: false` beside its ' +
+      '`viewAllFields` casts no read vote on it, so it is not reported.',
     'What is not reported: a field that declares `requiredPermissions` (ADR-0066 D3), because that AND-gate ' +
       'is applied after the merge and no set\'s bit opens it to a caller without the capabilities; a key on ' +
       'an object this stack does not define, or naming a field the object does not declare; and any field ' +
       'judged by its name. The rule reads only the declared two-set shape.',
     'This is a warning, not an error: the pair is legal and no door refuses it. To fix it, decide what the ' +
-      'second set means. If it should not read the field, drop the bit from its entry (reach the rows with ' +
-      '`readScope` / `writeScope` or a row-level policy instead of View All or Modify All), or give it its own ' +
-      '`readable: false` row on the field, which binds beside View All and `viewAllFields` but not beside ' +
-      'Modify All. If it really should read every field, say so with `viewAllFields: true` on its entry: that ' +
-      'read then survives the major release in which View All and Modify All stop voting on fields. A field ' +
-      'that must stay hidden from everyone without a capability, such as a salary or an ID number, is ' +
-      'protected on the field itself: declare `requiredPermissions` on it (ADR-0066 D3), and add a ' +
-      '`maskingRule` where a partial value is needed, so the rule no longer depends on which sets a caller ' +
-      'holds.',
+      'second set means. If it should not read the field, drop `viewAllFields` from its entry, or give it its ' +
+      'own `readable: false` row on the field, which binds beside the bit. A field that must stay hidden from ' +
+      'everyone without a capability, such as a salary or an ID number, is protected on the field itself: ' +
+      'declare `requiredPermissions` on it (ADR-0066 D3), and add a `maskingRule` where a partial value is ' +
+      'needed, so the rule no longer depends on which sets a caller holds.',
   ],
 };
 
@@ -1103,8 +1069,8 @@ const SECURITY_ROLLUP_SOURCE_UNREADABLE_EXPLANATION: RuleExplanation = {
       'minimum, maximum or count of child values it cannot read one by one.',
     '"Can read" is judged as the runtime decides it, through three gates. The object grant: the set\'s own ' +
       'entry for the object, otherwise its `\'*\'` entry, which covers a private object only with View All ' +
-      'or Modify All. The field entry: `readable: false` hides the field, unless the set holds Modify All ' +
-      'on the object; a set with no entry for a field reads it. The capability gate: an object\'s ' +
+      'or Modify All. The field entry: `readable: false` hides the field, whatever object-wide bit the set ' +
+      'holds; a set with no entry for a field reads it. The capability gate: an object\'s ' +
       '`requiredPermissions` (the list, or the `read` bucket of the per-operation map) and a field\'s ' +
       '`requiredPermissions` refuse the read unless the set\'s `systemPermissions` hold every listed ' +
       'capability. View All and Modify All do not lift the capability gate, so a set holding them on the ' +
@@ -1119,11 +1085,9 @@ const SECURITY_ROLLUP_SOURCE_UNREADABLE_EXPLANATION: RuleExplanation = {
       'staff who may not see line costs. If the value should not be visible to the set, hide the summary ' +
       'column for it with `fields: { \'<object>.<summary>\': { readable: false } }`. That entry hides the ' +
       'column from every holder of the set, and a co-held set with no entry for the column does not restore ' +
-      'it, because only sets that declare an entry vote in the field merge (View All or Modify All on the ' +
-      'parent in a co-held set does restore it); to keep the column for some ' +
-      'holders, declare `readable: true` on it in the sets they hold. A set that holds Modify All on the ' +
-      'parent must drop that bit first, because Modify All makes the entry inert. If the set may see ' +
-      'the child data, grant the read on the child instead.',
+      'it, because only sets that declare an entry vote in the field merge (`viewAllFields` on the parent in ' +
+      'a co-held set does restore it); to keep the column for some holders, declare `readable: true` on it ' +
+      'in the sets they hold. If the set may see the child data, grant the read on the child instead.',
     'If the pair is meant, say so on the set: `fields: { \'<object>.<summary>\': { readable: true, ' +
       'rollupSourceUnreadableReason: \'<why holders of this set read the total>\' } }`. That one finding, ' +
       'for this set and this column, is then reported as a note that quotes the reason, so `--strict` passes ' +
@@ -1200,7 +1164,7 @@ const VISIBILITY_ROOT_MISLAYERED_EXPLANATION: RuleExplanation = {
   paragraphs: [
     'ADR-0089 D3 binds a different root on each layer. A runtime view or page surface binds the live ' +
       'record as `record`, plus `current_user` (and page state as `page.VAR` on a page component); a ' +
-      'metadata-editing form — a `*.form.ts` module or a schema-bound form view — binds the row under ' +
+      'metadata-editing form — a `*.metadata-form.ts` module or a schema-bound form view — binds the row under ' +
       'edit as `data`.',
     'A predicate rooted at the other layer\'s namespace never matches, and the element renders ' +
       'unconditionally. The rule is a warning rather than an error because the root is at least a ' +
@@ -1534,6 +1498,144 @@ const ACTION_BODY_DOES_NOT_COMPILE_EXPLANATION: RuleExplanation = {
       'are not a flag set, is refused: QuickJS refuses it too. Syntax the host accepts and QuickJS does ' +
       'not is not caught here; at run time such an action answers a 500 that names the action and the ' +
       'compile error.',
+  ],
+};
+
+const ACTION_BODY_WRITE_CAPABILITY_UNDECLARED_EXPLANATION: RuleExplanation = {
+  rule: 'action-body-write-capability-undeclared',
+  covers: 'the grant a script action body\'s writes need',
+  paragraphs: [
+    'A script action body runs in the QuickJS sandbox with only the capabilities its `body.capabilities` ' +
+      'lists (none by default). The sandbox installs the six `ctx.api` write leaves (`insert`, `update`, ' +
+      '`delete`, `updateMany`, `deleteMany`, `upsert`) behind `api.write`, and a call the body was not ' +
+      'granted throws at the call site: the action answers `403 INSUFFICIENT_PRIVILEGES` every time it ' +
+      'reaches the call, and nothing is written.',
+    'The rule reads the body\'s source with comments, strings and template literals blanked, and finds ' +
+      'a write leaf called through `ctx.api` (with `?.` allowed), through a local bound once to `ctx.api` ' +
+      '(`const api = ctx.api`, or `api` destructured from `ctx`), or through a handle bound once to ' +
+      '`.object(…)` (`const repo = ctx.api.object(\'x\'); repo.update(…)`). It does not parse or run ' +
+      'the body: the runtime save door may load no parser. A write spelled another way is not found, ' +
+      'which leaves the author where the sandbox would.',
+    'To fix it, add `\'api.write\'` to the action\'s `body.capabilities` (Studio\'s action inspector ' +
+      'draws the list), or remove the write. A body `os build` lowers from a handler gets the grant ' +
+      'inferred from the same shapes, so a handler is not refused by its own build.',
+  ],
+};
+
+const SEED_RECORD_UNKNOWN_FIELD_EXPLANATION: RuleExplanation = {
+  rule: 'seed-record-unknown-field',
+  covers: 'which keys a seed record may carry',
+  paragraphs: [
+    'The seed load writes each record through the engine\'s insert, keys as authored. The insert door ' +
+      'refuses a key the object does not declare, and the load runs in partial mode, so that record is ' +
+      'dropped while the rest land: the build and the publish read as passed, and the first sign is a ' +
+      '`[Seeder] … dropped record(s)` line at boot.',
+    'A key is accepted when the engine\'s door accepts it: a field of the object as served (fields an ' +
+      'object extension adds count), a system column the platform injects on that object (the owner, ' +
+      'tenant and audit columns, unless the object opts out), or one of the columns every table carries ' +
+      '(`id`, `created_at`, `updated_at`). A seed `columns` key that names none of them is refused too: ' +
+      'its policy governs nothing, and the column it was meant for keeps the `always` default. A dataset ' +
+      'whose object is not known, or whose object has no field map, is not judged.',
+    'To fix it, spell the key as the field it means, declare the field on the object, or remove the ' +
+      'key. `defineSeed` refuses such a key when it runs; this rule asks the same of a plain ' +
+      '`data: [{ object, records }]` entry and of a seed saved at the runtime save door.',
+  ],
+};
+
+const LIST_VIEW_KANBAN_GROUP_FIELD_UNCATEGORICAL_EXPLANATION: RuleExplanation = {
+  rule: 'list-view-kanban-group-field-uncategorical',
+  covers: 'which fields a kanban board can draw its lanes from',
+  paragraphs: [
+    'A kanban board draws its lanes from the options of the field named by `groupByField`. A field with no ' +
+      'options gets lanes from the values on the cards the board has loaded instead: a lookup gets one lane ' +
+      'per record it names, a boolean gets two. For a text, number or date field that means one lane per ' +
+      'distinct value, often one per card, no lane for a value no loaded card holds (so no card can be ' +
+      'dragged there), and no lanes at all while the list is empty. A multi-valued field (`multiselect`, ' +
+      '`checkboxes`, `tags`, or a `multiple` select or reference) puts a card holding several values in one ' +
+      'lane named by all of them together.',
+    'A warning: every card still renders and a drag still writes the lane\'s value, so the board groups, but ' +
+      'not into lanes anyone chose. Judged on a list view whose `type` is `kanban`, against the group field\'s ' +
+      'declaration. Not judged: a dotted `groupByField`, one that names no field (`list-view-field-unknown`), ' +
+      'and a field whose type is not readable.',
+    'To fix it, group the board by a single-valued `select` field (one lane per option), a boolean or a ' +
+      'lookup; or show the field as a grid column or grouping instead of board lanes.',
+  ],
+};
+
+const LIST_VIEW_FILTER_FIELD_VIRTUAL_EXPLANATION: RuleExplanation = {
+  rule: 'list-view-filter-field-virtual',
+  covers: 'why a list view cannot filter on a formula field',
+  paragraphs: [
+    'A `formula` field is computed when a record is read and has no stored column. The engine therefore ' +
+      'refuses every query whose filter names one (`400 INVALID_FIELD`), rather than answering with no ' +
+      'records in both directions. A list view whose own `filter`, or a `userFilters.tabs[]` preset, keys on ' +
+      'a formula sends that query on every open: the view shows the error and no records.',
+    'An error, so the publish is refused and `os validate` and `os build` fail. Judged at an undotted filter ' +
+      'key that resolves on the bound object; a dotted key whose head is a formula is `list-view-field-dotted`. ' +
+      'The filter bar\'s field list (`userFilters.fields`) is not judged: it offers a field, it does not filter.',
+    'To fix it, filter on the stored fields the formula reads, or keep the value in a stored field written ' +
+      'when its sources change and filter on that; or remove the condition.',
+  ],
+};
+
+const DASHBOARD_WITHOUT_WIDGETS_EXPLANATION: RuleExplanation = {
+  rule: 'dashboard-without-widgets',
+  covers: 'why a dashboard needs a widget',
+  paragraphs: [
+    'A dashboard with `widgets: []` parses and publishes, and opens on its header over an empty canvas: the ' +
+      'renderer draws no empty state for it, so a user reaching it from navigation sees nothing and is told ' +
+      'nothing.',
+    'A warning at every door (`os validate`, `os lint`, `os build` and the runtime publish door): the shape ' +
+      'breaks no request, and the platform\'s own create steps write `widgets: []` and fill it afterwards ' +
+      '(Studio, the spec\'s dashboard create seed, and `os generate dashboard`).',
+    'To fix it, add a widget bound to a dataset, or remove the dashboard and any navigation entry that ' +
+      'opens it.',
+  ],
+};
+
+const APP_NAVIGATION_EMPTY_EXPLANATION: RuleExplanation = {
+  rule: 'app-navigation-empty',
+  covers: 'why an app needs a navigation entry',
+  paragraphs: [
+    'The console opens an app on its first navigation entry. An app with no entry, in `navigation` or in any ' +
+      '`areas[].navigation` (a `separator`, or a `group` with nothing under it, counts as nothing), opens on ' +
+      'the "no access" empty state, for every member and for its author.',
+    'A warning: Studio may save a new app before its first entry, and another package may contribute the ' +
+      'entries (`navigationContributions`). Contributions this stack makes into the app are counted. Runs on ' +
+      'the runtime `app` door as on `os validate`, `os lint` and `os build`.',
+    'To fix it, add an entry that opens an object, a page, a dashboard or a report, or remove the app.',
+  ],
+};
+
+const OBJECT_UNREACHABLE_FROM_NAVIGATION_EXPLANATION: RuleExplanation = {
+  rule: 'object-unreachable-from-navigation',
+  covers: 'when an object is reachable from the app shell',
+  paragraphs: [
+    'An object is reachable when some app\'s navigation, or navigation the stack contributes into another ' +
+      'package\'s app, names it in a `type: \'object\'` entry. The finding says only that no navigation ' +
+      'entry opens the object\'s list; it does not say no user can reach a record some other way.',
+    'A warning, on `os validate`, `os lint` and `os build` only: the verdict reads every app and object of ' +
+      'the stack, which the runtime door\'s per-write snapshot does not carry. Not judged: a stack with no ' +
+      'app and no contributed navigation; an object with a `master_detail` field, or one another object ' +
+      'names in `relatedLists` (it shows on its parent\'s record page); an object a page names when a ' +
+      '`type: \'page\'` entry opens that page; and an object whose `enable.apiEnabled` is `false`.',
+    'To fix it, add a `type: \'object\'` entry for it to an app\'s navigation, or name it in its parent ' +
+      'object\'s `relatedLists`.',
+  ],
+};
+
+const OBJECT_WITHOUT_VIEW_EXPLANATION: RuleExplanation = {
+  rule: 'object-without-view',
+  covers: 'what an object opened from navigation shows with no view',
+  paragraphs: [
+    'An object a navigation entry opens as a list (an entry with no `recordId`), with no `listViews` entry ' +
+      'and no `views` item bound to it, ' +
+      'opens on an "All records" tab the console builds itself: the name field followed by `highlightFields`, ' +
+      'or by the first five fields in declared order, with no filter, sort or grouping and no other tab.',
+    'A warning, on `os validate`, `os lint` and `os build` only, for the reason `object-unreachable-from-' +
+      'navigation` gives. Judged only for objects navigation opens, the one place that list is shown.',
+    'To fix it, declare the list users should see: a `listViews` entry on the object, or a `views` entry ' +
+      'bound to it.',
   ],
 };
 
@@ -3731,7 +3833,7 @@ const RECORD_PAGE_HEADER_ACTIONS_DIFFER_EXPLANATION: RuleExplanation = {
       '`variant: \'primary\'`, else the first button. The incoming order is where the two pages differ: the ' +
       'full page takes it from the header\'s `actions` list, the standard page (phone, drawer, preview) from ' +
       'the object\'s action declaration order, and the standard page draws every action placed at ' +
-      '`record_header` or `record_more`, listed or not. This finding means the two give a different primary ' +
+      '`record` or `record_page`, listed or not. This finding means the two give a different primary ' +
       'button, or the listed actions in a different order.',
     'The order has one declaration point, the actions. Give each an `order` (lower first) and the main one ' +
       '`variant: \'primary\'`, and both pages sort alike; the header\'s list then only chooses which actions ' +
@@ -3947,6 +4049,38 @@ const FIELD_MISSING_VALUE_DOMAIN_EXPLANATION: RuleExplanation = {
       'switch, so a strict CI step fails until the field declares the domain. Declaring it does not re-read ' +
       'rows that already hold free text: only a later write that carries a non-member is refused.',
     DATA_MODEL_SWEEP_REACH,
+  ],
+};
+
+const FIELD_OPTION_COLOR_RENDERS_NEUTRAL_EXPLANATION: RuleExplanation = {
+  rule: 'field/option-color-renders-neutral',
+  covers: 'which option colours a badge paints',
+  paragraphs: [
+    'A select option is coloured if and only if its author declares `color`; no colour is derived from ' +
+      'the option\'s value. The option badge (a select value in a list cell, a record page, a kanban ' +
+      'card, a grid group header, a filter chip) paints exactly two spellings: one of the nine palette ' +
+      'families `gray`, `red`, `orange`, `yellow`, `green`, `blue`, `indigo`, `purple`, `pink`, ' +
+      'lowercase as written; or a hex of three or six digits after a `#` (`#a855f7`), which the badge ' +
+      'paints as that exact colour. Any other value renders the same neutral grey as an option with no ' +
+      'colour, and nothing on the page says the colour was not used.',
+    'Judged as not painted: other colour names (`teal`, `amber`, `sky`), a family in another case ' +
+      '(`Red`), a hex with no `#` or with alpha digits (`#a855f7cc`), and `rgb(…)` / `hsl(…)`. Other ' +
+      'surfaces read the same value differently: a chart series, a gantt bar and a timeline marker hand ' +
+      'it to the browser as a CSS colour, so `teal` paints there; a calendar event paints a family, a ' +
+      'hex (alpha included) and `rgb(…)` / `hsl(…)`, and its default colour for any other name. The ' +
+      'badge is where an option\'s colour is seen most, so this rule judges the badge\'s reading.',
+    'The fix line names the spelling the value already points at when there is one (the lowercase ' +
+      'family, the hex with its `#`, the hex without its alpha digits); otherwise it names the families ' +
+      'and the hex form. It never picks a family for a colour name: choosing the colour is the author\'s ' +
+      'decision.',
+    'Judged: the inline `options` of every object field and of the fields object extensions add, and ' +
+      'the options of picklists and picklist extensions. An empty or blank `color` declares nothing and ' +
+      'is not judged.',
+    'A warning, never an error: `SelectOption.color` stays a free string. It runs on `os validate`, ' +
+      '`os build` and `os lint`, and at the metadata save door on `object` and `object_extension` ' +
+      'writes, where it rides back with the saved response as an advisory and refuses nothing; a write ' +
+      'is charged only with a colour it declares. Picklists are not saved through that door, so they ' +
+      'are judged on the CLI alone. `os lint --strict` fails on every warning, this one included.',
   ],
 };
 
@@ -4763,7 +4897,11 @@ const OBJECT_FIELD_REF_UNKNOWN_EXPLANATION: RuleExplanation = {
       'against the referenced object ' +
       '(the picker scopes its candidates by that key). The referenced object is judged only on ' +
       '`lookup`, `master_detail` and `user` fields, the types that render the picker, and a bare ' +
-      '`dependsOn` name that misses on the owning object is reported once, there.',
+      '`dependsOn` name that misses on the owning object is reported once, there. The `dependsOn` ' +
+      'filter key is refused too when it names a field of the referenced object computed on read, ' +
+      'such as a `formula`: the engine cannot filter on it, so every picker query the entry scopes is ' +
+      'refused and an import of the column fails every lookup (point it at a stored field holding ' +
+      'the same value).',
     'On those picker fields a `lookupFilters[].value.$record` path is judged too, against the record ' +
       'being edited: a field of the object that owns the picker field, or at most one relationship hop ' +
       'from it (a ' +
@@ -4927,8 +5065,11 @@ const OBJECT_REFERENCE_SITES =
   'Judged: the object names no other rule resolves, each a plain string the schema ships as ' +
   'written: a `lookup`, `master_detail` or `user` field\'s `reference`; a view container\'s own ' +
   '`object`; an action param\'s `reference` and `objectOverride`; a dashboard global filter\'s ' +
-  '`optionsFrom.object`; a dataset\'s base `object`; and a nav entry\'s `requiresObject`, with ' +
-  'the `objectName` of an entry that carries one. Interpolated names (`${…}`) resolve at render ' +
+  '`optionsFrom.object`; a dataset\'s base `object`; a nav entry\'s `requiresObject`, with ' +
+  'the `objectName` of an entry that carries one; and the object a seed dataset (`data[].object`), a ' +
+  'flow `get_record` / `create_record` / `update_record` / `delete_record` / object-form `screen` node ' +
+  '(`config.objectName`) or a standalone action (`objectName`) is bound to, where an object the stack ' +
+  'extends (`objectExtensions`) also resolves. Interpolated names (`${…}`) resolve at render ' +
   'time and are skipped.';
 
 /** The resolution ladder — both object-reference ids. Held to `PLATFORM_OBJECT_PREFIXES` by the rule's test. */
@@ -4954,7 +5095,10 @@ const OBJECT_REFERENCE_MISS_COST =
   '(ADR-0021), so every one of them queries nothing. A nav entry\'s `requiresObject`: the entry is ' +
   'hidden unless the object is registered, so a typo hides it for good, and it suppresses the nav ' +
   'cross-reference check that would have caught the target; the gated `objectName` is exempt from ' +
-  'the build-time check, so it is verified only here.';
+  'the build-time check, so it is verified only here. A seed dataset: the seed load finds no object ' +
+  'and loads none of its records. A flow node: when no installed package defines the object either, ' +
+  'the step asks the engine for an object that is not there and fails the run every time it executes. ' +
+  'A standalone action: it registers against no object, so no list or record page carries it.';
 
 const OBJECT_REFERENCE_UNKNOWN_EXPLANATION: RuleExplanation = {
   rule: 'object-reference-unknown',
@@ -4965,6 +5109,15 @@ const OBJECT_REFERENCE_UNKNOWN_EXPLANATION: RuleExplanation = {
     OBJECT_REFERENCE_LADDER,
     'An error: a stack\'s own objects are namespace-prefixed and present, so an unprefixed name that ' +
       'resolves nowhere has no legitimate elsewhere. Nothing reports the miss at run time.',
+    // [#35143] The flow-node split, as `flow-trigger-unknown-object` draws it.
+    'One site is split by what the run can see. A flow node\'s `config.objectName` is a warning on ' +
+      '`os validate`, `os build` and `os lint`: a package the stack declares in `dependencies` may define ' +
+      'the object, and a build cannot see that package\'s objects, so the step may well run. At the ' +
+      'runtime save door it is an error: a write into a package is judged against that package\'s ' +
+      'closure, and a write that names no package against every object the deployment serves, so a ' +
+      'name outside either exists nowhere the run can reach. A stack that defines no object at all is ' +
+      'not judged at the seed, flow-node and action sites, nor is a door write when the host hands ' +
+      'over no objects.',
     OBJECT_REFERENCE_MISS_COST,
     'To fix it, point the reference at an object this stack or its artifact defines, or at a platform ' +
       'object by its full name (the platform user object is `sys_user`, not `user`). The verdict names ' +
@@ -5025,7 +5178,8 @@ const CAPABILITY_REFERENCE_UNKNOWN_EXPLANATION: RuleExplanation = {
       'form, or each operation of the per-operation map), each field\'s, each object action\'s and ' +
       'each top-level action\'s, each flow\'s, an app\'s and each of its nav entries (through `navigation`, ' +
       '`areas`, `tabs`, `children` and `items`), a view\'s (its own, its `config`\'s, its default ' +
-      '`list`\'s and each `listViews` entry\'s, on views and on objects) and a dashboard\'s.',
+      '`list`\'s and each `listViews` entry\'s, on views and on objects), a dashboard\'s, and a book\'s ' +
+      '`audience.systemPermission`, the same gate on a manual\'s pages.',
     'A warning, not an error: the lint reads every package of the artifact being built, but it ' +
       'cannot see the capabilities other installed packages declare, and the reference fails closed ' +
       'anyway, so a dangling one is almost certainly a typo to surface, not a build to break. If ' +
@@ -5176,6 +5330,67 @@ const FORM_VIEW_INTERNAL_NOT_LOADED_EXPLANATION: RuleExplanation = {
     'The rule is a warning: the declared form still parses, installs and runs, and changes nothing. To ' +
       'clear it, move the sections into the object\'s field groups, put each required and show/hide rule ' +
       'on its field (a create-time default goes on the field\'s `defaultValue`), and delete the form.',
+  ],
+};
+
+// ── Form items (`validate-form-items.ts`, ADR-0159) ───────────────────────────
+
+const FORM_PUBLIC_ADDRESS_TAKEN_EXPLANATION: RuleExplanation = {
+  rule: 'form-public-address-taken',
+  covers: 'why two forms cannot share one public address',
+  paragraphs: [
+    'A public form answers at `/forms/<slug>`, the slug its `sharing.publicLink` names. Two forms on one ' +
+      'address answer one of them, and nothing says which: the anonymous doors take the first form that ' +
+      'is open there, so a second form can take over an address an administrator thinks is closed.',
+    'A form HOLDS an address while its `sharing.publicLink` names it, switched on or off: a form that ' +
+      'keeps its link with `enabled: false` or `allowAnonymous: false` still holds it, so a successor on ' +
+      'the same address is refused until the retired form\'s link is cleared. The forms read are every ' +
+      'authored `form` item and every form an old `view` shape carries (a container\'s `form`, a ' +
+      '`formViews` entry, a `viewKind: \'form\'` item), under the names they are served as.',
+    'Only an authored `form` left OPEN on a held address is refused; a closed form is never refused, and ' +
+      'two old-shape forms on one address keep today\'s behaviour. The runtime `form` write door refuses ' +
+      'the same save with `409 FORM_ADDRESS_TAKEN`. To clear it, give the form another public link, or ' +
+      'clear the link of the form that holds the address.',
+  ],
+};
+
+const FORM_CONSUMER_LESS_EXPLANATION: RuleExplanation = {
+  rule: 'form-consumer-less',
+  covers: 'what counts as a consumer of a form',
+  paragraphs: [
+    'A `form` item is a named form with a consumer (ADR-0159 D1): a public link (`sharing.publicLink`), ' +
+      'or an action of `type: \'form\'` whose `target` is the form\'s name. A form with neither is reached ' +
+      'by nothing: it installs and steers nothing. A record create or edit form is not a `form` item; it ' +
+      'is the object\'s `fieldGroups`.',
+    'Not raised for an item that declares `overrides`: an override with no link over a base form that has ' +
+      'a consumer is what keeps that address closed, and removing it would re-open the base\'s form. The ' +
+      'rule is a warning. To clear it, give the form a public link, open it from an action of type `form`, ' +
+      'or remove it.',
+  ],
+};
+
+const FORM_OBJECT_OUTSIDE_CLOSURE_EXPLANATION: RuleExplanation = {
+  rule: 'form-object-outside-closure',
+  covers: 'which objects a form may bind',
+  paragraphs: [
+    'A `form` item submits into the one object its `object` names (ADR-0159 D2). Under a stated package ' +
+      'scope that object must be inside the package\'s closure: its own objects, the objects of the ' +
+      'packages its manifest declares in `dependencies`, and platform objects — the closure a list view\'s ' +
+      'object is judged against. A form bound outside it installs into a deployment where the object may ' +
+      'not exist, and its public submit has nowhere to write.',
+    'To clear it, bind the form to an object inside the closure, or declare a dependency on the package ' +
+      'that ships the object.',
+  ],
+};
+
+const FORM_OBJECT_UNKNOWN_EXPLANATION: RuleExplanation = {
+  rule: 'form-object-unknown',
+  covers: 'why a form must bind an object that exists',
+  paragraphs: [
+    'A `form` item submits into the one object its `object` names (ADR-0159 D2). Judged against the whole ' +
+      'collection a runtime write is judged against, the object exists nowhere in the deployment, so the ' +
+      'form has nothing to render and its submit nothing to write into.',
+    'To clear it, bind the form to an object that exists, or save the object before you publish the form.',
   ],
 };
 
@@ -5565,22 +5780,22 @@ const ACTION_NAME_UNDEFINED_EXPLANATION: RuleExplanation = {
       '`actions`; a `record:related_list`\'s `actions`; an `action` nav entry\'s ' +
       '`actionDef.actionName`; and an `object` nav entry\'s deep-link `runAction`.',
     'A name resolves when any action in the stack carries it: a `stack.actions` entry or an entry ' +
-      'of any object\'s `actions`. The runtime ships no built-in action names (`list_toolbar` and ' +
-      '`list_item` are locations, not actions), so a name that resolves nowhere is dead: most ' +
+      'of any object\'s `actions`. The runtime ships no built-in action names (`list` and ' +
+      '`record_row` are locations, not actions), so a name that resolves nowhere is dead: most ' +
       'surfaces draw a button that does nothing when clicked, the alert drops its call-to-action ' +
       'without a word, and the header draws no button, with only a browser-console warning. An ' +
       'error: there is no cross-package escape to soften it with, and an action another installed ' +
       'package contributes is the one legitimate miss.',
     'To fix a miss, define the action — a `stack.actions` entry or an entry of the object\'s `actions` — ' +
       'placed where the surface looks for it, or remove the reference. A `page:header` draws only actions ' +
-      'placed at `record_header` or `record_more`, so a header action needs one of the two in its ' +
+      'placed at `record` or `record_page`, so a header action needs one of the two in its ' +
       '`locations`; the selection bar and an alert\'s call-to-action place an action by name, with no ' +
       '`locations` entry.',
     // The drawn locations are held to the rule by its test, over every location.
     'A `record:related_list` is the exception, and resolves the way its renderer does: against the ' +
       'RELATED object\'s own actions (written on it, or a `stack.actions` entry bound to it by ' +
       '`objectName`), never the page\'s object or a global action, and only an action placed at a ' +
-      'location the list draws (`list_toolbar` as a header button, `list_item` and `record_related` ' +
+      'location the list draws (`list` as a header button, `record`, `record_row` and `record_related` ' +
       'as a row-menu item): naming it in `actions` is not a placement. An id that misses either test ' +
       'draws no button, only a refusal notice above the list. So define the action on the related ' +
       'object (in its `actions`, or in `stack.actions` with `objectName` naming it) with one of those ' +
@@ -6029,8 +6244,37 @@ const AI_CONTEXT_FIELD_UNKNOWN_EXPLANATION: RuleExplanation = {
   rule: 'ai-context-field-unknown',
   covers: 'why each field a context pack lists must exist on its object',
   paragraphs: [
-    'A pack lists the root\'s `fields`, each related list\'s `fields`, and a `body.field`. A name the object ' +
-      'does not define is left out of every answer: the assistant reads less about the record than the pack says.',
+    'A pack lists the root\'s `fields`, each related list\'s `fields`, and a `body.field`; a related list\'s ' +
+      '`where` and `orderBy` name fields too. A name the object does not define is left out of every answer: ' +
+      'the assistant reads less about the record than the pack says. In a `where` or `orderBy` the whole list ' +
+      'is left out, since a filter or an order is never read with one of its fields removed.',
+    'Defined means declared in the object\'s `fields` or injected by the platform: the system columns it ' +
+      'adds without the author declaring them (`owner_id`, `created_at`, `created_by` and the rest) are ' +
+      'fields of the published definition `get_record_context` reads, so a pack naming one is not reported. ' +
+      'A column the platform does not inject on that object is still unknown: for example `owner_id` ' +
+      'under `ownership: \'org\'`, or any of them under `systemFields: false`. On an ' +
+      '`external` object an injected column resolves but has no storage; that is ' +
+      '`ai-context-field-unprovisioned`.',
+    AI_CONTEXT_PACK_SILENCE,
+  ],
+};
+
+const AI_CONTEXT_FIELD_UNPROVISIONED_EXPLANATION: RuleExplanation = {
+  rule: 'ai-context-field-unprovisioned',
+  covers: 'why a context pack reads nothing of an external anchor',
+  paragraphs: [
+    UNPROVISIONED_ANCHOR_CAUSE,
+    'A context pack naming such an anchor reads a column that holds nothing, at the cost the message ' +
+      'names for its position: in the root\'s or a related list\'s `fields` the answer carries it empty on ' +
+      'every record; as `body.field` the answer carries no body; in a related list\'s `where`, or as the ' +
+      'reference field that links the list to its root, the condition can never match a real value (on ' +
+      'SQLite it degrades to constant-false) and the list reads no rows; in its `orderBy` the order finds ' +
+      'no column, so the list is read in an arbitrary order and its row cap keeps an arbitrary slice.',
+    'Only a name that resolved BECAUSE it is injected is judged: an author-declared column of the same ' +
+      'name is one the author vouches for. A name the object does not define at all is ' +
+      '`ai-context-field-unknown`. A warning, because the rule cannot see the remote table, only that the ' +
+      'platform provisions no storage.',
+    UNPROVISIONED_ANCHOR_REMEDY,
     AI_CONTEXT_PACK_SILENCE,
   ],
 };
@@ -6057,6 +6301,114 @@ const AI_CONTEXT_BODY_NOT_LONG_TEXT_EXPLANATION: RuleExplanation = {
       'named there is not read, and the answer carries no body.',
     'Name a long-text field as the body, or list the field in `fields` instead.',
     AI_CONTEXT_PACK_SILENCE,
+  ],
+};
+
+const AI_CONTEXT_SORT_FIELD_UNSORTABLE_EXPLANATION: RuleExplanation = {
+  rule: 'ai-context-sort-field-unsortable',
+  covers: 'which fields may order a related list of a context pack',
+  paragraphs: [
+    'A related list\'s `orderBy` runs in the one query that reads the list. A field the object does not offer as ' +
+      'a sort, a formula (computed on read, no column to order by) or a field whose author declared ' +
+      '`sortable: false`, is refused by the record doors (`INVALID_SORT`), so `get_record_context` leaves the whole ' +
+      'list out of every answer rather than read it in another order.',
+    'Order the list by a field that is offered as a sort, or remove the field from `orderBy`.',
+    AI_CONTEXT_PACK_SILENCE,
+  ],
+};
+
+// ── Knowledge sources (`validate-knowledge-source.ts`) ──
+
+const KNOWLEDGE_SOURCE_DOORS =
+  'Judged by `os validate`, `os build` and `os lint`, and at the runtime publish gate for a ' +
+  '`knowledge_source` write (Studio, the metadata API, MCP), with the same rule id and message. An error ' +
+  'refuses the publish (ADR-0161 K4): a source over a missing object has nothing to index, a missing field ' +
+  'indexes no text for that member, and a gated object is never searched for a caller the service judges.';
+
+const KNOWLEDGE_SOURCE_OBJECT_UNKNOWN_EXPLANATION: RuleExplanation = {
+  rule: 'knowledge-source-object-unknown',
+  covers: 'why a knowledge source must name an existing object',
+  paragraphs: [
+    'A knowledge source (`knowledgeSources`, ADR-0161 K4) indexes the records of one object, `source.object`. ' +
+      'An object nothing defines has no records, so the source is built empty and every search over it ' +
+      'answers nothing, with no error anywhere.',
+    'Defined means an object of this stack, of a package in the same artifact (`packages[]`), or, at the ' +
+      'publish gate, an object the host serves. On the command line a platform object a known package ' +
+      'registers (`sys_user`) is not judged when the stack does not carry its definition, and a name with a ' +
+      'platform prefix that no known package registers is a warning, because a third-party package may still ' +
+      'provide it. At the publish gate with no package stated, the source is judged against every object the ' +
+      'host serves, so either one is an error there when the host does not serve it. When the publish ' +
+      'gate states the package\'s closure (the package, the packages its manifest declares in ' +
+      '`dependencies`, and platform objects), an object outside it is reported with the remedy to declare the ' +
+      'dependency.',
+    'On the command line a package the manifest declares in `dependencies` but the artifact does not carry ' +
+      'is out of sight: its objects cannot be read there. So while the manifest declares such a dependency, ' +
+      'an object the stack does not define is a warning, which clears when that dependency defines it (the ' +
+      'publish gate judges the source against the package\'s closure, which holds the dependency\'s objects). ' +
+      'With no such dependency it is an error, which clears only by naming an object that exists.',
+    KNOWLEDGE_SOURCE_DOORS,
+  ],
+};
+
+const KNOWLEDGE_SOURCE_FIELD_UNKNOWN_EXPLANATION: RuleExplanation = {
+  rule: 'knowledge-source-field-unknown',
+  covers: 'why each listed field must exist on the object',
+  paragraphs: [
+    'A source lists the fields whose text becomes each document (`source.content`) and the fields projected ' +
+      'into a hit\'s metadata (`source.metadataFields`). A name the object does not define reads nothing on ' +
+      'every record: the document is built without that text, or the metadata without that value.',
+    'Defined means declared in the object\'s `fields` (an object extension of the same stack included) or ' +
+      'addressable without a declaration: `id`, which the driver provisions, and the system columns the ' +
+      'platform injects (`owner_id`, `created_at` and the rest) are read like any field. An object whose ' +
+      'definition carries no readable field map is not judged.',
+    KNOWLEDGE_SOURCE_DOORS,
+  ],
+};
+
+const KNOWLEDGE_SOURCE_OBJECT_NOT_SEARCHABLE_EXPLANATION: RuleExplanation = {
+  rule: 'knowledge-source-object-not-searchable',
+  covers: 'why the API must serve the object for search',
+  paragraphs: [
+    'A knowledge search is a search over the object\'s records, so the knowledge service searches a source ' +
+      'only when the API exposure serves its object for `search`: the decision `canServeApiOperation` in ' +
+      '`@objectstack/spec/data` answers, the one every door serving object rows asks. `enable.apiEnabled: ' +
+      'false` refuses it. So does an `enable.apiMethods` list that does not grant `list`, from which search ' +
+      'derives (`search` itself is a retired list value the parse strips), or one that grants `list` beside ' +
+      '`enable.searchable: false`. With no `apiMethods` list, `searchable: false` does not refuse it.',
+    'To clear it, keep `enable.apiEnabled` true and, where the object declares `enable.apiMethods`, include ' +
+      '`list` with `enable.searchable` not false; or index another object.',
+    'This gate needs no caller, so it is judged here. The gates that need one (the object\'s package is not ' +
+      'disabled, and the author may query every field the source serves) are asked when the source is saved, ' +
+      'as its author.',
+    KNOWLEDGE_SOURCE_DOORS,
+  ],
+};
+
+const KNOWLEDGE_SOURCE_SYSTEM_OBJECT_NOT_AI_READABLE_EXPLANATION: RuleExplanation = {
+  rule: 'knowledge-source-system-object-not-ai-readable',
+  covers: 'why a system object source must opt into AI reads',
+  paragraphs: [
+    'A system object (a `sys_` name) is indexed and searched only when its own definition opts into AI reads ' +
+      'with `enable.aiReadable: true`, the posture the MCP record tools take (`isAiReadExposed` in ' +
+      '`@objectstack/spec/data`). The objects that store serialized metadata bodies are never opened, ' +
+      'whatever they declare.',
+    'The declaration belongs to the system object\'s author, not to the source: index a business object, or a ' +
+      'system object that declares it.',
+    KNOWLEDGE_SOURCE_DOORS,
+  ],
+};
+
+const KNOWLEDGE_SOURCE_FIELD_NEVER_INDEXED_EXPLANATION: RuleExplanation = {
+  rule: 'knowledge-source-field-never-indexed',
+  covers: 'why a credential-class or internal field is skipped',
+  paragraphs: [
+    'Embedding is egress: the text of every listed field is sent to the embedding provider and kept in an ' +
+      'index outside the row store. So the index never carries a credential-class field (a `secret`, or a ' +
+      '`password` the platform masks on read) or a field declared `internal: true`, even when the source ' +
+      'names it (ADR-0161 K5). The member is skipped, and the documents read less than the list says.',
+    'A warning, not a refusal: the rest of the source is indexed. Remove the member from `content` or ' +
+      '`metadataFields`. Judged by `os validate`, `os build` and `os lint`, and at the runtime publish gate ' +
+      'for a `knowledge_source` write, where it rides the advisories.',
   ],
 };
 
@@ -6154,7 +6506,7 @@ const ACTION_NO_PLACEMENT_EXPLANATION: RuleExplanation = {
       'publishes and is listed in Setup, and no user can ever click it — the ADR-0078 shape of a ' +
       'declaration that renders nothing.',
     // Held equal to `ACTION_LOCATIONS` (`@objectstack/spec/ui`) by the rule's test.
-    'The locations an action can declare: `list_toolbar`, `list_item`, `record_header`, `record_more`, ' +
+    'The locations an action can declare: `list`, `record`, `record_page`, `record_row`, ' +
       '`record_related`, `record_section`. A list view places an action by NAME instead: naming it in ' +
       '`bulkActions` or `bulkActionDefs` puts it on the selection bar, which the view drives, never ' +
       '`locations` (an action that only makes sense over a selection has no single-record location). ' +
@@ -6611,6 +6963,79 @@ const FIELD_LABEL_DUPLICATE_EXPLANATION: RuleExplanation = {
   ],
 };
 
+// ── Change Owner cascades that can never run (`validate-transfer-cascades.ts`) ──
+
+/** What every transfer-cascade id shares: where the verdict comes from and why it refuses. */
+const TRANSFER_CASCADE_SHARED =
+  'A `transferBehavior: \'cascade\'` on a lookup or master_detail field asks a Change Owner of the ' +
+  'referenced (parent) record to move the records here that point at it, and that the parent\'s previous ' +
+  'owner holds, to the new owner too. The Change Owner endpoint re-judges every relationship on every call ' +
+  'and offers only the ones that can act, so nothing wrong happens at run time; but a declaration it never ' +
+  'offers is a key nothing honours (ADR-0049), and the author would never be told. The verdicts come from ' +
+  'the same spec predicates the endpoint reads (`resolveUserActionTransfer`, ' +
+  '`transferCascadeIneligibilityReason`, `apiExposureDenialReason` in `@objectstack/spec/data`), on the ' +
+  'objects as the registry serves them, every object extension\'s fields folded in. An object this stack ' +
+  'does not declare cannot be judged, on either side of the relationship, and is skipped.';
+
+/**
+ * Where these ids run, and what the field parse already refuses. The runtime publish gate crossing is
+ * follow-up #37397; the number stays in this comment, since an author is shown the text and it carries no
+ * tracker number (`rule-explanations.test.ts`, `pnpm check:doc-authoring`).
+ */
+const TRANSFER_CASCADE_SCOPE =
+  'Judged by `os validate`, `os build` and `os lint`, not yet at the runtime publish gate (its objects are ' +
+  'served definitions carrying the injected owner_id, which the eligibility predicate reads; crossing ' +
+  'waits on a measurement). The field parse refuses the other shapes with their own prescription: ' +
+  '`transferBehavior` off a lookup or master_detail field, `\'cascade\'` on a multi-value reference or ' +
+  'on a reference to a `sys_` object; and `ObjectSchema` refuses a cascade on a field the object declares ' +
+  'itself when the object cannot take one. Those are not reported again here.';
+
+const TRANSFER_CASCADE_PARENT_WITHOUT_CHANGE_OWNER_EXPLANATION: RuleExplanation = {
+  rule: 'transfer-cascade-parent-without-change-owner',
+  covers: 'why a cascade needs a parent that offers Change Owner',
+  paragraphs: [
+    TRANSFER_CASCADE_SHARED,
+    'The cascade runs inside a Change Owner of the parent and nowhere else, and the endpoint refuses the ' +
+      'whole call on an object that does not offer the action. A parent does not offer it when it is not ' +
+      'structurally eligible (ownership `business_unit`, `org` or `none`, any `managedBy`, ' +
+      '`systemFields: false`, an `owner_id` declared readonly, an external object with no provable owner) or ' +
+      'when its `userActions.transfer` is off, by the author or by the `controlled_by_parent` default. The ' +
+      'message names which; where the parent can be changed to offer the action, the reason ends with that ' +
+      'change. Otherwise the fix is on the field: set it to `none` or remove it.',
+    TRANSFER_CASCADE_SCOPE,
+  ],
+};
+
+const TRANSFER_CASCADE_EXTENSION_CHILD_INELIGIBLE_EXPLANATION: RuleExplanation = {
+  rule: 'transfer-cascade-extension-child-ineligible',
+  covers: 'why an extension field cannot cascade onto this object',
+  paragraphs: [
+    TRANSFER_CASCADE_SHARED,
+    'A cascade moves the records of the object that declares the field, by the same Change Owner action, ' +
+      'so that object must offer the action itself: structurally eligible, not a `controlled_by_parent` ' +
+      'detail (its access already follows its master), and its `userActions.transfer` not off. `ObjectSchema` ' +
+      'refuses a cascade on a field the object declares itself, but a field an object extension ' +
+      '(`objectExtensions[].fields`) adds never passes through that parse, so this rule judges it on the ' +
+      'extended object. An extension\'s `fieldPatches` cannot carry `transferBehavior` at all: a patch sets ' +
+      'display properties only, and its schema refuses the key.',
+    TRANSFER_CASCADE_SCOPE,
+  ],
+};
+
+const TRANSFER_CASCADE_CHILD_UPDATE_UNEXPOSED_EXPLANATION: RuleExplanation = {
+  rule: 'transfer-cascade-child-update-unexposed',
+  covers: 'why a cascading object must serve update',
+  paragraphs: [
+    TRANSFER_CASCADE_SHARED,
+    'The cascade reads and writes the child\'s rows as a second object of the call, each move the caller\'s ' +
+      'own update, so the child is asked its own declared API exposure for `update`, the operation the data ' +
+      'route judges. An object with `enable.apiEnabled: false`, or an `enable.apiMethods` list that does not ' +
+      'grant update, is left out of the cascades Change Owner offers. Either open update on the child or set ' +
+      'the field to `none`.',
+    TRANSFER_CASCADE_SCOPE,
+  ],
+};
+
 // ── Publish-time refusals of metadata that parses and does nothing ──────────
 // (`validate-flow-node-executors.ts`, `lint-flow-patterns.ts`,
 // `validate-inert-object-declarations.ts`, `validate-action-object-binding.ts`)
@@ -6663,17 +7088,31 @@ const FLOW_TRIGGER_OBJECT_MISSING_EXPLANATION: RuleExplanation = {
 
 const FLOW_CONDITION_OPTION_LABEL_EXPLANATION: RuleExplanation = {
   rule: 'flow-condition-option-label',
-  covers: 'why a start condition compares option values',
+  covers: 'why flow conditions and filters use option values',
   paragraphs: [
-    'A select field stores the option\'s `value`, never its `label`. A record-change start condition that ' +
-      'reads the field and compares it with a quoted label (`record.stage == \'Closed Lost\'` where the option ' +
-      'is `{ value: \'closed_lost\', label: \'Closed Lost\' }`) is false on every record, or true on every ' +
-      'record for `!=`, so the condition never tells one record from another.',
-    'Reported only when the label is the comparand of that field: `F == \'L\'`, `F != \'L\'`, `\'L\' == F`, or ' +
-      'a member of `F in [...]`, with `F` read bare or as `record.F` / `previous.F`. A label quoted elsewhere ' +
-      'in the condition, such as the comparand of another field, is not. A label that is also some option\'s ' +
-      'value is never reported. Fields whose options come from a shared picklist are not judged: the stack ' +
-      'does not hold that list.',
+    'A select field stores the option\'s `value`, never its `label`. A flow that compares the field with a ' +
+      'quoted label (`record.stage == \'Closed Lost\'` where the option is ' +
+      '`{ value: \'closed_lost\', label: \'Closed Lost\' }`) never matches a record, or matches every record ' +
+      'for `!=`, and the run still reports success.',
+    'The rule reads every place a flow compares the field: a record-change start condition, an edge ' +
+      '`condition`, a `decision` branch\'s `expression`, and the `filter` of a `get_record`, `update_record` or ' +
+      '`delete_record` step or of a time-relative sweep. A flow filter reaches the data engine as written and ' +
+      'is never translated from label to value, so the read finds nothing, the update or delete changes ' +
+      'nothing, and the branch is never taken.',
+    'In a condition, reported only when the label is the comparand of that field: `F == \'L\'`, ' +
+      '`F != \'L\'`, `\'L\' == F`, or a member of `F in [...]`. `F` is the trigger record\'s field, read bare or ' +
+      'as `record.F` / `previous.F`, or a field of the row a single-row `get_record` step bound to its ' +
+      '`outputVariable` (`deal.F`). A variable that something else in the flow also binds is not judged: ' +
+      'which row it holds is decided by the run.',
+    'In a filter, reported when the label is the field\'s plain equality, its `$eq` / `$ne` operand or a ' +
+      'member of its `$in` / `$nin` list, at the top level or under `$and` / `$or` / `$not`. A related ' +
+      'object\'s field, an ordering or text operator, and a string carrying a brace (a template such as ' +
+      '`{current_user_id}`) are not judged. To find rows that still hold a label on purpose, for a clean-up ' +
+      'after the options changed, write the operand as a CEL value envelope (`{ dialect: \'cel\', source }`): ' +
+      'it is not judged.',
+    'Everywhere, a label quoted elsewhere, such as the comparand of another field, is not reported, and a ' +
+      'label that is also some option\'s value never is. Fields whose options come from a shared picklist are ' +
+      'not judged: the stack does not hold that list.',
   ],
 };
 
@@ -6864,7 +7303,6 @@ export const RULE_EXPLANATIONS: Readonly<Record<string, RuleExplanation>> = Obje
   [SECURITY_MASTER_DETAIL_UNGRANTED_EXPLANATION.rule]: SECURITY_MASTER_DETAIL_UNGRANTED_EXPLANATION,
   [SECURITY_WILDCARD_VAMA_EXPLANATION.rule]: SECURITY_WILDCARD_VAMA_EXPLANATION,
   [SECURITY_MODIFY_ALL_DELETE_WITHHELD_EXPLANATION.rule]: SECURITY_MODIFY_ALL_DELETE_WITHHELD_EXPLANATION,
-  [SECURITY_SUPERUSER_FIELD_MASK_INERT_EXPLANATION.rule]: SECURITY_SUPERUSER_FIELD_MASK_INERT_EXPLANATION,
   [SECURITY_UPDATE_POLICY_NO_CHECK_EXPLANATION.rule]: SECURITY_UPDATE_POLICY_NO_CHECK_EXPLANATION,
   [SECURITY_ROLLUP_SOURCE_UNREADABLE_EXPLANATION.rule]: SECURITY_ROLLUP_SOURCE_UNREADABLE_EXPLANATION,
   [SECURITY_ROLLUP_SOURCE_ROW_SCOPED_EXPLANATION.rule]: SECURITY_ROLLUP_SOURCE_ROW_SCOPED_EXPLANATION,
@@ -6884,6 +7322,14 @@ export const RULE_EXPLANATIONS: Readonly<Record<string, RuleExplanation>> = Obje
   [ACTION_RECORD_WRITE_DISCARDED_EXPLANATION.rule]: ACTION_RECORD_WRITE_DISCARDED_EXPLANATION,
   [ACTION_BODY_SOURCE_UNPARSEABLE_EXPLANATION.rule]: ACTION_BODY_SOURCE_UNPARSEABLE_EXPLANATION,
   [ACTION_BODY_DOES_NOT_COMPILE_EXPLANATION.rule]: ACTION_BODY_DOES_NOT_COMPILE_EXPLANATION,
+  [ACTION_BODY_WRITE_CAPABILITY_UNDECLARED_EXPLANATION.rule]: ACTION_BODY_WRITE_CAPABILITY_UNDECLARED_EXPLANATION,
+  [SEED_RECORD_UNKNOWN_FIELD_EXPLANATION.rule]: SEED_RECORD_UNKNOWN_FIELD_EXPLANATION,
+  [LIST_VIEW_KANBAN_GROUP_FIELD_UNCATEGORICAL_EXPLANATION.rule]: LIST_VIEW_KANBAN_GROUP_FIELD_UNCATEGORICAL_EXPLANATION,
+  [LIST_VIEW_FILTER_FIELD_VIRTUAL_EXPLANATION.rule]: LIST_VIEW_FILTER_FIELD_VIRTUAL_EXPLANATION,
+  [DASHBOARD_WITHOUT_WIDGETS_EXPLANATION.rule]: DASHBOARD_WITHOUT_WIDGETS_EXPLANATION,
+  [APP_NAVIGATION_EMPTY_EXPLANATION.rule]: APP_NAVIGATION_EMPTY_EXPLANATION,
+  [OBJECT_UNREACHABLE_FROM_NAVIGATION_EXPLANATION.rule]: OBJECT_UNREACHABLE_FROM_NAVIGATION_EXPLANATION,
+  [OBJECT_WITHOUT_VIEW_EXPLANATION.rule]: OBJECT_WITHOUT_VIEW_EXPLANATION,
   [HOOK_BODY_DOES_NOT_COMPILE_EXPLANATION.rule]: HOOK_BODY_DOES_NOT_COMPILE_EXPLANATION,
   [JOB_BODY_DOES_NOT_COMPILE_EXPLANATION.rule]: JOB_BODY_DOES_NOT_COMPILE_EXPLANATION,
   [ACTION_BODY_WRITE_UNPROVISIONED_ANCHOR_EXPLANATION.rule]: ACTION_BODY_WRITE_UNPROVISIONED_ANCHOR_EXPLANATION,
@@ -6969,6 +7415,7 @@ export const RULE_EXPLANATIONS: Readonly<Record<string, RuleExplanation>> = Obje
   [RELATIONSHIP_DELETE_BEHAVIOR_EXPLANATION.rule]: RELATIONSHIP_DELETE_BEHAVIOR_EXPLANATION,
   [FIELD_EMBEDDED_SUB_FIELDS_EXPLANATION.rule]: FIELD_EMBEDDED_SUB_FIELDS_EXPLANATION,
   [FIELD_MISSING_VALUE_DOMAIN_EXPLANATION.rule]: FIELD_MISSING_VALUE_DOMAIN_EXPLANATION,
+  [FIELD_OPTION_COLOR_RENDERS_NEUTRAL_EXPLANATION.rule]: FIELD_OPTION_COLOR_RENDERS_NEUTRAL_EXPLANATION,
   [DEFAULT_AGENT_LEGACY_ALIAS_EXPLANATION.rule]: DEFAULT_AGENT_LEGACY_ALIAS_EXPLANATION,
   [DEFAULT_AGENT_OUTSIDE_ROSTER_EXPLANATION.rule]: DEFAULT_AGENT_OUTSIDE_ROSTER_EXPLANATION,
   [AGENT_AUTHORING_WITHDRAWN_EXPLANATION.rule]: AGENT_AUTHORING_WITHDRAWN_EXPLANATION,
@@ -7014,6 +7461,10 @@ export const RULE_EXPLANATIONS: Readonly<Record<string, RuleExplanation>> = Obje
   [PAGE_SECTION_GROUP_UNKNOWN_EXPLANATION.rule]: PAGE_SECTION_GROUP_UNKNOWN_EXPLANATION,
   [FORM_SECTION_GROUP_UNKNOWN_EXPLANATION.rule]: FORM_SECTION_GROUP_UNKNOWN_EXPLANATION,
   [FORM_VIEW_INTERNAL_NOT_LOADED_EXPLANATION.rule]: FORM_VIEW_INTERNAL_NOT_LOADED_EXPLANATION,
+  [FORM_PUBLIC_ADDRESS_TAKEN_EXPLANATION.rule]: FORM_PUBLIC_ADDRESS_TAKEN_EXPLANATION,
+  [FORM_CONSUMER_LESS_EXPLANATION.rule]: FORM_CONSUMER_LESS_EXPLANATION,
+  [FORM_OBJECT_OUTSIDE_CLOSURE_EXPLANATION.rule]: FORM_OBJECT_OUTSIDE_CLOSURE_EXPLANATION,
+  [FORM_OBJECT_UNKNOWN_EXPLANATION.rule]: FORM_OBJECT_UNKNOWN_EXPLANATION,
   [FLOW_TEMPLATE_FIELD_UNPROVISIONED_EXPLANATION.rule]: FLOW_TEMPLATE_FIELD_UNPROVISIONED_EXPLANATION,
   [FLOW_TEMPLATE_LOOKUP_TRAVERSAL_EXPLANATION.rule]: FLOW_TEMPLATE_LOOKUP_TRAVERSAL_EXPLANATION,
   [FLOW_DOUBLE_BRACE_INTERPOLATION_EXPLANATION.rule]: FLOW_DOUBLE_BRACE_INTERPOLATION_EXPLANATION,
@@ -7047,8 +7498,15 @@ export const RULE_EXPLANATIONS: Readonly<Record<string, RuleExplanation>> = Obje
   [PERMISSION_RETIRED_LIFECYCLE_RESIDUE_EXPLANATION.rule]: PERMISSION_RETIRED_LIFECYCLE_RESIDUE_EXPLANATION,
   [AI_CONTEXT_OBJECT_UNKNOWN_EXPLANATION.rule]: AI_CONTEXT_OBJECT_UNKNOWN_EXPLANATION,
   [AI_CONTEXT_FIELD_UNKNOWN_EXPLANATION.rule]: AI_CONTEXT_FIELD_UNKNOWN_EXPLANATION,
+  [AI_CONTEXT_FIELD_UNPROVISIONED_EXPLANATION.rule]: AI_CONTEXT_FIELD_UNPROVISIONED_EXPLANATION,
   [AI_CONTEXT_RELATED_LINK_UNKNOWN_EXPLANATION.rule]: AI_CONTEXT_RELATED_LINK_UNKNOWN_EXPLANATION,
   [AI_CONTEXT_BODY_NOT_LONG_TEXT_EXPLANATION.rule]: AI_CONTEXT_BODY_NOT_LONG_TEXT_EXPLANATION,
+  [AI_CONTEXT_SORT_FIELD_UNSORTABLE_EXPLANATION.rule]: AI_CONTEXT_SORT_FIELD_UNSORTABLE_EXPLANATION,
+  [KNOWLEDGE_SOURCE_OBJECT_UNKNOWN_EXPLANATION.rule]: KNOWLEDGE_SOURCE_OBJECT_UNKNOWN_EXPLANATION,
+  [KNOWLEDGE_SOURCE_FIELD_UNKNOWN_EXPLANATION.rule]: KNOWLEDGE_SOURCE_FIELD_UNKNOWN_EXPLANATION,
+  [KNOWLEDGE_SOURCE_OBJECT_NOT_SEARCHABLE_EXPLANATION.rule]: KNOWLEDGE_SOURCE_OBJECT_NOT_SEARCHABLE_EXPLANATION,
+  [KNOWLEDGE_SOURCE_SYSTEM_OBJECT_NOT_AI_READABLE_EXPLANATION.rule]: KNOWLEDGE_SOURCE_SYSTEM_OBJECT_NOT_AI_READABLE_EXPLANATION,
+  [KNOWLEDGE_SOURCE_FIELD_NEVER_INDEXED_EXPLANATION.rule]: KNOWLEDGE_SOURCE_FIELD_NEVER_INDEXED_EXPLANATION,
   [ASSIGNMENT_RULE_USER_TARGET_EXPLANATION.rule]: ASSIGNMENT_RULE_USER_TARGET_EXPLANATION,
   [ASSIGNMENT_RULE_QUEUE_UNSTAFFED_EXPLANATION.rule]: ASSIGNMENT_RULE_QUEUE_UNSTAFFED_EXPLANATION,
   [SEED_VALUE_OUTSIDE_STATE_MACHINE_EXPLANATION.rule]: SEED_VALUE_OUTSIDE_STATE_MACHINE_EXPLANATION,
@@ -7074,6 +7532,9 @@ export const RULE_EXPLANATIONS: Readonly<Record<string, RuleExplanation>> = Obje
   [STORED_EXPRESSION_CROSS_RECORD_INPUT_EXPLANATION.rule]: STORED_EXPRESSION_CROSS_RECORD_INPUT_EXPLANATION,
   [STORED_EXPRESSION_VOLATILE_INPUT_EXPLANATION.rule]: STORED_EXPRESSION_VOLATILE_INPUT_EXPLANATION,
   [FIELD_LABEL_DUPLICATE_EXPLANATION.rule]: FIELD_LABEL_DUPLICATE_EXPLANATION,
+  [TRANSFER_CASCADE_PARENT_WITHOUT_CHANGE_OWNER_EXPLANATION.rule]: TRANSFER_CASCADE_PARENT_WITHOUT_CHANGE_OWNER_EXPLANATION,
+  [TRANSFER_CASCADE_EXTENSION_CHILD_INELIGIBLE_EXPLANATION.rule]: TRANSFER_CASCADE_EXTENSION_CHILD_INELIGIBLE_EXPLANATION,
+  [TRANSFER_CASCADE_CHILD_UPDATE_UNEXPOSED_EXPLANATION.rule]: TRANSFER_CASCADE_CHILD_UPDATE_UNEXPOSED_EXPLANATION,
   [FLOW_NODE_TYPE_NO_EXECUTOR_EXPLANATION.rule]: FLOW_NODE_TYPE_NO_EXECUTOR_EXPLANATION,
   [FLOW_APPROVAL_DECISION_UNROUTED_EXPLANATION.rule]: FLOW_APPROVAL_DECISION_UNROUTED_EXPLANATION,
   [FLOW_HTTP_TIMEOUT_MISSING_EXPLANATION.rule]: FLOW_HTTP_TIMEOUT_MISSING_EXPLANATION,

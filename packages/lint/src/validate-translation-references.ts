@@ -276,9 +276,15 @@ import {
   pageTabItemKey,
   walkAddressedPageComponents,
 } from '@objectstack/spec/system';
-import { isRecordPageBuiltinTab, relatedListEntryHidden } from '@objectstack/spec/data';
+import { isRecordPageBuiltinTab, relatedListNameCovers } from '@objectstack/spec/data';
 import { walkFlowNodes } from './flow-walk.js';
 import { objectExtensionsByTarget, packagesOf, recordsOf, suggestName } from './object-graph.js';
+import {
+  addOwnerRelatedLists,
+  emptyRelatedListTitles,
+  foldRelatedListExtensions,
+  type RelatedListTitles,
+} from './related-list-titles.js';
 import { walkPageComponents } from './page-walk.js';
 import { SYSTEM_FIELDS } from './system-fields.js';
 import { viewObjectName } from './view-walk.js';
@@ -478,29 +484,28 @@ interface ObjectFacts {
    */
   validations: Set<string>;
   /**
+   * `_milestones` addresses — per watched `field`, the `value`s an
+   * `activityMilestones` entry of this object fires on (#37524).
+   * `objects.<obj>._milestones.<field>.<value>.summary` is keyed by that pair.
+   */
+  milestones: Map<string, Set<string>>;
+  /**
    * `_tabs` names — the filter-preset tabs declared for this object, from
    * `page.interfaceConfig.userFilters.tabs[].name`. See {@link collectPageTabs}
    * for why that is the only carrier and how the object binding is resolved.
    */
   tabs: Set<string>;
   /**
-   * `_relatedLists` names — the `list` of every object-form `relatedLists`
-   * entry this object declares WITH a `label`, the only entries
-   * `translateObject` overlays `objects.<obj>._relatedLists.<list>.label` onto.
+   * `_relatedLists` — the object's record-page tab titles as the registry
+   * serves them: the owner's `relatedLists`, then every list placement, then
+   * the paired `.custom` arrangement (ADR-0146 D10), folded by the ONE fold
+   * `os i18n extract` also reads ({@link foldRelatedListExtensions}). A key
+   * resolves only over a list in its `labels`, the only entries
+   * `translateObject` overlays `objects.<obj>._relatedLists.<list>.label`
+   * onto; `names`, `hidden` and `stripped` are read only to say WHY a key
+   * over any other list resolves nothing.
    */
-  relatedListLabels: Set<string>;
-  /**
-   * Every list this object's `relatedLists` names, labelled or not (a bare
-   * string, an object entry, a built-in tab) — read only to say WHY a
-   * `_relatedLists` key over a named but unlabelled entry resolves nothing.
-   */
-  relatedListNames: Set<string>;
-  /**
-   * The lists a paired `.custom` arrangement hides (`{ list, hidden: true }`,
-   * ADR-0146 D10): no tab shows them, so their title is read nowhere — read
-   * only to say so.
-   */
-  relatedListHidden: Set<string>;
+  relatedListTitles: RelatedListTitles;
 }
 
 /** Everything a `flows.<name>.screens.<node_id>` key may legally name. */
@@ -599,6 +604,12 @@ interface Universe {
    */
   contributedOnlyApps: Set<string>;
   dashboards: Map<string, { widgets: Set<string>; actions: Set<string> }>;
+  /**
+   * [ADR-0159 D8] Authored `form` item name → its named sections → the `field`
+   * of each entry object the section declares: what a
+   * `forms.<name>.sections.<section>[.fields.<field>]` key may name.
+   */
+  forms: Map<string, Map<string, Set<string>>>;
   /** Flow name (`Flow.name`) → its screen nodes and their declared fields. */
   flows: Map<string, FlowFacts>;
   /**
@@ -667,10 +678,9 @@ function emptyFacts(): ObjectFacts {
     sections: new Set(),
     sectionEntries: new Map(),
     validations: new Set(),
+    milestones: new Map(),
     tabs: new Set(),
-    relatedListLabels: new Set(),
-    relatedListNames: new Set(),
-    relatedListHidden: new Set(),
+    relatedListTitles: emptyRelatedListTitles(),
   };
 }
 
@@ -717,6 +727,35 @@ function emptyFacts(): ObjectFacts {
  * of anchors is now a list of call sites, not four copies of a loop that can
  * drift apart one at a time.
  */
+/**
+ * Register the `_sections` names one form-ish container declares, under the
+ * object it binds to.
+ *
+ * Form sections carry an OPTIONAL `name` that exists purely for the
+ * `_sections` lookup (`ui/view.zod.ts`: "Stable section identifier for i18n
+ * lookup"). A section without one cannot be translated at all, so it
+ * contributes nothing here. A form view's container and a `form` item
+ * (ADR-0159) both feed it: `translateForm` reads a form item's section
+ * headings at `objects.<object>._sections.<name>`, as a form view's are read.
+ */
+function addFormSections(container: AnyRec, binding: string | undefined, factsFor: (objectName: string) => ObjectFacts): void {
+  if (!binding) return;
+  for (const section of recordsOf(container.sections)) {
+    const sectionName = strName(section.name);
+    if (!sectionName) continue;
+    const facts = factsFor(binding);
+    facts.sections.add(sectionName);
+    // A section's entry objects are the `_sections.<name>.fields` keys; a
+    // bare field-name entry authors no copy, so it addresses nothing.
+    let entries = facts.sectionEntries.get(sectionName);
+    if (!entries) facts.sectionEntries.set(sectionName, (entries = new Set()));
+    for (const entry of recordsOf(section.fields)) {
+      const field = strName(entry.field);
+      if (field) entries.add(field);
+    }
+  }
+}
+
 function collectViewRecord(view: AnyRec, factsFor: (objectName: string) => ObjectFacts): void {
   const recordObject = viewObjectName(view);
   const bindingOf = (container: AnyRec): string | undefined =>
@@ -729,31 +768,8 @@ function collectViewRecord(view: AnyRec, factsFor: (objectName: string) => Objec
     if (objectName && name) factsFor(objectName).forms.add(name);
   };
 
-  /**
-   * Register the `_sections` names one form-ish container declares.
-   *
-   * Form sections carry an OPTIONAL `name` that exists purely for the
-   * `_sections` lookup (`ui/view.zod.ts`: "Stable section identifier for i18n
-   * lookup"). A section without one cannot be translated at all, so it
-   * contributes nothing here.
-   */
-  const addSections = (container: AnyRec, binding: string | undefined) => {
-    if (!binding) return;
-    for (const section of recordsOf(container.sections)) {
-      const sectionName = strName(section.name);
-      if (!sectionName) continue;
-      const facts = factsFor(binding);
-      facts.sections.add(sectionName);
-      // A section's entry objects are the `_sections.<name>.fields` keys; a
-      // bare field-name entry authors no copy, so it addresses nothing.
-      let entries = facts.sectionEntries.get(sectionName);
-      if (!entries) facts.sectionEntries.set(sectionName, (entries = new Set()));
-      for (const entry of recordsOf(section.fields)) {
-        const field = strName(entry.field);
-        if (field) entries.add(field);
-      }
-    }
-  };
+  const addSections = (container: AnyRec, binding: string | undefined) =>
+    addFormSections(container, binding, factsFor);
 
   const listBinding = isRec(view.list) ? bindingOf(view.list) : undefined;
   if (isRec(view.list)) addView(listBinding, defaultListViewKey(listBinding, view));
@@ -1338,16 +1354,20 @@ function buildUniverse(stack: AnyRec): Universe {
     for (const rule of recordsOf(obj.validations)) {
       collectValidationRuleNames(rule, facts.validations);
     }
+    // #37524: `_milestones.<field>.<value>` is keyed by the pair a milestone fires on.
+    for (const milestone of recordsOf(obj.activityMilestones)) {
+      const field = strName(milestone.field);
+      const value = typeof milestone.value === 'string' && milestone.value.length > 0 ? milestone.value : undefined;
+      if (!field || !value) continue;
+      let values = facts.milestones.get(field);
+      if (!values) facts.milestones.set(field, (values = new Set()));
+      values.add(value);
+    }
     // `_relatedLists.<list>` is keyed by an object-form `relatedLists` entry's
     // literal `list` (`object.field` is one key), and resolves only over an
     // entry that authors a `label`: `translateObject` overlays that label and
     // swaps nothing in for an entry without one.
-    for (const entry of Array.isArray(obj.relatedLists) ? obj.relatedLists : []) {
-      const list = typeof entry === 'string' ? entry : isRec(entry) ? strName(entry.list) : undefined;
-      if (!list) continue;
-      facts.relatedListNames.add(list);
-      if (isRec(entry) && typeof entry.label === 'string' && entry.label.length > 0) facts.relatedListLabels.add(list);
-    }
+    addOwnerRelatedLists(facts.relatedListTitles, obj.relatedLists);
   };
 
   for (const obj of recordsOf(stack.objects)) {
@@ -1424,27 +1444,20 @@ function buildUniverse(stack: AnyRec): Universe {
         const key = strName(group.key);
         if (key) facts.sections.add(key);
       }
-      // `_relatedLists.<list>` is keyed by a labelled entry's `list`: a
-      // `.custom` arrangement's `relatedLists` entry (ADR-0146 D10) and a
-      // list placement's `place` entry each title a tab of the target, and
-      // where the target declares `relatedLists` the served target carries
-      // that entry, which `translateObject` translates as it does the
-      // target's own (a placed entry is part of the packaged base it is
-      // compared with, `getPackagedObjectBase`). A placement on a target
-      // that declares none is not applied, and its key is accepted here all
-      // the same: this fold does not read whether the target declares the
-      // list. An arrangement entry with `hidden: true` titles no tab.
-      for (const entry of extension.relatedListEntries) {
-        const list = strName(entry.list);
-        if (!list) continue;
-        facts.relatedListNames.add(list);
-        if (relatedListEntryHidden(entry)) {
-          facts.relatedListHidden.add(list);
-          continue;
-        }
-        if (typeof entry.label === 'string' && entry.label.length > 0) facts.relatedListLabels.add(list);
-      }
     }
+    // `_relatedLists.<list>` is keyed by a labelled entry's `list`: a list
+    // placement's `place` entry titles a tab of the target, and where the
+    // target declares `relatedLists` the served target carries that entry,
+    // which `translateObject` translates as it does the target's own (a
+    // placed entry is part of the packaged base it is compared with,
+    // `getPackagedObjectBase`). A placement on a target that declares none
+    // is not applied, and its key is accepted here all the same: this fold
+    // does not read whether the target declares the list. [#36595] The
+    // `.custom` arrangement (ADR-0146 D10) is applied after every placement,
+    // as the registry applies it (`registry-custom-arrangement.ts`), each of
+    // its entries replacing every entry it covers. [#37622] One fold for this
+    // rule and for `os i18n extract` / `os i18n check` (`i18n-walk.ts`).
+    foldRelatedListExtensions(facts.relatedListTitles, extensions);
   }
 
   // ── Stack-level views: `_views` names + form-section names ──
@@ -1462,6 +1475,30 @@ function buildUniverse(stack: AnyRec): Universe {
   // where precedence has to be decided, and they are decided where they live.)
   for (const view of [...recordsOf(stack.views), ...artifactProvidedRecords(stack, 'views')]) {
     collectViewRecord(view, factsFor);
+  }
+  // [ADR-0159 card ②] A `form` item's named sections are `_sections` facts of
+  // the object it binds to (its one `object`), the same anchor a form view's
+  // sections are. Its own label, title and panel live in the `forms` family,
+  // keyed by its name, so it contributes no `_views` fact.
+  // [ADR-0159 D8] …and the form's own `forms.<name>.sections` node, read
+  // before that default: the same sections and entries, keyed by the form.
+  const forms = new Map<string, Map<string, Set<string>>>();
+  for (const form of [...recordsOf(stack.forms), ...artifactProvidedRecords(stack, 'forms')]) {
+    addFormSections(form, strName(form.object), factsFor);
+    const formName = strName(form.name);
+    if (!formName) continue;
+    let sections = forms.get(formName);
+    if (!sections) forms.set(formName, (sections = new Map()));
+    for (const section of recordsOf(form.sections)) {
+      const sectionName = strName(section.name);
+      if (!sectionName) continue;
+      let entries = sections.get(sectionName);
+      if (!entries) sections.set(sectionName, (entries = new Set()));
+      for (const entry of recordsOf(section.fields)) {
+        const field = strName(entry.field);
+        if (field) entries.add(field);
+      }
+    }
   }
 
   // ── Pages: `record:details` sections are the other `_sections` anchor, and
@@ -1909,6 +1946,7 @@ function buildUniverse(stack: AnyRec): Universe {
     apps,
     contributedOnlyApps,
     dashboards,
+    forms,
     flows,
     hooks,
     hookTexts,
@@ -2145,8 +2183,9 @@ export function validateTranslationReferences(stack: AnyRec): TranslationRefFind
         // object-form `relatedLists` entry. A key over a list the object names
         // without a `label` translates nothing: that tab's title is the child
         // FK's `relatedListTitle`, keyed on the child.
+        const titles = facts.relatedListTitles;
         for (const listName of Object.keys(asRecord(rawNode._relatedLists))) {
-          if (facts.relatedListLabels.has(listName)) continue;
+          if (titles.labels.has(listName)) continue;
           const listWhere = `${inLocale} · object "${objectName}" · related list "${listName}"`;
           const listPath = `${objPath}._relatedLists${memberPath(listName)}`;
           if (isRecordPageBuiltinTab(listName)) {
@@ -2156,14 +2195,27 @@ export function validateTranslationReferences(stack: AnyRec): TranslationRefFind
               `Drop this key: a built-in tab takes no \`label\` here.`);
             continue;
           }
-          if (facts.relatedListHidden.has(listName)) {
+          // [#37622] The remedy names the list the key addresses: where a bare
+          // child (`event`) hides or strips a dotted list (`event.related_to`),
+          // the entry to write is the dotted list's own, and the label it
+          // carries is whichever the arrangement should serve — the owner's,
+          // a placement's or a new one.
+          if ([...titles.hidden].some((hidden) => relatedListNameCovers(hidden, listName))) {
             orphan(listWhere, listPath,
               `Related list "${listName}" of object "${objectName}" is hidden by the \`.custom\` ` +
               `arrangement (\`hidden: true\`), so no tab shows a title from this key.`,
-              `Drop this key, or show the tab (drop \`hidden\`) and give the entry a \`label\`.`);
+              `Drop this key, or show the tab: drop \`hidden\` and give the arrangement a ` +
+              `{ list: '${listName}', label } entry.`);
             continue;
           }
-          const named = facts.relatedListNames.has(listName);
+          if (titles.stripped.has(listName)) {
+            orphan(listWhere, listPath,
+              `Related list "${listName}" of object "${objectName}" carries no \`label\` in the \`.custom\` ` +
+              `arrangement, which replaces the entry that labelled it, so no title reads this key.`,
+              `Drop this key, or give the arrangement a { list: '${listName}', label } entry to title the tab.`);
+            continue;
+          }
+          const named = titles.names.has(listName);
           orphan(
             listWhere,
             listPath,
@@ -2172,7 +2224,7 @@ export function validateTranslationReferences(stack: AnyRec): TranslationRefFind
                 `\`relatedLists\`, so no title reads this key.`
               : `Translations are keyed to related list "${listName}", which no \`relatedLists\` entry ` +
                 `of object "${objectName}" names, so nothing reads this key.` +
-                suggest(listName, facts.relatedListLabels),
+                suggest(listName, titles.labels.keys()),
             named
               ? `Give the entry a \`label\` ({ list, label }) to title it here, or translate the ` +
                 `child lookup field's \`relatedListTitle\` instead, and drop this key.`
@@ -2199,6 +2251,31 @@ export function validateTranslationReferences(stack: AnyRec): TranslationRefFind
             `Match the key to the rule's \`name\`, or drop it if the rule was renamed or ` +
               `removed.`,
           );
+        }
+
+        // _milestones.<field>.<value>
+        //
+        // A milestone's summary template, keyed by the pair that fires it. A
+        // key over a pair no milestone declares is never read: the row keeps
+        // its authored sentence.
+        for (const [field, rawValues] of Object.entries(asRecord(rawNode._milestones))) {
+          for (const value of Object.keys(asRecord(rawValues))) {
+            if (facts.milestones.get(field)?.has(value)) continue;
+            const declared = facts.milestones.get(field);
+            orphan(
+              `${inLocale} · object "${objectName}" · milestone "${field}" → "${value}"`,
+              `${objPath}._milestones${memberPath(field)}${memberPath(value)}`,
+              declared
+                ? `Translations are keyed to a milestone of field "${field}" firing on "${value}", ` +
+                  `which object "${objectName}" does not declare, so no timeline row reads this key.` +
+                  suggest(value, declared)
+                : `Translations are keyed to a milestone watching field "${field}", which no ` +
+                  `\`activityMilestones\` entry of object "${objectName}" watches, so no timeline row ` +
+                  `reads this key.`,
+              `Match the key to the milestone's \`field\` and \`value\`, or drop it if the milestone ` +
+                `was changed or removed.`,
+            );
+          }
         }
 
         // _actions.<name>[.params.<name>[.options.<value>] | .outcomeMessages.<outcome>
@@ -2339,6 +2416,44 @@ export function validateTranslationReferences(stack: AnyRec): TranslationRefFind
               suggest(actionKey, dash.actions),
             `Header-action translations are keyed by the action's \`actionUrl\`, not its label.`,
           );
+        }
+      }
+
+      // ── [ADR-0159 D8] forms.<name>.sections.<section>[.fields.<field>] ──
+      //
+      // Only the `sections` branch is judged: a section the form names and an
+      // entry `field` that section declares are the targets `translateForm`
+      // reads there. A form this stack does not author is skipped, as a page
+      // is (no rung judges `forms.<name>` itself yet).
+      for (const [formName, rawForm] of Object.entries(asRecord(rawData.forms))) {
+        const form = universe.forms.get(formName);
+        if (!form || !isRec(rawForm)) continue;
+        const formPath = `${base}.forms${memberPath(formName)}`;
+        for (const [sectionName, rawSection] of Object.entries(asRecord(rawForm.sections))) {
+          const entries = form.get(sectionName);
+          if (!entries) {
+            orphan(
+              `${inLocale} · form "${formName}" · section "${sectionName}"`,
+              `${formPath}.sections.${sectionName}`,
+              `Translations are keyed to section "${sectionName}", which form "${formName}" does not ` +
+                `declare, so nothing reads them.` +
+                suggest(sectionName, form.keys()),
+              `Key the section by its \`name\` in the form's \`sections\`, or drop the translation.`,
+            );
+            continue;
+          }
+          for (const fieldName of Object.keys(asRecord(asRecord(rawSection).fields))) {
+            if (entries.has(fieldName)) continue;
+            orphan(
+              `${inLocale} · form "${formName}" · section "${sectionName}" · entry "${fieldName}"`,
+              `${formPath}.sections.${sectionName}.fields.${fieldName}`,
+              `Translations are keyed to entry "${fieldName}" of section "${sectionName}", which form ` +
+                `"${formName}" does not declare in that section, so nothing reads them.` +
+                suggest(fieldName, entries),
+              `Key the entry by its \`field\` under the section's \`name\`, or drop the translation. A ` +
+                `bare field name authors no copy: translate the field itself at \`objects.OBJECT.fields.FIELD\`.`,
+            );
+          }
         }
       }
 

@@ -519,8 +519,12 @@ export const DataTableSchema = BaseSchema.extend({
   //   - `onAddRecord`     `ObjectGrid` puts its own `onAddRecord` React prop on
   //                       the `data-table` node it builds; `ObjectManager` and
   //                       `FieldDesigner` are the hosts that supply it.
-  //   - `onBatchSave`     `ObjectGrid`'s `onBatchSave ?? defaultBatchSave` —
-  //                       the left limb is `ObjectGridComponentProps.onBatchSave`.
+  //   - `onBatchSave`     was one of the seven until objectstack#35827 RETIRED
+  //                       the staged editing model it served: no renderer reads
+  //                       it any more, so it is refused as `'retired'` below,
+  //                       with its own FROM → TO (`onRowSave` on `object-grid`)
+  //                       in place of the node-type remedy, since a save path
+  //                       is not behaviour a node can declare.
   //   - `onCellChange`    `ObjectGrid` forwards `ObjectGridComponentProps.onCellChange`.
   //   - `onColumnResize`  ⚠️ a DIFFERENT channel from its six siblings, and the
   //                       reason "six of them were" is not evidence: no host prop
@@ -540,7 +544,15 @@ export const DataTableSchema = BaseSchema.extend({
   //   - `onRowSave`       `ObjectGrid`'s `onRowSave ?? defaultRowSave` — the left
   //                       limb is `ObjectGridComponentProps.onRowSave`.
   onAddRecord: handlerKeyRefusal('onAddRecord', 'runtime-slot', 'Add record handler'),
-  onBatchSave: handlerKeyRefusal('onBatchSave', 'runtime-slot', 'Batch save handler'),
+  onBatchSave: handlerKeyRefusal(
+    'onBatchSave',
+    'retired',
+    'Batch save handler',
+    '`onBatchSave` → `onRowSave` on `object-grid`. The staged editing model it served (a pending-changes bar and '
+      + '"Save All") is gone: the table saves each committed cell on its own, one `onRowSave` call per record. '
+      + 'Render an `object-grid`, which writes each committed cell through its data source; a React host that '
+      + 'saves rows itself passes `onRowSave` inside a `GridCellSelectionProvider`. Delete the key.',
+  ),
   onCellChange: handlerKeyRefusal('onCellChange', 'runtime-slot', 'Cell value change handler'),
   onColumnResize: handlerKeyRefusal('onColumnResize', 'runtime-slot', 'Column resize handler'),
   onRowActionDef: handlerKeyRefusal('onRowActionDef', 'runtime-slot', 'Row action handler'),
@@ -589,7 +601,7 @@ export const DataTableSchema = BaseSchema.extend({
     + 'TypeScript type checker across all 24 registering packages, no renderer read consumes `body` or '
     + '`children` for this node, and `SchemaRenderer` strips both out of the props bag it spreads. An '
     + 'authored value therefore rendered NOTHING — no render-time error or warning and no element; only the parser tier\'s `not-a-container` warning (objectui#9910) noticed it. '
-    + 'What it renders instead: `emptyAction`, `isRowEditable`, `onAddRecord`, `onBatchSave`, `onCellChange`, '
+    + 'What it renders instead: `emptyAction`, `isRowEditable`, `onAddRecord`, `onCellChange`, '
     + '`onColumnResize`, `onColumnsReorder`, `onRowActionDef`, `onRowClick`, `onRowDelete`, '
     + '`onRowEdit`, `onRowSave`, `onSelectionChange`, `renderCellEditor`, `renderRowContextMenu`, `rowActionDefs`, '
     + '`rowDeletePredicates`, `rowEditPredicates`.',
@@ -599,7 +611,7 @@ export const DataTableSchema = BaseSchema.extend({
     + 'TypeScript type checker across all 24 registering packages, no renderer read consumes `body` or '
     + '`children` for this node, and `SchemaRenderer` strips both out of the props bag it spreads. An '
     + 'authored value therefore rendered NOTHING — no render-time error or warning and no element; only the parser tier\'s `not-a-container` warning (objectui#9910) noticed it. '
-    + 'What it renders instead: `emptyAction`, `isRowEditable`, `onAddRecord`, `onBatchSave`, `onCellChange`, '
+    + 'What it renders instead: `emptyAction`, `isRowEditable`, `onAddRecord`, `onCellChange`, '
     + '`onColumnResize`, `onColumnsReorder`, `onRowActionDef`, `onRowClick`, `onRowDelete`, '
     + '`onRowEdit`, `onRowSave`, `onSelectionChange`, `renderCellEditor`, `renderRowContextMenu`, `rowActionDefs`, '
     + '`rowDeletePredicates`, `rowEditPredicates`.',
@@ -855,6 +867,21 @@ export const ChartDataSeriesSchema = z.looseObject({
     + 'measure\'s aggregate, which the chart reads from the dataset answer to decide whole-number '
     + 'axis ticks for a count. It is not authored: declare the aggregate on the dataset measure, '
     + 'and the chart takes it from there. Delete the key.',
+  ),
+  // INTERNAL-ONLY REFUSAL, the `aggregate` posture. `measureFormat` is the
+  // renderer-internal carrier of a dataset measure's display facts
+  // (`{ format, currency, percentScale }`): the report and dashboard producers
+  // fill it from the dataset answer's field, and a value axis whose series share
+  // one prints its ticks in the measure's units. Nothing on this face may write
+  // it — a hand-written carrier can contradict the dataset's own facts — and this
+  // object is NON-STRICT, so an undeclared key would be kept and handed to the
+  // renderer. Declared and unwritable, it is refused by name instead.
+  measureFormat: retirementTombstone(
+    'REFUSED — `measureFormat` is the renderer\'s INTERNAL carrier of a dataset measure\'s display '
+    + 'facts (`format`, `currency`, `percentScale`), which a report or dashboard chart fills from the '
+    + 'dataset answer so its value axis prints in the measure\'s units. It is not authored: to format '
+    + 'this chart\'s value axis, write the axis `format` (`yAxis: [{ field: \'total\', format: \'$0,0\' }]`), which '
+    + 'takes precedence over the carrier anyway. Delete the key.',
   ),
   // THE SIX KEYS THE RENDERER READS (objectui#7546). Each was undeclared, and
   // because this object is NON-STRICT the mirror STRIPPED it in silence while

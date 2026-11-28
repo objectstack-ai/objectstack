@@ -42,7 +42,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 
 import { SCENARIO_TIERS, type ScenarioTier } from '../schema.js';
 import { placeAskSkills, readAskSkills, SKILL_TOOL, type AskSkillsBundle, type AskSkillsInfo } from './ask-skills.js';
-import { DOOR_WRITE_TOOLS, omitSkills, renderDoorRules, type DoorArm, type DoorRulesBundle } from './door.js';
+import { DOOR_WRITE_TOOLS, readDoorArm, renderDoorRules, type DoorArm, type DoorRulesBundle } from './door.js';
 import { flowRefusalOf } from '../score/scenario-run-grade.js';
 import type { ToolAnswer } from './app.js';
 import { noResult, runTurnProcess } from './drivers/process.js';
@@ -227,6 +227,17 @@ export class ApiBillingRefusedError extends Error {
  * CLI's default effort, as the CLI reads them.
  */
 export const CLAUDE_EFFORT_ENV = 'CLAUDE_CODE_EFFORT_LEVEL';
+
+/**
+ * The variables that point the `claude` CLI at the host's memory: a project
+ * container sets them so its own sessions read and write the project's memory
+ * store, and a child spawned with them reads that store too. A skill-eval turn
+ * that inherits them answers from the host's notes in both arms, so the
+ * no-skill arm can score as if it had the skill, and a scenario turn builds
+ * or answers from them. Every turn either runner spawns goes without them
+ * (`ClaudeCodeDriver.turnEnv` here, `turnEnv` in `src/skill-evals/run.ts`).
+ */
+export const CLAUDE_MEMORY_ENV = ['CLAUDE_COWORK_MEMORY_PATH_OVERRIDE', 'CLAUDE_MEMORY_STORES'] as const;
 
 /** The child environment: the caller's, with every API-billing variable removed. */
 export function subscriptionOnlyEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
@@ -419,21 +430,9 @@ export class ClaudeCodeDriver implements AgentDriver {
     // Read before any process starts: a directory that holds no skill is refused, and every turn gets these bytes.
     this.askSkills = opts.askSkillsDir !== undefined ? readAskSkills(opts.askSkillsDir) : undefined;
     // Door mode's arm, read and judged here too: an omission naming no skill is refused before any process starts.
-    if (opts.doorSkillOmit?.length && opts.doorSkillsDir === undefined) throw new Error('--door-skill-omit leaves skills out of --door-skills, which is not given');
-    let omitted: string[] = [];
-    if (opts.doorSkillsDir !== undefined) {
-      const read = omitSkills(readAskSkills(opts.doorSkillsDir, '--door-skills'), opts.doorSkillOmit ?? []);
-      this.doorSkills = read.bundle;
-      omitted = read.omitted;
-    }
-    this.door =
-      this.doorSkills || opts.doorRules
-        ? {
-            ...(this.doorSkills ? { skills: this.doorSkills.info } : {}),
-            ...(omitted.length ? { skillsOmitted: omitted } : {}),
-            ...(opts.doorRules ? { rules: opts.doorRules.info } : {}),
-          }
-        : undefined;
+    const door = readDoorArm(opts);
+    this.doorSkills = door.skills;
+    this.door = door.arm;
     const ver = spawnSync(this.bin, ['--version'], { encoding: 'utf8', env: subscriptionOnlyEnv() });
     if (ver.status !== 0) throw new Error(`\`${this.bin} --version\` failed: is Claude Code installed? ${ver.stderr ?? ''}`.trim());
     this.version = ver.stdout.trim();
@@ -463,10 +462,14 @@ export class ClaudeCodeDriver implements AgentDriver {
     return raw === undefined || raw === '' || raw === 'unset' || raw === 'auto' ? undefined : raw;
   }
 
-  /** A turn's environment: no API-billing variable, and no {@link CLAUDE_EFFORT_ENV} to override the `--effort` the turn passes. */
+  /**
+   * A turn's environment: no API-billing variable, no {@link CLAUDE_EFFORT_ENV} to override the `--effort` the turn
+   * passes, and no {@link CLAUDE_MEMORY_ENV} variable pointing the turn at the host's memory store.
+   */
   private turnEnv(): NodeJS.ProcessEnv {
     const env = subscriptionOnlyEnv();
     delete env[CLAUDE_EFFORT_ENV];
+    for (const k of CLAUDE_MEMORY_ENV) delete env[k];
     return env;
   }
 

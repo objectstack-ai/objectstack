@@ -417,7 +417,18 @@ the run that opened the request still write the lines. Children joined by a plai
 
 **Deleting the record while it is pending** is not refused: the delete lands and
 its pending request is cancelled (`status: 'cancelled'`, with `cancel_reason` on
-the row). The delete removes the record's `master_detail` lines with it. In the
+the row), and the request's timeline says so in a system note, in the reader's
+language. The flow run that was waiting on that request is cancelled for the same
+reason, so neither the `approve` nor the `reject` branch runs: when the approval
+sits inside `subflow` steps on the same record, every run up that chain is
+cancelled too, and when the run is one item of a batch (`map`), the batch goes on
+to its next item and records the deleted one as cancelled. Runs left paused by
+deletes made before this release are not cleaned up automatically: find them by
+the cancelled request whose `cancel_reason` is `record_deleted`, which names its
+run in `flow_run_id`, and cancel that run by hand if it is still `paused`
+(requests voided by a delete after this release carry the same reason, and
+their runs already show `cancelled`). The delete removes the record's
+`master_detail` lines with it. In the
 cases below the server refuses the whole delete with `409 RECORD_LOCKED` instead, and
 the record, its lines and its pending request all stay:
 
@@ -750,6 +761,12 @@ side, and both objects declare `schemaReadDelegate: 'approvals'`, so
 `GET /api/v1/meta/object/sys_approval_action` (and the object list) serves it
 to a caller who can see at least one request by the rule above. A member who
 can see none is answered `404` for it.
+
+Whoever reads `sys_approval_action` rows on the data side (Setup's Approval
+Actions list, an action's record page, an export) is served each row's step
+label and system note in their own language, by the same render as the
+request's timeline. The row itself keeps the authored step label and the
+English note.
 </Callout>
 
 <Callout type="info">
@@ -795,7 +812,10 @@ and neither does a decision whose flow moves on to another approval step: on
 a two-step flow the first step's decision is silent and the decision that ends
 the run is the one that notifies. Whether a later step opened is read from the
 run, not from the flow's graph, so when a decision node routes around the
-later step, the first decision is the outcome and notifies.
+later step, the first decision is the outcome and notifies. The run here is
+the one that carries the request's record: a step decided inside a `subflow`
+whose parent then opens the next step is silent too, while each record of a
+`map` over records is told its own outcome when its last step is decided.
 
 Two cases tell nobody by design. A submitter who decided their own request
 already knows. An SLA `auto_approve` or `auto_reject` is told by the
@@ -1168,7 +1188,11 @@ no terminal run record exists either, skipping (never condemning) any row whose
 store could not be read. It deliberately **does not rewrite** them — the decision
 really happened, and rolling it back automatically would put the audit trail at
 odds with the facts — so it names the stuck requests, their step, and the stale
-mirrored status for an operator to act on.
+mirrored status for an operator to act on. Each sweep reads the 500 most
+recently decided requests, so a new strand is named on the next sweep, plus
+the next 500 of a walk over every decided request by id that resumes where the
+previous sweep stopped, so an older one is named within one pass of the walk
+however many decided requests a deployment holds.
 </Callout>
 
 ### Progress and notification deep links

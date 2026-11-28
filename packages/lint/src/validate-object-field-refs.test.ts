@@ -10,7 +10,7 @@ import {
 import { explainRule } from './rule-explanations.js';
 import { runRuntimeAuthoringRules, runtimeAuthoringRulesFor } from './runtime-gate.js';
 import { SEMANTIC_ROLE_FIELD_UNKNOWN, validateSemanticRoles } from './validate-semantic-roles.js';
-import { FieldSchema } from '@objectstack/spec/data';
+import { FieldSchema, STRUCTURED_JSON_TYPES } from '@objectstack/spec/data';
 
 const obj = (over: Record<string, unknown> = {}) => ({
   name: 'proj_task',
@@ -929,6 +929,63 @@ describe('validateObjectFieldRefs — lookupFilters[].value.$record (the RECORD 
       ], multi))).toEqual([]);
     });
   });
+
+  // [#34562] A STRUCTURED field — a member of `STRUCTURED_JSON_TYPES`, taken
+  // from `@objectstack/spec/data`, never re-listed — holds an OBJECT, so a
+  // path that names one (the head) or ends at one behind a hop (the leaf) has
+  // no scalar value either: refused by the same rule with the same hint.
+  describe('a path to a structured field (#34562)', () => {
+    const structural = [...STRUCTURED_JSON_TYPES];
+    const fieldsOf = Object.fromEntries(structural.map((t) => [`s_${t}`, { type: t }]));
+    const stack = (filters: unknown[]) => {
+      const s = quote(filters, fieldsOf);
+      Object.assign((s.objects[1] as { fields: Record<string, unknown> }).fields, fieldsOf);
+      return s;
+    };
+    const refused = (path: string) => {
+      const findings = validateObjectFieldRefs(stack([entry(path)]));
+      expect(findings.map((f) => f.path)).toEqual([at(0)]);
+      expect(findings[0]).toMatchObject({ severity: 'error', rule: OBJECT_FIELD_REF_UNKNOWN });
+      expect(findings[0]!.hint).toBe(
+        'Point `$record` at a single-valued field: a multi-valued field holds a list, and no scalar comparison '
+          + 'takes one. Copy the value you mean onto a single-valued field and reference that.',
+      );
+      return findings[0]!.message;
+    };
+
+    it('covers the five the card names, and the spec set is what is judged', () => {
+      for (const t of ['json', 'repeater', 'location', 'address', 'vector']) expect(structural).toContain(t);
+    });
+
+    it.each(structural)('REFUSES a plain path to a `%s` field (the head)', (t) => {
+      expect(refused(`s_${t}`)).toBe(
+        `fields.price_book.lookupFilters[0].value.$record "s_${t}" names "s_${t}", a structured field on object `
+          + '"sales_quote"; a $record comparand is one value under a scalar operator.',
+      );
+    });
+
+    it.each(structural)('REFUSES a `%s` leaf behind a single-valued hop, naming the leaf and its object', (t) => {
+      expect(refused(`account.s_${t}`)).toBe(
+        `fields.price_book.lookupFilters[0].value.$record "account.s_${t}" ends at "s_${t}", a structured field `
+          + 'on object "crm_account"; a $record comparand is one value under a scalar operator.',
+      );
+    });
+
+    it('reports a hop THROUGH a structured head once, as the family\'s not-a-relationship miss', () => {
+      const findings = validateObjectFieldRefs(stack([entry('s_address.city')]));
+      expect(findings.map((f) => f.path)).toEqual([at(0)]);
+      expect(findings[0]!.message).toContain('not a relationship');
+    });
+
+    it('CONTROL: scalar paths beside the structured fields stay clean — head and leaf', () => {
+      expect(validateObjectFieldRefs(stack([
+        { field: 'valid_from', operator: 'lte', value: { $record: 'quote_date' } },
+        entry('notes'),
+        entry('account.cb_market'),
+        entry('account.name'),
+      ]))).toEqual([]);
+    });
+  });
 });
 
 describe('validateObjectFieldRefs — summaryOperations.filter (addresses the CHILD object, #31224)', () => {
@@ -1126,6 +1183,69 @@ describe('validateObjectFieldRefs — dependsOn (the gate on the OWNER, the filt
     })] });
     expect(findings.map((f) => f.path)).toEqual(['objects[0].fields.province.dependsOn[0]']);
     expect(findings[0]!.message).toContain('Did you mean "country"?');
+  });
+
+  // [#37717] The filter half names a field the referenced object computes on
+  // read: the engine refuses every filter on it, so the picker's candidate
+  // query and the importer's scoped lookup both get no answer.
+  const withFormula = (fields: Record<string, unknown>) => ({
+    objects: [
+      invoice(fields),
+      account({ fields: {
+        ...account().fields,
+        region_label: { type: 'formula', expression: 'UPPER(region)' },
+      } }),
+    ],
+  });
+
+  it('REFUSES a `param` naming a formula field of the referenced object, naming that field and why', () => {
+    const findings = validateObjectFieldRefs(withFormula({
+      region_label: { type: 'text' },
+      contact: lookup({ dependsOn: [{ field: 'region', param: 'region_label' }] }),
+    }));
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({
+      severity: 'error',
+      rule: OBJECT_FIELD_REF_UNKNOWN,
+      path: 'objects[0].fields.contact.dependsOn[0].param',
+    });
+    expect(findings[0]!.message).toContain('"region_label" is a formula field of "crm_account", computed on read');
+    expect(findings[0]!.hint).toContain('stored field of the referenced object');
+    expect(explained()).toContain('computed on read, such as a `formula`');
+  });
+
+  it('REFUSES a bare name that is a formula on the referenced object — it is the filter key too', () => {
+    const findings = validateObjectFieldRefs(withFormula({
+      region_label: { type: 'text' },
+      contact: lookup({ dependsOn: ['region_label'] }),
+    }));
+    expect(findings.map((f) => f.path)).toEqual(['objects[0].fields.contact.dependsOn[0]']);
+    expect(findings[0]!.message).toContain('computed on read');
+  });
+
+  it('passes a `param` naming a stored field, and a formula only on the OWNING side (the gate reads the record)', () => {
+    expect(validateObjectFieldRefs(withFormula({
+      contact: lookup({ dependsOn: [{ field: 'region', param: 'region' }] }),
+    }))).toEqual([]);
+    expect(validateObjectFieldRefs(withFormula({
+      region_calc: { type: 'formula', expression: 'region' },
+      contact: lookup({ dependsOn: [{ field: 'region_calc', param: 'region' }] }),
+    }))).toEqual([]);
+  });
+
+  it('is refused at the runtime publish gate too', () => {
+    const stack = withFormula({
+      region_label: { type: 'text' },
+      contact: lookup({ dependsOn: [{ field: 'region', param: 'region_label' }] }),
+    });
+    const result = runRuntimeAuthoringRules({
+      type: 'object',
+      item: stack.objects[0],
+      context: { objects: [stack.objects[1]] },
+    });
+    const refusal = result.errors.find((f) => f.rule === OBJECT_FIELD_REF_UNKNOWN);
+    expect(refusal, JSON.stringify(result.errors)).toBeDefined();
+    expect(refusal!.path).toBe('objects.crm_invoice.fields.contact.dependsOn[0].param');
   });
 
   it('a registry-injected column on the owner is a live gate (skip 3)', () => {

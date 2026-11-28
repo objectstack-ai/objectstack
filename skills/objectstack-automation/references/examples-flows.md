@@ -199,9 +199,10 @@ A recipient string, written or evaluated, may be an audience selector:
    reports "cannot say" rather than `acted: 0`.
 
 3. **`select`** (item 4). The request says "Lost"; the row stores `lost`.
-   A start `condition: "record.status == 'Lost'"` or `fields: { status: 'Lost' }`
-   is refused at publish (inline options), else matches no row or fails the
-   run (`invalid_option`). Read the field's `options`.
+   A start or edge `condition: "record.status == 'Lost'"`, or `filter` /
+   `fields: { status: 'Lost' }`, is refused at publish (inline options), else
+   matches no row or fails the run (`invalid_option`); a filter for rows still
+   holding the label takes a CEL envelope operand. Read the field's `options`.
 
 ## Triggers — Event-Driven Automation
 

@@ -147,6 +147,17 @@ export interface MetaReadGateAudienceSources {
      */
     resolveSecurityService(): Promise<MetaReadGatePermissionSetResolver | undefined>;
     /**
+     * [ADR-0046 §6.7] The capabilities a `{ systemPermission }` book audience
+     * reads, when the transport's holdings caller is NOT the request's own
+     * caller (the MCP docs door's delegated agent envelope, whose audience
+     * reads the delegating person's grants). Absent: the caller's own
+     * `systemPermissions` ({@link resolveCaller}), the list every
+     * `requiredPermissions` arm of this gate reads. A rejection, or an answer
+     * that is not a list, is read as "holdings unresolvable", so those
+     * audiences DENY (ADR-0049).
+     */
+    resolveAudienceSystemPermissions?(): Promise<unknown>;
+    /**
      * [#30126 row 12] The deployment's `errors.*` override lookup (an
      * `II18nService.t`-compatible function), or `undefined` when there is none —
      * the hook `renderOperationMessage` reads first, as plugin-security's
@@ -412,11 +423,11 @@ export type NavServabilityGate = (objectName: string, entry: any, appName: strin
  * cannot drift apart — there is no second resolver to drift.
  */
 export interface DocsAudience {
-    /** The caller as the audience helpers see it (holdings resolved only when a `{ permissionSet }` book exists). */
+    /** The caller as the audience helpers see it (holdings resolved only when a `{ permissionSet }` or `{ systemPermission }` book exists). */
     readonly caller: AudienceCaller;
     /**
-     * The fast path: an authenticated caller and no `{ permissionSet }` book
-     * anywhere, so every doc's effective audience (`org` / `public`) admits
+     * The fast path: an authenticated caller and no `{ permissionSet }` or
+     * `{ systemPermission }` book anywhere, so every doc's effective audience (`org` / `public`) admits
      * them and no doc corpus is needed to say so.
      */
     readonly allReadable: boolean;
@@ -570,6 +581,14 @@ export function anyPermissionSetAudience(books: readonly any[]): boolean {
     );
 }
 
+/** Whether any of these books carries a `{ systemPermission }` audience (ADR-0046 §6.7). */
+export function anySystemPermissionAudience(books: readonly any[]): boolean {
+    return books.some(
+        (b) => b && typeof b === 'object' && b.audience && typeof b.audience === 'object'
+            && typeof b.audience.systemPermission === 'string',
+    );
+}
+
 /** Coerce a getMetaItems result (array | {items}) into an array. */
 export function metaItemsArray(raw: unknown): any[] {
     if (Array.isArray(raw)) return raw;
@@ -687,24 +706,45 @@ export async function fetchAudienceBooks(source: MetaReadGateListSource): Promis
  * permission-set-gated audiences (fail closed, ADR-0049). Resolution is
  * skipped unless `needPermissionSets` — callers pass true only when a
  * `{ permissionSet }` audience is actually in play.
+ *
+ * `systemPermissions` (asked only with `needSystemPermissions`, when a
+ * `{ systemPermission }` audience is in play) is the caller's own
+ * capability list — the one {@link holdsRequiredPermissions} reads for an
+ * app's `requiredPermissions`, so a manual gated on `setup.access` opens for
+ * exactly the callers the Setup app opens for — unless the transport names
+ * other holdings ({@link MetaReadGateAudienceSources.resolveAudienceSystemPermissions}).
+ * Not a list, or a rejecting read: undefined, and those audiences deny.
  */
 export async function resolveAudienceCaller(
     sources: MetaReadGateAudienceSources,
-    opts: { needPermissionSets: boolean },
-): Promise<{ authenticated: boolean; permissionSets?: string[] }> {
+    opts: { needPermissionSets: boolean; needSystemPermissions?: boolean },
+): Promise<{ authenticated: boolean; permissionSets?: string[]; systemPermissions?: string[] }> {
     const ctx = await sources.resolveCaller();
     const authenticated = !!ctx?.userId;
-    if (!authenticated || !opts.needPermissionSets) {
-        return { authenticated };
+    if (!authenticated) return { authenticated };
+    const caller: { authenticated: boolean; permissionSets?: string[]; systemPermissions?: string[] } = { authenticated };
+    if (opts.needSystemPermissions) {
+        try {
+            const held = sources.resolveAudienceSystemPermissions
+                ? await sources.resolveAudienceSystemPermissions()
+                : ctx?.systemPermissions;
+            if (Array.isArray(held)) {
+                caller.systemPermissions = held.filter((p): p is string => typeof p === 'string');
+            }
+        } catch {
+            // unresolved holdings → `{ systemPermission }` audiences deny
+        }
     }
+    if (!opts.needPermissionSets) return caller;
     try {
         const svc = await sources.resolveSecurityService();
-        if (!svc || typeof svc.resolvePermissionSetNames !== 'function') return { authenticated };
+        if (!svc || typeof svc.resolvePermissionSetNames !== 'function') return caller;
         const names = await svc.resolvePermissionSetNames(ctx);
-        return { authenticated, permissionSets: Array.isArray(names) ? names : [] };
+        caller.permissionSets = Array.isArray(names) ? names : [];
     } catch {
-        return { authenticated }; // unresolved holdings → gated audiences deny
+        // unresolved holdings → gated audiences deny
     }
+    return caller;
 }
 
 /**
@@ -718,11 +758,12 @@ export async function resolveAudienceCaller(
  * `resolveDocAudiences`, `docAudienceAllows`, `resolveBookTree`,
  * `deriveImplicitPackageBook`).
  *
- * Holdings are resolved only when a `{ permissionSet }` book exists, and
- * unresolvable holdings deny those audiences ({@link resolveAudienceCaller},
- * fail closed per ADR-0049). The fast path is the doc list's own: with no
- * such book, an authenticated caller reads every doc, so `docReader` needs
- * no corpus and `readableTree` filters nothing.
+ * Holdings are resolved only when a `{ permissionSet }` or
+ * `{ systemPermission }` book exists, and unresolvable holdings deny those
+ * audiences ({@link resolveAudienceCaller}, fail closed per ADR-0049). The
+ * fast path is the doc list's own: with no such book, an authenticated caller
+ * reads every doc, so `docReader` needs no corpus and `readableTree` filters
+ * nothing.
  */
 export async function resolveDocsAudience(
     sources: MetaReadGateAudienceSources,
@@ -732,8 +773,13 @@ export async function resolveDocsAudience(
         audienceAllows, docAudienceAllows, resolveDocAudiences, resolveBookTree, resolveBookClaimedDocs,
         deriveImplicitPackageBook,
     } = await import('@objectstack/spec/system');
-    const gated = anyPermissionSetAudience(books);
-    const caller = await resolveAudienceCaller(sources, { needPermissionSets: gated });
+    const setGated = anyPermissionSetAudience(books);
+    const capabilityGated = anySystemPermissionAudience(books);
+    const gated = setGated || capabilityGated;
+    const caller = await resolveAudienceCaller(sources, {
+        needPermissionSets: setGated,
+        needSystemPermissions: capabilityGated,
+    });
     const allReadable = caller.authenticated && !gated;
     const docReader = (corpus: ResolverDoc[]): ((docName: unknown) => boolean) => {
         if (allReadable) return () => true;
@@ -1815,6 +1861,23 @@ export function createMetaItemReadGate(
         };
     }
 
+    if (metaType === 'form') {
+        // [ADR-0159, card ② item 2] A `form` item's audience: the form's own
+        // `requiredPermissions` (a projected item carries its view item's gate
+        // too, `projectViewForms`). A caller refused a form's document at
+        // `/meta/view/NAME` is refused it at `/meta/form/NAME`, whole.
+        return async (document) => {
+            if (document == null) return serve(document);
+            const ctx = await resolveCallerOnce();
+            const sysPerms = callerSystemPermissions(ctx);
+            if (!sysPerms) return serve(document);
+            if (!holdsRequiredPermissions((document as any).requiredPermissions, sysPerms)) {
+                return refuse(await audienceRefusal(sources, ctx));
+            }
+            return serve(document);
+        };
+    }
+
     if (metaType === 'object') {
         // [#22639] An object's own `listViews` — see {@link filterObjectListViewsForUser}.
         return async (document) => {
@@ -1992,6 +2055,19 @@ export function createMetaListReadGate(
                 if (gated != null) out.push(gated);
             }
             return changed ? out : items;
+        };
+    }
+
+    if (metaType === 'form') {
+        // [ADR-0159] The list face of the `form` arm above: a form the caller
+        // does not hold is left out.
+        return async (items) => {
+            if (items.length === 0) return items;
+            const sysPerms = callerSystemPermissions(await sources.resolveCaller());
+            if (!sysPerms) return items;
+            const kept = items.filter((it: any) => !it || typeof it !== 'object'
+                || holdsRequiredPermissions(it.requiredPermissions, sysPerms));
+            return kept.length === items.length ? items : kept;
         };
     }
 
@@ -2228,7 +2304,7 @@ export function metaTypeReadRefusal(
  * each transport's `/meta` entry, before any handler resolves the protocol or
  * writes the store; never per document.
  *
- * ## The row, and why the capability
+ * ## The rows, and why each capability
  *
  *  - `datasource` → `manage_platform_settings`. The datasource family's own
  *    write doors — `POST /api/v1/datasources`, `PATCH` and `DELETE
@@ -2237,6 +2313,17 @@ export function metaTypeReadRefusal(
  *    create, update and remove the same stored definition a `/meta` write of
  *    this type persists, and admit only this capability. One operation reached
  *    through two mounted doors cannot admit two different sets of callers.
+ *  - `knowledge_source` → `manage_knowledge_sources` (ADR-0161 K4, guard one;
+ *    ruled on #37304, Q2 = B). Saving a knowledge source sends the fields it
+ *    lists, for every record it selects, to the embedding provider and starts
+ *    an index build that may be billed, so authoring one is granted on its
+ *    own: held by default by platform administrators only
+ *    (`ADMIN_FULL_ACCESS_CAPABILITIES`), and asked BESIDE `manage_metadata`,
+ *    which the door itself still asks. A grant on the indexed object's
+ *    records is not read here and implies nothing. This type has no write
+ *    door outside `/meta`, so the capability is the ruling's, and these doors
+ *    are where it is asked: REST and the dispatcher at their `/meta` entry,
+ *    and the MCP draft door (`mcp-authoring.ts`) with the human as the caller.
  *
  * ## Why `external_catalog` has no row here
  *
@@ -2246,8 +2333,10 @@ export function metaTypeReadRefusal(
  * `FEDERATION_WRITE_CAPABILITY` (`manage_metadata`, in
  * `./external-datasource-routes.ts`), which every `/meta` write door already
  * demands. ⛔ A row here names the capability the type's own WRITE door
- * requires FOR THE WRITE — matched, never minted; a type whose write door asks
- * nothing beyond the authoring admission for the write has no row.
+ * requires FOR THE WRITE — matched, never minted here (a capability no other
+ * door asks enters by a maintainer's ruling, as `knowledge_source`'s did); a
+ * type whose write door asks nothing beyond the authoring admission for the
+ * write has no row.
  *
  * That door also requires `manage_platform_settings` (the 2026-11-03 ruling:
  * seeing a datasource's remote structure needs the read capability on every
@@ -2271,6 +2360,7 @@ export function metaTypeReadRefusal(
  */
 export const META_TYPE_WRITE_CAPABILITIES: Readonly<Record<string, string>> = Object.freeze({
     datasource: 'manage_platform_settings',
+    knowledge_source: 'manage_knowledge_sources',
 });
 
 /** The verbs {@link metaTypeWriteRefusal} judges. */
@@ -3412,6 +3502,9 @@ const PACKAGED_BASE_ACCESSORS: ReadonlyMap<string, string> = new Map<string, str
     ['app', 'getPackagedAppBase'],
     ['book', 'getPackagedBookBase'],
     ['mapping', 'getPackagedMappingBase'],
+    // [ADR-0159, ADR-0029 D9.2a] A `form` override's own changed text outranks
+    // its base's catalog, the base an authored `form` item or an old shape's projection.
+    ['form', 'getPackagedFormBase'],
 ]);
 
 /**
@@ -3565,6 +3658,77 @@ export async function patchTranslationBundlesOf(
         out.push({ patchedBase: (entry as { base?: unknown }).base, bundle });
     }
     return out.length > 0 ? out : undefined;
+}
+
+/**
+ * [#37622, ADR-0146 D10] The record-page tab titles the paired `.custom`
+ * package translates for object `name`, for `translateMetadataDocument`'s
+ * `pairBundle` — or `undefined`.
+ *
+ * An object is extended, never replaced, so {@link pairTranslationBundleOf}
+ * answers none for it (`servedOverrideBaseOf`, D10), and a tab title the pair's
+ * arrangement (`objectExtensions[].relatedLists`) sets or changes diverges from
+ * the packaged base it is judged against: without the pair's catalog such a
+ * title read nothing and kept its own text, though `os validate` accepts the
+ * key that translates it. The pair is the one the object's packaged base
+ * ships in (`packagedBase._packageId`, the base
+ * {@link withoutStaleObjectPlural} reads it for), its translations are read
+ * through the same `memo`, and only their
+ * `objects.<name>._relatedLists` subtree is handed on, per locale: every other
+ * string of the object keeps the ranking it has without a pair (D10), and an
+ * empty answer is `undefined`, never a catalog that answers nothing.
+ *
+ * The pair is asked only when `served` carries a tab title that diverges from
+ * the packaged base ({@link hasRelatedListTitleOffBase}), the one case its
+ * catalog decides: a title equal to the base's reads the deployment catalog,
+ * which already holds the pair's share. So an object list whose tab titles no
+ * arrangement changed pays no translation read (ADR-0090 D10's statement
+ * budget, `mcp-list-objects-statements.pin.test.ts` in `@objectstack/runtime`).
+ */
+async function objectPairRelatedListsBundleOf(
+    protocol: unknown,
+    type: string,
+    served: unknown,
+    packagedBase: unknown,
+    memo?: Map<string, Promise<unknown>>,
+): Promise<unknown> {
+    const name = (served as Record<string, unknown> | null | undefined)?.name;
+    if (type !== 'object' || typeof name !== 'string' || name === '') return undefined;
+    if (!packagedBase || typeof packagedBase !== 'object') return undefined;
+    if (!hasRelatedListTitleOffBase(served, packagedBase as Record<string, unknown>)) return undefined;
+    const base = (packagedBase as Record<string, unknown>)._packageId;
+    const pair = await pairTranslationBundleOfBase(protocol, base, memo);
+    if (!pair || typeof pair !== 'object') return undefined;
+    const slice: Record<string, unknown> = {};
+    for (const [locale, data] of Object.entries(pair as Record<string, unknown>)) {
+        const lists = (data as any)?.objects?.[name]?._relatedLists;
+        if (!lists || typeof lists !== 'object' || Array.isArray(lists) || Object.keys(lists).length === 0) continue;
+        slice[locale] = { objects: { [name]: { _relatedLists: lists } } };
+    }
+    return Object.keys(slice).length > 0 ? slice : undefined;
+}
+
+/**
+ * Whether `served` carries an object-form `relatedLists` entry whose non-empty
+ * `label` the packaged base's entry for the same `list` does not carry — the
+ * divergence `translateObjectRelatedLists` (`@objectstack/spec/system`) judges
+ * a title by, where an entry the base does not name counts as diverged.
+ */
+function hasRelatedListTitleOffBase(served: unknown, packagedBase: Record<string, unknown>): boolean {
+    const lists = (served as Record<string, unknown> | null | undefined)?.relatedLists;
+    if (!Array.isArray(lists)) return false;
+    const baseLabels = new Map<string, unknown>();
+    for (const raw of Array.isArray(packagedBase.relatedLists) ? packagedBase.relatedLists : []) {
+        if (raw && typeof raw === 'object' && typeof (raw as any).list === 'string' && !baseLabels.has((raw as any).list)) {
+            baseLabels.set((raw as any).list, (raw as any).label);
+        }
+    }
+    return lists.some((raw) => {
+        if (!raw || typeof raw !== 'object') return false;
+        const { list, label } = raw as Record<string, unknown>;
+        return typeof list === 'string' && list !== '' && typeof label === 'string' && label !== ''
+            && baseLabels.get(list) !== label;
+    });
 }
 
 /** A non-empty string, or `undefined`. */
@@ -3745,9 +3909,13 @@ export async function translateMetaList(
     // `getMetaItems` elements are metadata documents (the list envelope is the
     // OUTER `{ type, items }`), so every element translates directly (#5563).
     const translated = await Promise.all(arr.map(async (item) => {
-        const pairBundle = p === undefined ? undefined : await pairTranslationBundleOf(p, metaType, item, pairBundles);
-        const patchBundles = p === undefined ? undefined : await patchTranslationBundlesOf(p, metaType, item?.name, packageBundles);
         const packagedBase = packagedObjectBaseOf(p, metaType, item?.name);
+        // [#37622] An object has no declared override; its pair's tab-title translations instead.
+        const pairBundle = p === undefined
+            ? undefined
+            : (await pairTranslationBundleOf(p, metaType, item, pairBundles))
+                ?? (await objectPairRelatedListsBundleOf(p, metaType, item, packagedBase, pairBundles));
+        const patchBundles = p === undefined ? undefined : await patchTranslationBundlesOf(p, metaType, item?.name, packageBundles);
         const out = translateMetadataDocument(metaType, item, bundle, {
             ...metaTranslateOptions(i18n, locale),
             packagedBase,
@@ -3822,7 +3990,11 @@ export async function translateMetaDocument(
     const p = PACKAGED_BASE_ACCESSORS.has(metaType) ? await sources.resolveProtocol() : undefined;
     const packagedBase = packagedObjectBaseOf(p, metaType, (document as any)?.name);
     // [#30062] A declared override's pair translations: the ruled order's first rank.
-    const pairBundle = p === undefined ? undefined : await pairTranslationBundleOf(p, metaType, document);
+    // [#37622] An object has no declared override; its pair's tab-title translations instead.
+    const pairBundle = p === undefined
+        ? undefined
+        : (await pairTranslationBundleOf(p, metaType, document))
+            ?? (await objectPairRelatedListsBundleOf(p, metaType, document, packagedBase));
     // [#33952] Each patching package's own translations: a patched field slot's second rank.
     const patchBundles = p === undefined ? undefined : await patchTranslationBundlesOf(p, metaType, (document as any)?.name);
     const translated = translateMetadataDocument(metaType, document as any, bundle, {

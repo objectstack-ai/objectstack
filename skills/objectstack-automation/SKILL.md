@@ -8,10 +8,10 @@ description: >
   for validation rules or record hooks on an object (objectstack-data), or
   kernel / plugin events (objectstack-platform).
 license: Apache-2.0
-compatibility: Requires @objectstack/spec 18.x (Zod v4 schemas)
+compatibility: Requires @objectstack/spec 19.x (Zod v4 schemas)
 metadata:
   author: objectstack-ai
-  version: "18.6.0"
+  version: "19.0.0-next.2"
   domain: automation
   tags: flow, workflow, trigger, approval, state-machine, scheduled, webhook
 ---
@@ -191,8 +191,8 @@ Most are caught by `objectstack build`:
    ```
 
 4. **A `select` is compared and written by its option `value`, never its
-   label.** A label in a `filter` or an edge `condition` is never checked: it
-   silently matches nothing.
+   label.** A label is refused at publish (inline options), else it matches
+   no row or fails the run.
 
 ## Assignment rules
 

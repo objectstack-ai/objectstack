@@ -119,6 +119,7 @@ import { ObjectPicker, useObjectCatalog } from './ObjectPicker.js';
 import { useObjectFields } from '../previews/useObjectFields.js';
 import {
   readFields,
+  readsReference,
   writeFields,
   toFieldNameLoose,
   toFieldNameOrEmpty,
@@ -377,8 +378,8 @@ type OptionRow =
  *     been showing the author all along, and the spec accepts it. A present but
  *     non-string `label` is a different fact — there are authored bytes being
  *     destroyed — and that one IS malformed.
- *   • A `value` this editor can represent but the SPEC rejects (`'a'` — the
- *     select option's two-character minimum) stays an ordinary editable row.
+ *   • A `value` this editor can represent but the SPEC rejects (`'A'` — the
+ *     select option's lowercase rule) stays an ordinary editable row.
  *     The author can see it and fix it in place, and the draft validator is the
  *     surface that names it. This reader reports only what it cannot show.
  */
@@ -526,7 +527,7 @@ function offersReferenceNameVisible(type: string): boolean {
 
 /**
  * The `deleteBehavior` values the field panel offers on `type`: the rows the
- * generic `field` form draws for the key (`field.form.ts`), so the two
+ * generic `field` form draws for the key (`field.metadata-form.ts`), so the two
  * authoring surfaces agree. All three on a `lookup`, and on a `user` field,
  * where a declared value takes effect when the user is deleted (objectstack#29253)
  * and declaring nothing keeps the field out of the delete walk. Only
@@ -1283,7 +1284,12 @@ export function ObjectFieldInspector({
       'deleteBehavior' in def
       && (nextDeleteBehaviors.length === 0
         || (def.deleteBehavior === 'set_null' && !nextDeleteBehaviors.includes('set_null')));
-    if (keepsPicklist && !dropsKinds && !dropsNameVisible && !dropsDeleteBehavior) {
+    // The publish gate refuses a `reference` on a type that reads none
+    // (`field/reference-on-non-reference-type`), and the Related Object picker
+    // is drawn only on `lookup` / `master_detail` / `tree`, so a retype to such
+    // a type removes the target: the author could not see or clear it there.
+    const dropsReference = 'reference' in def && !readsReference(nextType);
+    if (keepsPicklist && !dropsKinds && !dropsNameVisible && !dropsDeleteBehavior && !dropsReference) {
       patchDef(requireMaster ? { type: nextType, required: true } : { type: nextType });
       return;
     }
@@ -1293,6 +1299,7 @@ export function ObjectFieldInspector({
     if (dropsKinds) nextDef.options = withoutOptionKinds(def.options as unknown[]);
     if (dropsNameVisible) delete nextDef.referenceNameVisible;
     if (dropsDeleteBehavior) delete nextDef.deleteBehavior;
+    if (dropsReference) delete nextDef.reference;
     const nextEntries = [...view.entries];
     nextEntries[idx] = { ...entry, def: nextDef };
     writeView({ shape: view.shape, entries: nextEntries });
@@ -1773,6 +1780,7 @@ export function ObjectFieldInspector({
                   disabled={locked}
                   placeholder={tr('designer.field.objectNamePlaceholder')}
                   locale={locale}
+                  objectsOnly
                 />
               </DisplayPatchLock>
               {heldNeed === 'target' && <HeldHint>{tr('designer.field.hint.pickTarget')}</HeldHint>}
@@ -2535,8 +2543,8 @@ function OptionsEditor({
 }) {
   // Local editing buffer. We keep a blank trailing row visible for input but
   // only PERSIST rows whose `value` is non-empty — otherwise the blank row
-  // fails the spec identifier rule ("System identifier must be at least 2
-  // characters") and shows a confusing error mid-edit. The editor is remounted
+  // fails the spec option-value rule ("Option value must not be empty") and
+  // shows a confusing error mid-edit. The editor is remounted
   // per field (key={entry.name}), so seeding from `incoming` once is correct.
   //
   // ⚠️ That `value`-is-empty filter is HALF of objectui#8632, and the half that
@@ -3440,6 +3448,7 @@ function SummaryConfigFields({
         disabled={readOnly}
         placeholder={tr('designer.field.objectNamePlaceholder')}
         locale={locale}
+        objectsOnly
       />
       <InspectorSelectField
         label={tr('designer.field.summary.function')}

@@ -635,6 +635,8 @@ export const FIELD_REFERENCE_POSITIONS: Readonly<Record<string, Scrub>> = {
     // A boolean facet: whether a create surface asks for this field (#36425);
     // it names no field.
     showOnCreate: keep,
+    // A boolean facet: the console's hand lock (#36806); it names no field.
+    uiReadonly: keep,
     requiredPermissions: keep, maskingRule: keep, ackPlaintextMasking: keep, system: keep,
     sortable: keep, inlineHelpText: keep, placeholder: keep, externalId: keep,
     // A boolean facet of this date field: it declares the field a deadline
@@ -681,6 +683,11 @@ export const FIELD_REFERENCE_POSITIONS: Readonly<Record<string, Scrub>> = {
     expression,
     visibleWhen: expression,
     readonlyWhen: expression,
+    // The hand lock's predicate (#36806), CEL over this object's record as
+    // `readonlyWhen` is. Deleted when it mentions a denied field, and the
+    // field is then served `uiReadonly: true` (`readableField` below): no
+    // server judges the hand lock, so a deleted predicate must not open it.
+    uiReadonlyWhen: expression,
     requiredWhen: expression,
     // The deadline's settle predicate (#22227), a `visibleWhen`-family CEL over
     // this object's record. Deleted when it mentions a denied field: the caller
@@ -700,9 +707,47 @@ export const FIELD_REFERENCE_POSITIONS: Readonly<Record<string, Scrub>> = {
     ...PROTECTION_ENVELOPE,
 };
 
-const readableField = block(FIELD_REFERENCE_POSITIONS);
+/**
+ * [#36806] A served field whose hand lock's predicate (`uiReadonlyWhen`) the
+ * caller may not evaluate — it mentions a field denied to them, so the table
+ * deletes it — is served LOCKED by hand instead (`uiReadonly: true`). Every
+ * other predicate the table deletes is still judged where it matters: the
+ * server evaluates `readonlyWhen` / `requiredWhen` on the write. Nothing
+ * judges the hand lock but the console, and the console fails it CLOSED, so
+ * deleting the predicate outright would silently OPEN the field for exactly the
+ * caller who cannot see why it is locked. A field already `readonly: true` is
+ * locked harder and gains nothing (the spec refuses the pair).
+ */
+const readableFieldTable = block(FIELD_REFERENCE_POSITIONS);
+const readableField: Scrub = (value, denied, scope) => {
+    const out = readableFieldTable(value, denied, scope);
+    if (out === value || !out || typeof out !== 'object' || Array.isArray(out)) return out;
+    const before = value as Record<string, unknown>;
+    const after = out as Record<string, unknown>;
+    const lockDeleted = before.uiReadonlyWhen != null && !('uiReadonlyWhen' in after);
+    if (!lockDeleted || after.readonly === true || after.uiReadonly === true) return out;
+    return { ...after, uiReadonly: true };
+};
 
 // ── Object level ──────────────────────────────────────────────────────────────
+
+/**
+ * [#37402] The object's whole-record hand lock (`uiReadonlyWhen`, the object
+ * level of {@link readableField}'s rule): a predicate that mentions a field
+ * denied to the caller cannot be evaluated by them, and nothing judges the hand
+ * lock but the console, which fails it CLOSED — so deleting it outright would
+ * silently OPEN every record for exactly the caller who cannot see why it is
+ * locked. It is served as the constant predicate `true` instead: every field
+ * that declares no hand lock of its own stays locked by hand for that caller,
+ * and a field's own `uiReadonlyWhen` still wins, as it does over the authored
+ * predicate. Its text, which describes the denied field, is never served.
+ */
+const objectHandLock: Scrub = (value, denied) => {
+    if (!mentionsDenied(value, denied, 'include', 'classified')) return value;
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+        ? { dialect: 'cel', source: 'true' }
+        : 'true';
+};
 
 /** A row-CRUD override flag: `boolean`, or `{ enabled, visibleWhen, disabledWhen }`. */
 const crudFlag: Scrub = (value, denied) => (
@@ -804,6 +849,7 @@ export const OBJECT_REFERENCE_POSITIONS: Readonly<Record<string, Scrub>> = {
     relatedLists: keep,
     // Expressions.
     titleFormat: expression,
+    uiReadonlyWhen: objectHandLock,
     // Rule entries — dropped whole when they mention a denied field.
     validations: ruleEntries,
     indexes: ruleEntries,

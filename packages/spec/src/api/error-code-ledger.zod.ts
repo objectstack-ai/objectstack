@@ -244,6 +244,10 @@ export const ERROR_CODE_LEDGER = {
     // ledger is door-agnostic.
     'FIELD_VISIBILITY_UNRESOLVED',
     'FORBIDDEN',
+    // [ADR-0159 ruled question 3 = A] The public address clash: a `form` write
+    // that would leave the form open on a `/forms/SLUG` another form holds
+    // (`formAddressClashRefusal`, `@objectstack/metadata-protocol`), 409.
+    'FORM_ADDRESS_TAKEN',
     'FORM_NOT_FOUND',
     'FORM_RESOLVE_FAILED',
     'IMPORT_JOB_CREATE_FAILED',
@@ -734,6 +738,12 @@ export const ERROR_CODE_LEDGER = {
     // string is spelled in each). Served by the `/meta` write doors through
     // `errorFromThrown`.
     'DEFAULT_RECORD_PAGE_CONFLICT',
+    // [ADR-0159 ruled question 3 = A] The public address clash: the `form`
+    // save, draft promotion and restore doors refuse a `form` write that would
+    // leave the form open on a `/forms/SLUG` another form holds, naming both,
+    // 409 (`formAddressClashRefusal`, protocol-form-writes.ts). Served by the
+    // `/meta` write doors through `errorFromThrown`.
+    'FORM_ADDRESS_TAKEN',
     // [#24001] The flow save door's 409 for a refused conversion rename came
     // out with its last producer (this header's "Retiring a code"): protocol
     // 18 reserved the old HTTP-callout node types, so no live owner can
@@ -742,6 +752,9 @@ export const ERROR_CODE_LEDGER = {
     'INVALID_REQUEST',
     'ITEM_LOCKED',                // _lock refuses the write/delete (ADR-0010 §3.3)
     'METADATA_CONFLICT',
+    // [#38150] The move-in door's per-item code for a refusal the save or
+    // delete door threw without a code of its own; nothing moves, 422.
+    'MOVE_FAILED',
     // The metadata doors' half of "one name, one holder" for a permission set
     // (maintainer rulings Q4 = A, record 6050490870, and A, record
     // 6063176077): the save door, the draft promotion and the restore doors
@@ -755,6 +768,11 @@ export const ERROR_CODE_LEDGER = {
     'NO_DRAFT',
     'NOT_ATTEMPTED',              // data-batch row never ran — an earlier row's failure stopped the batch, to roll back (atomic, #4793) or because continueOnError was unset (#7539)
     'NOT_CREATABLE',
+    // [#38150] The move-in door (`moveIntoPackage`,
+    // protocol-package-move-in.ts, `POST /api/v1/packages/:id/move-in`): a
+    // selected item that is not loose (an overlay of a shipped item, a
+    // `.custom` pair item) is refused per item, and nothing moves, 422.
+    'NOT_LOOSE',
     'NOT_OVERRIDABLE',
     // [#22737] The data door's two exposure codes, stamped by `findData`'s
     // nested-relation walk (`refuseUnservedRelationTarget`) when a condition's
@@ -770,6 +788,10 @@ export const ERROR_CODE_LEDGER = {
     // and `/packages` serve protocol throws through `errorFromThrown`.
     // Reported by the #8087 dispatcher-vocabulary gate.
     'QUERY_OBJECT_MISMATCH',
+    // [#38150] The move-in door's set rule (ADR-0150 D3 (a)): a moved item
+    // names a loose item of a package-scoped type that the selection leaves
+    // behind, listed in `references`; nothing moves, 422.
+    'REFERENCE_LEFT_BEHIND',
     'REGISTRY_TYPE_NOT_CANONICAL',  // [#9111] a SchemaRegistry overlay entry was offered a non-canonical metadata `type` — the mint door asserts, the caller folds
     'ROLLED_BACK',             // atomic data-batch row was written, then undone by the batch rollback (#4793)
     'STORED_TYPE_NOT_CANONICAL',  // [#8908] a package draft is stored under a non-canonical metadata type (pre-#7894 second-namespace residue) — refused at the publish pre-flight, batch-atomic; [#9174] also refused on `revertCommit`'s restore limb, per-item on `failed[]`, NOT batch-atomic
@@ -1656,6 +1678,25 @@ export const ERROR_CODE_LEDGER = {
     'DATASOURCE_ADMIN_ERROR',      // lifecycle/validation refusal from the datasource-admin service
     'EXTERNAL_DATASOURCE_ERROR',   // introspection/connection-test refusal from the external-datasource service
   ],
+  // [#37100] ADR-0161 K7 rules 4 and 5: a write or a search carrying an index
+  // fingerprint other than the one the source's stored generation was built
+  // under is refused 409 with this code, never served from or written into
+  // that generation. Stamped by each knowledge adapter that keeps generations,
+  // and asserted by name in the adapter contract suite (`./testing`).
+  '@objectstack/service-knowledge': [
+    'KNOWLEDGE_REBUILD_REQUIRED',
+  ],
+  '@objectstack/knowledge-memory': [
+    'KNOWLEDGE_REBUILD_REQUIRED',
+  ],
+  '@objectstack/knowledge-pgvector': [
+    'KNOWLEDGE_REBUILD_REQUIRED',
+  ],
+  // [#37107] The libSQL store, moved in from the cloud repo: the same refusal,
+  // and also for a source whose only index is a table of its earlier releases.
+  '@objectstack/knowledge-turso': [
+    'KNOWLEDGE_REBUILD_REQUIRED',
+  ],
   '@objectstack/plugin-audit': [
     'FEEDS_DISABLED',
     'FILES_DISABLED',
@@ -1924,16 +1965,20 @@ export const ERROR_CODE_LEDGER = {
     // tree answers with it, the thrown value is the boundary.
     'CONNECTOR_UPSTREAM_CHANGED',
     'CONNECTOR_UPSTREAM_UNAVAILABLE',
-    // `door: 'none'` on the `PLUGIN_UI_REQUIRED_KEY_MISSING` reading below: the
+    // `door: 'none'` on the `PLUGIN_UI_REQUIRED_KEY_MISSING` reading below, read
+    // as: no door answers with this code as its `error.code`. The
     // `controlled_by_parent` master refusal's code (`data/controlled-by-parent-master.ts`),
     // stamped on the zod ISSUE as `params.code` beside `params.shape` by
     // `ObjectSchema`'s refinement and `defineStack`'s extension-merge gate, never
     // on a thrown error, and not in the `message`; no `status` of its own.
     // Visible on the zod issue itself (any `safeParse`, the Studio settings
-    // tab's path, which keys its localized wording on it) and on `defineStack`'s
-    // `STACK_SCHEMA_INVALID` refusal, whose `issues` are the raw zod issues. NOT
-    // on the metadata save door's `422 INVALID_METADATA`: `zodIssuesToMetadataIssues`
-    // keeps `path`, `message` and zod's `code` ('custom'), never `params`.
+    // tab's path, which keys its localized wording on it), on `defineStack`'s
+    // `STACK_SCHEMA_INVALID` refusal, whose `issues` are the raw zod issues, and
+    // inside the metadata save door's `422 INVALID_METADATA` body, on an
+    // `issues[]` entry: `zodIssuesToMetadataIssues` carries the registered
+    // refusal there as `params.code` beside `params.shape`, while the body's
+    // `code` is `INVALID_METADATA` and the entry's own `code` stays zod's issue
+    // code ('custom'). The read path's `_diagnostics.errors[]` does not carry it.
     'CONTROLLED_BY_PARENT_MASTER_INVALID',
     'EXTERNAL_SCHEMA_MISMATCH',
     'EXTERNAL_SCHEMA_MODE_VIOLATION',

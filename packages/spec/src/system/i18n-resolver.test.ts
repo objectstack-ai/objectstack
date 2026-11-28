@@ -3959,8 +3959,8 @@ describe('toLocaleDescriptors', () => {
     // The SUBSTANCE pin: producer output vs the DECLARED shape, both halves.
     //
     // `GetLocalesResponseSchema` described `label` as "Display name of the
-    // locale" while this helper — the ONLY producer, shared by the
-    // dispatcher's `/i18n` domain and service-i18n's route — echoed the code
+    // locale" while this helper — the ONLY producer, used by the runtime
+    // dispatcher's `/i18n` domain, which mounts the route — echoed the code
     // back. Declared ≠ enforced, one field wide (ADR-0049), and it misleads in
     // exactly one direction: a client that trusts the describe renders `th`
     // where `ไทย` belongs. objectui#4039 hit that and routed around the field
@@ -3997,9 +3997,9 @@ describe('toLocaleDescriptors', () => {
 
 describe('normalizeSupportedLocales — the declared supportedLocales narrow the advertised set', () => {
   // The narrowing rule both providers of the `i18n` slot share. Held here,
-  // next to `toLocaleDescriptors`, because both of them can be the thing
-  // mounting `GET /i18n/locales` and a second copy is how that route came to
-  // answer in two shapes before.
+  // next to `toLocaleDescriptors`, because either can be the provider behind
+  // `GET /i18n/locales` (the runtime dispatcher mounts it), and a second
+  // copy is how that route came to answer in two shapes before.
 
   it('returns the declared codes in DECLARED order', () => {
     // Order is authored, so it is preserved: a picker rendering the app's own
@@ -6906,5 +6906,71 @@ describe('resolveFlowApprovalStepLabel — an approval step label from the `flow
   it('reads own node ids only, never a prototype member', () => {
     expect(resolveFlowApprovalStepLabel(bundle, 'expense_approval', 'toString', undefined, { locale: 'zh-CN' }))
       .toBeUndefined();
+  });
+});
+
+describe('resolveMetadataFormLabels — select option names (metadataForms.<type>.fields.<path>.options)', () => {
+  const bundle: TranslationBundle = {
+    'zh-CN': {
+      metadataForms: {
+        object: {
+          fields: {
+            sharingModel: { label: '共享模型', options: { private: '私有 — 仅所有者' } },
+            'fields.deleteBehavior': { options: { cascade: '级联（删除子记录）' } },
+          },
+        },
+      },
+    },
+  };
+  const form = {
+    sections: [
+      {
+        name: 'security',
+        fields: [
+          {
+            field: 'sharingModel',
+            type: 'select',
+            options: [
+              { label: 'Private — owner only', value: 'private' },
+              { label: 'Public read — everyone reads, owner writes', value: 'public_read' },
+            ],
+          },
+          {
+            field: 'fields',
+            type: 'repeater',
+            fields: [
+              {
+                field: 'deleteBehavior',
+                type: 'select',
+                options: [
+                  { label: 'Cascade (delete children)', value: 'cascade' },
+                  { label: 'Restrict (block the delete)', value: 'restrict' },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+
+  it('names a choice by the translation keyed by its value, and keeps the rest of the option', () => {
+    const out: any = resolveMetadataFormLabels(form, 'object', bundle, { locale: 'zh-CN' });
+    const sharing = out.sections[0].fields[0];
+    expect(sharing.label).toBe('共享模型');
+    expect(sharing.options[0]).toEqual({ label: '私有 — 仅所有者', value: 'private' });
+    // No translation for this value: its own English label stays.
+    expect(sharing.options[1]).toEqual({ label: 'Public read — everyone reads, owner writes', value: 'public_read' });
+  });
+
+  it('reaches a nested row through its dot path', () => {
+    const out: any = resolveMetadataFormLabels(form, 'object', bundle, { locale: 'zh-CN' });
+    const deleteBehavior = out.sections[0].fields[1].fields[0];
+    expect(deleteBehavior.options.map((o: any) => o.label)).toEqual(['级联（删除子记录）', 'Restrict (block the delete)']);
+  });
+
+  it('leaves the input form untouched', () => {
+    resolveMetadataFormLabels(form, 'object', bundle, { locale: 'zh-CN' });
+    expect((form.sections[0].fields[0] as any).options[0].label).toBe('Private — owner only');
   });
 });

@@ -50,7 +50,8 @@
  *
  * ## The slot is the REQUEST kernel's, read per request
  *
- * The member is looked up with `getRequestKernelService`: the request's own
+ * The member is looked up with {@link readDoorSlot}, the reader every
+ * dispatcher door bridge reads its member through: the request's own
  * resolved kernel, never the host kernel's scoped fallback. Each of these
  * doors writes a row through the engine of the kernel whose member serves it,
  * so a tenant kernel that lacks the member must answer `501`, ⛔ never be
@@ -59,9 +60,27 @@
  * service without the member answers `501 NOT_IMPLEMENTED`, ⛔ never the
  * dispatcher's `404 ROUTE_NOT_FOUND`: the route IS mounted, and what is
  * missing is the implementation behind it.
+ *
+ * ## The `501` is in the request's language
+ *
+ * [#37273] The two `501` sentences are the operation-message catalog's
+ * (`own_door_service_unregistered`, `own_door_member_missing`), rendered in
+ * the request's top `Accept-Language` tag (`preferredLocaleFromHeader`, no
+ * q-value negotiation: the platform's existing reading, and the print door's
+ * own for its 5xx). The bridge holds no `ExecutionContext` and no `i18n`
+ * service, so the header is the only source and no `errors.own_door_*`
+ * override is consulted. The door's noun is a catalog key too
+ * ({@link OwnDoorBridge.nounKey}), required so no bridge ships an English-only
+ * `501`; a plural noun ({@link OwnDoorBridge.nounPlural}) reads the `_plural`
+ * pair of sentences, so the English verb agrees. Only the language moves: the
+ * code and the status are unchanged, and no `userMessage` is added. The slot, member and
+ * package names are identifiers and stay as written.
  */
 
 import { INTERNAL_ERROR_MESSAGE } from '@objectstack/types';
+import { operationUserMessage } from '@objectstack/core';
+import { preferredLocaleFromHeader } from '@objectstack/spec/system';
+import type { ServiceSlotContract, ServiceSlotContracts } from '@objectstack/spec/contracts';
 import type { HttpProtocolContext, HttpDispatcherResult } from '../http-dispatcher.js';
 import type { DomainHandlerDeps, DomainRequest, DomainRoute } from '../domain-handler-registry.js';
 
@@ -83,8 +102,23 @@ export interface OwnDoorBridge {
     readonly member: string;
     /** The package that registers the slot, named in the `501` for an empty slot. */
     readonly producer: string;
-    /** The doors' noun for answers and log lines, e.g. `the personal view door`. */
+    /**
+     * The doors' noun for answers and log lines, e.g. `the personal view door`.
+     * It ends in `door` or `doors`, which is what says it is plural
+     * (`nounPlural`), pinned by `own-door-bridge.test.ts`.
+     */
     readonly noun: string;
+    /**
+     * [#37273] The operation-message catalog key of {@link noun} (its English
+     * text is `noun`'s, byte for byte), which puts the bridge's `501` in the
+     * request's language. Required (#37610): a bridge cannot ship English-only.
+     */
+    readonly nounKey: string;
+    /**
+     * [#37610] {@link noun} is plural (`the … doors`): the `501` reads the
+     * catalog's `_plural` sentences, so the English says "are".
+     */
+    readonly nounPlural?: true;
     /** The log tag, e.g. `personal-views`. */
     readonly tag: string;
 }
@@ -152,33 +186,13 @@ export async function handleOwnDoorBridgeRequest(
         return { handled: true, response: deps.routeNotFound(req.path) };
     }
 
-    // A kernel that throws for an unregistered name reads as an empty slot.
-    let service: Record<string, unknown> | null | undefined;
-    try {
-        service = await deps.getRequestKernelService(context, bridge.slot) as Record<string, unknown> | null | undefined;
-    } catch {
-        service = undefined;
-    }
+    const service = await readDoorSlot(deps, context, bridge.slot) as Record<string, unknown> | undefined;
     if (!service) {
-        return {
-            handled: true,
-            response: deps.error(
-                `${capitalize(bridge.noun)} is not available: no ${bridge.slot} service is registered on this kernel. `
-                + `${bridge.producer} registers it.`,
-                501,
-            ),
-        };
+        return localizedNotImplemented(deps, notImplementedSentence(bridge, context, 'own_door_service_unregistered', { producer: bridge.producer }));
     }
     const member = service[bridge.member];
     if (typeof member !== 'function') {
-        return {
-            handled: true,
-            response: deps.error(
-                `${capitalize(bridge.noun)} is not available: the registered ${bridge.slot} service `
-                + `does not implement ${bridge.member}.`,
-                501,
-            ),
-        };
+        return localizedNotImplemented(deps, notImplementedSentence(bridge, context, 'own_door_member_missing', { member: bridge.member }));
     }
 
     const request = context.request as Request;
@@ -208,6 +222,109 @@ export async function handleOwnDoorBridgeRequest(
         );
         return { handled: true, response: deps.error(INTERNAL_ERROR_MESSAGE, 500) };
     }
+}
+
+/**
+ * The service on a door's slot, read off the REQUEST's own kernel and nowhere
+ * else: a door is served only by the request's own kernel.
+ *
+ * A door member is closed over the kernel that registered it, so a request
+ * kernel without the slot is the door's typed not-available answer (`501`),
+ * ⛔ never a member found on another kernel. On a host with one kernel the
+ * request's kernel IS that kernel, so the answer there is the one it always was.
+ *
+ * Typed as `getRequestKernelService` is: a slot in `ServiceSlotContracts` reads
+ * as its contract, any other name as an untyped value the caller casts.
+ *
+ * What `own-door-bridge.test.ts` holds, exactly: every non-test module under
+ * `src/domains/` that takes the transport's request whole
+ * (`context.request as Request`) or is built on this file's shared bridge body
+ * reads no service through `deps.resolveService`, `deps.resolveServiceOrLoud`,
+ * `deps.getService` or a `deps.getObjectQL` given an environment id, and each such
+ * module that reads a slot reads it through this. A module that hands the
+ * request on some other way is outside that net.
+ *
+ * A kernel that throws for an unregistered name reads as an empty slot. Read
+ * on every request, never recorded (AGENTS.md, "Startup registry reads").
+ */
+export function readDoorSlot<K extends keyof ServiceSlotContracts>(
+    deps: DomainHandlerDeps,
+    context: HttpProtocolContext,
+    slot: K,
+): Promise<ServiceSlotContract<K> | undefined>;
+export function readDoorSlot(deps: DomainHandlerDeps, context: HttpProtocolContext, slot: string): Promise<any>;
+export async function readDoorSlot(deps: DomainHandlerDeps, context: HttpProtocolContext, slot: string): Promise<unknown> {
+    try {
+        return (await deps.getRequestKernelService(context, slot)) ?? undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+/**
+ * [#37737] The answer for a `501` whose sentence is in the request's language
+ * (read by {@link requestLocaleOf}), with the `Vary: Accept-Language` such a
+ * body owes. A `501` is cacheable by default (RFC 9111 §4.2.2: a shared cache
+ * may store it with no explicit freshness), so without the header a cache in
+ * front of the API could hand one reader's language to the next. Every door
+ * that answers a localized `501` answers through this.
+ */
+export function localizedNotImplemented(deps: DomainHandlerDeps, message: string): HttpDispatcherResult {
+    const response = deps.error(message, 501) as NonNullable<HttpDispatcherResult['response']>;
+    return { handled: true, response: { ...response, headers: { ...(response.headers ?? {}), Vary: 'Accept-Language' } } };
+}
+
+/**
+ * [#37737] {@link localizedNotImplemented} for one sentence of the operation
+ * message catalog, in the request's top `Accept-Language` tag.
+ */
+export function catalogNotImplemented(
+    deps: DomainHandlerDeps,
+    context: HttpProtocolContext,
+    key: string,
+    params?: Record<string, unknown>,
+): HttpDispatcherResult {
+    return localizedNotImplemented(deps, operationUserMessage(key, { locale: requestLocaleOf(context) }, params));
+}
+
+/** A `501` sentence of the catalog, in the request's top `Accept-Language` tag. */
+function notImplementedSentence(
+    bridge: OwnDoorBridge,
+    context: HttpProtocolContext,
+    messageKey: 'own_door_service_unregistered' | 'own_door_member_missing',
+    params: Record<string, string>,
+): string {
+    const caller = { locale: requestLocaleOf(context) };
+    const noun = operationUserMessage(bridge.nounKey, caller);
+    const key = bridge.nounPlural ? `${messageKey}_plural` : messageKey;
+    return operationUserMessage(key, caller, { door: capitalize(noun), slot: bridge.slot, ...params });
+}
+
+/**
+ * The request's top `Accept-Language` tag, from a fetch `Request` or a plain
+ * header record: the language of an own door's `501`. The doors that are not
+ * bridges reach it through {@link catalogNotImplemented} for their own `501`s:
+ * the comment doors (`comments.ts`) and the webhook redelivery door
+ * (`webhooks.ts`, both #37610), the approval action-page door (`approvals.ts`)
+ * and the inbound automation hooks (`automation-hooks.ts`, both #37662), and
+ * the other domain modules' `501`s (#37811), `capabilityUnavailable`
+ * (`unavailable.ts`, #37864) among them. Two callers read it directly: the
+ * activation door (`catalog-activation.ts`), for the noun its `501` names in
+ * the same language, and `capabilityUnavailableMessageFor`
+ * (`unavailable.ts`), for the custom-endpoint flow target's `501`, which
+ * builds its own envelope.
+ */
+export function requestLocaleOf(context: HttpProtocolContext): string | undefined {
+    const headers = (context.request as { headers?: unknown } | undefined)?.headers as
+        | { get?: (name: string) => string | null }
+        | Record<string, unknown>
+        | undefined;
+    if (!headers) return undefined;
+    const value = typeof headers.get === 'function'
+        ? headers.get('accept-language')
+        : (headers as Record<string, unknown>)['accept-language'] ?? (headers as Record<string, unknown>)['Accept-Language'];
+    const header = Array.isArray(value) ? value[0] : value;
+    return preferredLocaleFromHeader(typeof header === 'string' ? header : undefined);
 }
 
 function capitalize(text: string): string {

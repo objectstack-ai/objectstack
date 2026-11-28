@@ -80,6 +80,7 @@ import type {
   ImportJobUndoResult,
   ListImportJobsOptions,
   ListViewGroupHeaderAnswer,
+  UploadResult,
 } from '@object-ui/types';
 import { errorCodeIs, errorCodeIsAnyOf } from '@object-ui/types';
 import {
@@ -114,6 +115,7 @@ import {
 // re-exported from this entry point: it is internal, and exporting it would
 // widen this package's published face.
 import { readErrorEnvelope } from './error-envelope';
+import { createObjectStackUploadAdapter } from './upload-adapter';
 
 /**
  * Map human-readable filter operator names produced by SDUI view configs
@@ -3436,6 +3438,19 @@ export function narrowPersonalizationOverlay<T>(row: T): T {
  * (ADR-0034 seam); the two live apart because the seam sits above this
  * adapter, not beside it.
  */
+/**
+ * objectstack#36350 — the pin `updateView`'s draft write is sent with, from
+ * its strict draft read (`MetadataClient.getDraft`'s answer): `null` (no draft
+ * pending) asserts "no draft" (`If-None-Match: *`); an envelope's `version`
+ * token pins `If-Match`; an envelope with no token pins nothing, and the write
+ * goes unpinned as it did before the read served one.
+ */
+function draftWritePin(answer: unknown): { ifMatch: string } | { ifNoneMatch: '*' } | Record<string, never> {
+  if (answer === null || answer === undefined) return { ifNoneMatch: '*' };
+  const version = (answer as { version?: unknown }).version;
+  return typeof version === 'string' && version.length > 0 ? { ifMatch: version } : {};
+}
+
 function unwrapViewDraft(resp: unknown): Record<string, any> | null {
   if (!resp || typeof resp !== 'object') return null;
   const env = resp as Record<string, any>;
@@ -3531,6 +3546,49 @@ function mergeViewPatch(
 function isCallerAbort(error: unknown, init?: RequestInit): boolean {
   if (init?.signal?.aborted) return true;
   return (error as { name?: unknown } | null)?.name === 'AbortError';
+}
+
+/**
+ * Whether `url` is a request to this data source's server (objectstack#38163),
+ * judged by the URL parser rather than by spelling: `url` is resolved against
+ * the server, which is `baseUrl`, or the page's origin when `baseUrl` is `''`,
+ * and it is this server only when the resolved origin is the server's and, for
+ * a `baseUrl` with a path, the resolved path lies under that path. A server
+ * that cannot be read, or a URL that does not parse, is not this server.
+ */
+function isRequestToServer(url: string, baseUrl: string): boolean {
+  const base = baseUrl !== '' ? baseUrl : (globalThis as { location?: { origin?: unknown } }).location?.origin;
+  if (typeof base !== 'string' || base === '') return false;
+  try {
+    const server = new URL(base);
+    const resolved = new URL(url, server);
+    if (resolved.origin !== server.origin) return false;
+    const path = server.pathname.replace(/\/+$/, '');
+    return path === '' || resolved.pathname.startsWith(`${path}/`);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * `uploadFile` / `uploadFiles` refuse `fieldName` and `metadata` before any
+ * request (objectstack#38163): the storage service's presigned flow, the one
+ * upload route the standard server serves, carries neither, so sending the
+ * upload without them would drop them silently.
+ */
+function refuseUnsentUploadOptions(
+  method: 'uploadFile' | 'uploadFiles',
+  options: { fieldName?: string; metadata?: Record<string, unknown> } | undefined,
+): void {
+  const unsent = (['fieldName', 'metadata'] as const).filter((key) => options?.[key] !== undefined);
+  if (unsent.length === 0) return;
+  throw new ObjectStackError(
+    `${method}() cannot send ${unsent.join(' or ')}: it uploads through the storage service's presigned flow ` +
+      '(POST /api/v1/storage/upload/presigned, then POST /api/v1/storage/upload/complete), which carries ' +
+      'neither. Upload without them, then write the returned file onto the record with update() to fill a ' +
+      'file field.',
+    'UNSUPPORTED_OPERATION',
+  );
 }
 
 /** The message of a rejection, after the client error is normalised. */
@@ -3644,6 +3702,21 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   /** One "analytics capability is missing" console line per adapter, not per widget. */
   private analyticsCapabilityWarned = false;
   private fetchImpl: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+  /**
+   * The host's injected fetch as given, outside the connection-state observer:
+   * the transport of `uploadFile` / `uploadFiles` (objectstack#37506). It is the
+   * host's authenticated fetch, so an upload under a bearer-only session carries
+   * the bearer like every other request, while its outcome still does not move
+   * the connection state.
+   */
+  private uploadTransport: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+  /**
+   * The fetch `uploadFile` / `uploadFiles` hand the presigned storage adapter
+   * (objectstack#38163): `uploadTransport`, with the adapter's `token` added to
+   * every request to this server. A presigned byte URL on another origin (an
+   * S3 bucket) gets no token: its own signature is its authority.
+   */
+  private storageUploadFetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
   // In-flight find() requests keyed by resource + serialized params.
   // Coalesces concurrent identical reads (e.g. React StrictMode double-mount,
   // multiple sibling components requesting the same dataset on first paint)
@@ -3701,7 +3774,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   // Subscribers registered via onMutation(). Emitted after each successful
   // create/update/delete so data-bound views (ListView, ObjectView, kanban,
   // calendar) auto-refresh — the interface ListView relies on to reflect
-  // inline-edit "Save All" writes without a manual reload.
+  // inline-edit cell saves without a manual reload.
   private mutationListeners = new Set<(event: DataSourceMutationEvent<T>) => void>();
   // objectui#13442 — how many `batchMutationEvents` scopes are open, and the
   // events held back while any is. Keyed by type + resource, so a 100-row run
@@ -3751,13 +3824,15 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     // objectui#12295 — ONE fetch carries every request this adapter makes: the
     // client's (data, metadata, analytics, and every caller of `getClient()`)
     // and the adapter's own raw reads alike. The exception is `uploadFile` /
-    // `uploadFiles`, which call the global `fetch`, so an upload's outcome does
-    // not move the connection state. This fetch is the single seam where "the
+    // `uploadFiles`, which call the same injected fetch WITHOUT this observer
+    // (`uploadTransport`), so an upload's outcome does not move the connection
+    // state. This fetch is the single seam where "the
     // server answered" (a Response, whatever its status) can be told apart
     // from "no HTTP answer at all" (the fetch rejected), so the connection
     // state follows the requests the host already makes; see
     // `observeServerAnswer`.
     const transport = config.fetch || globalThis.fetch.bind(globalThis);
+    this.uploadTransport = transport;
     this.fetchImpl = (input, init) =>
       this.observeServerAnswer(() => transport(input, init), init);
     // objectstack-ai/objectstack#27774 — one origin for the client and for every
@@ -3791,6 +3866,15 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     this.reconnectDelay = config.reconnectDelay ?? 1000;
     this.baseUrl = baseUrl;
     this.token = config.token;
+    this.storageUploadFetch = (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (!isRequestToServer(url, this.baseUrl)) return transport(input, init);
+      const headers = new Headers(init?.headers);
+      for (const [name, value] of Object.entries(this.getAuthHeaders())) {
+        if (!headers.has(name)) headers.set(name, value);
+      }
+      return transport(input, { ...init, headers });
+    };
   }
 
   /**
@@ -4370,7 +4454,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   /**
    * Subscribe to create/update/delete events on any resource. Returns an
    * unsubscribe function. Data-bound views use this to auto-refresh after a
-   * mutation (e.g. inline-edit "Save All", which writes through `update` and
+   * mutation (e.g. an inline-edit cell save, which writes through `update` and
    * must repaint the list without a manual reload).
    */
   onMutation(callback: (event: DataSourceMutationEvent<T>) => void): () => void {
@@ -6909,10 +6993,17 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     // `MetadataClient.get` answers `null` on 404 (no draft pending) and throws
     // on anything else, so a transport failure here is NOT read as "published".
     const metaClient = this.metadataClient();
-    const [servedDraft, layers] = await Promise.all([
-      metaClient.get('view', viewName, { state: 'draft' }).then(unwrapViewDraft),
-      metaClient.layered('view', viewName),
-    ]);
+    // objectstack#36350 — the draft write below is pinned to the draft this
+    // read saw: the strict draft read's envelope (`getDraft`) carries its
+    // `version`. Read BEFORE the layers the body is merged from, so a draft
+    // write landing between the two leaves the pin older than the body and the
+    // write is refused, never the other way round (a pin newer than the body
+    // would let a merge onto the older body through). No draft pending at this
+    // read pins "no draft" (`If-None-Match: *`); an envelope that carries no
+    // version (a server from before the read served one) pins nothing.
+    const draftAnswer = await metaClient.getDraft('view', viewName);
+    const layers = await metaClient.layered('view', viewName);
+    const servedDraft = unwrapViewDraft(draftAnswer);
     const authored = authoredBuffer('view', layers, servedDraft);
     if (authored.kind === 'unserved') {
       throw new Error(
@@ -6928,7 +7019,10 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
         throw new Error(`updateView: the pending draft of view "${viewName}" is empty. Nothing was written.`);
       }
       const mergedDraft = mergeViewPatch(stored, partial, viewName, objectName);
-      await metaClient.save('view', viewName, mergedDraft, { mode: 'draft' });
+      // A draft that moved since the read (another author's edit, or a
+      // "Save to this view" in flight) is refused `409 METADATA_CONFLICT` and
+      // this throws: the edit is not merged over a body it never read.
+      await metaClient.save('view', viewName, mergedDraft, { mode: 'draft', ...draftWritePin(draftAnswer) });
       this.invalidateViewKeys(objectName, viewName);
       return mergedDraft;
     }
@@ -8182,13 +8276,34 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   }
 
   /**
-   * Upload a single file to a resource.
-   * Posts the file as multipart/form-data to the ObjectStack server.
+   * Upload a single file through the server's storage service.
    *
-   * @param resource - The resource/object name to attach the file to
+   * The file goes through the storage service's presigned flow, the one
+   * `createObjectStackUploadAdapter` speaks (`POST /api/v1/storage/upload/presigned`,
+   * the byte `PUT`, `POST /api/v1/storage/upload/complete`): the standard server
+   * serves no other upload route (objectstack#38163). The answer is the stored
+   * `sys_file` row's id, the stable download URL and what the adapter reports.
+   *
+   * - `recordId` attaches the file to that record of `resource` in the call that
+   *   completes it (`attachTo`, scope `attachments`): the server commits the file
+   *   and writes its `sys_attachment` row as one unit, as the signed-in caller,
+   *   and `metadata.attachmentId` names the new attachment. Without `recordId`
+   *   the file is stored under the server's default scope and `resource` is not
+   *   sent.
+   * - `onProgress` receives 0–100.
+   * - `fieldName` and `metadata` are refused before any request: neither
+   *   presigned request carries them.
+   *
+   * The requests go through the injected `fetch` (outside the connection-state
+   * tracking), with the adapter's `token` on every request to this server.
+   *
+   * @param resource - The object whose record `options.recordId` names
    * @param file - File object or Blob to upload
-   * @param options - Additional upload options (recordId, fieldName, metadata)
-   * @returns Promise resolving to the upload result (file URL, metadata)
+   * @param options - Upload options (recordId, onProgress)
+   * @returns Promise resolving to the upload result (file id, URL, metadata)
+   * @throws ObjectStackError `UPLOAD_ERROR` with the server's status when a
+   *   storage request is refused; `UNSUPPORTED_OPERATION` for `fieldName` /
+   *   `metadata`
    */
   async uploadFile(
     resource: string,
@@ -8200,55 +8315,31 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       onProgress?: (percent: number) => void;
     },
   ): Promise<FileUploadResult> {
+    refuseUnsentUploadOptions('uploadFile', options);
     await this.connect();
-
-    const formData = new FormData();
-    formData.append('file', file);
-
-    if (options?.recordId) {
-      formData.append('recordId', options.recordId);
-    }
-    if (options?.fieldName) {
-      formData.append('fieldName', options.fieldName);
-    }
-    if (options?.metadata) {
-      formData.append('metadata', JSON.stringify(options.metadata));
-    }
-
-    const url = `${this.baseUrl}/api/data/${encodeURIComponent(resource)}/upload`;
-
-    const response = await fetch(url, {
-      method: 'POST',
-      body: formData,
-      headers: {
-        ...(this.getAuthHeaders()),
-      },
-    });
-
-    if (!response.ok) {
-      const errorBody = await response.json().catch(() => ({ message: response.statusText }));
-      // #9594 - share the DIALECT READING only. This site's envelope is not the
-      // four ladders': a different error class, a hard-coded `UPLOAD_ERROR`
-      // code, and its own last rung, all of which stay exactly as they were.
-      const envelope = readErrorEnvelope(errorBody);
-      throw new ObjectStackError(
-        envelope.message ?? `Upload failed with status ${response.status}`,
-        'UPLOAD_ERROR',
-        response.status,
-      );
-    }
-
-    return response.json();
+    const onProgress = options?.onProgress;
+    return this.uploadThroughStorage(
+      resource,
+      file,
+      options?.recordId,
+      onProgress ? (ratio) => onProgress(ratio * 100) : undefined,
+    );
   }
 
   /**
-   * Upload multiple files to a resource.
-   * Posts all files as a single multipart/form-data request.
+   * Upload several files through the server's storage service: one presigned
+   * upload per file, in order, each exactly as {@link uploadFile} sends it.
    *
-   * @param resource - The resource/object name to attach the files to
+   * `onProgress` receives 0–100 across the whole batch. The first refused file
+   * stops the batch: the files before it are already stored (and attached, with
+   * `recordId`), and the rejection is an `UPLOAD_ERROR` whose `details` carry
+   * `failedIndex` and those files' results as `uploaded`, so a caller can tell
+   * what landed. The files after it are not sent.
+   *
+   * @param resource - The object whose record `options.recordId` names
    * @param files - Array of File objects or Blobs to upload
-   * @param options - Additional upload options
-   * @returns Promise resolving to array of upload results
+   * @param options - Upload options (recordId, onProgress)
+   * @returns Promise resolving to array of upload results, in input order
    */
   async uploadFiles(
     resource: string,
@@ -8260,47 +8351,76 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       onProgress?: (percent: number) => void;
     },
   ): Promise<FileUploadResult[]> {
+    refuseUnsentUploadOptions('uploadFiles', options);
     await this.connect();
+    const onProgress = options?.onProgress;
+    const uploaded: FileUploadResult[] = [];
+    for (let index = 0; index < files.length; index++) {
+      try {
+        uploaded.push(
+          await this.uploadThroughStorage(
+            resource,
+            files[index],
+            options?.recordId,
+            onProgress ? (ratio) => onProgress(((index + ratio) / files.length) * 100) : undefined,
+          ),
+        );
+      } catch (err) {
+        const cause = err as { message?: unknown; statusCode?: unknown; details?: Record<string, unknown> };
+        throw new ObjectStackError(
+          `Upload of file ${index + 1} of ${files.length} failed, after ${index} stored: ${String(cause?.message ?? err)}`,
+          'UPLOAD_ERROR',
+          typeof cause?.statusCode === 'number' ? cause.statusCode : undefined,
+          { ...(cause?.details ?? {}), failedIndex: index, uploaded: [...uploaded], cause: err },
+        );
+      }
+    }
+    return uploaded;
+  }
 
-    const formData = new FormData();
-    files.forEach((file, idx) => {
-      formData.append(`files`, file, (file as File).name || `file-${idx}`);
+  /**
+   * One file through the storage service's presigned flow, mapped to
+   * `FileUploadResult`. The adapter is built per call because `attachTo` is
+   * one of its options; the fetch it sends through is the data source's one
+   * `storageUploadFetch`.
+   */
+  private async uploadThroughStorage(
+    resource: string,
+    file: File | Blob,
+    recordId: string | undefined,
+    onProgress: ((ratio: number) => void) | undefined,
+  ): Promise<FileUploadResult> {
+    const storage = createObjectStackUploadAdapter({
+      baseUrl: this.baseUrl,
+      fetchImpl: this.storageUploadFetch,
+      ...(recordId
+        ? { scope: 'attachments' as const, attachTo: { parentObject: resource, parentId: recordId } }
+        : {}),
     });
-
-    if (options?.recordId) {
-      formData.append('recordId', options.recordId);
-    }
-    if (options?.fieldName) {
-      formData.append('fieldName', options.fieldName);
-    }
-    if (options?.metadata) {
-      formData.append('metadata', JSON.stringify(options.metadata));
-    }
-
-    const url = `${this.baseUrl}/api/data/${encodeURIComponent(resource)}/upload`;
-
-    const response = await fetch(url, {
-      method: 'POST',
-      body: formData,
-      headers: {
-        ...(this.getAuthHeaders()),
-      },
-    });
-
-    if (!response.ok) {
-      const errorBody = await response.json().catch(() => ({ message: response.statusText }));
-      // #9594 - share the DIALECT READING only. This site's envelope is not the
-      // four ladders': a different error class, a hard-coded `UPLOAD_ERROR`
-      // code, and its own last rung, all of which stay exactly as they were.
-      const envelope = readErrorEnvelope(errorBody);
+    let result: UploadResult;
+    try {
+      result = await storage.upload(file, onProgress ? { onProgress } : undefined);
+    } catch (err) {
+      const refusal = err as { message?: unknown; status?: unknown; code?: unknown };
+      // A refused storage request carries the server's status (and its error
+      // code when the answer was the declared envelope); a failure with no
+      // HTTP answer reaches the caller unchanged.
+      if (typeof refusal?.status !== 'number') throw err;
       throw new ObjectStackError(
-        envelope.message ?? `Upload failed with status ${response.status}`,
+        String(refusal.message),
         'UPLOAD_ERROR',
-        response.status,
+        refusal.status,
+        typeof refusal.code === 'string' ? { serverCode: refusal.code } : undefined,
       );
     }
-
-    return response.json();
+    return {
+      id: result.meta?.fileId as string,
+      filename: result.name,
+      mimeType: result.mimeType,
+      size: result.size,
+      url: result.url,
+      ...(result.meta ? { metadata: result.meta } : {}),
+    };
   }
 
   /**

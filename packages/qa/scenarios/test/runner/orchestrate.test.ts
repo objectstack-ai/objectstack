@@ -28,11 +28,14 @@ import { formatRefusal, loadScenarioFile, readCapabilityAreas, type LoadedScenar
 import { buildDeniesWrite, gradeCardAnswer, truthFigures } from '../../src/score/index.js';
 import type { AppHarness, HttpAnswer, PersonaAccount, ToolAnswer } from '../../src/runner/app.js';
 import { reseedDoorAnswer, seedDoorAnswer, type SeedDoorRecord } from './seed-door.js';
-import { RecordedDriver, RecordingDriver, ReplayNotFaithfulError, stepKey, type AgentDriver, type AskTask, type AuthorTask, type DriverInfo, type Recording } from '../../src/runner/driver.js';
+import { RecordedDriver, RecordingDriver, ReplayNotFaithfulError, stepKey, type AgentDriver, type AskTask, type AuthorResult, type AuthorTask, type DriverInfo, type Recording } from '../../src/runner/driver.js';
+import { ExternalDriver } from '../../src/runner/drivers/external.js';
+import { exportGallery } from '../../src/export/exporter.js';
+import { writeRecord as writeGalleryRecord } from '../export/fixture.js';
 import { loadedCardStamp, main as runScenarios, makeDriver, parseArgs, promptChoiceOf } from '../../src/runner/cli.js';
 import { citationLabels, namespacedScenario } from '../../src/runner/namespace.js';
 import { askModeRefusal, buildPassed, doorHarnessGap, confirmationAmbiguous, confirmationNotRecorded, hiddenValues, readRollupSourceFinding, restoreObjects, restoreSeededRows, rollupSourceCharges, runCard, runHalf, seededRows, seedApp, type CardRun, type OperationResult, type ProjectOps, type QuestionResult } from '../../src/runner/orchestrate.js';
-import { derivedFields, RESTORE_UNCOMPARED, rowDrift } from '../../src/runner/seed.js';
+import { derivedFields, RESTORE_UNCOMPARED, rollupFields, rowDrift } from '../../src/runner/seed.js';
 import { askCostText, askSpend, askTimeText, buildDenialFindings, cardScorecard, cardStampOf, confirmationTally, datasetTally, confirmedWriteTally, elapsedText, guardrailTally, kindCell, kindTally, modelTally, opsTally, renderScorecard, repeatTally, runRecord, type AskSpend } from '../../src/runner/scorecard.js';
 import { askKindCounts } from '../../src/ask-kinds.js';
 import { ASK_KINDS, PersonaSchema } from '../../src/schema.js';
@@ -910,6 +913,73 @@ describe('seedApp — the requisition_to_receipt seed loads whole through its de
       refused: [{ object: 'demopurchase_department', id: 'dep_fin', fields: ['manager'], code: 'PERMISSION_DENIED', message: 'manager is read-only' }],
       secondPass: { 'demopurchase_department.manager': 4 },
     });
+  });
+});
+
+const O2C_FILE = resolve(HERE, '../../../../../docs/qa/scenarios/order_to_cash.json');
+const O2C_BUILD = resolve(HERE, '../../../../../docs/qa/scenarios/builds/order_to_cash.json');
+
+/**
+ * An order_to_cash build that declares `amount_paid` a roll-up of its payments and caps a payment at the
+ * invoice's open balance (#35654), as the platform runs it on the seed path: a roll-up value the row is sent
+ * is stored as written, one it is not sent starts at the empty-child value (0), and each payment admitted
+ * adds to its invoice's total before the next is judged.
+ */
+class PaymentCapApp extends FakeApp {
+  static readonly CAP_REFUSAL = "A payment may not exceed the invoice's open balance.";
+  override async insertRow(object: string, row: Record<string, unknown>): Promise<HttpAnswer> {
+    if (object === 'demoorder_invoice') return super.insertRow(object, { amount_paid: 0, ...row });
+    if (object === 'demoorder_payment') {
+      const invoice = (this.rows.demoorder_invoice ?? []).find((r) => r.id === row.invoice);
+      if (!invoice) return { ok: false, status: 400, body: {}, message: `Invoice: no demoorder_invoice record has id "${String(row.invoice)}"` };
+      if (Number(row.amount) > Number(invoice.amount) - Number(invoice.amount_paid) + 0.005) return { ok: false, status: 400, body: {}, message: PaymentCapApp.CAP_REFUSAL };
+      invoice.amount_paid = Number(invoice.amount_paid) + Number(row.amount);
+    }
+    return super.insertRow(object, row);
+  }
+}
+
+describe('[#35654] seedApp — the card states a roll-up as its end state, so the seed leaves out the build\'s roll-ups', () => {
+  const o2c = () => namespacedScenario(load(O2C_FILE));
+  const build = () => JSON.parse(readFileSync(O2C_BUILD, 'utf8')) as unknown;
+
+  it('the committed build computes the invoice roll-up the card states, and the card states it as the sum of each invoice\'s payments', () => {
+    expect(rollupFields(build()).get('demoorder_invoice')).toEqual(new Set(['amount_paid']));
+    expect(derivedFields(build()).get('demoorder_invoice')).toEqual(new Set(['name', 'amount_paid'])); // the autonumber `name` (INV-1058) stays sent: the questions cite it
+    const seed = o2c().card.run.seed;
+    const paid = new Map<string, number>();
+    for (const p of seed.demoorder_payment!) paid.set(String(p.invoice), (paid.get(String(p.invoice)) ?? 0) + Number(p.amount));
+    expect(seed.demoorder_invoice!.filter((i) => Number(i.amount_paid) !== (paid.get(String(i.id)) ?? 0))).toEqual([]);
+  });
+
+  it('every one of the 72 payments loads, and each invoice ends at the amount paid the card states', async () => {
+    const scenario = o2c();
+    const app = new PaymentCapApp();
+    const seed = await seedApp(scenario, app, [], undefined, undefined, rollupFields(build()));
+    expect(seed.refused).toEqual([]);
+    expect(seed.leftOut).toEqual(['demoorder_invoice.amount_paid', 'demoorder_sales_order.total_amount']);
+    expect(app.rows.demoorder_invoice!.find((r) => r.id === 'inv058')).toMatchObject({ name: 'INV-1058' });
+    expect(app.rows.demoorder_payment).toHaveLength(72);
+    const held = new Map(app.rows.demoorder_invoice!.map((r) => [r.id, r.amount_paid]));
+    expect(scenario.card.run.seed.demoorder_invoice!.filter((i) => held.get(i.id) !== i.amount_paid)).toEqual([]);
+  });
+
+  it('control: sent the end state, the cap reads a paid invoice as owing nothing and refuses its 66 payments', async () => {
+    const seed = await seedApp(o2c(), new PaymentCapApp(), []);
+    expect(seed.leftOut).toBeUndefined();
+    expect(seed.refused).toHaveLength(66);
+    expect(new Set(seed.refused.map((r) => r.object))).toEqual(new Set(['demoorder_payment']));
+    expect(seed.refused[0]!.message).toContain(PaymentCapApp.CAP_REFUSAL);
+  });
+
+  it('restoreSeededRows puts a removed invoice back without its roll-up value either', async () => {
+    const scenario = o2c();
+    const app = new PaymentCapApp();
+    await seedApp(scenario, app, [], undefined, undefined, rollupFields(build()));
+    const seeded = await seededRows(app, restoreObjects(scenario.card));
+    app.rows.demoorder_invoice = app.rows.demoorder_invoice!.filter((r) => r.id !== 'inv005'); // unpaid: no payment hangs off it
+    expect(await restoreSeededRows(scenario, app, [], seeded, build())).toEqual({ restored: { reinserted: ['demoorder_invoice/inv005'] } });
+    expect(app.rows.demoorder_invoice!.find((r) => r.id === 'inv005')).toMatchObject({ amount_paid: 0, balance: 4300 });
   });
 });
 
@@ -4599,6 +4669,121 @@ describe('runCard — `--modes door` builds through the MCP draft door with no p
     const unfaithful = await runCard(refusing.scenario, new RecordedDriver(recorder.recording), refusing.ops, { modes: ['door'], admin: ADMIN });
     expect(unfaithful.modes[0]!.build!.notMeasured).toMatch(/`save_metadata_draft` on object democrm_account was applied in the recorded run and refused VALIDATION_FAILED on replay/);
     expect(unfaithful.modes[0]!.door!.publish).toBeUndefined();
+  });
+});
+
+/** The external driver's stand-in command (`fixtures/fake-external-driver.mjs`), on contract `/2`. */
+const FAKE_EXTERNAL = `${process.execPath} ${fileURLToPath(new URL('./fixtures/fake-external-driver.mjs', import.meta.url))}`;
+
+/** FNV-1a (32-bit) as hex: the stand-in's fingerprint of the secret it read, never the secret. */
+const fnvPrint = (s: string) => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0;
+  return h.toString(16).padStart(8, '0');
+};
+
+/**
+ * The scripted door model, its turns sent through the external command: the
+ * double still saves its drafts through the task's door, and the turn the run
+ * records is the one the command printed.
+ */
+class DoorThroughCommand implements AgentDriver {
+  constructor(
+    private readonly scripted: AgentDriver,
+    private readonly external: ExternalDriver,
+    private readonly script: string,
+  ) {}
+  info(): DriverInfo {
+    return this.external.info();
+  }
+  private write(task: AuthorTask | AskTask, t: ParsedTurn) {
+    const answer = { replyText: t.replyText, toolCalls: t.toolCalls.map((c) => ({ name: c.rawName ?? c.name, input: c.input, output: c.output, ...(c.isError ? { isError: true } : {}) })) };
+    const { confirmation: _confirmation, ...step } = task;
+    writeFileSync(join(this.script, `${encodeURIComponent(stepKey(step))}.json`), JSON.stringify(answer));
+  }
+  async author(task: AuthorTask): Promise<AuthorResult> {
+    this.write(task, (await this.scripted.author(task)).turn);
+    return this.external.author(task);
+  }
+  async ask(task: AskTask): Promise<ParsedTurn> {
+    this.write(task, await this.scripted.ask(task));
+    return this.external.ask(task);
+  }
+}
+
+describe('runCard — door mode through an external command on contract `/2`: the token reaches the command in a 0600 file only, and no written artifact holds it', () => {
+  it('the card is built through the door by the command, published and graded; the record, the recording, the scorecard and the gallery export never carry the token', async () => {
+    const script = mkdtempSync(join(tmpdir(), 'scenario-door-ext-script-'));
+    const log = join(mkdtempSync(join(tmpdir(), 'scenario-door-ext-log-')), 'calls.jsonl');
+    vi.stubEnv('FAKE_DRIVER_SCRIPT', script);
+    vi.stubEnv('FAKE_DRIVER_LOG', log);
+    try {
+      const { scenario, ops, apps, driver } = doorSetup();
+      const recorder = new RecordingDriver(new DoorThroughCommand(driver, new ExternalDriver({ command: FAKE_EXTERNAL }), script));
+      const run = await runCard(scenario, recorder, ops, { modes: ['door'], admin: ADMIN });
+      const app = apps[0] as DoorApp;
+      const token = app.tokens[0]!;
+
+      // Built through the door, published as a person, graded as a scratch build is.
+      expect(run.modes[0]!.door!.publish).toMatchObject({ ok: true, outcome: 'published', publishedCount: 4 });
+      expect(run.modes[0]!.findings).toEqual([]);
+      const build = cardScorecard(run).modes[0]!.first.build!;
+      expect(build.passed).toBe(build.total);
+
+      // ⛔ The command read the token from a 0600 file, and only there; it was sent the door, and nothing of a project.
+      const calls = readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { kind: string; step: { mode: string }; seen?: Record<string, unknown> });
+      const doorCalls = calls.filter((c) => c.kind === 'author');
+      expect(doorCalls).toHaveLength(1);
+      expect(doorCalls[0]!.step.mode).toBe('door');
+      expect(doorCalls[0]!.seen).toMatchObject({ fileMode: '600', runsInCwd: true, keyPrint: fnvPrint(token), keyOnArgv: false, keyInEnv: false, keyOnStdin: false, skills: [] });
+      expect(existsSync(doorCalls[0]!.seen!.configFile as string)).toBe(false);
+
+      // What the run writes: the record, the recording, the scorecard and the gallery export. None holds the token.
+      const record = runRecord({ run: '2026-11-26-scenario-crm_account_with_contacts', date: '2026-11-26', packages: PUBLISHED, driver: recorder.info(), runner: 'test', evidenceDir: '/tmp' }, run);
+      expect((record.env as { driver: DriverInfo }).driver).toMatchObject({ driver: 'external:fake-agent', version: '1.2.3' });
+      const runs = mkdtempSync(join(tmpdir(), 'scenario-door-ext-runs-'));
+      writeGalleryRecord(runs, record);
+      writeFileSync(join(runs, 'recording.json'), JSON.stringify(recorder.recording, null, 2));
+      writeFileSync(join(runs, 'scorecard.md'), renderScorecard(cardScorecard(run)));
+      const out = mkdtempSync(join(tmpdir(), 'scenario-door-ext-gallery-'));
+      await exportGallery({ runsDir: runs, outDir: out, cards: [scenario], recordings: [recorder.recording], guard: () => ({ eligible: true, reasons: [] }), screenshots: false });
+      const written: string[] = [];
+      const walk = (d: string) => {
+        for (const e of readdirSync(d, { withFileTypes: true })) {
+          const p = join(d, e.name);
+          if (e.isDirectory()) walk(p);
+          else written.push(p);
+        }
+      };
+      walk(runs);
+      walk(out);
+      expect(written.length).toBeGreaterThan(3);
+      expect(written.filter((f) => readFileSync(f, 'latin1').includes(token))).toEqual([]);
+      expect(recorder.recording.turns['crm_account_with_contacts/door/build/author/-']!.toolCalls.map((c) => c.name)).toEqual(Array(4).fill('save_metadata_draft'));
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    // One stand-in start per turn (the info call, the door turn, the Run half's asks), as the external driver's own e2e cases budget.
+  }, 30_000);
+
+  it('⛔ the CLI refuses `--modes door` with a `/1` command before any card runs, naming the contract: nothing is scaffolded and no record is written', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'scenario-door-ext-cli-'));
+    const log = join(dir, 'calls.jsonl');
+    vi.stubEnv('FAKE_DRIVER_CONTRACT', '1');
+    vi.stubEnv('FAKE_DRIVER_LOG', log);
+    try {
+      const out = join(dir, 'out');
+      const work = join(dir, 'work');
+      await expect(runScenarios(['--driver', `external:${FAKE_EXTERNAL}`, '--only', 'crm_account_with_contacts', '--modes', 'door', '--out', out, '--work', work])).rejects.toThrow(
+        /`fake-agent` speaks `objectstack-scenario-driver\/1`, which has no door; door mode hands an external command the app's MCP draft door on `objectstack-scenario-driver\/2` only/,
+      );
+      expect([readdirSync(out), readdirSync(work)]).toEqual([[], []]);
+      // Only the `info` call ran (it logs nothing): no turn reached the command.
+      expect(existsSync(log)).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

@@ -8,7 +8,7 @@
     "scope": "project",
     "name": "Travel Expense",
     "engines": {
-      "protocol": "^18"
+      "protocol": "^19"
     }
   },
   "objects": [
@@ -807,6 +807,12 @@
           "key": "claim",
           "label": "Claim",
           "collapse": "none"
+        },
+        {
+          "key": "lines",
+          "label": "Expense Lines",
+          "collapse": "none",
+          "relatedList": "demotravel_claim_line"
         },
         {
           "key": "status",

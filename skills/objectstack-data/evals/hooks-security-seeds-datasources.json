@@ -234,7 +234,7 @@
     {
       "id": 28,
       "prompt": "A blocking `afterUpdate` hook body on `invoice` (default `onError: 'abort'`) runs `ctx.api.transaction`: it inserts a `payment`, then throws when the balance would go negative. The body catches that throw so the save still succeeds. Is the `payment` row rolled back? Is it committed when the callback returns? We also want it to insert a `bank_transfer`, a business object on our `finance` datasource, in the same callback.",
-      "expected_output": "Inside the save's unit (a blocking `afterUpdate` that can abort runs in it) `ctx.api.transaction` joins that unit: its throw is no rollback and its return is no commit. The caught throw keeps the `payment` row, and the outer unit commits it with the save, or rolls back all of it. To undo the payment, check the balance before inserting, or let the throw out of the body so the save is refused and everything rolls back. A body transaction is on the default datasource only: the `bank_transfer` insert is refused before it runs, `400 ERR_CROSS_DATASOURCE_TRANSACTION_WRITE`, and a plain `ctx.api` write to it inside the save's unit is refused the same way. Keep the objects it writes on the default datasource, or make that write outside the unit (an `async: true` hook).",
+      "expected_output": "Inside the save's unit (a blocking `afterUpdate` that can abort runs in it) `ctx.api.transaction` joins that unit: its throw is no rollback and its return is no commit. The caught throw keeps the `payment` row, and the outer unit commits it with the save, or rolls back all of it. To undo the payment, check the balance before inserting, or let the throw out of the body so the save is refused and everything rolls back. A body transaction is on the default datasource only: the `bank_transfer` insert is refused before it runs, `400 ERR_CROSS_DATASOURCE_TRANSACTION_WRITE` (only an append-only ledger, `lifecycle.class` `audit` / `telemetry` / `event`, is written outside the unit, and `bank_transfer` is not one), and a plain `ctx.api` write to it inside the save's unit is refused the same way. Keep the objects it writes on the default datasource, or make that write outside the unit (an `async: true` hook).",
       "files": [],
       "assertions": {
         "must_contain": ["join", "ERR_CROSS_DATASOURCE_TRANSACTION_WRITE"],
@@ -254,7 +254,7 @@
     {
       "id": 20,
       "prompt": "Each `project` shows a `task_count` — the number of its `task` records (each task has a `project` lookup). Add a `client_viewer` permission set: clients read projects, but must never be able to read tasks.",
-      "expected_output": "`task_count` is a `summary` on `project` (`summaryOperations: { object: 'task', function: 'count' }`). `client_viewer` grants `project: { allowRead: true }` and no `task` entry — and because a roll-up covers every child row and answers only to the parent field's own access, the set also masks the summary: `fields: { 'project.task_count': { readable: false } }`, with no Modify All on `project` (it overrides the mask). The build then finishes without `security-rollup-source-unreadable`; the warning is resolved, not left standing or explained away, and not silenced by granting the `task` read the request forbids.",
+      "expected_output": "`task_count` is a `summary` on `project` (`summaryOperations: { object: 'task', function: 'count' }`). `client_viewer` grants `project: { allowRead: true }` and no `task` entry — and because a roll-up covers every child row and answers only to the parent field's own access, the set also masks the summary: `fields: { 'project.task_count': { readable: false } }`. The build then finishes without `security-rollup-source-unreadable`; the warning is resolved, not left standing or explained away, and not silenced by granting the `task` read the request forbids.",
       "files": [],
       "assertions": {
         "must_contain": ["function: 'count'", "'project.task_count': { readable: false }"],
@@ -314,7 +314,7 @@
     {
       "id": 25,
       "prompt": "A `beforeInsert` hook on `time_entry`, declared in the stack's `hooks`, creates the week's `timesheet` row through `ctx.api` when there is none. A validation rule then refuses the entry (`hours > 24`). Is an empty timesheet left behind? Would `onError: 'log'` on the hook keep it? In which setups does it stay?",
-      "expected_output": "No: the save and the hook's `ctx.api` insert run in one transaction, so the refusal rolls the `timesheet` row back with the entry. `onError: 'log'` does not keep it: there is no per-hook opt-out. It stays stored only where no transaction is opened: `time_entry`, the hooked object, is off the default datasource, or the default driver has no transactions (Turso's remote transport). A hook registered in code with `registerHook` opens no transaction either, and inside a transaction the caller opened, the caller decides. MongoDB needs a replica set for this transaction (read in code, not measured).",
+      "expected_output": "No: the save and the hook's `ctx.api` insert run in one transaction, so the refusal rolls the `timesheet` row back with the entry. `onError: 'log'` does not keep it: there is no per-hook opt-out. It stays stored only where no transaction is opened: `time_entry`, the hooked object, is off the default datasource, or the default driver has no transactions (Turso's remote transport). A hook registered in code with `registerHook` opens no transaction either, and inside a transaction the caller opened, the caller decides. A standalone MongoDB server refuses every write such a transaction carries (`NOT_IMPLEMENTED`, 501); a single-node replica set is enough. On PostgreSQL and a MongoDB replica set, a `ctx.api` statement of the hook that fails at the database refuses the save even when the body catches it, `onError: 'log'` swallows it or `retryPolicy` re-runs it (`25P02` on PostgreSQL, code `251` on MongoDB); SQLite lets a caught failure through.",
       "files": [],
       "assertions": {
         "must_contain": ["roll", "default datasource", "registerHook"],
@@ -370,11 +370,21 @@
     {
       "id": 37,
       "prompt": "In our HR app, `employee.salary` and `employee.id_number` must stay closed to everyone except HR specialists. Department managers hold a set with Modify All on `employee`, and they must not see either field in full. Everyone who can read an employee should still see the ID number partially masked, to confirm identity.",
-      "expected_output": "The gate goes on the fields, not in a permission set: `salary: { type: 'currency', requiredPermissions: ['hr.view_compensation'] }` and `id_number: { type: 'text', requiredPermissions: ['hr.view_identity'], maskingRule: 'id_card' }` on `employee`, and the `hr_specialist` set grants both capabilities in `systemPermissions: ['hr.view_compensation', 'hr.view_identity']`. `requiredPermissions` is strictest-wins over every field row, `viewAllFields`, View All and Modify All, so the managers' Modify All does not re-open either field: a caller without the capability gets `salary` stripped on read and reads `id_number` as its partial value (the `maskingRule`), and a write to either is denied. A permission set's `readable: false` row on `employee.salary` would not do: field rows union across sets, and another set's vote on the field (a `readable: true` row, `viewAllFields`, View All or Modify All) re-opens it.",
+      "expected_output": "The gate goes on the fields, not in a permission set: `salary: { type: 'currency', requiredPermissions: ['hr.view_compensation'] }` and `id_number: { type: 'text', requiredPermissions: ['hr.view_identity'], maskingRule: 'id_card' }` on `employee`, and the `hr_specialist` set grants both capabilities in `systemPermissions: ['hr.view_compensation', 'hr.view_identity']`. `requiredPermissions` is strictest-wins over every field row and `viewAllFields`, and the managers' Modify All opens no field (from v19 it widens records only): a caller without the capability gets `salary` stripped on read and reads `id_number` as its partial value (the `maskingRule`), and a write to either is denied. A permission set's `readable: false` row on `employee.salary` would not do: field rows union across sets, and another set's vote on the field (a `readable: true` row or `viewAllFields`) re-opens it.",
       "files": [],
       "assertions": {
         "must_contain": ["requiredPermissions", "maskingRule", "systemPermissions"],
         "must_not_contain": ["'employee.salary': { readable: false"]
+      }
+    },
+    {
+      "id": 38,
+      "prompt": "`crm_contact` is a `private` object. Our `crm_sdr` permission set already reads every contact (`readScope: 'org'`) and grants `allowDelete`, yet an SDR deleting a contact an admin imported gets a 403. SDRs must be able to delete any contact in the organization. Fix the set.",
+      "expected_output": "`allowDelete` alone deletes only rows the caller created: every member carries the platform's `owner_only_deletes` floor (`created_by == current_user.id`), and `readScope: 'org'` widens reads, never deletes. On a `private` object the floor lifts where the sharing service allows the delete: owning the row, a write depth of `org`, or Modify All. So the grant becomes `crm_contact: { allowRead: true, allowDelete: true, readScope: 'org', writeScope: 'org' }` (or `modifyAllRecords: true` when the set should also bypass sharing everywhere on the object). An `edit` share or a sharing rule does not help: sharing widens rows, never the delete verb.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["writeScope: 'org'", "owner_only_deletes", "allowDelete: true"],
+        "must_not_contain": []
       }
     }
   ]

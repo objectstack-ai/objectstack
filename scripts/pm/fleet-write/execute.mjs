@@ -309,12 +309,23 @@
  *     published. A non-2xx is a FAILED action carrying its
  *     cause and then `ADVISORY_ACCESS_REMEDY`; a 2xx that does not show the
  *     result is a FAILED action naming what it shows.
+ *   - `advisory_severity` is fenced HERE the same way (`advisoryPreflight`,
+ *     `ADVISORY_SEVERITY_FENCES`): the advisory's own GET must read `triage`,
+ *     `draft` or `closed` (`ADVISORY_SEVERITY_STATES`; `published` and
+ *     `withdrawn` refused) and carry no CVSS vector — the platform refuses a
+ *     severity while one is set (`ops.mjs`, the row's section) — or the
+ *     PATCH is NOT SENT, exit 5. The ONE PATCH carries the table's
+ *     `{ severity }` and nothing else, and the action LANDS only when its
+ *     answer, still unpublished, stores the severity sent
+ *     (`advisorySeverityReadBack`). Its row (`advisorySeverityLandedText`)
+ *     names the id and the state and says the answer stores the one sent —
+ *     ⛔ never the severity word, which `advisory_list` seals.
  *
  * ⛔ The payload reaches this file through the event file (`readEventPayload`,
  * `validate.mjs`), never through `env:`, and the text this path prints — row,
  * log line, step summary, annotation — is built from the advisory's id, its
  * state, its collaborators' logins and counts ALONE (`advisoryReportLandedText`, `advisoryCreateLandedText`,
- * `advisoryLandedText`, `advisoryVersionsLandedText`, `advisoryStateLandedText`, `advisoryFenceText`, each
+ * `advisoryLandedText`, `advisoryVersionsLandedText`, `advisoryStateLandedText`, `advisorySeverityLandedText`, `advisoryFenceText`, each
  * value in its own shape through `advisoryPrintable`), plus, on a refusal,
  * its CAUSE (`advisoryRefusalCause`): the platform's `message` and
  * `documentation_url` from the refusal's own answer — each capped
@@ -345,17 +356,21 @@
  * whose row names the fences and the status alone. Otherwise it seals
  * `ADVISORY_READ_FIELDS` of the answer to the action's `public_key`
  * (`advisoryReadPlaintext`, `sealAdvisoryRead`, bound to the request id, the
- * action's index and the id) and emits the sealed answer as notice parts
+ * action's index and the id) — ONE page of it, the action's `page`, padded to
+ * the channel's full size (`advisoryReadPage`, `ops.mjs` "One page a stroke"),
+ * so every landed read is ten parts — and emits the sealed page as notice parts
  * (`advisoryReadParts`, `relayAdvisoryReadAnnotationMessage`) — the ONE
  * channel back, the one a seat container can read. A seal that throws is a
  * FAILED action with `ADVISORY_READ_SEAL_FAILED`, ⛔ never the exception's
- * message, and no part; one too large for the run's ten notices is a FAILED
- * action naming its counts, and no part. It LANDS only on a 200 whose fences
+ * message, and no part, and so is a seal that is not exactly the channel's
+ * size; an answer over `ADVISORY_READ_MAX_PAGES` pages is a FAILED action
+ * with the one sentence `ADVISORY_READ_OVER_CAP`, and no part. It LANDS only on a 200 whose fences
  * hold and whose seal succeeded and fit.
  *
  * ⛔ What this path prints — the row, the log line, the step summary — is the
- * HTTP status, the counts and `advisoryReadCall`, the call with the id left
- * out. Never the id, the state, the platform's message unless
+ * HTTP status, one fixed sentence (`ADVISORY_READ_LANDED` or the failure's)
+ * and `advisoryReadCall`, the call with the id left out — the same lines for
+ * every size and every page, so no line but the ciphertext varies with it. Never the id, the state, the platform's message unless
  * `ADVISORY_PLATFORM_MESSAGES` names it, or any field of the answer; the
  * notices carry the ciphertext alone. The self-test serves the marker in the
  * summary, the description and the vulnerabilities and finds it in no line,
@@ -690,6 +705,10 @@ import {
   ADVISORY_OPEN_STATES,
   ADVISORY_READ_ACCESS_REMEDY,
   ADVISORY_READ_FIELDS,
+  ADVISORY_READ_LANDED,
+  ADVISORY_READ_MAX_PAGES,
+  ADVISORY_READ_PAGE_CHUNK_BYTES,
+  ADVISORY_READ_OVER_CAP,
   ADVISORY_READ_SEAL_FAILED,
   ADVISORY_READ_UNREACHED,
   ADVISORY_READ_UNREACHED_STATUS,
@@ -756,8 +775,9 @@ import {
   advisoryReadCall,
   advisoryReadFenceFailures,
   advisoryReadFenceText,
-  advisoryReadLandedText,
-  advisoryReadOverCapText,
+  advisoryReadAssemble,
+  advisoryReadPage,
+  advisoryReadPageOf,
   advisoryReadParts,
   advisoryReadPlaintext,
   openAdvisoryRead,
@@ -784,6 +804,10 @@ import {
   advisoryReportReadBack,
   advisoryStateLandedText,
   advisoryStateReadBack,
+  ADVISORY_SEVERITY_STATES,
+  advisorySeverityFenceFailures,
+  advisorySeverityLandedText,
+  advisorySeverityReadBack,
   GOVERNED_REVIEW_FILES_PAGE_CAP,
   GOVERNED_REVIEW_FILES_PAGE_SIZE,
   GOVERNED_REVIEW_OPS,
@@ -1423,7 +1447,7 @@ export async function rerunFailedPreflight(req, payload, api, t) {
     }
     pull = p.json;
   }
-  const failures = rerunFailedFenceFailures(run.json, pull);
+  const failures = rerunFailedFenceFailures(run.json, pull, payload.repo);
   if (failures.length) return { fail: `REFUSED at the relay's fence on run ${runId}, nothing sent — ${rerunFailedFenceText(failures)}` };
   if (baseline.fail) return { fail: `${baseline.fail.why}, so the read-back has no baseline — nothing sent` };
   const failed = failedJobNames(baseline.jobs);
@@ -1790,21 +1814,22 @@ export async function confirmMailboxBranch(req, answer, payload, api, t) {
  * (`advisoryRefusalCause`). Never throws.
  */
 export async function advisoryPreflight(req, payload, api, t) {
-  const spec = req.advisoryCollaborators ?? req.advisoryVersions ?? req.advisoryState;
+  const spec = req.advisoryCollaborators ?? req.advisoryVersions ?? req.advisoryState ?? req.advisorySeverity;
   const { ghsaId } = spec;
   const to = req.advisoryState ? req.advisoryState.to : null;
   const versions = req.advisoryVersions ? req.advisoryVersions.versions : null;
   const drop = req.advisoryVersions?.drop ?? [];
-  const from = to ? (Object.hasOwn(ADVISORY_TRANSITIONS, to) ? ADVISORY_TRANSITIONS[to] : []) : versions ? ADVISORY_VERSIONS_STATES : ADVISORY_OPEN_STATES;
+  const from = to ? (Object.hasOwn(ADVISORY_TRANSITIONS, to) ? ADVISORY_TRANSITIONS[to] : []) : versions ? ADVISORY_VERSIONS_STATES : req.advisorySeverity ? ADVISORY_SEVERITY_STATES : ADVISORY_OPEN_STATES;
   const read = await rest(api, `/repos/${payload.repo}/security-advisories/${ghsaId}`, {}, t);
-  const failures = advisoryFenceFailures({ ghsaId, answer: read, from, to, ...(versions ? { versions, drop } : {}) });
+  // The severity's fences are ADVISORY_FENCES and its `cvss` fence (`ADVISORY_SEVERITY_FENCES`); every other row's are ADVISORY_FENCES.
+  const failures = req.advisorySeverity ? advisorySeverityFenceFailures({ ghsaId, answer: read, from }) : advisoryFenceFailures({ ghsaId, answer: read, from, to, ...(versions ? { versions, drop } : {}) });
   if (failures.length) {
     const refused = !(read.status >= 200 && read.status < 300);
     return { fail: `REFUSED at the relay's fence on ${ghsaId}, nothing sent — ${advisoryFenceText(failures)}${refused ? `; ${advisoryRefusalCause(read, advisoryProseOf(spec))}; ${ADVISORY_ACCESS_REMEDY}` : ''}` };
   }
   const known = advisoryProseOf(read.json);
   if (to) return { plan: null, state: read.json.state, known, versions: to === ADVISORY_PUBLISHED_STATE ? advisoryVersionsOf(read.json).entries : null };
-  if (versions) return { plan: null, state: read.json.state, known, versions: null };
+  if (versions || req.advisorySeverity) return { plan: null, state: read.json.state, known, versions: null };
   return { plan: advisoryCollaboratorPlan({ existing: advisoryCollaboratorLogins(read.json), requested: spec.add }), state: read.json.state, known, versions: null };
 }
 
@@ -1896,7 +1921,8 @@ export function advisoryRefusalCause(answer, known = []) {
 /**
  * Did an advisory action LAND? Judged on its own answer alone — `advisoryReportReadBack` (a 2xx carrying an id),
  * `advisoryCreateReadBack` (a 2xx carrying an id that reads state `draft`),
- * `advisoryReadBack` (every login sent listed), `advisoryVersionsReadBack` (still a draft, exactly the entries sent, no dropped package)
+ * `advisoryReadBack` (every login sent listed), `advisoryVersionsReadBack` (still a draft, exactly the entries sent, no dropped package),
+ * `advisorySeverityReadBack` (still unpublished, storing the severity sent)
  * or `advisoryStateReadBack` (the state asked for shown; a publish with the entries its GET read) — and spelled
  * by the row texts of `ops.mjs` alone. Returns `{ ok, why, result, ghsaId }`. ⛔ Never `resultOf`, never the
  * answer's body; a refusal names its cause (`advisoryRefusalCause`), which never quotes the body this request
@@ -1929,6 +1955,12 @@ export function confirmAdvisory(req, answer, pre) {
     if (!v.ok) return failed(v.why);
     return { ok: true, why: '', result: advisoryVersionsLandedText({ ghsaId, state: answer.json.state, versions, drop }) };
   }
+  if (req.advisorySeverity) {
+    const { ghsaId, severity } = req.advisorySeverity;
+    const v = advisorySeverityReadBack({ ghsaId, sent: severity, answer });
+    if (!v.ok) return failed(v.why);
+    return { ok: true, why: '', result: advisorySeverityLandedText({ ghsaId, state: answer.json.state }) };
+  }
   const { ghsaId } = req.advisoryCollaborators;
   const v = advisoryReadBack({ existing: pre.plan.existing, missing: pre.plan.missing, answer });
   if (!v.ok) return failed(v.why);
@@ -1944,7 +1976,7 @@ export function confirmAdvisory(req, answer, pre) {
  * that throws, a gate the table does not know); the CLI passes neither. Never throws.
  */
 export async function advisoryReadAction(req, { payload, index, api, t, seal = sealAdvisoryRead, senderGate = OPS.advisory_read.senderGate }) {
-  const { ghsaId, publicKey } = req.advisoryRead;
+  const { ghsaId, publicKey, page = 1 } = req.advisoryRead;
   const r = await rest(api, req.path, { method: 'GET' }, t);
   // Status 0 is `rest`'s word for a call that threw before any answer: the platform judged nothing, so the row names no
   // HTTP status and no grant remedy — and ⛔ never the exception's message, which can carry the path and so the id.
@@ -1955,20 +1987,22 @@ export async function advisoryReadAction(req, { payload, index, api, t, seal = s
     const why = `REFUSED at the relay's fence on the advisory the action names, nothing sealed or emitted — ${advisoryReadFenceText(failures)}${refused ? `${advisoryPlatformText(r.detail)}; ${ADVISORY_READ_ACCESS_REMEDY}` : ''}`;
     return { ok: false, status: r.status, why, notes: [] };
   }
-  const plaintext = advisoryReadPlaintext(r.json);
+  // ONE page of the answer (header: "One page a stroke"), padded to the channel's full size: every landed read is the
+  // same ten parts and the same row, whatever the answer's size or the page asked for. Over the page cap: nothing sealed.
+  const plaintext = advisoryReadPage(advisoryReadPlaintext(r.json), page);
+  if (plaintext === null) return { ok: false, status: r.status, why: ADVISORY_READ_OVER_CAP, notes: [] };
   let sealed;
   try {
     sealed = seal({ plaintext, publicKey, aad: advisorySealAad({ requestId: payload.request_id, action: index, op: 'advisory_read', ghsaId }) });
   } catch {
     return { ok: false, status: r.status, why: ADVISORY_READ_SEAL_FAILED, notes: [] };
   }
-  const plaintextBytes = Buffer.byteLength(plaintext, 'utf8');
-  const sealedChars = typeof sealed === 'string' ? sealed.length : 0;
-  if (typeof sealed !== 'string' || !/^[A-Za-z0-9_-]+$/.test(sealed)) return { ok: false, status: r.status, why: ADVISORY_READ_SEAL_FAILED, notes: [] };
+  // A sealed page is exactly the channel's size; anything else is no seal of one, and nothing of it is emitted.
+  if (typeof sealed !== 'string' || !/^[A-Za-z0-9_-]+$/.test(sealed) || sealed.length !== ADVISORY_READ_MAX_SEALED_CHARS) return { ok: false, status: r.status, why: ADVISORY_READ_SEAL_FAILED, notes: [] };
   const parts = advisoryReadParts(sealed);
-  if (!parts) return { ok: false, status: r.status, why: advisoryReadOverCapText({ plaintextBytes, sealedChars }), notes: [] };
+  if (!parts || parts.length !== ADVISORY_READ_MAX_PARTS) return { ok: false, status: r.status, why: ADVISORY_READ_SEAL_FAILED, notes: [] };
   const notes = parts.map((chunk, k) => ({ action: index, op: 'advisory_read', part: k + 1, of: parts.length, sealed: chunk }));
-  return { ok: true, status: r.status, result: advisoryReadLandedText({ plaintextBytes, sealedChars, parts: parts.length }), notes };
+  return { ok: true, status: r.status, result: ADVISORY_READ_LANDED, notes };
 }
 
 /**
@@ -2758,7 +2792,7 @@ export async function executeFleetWrite({ payload: raw, sender, token, api = DEF
         continue;
       }
       // The advisory PATCHes (header): the advisory's fences, judged HERE on its own GET before the PATCH — refused, NOT SENT.
-      const adv = req.advisoryCollaborators || req.advisoryVersions || req.advisoryState ? await advisoryPreflight(req, payload, api, t) : null;
+      const adv = req.advisoryCollaborators || req.advisoryVersions || req.advisoryState || req.advisorySeverity ? await advisoryPreflight(req, payload, api, t) : null;
       if (adv?.fail) {
         const why = scrub(adv.fail, [token]);
         rows.push({ action: i + 1, op: action.op, call: `${req.verb} ${req.path}`, status: 'not sent', result: `FAILED: ${why}` });
@@ -2774,7 +2808,7 @@ export async function executeFleetWrite({ payload: raw, sender, token, api = DEF
         continue;
       }
       // The body is the child's id from its own answer, the advisory's merged login list or the one state asked for —
-      // the op table spells none of the three — or, for the versions, the table's own entries, sent after the fences.
+      // the op table spells none of the three — or, for the versions and the severity, the table's own body, sent after the fences.
       let body = sub ? { sub_issue_id: sub.childId } : adv?.plan ? { collaborating_users: adv.plan.merged } : adv && req.advisoryState ? { state: req.advisoryState.to } : (req.body ?? null);
       if (req.graphql) {
         const resolved = await graphqlVariables(req, payload, api, t);
@@ -2908,13 +2942,15 @@ const SELF_TEST_BATTERIES = Object.freeze({
   "advisory_list: the row's gate before any request, then one walk per listed state on the platform's own cursor, nothing written; a short page or a full one with no next link ends a walk; a refused, unreached or off-shape page, a next link off this API's collection, a repeated advisory, the page cap and the channel's cap each FAILED with nothing emitted; each advisory projected to five fields, the JSON padded and sealed to the seat's key as exactly ten notice parts the reader parses back and opens; ⛔ the marker, every listed id, the cursor and the count reach no log line, row, step summary or annotation, and the row reads the same whatever the count": 27,
   "advisory_note: the relay's key judged against the committed half before any request; the advisory's GET and its fences, the open, the section judged again and the mask (sparing the note's own notice), a second GET immediately before ONE PATCH of { description } — the text read, byte for byte, the separator and the section — then that PATCH's answer and a GET after it read back byte for byte; a key, fence, open, section, race, cap, refusal or read-back failure each FAILED with no write or no second one, and no byte of the note, the description or the key on any line, row, summary, annotation, pace line or real process's output": 25,
   "advisory_rewrite: the note's key judged first; the advisory's GET and the rewrite's fences — a published or withdrawn advisory refused, triage, draft and closed landing; the open under the rewrite's own associated data, so a note's seal never opens as one; the text judged again and masked; a second GET immediately before ONE PATCH of exactly the fields sealed, byte for byte; the read-back of each field sent and of the one not sent; ONE notice whose keyed digest is of the text the advisory stores, read back by the seat's parser; and no byte of the new text or the old on any line, row, summary, annotation or pace line": 16,
+  "advisory_severity: the advisory read first and its fences judged — a published or withdrawn advisory, another advisory, an unread one and one carrying a CVSS vector refused with nothing sent; triage, draft and closed landing on ONE PATCH of exactly { severity }; the read-back landing only on an answer storing the severity sent, still unpublished, and FAILED otherwise, never re-sent; a refusal naming its cause; the validator's gate before any request; and the marker on no channel and the severity word on no row, summary or annotation": 7,
 });
 // Raised 17 → 18 with the governed-review follow-up battery, 18 → 19 with the run_rerun_failed battery, 19 → 20 with the
 // hierarchy link battery, 20 → 21 with the advisory rows' battery, 21 → 22 with advisory_read's, 22 → 23 with the mailbox
 // branch delete's, 23 → 24 with the private-repository issue body's, 24 → 25 with advisory_list's, 25 → 26 with
 // pr_enqueue_front's, 26 → 27 with the cloud staging deploy's, 27 → 28 with advisory_note's: one battery, one row;
-// 28 → 30 with the jump's SIZE lift and pr_dequeue's; 30 → 31 with advisory_rewrite's.
-const SELF_TEST_BATTERY_FLOOR = 31;
+// 28 → 30 with the jump's SIZE lift and pr_dequeue's; 30 → 31 with advisory_rewrite's; 31 → 32 with advisory_severity's.
+const SELF_TEST_BATTERY_FLOOR = 32;
+const SEVERITY_BATTERY = "advisory_severity: the advisory read first and its fences judged — a published or withdrawn advisory, another advisory, an unread one and one carrying a CVSS vector refused with nothing sent; triage, draft and closed landing on ONE PATCH of exactly { severity }; the read-back landing only on an answer storing the severity sent, still unpublished, and FAILED otherwise, never re-sent; a refusal naming its cause; the validator's gate before any request; and the marker on no channel and the severity word on no row, summary or annotation";
 const REWRITE_BATTERY = "advisory_rewrite: the note's key judged first; the advisory's GET and the rewrite's fences — a published or withdrawn advisory refused, triage, draft and closed landing; the open under the rewrite's own associated data, so a note's seal never opens as one; the text judged again and masked; a second GET immediately before ONE PATCH of exactly the fields sealed, byte for byte; the read-back of each field sent and of the one not sent; ONE notice whose keyed digest is of the text the advisory stores, read back by the seat's parser; and no byte of the new text or the old on any line, row, summary, annotation or pace line";
 const UNATTRIBUTED_BATTERY = '(unattributed)';
 
@@ -3409,7 +3445,7 @@ export async function selfTest() {
       const armPullJson = (over = {}) => ({ ...pullOf().json, body: LOW_BODY, labels: [], head: { sha: ARM_HEAD, ...sameRepo }, base: { sha: ARM_TIP, ref: 'main', ...sameRepo }, ...over });
       // The arm's record stage, read and favourable — a record on the head whose line reads `no`, a card never
       // labelled `security` — unless a case overrides a half (`null` hands that half in unread: the arm's `pending`).
-      const stageRecord = (over = {}) => ({ measured: true, reason: null, located: 'found', where: 'PR', id: 900, carried: null, securityTouching: { state: 'read', value: 'no' }, ...over });
+      const stageRecord = (over = {}) => ({ measured: true, reason: null, located: 'found', where: 'PR', id: 900, carried: null, securityTouching: { state: 'read', value: 'no' }, recordLeg: { state: 'stands', reason: null }, ...over });
       const stageCard = (over = {}) => ({ measured: true, reason: null, card: 1, labels: [], timeline: { measured: true, reason: null, events: [] }, others: { measured: true, reason: null, cards: [] }, ...over });
       const lowRead = (paths, over = {}) => pullLowRiskReading(armPullJson(over.pull ?? {}), paths, {
         timeline: { measured: true, reason: null, events: over.events ?? [] },
@@ -3437,6 +3473,9 @@ export async function selfTest() {
         'a doubled line': [armPlan([SK, CS], lowRead([SK, CS], { record: stageRecord({ securityTouching: { state: 'unreadable', reason: 'it carries 2 `Security-touching:` lines, and a record states exactly one' } }) })), 'is unreadable: it carries 2'],
         'no record on the head': [armPlan([SK, CS], lowRead([SK, CS], { record: stageRecord({ located: 'absent', securityTouching: null }) })), 'no contract-review record names this head'],
         'a record not read': [armPlan([SK, CS], lowRead([SK, CS], { record: { measured: false, reason: 'HTTP 502' } })), 'its contract-review record was not read (HTTP 502)'],
+        // #35612: the record leg on the same comment, as the queue reads it — a FAIL or a record below its tier.
+        'a FAIL record reading no': [armPlan([SK, CS], lowRead([SK, CS], { record: stageRecord({ recordLeg: { state: 'not-pass', reason: 'it reads FAIL' } }) })), 'does not read a clean PASS: it reads FAIL'],
+        'a record below its tier': [armPlan([SK, CS], lowRead([SK, CS], { record: stageRecord({ recordLeg: { state: 'below-tier', reason: null } }) })), "does not stand at its face's tier"],
         'a security label on the card': [armPlan([SK, CS], lowRead([SK, CS], { cardLabels: stageCard({ labels: ['security'] }) })), 'its card #1 carries the `security` label'],
         'a security label removed from the card': [armPlan([SK, CS], lowRead([SK, CS], { cardLabels: stageCard({ timeline: { measured: true, reason: null, events: [{ event: 'unlabeled', label: { name: 'security' } }] } }) })), 'the timeline of its card #1 shows the `security` label removed'],
         'a card nobody could name': [armPlan([SK, CS], lowRead([SK, CS], { cardLabels: { measured: false, reason: 'no card could be derived for it — its body names no card' } })), 'the labels of its card were not read (no card could be derived for it'],
@@ -3762,7 +3801,7 @@ export async function selfTest() {
         return [r.exit, writes(r.seen).length, r.seen.at(-1)?.call, r.rows[0]?.call, r.rows[0]?.status, /REFUSED at the relay's fence/.test(r.rows[0]?.result ?? '')];
       };
       const refusedRow = [EXIT_ACTION_FAILED, 0, PULL_GET, RERUN, 'not sent', true];
-      t('⛔ fence workflow, refused HERE: a run of another workflow — zero writes, the POST row not sent, the pull read the last request', [await fenced({ path: '.github/workflows/lint.yml' }), (await run(stroke, { ...happy, [RUN_GET]: runAt({ path: '.github/workflows/lint.yml' }) })).rows[0]?.result.includes('fence `workflow`: the run reads ".github/workflows/lint.yml"')], [refusedRow, true]);
+      t('⛔ fence workflow, refused HERE: a run of another workflow — zero writes, the POST row not sent, the pull read the last request', [await fenced({ path: '.github/workflows/lint.yml' }), (await run(stroke, { ...happy, [RUN_GET]: runAt({ path: '.github/workflows/lint.yml' }) })).rows[0]?.result.includes('fence `workflow`: the run reads ".github/workflows/lint.yml on objectstack-ai/objectstack"')], [refusedRow, true]);
       t('⛔ fence event, refused HERE: a push run — zero writes, the POST not sent, the event fence named', [await fenced({ event: 'push' }), (await run(stroke, { ...happy, [RUN_GET]: runAt({ event: 'push' }) })).rows[0]?.result.includes('fence `event`: the run reads "push"')], [refusedRow, true]);
       t('⛔ fence once, refused HERE: a run a person re-ran meanwhile (attempt 2) — zero writes, the POST not sent, the once fence named', [await fenced({ run_attempt: 2 }), (await run(stroke, { ...happy, [RUN_GET]: runAt({ run_attempt: 2 }) })).rows[0]?.result.includes('fence `once`: the run reads 2')], [refusedRow, true]);
       t('⛔ fence failed, refused HERE: a run that concluded success, and one still in progress — zero writes, the POST not sent, the failed fence named', [await fenced({ conclusion: 'success' }), await fenced({ status: 'in_progress', conclusion: null })], [refusedRow, refusedRow]);
@@ -4632,6 +4671,82 @@ export async function selfTest() {
       t('⛔ …and the real processes, reading the payload from an event file as the runner does: the validator accepting and refusing a report and the executor stopping at its prerequisite and its refusal print the marker NOWHERE — stdout, stderr, GITHUB_OUTPUT or the step summary', cliRuns.map((r) => [r.status, r.text.includes('ADVISORY MARKER')]), [[EXIT_OK, false], [EXIT_REFUSED, false], [EXIT_PREREQUISITE, false], [EXIT_REFUSED, false]], cliRuns.map((r) => r.text.slice(0, 200)).join(' | '));
     }
 
+    // ── advisory_severity ───────────────────────────────────────────────────
+    battery(SEVERITY_BATTERY);
+    {
+      // A made-up id: the fixture names no real advisory.
+      const GHSA = 'GHSA-abcd-2345-wxyz';
+      // Spaces and punctuation: prose, never an id's, a state's or a severity's shape.
+      const MARKER = 'ADVISORY MARKER: how the flaw is reached, never to be logged';
+      const ADV = `/repos/${REPO}/security-advisories/${GHSA}`;
+      const A_GET = `GET ${ADV}`;
+      const A_PATCH = `PATCH ${ADV}`;
+      const WORD = /\b(?:critical|high|medium|low)\b/;
+      // An advisory carrying the marker in its prose and its CVSS score's neighbours, and NO vector unless asked.
+      const advisory = (extra = {}, status = 200) => ({
+        status,
+        json: { ghsa_id: GHSA, state: 'draft', severity: 'low', summary: MARKER, description: MARKER, cve_id: MARKER, vulnerabilities: [{ package: { ecosystem: 'npm', name: MARKER } }], cvss: null, cvss_severities: null, ...extra },
+      });
+      const DOC = 'https://docs.github.test/rest/security-advisories';
+      const refusal = (status, message) => ({ status, json: { message, errors: [{ message: MARKER }], documentation_url: DOC } });
+      const grade = (severity = 'critical', extra = {}) => ({ op: 'advisory_severity', ghsa_id: GHSA, severity, ...extra });
+      const swept = [];
+      const sevRun = async (actions, answers) => {
+        const paceLines = [];
+        const file = join(dir, `pace-sev-${paceCase++}.jsonl`);
+        const r = await run(base(actions), answers, { file, pace: { ...paceFor(file), log: (l) => paceLines.push(l) } });
+        swept.push({ r, paceLines });
+        return r;
+      };
+      const LANDED = (state) => `${GHSA} · state ${state} · severity set: the answer stores the one sent`;
+      const landed = await sevRun([grade('critical')], { ...allowed, [A_GET]: advisory(), [A_PATCH]: advisory({ severity: 'critical' }) });
+      t('⭐ severity: the sender gate, the advisory read first, then ONE PATCH whose body is exactly { severity } — the value sent and nothing else; landed on an answer storing it; the row names the id and the state alone; exit 0, no annotation', [landed.exit, landed.seen.map((s) => s.call), writes(landed.seen).map((s) => s.body), landed.rows.map((r) => [r.call, r.status, r.result]), landed.annotations], [EXIT_OK, [PERM, A_GET, A_PATCH], [{ severity: 'critical' }], [[A_PATCH, 200, LANDED('draft')]], []], landed.logs.join(' | '));
+      const inStates = [];
+      for (const state of ['triage', 'closed']) {
+        const r = await sevRun([grade('medium')], { ...allowed, [A_GET]: advisory({ state }), [A_PATCH]: advisory({ state, severity: 'medium' }) });
+        inStates.push([r.exit, writes(r.seen).map((s) => s.body), r.rows[0]?.result]);
+      }
+      t('⭐ …and so in triage and in closed — every unpublished state', inStates, [[EXIT_OK, [{ severity: 'medium' }], LANDED('triage')], [EXIT_OK, [{ severity: 'medium' }], LANDED('closed')]]);
+      // ⛔ Refused, NOT SENT: the fences on the executor's own GET.
+      const VECTOR = `CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H ${MARKER}`;
+      const fencedCases = [
+        [advisory({ state: 'published' }), 'state'],
+        [advisory({ state: 'withdrawn' }), 'state'],
+        [advisory({ cvss: { vector_string: VECTOR, score: 9.8 } }), 'cvss'],
+        [advisory({ cvss_severities: { cvss_v3: null, cvss_v4: { vector_string: VECTOR, score: 9.3 } } }), 'cvss'],
+        [advisory({ cvss: MARKER }), 'cvss'],
+        [advisory({ ghsa_id: 'GHSA-wxyz-2345-abcd' }), 'advisory'],
+        [refusal(404, 'Not Found'), 'read'],
+      ];
+      const fenced = [];
+      for (const [answer, fence] of fencedCases) {
+        const r = await sevRun([grade()], { ...allowed, [A_GET]: answer });
+        fenced.push([r.exit, writes(r.seen).length, r.rows[0]?.status, r.rows[0]?.result.startsWith(`FAILED: REFUSED at the relay's fence on ${GHSA}, nothing sent — fence \`${fence}\``)]);
+      }
+      t('⛔ refused, NOT SENT, at the fence on the advisory\'s own GET: a published and a withdrawn advisory at the state fence; a vector at cvss, at cvss_severities.cvss_v4 and a cvss of no declared shape at the cvss fence; another advisory at the advisory fence; a 404 at the read — zero writes, exit 5', fenced, fencedCases.map(() => [EXIT_ACTION_FAILED, 0, 'not sent', true]));
+      // ⛔ The read-back: the PATCH answer must store the severity sent.
+      const other = await sevRun([grade('critical')], { ...allowed, [A_GET]: advisory(), [A_PATCH]: advisory({ severity: 'high' }) });
+      const none = await sevRun([grade('critical')], { ...allowed, [A_GET]: advisory(), [A_PATCH]: advisory({ severity: null }) });
+      const published = await sevRun([grade('critical')], { ...allowed, [A_GET]: advisory(), [A_PATCH]: advisory({ state: 'published', severity: 'critical' }) });
+      t('⛔ the read-back FAILED: an answer storing another severity, none, or reading published — ONE write each, exit 5, ⛔ never re-sent, and the sentence names no severity word', [other, none, published].map((r) => [r.exit, writes(r.seen).length, r.rows[0]?.result]), [[EXIT_ACTION_FAILED, 1, 'FAILED: HTTP 200, but the answer stores another severity than the one sent — read the advisory before anything else, ⛔ do not re-send'], [EXIT_ACTION_FAILED, 1, 'FAILED: HTTP 200, but the answer stores no severity — read the advisory before anything else, ⛔ do not re-send'], [EXIT_ACTION_FAILED, 1, 'FAILED: HTTP 200, but the answer reads state published, not triage, draft or closed — read the advisory before anything else, ⛔ do not re-send']]);
+      // The platform's documented refusal while a vector is set: should one slip past the fence, its cause is printed.
+      const CVSS_SET = 'Cannot update severity value when CVSS is set.';
+      const refused = await sevRun([grade('low')], { ...allowed, [A_GET]: advisory(), [A_PATCH]: refusal(422, CVSS_SET) });
+      const quoted = await sevRun([grade('low')], { ...allowed, [A_GET]: advisory(), [A_PATCH]: refusal(422, MARKER) });
+      t("⛔ a refused PATCH is a FAILED action naming the platform's cause and the remedy — the documented 'CVSS is set' refusal printed as given, one quoting the advisory withheld", [refused.exit, refused.rows[0]?.result, quoted.rows[0]?.result], [EXIT_ACTION_FAILED, `FAILED: HTTP 422; cause, as the platform gives it: "${CVSS_SET}" (documentation: ${DOC}); ${ADVISORY_ACCESS_REMEDY}`, `FAILED: HTTP 422; cause not printed: the platform's message quotes the payload or the advisory, and no row prints either (documentation: ${DOC}); ${ADVISORY_ACCESS_REMEDY}`]);
+      // ⛔ The validator's gate, inside the executor: zero requests.
+      const gated = [];
+      for (const actions of [[grade(MARKER)], [grade('HIGH')], [{ op: 'advisory_severity', ghsa_id: GHSA }], [grade('high', { ghsa_id: `${GHSA}/cve` })], [grade('high', { cvss_vector_string: VECTOR })], [grade('high', { state: 'published' })], [grade(), { op: 'comment', issue: 1, body: 'x' }]]) {
+        const r = await sevRun(actions, { ...allowed });
+        gated.push([r.exit, r.seen.length]);
+      }
+      t('⛔ refused before ANY request, the sender gate included: prose and an upper-case word as the severity, no severity, a malformed id, a CVSS vector key, a state key, and a severity beside another action — exit 2', gated, Array.from({ length: 7 }, () => [EXIT_REFUSED, 0]));
+      // ⛔ The sweep: the marker on no channel; the severity word on no row, summary or annotation.
+      const emitted = swept.map(({ r, paceLines }) => [...(r.logs ?? []), ...(r.lines ?? []), r.summary ?? '', JSON.stringify(r.rows ?? []), JSON.stringify(r.annotations ?? []), ...paceLines].join('\n'));
+      const rowsAndSummaries = swept.map(({ r }) => [r.summary ?? '', ...(r.rows ?? []).map((row) => row.result), JSON.stringify(r.annotations ?? [])].join('\n'));
+      t('⛔ THE MARKER TEST: across every run of this battery — landed, fenced, read back wrong, refused and gated — the marker and the vector reach NO log line, row, step summary, annotation or pace-log line, and the severity word reaches no row, summary or annotation', [swept.length, emitted.filter((x) => x.includes('ADVISORY MARKER') || x.includes('CVSS:3.1')).length, rowsAndSummaries.filter((x) => WORD.test(x)).length], [22, 0, 0], rowsAndSummaries.filter((x) => WORD.test(x)).join(' | ').slice(0, 400));
+    }
+
     // ── advisory_read ───────────────────────────────────────────────────────
     battery("advisory_read: ONE GET after the sender gate and nothing written; the read, advisory and sender fences judged on that answer — target-write by the maintainer's ruling, a sender off the advisory's collaborators sealed for, one without write refused before the GET, any other gate closed — then the answer sealed to the seat's key and emitted as notice parts the reader parses back, opening byte for byte for that key and read alone; a failed or unsealed seal and an over-cap answer FAILED with nothing emitted; ⛔ the marker in the summary, description and vulnerabilities, and the advisory's id, reach no log line, row, step summary or annotation, and the sealed answer alone carries no marker");
     {
@@ -4665,12 +4780,18 @@ export async function selfTest() {
         },
       });
       const sealedOf = (r) => (r.annotations ?? []).filter((n) => n.op === 'advisory_read').sort((a, b) => a.part - b.part).map((n) => n.sealed).join('');
-      const opens = (r, { key = SEAT.privateKey, action = 1, ghsaId = GHSA } = {}) => {
+      // The page the parts open to, as the seat reads it (`advisoryReadPageOf`) — or the refusal's sentence.
+      const pageOf = (r, { key = SEAT.privateKey, action = 1, ghsaId = GHSA } = {}) => {
         try {
-          return openAdvisoryRead({ sealed: sealedOf(r), privateKey: key, aad: advisoryReadAad({ requestId: 'fw-test-1', action, ghsaId }) });
+          return advisoryReadPageOf(openAdvisoryRead({ sealed: sealedOf(r), privateKey: key, aad: advisoryReadAad({ requestId: 'fw-test-1', action, ghsaId }) })) ?? 'refused: not a page';
         } catch (e) {
           return `refused: ${e.message}`;
         }
+      };
+      // A one-page answer, opened and joined back — byte for byte what was sealed, or the refusal's sentence.
+      const opens = (r, opts) => {
+        const page = pageOf(r, opts);
+        return typeof page === 'string' ? page : (advisoryReadAssemble([page]).plaintext ?? `refused: ${advisoryReadAssemble([page]).why}`);
       };
       const picked = (json) => JSON.stringify(Object.fromEntries(ADVISORY_READ_FIELDS.filter((f) => Object.hasOwn(json, f)).map((f) => [f, json[f]])));
       const notices = (r) => r.logs.filter((l) => l.startsWith('::notice '));
@@ -4686,7 +4807,7 @@ export async function selfTest() {
       // ⭐ Landed.
       const served = advisory();
       const landed = await readRun([read()], { ...allowed, [A_GET]: served });
-      t('⭐ a read is ONE GET of the advisory under the App token after the sender gate, ZERO writes, exit 0 — and its row prints the call with the id LEFT OUT, the status and the counts', [landed.exit, landed.seen.map((s) => s.call), landed.seen.map((s) => s.auth), writes(landed.seen).length, landed.rows.map((x) => [x.op, x.call, x.status]), /^sealed \d+ byte\(s\) of the answer to the seat's one-time key — \d+ character\(s\) in 1 notice part\(s\), which only that seat's process opens$/.test(landed.rows[0]?.result ?? '')], [EXIT_OK, [PERM, A_GET], [`Bearer ${TOKEN}`, `Bearer ${TOKEN}`], 0, [['advisory_read', CALL, 200]], true]);
+      t('⭐ a read is ONE GET of the advisory under the App token after the sender gate, ZERO writes, exit 0 — and its row prints the call with the id LEFT OUT, the status and the ONE landed sentence, no count of the answer', [landed.exit, landed.seen.map((s) => s.call), landed.seen.map((s) => s.auth), writes(landed.seen).length, landed.rows.map((x) => [x.op, x.call, x.status]), landed.rows[0]?.result === ADVISORY_READ_LANDED], [EXIT_OK, [PERM, A_GET], [`Bearer ${TOKEN}`, `Bearer ${TOKEN}`], 0, [['advisory_read', CALL, 200]], true]);
       const opened = opens(landed);
       const openedJson = (() => {
         try {
@@ -4697,14 +4818,29 @@ export async function selfTest() {
       })();
       t('⭐ the seat\'s key opens the parts to the GET answer BYTE FOR BYTE — the summary, the description and the vulnerabilities as the platform answered them, CJK, an emoji, a newline, a quote and a backslash among them', [opened === picked(served.json), Buffer.compare(Buffer.from(opened, 'utf8'), Buffer.from(picked(served.json), 'utf8')), ['summary', 'description', 'vulnerabilities'].map((f) => JSON.stringify(openedJson?.[f]) === JSON.stringify(served.json[f])), Object.keys(openedJson ?? {})], [true, 0, [true, true, true], [...ADVISORY_READ_FIELDS]]);
       const parsedBack = notices(landed).map((l) => parseRelayAdvisoryReadAnnotation(l.slice(l.indexOf('::', 2) + 2)));
-      t("the parts are notice commands titled `fleet-write advisory_read`, the reader's own parser reads back exactly what was emitted, and each message is inside the runner's 4,096-character cut", [notices(landed).map((l) => l.slice(0, l.indexOf('::', 2) + 2)), parsedBack, notices(landed).every((l) => l.length - l.indexOf('::', 2) - 2 <= 4096), ADVISORY_READ_OPS], [['::notice title=fleet-write advisory_read::'], landed.annotations, true, ['advisory_read', 'advisory_list']]);
+      t("the parts are notice commands titled `fleet-write advisory_read`, the reader's own parser reads back exactly what was emitted, and each message is inside the runner's 4,096-character cut", [notices(landed).map((l) => l.slice(0, l.indexOf('::', 2) + 2)), parsedBack, notices(landed).every((l) => l.length - l.indexOf('::', 2) - 2 <= 4096), ADVISORY_READ_OPS], [Array(10).fill('::notice title=fleet-write advisory_read::'), landed.annotations, true, ['advisory_read', 'advisory_list']]);
       const sealedText = sealedOf(landed);
       t('⛔ the sealed answer ALONE carries none of the marker — not in its characters, not in its decoded bytes — though the text it opens to does (the positive control)', [sealedText.includes('ADVISORY'), Buffer.from(sealedText, 'base64url').includes(Buffer.from('ADVISORY MARKER')), opened.includes('ADVISORY MARKER')], [false, false, true]);
       t("⛔ it opens for the seat's key and THIS read alone: another key pair, another action index and another advisory id are each refused", [opens(landed, { key: pair().privateKey }), opens(landed, { action: 2 }), opens(landed, { ghsaId: OTHER })].map((x) => x.startsWith('refused: ')), [true, true, true]);
-      // Many parts.
+      // Many parts — every read is ten, whatever its size.
       const long = advisory({ description: `${MARKER} ${'the long description, line by line.\n'.repeat(600)}` });
       const many = await readRun([read()], { ...allowed, [A_GET]: long });
-      t('a long answer is cut into its parts, in order, each part numbered k/n with one n, every message inside the cut, and still opens byte for byte', [many.exit, many.annotations.length > 1, many.annotations.map((n) => `${n.part}/${n.of}`).join(' ') === many.annotations.map((_, k) => `${k + 1}/${many.annotations.length}`).join(' '), notices(many).every((l) => l.length - l.indexOf('::', 2) - 2 <= 4096), opens(many) === picked(long.json)], [EXIT_OK, true, true, true, true]);
+      t('a long answer that fits one page is the same ten parts, in order, each numbered k/10, every message inside the cut, and still opens byte for byte', [many.exit, many.annotations.length, many.annotations.map((n) => `${n.part}/${n.of}`).join(' ') === many.annotations.map((_, k) => `${k + 1}/10`).join(' '), notices(many).every((l) => l.length - l.indexOf('::', 2) - 2 <= 4096), opens(many) === picked(long.json)], [EXIT_OK, 10, true, true, true]);
+      // ⭐ One page a stroke: an answer over 29,939 bytes, read page by page, lands whole and opens byte-identical.
+      const paged = advisory({ description: `${MARKER} 漢字 and 🎉 ${'a paged description, past one page of the channel — é\n'.repeat(1_400)}` });
+      const pagedText = picked(paged.json);
+      const firstPage = await readRun([read()], { ...allowed, [A_GET]: paged });
+      const n = pageOf(firstPage).pages;
+      const rest = [];
+      for (let k = 2; k <= n; k++) rest.push(await readRun([read({ page: k })], { ...allowed, [A_GET]: paged }));
+      const joined = advisoryReadAssemble([firstPage, ...rest].map((r) => pageOf(r)));
+      t('⭐ a read of MORE than 29,939 bytes of answer lands WHOLE: each page its own stroke (one GET, exit 0, ten parts), and the pages joined open to the GET\'s fields BYTE FOR BYTE — CJK, an emoji and a newline among them', [Buffer.byteLength(pagedText, 'utf8') > 29_939, n, [firstPage, ...rest].map((r) => [r.exit, r.seen.length, r.annotations.length]), joined.plaintext === pagedText, Buffer.compare(Buffer.from(joined.plaintext ?? '', 'utf8'), Buffer.from(pagedText, 'utf8'))], [true, 3, [firstPage, ...rest].map(() => [EXIT_OK, 2, 10]), true, 0]);
+      const small = await readRun([read()], { ...allowed, [A_GET]: advisory() });
+      const pastEnd = await readRun([read({ page: 5 })], { ...allowed, [A_GET]: paged });
+      // Every line of a run with the ciphertext blanked: the same text, whatever the size and whichever page.
+      const publicOf = (r) => [...r.logs, ...(r.lines ?? []), r.summary ?? '', JSON.stringify(r.rows)].join('\n').replace(/sealed=[A-Za-z0-9_-]+/g, 'sealed=CIPHERTEXT');
+      t('⭐ NO line but the ciphertext varies with the size: a one-page answer, each page of a three-page one and a page past its end print the SAME log lines, rows and step summary once the ciphertext is blanked — and the same ten parts', [[firstPage, ...rest, pastEnd].map((r) => publicOf(r) === publicOf(small)), [small, firstPage, ...rest, pastEnd].map((r) => [r.annotations.length, r.annotations.map((x) => x.sealed.length).join(',')])], [[true, true, true, true], [small, firstPage, ...rest, pastEnd].map(() => [10, Array(10).fill(4000).join(',')])], publicOf(firstPage).split('\n').find((l, i) => l !== publicOf(small).split('\n')[i]));
+      t('…positive control: the blanking hides only the ciphertext — the runs\' raw notices DO differ, and a page past the end opens to its header and pad alone', [notices(small).join('') === notices(firstPage).join(''), pageOf(pastEnd).length, pageOf(pastEnd).pages], [false, 0, 3]);
       // ⚖ The sender gate: target-write, by the maintainer's ruling — judged on the stroke before the GET, nothing more after it.
       const PERM_B = `GET /repos/${REPO}/collaborators/os-dev-b/permission`;
       const writerB = { [PERM_B]: { status: 200, json: { permission: 'write', role_name: 'write', user: { login: 'os-dev-b' } } } };
@@ -4729,20 +4865,21 @@ export async function selfTest() {
       const thrown = await readRun([read()], { ...allowed, [A_GET]: advisory() }, { advisoryRead: { seal: () => { throw new Error(`seal blew up holding ${MARKER}`); } } });
       const unsealed = await readRun([read()], { ...allowed, [A_GET]: advisory() }, { advisoryRead: { seal: ({ plaintext }) => plaintext } });
       t("⛔ a failed encryption sends NOTHING back and fails: a seal that throws — its message carrying the marker — and one that hands back the plaintext unsealed are each FAILED with the one fixed sentence, no part and no notice, the exception's message printed nowhere", [thrown, unsealed].map((r) => [r.exit, r.annotations.length, notices(r).length, r.rows[0]?.result]), [thrown, unsealed].map(() => [EXIT_ACTION_FAILED, 0, 0, `FAILED: ${ADVISORY_READ_SEAL_FAILED}`]));
-      const huge = advisory({ description: `${MARKER} ${'x'.repeat(31_000)}` });
+      const huge = advisory({ description: `${MARKER} ${'x'.repeat(ADVISORY_READ_MAX_PAGES * ADVISORY_READ_PAGE_CHUNK_BYTES)}` });
       const over = await readRun([read()], { ...allowed, [A_GET]: huge });
-      t('⛔ an answer too large for the run\'s ten notices is FAILED naming its counts alone — nothing emitted', [over.exit, over.annotations.length, notices(over).length, /^FAILED: the sealed answer is \d+ character\(s\) \(\d+ byte\(s\) of the answer\), over the 40000 the run's notices carry \(10 of 4000\) — nothing was emitted/.test(over.rows[0]?.result ?? '')], [EXIT_ACTION_FAILED, 0, 0, true]);
+      const overLast = await readRun([read({ page: ADVISORY_READ_MAX_PAGES })], { ...allowed, [A_GET]: huge });
+      t('⛔ the over-cap refusal still fires ABOVE the new limit: an answer needing more than 64 pages is FAILED on its first page and its last alike with the ONE fixed sentence — no count — nothing sealed, nothing emitted', [over, overLast].map((r) => [r.exit, r.annotations.length, notices(r).length, r.rows[0]?.result]), [over, overLast].map(() => [EXIT_ACTION_FAILED, 0, 0, `FAILED: ${ADVISORY_READ_OVER_CAP}`]));
       // ⛔ Refused before any request.
       const gated = [];
-      for (const actions of [[read({ public_key: MARKER })], [read({ public_key: `${SEAT.spki.slice(0, 59)}A` })], [read({ ghsa_id: `${GHSA}/cve` })], [read({ summary: MARKER })], [read(), { op: 'comment', issue: 1, body: 'x' }], [read(), read({ public_key: pair().spki })], [{ op: 'advisory_read', ghsa_id: GHSA }]]) {
+      for (const actions of [[read({ public_key: MARKER })], [read({ public_key: `${SEAT.spki.slice(0, 59)}A` })], [read({ ghsa_id: `${GHSA}/cve` })], [read({ summary: MARKER })], [read(), { op: 'comment', issue: 1, body: 'x' }], [read(), read({ public_key: pair().spki })], [{ op: 'advisory_read', ghsa_id: GHSA }], [read({ page: 0 })], [read({ page: ADVISORY_READ_MAX_PAGES + 1 })]]) {
         const r = await readRun(actions, { ...allowed, [A_GET]: advisory() });
         gated.push([r.exit, r.seen.length]);
       }
-      t('⛔ refused before ANY request, the sender gate included: a key that is prose or one character off, a malformed id, a field it would read, a read beside a comment, two reads, and a read with no key — exit 2', gated, gated.map(() => [EXIT_REFUSED, 0]));
+      t('⛔ refused before ANY request, the sender gate included: a key that is prose or one character off, a malformed id, a field it would read, a read beside a comment, two reads, a read with no key, and a page of 0 or past the cap — exit 2', gated, gated.map(() => [EXIT_REFUSED, 0]));
       // ⛔ The sweep: every run above, every channel this file emits on — no marker, and no advisory id.
       const emitted = swept.map(({ r, paceLines }) => [...(r.logs ?? []), ...(r.lines ?? []), r.summary ?? '', JSON.stringify(r.rows ?? []), ...(r.annotations ?? []).map((n) => relayAdvisoryReadAnnotationMessage(n)), ...paceLines].join('\n'));
       const leaks = emitted.map((text, i) => (text.includes('ADVISORY MARKER') ? i : null)).filter((i) => i !== null);
-      t('⛔ THE MARKER TEST: across every run of this battery — landed, long, a sender outside the collaborators, one refused at the stroke\'s sender gate, the unknown and retired gates, read and advisory fences, a GET that never reached the platform, a seal that throws, one that does not seal, one too large, refused payloads — the marker served in the summary, the description and the vulnerabilities (and every other field) reaches NO log line, row, step summary, annotation or pace-log line', [swept.length, leaks], [20, []], leaks.map((i) => emitted[i].split('\n').find((l) => l.includes('ADVISORY MARKER'))).join(' | '));
+      t('⛔ THE MARKER TEST: across every run of this battery — landed, long, every page of a paged read and a page past its end, a sender outside the collaborators, one refused at the stroke\'s sender gate, the unknown and retired gates, read and advisory fences, a GET that never reached the platform, a seal that throws, one that does not seal, one too large on its first and last page, refused payloads — the marker served in the summary, the description and the vulnerabilities (and every other field) reaches NO log line, row, step summary, annotation or pace-log line', [swept.length, leaks], [28, []], leaks.map((i) => emitted[i].split('\n').find((l) => l.includes('ADVISORY MARKER'))).join(' | '));
       const named = emitted.map((text, i) => ([GHSA, OTHER].some((id) => text.includes(id)) ? i : null)).filter((i) => i !== null);
       t("⛔ …and NO advisory id: neither the one asked for nor the one answered appears on any line, row, summary or annotation of any run — the call's placeholder stands where every other row prints its path", named, [], named.map((i) => emitted[i].split('\n').find((l) => l.includes(GHSA) || l.includes(OTHER))).join(' | '));
       t('…positive control: every answer served carried the marker and the id, the request carried the id to the platform — where it belongs — and the generic row printer, given the same answer, WOULD print both', [swept.every(({ answers }) => JSON.stringify(answers).includes('ADVISORY MARKER') && JSON.stringify(answers).includes(GHSA)), landed.seen.some((s) => s.call === A_GET), resultOf({}, served.json).includes('ADVISORY MARKER') && resultOf({}, served.json).includes(GHSA)], [true, true, true]);

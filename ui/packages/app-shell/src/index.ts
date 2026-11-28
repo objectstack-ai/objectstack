@@ -323,7 +323,7 @@ export { AppContent as DefaultAppContent } from './console/AppContent.js';
 export { MarketplacePage } from './console/marketplace/MarketplacePage.js';
 export { MarketplacePackagePage } from './console/marketplace/MarketplacePackagePage.js';
 export { LoginPage as DefaultLoginPage } from './console/auth/LoginPage.js';
-export { signInRefusalMessages } from './console/auth/signInRefusalMessages.js';
+export { signInRefusalMessages, passwordDoorRefusalMessages } from './console/auth/signInRefusalMessages.js';
 export { RegisterPage as DefaultRegisterPage } from './console/auth/RegisterPage.js';
 export {
   signUpCaptchaFailedMessage,
@@ -411,9 +411,8 @@ export {
   type ChatDockControl,
 } from './layout/chatDockControl.js';
 export type { ChatDockTarget } from './layout/chatDockTarget.js';
-// objectstack#36999 — the one setter every entry point pins a record through
-// (the page chip's pin, the record drawer, the `ask_ai` action); chat-free.
-export { setChatFocus, type ChatFocus } from './layout/chatFocus.js';
+// objectstack#36999 — the record a conversation is pinned to; chat-free.
+export type { ChatFocus } from './layout/chatFocus.js';
 // Conversation-history hydration helpers — reused by the public read-only
 // share page (`/s/:token`) so a shared transcript renders identically to the
 // live chat (tool cards included) instead of dumping raw envelopes.
@@ -617,6 +616,12 @@ export {
 // author was last in, else the package list. A host that declares the
 // `/studio` routes mounts it as their index.
 export { StudioEntryRedirect } from './views/studio-design/StudioEntryRedirect.js';
+// objectstack#36909 — a retired pillar address (`/studio/<package>`,
+// `/studio/<package>/data`, `/automations`, `/access`, `/interfaces`,
+// `/studio/~org/...`) lands on the page that replaced it in one redirect. A
+// host that declares the `/studio` routes mounts it on `:packageId` and
+// `:packageId/:tab`, with the builder as its children.
+export { StudioPillarRedirect } from './views/studio-design/StudioPillarRedirect.js';
 // The capability set that host's Studio entry gate read, provided around the
 // `/studio` subtree so every Studio exit that names no package lands where the
 // principal may go (Setup → Packages, else the "All metadata" area).
@@ -631,11 +636,10 @@ export {
 // `/studio` routes reads the reserved segment from here.
 export {
   STUDIO_ORG_SCOPE_SEGMENT,
-  STUDIO_ORG_SCOPE_PILLAR,
   studioOrgScopePath,
 } from './views/studio-design/studioScope.js';
-// Studio's "All metadata" area (objectstack ADR-0146 D1): per package beside
-// the pillars, at `/studio/<package>/metadata/*`, and across packages at the
+// Studio's "All metadata" area (objectstack ADR-0146 D1): per package, at
+// `/studio/<package>/metadata/*`, and across packages at the
 // reserved `/studio/~all/metadata/*`. A host that declares the `/studio` routes
 // reads the segments from here, and mounts the cross-package leg's area.
 export {
@@ -652,12 +656,16 @@ export { setupMetadataStudioPath } from './views/studio-design/setupMetadataRedi
 // face: where a host's legacy redirects that name no package land, now that
 // Studio has no home page.
 export { SETUP_PACKAGES_PATH } from './views/metadata-admin/packageSource.js';
+// objectstack#37565 — Setup → Access control → Positions and permissions: the
+// environment directory that left Studio's cross-package leg. A host's bare
+// `/studio/~all` route lands here in one hop, for whoever may open Setup
+// (`holdsSetupAccess`); anyone else keeps the cross-package leg.
+export { ACCESS_DIRECTORY_PATH, holdsSetupAccess } from './views/setup/accessDirectoryRef.js';
 // objectstack#36895 — the one builder of Studio addresses. A host that
 // declares the `/studio` routes, or links into them, spells every address
 // through these, never by hand (`studioAddress.guard.test.ts`).
 export {
   STUDIO_ROOT_PATH,
-  STUDIO_HOME_PILLAR,
   studioLandingPath,
   studioPackagePath,
 } from './views/studio-design/studioAddress.js';

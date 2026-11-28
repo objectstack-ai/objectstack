@@ -21,7 +21,7 @@ import React, { forwardRef, useCallback, useState } from 'react';
 import { ComponentRegistry } from '@object-ui/core';
 import type { ActionDef } from '@object-ui/core';
 import type { UIActionSchema } from '@object-ui/types';
-import { useAction, useDrawsAction, useRecordContext } from '@object-ui/react';
+import { useAction, useRecordContext } from '@object-ui/react';
 import { useCondition, toPredicateInput, usePredicateRecordContext } from '@object-ui/react';
 import { Button } from '../../ui';
 import { cn } from '../../lib/utils';
@@ -31,6 +31,7 @@ import { resolveIcon } from './resolve-icon';
 import { hasDeclaredVisibilityGate } from './visibility-gate';
 import { useAutoTriggerOnce } from './auto-trigger';
 import { readStaticParamValues } from './static-params';
+import { renderableLabel } from './renderable-label';
 import { toButtonVariant, toRunnerVariant } from './runner-variant';
 import { DisabledReasonTrigger, describedByWithReason, useDisabledReason } from './disabled-reason';
 import type { RendererHostProps } from '../../lib/renderer-host-props';
@@ -40,32 +41,6 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value != null && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined;
-}
-
-/** Components already warned about a non-string label, so each warns once. */
-const warnedNonStringLabel = new Set<string>();
-
-/**
- * The label this button may print: the contract's `label` is `z.string()`, and
- * a string is returned as it came. Anything else — typically an inline locale
- * map from metadata that never passed `validateComponentProps` — is returned as
- * `undefined`, so the button renders no text instead of throwing "Objects are
- * not valid as a React child" or printing `[object Object]`. The value is never
- * translated here: localization is the translation bundle's entry for the
- * component id, and a value the contract refuses is not given a meaning.
- * A development build warns once per component.
- */
-function renderableLabel(label: unknown, componentKey: string): string | undefined {
-  if (label == null || typeof label === 'string') return label ?? undefined;
-  if (process.env.NODE_ENV !== 'production' && !warnedNonStringLabel.has(componentKey)) {
-    warnedNonStringLabel.add(componentKey);
-    console.warn(
-      `[object-ui] action:button "${componentKey}" has a non-string label (${Array.isArray(label) ? 'array' : typeof label}); ` +
-        'the label was not rendered. The label must be a string: localize it through the translation bundle entry ' +
-        'pages.PAGE.components.COMPONENT_ID.label, not an inline locale map.',
-    );
-  }
-  return undefined;
 }
 
 /**
@@ -468,10 +443,7 @@ const ActionButtonRenderer = forwardRef<
     // everyone (objectui#3823). Reachable because `action:bar` bypasses
     // `SchemaRenderer` and spreads the whole member action onto this schema, so
     // this gate is the only one on that path. See `hasDeclaredVisibilityGate`.
-    // `ask_ai` is absent, not disabled, where no in-app assistant can take it (objectstack#37142).
-    const drawsAction = useDrawsAction();
     if (hasDeclaredVisibilityGate(schema.visible) && !isVisible) return null;
-    if (!drawsAction(schema)) return null;
 
     const button = (
       <Button
@@ -672,7 +644,7 @@ ComponentRegistry.register('button', ActionButtonRenderer, {
       type: 'array',
       of: 'string',
       description:
-        'The placements the action declares (`list_toolbar`, `list_item`, `record_header`, …). A `script` or `flow` action declared record-scoped (`list_item`, `record_header`, `record_more` or `record_section`) refuses to run when no record or single selection is in scope, instead of running without one',
+        'The placements the action declares (`list`, `record_row`, `record_page`, …). A `script` or `flow` action declared record-scoped (`record_row`, `record`, `record_page` or `record_section`) refuses to run when no record or single selection is in scope, instead of running without one',
     },
     {
       name: 'toast',

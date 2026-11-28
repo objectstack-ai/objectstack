@@ -73,8 +73,8 @@
  *     before the write (`SUB_ISSUE_FENCES` in `ops.mjs`). Both spend
  *     `issues: write`, so they ride any stroke with the other issue ops;
  *   - a stroke carrying `advisory_report`, `advisory_create`,
- *     `advisory_collaborators_add`, `advisory_versions` or `advisory_state`
- *     carries exactly that one action (each row's `alone`) — so a publish
+ *     `advisory_collaborators_add`, `advisory_versions`, `advisory_state` or
+ *     `advisory_severity` carries exactly that one action (each row's `alone`) — so a publish
  *     carries one advisory alone: its token carries
  *     `repository-advisories: write`. A report is `summary` and
  *     `description`, byte-capped, with an optional `severity` from GitHub's
@@ -91,7 +91,9 @@
  *     `disjointPackages`, refused by position, ⛔ never by name); or `advisory_state`,
  *     exactly `draft`, `closed` or `published` — `published` a value since the
  *     maintainer's ruling that the relay publishes, its move the executor's to
- *     fence. ⛔ A refusal names the key and the byte count and never echoes the
+ *     fence; `advisory_severity` names `ghsa_id` and `severity`, the report's
+ *     own enum of GitHub's four (`ops.mjs`, the row's section). ⛔ A refusal
+ *     names the key and the byte count and never echoes the
  *     value: a payload's text reaches a public run log, and a value in the
  *     wrong key may be an advisory's prose (`FIELDS`' `quiet`). Any other key —
  *     a `vulnerabilities`, a `state`, a `credits`, a `collaborating_users`, a
@@ -108,7 +110,10 @@
  *     its one spelling, a key a secret can be derived with
  *     (`advisoryReadKeyFailure` in `ops.mjs`), refused here before any
  *     request; a refusal names the key, the byte count and what the value
- *     failed to be, ⛔ never the value. Any other key — a `summary`, a
+ *     failed to be, ⛔ never the value. It may name `page` (1 to
+ *     `ADVISORY_READ_MAX_PAGES`, a quiet integer: a refusal never echoes it),
+ *     the one page of the answer its stroke seals (`ops.mjs`, "One page a
+ *     stroke"). Any other key — a `summary`, a
  *     `private_key`, a `state` — is refused by name. The fences on the READ —
  *     readable, the one named, a sender the gate admits — are the executor's,
  *     on its own GET (`ADVISORY_READ_FENCES` in `ops.mjs`);
@@ -161,6 +166,7 @@
  *      `client_payload`). Nothing was judged.
  */
 
+import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import process from 'node:process';
@@ -199,7 +205,7 @@ import {
   MAX_DEQUEUE_REASON_BYTES,
   RERUN_FAILED_RERUN_STATES,
   RERUN_FAILED_STATUS,
-  RERUN_FAILED_WORKFLOWS,
+  RERUN_FAILED_WORKFLOWS_BY_REPO,
   SESSION_SHAPE,
   SHA_SHAPE,
   STROKE_SCOPED_PERMISSIONS,
@@ -302,6 +308,12 @@ import {
   ADVISORY_NOTE_STATES,
   ADVISORY_REWRITE_FIELDS,
   ADVISORY_REWRITE_STATES,
+  ADVISORY_SEVERITY_FENCES,
+  ADVISORY_SEVERITY_STATES,
+  advisoryCvssVectorOf,
+  advisorySeverityFenceFailures,
+  advisorySeverityLandedText,
+  advisorySeverityReadBack,
   ADVISORY_SUMMARY_MAX_CHARS,
   advisoryRewriteFailure,
   advisoryRewriteFenceFailures,
@@ -323,8 +335,19 @@ import {
   advisoryReadFenceFailures,
   advisoryReadFenceText,
   advisoryReadKeyFailure,
-  advisoryReadLandedText,
-  advisoryReadOverCapText,
+  ADVISORY_READ_LANDED,
+  ADVISORY_READ_MAX_PAGES,
+  ADVISORY_READ_OVER_CAP,
+  ADVISORY_READ_PAGE_BYTES,
+  ADVISORY_READ_PAGE_CHUNK_BYTES,
+  ADVISORY_READ_PAGE_HEADER_BYTES,
+  ADVISORY_READ_PAGES_DISAGREE,
+  ADVISORY_READ_PAGES_MISSING,
+  ADVISORY_READ_PAGES_TORN,
+  advisoryReadAssemble,
+  advisoryReadPage,
+  advisoryReadPageOf,
+  advisoryReadPageSpans,
   advisoryReadParts,
   advisoryReadPlaintext,
   openAdvisoryRead,
@@ -358,6 +381,7 @@ import {
   failedJobNames,
   governedReviewRequests,
   rerunFailedFenceFailures,
+  rerunFailedWorkflows,
   rerunFailedFenceText,
   rerunFailedLandedText,
   rerunFailedPullNumber,
@@ -417,7 +441,10 @@ export function readEventPayload(env = process.env, read = (p) => readFileSync(p
 export function validateField(name, value, spec, where) {
   const at = `${where}.${name}`;
   if (spec.kind === 'int') {
-    if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) return `${at} must be a positive integer (a JSON number), got ${quote(value)}`;
+    // ⛔ A quiet int never echoes the value (`FIELDS`): it is described by its type and size. `max` caps it (a read's page).
+    const got = spec.quiet ? `${describeQuietly(value)} — not echoed` : quote(value);
+    if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) return `${at} must be a positive integer (a JSON number), got ${got}`;
+    if (spec.max !== undefined && value > spec.max) return `${at} must be at most ${spec.max}, got ${got}`;
     return null;
   }
   if (spec.kind === 'str') {
@@ -1161,13 +1188,16 @@ const SELF_TEST_BATTERIES = Object.freeze({
   "advisory_list: public_key alone — no state, page, cursor or query the caller can pass; a stroke of its own whose token alone carries repository-advisories READ under the read's sender gate; the listing page's one path shape per listed state; the next cursor taken only from one rel=next link on this API's collection and this state, in its closed shape; each page fenced; each advisory projected to five fields before the seal; the JSON padded to one constant sealed size, ten parts, whatever the count, and one more advisory than fits refused; the shared associated data, advisory_read's byte for byte; and no id, count, state or cursor in any sentence": 28,
   "advisory_note: ghsa_id and sealed_note alone — the note its own kind, ciphertext of a capped length in canonical base64url, refused before any request and never echoed or opened here; ONE PATCH of one advisory whose body is the executor's; a stroke of its own minting repository-advisories write and marked advisory_note=yes, EMPTY for every other; the workflow handing the relay's note key to the execute step for that stroke alone, and no artifact; the seal opening for its own request, action, advisory and key alone and never as a read; the key judged against the committed half; the fences, the description, the read-back and the keyed digest, printing no byte of either text": 22,
   "advisory_rewrite: ghsa_id and sealed_note alone — the note's field, seal, key and mark, so the workflow hands it the relay's note key unchanged; ONE PATCH of one advisory whose fields are the executor's; alone; a payload carrying no plaintext and no file key; the rewrite's own associated data, so a note never opens as a rewrite; the fences refusing a published or withdrawn advisory; the text judged, an empty description refused; the read-back and the round-trip keyed digest over the stored text, printing no byte of either field": 14,
+  "advisory_severity: ghsa_id and severity alone — severity the report's own quiet enum of GitHub's four, one copy; a missing or malformed id, a missing severity, a value outside the four and any other key each refused before any request, naming the key and echoing no value; ONE PATCH of one advisory whose body is exactly { severity }; alone; repository-advisories write minted for its stroke; the fences refusing a published or withdrawn advisory and one carrying a CVSS vector; the read-back landing only on the severity sent, and no sentence carrying the severity word": 17,
 });
 // Raised 11 → 12 with the run_rerun_failed battery, 12 → 13 with the hierarchy rows' battery, 13 → 15 with the event
 // file's battery and the advisory rows' battery, 15 → 16 with advisory_read's, 16 → 17 with mailbox_branch_delete's,
 // 17 → 18 with advisory_list's, 18 → 19 with pr_enqueue_front's: one battery, one row; 19 → 20 with the workflow
-// table's repository key; 20 → 21 with advisory_note's; 21 → 22 with pr_dequeue's; 22 → 23 with advisory_rewrite's.
-const SELF_TEST_BATTERY_FLOOR = 23;
+// table's repository key; 20 → 21 with advisory_note's; 21 → 22 with pr_dequeue's; 22 → 23 with advisory_rewrite's;
+// 23 → 24 with advisory_severity's.
+const SELF_TEST_BATTERY_FLOOR = 24;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
+const SEVERITY_BATTERY = "advisory_severity: ghsa_id and severity alone — severity the report's own quiet enum of GitHub's four, one copy; a missing or malformed id, a missing severity, a value outside the four and any other key each refused before any request, naming the key and echoing no value; ONE PATCH of one advisory whose body is exactly { severity }; alone; repository-advisories write minted for its stroke; the fences refusing a published or withdrawn advisory and one carrying a CVSS vector; the read-back landing only on the severity sent, and no sentence carrying the severity word";
 const REWRITE_BATTERY = "advisory_rewrite: ghsa_id and sealed_note alone — the note's field, seal, key and mark, so the workflow hands it the relay's note key unchanged; ONE PATCH of one advisory whose fields are the executor's; alone; a payload carrying no plaintext and no file key; the rewrite's own associated data, so a note never opens as a rewrite; the fences refusing a published or withdrawn advisory; the text judged, an empty description refused; the read-back and the round-trip keyed digest over the stored text, printing no byte of either field";
 
 const batteryCases = new Map();
@@ -1338,6 +1368,7 @@ export async function selfTest() {
       advisory_list: { public_key: READER.spki },
       advisory_note: { ghsa_id: GHSA, sealed_note: NOTE_SEALED },
       advisory_rewrite: { ghsa_id: GHSA, sealed_note: REWRITE_SEALED },
+      advisory_severity: { ghsa_id: GHSA, severity: 'high' },
     };
     t('every op in the table has a minimal shape this validator accepts', OP_NAMES.filter((op) => !validatePayload(one({ op, ...minimal[op] })).ok), []);
     t('…and the minimal-shape ledger names every op, no more and no less', Object.keys(minimal).sort(), [...OP_NAMES].sort());
@@ -1533,6 +1564,7 @@ export async function selfTest() {
       advisory_list: { public_key: READER.spki },
       advisory_note: { ghsa_id: GHSA, sealed_note: NOTE_SEALED },
       advisory_rewrite: { ghsa_id: GHSA, sealed_note: REWRITE_SEALED },
+      advisory_severity: { ghsa_id: GHSA, severity: 'high' },
     };
     const narrow = OP_NAMES.filter((op) => !OPS[op].secondRepo);
     t('transfer is the ONLY row that reaches a second repository', OP_NAMES.filter((op) => OPS[op].secondRepo), ['transfer']);
@@ -1575,7 +1607,7 @@ export async function selfTest() {
     t('an inputs key on a file whose entry is null is refused BY NAME — the relay sends none there', refuses(one(start({ inputs: { reason: true } })), `actions[0].inputs: ${FILE} declares no inputs`));
     t('⛔ a workflow_dispatch beside any other op is refused — the stroke carries that one action alone', refuses(fixturePayload({ actions: [start(), { op: 'comment', issue: 7, body: 'x' }] }), 'actions[1] is `comment` in a stroke that carries a `workflow_dispatch`'));
     t('⛔ two workflow_dispatch in one stroke are refused too', refuses(fixturePayload({ actions: [start(), start()] }), 'a stroke carries exactly ONE `workflow_dispatch` and nothing else'));
-    t('the only rows that travel alone or widen the token: pr_enqueue_front, pr_dequeue, workflow_dispatch, run_rerun_failed and the nine advisory rows (alone) and transfer (second repository)', [OP_NAMES.filter((op) => OPS[op].alone), OP_NAMES.filter((op) => OPS[op].secondRepo)], [['pr_enqueue_front', 'pr_dequeue', 'workflow_dispatch', 'run_rerun_failed', 'advisory_report', 'advisory_create', 'advisory_collaborators_add', 'advisory_versions', 'advisory_state', 'advisory_read', 'advisory_list', 'advisory_note', 'advisory_rewrite'], ['transfer']]);
+    t('the only rows that travel alone or widen the token: pr_enqueue_front, pr_dequeue, workflow_dispatch, run_rerun_failed and the ten advisory rows (alone) and transfer (second repository)', [OP_NAMES.filter((op) => OPS[op].alone), OP_NAMES.filter((op) => OPS[op].secondRepo)], [['pr_enqueue_front', 'pr_dequeue', 'workflow_dispatch', 'run_rerun_failed', 'advisory_report', 'advisory_create', 'advisory_collaborators_add', 'advisory_versions', 'advisory_state', 'advisory_read', 'advisory_list', 'advisory_note', 'advisory_rewrite', 'advisory_severity'], ['transfer']]);
     t('…and actions is spent by the workflow_dispatch and run_rerun_failed rows and NOTHING else — each of them alone in its stroke', [OP_NAMES.filter((op) => OPS[op].permission === 'actions'), OP_NAMES.filter((op) => OPS[op].permission === 'actions').every((op) => OPS[op].alone === true)], [['workflow_dispatch', 'run_rerun_failed'], true]);
     const plain = validatePayload(fixturePayload()).payload;
     const run = validatePayload(one(start())).payload;
@@ -1741,6 +1773,7 @@ export async function selfTest() {
       advisory_list: { public_key: READER.spki },
       advisory_note: { ghsa_id: GHSA, sealed_note: NOTE_SEALED },
       advisory_rewrite: { ghsa_id: GHSA, sealed_note: REWRITE_SEALED },
+      advisory_severity: { ghsa_id: GHSA, severity: 'high' },
     };
     const spendsNoActions = OP_NAMES.filter((op) => OPS[op].permission !== 'actions');
     t('…the ledger of ops spending no actions grant is every op but the two that do, no more and no less', [Object.keys(minimalOf).sort(), [...spendsNoActions].sort()], [[...spendsNoActions].sort(), [...spendsNoActions].sort()]);
@@ -1754,13 +1787,17 @@ export async function selfTest() {
     const mintsFromOutput = [...workflowText.matchAll(/^\s+permission-actions:\s*\$\{\{\s*steps\.validate\.outputs\.permission_actions\s*\}\}\s*$/gm)].length;
     t('⭐ ruling 3, no workflow edit: fleet-write.yml mints permission-actions from the validator\'s permission_actions output — the one input this row rides — and names neither this op nor its path', [mintsFromOutput, workflowText.includes('run_rerun_failed'), workflowText.includes('rerun-failed-jobs')], [1, false, false]);
     // The five fences on the run and its pull — the closed values, then each accepted and refused on the run's and the pull's own answers.
-    t('the fences on the run: the reviewed workflow list is exactly ci.yml and check-links.yml, frozen; the event pull_request; the attempt 1; completed with failure; and the read-back accepts queued and in_progress alone', [[...RERUN_FAILED_WORKFLOWS], Object.isFrozen(RERUN_FAILED_WORKFLOWS), RERUN_FAILED_EVENT, RERUN_FAILED_ATTEMPT, RERUN_FAILED_STATUS, RERUN_FAILED_CONCLUSION, [...RERUN_FAILED_RERUN_STATES], RERUN_FAILED_FENCES.map((f) => f.fence)], [['.github/workflows/ci.yml', '.github/workflows/check-links.yml'], true, 'pull_request', 1, 'completed', 'failure', ['queued', 'in_progress'], ['workflow', 'event', 'once', 'failed', 'head']]);
-    t('every listed workflow is a file on disk that runs on pull_request — so the list names a run the fences can accept', RERUN_FAILED_WORKFLOWS.map((p) => [p, existsSync(resolve(repoRoot, p)) && /^ {2}pull_request:/m.test(readFileSync(resolve(repoRoot, p), 'utf8'))]), RERUN_FAILED_WORKFLOWS.map((p) => [p, true]));
+    const HOTCRM = `${TARGET_OWNER}/hotcrm`;
+    t('the fences on the run: the reviewed workflow table is exactly objectstack ci.yml and check-links.yml and hotcrm link-check.yml, frozen at every level; the event pull_request; the attempt 1; completed with failure; and the read-back accepts queued and in_progress alone', [Object.entries(RERUN_FAILED_WORKFLOWS_BY_REPO).map(([r, ps]) => [r, [...ps]]), Object.isFrozen(RERUN_FAILED_WORKFLOWS_BY_REPO) && Object.values(RERUN_FAILED_WORKFLOWS_BY_REPO).every(Object.isFrozen), RERUN_FAILED_EVENT, RERUN_FAILED_ATTEMPT, RERUN_FAILED_STATUS, RERUN_FAILED_CONCLUSION, [...RERUN_FAILED_RERUN_STATES], RERUN_FAILED_FENCES.map((f) => f.fence)], [[[REPO, ['.github/workflows/ci.yml', '.github/workflows/check-links.yml']], [HOTCRM, ['.github/workflows/link-check.yml']]], true, 'pull_request', 1, 'completed', 'failure', ['queued', 'in_progress'], ['workflow', 'event', 'once', 'failed', 'head']]);
+    t('every repository the table keys is in the governed-repository roster, and one it does not key lists nothing', [Object.keys(RERUN_FAILED_WORKFLOWS_BY_REPO).filter((r) => !GOVERNED_REPOS.some((g) => g.slug === r)), [...rerunFailedWorkflows(`${TARGET_OWNER}/objectui`)], [...rerunFailedWorkflows(undefined)], [...rerunFailedWorkflows('__proto__')]], [[], [], [], []]);
+    const OWN_WORKFLOWS = rerunFailedWorkflows(REPO);
+    const runsOnPull = (text) => /^ {2}pull_request:/m.test(text);
+    t('every workflow this repository lists is a file on its disk that runs on pull_request — so the list names a run the fences can accept', OWN_WORKFLOWS.map((p) => [p, existsSync(resolve(repoRoot, p)) && runsOnPull(readFileSync(resolve(repoRoot, p), 'utf8'))]), OWN_WORKFLOWS.map((p) => [p, true]));
     // The read-only definition, read from each file after ci.yml (the op's own workflow): no secret but GITHUB_TOKEN, no
     // environment (no deploy), and a token that is read-only for every job — a top-level permissions block or one on each
     // job, and no write scope anywhere. Full-line comments are dropped first, so prose naming a scope is not read as one.
-    const readOnlyBreaches = (p) => {
-      const lines = readFileSync(resolve(repoRoot, p), 'utf8').split('\n').filter((l) => !/^\s*#/.test(l));
+    const readOnlyBreachesOf = (source) => {
+      const lines = source.split('\n').filter((l) => !/^\s*#/.test(l));
       const text = lines.join('\n');
       const jobsAt = lines.findIndex((l) => /^jobs:\s*$/.test(l));
       const jobLines = jobsAt < 0 ? [] : lines.slice(jobsAt + 1);
@@ -1773,7 +1810,28 @@ export async function selfTest() {
         !(/^permissions:/m.test(text) || (jobs > 0 && jobPermissions === jobs)) && 'a job whose token no permissions block covers',
       ].filter(Boolean);
     };
-    t('every listed workflow after ci.yml is READ-ONLY by its own file: no secret but GITHUB_TOKEN, no environment, a permissions block covering every job, no write scope', RERUN_FAILED_WORKFLOWS.slice(1).map((p) => [p, readOnlyBreaches(p)]), RERUN_FAILED_WORKFLOWS.slice(1).map((p) => [p, []]));
+    const readOnlyBreaches = (p) => readOnlyBreachesOf(readFileSync(resolve(repoRoot, p), 'utf8'));
+    t('every workflow this repository lists after ci.yml is READ-ONLY by its own file: no secret but GITHUB_TOKEN, no environment, a permissions block covering every job, no write scope', OWN_WORKFLOWS.slice(1).map((p) => [p, readOnlyBreaches(p)]), OWN_WORKFLOWS.slice(1).map((p) => [p, []]));
+    // Another repository's workflow is not on this disk. Its entry is admitted on a RECORDED copy of the file, vendored
+    // under scripts/fixtures/rerun-failed/ (a .txt, so no workflow or yml scanner reads it as this repository's), whose git blob id must equal the one read on that repository when it was admitted (the
+    // ops.mjs table names it). The copy is judged by the same definition. This proves the file AS ADMITTED — a later
+    // edit on that repository changes its blob and is not seen here; re-reading it is the reviewer's, on the next PR
+    // that touches the entry.
+    const RECORDED = {
+      [HOTCRM]: { '.github/workflows/link-check.yml': { copy: 'scripts/fixtures/rerun-failed/hotcrm.link-check.yml.txt', blob: 'f1e13112314af2d768ac9918915bf355a483704e' } },
+    };
+    const gitBlobId = (buf) => createHash('sha1').update(`blob ${buf.length}\0`).update(buf).digest('hex');
+    const recordedRead = (repo, p) => {
+      const rec = RECORDED[repo]?.[p];
+      if (!rec) return { path: p, recorded: false };
+      const buf = readFileSync(resolve(repoRoot, rec.copy));
+      const text = buf.toString('utf8');
+      return { path: p, recorded: true, blob: gitBlobId(buf) === rec.blob, pullRequest: runsOnPull(text), breaches: readOnlyBreachesOf(text) };
+    };
+    const otherRepos = Object.keys(RERUN_FAILED_WORKFLOWS_BY_REPO).filter((r) => r !== REPO);
+    t("every workflow another repository lists has a recorded copy whose git blob id is the one admitted, runs on pull_request, and is READ-ONLY by the same definition", otherRepos.map((r) => [r, rerunFailedWorkflows(r).map((p) => recordedRead(r, p))]), otherRepos.map((r) => [r, rerunFailedWorkflows(r).map((p) => ({ path: p, recorded: true, blob: true, pullRequest: true, breaches: [] }))]));
+    t('…the recorded copy can fail: its blob id moves with one byte, and the definition reads a write scope or a secret into it', [gitBlobId(Buffer.concat([readFileSync(resolve(repoRoot, RECORDED[HOTCRM]['.github/workflows/link-check.yml'].copy)), Buffer.from(' ')])) === RECORDED[HOTCRM]['.github/workflows/link-check.yml'].blob, readOnlyBreachesOf(readFileSync(resolve(repoRoot, RECORDED[HOTCRM]['.github/workflows/link-check.yml'].copy), 'utf8').replace('contents: read', 'contents: write')), readOnlyBreachesOf(readFileSync(resolve(repoRoot, RECORDED[HOTCRM]['.github/workflows/link-check.yml'].copy), 'utf8').replace("base-branch: 'main'", "base-branch: ${{ secrets.PAT }}"))], [false, ['a write scope'], ['secrets.PAT']]);
+    t('…the blob id is git\'s: the empty blob reads as git hash-object answers it', gitBlobId(Buffer.alloc(0)), 'e69de29bb2d1d6434b8b29ae775ad8c2e48c5391');
     t('…the definition can fail: ci.yml (turbo cache secrets), validate-deps.yml (issues write) and release.yml each breach it', ['.github/workflows/ci.yml', '.github/workflows/validate-deps.yml', '.github/workflows/release.yml'].map((p) => readOnlyBreaches(p).length > 0), [true, true, true]);
     // The measured run as its attempt 1 read before the maintainer re-ran it (run 39713789453; fields as the run endpoint answers them).
     // It ran on pull #25155's head; PULL is that pull's OWN answer (GET /pulls/25155), which the head fence reads — never the copy the run embeds.
@@ -1782,13 +1840,17 @@ export async function selfTest() {
     const MEASURED = { id: RUN, name: 'CI', path: '.github/workflows/ci.yml', event: 'pull_request', run_attempt: 1, status: 'completed', conclusion: 'failure', head_sha: HEAD, pull_requests: [{ number: 25155, head: { sha: HEAD } }] };
     const PULL = { number: 25155, state: 'open', head: { sha: HEAD } };
     // `fenced` takes ONE argument — it is passed to Array.map, whose index would otherwise land in the pull's place.
-    const fencedWith = (patch, pull) => rerunFailedFenceFailures({ ...MEASURED, ...patch }, pull).map((f) => f.fence);
+    const fencedOn = (repo, patch, pull) => rerunFailedFenceFailures({ ...MEASURED, ...patch }, pull, repo).map((f) => f.fence);
+    const fencedWith = (patch, pull) => fencedOn(REPO, patch, pull);
     const fenced = (patch) => fencedWith(patch, PULL);
-    t('accepted: the measured run passes all five fences — its head_sha is the current head of the pull it names, by that pull\'s own answer', [rerunFailedPullNumber(MEASURED), rerunFailedFenceFailures(MEASURED, PULL)], [25155, []]);
+    t('accepted: the measured run passes all five fences — its head_sha is the current head of the pull it names, by that pull\'s own answer', [rerunFailedPullNumber(MEASURED), rerunFailedFenceFailures(MEASURED, PULL, REPO)], [25155, []]);
     t('⛔ fence head, refused: a stale head (the pull was pushed to since), an answer for another pull, a run with no head_sha, and no pull answer at all — each naming the head fence alone', [fencedWith({}, { ...PULL, head: { sha: MOVED } }), fencedWith({}, { ...PULL, number: 25156 }), fenced({ head_sha: undefined }), fencedWith({}, null)], [['head'], ['head'], ['head'], ['head']]);
     t("⛔ fence head, refused: the run's EMBEDDED copy of the pull is never read — it agrees with head_sha, and the pull's own answer that moved on still refuses", [MEASURED.pull_requests[0].head.sha === MEASURED.head_sha, fencedWith({}, { ...PULL, head: { sha: MOVED } })], [true, ['head']]);
     t("⛔ fence head, refused by name: a run naming no pull request — pull_requests empty (a fork pull request's run), absent, or an entry with no number — and the sentence says so", [[], undefined, [{ head: { sha: HEAD } }]].map((pull_requests) => [rerunFailedPullNumber({ ...MEASURED, pull_requests }), fencedWith({ pull_requests }, null)]).concat([rerunFailedFenceText(rerunFailedFenceFailures({ ...MEASURED, pull_requests: [] }, null)).includes('fence `head`: the run reads "no pull_requests entry')]), [[null, ['head']], [null, ['head']], [null, ['head']], true]);
-    t('accepted: a run of each listed workflow passes all five fences — the list names runs the relay re-runs, check-links.yml among them', RERUN_FAILED_WORKFLOWS.map((path) => [path, rerunFailedFenceFailures({ ...MEASURED, path }, PULL)]), RERUN_FAILED_WORKFLOWS.map((path) => [path, []]));
+    const LISTED = Object.entries(RERUN_FAILED_WORKFLOWS_BY_REPO).flatMap(([repo, paths]) => paths.map((path) => [repo, path]));
+    t('accepted: a run of each listed workflow passes all five fences on the repository that lists it — check-links.yml and hotcrm link-check.yml among them', LISTED.map(([repo, path]) => [repo, path, rerunFailedFenceFailures({ ...MEASURED, path }, PULL, repo)]), LISTED.map(([repo, path]) => [repo, path, []]));
+    t('⛔ fence workflow, refused across repositories: objectstack\'s ci.yml and check-links.yml on hotcrm, hotcrm\'s link-check.yml on objectstack, ci.yml on a repository with no entry, and a run judged with no repository — each naming the workflow fence alone', [fencedOn(HOTCRM, { path: '.github/workflows/ci.yml' }, PULL), fencedOn(HOTCRM, { path: '.github/workflows/check-links.yml' }, PULL), fencedOn(REPO, { path: '.github/workflows/link-check.yml' }, PULL), fencedOn(`${TARGET_OWNER}/objectui`, {}, PULL), fencedOn(undefined, {}, PULL)], [['workflow'], ['workflow'], ['workflow'], ['workflow'], ['workflow']]);
+    t('…the workflow refusal quotes the path and the repository it was read on, and names the per-repository lists', [rerunFailedFenceText(rerunFailedFenceFailures({ ...MEASURED }, PULL, HOTCRM)).includes('".github/workflows/ci.yml on objectstack-ai/hotcrm"'), rerunFailedFenceText(rerunFailedFenceFailures({ ...MEASURED }, PULL, HOTCRM)).includes('objectstack-ai/hotcrm: .github/workflows/link-check.yml')], [true, true]);
     t('⛔ fence workflow, refused: another workflow, the bare file name, a ref-suffixed path, a missing path — each naming the workflow fence alone', [{ path: '.github/workflows/lint.yml' }, { path: 'ci.yml' }, { path: '.github/workflows/ci.yml@refs/heads/main' }, { path: undefined }].map(fenced), [['workflow'], ['workflow'], ['workflow'], ['workflow']]);
     t('⛔ fence event, refused: push, merge_group, schedule, release, workflow_dispatch and pull_request_target runs — each naming the event fence alone', ['push', 'merge_group', 'schedule', 'release', 'workflow_dispatch', 'pull_request_target'].map((event) => fenced({ event })), [['event'], ['event'], ['event'], ['event'], ['event'], ['event']]);
     t('⛔ fence once, refused: attempt 2, attempt 3, the string "1" and a missing attempt — each naming the once fence alone', [{ run_attempt: 2 }, { run_attempt: 3 }, { run_attempt: '1' }, { run_attempt: undefined }].map(fenced), [['once'], ['once'], ['once'], ['once']]);
@@ -1964,8 +2026,8 @@ export async function selfTest() {
   battery("the advisory rows: advisory_report, advisory_create, advisory_collaborators_add, advisory_versions and advisory_state — closed keys, a malformed id, package or versions entry refused before any request, a refusal that names the key and the byte count and never echoes a value, published reached by advisory_state alone, from draft alone and through the versions fence; one request each, the draft's and the versions' bodies naming no state and the two other PATCH bodies left to the executor; each a stroke of its own, repository-advisories write minted for it and EMPTY for every other; the bare collection reached by the draft's POST alone and every other security-advisories path refused; the fences, the transitions, the merge and the five read-backs, printing nothing of an answer but the id, the state, the logins and counts");
   {
     const REPO = `${TARGET_OWNER}/objectstack`;
-    // The nine rows spending repository-advisories: the five that write here, the two that read and the two sealed to the relay's note key (their own batteries below).
-    const ADVISORY_OPS = ['advisory_report', 'advisory_create', 'advisory_collaborators_add', 'advisory_versions', 'advisory_state', 'advisory_read', 'advisory_list', 'advisory_note', 'advisory_rewrite'];
+    // The ten rows spending repository-advisories: the five that write here, the two that read, the two sealed to the relay's note key and the severity (their own batteries below).
+    const ADVISORY_OPS = ['advisory_report', 'advisory_create', 'advisory_collaborators_add', 'advisory_versions', 'advisory_state', 'advisory_read', 'advisory_list', 'advisory_note', 'advisory_rewrite', 'advisory_severity'];
     const report = (extra = {}) => ({ op: 'advisory_report', summary: 'A short summary.', description: 'What, where, how to reproduce.', ...extra });
     const draft = (extra = {}) => ({ op: 'advisory_create', summary: 'A short summary.', description: 'What, where, how to reproduce.', packages: ['@objectstack/rest'], ...extra });
     const add = (extra = {}) => ({ op: 'advisory_collaborators_add', ghsa_id: GHSA, collaborators: ['os-dev-a'], ...extra });
@@ -1978,7 +2040,7 @@ export async function selfTest() {
     /** A second release line of the same package — a package may take one entry per line it was fixed on. */
     const LINE_17 = Object.freeze({ package: '@objectstack/rest', vulnerable_version_range: '>= 17.0.0, < 17.9.4', patched_versions: '17.9.4' });
     // The rows and their requests.
-    t('the rows: report takes summary and description, optionally severity and cwe_ids; the draft the same plus packages; the other three take ghsa_id with collaborators, versions — optionally drop — or advisory_state, the read ghsa_id with public_key, the listing public_key alone, and the note and the rewrite ghsa_id with sealed_note; all nine spend repository-advisories alone — the seven that write at write, the two that read at read — travel alone, reach no second repository and close no inputs', ADVISORY_OPS.map((op) => [OPS[op].required, OPS[op].optional, OPS[op].permission, OPS[op].grant ?? null, OPS[op].alsoSpends ?? null, OPS[op].alone, OPS[op].secondRepo ?? null, OPS[op].closedInputs ?? null]), [[['summary', 'description'], ['severity', 'cwe_ids'], 'repository-advisories', null, null, true, null, null], [['summary', 'description', 'packages'], ['severity', 'cwe_ids'], 'repository-advisories', null, null, true, null, null], [['ghsa_id', 'collaborators'], [], 'repository-advisories', null, null, true, null, null], [['ghsa_id', 'versions'], ['drop'], 'repository-advisories', null, null, true, null, null], [['ghsa_id', 'advisory_state'], [], 'repository-advisories', null, null, true, null, null], [['ghsa_id', 'public_key'], [], 'repository-advisories', 'read', null, true, null, null], [['public_key'], [], 'repository-advisories', 'read', null, true, null, null], [['ghsa_id', 'sealed_note'], [], 'repository-advisories', null, null, true, null, null], [['ghsa_id', 'sealed_note'], [], 'repository-advisories', null, null, true, null, null]]);
+    t('the rows: report takes summary and description, optionally severity and cwe_ids; the draft the same plus packages; the other three take ghsa_id with collaborators, versions — optionally drop — or advisory_state, the read ghsa_id with public_key — optionally page — the listing public_key alone, the note and the rewrite ghsa_id with sealed_note, and the severity ghsa_id with severity; all ten spend repository-advisories alone — the eight that write at write, the two that read at read — travel alone, reach no second repository and close no inputs', ADVISORY_OPS.map((op) => [OPS[op].required, OPS[op].optional, OPS[op].permission, OPS[op].grant ?? null, OPS[op].alsoSpends ?? null, OPS[op].alone, OPS[op].secondRepo ?? null, OPS[op].closedInputs ?? null]), [[['summary', 'description'], ['severity', 'cwe_ids'], 'repository-advisories', null, null, true, null, null], [['summary', 'description', 'packages'], ['severity', 'cwe_ids'], 'repository-advisories', null, null, true, null, null], [['ghsa_id', 'collaborators'], [], 'repository-advisories', null, null, true, null, null], [['ghsa_id', 'versions'], ['drop'], 'repository-advisories', null, null, true, null, null], [['ghsa_id', 'advisory_state'], [], 'repository-advisories', null, null, true, null, null], [['ghsa_id', 'public_key'], ['page'], 'repository-advisories', 'read', null, true, null, null], [['public_key'], [], 'repository-advisories', 'read', null, true, null, null], [['ghsa_id', 'sealed_note'], [], 'repository-advisories', null, null, true, null, null], [['ghsa_id', 'sealed_note'], [], 'repository-advisories', null, null, true, null, null], [['ghsa_id', 'severity'], [], 'repository-advisories', null, null, true, null, null]]);
     t('the fields: summary and description byte-capped strings — 1024 and the body cap; severity GitHub\'s four, quiet; cwe_ids a quiet capped list of CWE ids; ghsa_id its own kind; collaborators a quiet login list capped like assignees; advisory_state a quiet enum of draft, closed and published — by the maintainer\'s ruling no state is refused by name any more', [FIELDS.summary, FIELDS.description.max === FIELDS.body.max, [...FIELDS.severity.values], FIELDS.severity.quiet, [FIELDS.cwe_ids.kind, FIELDS.cwe_ids.max, FIELDS.cwe_ids.shape === CWE_ID_SHAPE, FIELDS.cwe_ids.quiet], FIELDS.ghsa_id, [FIELDS.collaborators.max === FIELDS.assignees.max, FIELDS.collaborators.itemMax === FIELDS.assignees.itemMax, FIELDS.collaborators.shape === LOGIN_SHAPE, FIELDS.collaborators.quiet], [[...FIELDS.advisory_state.values], FIELDS.advisory_state.quiet, Object.keys(FIELDS.advisory_state.named)]], [{ kind: 'str', max: MAX_ADVISORY_SUMMARY_BYTES }, true, ['critical', 'high', 'medium', 'low'], true, ['list', 10, true, true], { kind: 'ghsa' }, [true, true, true, true], [['draft', 'closed', 'published'], true, []]]);
     const filed = OPS.advisory_report.requests(report(), REPO);
     const filedFull = OPS.advisory_report.requests(report({ severity: 'high', cwe_ids: ['CWE-79', 'CWE-352'] }), REPO);
@@ -2106,7 +2168,7 @@ export async function selfTest() {
       return v.ok ? [outputLine(v.payload, 'permission_repository_advisories'), tokenPermissionsOf(v.payload)['repository-advisories'] ?? null] : `refused: ${v.errors.join(' | ')}`;
     };
     t('⛔ fence grant, refused side: every other op — each alone in its stroke, the actions strokes among them, and the stroke of all that share one token — writes an EMPTY permission_repository_advisories and mints no such grant', [others.filter((op) => JSON.stringify(advisoryLine([{ op, ...minimalOf[op] }])) !== JSON.stringify(['permission_repository_advisories=', null])), advisoryLine(others.filter((op) => !OPS[op].secondRepo && !OPS[op].alone).map((op) => ({ op, ...minimalOf[op] })))], [[], ['permission_repository_advisories=', null]]);
-    t('repository-advisories is spent by the nine rows and NOTHING else — as their permission, never as an alsoSpends', [OP_NAMES.filter((op) => OPS[op].permission === 'repository-advisories'), OP_NAMES.filter((op) => (OPS[op].alsoSpends ?? []).includes('repository-advisories'))], [ADVISORY_OPS, []]);
+    t('repository-advisories is spent by the ten rows and NOTHING else — as their permission, never as an alsoSpends', [OP_NAMES.filter((op) => OPS[op].permission === 'repository-advisories'), OP_NAMES.filter((op) => (OPS[op].alsoSpends ?? []).includes('repository-advisories'))], [ADVISORY_OPS, []]);
     const repoRoot = resolve(SELF_PATH, '../../../..');
     const workflowText = readFileSync(resolve(repoRoot, '.github/workflows/fleet-write.yml'), 'utf8');
     const mintsFromOutput = [...workflowText.matchAll(/^\s+permission-repository-advisories:\s*\$\{\{\s*steps\.validate\.outputs\.permission_repository_advisories\s*\}\}\s*$/gm)].length;
@@ -2125,7 +2187,7 @@ export async function selfTest() {
       }
       return OPS[op].requests(a, REPO).map((r) => ({ op, ...r }));
     });
-    t('⛔ …and the ONLY security-advisories requests any row makes are the report\'s POST, the draft\'s POST to the bare collection, the five PATCHes of one advisory, the read\'s GET of that one advisory and the listing\'s GET of the collection — whose pages the executor spells, in the listing shape alone', every.filter((r) => r.path.includes('security-advisories')).map((r) => `${r.op} ${r.verb} ${r.path}`), [`advisory_report POST /repos/${REPO}/security-advisories/reports`, `advisory_create POST /repos/${REPO}/security-advisories`, `advisory_collaborators_add PATCH /repos/${REPO}/security-advisories/${GHSA}`, `advisory_versions PATCH /repos/${REPO}/security-advisories/${GHSA}`, `advisory_state PATCH /repos/${REPO}/security-advisories/${GHSA}`, `advisory_read GET /repos/${REPO}/security-advisories/${GHSA}`, `advisory_list GET /repos/${REPO}/security-advisories`, `advisory_note PATCH /repos/${REPO}/security-advisories/${GHSA}`, `advisory_rewrite PATCH /repos/${REPO}/security-advisories/${GHSA}`]);
+    t('⛔ …and the ONLY security-advisories requests any row makes are the report\'s POST, the draft\'s POST to the bare collection, the six PATCHes of one advisory, the read\'s GET of that one advisory and the listing\'s GET of the collection — whose pages the executor spells, in the listing shape alone', every.filter((r) => r.path.includes('security-advisories')).map((r) => `${r.op} ${r.verb} ${r.path}`), [`advisory_report POST /repos/${REPO}/security-advisories/reports`, `advisory_create POST /repos/${REPO}/security-advisories`, `advisory_collaborators_add PATCH /repos/${REPO}/security-advisories/${GHSA}`, `advisory_versions PATCH /repos/${REPO}/security-advisories/${GHSA}`, `advisory_state PATCH /repos/${REPO}/security-advisories/${GHSA}`, `advisory_read GET /repos/${REPO}/security-advisories/${GHSA}`, `advisory_list GET /repos/${REPO}/security-advisories`, `advisory_note PATCH /repos/${REPO}/security-advisories/${GHSA}`, `advisory_rewrite PATCH /repos/${REPO}/security-advisories/${GHSA}`, `advisory_severity PATCH /repos/${REPO}/security-advisories/${GHSA}`]);
     // ⛔ published: reachable by no row — not as a value, not through any body.
     const everyValue = OP_NAMES.flatMap((op) =>
       [...OPS[op].required, ...OPS[op].optional]
@@ -2253,10 +2315,13 @@ export async function selfTest() {
     const derOf = (raw) => Buffer.concat([Buffer.from('302a300506032b656e032100', 'hex'), raw]).toString('base64');
     const PREFIX = 'MCowBQYDK2VuAyEA';
     // The row, its fields and its one request.
-    t('the row: ghsa_id and public_key, nothing optional; it spends repository-advisories at READ (its grant), travels alone, widens nothing else; public_key is its own kind and ghsa_id the existing one', [OPS.advisory_read.required, OPS.advisory_read.optional, OPS.advisory_read.permission, OPS.advisory_read.grant, OPS.advisory_read.alone, OPS.advisory_read.alsoSpends ?? null, OPS.advisory_read.secondRepo ?? null, FIELDS.public_key, FIELDS.ghsa_id], [['ghsa_id', 'public_key'], [], 'repository-advisories', 'read', true, null, null, { kind: 'x25519' }, { kind: 'ghsa' }]);
+    t('the row: ghsa_id and public_key, and page alone optional; it spends repository-advisories at READ (its grant), travels alone, widens nothing else; public_key is its own kind, ghsa_id the existing one, and page a quiet integer capped at the page count', [OPS.advisory_read.required, OPS.advisory_read.optional, OPS.advisory_read.permission, OPS.advisory_read.grant, OPS.advisory_read.alone, OPS.advisory_read.alsoSpends ?? null, OPS.advisory_read.secondRepo ?? null, FIELDS.public_key, FIELDS.ghsa_id, FIELDS.page], [['ghsa_id', 'public_key'], ['page'], 'repository-advisories', 'read', true, null, null, { kind: 'x25519' }, { kind: 'ghsa' }, { kind: 'int', max: ADVISORY_READ_MAX_PAGES, quiet: true }]);
     t("⚖ the sender gate, by the maintainer's ruling: ONE setting, target-write — write, maintain or admin on the target, the gate every other row keeps — on advisory_read and advisory_list, the two rows carrying one, whose grant stays read", [Object.keys(ADVISORY_READ_SENDER_GATES), OPS.advisory_read.senderGate, OP_NAMES.filter((op) => OPS[op].senderGate !== undefined), OPS.advisory_read.grant], [['target-write'], 'target-write', ['advisory_read', 'advisory_list'], 'read']);
     const asked = OPS.advisory_read.requests(read(), REPO);
-    t("its one request is a GET of one advisory's path — no body, no write — carrying the id and the key to the executor, and reaching no refused family", [asked.length, asked[0].verb, asked[0].path, 'body' in asked[0], asked[0].advisoryRead, ADVISORY_PATH_SHAPE.test(asked[0].path), REFUSED_PATH_FAMILIES.filter((re) => re.test(asked[0].path)).length], [1, 'GET', `/repos/${REPO}/security-advisories/${GHSA}`, false, { ghsaId: GHSA, publicKey: READER.spki }, true, 0]);
+    t("its one request is a GET of one advisory's path — no body, no write — carrying the id and the key to the executor, and reaching no refused family", [asked.length, asked[0].verb, asked[0].path, 'body' in asked[0], asked[0].advisoryRead, ADVISORY_PATH_SHAPE.test(asked[0].path), REFUSED_PATH_FAMILIES.filter((re) => re.test(asked[0].path)).length, OPS.advisory_read.requests(read({ page: 3 }), REPO)[0].advisoryRead.page], [1, 'GET', `/repos/${REPO}/security-advisories/${GHSA}`, false, { ghsaId: GHSA, publicKey: READER.spki, page: 1 }, true, 0, 3]);
+    // The page: a quiet integer, 1..ADVISORY_READ_MAX_PAGES — judged before any request, ⛔ never echoed.
+    const pageRefusals = [0, -1, 1.5, ADVISORY_READ_MAX_PAGES + 1, '2', null, [2], PROSE].map((page) => errorsOf(read({ page })));
+    t('⛔ a page that is not 1..ADVISORY_READ_MAX_PAGES is refused before any request — zero, negative, a fraction, one past the cap, a string, null, an array and prose — and NO refusal echoes the value; 1, 2 and the cap itself are accepted', [pageRefusals.map((e) => e.length === 1 && e[0].startsWith('actions[0].page must be')), pageRefusals.flat().filter((e) => e.includes(PROSE) || e.includes(`${ADVISORY_READ_MAX_PAGES + 1}`) || e.includes('1.5')), [1, 2, ADVISORY_READ_MAX_PAGES].map((page) => validatePayload(one(read({ page }))).ok)], [pageRefusals.map(() => true), [], [true, true, true]]);
     // The key: its one spelling, judged before any request.
     t('the key: X25519, 60 base64 characters of SPKI DER in one shape — and twenty fresh key pairs, as the seat makes them, each pass the whole judgment', [ADVISORY_READ_KEY_TYPE, ADVISORY_READ_PUBLIC_KEY_CHARS, READER.spki.length, ADVISORY_READ_PUBLIC_KEY_SHAPE.test(READER.spki), READER.spki.startsWith(PREFIX), Array.from({ length: 20 }, () => advisoryReadKeyFailure(keyPair().spki)).filter((why) => why !== null)], ['x25519', 60, 60, true, true, []]);
     const accepted = validatePayload(one(read()));
@@ -2277,7 +2342,7 @@ export async function selfTest() {
     t('⛔ …and NO refusal echoes the value, in whole or in part — it is described by its type and byte count, and what it failed to be', [echoes.length, errorsOf(read({ public_key: PROSE })), errorsOf(read({ public_key: 17 }))], [0, [`${KEY_REFUSAL}, base64 SPKI DER of exactly 60 characters — got a string of ${Buffer.byteLength(PROSE)} byte(s) that is not 60 characters long; it is refused here, before any request, and never echoed`], [`${KEY_REFUSAL}, base64 SPKI DER of exactly 60 characters — got number that is not a string; it is refused here, before any request, and never echoed`]]);
     const malformedIds = ['ghsa-abcd-2345-wxyz', 'GHSA-ABCD-2345-WXYZ', 'GHSA-abcd-2345', `${GHSA}/cve`, `../${GHSA}`, '', 17, null, PROSE];
     t("⛔ a malformed ghsa_id beside a valid key is refused before any request, naming the shape, and never echoed", [malformedIds.filter((ghsa_id) => !refuses(one(read({ ghsa_id })), "actions[0].ghsa_id must be one repository advisory's id")).length, errorsOf(read({ ghsa_id: PROSE })).some((e) => e.includes('ADVISORY PROSE'))], [0, false]);
-    const takes = `is not a key \`advisory_read\` takes (it takes ghsa_id, public_key)`;
+    const takes = `is not a key \`advisory_read\` takes (it takes ghsa_id, public_key, page)`;
     t('⛔ refused BY NAME beside a read: a private key, a key, the fields it would read, the keys of the other advisory rows, a state, a body and an issue — an id and a key, and nothing else', ['private_key', 'key', 'fields', 'summary', 'description', 'vulnerabilities', 'collaborators', 'advisory_state', 'state', 'body', 'issue', 'reveal'].filter((key) => !refuses(one(read({ [key]: key === 'issue' ? 7 : 'x' })), `actions[0].${key} ${takes}`)), []);
     t('⛔ refused: either required key missing — a key is never defaulted, nor an id', [refuses(one({ op: 'advisory_read', ghsa_id: GHSA }), 'actions[0].public_key is required'), refuses(one({ op: 'advisory_read', public_key: READER.spki }), 'actions[0].ghsa_id is required')], [true, true]);
     // Alone in its stroke, and the grant.
@@ -2340,7 +2405,34 @@ export async function selfTest() {
     const leaky = advisoryReadFenceFailures({ ghsaId: GHSA, answer: answer(advisory({ ghsa_id: 'GHSA-wxyz-2345-abcd', state: PROSE })), gate: PROSE });
     const leakyText = advisoryReadFenceText(leaky);
     t("⛔ a read's fence sentence names no advisory id — neither the one asked for nor the one answered — no state and no prose: another advisory is said to be one, and a gate that is prose is said to be unknown, never echoed", [leaky.map((f) => f.fence), [GHSA, 'GHSA-wxyz-2345-abcd', 'ADVISORY PROSE', 'draft'].filter((needle) => leakyText.includes(needle)), leakyText], [['advisory', 'sender'], [], 'fence `advisory`: the answer names another advisory, and the relay seals only for the advisory the action names, by its ghsa_id; fence `sender`: the row names no sender gate the table knows, so no read is sealed, and the relay seals only for a sender gate the table names']);
-    t("⛔ the call, the landed row and the over-cap sentence print counts and the id's placeholder — never an id", [advisoryReadCall(REPO), advisoryReadLandedText({ plaintextBytes: 812, sealedChars: 1164, parts: 1 }), advisoryReadOverCapText({ plaintextBytes: 31000, sealedChars: 41415 })], [`GET /repos/${REPO}/security-advisories/{ghsa_id}`, "sealed 812 byte(s) of the answer to the seat's one-time key — 1164 character(s) in 1 notice part(s), which only that seat's process opens", "the sealed answer is 41415 character(s) (31000 byte(s) of the answer), over the 40000 the run's notices carry (10 of 4000) — nothing was emitted; ⛔ the text never leaves another way, put the reading to the maintainer"]);
+    t("⛔ the call, the landed row and the over-cap sentence: the id's placeholder, and ONE sentence each — no count of the answer, no page number, never an id", [advisoryReadCall(REPO), ADVISORY_READ_LANDED, ADVISORY_READ_OVER_CAP, /\d/.test(ADVISORY_READ_LANDED.replace(`${ADVISORY_READ_MAX_SEALED_CHARS}`, '').replace(`${ADVISORY_READ_MAX_PARTS}`, '')), typeof ADVISORY_READ_LANDED, typeof ADVISORY_READ_OVER_CAP], [`GET /repos/${REPO}/security-advisories/{ghsa_id}`, "sealed one page of the answer to the seat's one-time key — 40000 character(s) in 10 notice part(s), which only that seat's process opens", `the answer needs more than the 64 pages a read is cut into (${ADVISORY_READ_PAGE_CHUNK_BYTES} bytes of it a page) — nothing was emitted; ⛔ the text never leaves another way, put the reading to the maintainer`, false, 'string', 'string']);
+    // ── One page a stroke: the page, the one length class, the join ──
+    const answerOf = (n) => JSON.stringify({ ghsa_id: GHSA, description: `${PROSE} 漢字🎉 ${'é—x'.repeat(n)}` });
+    const sizes = [answerOf(1), answerOf(9_000), answerOf(30_000), answerOf(200_000)];
+    const pageSets = sizes.map((text) => {
+      const spans = advisoryReadPageSpans(text);
+      return spans.map((_, k) => advisoryReadPage(text, k + 1));
+    });
+    t('the page: exactly the listing\'s 29,939 bytes — one header of fixed width, then its span, then spaces — and the chunk is what is left of it', [ADVISORY_READ_PAGE_BYTES, ADVISORY_READ_PAGE_BYTES === ADVISORY_LIST_PADDED_BYTES, ADVISORY_READ_PAGE_HEADER_BYTES, ADVISORY_READ_PAGE_CHUNK_BYTES, ADVISORY_READ_MAX_PAGES], [29939, true, 157, 29782, 64]);
+    t('⭐ ONE sealed length class: every page of an answer of any size — 1, 2, 7 and 41 pages — and a page past the last are each exactly 29,939 bytes and seal to exactly 40,000 characters in ten parts', [pageSets.map((set) => set.length), [...pageSets.flat(), advisoryReadPage(sizes[0], 2)].every((page) => Buffer.byteLength(page, 'utf8') === ADVISORY_READ_PAGE_BYTES && advisoryReadParts(sealAdvisoryRead({ plaintext: page, publicKey: READER.spki, aad }))?.length === ADVISORY_READ_MAX_PARTS)], [[1, 2, 7, 41], true]);
+    const spanned = sizes.map((text) => advisoryReadPageSpans(text));
+    t('the spans: contiguous from 0 to the end, none over the chunk, and none splitting a character — so every page is UTF-8 on its own', [spanned.every((spans, i) => spans[0].offset === 0 && spans.every((x, k) => k === 0 || x.offset === spans[k - 1].offset + spans[k - 1].length) && spans.at(-1).offset + spans.at(-1).length === Buffer.byteLength(sizes[i], 'utf8') && spans.every((x) => x.length > 0 && x.length <= ADVISORY_READ_PAGE_CHUNK_BYTES)), spanned[2].some((x) => x.length < ADVISORY_READ_PAGE_CHUNK_BYTES - 0 && x !== spanned[2].at(-1))], [true, true]);
+    const rejoined = pageSets.map((set) => advisoryReadAssemble(set.map(advisoryReadPageOf)).plaintext);
+    t('⭐ the join: each answer\'s pages, read back and joined, are the answer BYTE FOR BYTE — the 41-page one, CJK and an emoji among it, included — and in any order', [rejoined.map((x, i) => x === sizes[i]), advisoryReadAssemble([...pageSets[2]].reverse().map(advisoryReadPageOf)).plaintext === sizes[2]], [[true, true, true, true], true]);
+    const past = advisoryReadPageOf(advisoryReadPage(sizes[1], 5));
+    t('a page past the last is the header and the pad alone — length 0 at the end of the answer — and lands like any other', [past?.page, past?.pages, past?.length, past?.offset === Buffer.byteLength(sizes[1], 'utf8'), past?.chunk.length], [5, 2, 0, true, 0]);
+    const p2 = pageSets[1].map(advisoryReadPageOf);
+    const other = advisoryReadPageOf(advisoryReadPage(answerOf(9_001), 2));
+    t('⛔ the join refuses what is not one answer: a page missing, a page twice, a page of another answer (the advisory changed between strokes), and an empty set', [advisoryReadAssemble([p2[0]]).why, advisoryReadAssemble([p2[0], p2[0]]).why, advisoryReadAssemble([p2[0], other]).why, advisoryReadAssemble([]).why], [ADVISORY_READ_PAGES_MISSING, ADVISORY_READ_PAGES_MISSING, ADVISORY_READ_PAGES_DISAGREE, ADVISORY_READ_PAGES_MISSING]);
+    const page1 = pageSets[1][0];
+    const forge = (text) => advisoryReadPageOf(text);
+    t('⛔ a page is one shape: a byte short, a byte long, a pad that is not spaces, a header out of shape, a page past the cap and a span past the answer are each no page', [forge(page1.slice(0, -1)), forge(`${page1} `), forge(`${page1.slice(0, -1)}x`), forge(page1.replace('fleet-write advisory_read page=', 'fleet-write advisory_read page:')), forge(page1.replace('page=001/002', 'page=065/065')), forge(page1.replace(/bytes=\d{9}/, 'bytes=000000001'))], [null, null, null, null, null, null]);
+    const opsHeader = readFileSync(new URL('./ops.mjs', import.meta.url), 'utf8');
+    const headerEnd = opsHeader.indexOf('\n */\n');
+    t("⛔ the ONE place the length class does not hold is stated in the row's header and pinned here: each page is its own run, so the run list counts an answer's pages — and the header names the measured caps it chose pages by, with their sources", ['⛔ The length class holds on every LINE, not on the run list', 'a reader\n * of the run list can count an answer\'s pages', '`_maxCountPerIssueType = 10`', '`docs/problem-matchers.md`: 50 annotations a job', 'the platform\'s largest advisory answer is UNVERIFIED'].map((needle) => { const at = opsHeader.indexOf(needle); return at > 0 && at < headerEnd; }), [true, true, true, true, true]);
+    const huge = JSON.stringify({ description: 'x'.repeat(ADVISORY_READ_MAX_PAGES * ADVISORY_READ_PAGE_CHUNK_BYTES) });
+    const edge = 'x'.repeat(ADVISORY_READ_MAX_PAGES * ADVISORY_READ_PAGE_CHUNK_BYTES);
+    t('⛔ the over-cap edge: an answer of exactly 64 full pages is read; one byte over, and every page of it is refused — no page is cut from an answer over the limit', [advisoryReadPageSpans(edge).length, advisoryReadPage(edge, ADVISORY_READ_MAX_PAGES) !== null, advisoryReadPage(`${edge}x`, 1), advisoryReadPage(huge, 1), advisoryReadPage(huge, ADVISORY_READ_MAX_PAGES), advisoryReadPage(sizes[0], 0), advisoryReadPage(sizes[0], ADVISORY_READ_MAX_PAGES + 1)], [64, true, null, null, null, null, null]);
     // Positive control for the key refusals: the public half of a real pair parses back to the same key.
     t('…positive control: the key a seat sends is the public half of its pair, byte for byte', createPublicKey({ key: Buffer.from(READER.spki, 'base64'), format: 'der', type: 'spki' }).export({ format: 'der', type: 'spki' }).toString('base64'), READER.spki);
   }
@@ -2638,6 +2730,59 @@ export async function selfTest() {
     t('⛔ the landed row: the id, the state, each field\'s byte counts and the keyed digest — no byte of any text', [landed, landed.includes(MARKER)], [`${GHSA} · state draft · replaced the summary (40 → 30 bytes) and the description (900 → 600 bytes), read back byte for byte · keyed digest ${sealedDigest}`, false]);
   }
 
+  // ── advisory_severity: the one row that sets an advisory's severity — no prose, so nothing sealed ─────────────────
+  battery(SEVERITY_BATTERY);
+  {
+    const REPO = `${TARGET_OWNER}/objectstack`;
+    // Spaces and punctuation: prose, never a severity's, an id's or a state's shape.
+    const MARKER = 'ADVISORY SEVERITY MARKER, in the wrong key';
+    const grade = (extra = {}) => ({ op: 'advisory_severity', ghsa_id: GHSA, severity: 'high', ...extra });
+    const one = (action) => fixturePayload({ actions: [action] });
+    const errorsOf = (action) => validatePayload(one(action)).errors;
+    const WORD = /\b(?:critical|high|medium|low)\b/;
+    // The op table's closed shape.
+    t("the row: ghsa_id and severity, nothing optional; repository-advisories at write (no grant of its own), alone, the stroke's target-write gate, no second repository, no alsoSpends, no closed inputs, no disjoint packages", [OPS.advisory_severity.required, OPS.advisory_severity.optional, OPS.advisory_severity.permission, OPS.advisory_severity.grant ?? null, OPS.advisory_severity.alone, OPS.advisory_severity.senderGate ?? null, OPS.advisory_severity.secondRepo ?? null, OPS.advisory_severity.alsoSpends ?? null, OPS.advisory_severity.closedInputs ?? null, OPS.advisory_severity.disjointPackages ?? null], [['ghsa_id', 'severity'], [], 'repository-advisories', null, true, null, null, null, null, null]);
+    t("⭐ the severity field is the report's and the draft's own — ONE copy of GitHub's four (ADVISORY_SEVERITIES, the enum itself), a quiet closed enum; the three rows taking it are the report, the draft and this row", [FIELDS.severity.kind, FIELDS.severity.values === ADVISORY_SEVERITIES, [...ADVISORY_SEVERITIES], FIELDS.severity.quiet, OP_NAMES.filter((op) => [...OPS[op].required, ...OPS[op].optional].includes('severity'))], ['enum', true, ['critical', 'high', 'medium', 'low'], true, ['advisory_report', 'advisory_create', 'advisory_severity']]);
+    const reqs = ADVISORY_SEVERITIES.map((severity) => OPS.advisory_severity.requests(grade({ severity }), REPO));
+    t("⭐ ONE PATCH of one advisory's path per action, whose body is exactly { severity } — the value sent and nothing else, no state, no vector, no prose — and the id with the severity for the executor's fences and read-back; no refused family reaches it", reqs.map((r) => [r.length, r[0].verb, r[0].path, Object.keys(r[0].body), r[0].body.severity, r[0].advisorySeverity, REFUSED_PATH_FAMILIES.filter((re) => re.test(r[0].path)).length]), ADVISORY_SEVERITIES.map((severity) => [1, 'PATCH', `/repos/${REPO}/security-advisories/${GHSA}`, ['severity'], severity, { ghsaId: GHSA, severity }, 0]));
+    const accepted = ADVISORY_SEVERITIES.map((severity) => validatePayload(one(grade({ severity }))));
+    t('accepted: each of the four severities, normalised to exactly what was sent', accepted.map((v) => [v.ok, v.payload?.actions[0]]), ADVISORY_SEVERITIES.map((severity) => [true, grade({ severity })]), accepted.flatMap((v) => v.errors).join(' | '));
+    // One refusal per bad input, each naming the key — ⛔ never the value.
+    t('⛔ refused: a missing ghsa_id and a missing severity, each by name — never defaulted', [errorsOf({ op: 'advisory_severity', severity: 'high' }), errorsOf({ op: 'advisory_severity', ghsa_id: GHSA })], [['actions[0].ghsa_id is required by `advisory_severity`'], ['actions[0].severity is required by `advisory_severity`']]);
+    const malformed = ['ghsa-abcd-2345-wxyz', 'GHSA-ABCD-2345-WXYZ', 'GHSA-abcd-2345', `${GHSA}/cve`, `../${GHSA}`, 'CVE-2026-12345', '', 17, null, [GHSA]];
+    t("⛔ a malformed ghsa_id is refused before any request, naming the id's shape", malformed.filter((ghsa_id) => !refuses(one(grade({ ghsa_id })), "actions[0].ghsa_id must be one repository advisory's id")).map(String), []);
+    const outside = [MARKER, 'HIGH', 'Critical', 'moderate', 'none', 'informational', ' high', '', 7, null, ['high'], { level: 'high' }];
+    const outsideErrors = outside.map((severity) => errorsOf(grade({ severity })));
+    t("⛔ a value outside the four is refused BY THE KEY'S NAME, listing the four and echoing nothing of the value: prose carrying the marker, an upper-case or capitalised word, words of other severity scales (moderate, none, informational), a padded word, empty, a number, null, a list and an object", [outsideErrors.map((e) => e.length === 1 && e[0].startsWith('actions[0].severity must be one of "critical", "high", "medium", "low", got ') && e[0].endsWith('— not echoed')), outsideErrors.flat().some((e) => /SEVERITY MARKER|HIGH|Critical|moderate|informational/.test(e))], [outside.map(() => true), false]);
+    const takes = 'is not a key `advisory_severity` takes (it takes ghsa_id, severity)';
+    const extras = ['cvss_vector_string', 'cvss', 'cvss_severities', 'state', 'advisory_state', 'summary', 'description', 'vulnerabilities', 'cwe_ids', 'credits', 'collaborators', 'sealed_note', 'public_key', 'body', 'issue'];
+    t('⛔ any other key is refused BY NAME, the value never echoed: a CVSS vector, cvss, cvss_severities, a state, advisory_state, a summary, a description, vulnerabilities, cwe_ids, credits, collaborators, a sealed note, a public key, a body and an issue — an id and a severity, and nothing that carries prose, a vector or a move', [extras.filter((key) => !refuses(one(grade({ [key]: MARKER })), `actions[0].${key} ${takes}`)), extras.some((key) => errorsOf(grade({ [key]: MARKER })).some((e) => e.includes('SEVERITY MARKER')))], [[], false]);
+    // Alone, and its grant.
+    t('⛔ fence alone, refused: beside a comment, beside another advisory row, and two severities — each naming the action that does not belong; accepted alone', [refuses(fixturePayload({ actions: [grade(), { op: 'comment', issue: 7, body: 'x' }] }), 'actions[1] is `comment` in a stroke that carries a `advisory_severity`'), refuses(fixturePayload({ actions: [grade(), { op: 'advisory_state', ghsa_id: GHSA, advisory_state: 'draft' }] }), 'in a stroke that carries a `advisory_severity`'), refuses(fixturePayload({ actions: [grade(), grade({ severity: 'low' })] }), 'a stroke carries exactly ONE `advisory_severity` and nothing else'), strokeErrors(REPO, [grade()])], [true, true, true, []]);
+    const stroke = accepted[1].payload;
+    t('⭐ fence grant: its stroke mints the five literal grants plus repository-advisories WRITE for ONE repository — never actions, never the note key', stroke ? [tokenPermissionsOf(stroke), tokenRepositoriesOf(stroke), outputLine(stroke, 'permission_repository_advisories'), outputLine(stroke, 'permission_actions'), outputLine(stroke, 'advisory_note')] : 'refused', [{ issues: 'write', 'pull-requests': 'write', contents: 'write', workflows: 'write', metadata: 'read', 'repository-advisories': 'write' }, [REPO], 'permission_repository_advisories=write', 'permission_actions=', 'advisory_note=']);
+    // The fences, judged on the executor's own GET — pure here.
+    const answer = (json, status = 200) => ({ status, json: { ghsa_id: GHSA, state: 'draft', severity: 'low', summary: MARKER, description: MARKER, cvss: null, cvss_severities: null, ...json } });
+    const fence = (a) => advisorySeverityFenceFailures({ ghsaId: GHSA, answer: a, from: ADVISORY_SEVERITY_STATES }).map((f) => f.fence);
+    t('the states are triage, draft and closed, frozen; the fences are ADVISORY_FENCES then cvss', [[...ADVISORY_SEVERITY_STATES], Object.isFrozen(ADVISORY_SEVERITY_STATES), ADVISORY_SEVERITY_FENCES.map((f) => f.fence)], [['triage', 'draft', 'closed'], true, [...ADVISORY_FENCES.map((f) => f.fence), 'cvss']]);
+    const noVector = [{}, { cvss: undefined, cvss_severities: undefined }, { cvss: { vector_string: null, score: null } }, { cvss_severities: { cvss_v3: null, cvss_v4: null } }, { cvss_severities: { cvss_v3: { vector_string: null, score: null }, cvss_v4: { vector_string: null, score: null } } }];
+    t('⭐ accepted: a triage, a draft and a closed advisory carrying no vector — none answered, null, or a slot whose vector_string is null — pass every fence', [['triage', 'draft', 'closed'].map((state) => fence(answer({ state }))), noVector.map((extra) => fence(answer(extra)))], [[[], [], []], noVector.map(() => [])]);
+    t('⛔ fence state: a PUBLISHED advisory, a withdrawn one, none and an unknown state are refused there alone; another advisory at the advisory fence; a 404 at the read and every fence after it', [['published', 'withdrawn', undefined, 'archived'].map((state) => fence(answer({ state }))), fence(answer({ ghsa_id: 'GHSA-wxyz-2345-abcd' })), fence(answer({}, 404))], [[['state'], ['state'], ['state'], ['state']], ['advisory'], ['read', 'advisory', 'state', 'cvss']]);
+    const VECTOR = `CVSS:3.1/AV:N/AC:L/${MARKER}`;
+    const vectored = [{ cvss: { vector_string: VECTOR, score: 9.8 } }, { cvss_severities: { cvss_v3: { vector_string: VECTOR, score: 9.8 }, cvss_v4: null } }, { cvss_severities: { cvss_v3: null, cvss_v4: { vector_string: VECTOR, score: 9.3 } } }, { cvss: { vector_string: '', score: null } }];
+    const odd = [{ cvss: VECTOR }, { cvss: [VECTOR] }, { cvss: { vector_string: 9.8 } }, { cvss_severities: VECTOR }, { cvss_severities: { cvss_v3: 'x', cvss_v4: null } }];
+    t('⛔ fence cvss: a vector at cvss, at cvss_severities.cvss_v3 or at .cvss_v4 — a blank one too, failing closed — and a cvss or cvss_severities of a shape the platform does not declare each refuse at the cvss fence alone', [vectored.map((extra) => [fence(answer(extra)), advisoryCvssVectorOf(answer(extra).json)]), odd.map((extra) => [fence(answer(extra)), advisoryCvssVectorOf(answer(extra).json)])], [vectored.map(() => [['cvss'], 'set']), odd.map(() => [['cvss'], 'unreadable'])]);
+    const cvssText = advisoryFenceText(advisorySeverityFenceFailures({ ghsaId: GHSA, answer: answer(vectored[0]), from: ADVISORY_SEVERITY_STATES }));
+    const publishedText = advisoryFenceText(advisorySeverityFenceFailures({ ghsaId: GHSA, answer: answer({ state: 'published' }), from: ADVISORY_SEVERITY_STATES }));
+    t('…each refusal names the fence and what it read — the state, or that a vector is set — and no byte of the vector, the text or the severity', [publishedText, cvssText, [publishedText, cvssText].some((x) => x.includes('MARKER') || x.includes('CVSS:3.1') || WORD.test(x))], ['fence `state`: the advisory reads state published, and the relay writes only to an unpublished advisory — state triage or draft or closed; never published or withdrawn', "fence `cvss`: the advisory carries a CVSS vector, which calculates its severity, and the relay writes only to an advisory carrying no CVSS vector — the platform refuses a severity while one is set, and the severity of such an advisory stays the maintainer's to set", false]);
+    // The read-back, from the PATCH answer.
+    const back = (json, status = 200, sent = 'critical') => advisorySeverityReadBack({ ghsaId: GHSA, sent, answer: { status, json: { ghsa_id: GHSA, state: 'draft', severity: 'critical', ...json } } });
+    const backs = [back({}), back({ state: 'closed' }), back({ state: 'triage' }), back({ severity: 'high' }), back({ severity: null }), back({ severity: 'Critical' }), back({ state: 'published' }), back({ ghsa_id: 'GHSA-wxyz-2345-abcd' }), back({}, 422), advisorySeverityReadBack({ ghsaId: GHSA, sent: 'critical', answer: { status: 200, json: [MARKER] } })];
+    t('⭐ the read-back: the severity sent stored lands, in triage, draft and closed; another of the four, none, one of no declared shape, a published answer, another advisory, a refusal and an answer that is no advisory are each NO landing, saying which', backs.map((b) => [b.ok, b.why]), [[true, ''], [true, ''], [true, ''], [false, 'HTTP 200, but the answer stores another severity than the one sent'], [false, 'HTTP 200, but the answer stores no severity'], [false, 'HTTP 200, but the answer stores a severity of no declared shape'], [false, 'HTTP 200, but the answer reads state published, not triage, draft or closed'], [false, 'HTTP 200, but the answer names GHSA-wxyz-2345-abcd'], [false, 'HTTP 422'], [false, 'HTTP 200, but the answer is not an advisory, so its severity cannot be read back']]);
+    const landed = advisorySeverityLandedText({ ghsaId: GHSA, state: 'draft' });
+    t('⛔ the landed row and every read-back sentence carry the id, the state and statuses — never the severity word, which advisory_list seals', [landed, [landed, ...backs.map((b) => b.why)].filter((x) => WORD.test(x) || x.includes('MARKER'))], [`${GHSA} · state draft · severity set: the answer stores the one sent`, []]);
+  }
+
   // ── the floor, BEFORE the verdict ─────────────────────────────────────────
   const declared = Object.keys(SELF_TEST_BATTERIES);
   const floor = [];
@@ -2680,7 +2825,8 @@ export async function selfTest() {
       'three states walked on the platform\'s own cursor under a page cap, five fields each, padded to one sealed size and sealed the same way; ' +
       'and one that appends — advisory_note, its note sealed to the relay\'s own key, judged by shape and never opened or echoed here, ' +
       'the key reaching the execute step for that stroke alone; and one that replaces — advisory_rewrite, an unpublished ' +
-      "advisory's summary and description sealed through the note's own path and mark, never opened or echoed here.",
+      "advisory's summary and description sealed through the note's own path and mark, never opened or echoed here; " +
+      "and one that grades — advisory_severity, an unpublished advisory's severity from GitHub's four alone, refused while a CVSS vector is set, the word printed nowhere.",
   );
   selfTestReachedVerdict = true;
   return 0;
