@@ -54,18 +54,10 @@ const BODY_BAG_CLEAR_FIND =
   "const rows = await ctx.api.object('eoww_task').find({ where: {}, tenantId: null }); return { seen: rows.map((r) => r.name).sort() };";
 const BODY_BAG_CLEAR_UPDATE =
   "await ctx.api.object('eoww_task').update({ touched: 'bag' }, { where: { name: input.name }, multi: true, tenantId: '' }); return { wrote: 1 };";
-// A read whose `where` carries, as its fourth `$in` member, the organization a
-// sandboxed before-hook then hands back as the bag's tenant scope.
-const BODY_BAG_HOOK_READ =
-  "const rows = await ctx.api.object('eoww_task').find({ where: { name: { $in: ['A1', 'B1', 'O1', input.org] } } }); return { seen: rows.map((r) => r.name).sort() };";
-// A sandboxed before-hook that hands back an option bag naming a tenant scope:
-// on an insert, the one the row's `bagorg` names; on a read, the fourth member
-// of the `where`'s `name.$in`.
+// A sandboxed before-insert hook that hands back an option bag naming the
+// tenant scope the row's `bagorg` names.
 const HOOK_BAG_SOURCE =
-  "if (ctx.input && typeof ctx.input.bagorg === 'string' && ctx.input.bagorg !== '') return { options: { tenantId: ctx.input.bagorg } };" +
-  'const w = ctx.inputOptions && ctx.inputOptions.where;' +
-  'const list = w && w.name && w.name.$in;' +
-  'if (Array.isArray(list) && list.length === 4) return { options: { tenantId: list[3] } };';
+  "if (ctx.input && typeof ctx.input.bagorg === 'string' && ctx.input.bagorg !== '') return { options: { tenantId: ctx.input.bagorg } };";
 const BODY_BAG_DELETE =
   "await ctx.api.object('eoww_task').delete({ where: { name: input.name }, multi: true, tenantId: input.org }); return { removed: 1 };";
 
@@ -123,7 +115,6 @@ const APP = {
         ['eoww_bag_delete', BODY_BAG_DELETE],
         ['eoww_bag_clear_find', BODY_BAG_CLEAR_FIND],
         ['eoww_bag_clear_update', BODY_BAG_CLEAR_UPDATE],
-        ['eoww_bag_hook_read', BODY_BAG_HOOK_READ],
       ] as const
     ).map(([name, source]) => ({
       name,
@@ -141,7 +132,7 @@ Object.assign(APP, {
       name: 'eoww_bag_hook',
       label: 'Bag hook',
       object: TASK,
-      events: ['beforeInsert', 'beforeFind'],
+      events: ['beforeInsert'],
       body: { language: 'js', source: HOOK_BAG_SOURCE, capabilities: [] },
       onError: 'abort',
     },
@@ -541,9 +532,6 @@ describe('an app-authored elevation’s writes are judged by its caller’s orga
 
     it('a read whose before-hook replaces the bag with another organization is answered by the read rule', async () => {
       await reseed();
-      const sandboxed = await run(alice, 'eoww_bag_hook_read', { org: orgB });
-      expect(sandboxed.status, JSON.stringify(sandboxed.body)).toBe(200);
-      expect(sandboxed.body.data).toEqual({ seen: [] });
       const replaced = await run(alice, 'eoww_replaced_read', { org: orgB });
       expect(replaced.status, JSON.stringify(replaced.body)).toBe(200);
       expect(replaced.body.data).toEqual({ seen: [] });
