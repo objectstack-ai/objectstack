@@ -15,9 +15,11 @@
  * `approval-requested` whatever became of the item since. Before this, a card
  * whose item had lapsed kept Approve and Reject until someone pressed one and
  * met the lapse `409`. Now `useHitlInChat` reads each awaiting card's row once
- * (`GET …/pending-actions/:id`, the endpoint the inbox reads): a lapsed row
+ * (`GET …/pending-actions/:id`, the item read `@objectstack/client`'s
+ * `pendingActions.get` uses): a lapsed row
  * reads Expired, a row a person rejected reads as that rejection, and anything
- * else, or no answer, leaves the buttons.
+ * else, or no answer, leaves the buttons. A press made while the read is still
+ * out stands when the read lands.
  *
  * The hook and the card run together and the assertions are on what a person
  * sees. Rendered in zh: 已过期 comes only from the pack.
@@ -26,7 +28,7 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
 import { ChatbotEnhanced } from '../ChatbotEnhanced';
 import { uiMessagesToChatMessages } from '../mapMessages';
@@ -131,6 +133,48 @@ describe('a restored chat approval card reads where its pending action settled (
     expect(strip).toHaveTextContent('Rejected: lapsed');
     expect(strip).not.toHaveTextContent(ZH_EXPIRED);
     expect(screen.queryByText('APPROVE')).not.toBeInTheDocument();
+  });
+
+  it('keeps a press made while the read is still out, when the read then answers lapsed', async () => {
+    // The row read is held open; the decision answers at once.
+    let answerRead: (r: Response) => void = () => {};
+    const heldRead = new Promise<Response>((resolve) => {
+      answerRead = resolve;
+    });
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'GET') return heldRead;
+      if (init?.method === 'POST' && url.endsWith('/pending-actions/pa_9/approve')) {
+        return { ok: true, status: 200, text: async () => JSON.stringify({ status: 'executed', result: { ok: true } }) } as Response;
+      }
+      throw new Error(`unexpected ${init?.method} ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    renderZh();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByText('APPROVE'));
+    const strip = await screen.findByTestId('tool-decision');
+    await waitFor(() => expect(strip).toHaveAttribute('data-state', 'success'));
+    expect(strip).toHaveTextContent('Approved — action executed.');
+
+    // Only now does the read answer, with a lapsed row.
+    answerRead({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify(row({ status: 'rejected', rejection_reason: 'lapsed' })),
+    } as Response);
+    await heldRead;
+    await new Promise((r) => setTimeout(r, 0));
+
+    // The press stands: the late read did not turn the card Expired.
+    const after = screen.getByTestId('tool-decision');
+    expect(after).toHaveAttribute('data-state', 'success');
+    expect(after).toHaveTextContent('Approved — action executed.');
+    expect(after).not.toHaveTextContent(ZH_EXPIRED);
+    expect(fetchMock.mock.calls.map(([u, i]) => `${i?.method} ${u}`)).toEqual([
+      'GET /api/v1/ai/pending-actions/pa_9',
+      'POST /api/v1/ai/pending-actions/pa_9/approve',
+    ]);
   });
 
   it('leaves the buttons for a row still pending, and when the read gets no answer', async () => {

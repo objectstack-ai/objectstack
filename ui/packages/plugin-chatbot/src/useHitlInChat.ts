@@ -216,8 +216,9 @@ export function useHitlInChat(options: UseHitlInChatOptions): UseHitlInChatRetur
   // objectstack#38250 — a card restored from a saved conversation still says
   // `approval-requested`, whatever became of its pending action since: the
   // transcript is the proposal, not its outcome. So each awaiting card reads
-  // its row once, through the same pending-actions endpoint the inbox reads
-  // (`GET …/pending-actions/:id`), and settles where the row says it settled.
+  // its row once, through the pending-actions item read (`GET
+  // …/pending-actions/:id`, what `@objectstack/client`'s `pendingActions.get`
+  // reads), and settles where the row says it settled.
   const awaiting = React.useMemo(() => {
     const list: Array<{ toolCallId: string; pendingActionId: string }> = [];
     for (const msg of messages) {
