@@ -1,11 +1,11 @@
 ---
-'@objectstack/spec': patch
+'@objectstack/spec': minor
 ---
 
 fix(spec)!: retire the build-progress stream frame (`ai/build-progress.zod.ts`) — its reader and its producer are gone
 
 Clause-②: no (narrowing) — six published exports of `@objectstack/spec/ai` are removed
-Metadata-protocol: none
+Metadata-protocol: narrowed
 
 <!-- adr-0087: registered ai-build-progress-frame-retired -->
 
