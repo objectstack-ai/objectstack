@@ -155,7 +155,7 @@ describe('the chatbot hooks (plugin-chatbot) under a bearer-only session', () =>
     expect(sent.every((request) => request.authorization === `Bearer ${TOKEN}`)).toBe(true);
   });
 
-  it('useHitlInChat sends the in-chat approval with the stored bearer', async () => {
+  it('useHitlInChat reads the card’s row and sends the in-chat approval with the stored bearer', async () => {
     TokenStorage.set(TOKEN);
     const messages = [
       {
@@ -171,7 +171,11 @@ describe('the chatbot hooks (plugin-chatbot) under a bearer-only session', () =>
     await act(async () => {
       await result.current.decide('call_1', true);
     });
-    expect(sent).toEqual([{ path: `${AI}/pending-actions/pa_1/approve`, method: 'POST', ...withBearer }]);
+    // The awaiting card's row read (objectstack#38250) rides the same channel.
+    expect(sent).toEqual([
+      { path: `${AI}/pending-actions/pa_1`, method: 'GET', ...withBearer },
+      { path: `${AI}/pending-actions/pa_1/approve`, method: 'POST', ...withBearer },
+    ]);
     expect(result.current.decisions.call_1?.state).not.toBe('error');
   });
 

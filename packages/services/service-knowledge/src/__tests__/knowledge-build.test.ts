@@ -484,8 +484,35 @@ describe('the rebuild and index_status settings actions', () => {
     const entry = (after.details as { sources: KnowledgeIndexStatusEntry[] }).sources[0];
     expect(entry).toMatchObject({
       index: { state: 'current', due: false },
-      build: { status: 'done', progress: { discovered: 3, indexed: 3 }, result: { ok: true, indexed: 3 } },
+      build: {
+        status: 'done',
+        trigger: 'operator',
+        counts: { discovered: 3, indexed: 3, skipped: 0, failed: 0 },
+        // With no durable record composed, the answer this action gave before
+        // the record existed: this node's build record, `counts` beside it.
+        sourceId: 'kb',
+        progress: { discovered: 3, indexed: 3 },
+        result: { ok: true, indexed: 3 },
+      },
+      failures: { count: 0 },
     });
+  });
+
+  it('a rebuild that does not start answers ok with the build not-run, and index_status reports it, as before the durable record', async () => {
+    const db = makeEngine(ROWS);
+    const { adapter, calls } = makeAdapter();
+    const lock: KnowledgeBuildLock = { acquire: async () => null };
+    const { service } = makeService(db.engine, adapter, { lock });
+    service.registerSource(source());
+    const rebuild = knowledgeRebuildActionHandler(service);
+    const status = knowledgeIndexStatusActionHandler(service);
+
+    const started = await run(rebuild, { source: 'kb' });
+    expect(started).toMatchObject({ ok: true, details: { source: 'kb', build: { status: 'not-run', trigger: 'operator' } } });
+    expect(started.message).toContain('another node holds the build');
+    const entry = ((await run(status, { source: 'kb' })).details as { sources: KnowledgeIndexStatusEntry[] }).sources[0];
+    expect(entry?.build).toMatchObject({ sourceId: 'kb', status: 'not-run', progress: { pages: 0, discovered: 0 } });
+    expect(calls.beginBuild).toBe(0);
   });
 
   it('an operator rebuild walks a current source again, and skips what is unchanged', async () => {
