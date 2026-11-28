@@ -4249,6 +4249,18 @@ export interface OperationContext {
 }
 
 /**
+ * [ADR-0095 D1] The judgement {@link OperationContext.driverTenantScopeCheck}
+ * carries. `judge` receives the tenant keys the option bag carries when the
+ * engine builds a driver bag for the operation (called only when the bag
+ * carries at least one of them), and answers the keys the driver is to be
+ * handed in their place: the same, narrowed, or `undefined` for a key the
+ * operation's own scope is to fill. It refuses by throwing.
+ */
+export interface DriverTenantScopeCheck {
+  judge(asked: { tenantId?: unknown; tenantIds?: unknown }): { tenantId?: unknown; tenantIds?: unknown };
+}
+
+/**
  * [commit a016f08b8] The judgement {@link OperationContext.postHookWriteImageCheck}
  * carries, and the acknowledgement its installer reads back.
  *
@@ -4266,18 +4278,6 @@ export interface OperationContext {
  * way out knows its check did not happen, and says so loudly rather than
  * reading an unjudged write as an allowed one.
  */
-/**
- * [ADR-0095 D1] The judgement {@link OperationContext.driverTenantScopeCheck}
- * carries. `judge` receives the tenant keys the option bag carries when the
- * engine builds a driver bag for the operation (called only when the bag
- * carries at least one of them), and answers the keys the driver is to be
- * handed in their place: the same, narrowed, or `undefined` for a key the
- * operation's own scope is to fill. It refuses by throwing.
- */
-export interface DriverTenantScopeCheck {
-  judge(asked: { tenantId?: unknown; tenantIds?: unknown }): { tenantId?: unknown; tenantIds?: unknown };
-}
-
 export interface PostHookWriteImageCheck {
   evaluate(rows: readonly Record<string, unknown>[]): void | Promise<void>;
   honoured?: boolean;

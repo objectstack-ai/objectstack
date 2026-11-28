@@ -200,6 +200,25 @@ export function mergeDriverOptionsIntoHookView(
 }
 
 /**
+ * Does a bag's explicit `tenantId` / `tenantIds` ask for any organization the
+ * engine's own projection for the call (`tenantScope`) does not already
+ * scope to — or clear the key the projection fills? With no projection (an
+ * object outside the driver's tenant scope), any explicit key asks beyond it.
+ */
+function asksBeyondProjectedScope(
+  declared: Record<string, unknown>,
+  tenantScope: { tenantId: string; tenantIds?: string[] } | undefined,
+): boolean {
+  if (tenantScope === undefined) return true;
+  const projected = new Set<string>([tenantScope.tenantId, ...(tenantScope.tenantIds ?? [])]);
+  const inProjection = (id: unknown): boolean => typeof id === 'string' && projected.has(id);
+  const { tenantId, tenantIds } = declared;
+  if (tenantId !== undefined && !inProjection(tenantId)) return true;
+  if (tenantIds !== undefined && !(Array.isArray(tenantIds) && tenantIds.every(inProjection))) return true;
+  return false;
+}
+
+/**
  * Build the DriverOptions blob passed to every IDataDriver call.
  *
  * # The tenant read scope is the wall's verdict (ADR-0131 D8)
@@ -362,8 +381,17 @@ export function buildDriverOptions(
   // [ADR-0095 D1] An explicit tenant key is the caller's intent and wins below,
   // so where the operation carries a bound on it (an enforcement layer's
   // {@link OperationContext.driverTenantScopeCheck}), the bound judges the keys
-  // the bag carries NOW — after every before-hook, whatever bag it left.
-  if (scope.tenantScopeCheck && declared && (declared.tenantId !== undefined || declared.tenantIds !== undefined)) {
+  // the bag carries NOW — after every before-hook, whatever bag it left. Keys
+  // that ask for nothing beyond the scope the engine projects for this very
+  // call are not judged: they are what the engine itself fills into the hooks'
+  // view of the bag (`mergeDriverOptionsIntoHookView`), and a later build of
+  // the same operation reads them back from there.
+  if (
+    scope.tenantScopeCheck &&
+    declared &&
+    (declared.tenantId !== undefined || declared.tenantIds !== undefined) &&
+    asksBeyondProjectedScope(declared, tenantScope)
+  ) {
     const judged = scope.tenantScopeCheck.judge({ tenantId: declared.tenantId, tenantIds: declared.tenantIds });
     delete declared.tenantId;
     delete declared.tenantIds;

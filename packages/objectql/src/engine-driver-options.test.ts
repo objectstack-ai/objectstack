@@ -295,3 +295,42 @@ describe('an operation’s driver tenant-scope check judges the bag the driver i
     expect(find!.options!.tenantId).toBe('org_other');
   });
 });
+
+describe('the tenant keys the engine fills itself are not judged as the bag’s', () => {
+  const MEMBER: ExecutionContext = { userId: 'usr_1', tenantId: ORG, accessible_org_ids: [ORG, 'org_b'] } as unknown as ExecutionContext;
+
+  async function groupEngineWithRefusingCheck() {
+    const { engine, received } = await makeEngine();
+    engine.setTenancyPostureProvider(() => 'group');
+    const asked: unknown[] = [];
+    engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
+      opCtx.driverTenantScopeCheck = {
+        judge: (keys: Record<string, unknown>) => {
+          asked.push(keys);
+          throw Object.assign(new Error('refused'), { code: 'PERMISSION_DENIED', status: 403 });
+        },
+      };
+      await next();
+    });
+    return { engine, received, asked };
+  }
+
+  it('a bag-less by-id and predicate delete under group reach the driver, and the check is never asked', async () => {
+    const { engine, received, asked } = await groupEngineWithRefusingCheck();
+    const [a, b] = (await engine.insert('dopt_task', [{ title: 'a', status: 'x' }, { title: 'b', status: 'y' }], { context: MEMBER } as any)) as Array<
+      Record<string, unknown>
+    >;
+    await engine.delete('dopt_task', { where: { id: a!.id }, context: MEMBER } as any);
+    await engine.delete('dopt_task', { where: { status: 'y' }, multi: true, context: MEMBER } as any);
+    expect(received.some((c) => c.method === 'delete')).toBe(true);
+    expect(received.some((c) => c.method === 'deleteMany')).toBe(true);
+    expect(b).toBeDefined();
+    expect(asked).toEqual([]);
+  });
+
+  it('control: a bag that asks beyond the projected scope is still judged', async () => {
+    const { engine, asked } = await groupEngineWithRefusingCheck();
+    await expect(engine.find('dopt_task', { where: {}, tenantId: 'org_c', context: MEMBER } as any)).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
+    expect(asked).toEqual([{ tenantId: 'org_c', tenantIds: undefined }]);
+  });
+});
