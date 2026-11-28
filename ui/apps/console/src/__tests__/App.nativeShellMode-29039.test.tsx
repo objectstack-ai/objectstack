@@ -23,7 +23,7 @@
  */
 
 import { describe, expect, it, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, cleanup, act } from '@testing-library/react';
+import { render, screen, cleanup, act, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import {
   NATIVE_CONNECTION_REMOVED_EVENT,
@@ -200,7 +200,11 @@ describe('the Console in the mobile shell', () => {
     const events = installBridge();
     render(<App />);
     expect(await screen.findByTestId('login-page')).toBeInTheDocument();
-    expect(events).toEqual(['ready:login-page', 'route:/login']);
+    // The auth pages are lazy, so the first route commits after a chunk
+    // resolves and `ready()` / `routeChanged` run in that commit's passive
+    // effects, which can land after the DOM query above returns. Wait for the
+    // events; the `ready:` prefix still records what was on screen when it came.
+    await waitFor(() => expect(events).toEqual(['ready:login-page', 'route:/login']));
     expect(document.documentElement.getAttribute('data-os-native-shell')).toBe('android');
   });
 
@@ -216,7 +220,7 @@ describe('the Console in the mobile shell', () => {
     // The router pushed a history entry: an SPA move, not a document load.
     expect(window.location.pathname).toBe('/register');
     expect(window.history.length).toBe(before + 1);
-    expect(events).toEqual(['ready:login-page', 'route:/login', 'route:/register?from=push']);
+    await waitFor(() => expect(events).toEqual(['ready:login-page', 'route:/login', 'route:/register?from=push']));
   });
 
   it('a route that is not an in-app path is left to the shell', async () => {
@@ -226,7 +230,7 @@ describe('the Console in the mobile shell', () => {
     const event = dispatchNavigate('//evil.example/register');
     expect(event.defaultPrevented).toBe(false);
     expect(window.location.pathname).toBe('/login');
-    expect(events).toEqual(['ready:login-page', 'route:/login']);
+    await waitFor(() => expect(events).toEqual(['ready:login-page', 'route:/login']));
   });
 });
 

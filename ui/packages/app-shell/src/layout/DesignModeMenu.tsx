@@ -281,7 +281,7 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
         defaultValue: "This app's package is not listed, so its menu cannot be saved.",
       }),
       pendingDraft: t('designMode.menu.pendingDraft', {
-        defaultValue: 'This app has unpublished changes in Studio. Publish or discard them there, then save again.',
+        defaultValue: 'This app has unpublished changes in App Studio. Publish or discard them there, then save again.',
       }),
       noVersion: t('designMode.menu.noVersion', {
         defaultValue: "This app's package states no version, so its menu cannot be customized.",
@@ -296,7 +296,7 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
         defaultValue: "Someone published this app's menu while you were saving, so nothing was saved. Save again to apply your changes over theirs.",
       }),
       translationPendingDraft: t('designMode.menu.translationPendingDraft', {
-        defaultValue: "This app's menu names in this language have unpublished changes in Studio. Publish or discard them there, then save again.",
+        defaultValue: "This app's menu names in this language have unpublished changes in App Studio. Publish or discard them there, then save again.",
       }),
     }),
     [t],
@@ -540,7 +540,7 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
         defaultValue: 'A draft with this name is already pending. Try again.',
       }),
       itemLeft: t('designMode.menu.newItemLeft', {
-        defaultValue: 'The new dashboard "{{name}}" could not be removed again; remove it in Studio.',
+        defaultValue: 'The new dashboard "{{name}}" could not be removed again; remove it in App Studio.',
         name: label,
       }),
     };

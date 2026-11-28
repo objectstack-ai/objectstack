@@ -125,6 +125,7 @@ import {
   readDraftForSave,
   useDraftSaveGuard,
 } from './DraftConflictDialog.js';
+import { usePackageCreateAsk } from './PackageCreateAsk.js';
 // objectstack#36902 — Save takes effect at once; the AI draft's notice is the designers'.
 import { isAiDraft, publishDetailSave } from './detailSaveAtOnce.js';
 import { StudioAiDraftNotice } from '../studio-design/StudioAiDraftNotice.js';
@@ -183,6 +184,7 @@ import { useNavigationWrites } from '../../hooks/useNavigationSync.js';
 import { RefusalMessage } from '../../components/RefusalMessage.js';
 import { authoredBuffer, authoredPublished, editsAuthoredLayers, type AuthoredLayers } from './authoredObjectBuffer.js';
 import { clearPublishChecksShown, markPublishChecksShown } from '../../preview/publishChecksShown.js';
+import { declaredBoundObjectPath, objectNameAt } from './formBoundObject.js';
 
 /** What an environment section is handed: the item's name and its definition on screen. */
 interface EnvironmentSectionProps {
@@ -687,6 +689,10 @@ function MetadataResourceEditPageImpl({
 }: MetadataResourceEditPageImplProps) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  // objectstack#38149 — a create whose address names no package asks for one
+  // first; the answer is held for this form, so a retried Save reuses it.
+  const { ask: askPackage, dialog: packageAskDialog } = usePackageCreateAsk();
+  const chosenCreatePackageRef = React.useRef<string | null>(null);
   // ADR-0048 — the owning package of the item being edited, carried on the
   // edit URL as `?package=` (emitted by the metadata list links). Scopes the
   // layered/draft read so a same-name collision resolves to the right
@@ -1332,11 +1338,15 @@ function MetadataResourceEditPageImpl({
   // widgets (e.g. the interface-page filter-mode selector). For a page the
   // source is `interfaceConfig.source` (interface mode) or the bound
   // `object`; other types fall back to their own `object`/`objectName`.
+  // objectstack#37309 — and last, the path the type's form declares on its
+  // field-picker rows (`dependsOn`, under the composites they sit in), so a
+  // knowledge source's pickers offer the fields of its `source.object`.
   const sourceObjectName: string | undefined =
     ((draft as any)?.interfaceConfig?.source as string | undefined) ||
     ((draft as any)?.data?.object as string | undefined) ||
     ((draft as any)?.object as string | undefined) ||
-    ((draft as any)?.objectName as string | undefined);
+    ((draft as any)?.objectName as string | undefined) ||
+    objectNameAt(draft, declaredBoundObjectPath(entry?.form));
   // The field catalog and the action catalog come from ONE `client.get('object',
   // …)` call, so they succeed together and fail together — one `LoadState` for
   // the pair, not two that could disagree (objectui#5170).
@@ -2115,7 +2125,25 @@ function MetadataResourceEditPageImpl({
       // (`publishDetailSave`), never the package's batch. The draft binds to
       // the active software package (`?package=`) when the URL carries one;
       // the publish names the same package and member.
-      const activePackage = readActivePackageBinding();
+      //
+      // objectstack#38149 (ADR-0070 D3, ADR-0084's amendment of 2026-11-26) —
+      // a create whose address names no package (a deep link, Studio's
+      // cross-package leg, Setup's catalog) asks the person to pick a package
+      // or create one before anything is written. The answer is held for this
+      // form, so a retried Save reuses it, and the item opens under it. It is
+      // NOT written into the address before the save: on Studio's cross-package
+      // leg a `?package=` moves the page into that package's area, which would
+      // remount the form mid-save. Cancel writes nothing.
+      let activePackage = readActivePackageBinding() ?? (createMode ? chosenCreatePackageRef.current ?? undefined : undefined);
+      if (createMode && !activePackage) {
+        const chosen = await askPackage({ typeLabel: translateMetadataType(type, locale, entry?.label ?? type) });
+        if (!chosen) {
+          setSaving(false);
+          return;
+        }
+        chosenCreatePackageRef.current = chosen;
+        activePackage = chosen;
+      }
       const saveOptions = {
         force,
         mode: 'draft' as const,
@@ -2138,6 +2166,8 @@ function MetadataResourceEditPageImpl({
       if (createMode) {
         // objectui#7611 — a type whose edit page writes the live item creates
         // it live too (`createLive`): nothing is left in the draft to publish.
+        // objectstack#38149 — a create names a package now (the ask above), so
+        // such a type takes the draft-and-publish path like every other.
         const live = !!config.createLive && !activePackage;
         const receipt = await client.save<any>(type, savedName, itemToSave, { ...(live ? { force } : saveOptions), ifNoneMatch: '*' });
         wroteDraft = !live;
@@ -2273,7 +2303,9 @@ function MetadataResourceEditPageImpl({
         // author was working in. Without this the param is dropped and the
         // editor falls back to the user's default package, where the freshly
         // saved draft doesn't exist — so it reloads a blank form.
-        const qs = searchParams.toString();
+        const landing = new URLSearchParams(searchParams);
+        if (activePackage) landing.set('package', activePackage);
+        const qs = landing.toString();
         navigate(`../${encodeURIComponent(savedName)}${qs ? `?${qs}` : ''}`, {
           relative: 'path',
           // objectstack#36906 — in a Studio package's area a new dashboard or
@@ -4060,6 +4092,7 @@ function MetadataResourceEditPageImpl({
       {/* objectui#11773 — the draft-version conflict, apart from the
           destructive-change confirmation above: two different 409s. */}
       {draftConflictDialog}
+      {packageAskDialog}
       {/* objectui#13333 — reset / delete / discard-draft / discard the AI's draft, asked in-app. */}
       <AlertDialog
         open={pendingConfirm !== null}

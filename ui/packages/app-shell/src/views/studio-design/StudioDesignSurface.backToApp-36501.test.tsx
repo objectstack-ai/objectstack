@@ -157,7 +157,7 @@ function renderAt(entry: string) {
 // open package. The button names where it leads in its accessible name.
 const row = () => screen.getByTestId('studio-package-row');
 const backLink = () => within(row()).findByTestId('studio-package-back', undefined, { timeout: 8000 });
-const leadsTo = (app: string) => `Leave Studio and go back to ${app}`;
+const leadsTo = (app: string) => `Leave App Studio and go back to ${app}`;
 
 describe('the way back returns to the app page the author came from (objectstack#36501)', () => {
   it('names the app the author came from and returns to that page, query kept', async () => {
@@ -210,7 +210,7 @@ describe('a package with no app: the switcher names the package and the way back
     const link = await backLink();
     // objectstack#36748 — the open package is named, by its label (now the switcher's name).
     await waitFor(() => expect(within(row()).getByTestId('studio-pkg-switcher-name')).toHaveTextContent('Sales'), { timeout: 8000 });
-    expect(link).toHaveAccessibleName('Leave Studio and go back to your apps');
+    expect(link).toHaveAccessibleName('Leave App Studio and go back to your apps');
     expect(screen.getByTestId('studio-brand-name')).toHaveTextContent(/^App Studio$/);
     fireEvent.click(link);
     expect(await screen.findByTestId('elsewhere')).toHaveTextContent('/home');
@@ -223,7 +223,7 @@ describe('a package with no app: the switcher names the package and the way back
     const link = await backLink();
     await waitFor(() => expect(within(row()).getByTestId('studio-pkg-switcher-name')).toHaveTextContent('Sales'), { timeout: 8000 });
     // No app is named or opened.
-    expect(link).toHaveAccessibleName('Leave Studio and go back to your apps');
+    expect(link).toHaveAccessibleName('Leave App Studio and go back to your apps');
     fireEvent.click(link);
     expect(await screen.findByTestId('elsewhere')).toHaveTextContent('/home');
   });
@@ -237,7 +237,7 @@ describe('the controls the back link replaced stay gone (objectstack#36501)', ()
     for (const id of ['studio-home', 'studio-pkg-chip', 'studio-open-app']) {
       expect(screen.queryByTestId(id)).toBeNull();
     }
-    expect(screen.queryByRole('button', { name: /Open app|Studio home/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Open app|App Studio home/ })).toBeNull();
     expect(within(row()).getAllByRole('button').map((b) => b.dataset.testid)).toEqual(['studio-package-back', 'studio-pkg-switcher']);
   });
 });

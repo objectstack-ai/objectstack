@@ -113,6 +113,7 @@ import { MetadataResourceListPage } from './ResourceListPage';
 import { useListOrderedNames } from './useListOrderedNames';
 import { registerDefaultMetadataSchemas } from './default-schemas';
 import { t, tFormat } from './i18n';
+import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 
 registerDefaultMetadataSchemas();
 
@@ -147,6 +148,14 @@ const EMPTY_READ = { packageId: PLAIN, overrides: [], extensions: [], switchedOf
 let customizationsFail = false;
 /** objectstack#30063 — the read also lists a page's override. */
 let readListsPage = false;
+/** objectstack#37958 — the base's items this deployment switched off, as the read serves them. */
+let switchedOffServed: Array<{ type: string; name: string }> = [];
+/** objectstack#37958 — a read's answer with those switched-off items and their count. */
+const withSwitchedOff = <R extends { counts: { switchedOff: number } }>(read: R) => ({
+  ...read,
+  switchedOff: switchedOffServed,
+  counts: { ...read.counts, switchedOff: switchedOffServed.length },
+});
 const withPage = (read: typeof HOTCRM_READ) => ({
   ...read,
   overrides: [...read.overrides, { type: 'page', name: 'crm_welcome', basedOn: '2.1.0' }],
@@ -166,7 +175,10 @@ const fetchMock = vi.fn(async (url: string) => {
     }
     const hotcrm = readListsPage ? withPage(HOTCRM_READ) : HOTCRM_READ;
     const id = decodeURIComponent(m[1]);
-    return json(200, { success: true, data: id === BASE ? hotcrm : id === ARRANGED ? ARRANGED_READ : EMPTY_READ });
+    return json(200, {
+      success: true,
+      data: withSwitchedOff(id === BASE ? hotcrm : id === ARRANGED ? ARRANGED_READ : EMPTY_READ),
+    });
   }
   if (u.startsWith('/api/v1/data/sys_metadata_activation')) {
     return json(200, { object: 'sys_metadata_activation', records: [], hasMore: false });
@@ -177,6 +189,7 @@ const fetchMock = vi.fn(async (url: string) => {
 beforeEach(() => {
   customizationsFail = false;
   readListsPage = false;
+  switchedOffServed = [];
   fetchMock.mockClear();
   vi.stubGlobal('fetch', fetchMock);
 });
@@ -392,5 +405,60 @@ describe('objectstack#37236 — "customized" is overrides + extensions, never an
     mountOrdered(area(BASE), 'translation', '?source=runtime');
     await vi.waitFor(() => expect(screen.getByTestId('ordered')).toHaveAttribute('data-status', 'ready'));
     expect(screen.getByTestId('ordered')).toHaveTextContent(/^crm_en$/);
+  });
+});
+
+/**
+ * objectstack#37958 (ADR-0084, amended 2026-11-28; ADR-0146 D3) — the
+ * package's one line, "<base> 已定制 n 项 · 已停用 m 项", stands under the title
+ * of the 「全部类型」 page: the customized count it already drew, and beside it
+ * the switched-off count the same read serves. Both numbers are the server's.
+ */
+describe('the All metadata directory header says what is switched off beside what is customized (objectstack#37958)', () => {
+  const TWO_OFF = [
+    { type: 'action', name: 'crm_account.archive' },
+    { type: 'flow', name: 'crm_lead_assign' },
+  ];
+
+  it('with items switched off, the line carries both served counts', async () => {
+    switchedOffServed = TWO_OFF;
+    mountDirectory(area(BASE));
+    const total = await screen.findByTestId('directory-customizations-total');
+    expect(total).toHaveTextContent(/^3 customized · 2 switched off on HotCRM$/);
+    expect(total).toHaveTextContent(
+      tFormat('engine.directory.customizations.totalSwitchedOff', 'en-US', { customized: 3, switchedOff: 2, baseName: 'HotCRM' }),
+    );
+    // The switched-off count is the header's: no tile draws it.
+    expect(screen.getByTestId('directory-tile-customized-object')).toHaveTextContent(
+      tFormat('engine.directory.customizations.tile', 'en-US', { customized: 1 }),
+    );
+  });
+
+  it('zh-CN reads 「HotCRM 已定制 3 项 · 已停用 2 项」', async () => {
+    await loadStudioCatalogue('zh');
+    expect(
+      tFormat('engine.directory.customizations.totalSwitchedOff', 'zh-CN', { customized: 3, switchedOff: 2, baseName: 'HotCRM' }),
+    ).toBe('HotCRM 已定制 3 项 · 已停用 2 项');
+  });
+
+  it('a base with nothing customized and something switched off still gets its line', async () => {
+    switchedOffServed = [TWO_OFF[0]];
+    mountDirectory(area(ARRANGED));
+    expect(await screen.findByTestId('directory-customizations-total')).toHaveTextContent(/^0 customized · 1 switched off on /);
+  });
+
+  it('CONTROL: with nothing switched off the line is the customized count alone, with no "0 switched off"', async () => {
+    mountDirectory(area(BASE));
+    const total = await screen.findByTestId('directory-customizations-total');
+    expect(total).toHaveTextContent(/^3 customized on HotCRM$/);
+    expect(total).not.toHaveTextContent(/switched off/);
+  });
+
+  it('CONTROL: a failed read draws neither count', async () => {
+    switchedOffServed = TWO_OFF;
+    customizationsFail = true;
+    mountDirectory(area(BASE));
+    await screen.findByTestId('directory-customizations-failed');
+    expect(screen.queryByTestId('directory-customizations-total')).toBeNull();
   });
 });

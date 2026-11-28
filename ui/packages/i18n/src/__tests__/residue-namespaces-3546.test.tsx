@@ -273,8 +273,8 @@ describe('objectui#3546 slice seven — the ratchet residue', () => {
     // Loanwords that are carried through and still differ from `en`, so "no more
     // cognates" is a real zero rather than a pack dodging every English-looking
     // token: `Studio` and `Datenquellen`/`データソース` all survive.
-    expect(at(builtInLocales.ja, 'common.editInStudio')).toBe('Studio で編集');
-    expect(at(builtInLocales.ko, 'common.editInStudio')).toBe('Studio에서 편집');
+    expect(at(builtInLocales.ja, 'common.editInStudio')).toBe('App Studio で編集');
+    expect(at(builtInLocales.ko, 'common.editInStudio')).toBe('App Studio에서 편집');
     expect(at(builtInLocales.de, 'layout.systemNav.datasources')).toBe('Datenquellen');
     for (const [lang, key] of [
       ['ja', 'common.editInStudio'],
@@ -322,7 +322,7 @@ describe('objectui#3546 slice seven — the ratchet residue', () => {
     // generic "Record deleted" call site and its inline default are gone.
     const EXPECTED: Array<[key: string, source: string, value: string]> = [
       ['common.done', INVITE_DIALOG, 'Done'],
-      ['common.editInStudio', PAGE_VIEW, 'Edit in studio'],
+      ['common.editInStudio', PAGE_VIEW, 'Edit in App Studio'],
       ['common.record', APP_CONTENT, 'Record'],
       ['common.retry', APP_CONTENT, 'Retry'],
       ['detail.add', RELATED_LIST, 'Add'],
@@ -372,7 +372,7 @@ describe('objectui#3546 slice seven — the ratchet residue', () => {
     // and no single-site check could see it. Both spellings are asserted at both
     // files, so a divergence introduced later fails here.
     const MULTI: Array<[key: string, value: string, files: string[]]> = [
-      ['common.editInStudio', 'Edit in studio', [PAGE_VIEW]],
+      ['common.editInStudio', 'Edit in App Studio', [PAGE_VIEW]],
       ['common.record', 'Record', [APP_CONTENT]],
       ['common.retry', 'Retry', [APP_CONTENT, INVITATIONS, MEMBERS]],
       ['detail.add', 'Add', [RELATED_LIST]],
@@ -395,7 +395,7 @@ describe('objectui#3546 slice seven — the ratchet residue', () => {
     // the counts are pinned so a silent drop of one of them is visible. AppContent's two record-save toast
     // sites share one message builder since objectstack-ai/objectstack#26172,
     // so its fallback label is written once.
-    expect(sourceOf(PAGE_VIEW).split("t('common.editInStudio', { defaultValue: 'Edit in studio' })").length - 1).toBe(2);
+    expect(sourceOf(PAGE_VIEW).split("t('common.editInStudio', { defaultValue: 'Edit in App Studio' })").length - 1).toBe(2);
     expect(sourceOf(RELATED_LIST).split("t('detail.add', { defaultValue: 'Add' })").length - 1).toBe(4);
     expect(sourceOf(APP_CONTENT).split("t('common.record', { defaultValue: 'Record' })").length - 1).toBe(1);
   });
@@ -684,14 +684,14 @@ describe('objectui#3546 slice seven — the ratchet residue', () => {
     expect(at(builtInLocales.ko, 'detail.history')).toBe('기록');
     expect(at(builtInLocales.ko, 'detail.historyEmpty')).toBe('아직 기록이 없습니다');
 
-    // `Edit in studio` — "<verb> in Studio", with each pack's own Edit verb. The
+    // `Edit in App Studio` — "<verb> in App Studio", with each pack's own Edit verb. The
     // product name stays Latin in the packs that keep it, which is why `Studio`
     // shows up in the loanword check above. The top bar's door names the app by
     // its display name (ADR-0084): App Studio, and 应用搭建 in a Chinese pack.
     expect(at(builtInLocales.en, 'topbar.designInStudio')).toBe('Design in App Studio');
     expect(at(builtInLocales['zh-Hans'], 'topbar.designInStudio')).toBe('在应用搭建中设计');
     expect(at(builtInLocales['zh-Hans'], 'common.edit')).toBe('编辑');
-    expect(at(builtInLocales['zh-Hans'], 'common.editInStudio')).toBe('在 Studio 中编辑');
+    expect(at(builtInLocales['zh-Hans'], 'common.editInStudio')).toBe('在应用搭建中编辑');
 
     // `on this instance` — ru and ar both render instance/deployment with their
     // own environment word, and have done so consistently.
@@ -1053,7 +1053,7 @@ describe('objectui#3546 slice seven — the ratchet residue', () => {
       // That is the whole defect, and only a non-en assertion sees it.
       const { result } = renderHook(() => useObjectTranslation(), { wrapper: wrapperFor('zh') });
       const { t } = result.current;
-      expect(t('common.editInStudio')).toBe('在 Studio 中编辑');
+      expect(t('common.editInStudio')).toBe('在应用搭建中编辑');
       expect(t('empty.appNotAvailable')).toBe('应用不可用');
       expect(t('empty.appNotAvailableDescription')).toBe('此应用不可用 —— 请稍后重试。');
       expect(t('empty.interfacePageSourceMissing', { name: 'crm_lead' })).toBe(
@@ -1095,7 +1095,7 @@ describe('objectui#3546 slice seven — the ratchet residue', () => {
       ['pt', 'empty.appNotAvailable', 'Aplicativo indisponível'],
       ['ru', 'layout.systemNav.datasources', 'Источники данных'],
       ['ja', 'detail.deleted', 'レコードを削除しました'],
-      ['ko', 'common.editInStudio', 'Studio에서 편집'],
+      ['ko', 'common.editInStudio', 'App Studio에서 편집'],
       ['ar', 'layout.systemNav.documentation', 'الوثائق'],
     ])('%s renders a user-visible string from the pack', (lang, key, expected) => {
       // One pinned surface per remaining pack, across four writing systems, so a
@@ -1115,7 +1115,7 @@ describe('objectui#3546 slice seven — the ratchet residue', () => {
         const value = result.current.t(key, { name: 'crm_lead' });
         expect(/^[A-Za-z]/.test(value), `${key} starts with a Latin token: ${value}`).toBe(false);
       }
-      expect(result.current.t('common.editInStudio')).toBe('التعديل في Studio');
+      expect(result.current.t('common.editInStudio')).toBe('التعديل في App Studio');
       expect(result.current.t('empty.interfacePageSourceMissing', { name: 'crm_lead' })).toContain('"crm_lead"');
     });
   });

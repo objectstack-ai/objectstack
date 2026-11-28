@@ -467,6 +467,9 @@
  * One row is WRITE-time only: a comment that OPENS with `Claim:` carries the `Container & model:` line with its size and
  * an `effort:` 定档 gives that size (`claimTierWriteRefusal`, `dispatch-gates.mjs`). Absence is a refusal there and nowhere
  * else: the other readers also judge claims already written, whose authors cannot add the line.
+ * A second row is write-time only too: on a comment that OPENS with `Claim:`, a `File surface:` line the in-flight
+ * check's own reader (`fileSurfaceValue`, `surfaceTokens`, `check-handover.mjs`) reads as naming no path, or a key
+ * spelled so that reader sees no line (`fileSurfaceRefusal`). Nothing already on the board is re-judged.
  *
  * ## The first line is the seat's signature, or the body is refused (#27113)
  *
@@ -978,6 +981,7 @@ import {
   threadReadField,
 } from './check-half-states.mjs';
 import { readClause2Line } from './clause2-line.mjs';
+import { fileSurfaceValue, surfaceTokens } from './check-handover.mjs';
 // The fourth owner: the `model:` value of a claim's `Container & model:` line
 // is judged against the tier ladder `dispatch-gates.mjs` derives — the
 // ceiling's spellings live there, beside the constant, and are never restated.
@@ -2004,6 +2008,7 @@ export const CLAIM_KEY_SPELLINGS = Object.freeze({
   Seat: '`Seat: domain:LANE#N` at the START of a line, lane and number both — e.g. `Seat: domain:skills#2`',
   'Thread-read': '`Thread-read: ID` at the START of a line — ONE comment id, or `none`, and nothing after it',
   'Clause-②': '`Clause-②: yes` or `Clause-②: no` at the START of a line — reasoning after the value is fine, a quotation around it is not',
+  'File surface': '`File surface: `PATH`, `PATH` (stop on breach; explain in the report)` at the START of a line — every path in its own code span (a qualifier is the same key: `File surface (PR 1): …`); a path outside a code span, or a value of prose alone, names no path to `check-handover --inflight`',
   // The line's 定档 half prints its pairs FROM the table's one copy (`EFFORT_BY_SIZE`), never typed here.
   'Container & model': `\`Container & model: …, model: TIER (…)\` at the START of a line — the ceiling tier (\`CONTRACT_REVIEW_TIER\`) carries, on the SAME line, the \`MANDATORY\` line \`dispatch-gates --tier\` printed for the card's paths (\`--tier --repo owner/name PATH…\` for a sister repo) or \`reason: …\` naming the per-card ruling; the default and floor tiers cite nothing. A claim being written carries the line, opening with its size and ending in its effort (\`Container & model: SIZE, mode:…, model: TIER (…), effort: VALUE\`) — ${Object.entries(EFFORT_BY_SIZE).map(([size, effort]) => `${size} \`${effort}\``).join(', ')}; any other pairing carries \`reason: …\` inside the effort slot, and \`${EFFORT_ABOVE_TABLE.value}\` is for a \`File surface:\` naming \`${EFFORT_ABOVE_TABLE.surface}**\` alone`,
 });
@@ -2015,6 +2020,37 @@ const THREAD_READ_DECLARATION_ANYWHERE = /(?:\*\*)?`?Thread-read`?(?:\*\*)?[ \t]
 /** The ONLY values H50's equality can ever accept: `commentIdText`'s id pattern, and the `none` it answers for a claim that
  *  opened the thread. Neither is exported from `check-half-states.mjs`, so the self-test pins this spelling against its source. */
 const THREAD_READ_VALUE = /^(?:[1-9]\d*|none)$/;
+
+/** A line that LOOKS like the surface key — case-insensitive, `file`/`files`, `surface`/`surfaces`, joined by a space,
+ *  `-` or `_`, at the line start after decoration, a colon within the line — consulted ONLY when `fileSurfaceValue` reads
+ *  no line, so it names a key the reader cannot see, ⛔ never a second reading of one it can. */
+const FILE_SURFACE_NEAR_MISS = /^[ \t]*(?:>[ \t]*)?(?:[-*+][ \t]+)?[*_`]*files?[ \t_-]*surfaces?\b[^\n:：]{0,40}[:：]/iu;
+
+/**
+ * The `File surface:` row of a claim being written, judged by the in-flight check's OWN reader (`fileSurfaceValue`,
+ * `surfaceTokens`, imported from `check-handover.mjs`) — so what is refused here is exactly what `--inflight` would
+ * read as a surface naming no path, and a spelling that reader learns is accepted here the same day:
+ *
+ *   unreadable  no line reads, but a line spells the key another way (`FILE_SURFACE_NEAR_MISS`): `--inflight` sees no
+ *               surface at all;
+ *   no path     the line reads and names no path: prose only, paths outside code spans, a placeholder, or a value its
+ *               own fence empties.
+ *
+ * ⛔ A claim with NO surface line, however spelled, is not this row's: the key's absence is the fleet's read-time
+ * half-state, and refusing it at write time is not what this row was given to decide. Pure.
+ * @returns {{ key: 'File surface', line: string, why: string } | null}
+ */
+export function fileSurfaceRefusal(body) {
+  const text = String(body ?? '');
+  const value = fileSurfaceValue(text);
+  if (value === null) {
+    const miss = text.split(/\r?\n/u).find((l) => FILE_SURFACE_NEAR_MISS.test(l));
+    if (miss === undefined) return null;
+    return { key: 'File surface', line: offendingSpan(miss.trim(), 160), why: '`fileSurfaceValue` (`check-handover.mjs`) reads NO line here: the key is spelled another way, so `check-handover --inflight` reads this claim as declaring no surface, and every later dispatch hears exit 5 over it.' };
+  }
+  if (surfaceTokens(value).paths.length > 0) return null;
+  return { key: 'File surface', line: keyLine(text, 'File surface'), why: 'the line reads, but `surfaceTokens` (`check-handover.mjs`) finds no path in it — paths are read from code spans only, and a `Not …` fence removes what it names — so `check-handover --inflight` reads this claim as surface UNREAD, and every later dispatch hears exit 5 over it.' };
+}
 
 /** The first line naming a key — a LOCATOR for the writer's eye, ⛔ never the judgement. */
 function keyLine(text, key) {
@@ -2062,6 +2098,9 @@ export function claimKeyedLineRefusals(body) {
   // author can still write the line. One row per key, so the ceiling row above is not doubled.
   const sizing = model === null && openingClaimLine(text) !== null ? claimTierWriteRefusal(text) : null;
   if (sizing !== null) rows.push({ key: sizing.key, line: offendingSpan(sizing.line, 160), why: sizing.why });
+  // The surface, on a claim BEING MADE only, as 定档: a claim already on the board, or quoted down a report, is not re-judged.
+  const surface = openingClaimLine(text) !== null ? fileSurfaceRefusal(text) : null;
+  if (surface !== null) rows.push(surface);
   return rows;
 }
 
@@ -2071,7 +2110,8 @@ export function keyedLineRefusalText(rows) {
     `post-stamped: REFUSED — ${rows.length} keyed line(s) in this \`Claim:\` cannot be read by the checker that owns them. Nothing was written.\n` +
     rows.map((r, i) => `  ${i + 1}. [${r.key}] ${r.why}\n      line:  ${r.line}\n      write: ${CLAIM_KEY_SPELLINGS[r.key]}`).join('\n') +
     '\n\n  `claimSeatNumber` and `h50ThreadReadMismatch` (`check-half-states.mjs`), `readClause2Line` (`clause2-line.mjs`) and\n' +
-    '  `containerModelRefusal` and `claimTierWriteRefusal` (`dispatch-gates.mjs`) are imported HERE, so this IS the row they would file — hours earlier,\n' +
+    '  `containerModelRefusal` and `claimTierWriteRefusal` (`dispatch-gates.mjs`), and `fileSurfaceValue` and `surfaceTokens` (`check-handover.mjs`)\n' +
+    '  are imported HERE, so this IS the row they would file — hours earlier,\n' +
     '  and on your own claim rather than on someone else\'s post. ⛔ No flag turns it off: a line those readers cannot read\n' +
     '  is a half-state, not a formatting preference.'
   );
@@ -4315,7 +4355,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the size refusal: a 422 the platform answered is not a route that never existed': 53,
   'the two positions: a declaration renders as bare digits, and the patrol reads digits': 24,
   'the shared rule: this tool and H56 cannot come to disagree': 6,
-  'the keyed lines: a claim\'s exact-value fields, judged by the readers that own them': 35,
+  'the keyed lines: a claim\'s exact-value fields, judged by the readers that own them': 44,
   'the record line: a `## Contract review` record\'s `Head-sha:` and `Local-runs:` lines, judged when present — an absent line is not re-judged': 18,
   'the vacant body: a VACANT seat post\'s ledger holds pointers, never obligations': 27,
   'the decision facets: a decision analysis carries its marker, and a delta, a record or a quotation is not one': 22,
@@ -5539,6 +5579,19 @@ export function selfTest() {
     t('⛔ NOT a claim: a seat post or a report carrying the same ceiling line is untouched — the reader runs on `Claim:` comments only', keys(`os-dev-report\n\nContainer & model: \`M\`, \`mode:subagent\`, \`model: ${CONTRACT_REVIEW_TIER_NAME}\``) === '' && keys(`Seat post.\n\nContainer & model: \`M\`, \`mode:subagent\`, \`model: ${CONTRACT_REVIEW_TIER_NAME}\``) === '');
     t('FIRST MATCH holds for the fourth key too: a readable ceiling line followed by a bare duplicate passes, as the owner reads it', keys(CEILING(`\`model: ${CONTRACT_REVIEW_TIER_NAME}\` (MANDATORY)`) + `\nContainer & model: model: ${CONTRACT_REVIEW_TIER_NAME}`) === '');
     t('structural: the fourth reader is IMPORTED from the ladder\'s own file, ⛔ never restated here', /import \{[^}]*\bcontainerModelRefusal\b[^}]*\} from '\.\/dispatch-gates\.mjs';/u.test(stampSource) && new RegExp('function\\s+(containerModelRefusal|readContainerModelLine|ceilingTierSpellings|claimTierWriteRefusal|readClaimEffort)\\b').test(stampSource) === false);
+    // ── the fifth key: `File surface:`, write time only, judged by `check-handover --inflight`'s own reader ──
+    const SURFACE = (line) => CLAIM(line);
+    const TEMPLATE_FORM = 'File surface: `scripts/pm/**` (stop on breach; explain in the report)';
+    const THIS_CARDS_CLAIM = 'File surface: `scripts/pm/check-handover.mjs`, `scripts/pm/post-stamped.mjs`, and their co-located self-test or test files only (stop on breach; explain in the report)';
+    t('⭐ CONTROL — the claim template\'s current form passes, and so does the measured claim line of a file-level dispatch', keys(SURFACE(TEMPLATE_FORM)) === '' && keys(SURFACE(THIS_CARDS_CLAIM)) === '' && fileSurfaceRefusal(SURFACE(TEMPLATE_FORM)) === null);
+    t('⭐ the qualified spelling `File surface (PR 1):` passes — the reader learnt it, so this door accepts it the same day', keys(SURFACE('File surface (PR 1): `a/b.ts`')) === '' && keys(SURFACE('**File surface (PR 2):** `a/c.ts`')) === '');
+    t('⛔ a surface line that NAMES NO PATH is refused: prose only, a path outside a code span, the unfilled placeholder, a value its own fence empties', ['File surface: none in the repository this round; the thread writes a design note.', 'File surface: scripts/pm/x.mjs only', 'File surface: `<预期触碰的目录>` (stop on breach; explain in the report)', 'File surface: Not `scripts/pm/x.mjs`.'].every((line) => keys(SURFACE(line)) === 'File surface'));
+    t('⛔ a key spelled so the reader sees NO line is refused, named as unreadable', ['File-surface: `a/b.mjs`', 'File surfaces: `a/b.mjs`', 'file surface: `a/b.mjs`', '- **Files surface:** `a/b.mjs`'].every((line) => keys(SURFACE(line)) === 'File surface' && /reads NO line/u.test(fileSurfaceRefusal(SURFACE(line))?.why ?? '')));
+    t('the refusal prints the spelling that reads and names the reader it borrows', (() => { const text = keyedLineRefusalText(claimKeyedLineRefusals(SURFACE('File surface: the usual files'))); return text.includes(CLAIM_KEY_SPELLINGS['File surface']) && text.includes('fileSurfaceValue') && text.includes('surfaceTokens') && text.includes('line:  File surface: the usual files'); })());
+    t('⛔ WRITE TIME only: the same no-path line in a claim quoted down a report, and a comment with no `Claim:`, are untouched', keys('Round report\n\nClaim: PM loop round 1\nFile surface: none this round') === '' && keys('Claim amendment: narrowed\nFile surface: prose only') === '');
+    t('⛔ ABSENCE is not this row\'s: a claim being made with no surface line at all passes it — stated, not hidden', fileSurfaceRefusal(CLAIM('Seat: `domain:skills#2`')) === null && keys(CLAIM('Seat: `domain:skills#2`')) === '');
+    t('⛔ prose naming the key mid-sentence is no near miss — only a line-start key is', fileSurfaceRefusal(CLAIM('Note: the file surfaces: line is read by hand.')) === null);
+    t('structural: the surface reader is IMPORTED from the in-flight check, ⛔ never restated here', /^import \{ fileSurfaceValue, surfaceTokens \} from '\.\/check-handover\.mjs';$/mu.test(stampSource) && !/function\s+(fileSurfaceValue|surfaceTokens|isPathToken)\b/u.test(stampSource) && /const surface = openingClaimLine\(text\) !== null \? fileSurfaceRefusal\(text\) : null;/u.test(stampSource));
   }
 
   // ── the record line ──────────────────────────────────────────────────────

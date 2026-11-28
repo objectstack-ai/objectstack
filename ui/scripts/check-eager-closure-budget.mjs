@@ -1449,8 +1449,53 @@ import { isEntrypoint } from './invoked-as.mjs';
  * {@link PER_CHUNK_GZIP_CEILINGS} and {@link PER_CHUNK_BASELINE} stand; the
  * other three chunks did not move. Not
  * {@link REGRESSION_THIS_GATE_MUST_CATCH_BYTES}. No exemption was added.
+ *
+ * ## ⭐ RE-PINNED WHEN THE CHAT UI LEFT THE FIRST LOAD AGAIN (objectstack#37572, second cut)
+ *
+ * From 2,407,237 to 2,249,000: the reading 1,893,160 on this change's branch
+ * commit `686c9993` (134 of 2653 chunks) plus
+ * {@link REGRESSION_THIS_GATE_MUST_CATCH_BYTES} / 2 = 355,840, the formula this
+ * file documents for a re-pin, ⛔ not rounded. The card's seat ruled the
+ * formula on its claim amendment (record 7243947617 on objectstack#37572): the
+ * cap is reset by the gate's own formula, and the "lower by the delta" form the
+ * two entries above used would have left the headroom of the blind band that
+ * let the regression below through.
+ *
+ * The control is `main` at `eef1cbfe4`, built in the same container by the
+ * same instrument (`CI=true pnpm exec vite build` in `apps/console`, reading
+ * `apps/console/dist/eager-closure.json`): 2,226,792 across 147 of 2633. It sat
+ * 327,444 over the previous {@link BASELINE} while this gate stayed green,
+ * because the ceiling carried 507,889 of headroom. Gzipped bytes:
+ *
+ *   | chunk                | `eef1cbfe4` | `686c9993` |    delta |
+ *   |----------------------|------------:|-----------:|---------:|
+ *   | `plugin-chatbot`     |     236,909 |          — | -236,909 |
+ *   | `plugin-markdown`    |      69,180 |          — |  -69,180 |
+ *   | `index`              |     135,874 |    117,803 |  -18,071 |
+ *   | `browser` (qrcode)   |       8,804 |          — |   -8,804 |
+ *   | everything else      |   1,776,025 |  1,775,357 |     -668 |
+ *   | ⇒ aggregate          |   2,226,792 |  1,893,160 | -333,632 |
+ *
+ *   - `plugin-chatbot` / `plugin-markdown`: `packages/plugin-chatbot/src/core.ts`
+ *     re-exported `hitlContinuation` and `chat/questionSkip`, which the
+ *     `plugin-chatbot-core` group in `apps/console/vite.config.ts` did not list,
+ *     so they landed in `plugin-chatbot` and the eager core chunk imported it.
+ *     The group lists them now, and {@link evaluateLazyChatChunks} fails a
+ *     report that carries either chunk, whatever the aggregate says.
+ *   - `index`: the nine public auth pages and four dev harness pages in
+ *     `apps/console/src/App.tsx` load with their routes.
+ *   - `browser`: `qrcode` is imported on demand at its two eager call sites.
+ *
+ * Headroom 355,840 bytes = 0.50x {@link REGRESSION_THIS_GATE_MUST_CATCH_BYTES}
+ * over {@link BASELINE}.
+ *
+ * ⛔ What did not move: the four per-chunk rows. Across the two builds
+ * `vendor-objectstack` moved by -392, `framework` by -18, `ui-components` by
+ * +583 and `i18n-locale-en` by 0; every ceiling stayed in range, so
+ * {@link PER_CHUNK_GZIP_CEILINGS} and {@link PER_CHUNK_BASELINE} stand. Not
+ * {@link REGRESSION_THIS_GATE_MUST_CATCH_BYTES}. No exemption was added.
  */
-export const MAX_EAGER_CLOSURE_GZIP_BYTES = 2_407_237;
+export const MAX_EAGER_CLOSURE_GZIP_BYTES = 2_249_000;
 
 /**
  * The measurement the ceiling above was derived from. Exported so the two
@@ -1463,17 +1508,23 @@ export const BASELINE = Object.freeze({
   /**
    * `emitEagerClosureReport`'s `eagerGzipBytes` on this commit.
    *
-   * `003fde60` is objectstack#37572's branch commit, re-pinned with the
-   * ceiling it was lowered with (the objectstack#37572 entry on
-   * {@link MAX_EAGER_CLOSURE_GZIP_BYTES} carries its table and its `ce4d8c7d`
-   * control, ⛔ not restated here). It is a branch commit because the pull
-   * request's own diff is what moved the figure. The commit that re-pins this
-   * file and its unit test reaches no bundler input, so it cannot move the
-   * figure it pins.
+   * `686c9993` is the branch commit of objectstack#37572's second cut,
+   * re-pinned with the ceiling it was lowered with (the "chat UI left the first
+   * load again" entry on {@link MAX_EAGER_CLOSURE_GZIP_BYTES} carries its table
+   * and its `eef1cbfe4` control, ⛔ not restated here). It is a branch commit
+   * because the pull request's own diff is what moved the figure. The commit
+   * that re-pins this file and its unit test reaches no bundler input, so it
+   * cannot move the figure it pins.
    *
-   * ⚠️ The paragraph below describes the reading this one superseded, the
-   * previous baseline `cc378e93` (1,982,059 across 85 of 2387 chunks), kept as
-   * its provenance.
+   * ⚠️ The paragraphs below describe the readings this one superseded, kept as
+   * their provenance: `003fde60` (1,899,348 across 123 of 2616 chunks,
+   * objectstack#37572's first cut, landed by the squash `50b4bf82`), and before
+   * it `cc378e93` (1,982,059 across 85 of 2387 chunks).
+   *
+   * `003fde60` was objectstack#37572's first branch commit, re-pinned with the
+   * ceiling it was lowered with (the first objectstack#37572 entry on
+   * {@link MAX_EAGER_CLOSURE_GZIP_BYTES} carries its table and its `ce4d8c7d`
+   * control).
    *
    * `cc378e93` is `main` in this repository, re-pinned with the ceiling it was
    * lowered with (the objectstack#25925 entry on
@@ -1653,10 +1704,10 @@ export const BASELINE = Object.freeze({
    * and not from `main` once it is squash-merged — the dead end objectui#9355
    * added `squashMerge` below to route around.
    */
-  gzipBytes: 1_899_348,
-  chunks: 123,
-  totalChunks: 2616,
-  commit: '003fde60',
+  gzipBytes: 1_893_160,
+  chunks: 134,
+  totalChunks: 2653,
+  commit: '686c9993',
 
   /**
    * The squash merge that carried the reading above onto `main`, recorded when
@@ -1668,10 +1719,10 @@ export const BASELINE = Object.freeze({
    * objectui#11438, objectui#11717, objectui#11798, objectui#11854,
    * objectui#11939, objectui#12030 and objectui#13410, deliberately; and `null`
    * after objectstack#25925 because its reading was taken on `main` itself,
-   * which a `main` checkout resolves without a handle. ⭐ Back-filled for
-   * objectstack#37572: `003fde60` above is that pull request's branch commit,
-   * and `50b4bf82` is the squash that landed it on `main` (#37786), the tree a
-   * `main` checkout can build to re-check the reading. This field can only ever be BACK-FILLED: a squash sha does
+   * which a `main` checkout resolves without a handle. Back-filled once for
+   * objectstack#37572's first cut (`003fde60`, landed by the squash
+   * `50b4bf82`), and `null` again after its second cut moved the field above
+   * onto the branch commit `686c9993`, whose squash does not exist yet. This field can only ever be BACK-FILLED: a squash sha does
    * not exist until the pull request merges, so the change that re-pins the
    * field above ⛔ cannot write its own here. ⛔ Do not guess one: a wrong sha in
    * this position is worse than an absent one, because it RESOLVES, and a
@@ -1687,7 +1738,7 @@ export const BASELINE = Object.freeze({
    * that records what this constant carries as data reds on a back-fill, as it
    * was written to, and is re-pinned to two strings when that happens.
    */
-  squashMerge: '50b4bf82',
+  squashMerge: null,
 });
 
 /**
@@ -2692,12 +2743,15 @@ export const PER_CHUNK_GZIP_CEILINGS = Object.freeze({
  * range, and no ceiling moved. objectstack#25925 re-pinned the aggregate onto
  * `cc378e93` and `vendor-objectstack` with it, from the same build, when both
  * lines had drifted blind; the other three keys stayed in range and where they
- * were. objectstack#37572 re-pinned the aggregate onto BASELINE's `003fde60`
+ * were. objectstack#37572's first cut re-pinned the aggregate onto `003fde60`
  * and left every key where it was: across its two builds (`ce4d8c7d` and
  * `003fde60`) `vendor-objectstack` moved by −50,489, `framework` by −1 and
  * `ui-components` and `i18n-locale-en` by 0, every ceiling stayed in range,
  * and no ceiling moved, so `vendor-objectstack`'s `cc378e93` reading is no
- * longer the aggregate's. The aggregate is the later reading for every other key:
+ * longer the aggregate's. Its second cut re-pinned the aggregate onto
+ * BASELINE's `686c9993` and again left every key where it was: across its two
+ * builds (`eef1cbfe4` and `686c9993`) `vendor-objectstack` moved by −392,
+ * `framework` by −18, `ui-components` by +583 and `i18n-locale-en` by 0. The aggregate is the later reading for every other key:
  * `bbf6b02d9` (2026-09-13, objectui#9251) for `ui-components`, and `3f775eeb8`
  * for `framework`. ⚠️ `i18n-locale-en`'s commit was `755d34a5f` when it
  * was taken and the aggregate has moved on since, which is exactly why the two
@@ -4371,12 +4425,119 @@ export function readReport(reportPath) {
 }
 
 /**
+ * The chat UI's chunks, which every console first load must leave out, keyed
+ * by chunk NAME (the `advancedChunks` group name the report carries) with the
+ * `packages/<dir>` whose modules the chunk is named for.
+ *
+ * ## Why these two (objectstack#37572)
+ *
+ * objectui#13410 took the chat UI off the first load: the shell reaches the
+ * chatbot only through `@object-ui/plugin-chatbot/core`, and the
+ * `plugin-chatbot-core` group in `apps/console/vite.config.ts` holds exactly
+ * the modules `core.ts` re-exports, so the `plugin-chatbot` chunk loads when a
+ * chat surface first renders. Two re-exports were later added to `core.ts`
+ * without being added to that group. They landed in `plugin-chatbot`, the core
+ * chunk imported it statically, and the whole chat UI came back into every
+ * first load, with `plugin-markdown` (the highlighter) behind it. Measured on
+ * `1cd47961c`: 236,909 + 69,180 gzipped bytes, and the aggregate ceiling stayed
+ * green, because its headroom was larger than the regression. A ceiling weighs
+ * HOW MUCH; this half names WHAT must stay lazy, so a repeat reds at any size.
+ *
+ * `plugin-markdown` is here because the console's own markdown surfaces reach
+ * it through lazy boundaries too (its registration and the docs reader); in a
+ * correct build it is lazy whatever the chat does.
+ */
+export const LAZY_CHAT_CHUNKS = Object.freeze({
+  'plugin-chatbot': 'plugin-chatbot',
+  'plugin-markdown': 'plugin-markdown',
+});
+
+/**
+ * The chat-chunks-stay-lazy verdict.
+ *
+ * The pass condition is an ABSENCE (no guarded chunk in the eager closure), so
+ * it proves it looked first, in the spirit of {@link evaluatePerChunkMembership}:
+ * the membership artifact of the SAME build, counted over every emitted chunk,
+ * must show each guarded chunk holding modules of its package. A group that was
+ * renamed, or a package whose modules went to another chunk, would make the
+ * eager closure lack the name for a reason that says nothing about laziness;
+ * that is an `error` (exit 2), never a pass.
+ *
+ * @param {object} input
+ * @param {unknown} input.report  parsed `eager-closure.json`, or null
+ * @param {unknown} input.membership  parsed `chunk-membership.json`, or null
+ * @param {Record<string, string>} [input.chunks]  chunk name -> package dir
+ * @param {string} [input.reportPath]
+ * @returns {{ status: 'pass' | 'fail' | 'error', message: string }}
+ */
+export function evaluateLazyChatChunks({
+  report,
+  membership,
+  chunks = LAZY_CHAT_CHUNKS,
+  reportPath = DEFAULT_REPORT_PATH,
+}) {
+  const files = /** @type {{ files?: unknown }} */ (report ?? {}).files;
+  if (!Array.isArray(files)) {
+    return {
+      status: 'error',
+      message:
+        `Chat chunks: no eager closure to judge (${reportPath} is missing or has no \`files\`), ` +
+        `so whether the chat UI is in the first load is unknown.`,
+    };
+  }
+  const packages = /** @type {{ packages?: unknown }} */ (membership ?? {}).packages;
+  if (packages === null || typeof packages !== 'object') {
+    return {
+      status: 'error',
+      message:
+        `Chat chunks: no membership artifact beside ${reportPath}, so this half cannot show the ` +
+        `chat chunks exist in this build, and their absence from the eager closure proves nothing.`,
+    };
+  }
+  const blind = Object.entries(chunks).filter(([chunk, pkg]) => {
+    const counts = /** @type {Record<string, unknown>} */ (packages)[pkg];
+    const held = counts && typeof counts === 'object' ? /** @type {Record<string, unknown>} */ (counts)[chunk] : 0;
+    return !(typeof held === 'number' && held > 0);
+  });
+  if (blind.length > 0) {
+    return {
+      status: 'error',
+      message:
+        `Chat chunks: counter-probe failed. ${blind
+          .map(([chunk, pkg]) => `\`packages/${pkg}\` has no module in a chunk named \`${chunk}\``)
+          .join('; ')}, so a missing name in the eager closure would say nothing about laziness. ` +
+        `A renamed or removed \`advancedChunks\` group is re-pinned in LAZY_CHAT_CHUNKS deliberately.`,
+    };
+  }
+  const eager = /** @type {{ name?: unknown, gzipBytes?: unknown }[]} */ (files).filter(
+    (file) => typeof file?.name === 'string' && Object.prototype.hasOwnProperty.call(chunks, file.name),
+  );
+  if (eager.length > 0) {
+    return {
+      status: 'fail',
+      message:
+        `Chat chunks are in the EAGER closure, so every console page downloads the chat UI before ` +
+        `it draws: ${eager.map((file) => `\`${String(file.name)}\` ${kb(Number(file.gzipBytes) || 0)} KB`).join(', ')}. ` +
+        `The usual cause is a module \`packages/plugin-chatbot/src/core.ts\` re-exports that the ` +
+        `\`plugin-chatbot-core\` group in \`apps/console/vite.config.ts\` does not list, so it lands in ` +
+        `\`plugin-chatbot\` and the eager core chunk imports that chunk.`,
+    };
+  }
+  return {
+    status: 'pass',
+    message: `Chat chunks stay lazy: ${Object.keys(chunks)
+      .map((chunk) => `\`${chunk}\``)
+      .join(' and ')} hold modules in this build and none of them is in the eager closure.`,
+  };
+}
+
+/**
  * Every status the halves are declared to produce, and the only ones
  * {@link foldHalfStatuses} knows how to weigh.
  *
  * DERIVED, not invented: it is the union of the `@returns` unions above —
  * {@link evaluateClosureBudget}, {@link evaluatePerChunkBudgets} and
- * {@link evaluatePerChunkMembership} (`pass | fail | error`),
+ * {@link evaluatePerChunkMembership} and {@link evaluateLazyChatChunks} (`pass | fail | error`),
  * {@link evaluateHeadroomSensitivity} (`pass | error`), and
  * {@link evaluateCeilingFreshness} (`pass | error | not-applicable`). `scripts/__tests__/` re-derives that union
  * from this file's own text and reds when the two disagree, so a half that
@@ -4497,8 +4658,9 @@ export function main(argv = process.argv.slice(2), env = process.env) {
   // field for: WHERE a budgeted group's declared packages landed, counted over
   // every emitted chunk rather than the eager closure alone (objectui#9345).
   const membershipPath = path.join(path.dirname(resolved), MEMBERSHIP_REPORT_FILE_NAME);
+  const membershipReport = readMembershipReport(membershipPath);
   const membership = evaluatePerChunkMembership({
-    membership: readMembershipReport(membershipPath),
+    membership: membershipReport,
     // The SAME build's eager closure, by chunk name — needed only to admit a
     // carve-out into a chunk no ceiling governs, which is admissible only while
     // that chunk stays out of the closure. `null` when the report is unreadable,
@@ -4509,6 +4671,9 @@ export function main(argv = process.argv.slice(2), env = process.env) {
     reportPath: membershipPath,
   });
   const sensitivity = evaluateHeadroomSensitivity({ report, reportPath });
+  // The sixth half names WHAT must stay out of the first load rather than how
+  // much may be in it (objectstack#37572), from the same two artifacts.
+  const chatLazy = evaluateLazyChatChunks({ report, membership: membershipReport, reportPath });
   // The fourth half asks about the CEILING rather than the payload, so its
   // inputs are source texts and not the report: this file as checked out,
   // and this file at two commits on the base branch. See
@@ -4542,6 +4707,11 @@ export function main(argv = process.argv.slice(2), env = process.env) {
     console.log(`✅ ${sensitivity.message}`);
   } else {
     console.error(`❌ ${sensitivity.message}`);
+  }
+  if (chatLazy.status === 'pass') {
+    console.log(`✅ ${chatLazy.message}`);
+  } else {
+    console.error(`❌ ${chatLazy.message}`);
   }
   // `not-applicable` is printed rather than skipped. A half that says nothing
   // is indistinguishable from a half that was switched off, and this file's
@@ -4599,6 +4769,7 @@ export function main(argv = process.argv.slice(2), env = process.env) {
     'per-chunk': perChunk.status,
     membership: membership.status,
     sensitivity: sensitivity.status,
+    'chat-lazy': chatLazy.status,
     freshness: freshness.status,
   });
   for (const { half, status } of unrecognised) {

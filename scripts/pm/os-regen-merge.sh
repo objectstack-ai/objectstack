@@ -486,6 +486,7 @@ packages/spec/declaration-map/**                             whole
 packages/spec/api-surface-signatures.json                    whole
 docs/audits/2026-07-unknown-key-strictness-ledger.counts/**  whole
 content/docs/references/**                                   whole
+packages/spec/docs/references/**                             whole
 skills/*/references/_index.md                                whole
 skills/objectstack-ui/references/react-blocks.md             whole
 scripts/platform-object-tenancy-census.json                  whole

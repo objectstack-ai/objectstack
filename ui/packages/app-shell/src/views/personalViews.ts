@@ -31,6 +31,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createAuthenticatedFetch } from '@object-ui/auth';
+import { CONFIGURED_SERVER_ORIGIN } from '../console/configuredServerOrigin.js';
 import type { FilterBuilderRowGroup } from '@object-ui/components';
 import { builderRulesOfSpecFilter } from '@object-ui/core';
 import type { usePermissions } from '@object-ui/permissions';
@@ -400,7 +401,10 @@ export function usePersonalViews({
   const status: PersonalViewsStatus = !readable ? 'off' : read.scope === scopeKey ? read.status : 'loading';
   const views = status === 'ready' ? read.views : NO_VIEWS;
 
-  const authFetch = useMemo(() => createAuthenticatedFetch({ sameOriginOnly: true }), []);
+  const authFetch = useMemo(
+    () => createAuthenticatedFetch({ sameOriginOnly: true, trustedOrigin: CONFIGURED_SERVER_ORIGIN }),
+    [],
+  );
   /**
    * A write the server accepted shows at once (so the list can open a view
    * it just saved), then the rows are read again: the read is the answer.

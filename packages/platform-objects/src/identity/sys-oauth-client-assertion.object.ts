@@ -25,7 +25,7 @@ export const SysOauthClientAssertion = ObjectSchema.create({
   protection: {
     lock: 'full',
     reason: 'Identity table managed by better-auth — see ADR-0010.',
-    docsUrl: 'https://objectstack.ai/docs/references/shared/protection',
+    docsUrl: 'https://objectstack.ai/docs/permissions/locked-items',
   },
   description: 'Consumed OAuth client-assertion JTIs (RFC 7523 replay prevention)',
   highlightFields: ['expires_at'],

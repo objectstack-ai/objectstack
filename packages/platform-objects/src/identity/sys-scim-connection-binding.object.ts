@@ -31,7 +31,7 @@ export const SysScimConnectionBinding = ObjectSchema.create({
   protection: {
     lock: 'full',
     reason: 'Identity table managed by better-auth (@better-auth/scim) — see ADR-0134.',
-    docsUrl: 'https://objectstack.ai/docs/references/shared/protection',
+    docsUrl: 'https://objectstack.ai/docs/permissions/locked-items',
   },
   description: 'Lifecycle state for a SCIM provisioning connection, including its decommission state machine',
   displayNameField: 'connection_id',

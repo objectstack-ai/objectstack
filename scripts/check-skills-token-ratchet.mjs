@@ -532,7 +532,19 @@ export const CEILINGS = new Map([
   // ceil(28590 / 4) = 7148; the row moves +242, the measured remainder only.
   // Pinned AT the measurement.
   //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(28590 / 4)
-  ['skills/objectstack-ai/SKILL.md', 7148],
+  // 7148 -> 7200 (2026-11-28, the unmounted-adapter save refusal): the
+  // `adapter` row named the refusal of an omitted adapter only; a run-time save
+  // naming an adapter the deployment does not mount is refused too
+  // (`400 VALIDATION_ERROR`, nothing written), and the row now says so with
+  // what the refusal names and the two remedies. Raise path the standing ruling
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID DOWN
+  // FIRST: the row's "Optional" (its "Omitted:" clause says it). Arithmetic in
+  // priced bytes (stamp line excluded), against `main`'s 28590 (the row's 7148,
+  // headroom 0): the file is 28617 -> 28827 bytes, so the LANDED priced text is
+  // 28800 -> ceil(28800 / 4) = 7200; the row moves +52, the measured remainder
+  // only. Pinned AT the measurement.
+  //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(28800 / 4)
+  ['skills/objectstack-ai/SKILL.md', 7200],
   // -12 (was 6331): the `http.server` decision-table row dropped a trailing
   // clause that taught `contributes.routes` as a key that "parses but serves
   // nothing". The key is retired — an authored entry is now REFUSED, carrying
@@ -775,7 +787,45 @@ export const CEILINGS = new Map([
   // went with it. The file is 27988 -> 28199 bytes (27968 -> 28179 priced); the row
   // moves +53, the measured remainder, pinned AT the measurement.
   //   ceil(($(wc -c < skills/objectstack-automation/SKILL.md) - 20) / 4) == ceil(28179 / 4)
-  ['skills/objectstack-automation/SKILL.md', 7045],
+  // 7045 -> 2239 (#34770, the entry file becomes a router; decision record 6943107981, S3 = A,
+  // "a router-sized `SKILL.md` (6–9 KB, at most 500 lines)"): LOWERED. The entry keeps four
+  // first checks, the routing table, the trigger-on-the-start-node rule, and the seven sections
+  // the hosted door serves by exact heading, each cut to what fails silently: `#### Data
+  // Operations` (whole), `#### External Integration`, the `notify` section (its JSON node), `###
+  // Failure routing & runAs`, `### Filter operands (config.filter)`, `##
+  // Valid-but-silently-wrong (passes build, fails at runtime)` (its JSON node pair and its
+  // TypeScript registration) and `## Integrations are declared, not coded`. What left, and its
+  // home: Flow Types, the packaged-flow paragraphs, the Control Flow table, the remainder of
+  // each served section, Flow Variables, Triggers and Assignment rules ->
+  // `references/examples-flows.md`; the inbound-webhook section and the platform-code list of §
+  // Integrations -> `references/integration-recipes.md`. 28198 bytes (28178 priced) -> 8973
+  // (8953 priced) -> 2239 tokens; the ceiling follows the file down to the measurement, the
+  // ratchet's ordinary direction, which also pins the 9 KB budget from here on.
+  //   ceil(($(wc -c < skills/objectstack-automation/SKILL.md) - 20) / 4) == ceil(8953 / 4)
+  // 2239 -> 2670 (#34770, ruling record 7168461386, letter A): RAISED, and the one row that
+  // ruling authorises. The eval round on the router head lost six objectstack-automation cases on
+  // flow-shape facts the split had moved to `references/examples-flows.md`; the ruling orders
+  // them back into the entry, this row rising "by exactly the measured bytes restored, with zero
+  // headroom". Back in the entry: a flow's project form and its `type` list (`type: 'schedule'`,
+  // and where its cadence sits), `variables`, the human sign-off node (`type: 'approval'`), the
+  // option label evaluated once per run (§ notify), the refusal of a `{…}` token beside its CEL
+  // envelope (item 1 of § Valid-but-silently-wrong), where a flow's start is gated (§ Failure
+  // routing & runAs) and `## Assignment rules` (`defineAssignmentRule` beside its approval node);
+  // `## First checks` gains the line the objectstack-data entry gains, on the same reading. What
+  // stood in `references/examples-flows.md` in the same words left that file, whose row falls.
+  // The file is 8973 -> 10699 bytes (8953 -> 10679 priced), +1726, -> 2670 tokens, pinned AT the
+  // measurement. The entry is over the 9 KB the row above pinned, by this ruling and by no more
+  // than it.
+  //   ceil(($(wc -c < skills/objectstack-automation/SKILL.md) - 20) / 4) == ceil(10679 / 4)
+  // 2670 -> 2669 (#34770, the merge of `main`): LOWERED. Item 4 of § Valid-but-silently-wrong
+  // follows the correction `main` made to it while this change was open (an option label in a
+  // `filter` or an edge `condition` is refused at publish where the options are inline; it is no
+  // longer "never checked"), in the entry's shorter words; the sentence `main` wrote stands whole
+  // in `references/examples-flows.md`. 10703 bytes (10676 priced; the stamp line is 27 bytes on
+  // this tree) -> 2669 tokens; the row follows the measurement down, inside the 2670 that ruling
+  // record 7168461386 authorises and ruling record 7176941587 keeps.
+  //   ceil(($(wc -c < skills/objectstack-automation/SKILL.md) - 27) / 4) == ceil(10676 / 4)
+  ['skills/objectstack-automation/SKILL.md', 2669],
   // 13783 -> 13892 (2026-08-31 app-repo-principles raise, see the block above).
   // The invariant-vs-transition-gate choice, placed in the field-conditional-rule
   // bullet list where the tool is actually picked. Both wrong picks are silent:
@@ -832,7 +882,39 @@ export const CEILINGS = new Map([
   // clause and `name` example, which the JSON now shows. 26678 -> 26859 bytes (26658
   // -> 26839 priced); the row moves +45, the measured remainder, pinned AT it.
   //   ceil(($(wc -c < skills/objectstack-data/SKILL.md) - 20) / 4) == ceil(26839 / 4)
-  ['skills/objectstack-data/SKILL.md', 6709], // -1 to the measurement (was 6710)
+  // 6710 -> 2221 (#34770, the entry file becomes a router; decision record 6943107981, S3 = A):
+  // LOWERED. The entry keeps four first checks, three run-time traps, the routing table, `##
+  // Conditional Field Rules` (the anchor two other skills link), the four sections the hosted
+  // door serves by exact heading (`### Object Definition` with its JSON object, `### Field Type
+  // Selection`, `### Relationship Patterns`, `### Validation Patterns`), each cut to what fails
+  // silently, and the Leg 2 enumeration `check-skill-identifier-liveness` binds to this file
+  // (`### Access depth …`). What left, and its home: the object key and `enable` tables, Search
+  // Fields and the Object Extension Model -> `references/examples-objects.md`; Schema evolution
+  // and the type-choice detail -> `rules/field-types.md`; the Conditional Field Rules example
+  // and bullets -> `rules/validation.md`; Ownership queues and the access-depth mechanics ->
+  // `rules/security.md`; the handler-beside-the-owner rule -> `rules/relationships.md`. Gone,
+  // each restating a file the routing table now names: Skill Boundaries, the Detailed Rules
+  // list, Naming Rules Summary, Index Patterns, the required-properties table, the four-value
+  // `sharingModel` table (the values stay as one bullet). 26854 bytes (26834 priced) -> 8902
+  // (8882 priced) -> 2221 tokens; the ceiling follows the file down to the measurement, which
+  // also pins the 9 KB budget from here on.
+  //   ceil(($(wc -c < skills/objectstack-data/SKILL.md) - 20) / 4) == ceil(8882 / 4)
+  // 2221 -> 2239 (#34770, the parity round): the routing table's seed row names again what
+  // `references/seeds.md` holds (`defineSeed()`, import modes, `externalId`, relationship
+  // references, CEL values), the words the entry carried before the split; without the factory's
+  // name a seed request was answered without it. `## First checks` gains one line (with nothing
+  // to read yet, say so and still give the whole definition as code), paid inside the file by the
+  // sentence that defined an object under `### Object Definition` and by words of the routing
+  // table's lead. 8902 -> 8976 bytes (8882 -> 8956 priced), +74, -> 2239 tokens, pinned AT the
+  // measurement. Ruling record 7128031203, fork 4 = A: the row equals its measurement and the sum
+  // of ceilings does not rise (the accounting is on the `references/examples-flows.md` row).
+  //   ceil(($(wc -c < skills/objectstack-data/SKILL.md) - 20) / 4) == ceil(8956 / 4)
+  // 2239, unchanged by the merge of `main`: the two edits `main` made to this file while the
+  // change was open are carried where their text now lives (the `actionLayout` sentence in
+  // `references/examples-objects.md` § Object Extension Model; the rule list `main` trimmed is
+  // the routing table here). 8983 bytes on this tree, whose stamp line is 27 bytes: 8956 priced.
+  //   ceil(($(wc -c < skills/objectstack-data/SKILL.md) - 27) / 4) == ceil(8956 / 4)
+  ['skills/objectstack-data/SKILL.md', 2239],
   // 5997 -> 6008 (the formula skills follow-ups of PRs #34443 and #34447): the
   // `label(record.f)` row teaches a multi-select (`multiple: true`) reading each
   // selected label in stored order, joined with `, `, and the built-ins line
@@ -1321,7 +1403,25 @@ export const CEILINGS = new Map([
   // block and the time-zone / country sentence landed, paid by four same-file
   // restatement cuts that over-paid by 12 tokens; the row is lowered to the
   // measurement so the headroom is banked, not spent later. Shrink-only.
-  ['skills/objectstack-data/rules/field-types.md', 3540], // -1 to the measurement (was 3541)
+  // 3541 -> 4187 (#34770): RECEIVES from SKILL.md, no new teaching, § Schema evolution on an
+  // existing database as `## Changing a field that has data` (its opening paragraph is one line
+  // pointing at the entry's trap 1, which states it), and under `## Choosing a type` the detail
+  // the entry's Field Type Selection no longer spells (the must-be-checked rule, the seeded-row
+  // default, why a person stays optional, the other dynamic defaults). The file is 14156 ->
+  // 16748 bytes (+2592) -> 4187 tokens, the row's 2 tokens of headroom
+  // absorbed, ceiling +646, pinned AT the measurement. Authority as the
+  // `references/examples-objects.md` row.
+  //   ceil($(wc -c < skills/objectstack-data/rules/field-types.md) / 4) == ceil(16748 / 4)
+  // 4187 -> 4199 (#34770, the parity round): under `## Choosing a type` the yes/no bullet carries
+  // the literal the entry gives it (`{ type: 'boolean', defaultValue: false }`), beside the rule
+  // that explains it. 16748 -> 16795 bytes (+47) -> 4199 tokens, pinned AT the measurement;
+  // authority as the `skills/objectstack-data/SKILL.md` row.
+  //   ceil($(wc -c < skills/objectstack-data/rules/field-types.md) / 4) == ceil(16795 / 4)
+  // 4199 -> 4200 (#34770, the merge of `main`): `main` moved this file 14156 -> 14160 bytes
+  // while the change was open (its row 3541 -> 3540); the same two sections arrive on top of it,
+  // 2639 bytes as before. 14160 -> 16799 bytes -> 4200 tokens, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/field-types.md) / 4) == ceil(16799 / 4)
+  ['skills/objectstack-data/rules/field-types.md', 4200],
   ['skills/objectstack-data/rules/indexing.md', 2495], // -746 to the measurement (was 3241)
   // 1590 -> 1909 (#32364, 2026-11-11): § Sealing (`seal`) teaches `lifecycle.seal`
   // (+1574 B). PAID DOWN FIRST by three same-file restatements (-296 B): the ❌
@@ -1423,7 +1523,20 @@ export const CEILINGS = new Map([
   // in the inline-entry example's comment (the prose above it says so). 16724 -> 16714 bytes;
   // the row follows the measurement down.
   //   ceil($(wc -c < skills/objectstack-data/rules/relationships.md) / 4) == ceil(16714 / 4)
-  ['skills/objectstack-data/rules/relationships.md', 4179], // -2 to the measurement (was 4203), then -2 (was 4181)
+  // 4203 -> 4332 (#34770): RECEIVES from SKILL.md § Relationship Patterns, as `## Record owner,
+  // and other people on a record`, the half of the Record owner row the entry no longer carries
+  // (a handler named apart from the owner, the injected labels it must not repeat, when
+  // `ownership: 'none'` fits) and the positional read of a multi-value lookup, whose example is
+  // now the CEL spelling `record.tags[0]`: the `{record.tags.0}` token it showed is the one
+  // objectstack-automation teaches as refused. The file is 16765 -> 17325 bytes (+560) -> 4332 tokens, the row's 11 tokens of headroom absorbed, ceiling +129,
+  // pinned AT the measurement. Authority as the `references/examples-objects.md` row.
+  //   ceil($(wc -c < skills/objectstack-data/rules/relationships.md) / 4) == ceil(17325 / 4)
+  // 4332 -> 4319 (#34770, the merge of `main`): LOWERED. `main` took this file 16765 -> 16714
+  // bytes while the change was open (the two entries above; its row 4203 -> 4179); the same
+  // section arrives on top of it, 560 bytes as before. 16714 -> 17274 bytes -> 4319 tokens,
+  // pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/relationships.md) / 4) == ceil(17274 / 4)
+  ['skills/objectstack-data/rules/relationships.md', 4319],
   // NEW FILE (#14296 item 1 = A, condition (b)): the entry's Security & Access
   // Control block moved here whole. Pinned at its landed count — no headroom,
   // because a split that arrives with budget is a raise wearing a new path.
@@ -1571,7 +1684,22 @@ export const CEILINGS = new Map([
   // 4340 -> 4334: the `requiredPermissions` sentence no longer lists View All and Modify All
   // beside the field votes it beats (19: they cast none). 17357 -> 17335 bytes.
   //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(17335 / 4)
-  ['skills/objectstack-data/rules/security.md', 4334],
+  // 4292 -> 4781 (#34770): RECEIVES from SKILL.md, no new teaching, § Ownership queues whole (as
+  // `##`; the sharing bullet that pointed at it in SKILL.md now points inside this file) and, as
+  // `## Access depth — readScope / writeScope`, the mechanics the entry's bound Access depth
+  // section no longer spells (the `owner_id IN (…)` resolution, the two ADR citations, the
+  // `defineStack` error in the entry's own clause, what the CLI reports). The sharing bullet's
+  // three `RESOURCE_CONFLICT` glosses are untouched; the position bullet says "the two closure
+  // refusals" for the two reason names that bullet glosses. The file is 17168 -> 19123 bytes
+  // (+1955) -> 4781 tokens, zero headroom before, ceiling +489, pinned AT the measurement.
+  // Authority as the `references/examples-objects.md` row.
+  //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(19123 / 4)
+  // 4781 -> 4823 (#34770, the merge of `main`): `main` took this file 17168 -> 17335 bytes
+  // while the change was open (the 4340 and 4334 entries above; its row 4292 -> 4334); the
+  // same two sections arrive on top of it, 1955 bytes as before. 17335 -> 19290 bytes -> 4823
+  // tokens, pinned AT the measurement: the row is `main`'s 4334 plus the 489 the move brings.
+  //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(19290 / 4)
+  ['skills/objectstack-data/rules/security.md', 4823],
   // 3024 -> 3109 (2026-08-31 app-repo-principles raise, see the block above).
   // Severity Levels listed the three values and left the CHOICE unstated: a
   // block rests on a judgement a person made, so a machine-inferred signal — a
@@ -1591,7 +1719,19 @@ export const CEILINGS = new Map([
   // measurement. Same authority as the three rows above: cloud#3659 letter A
   // (ruling comment 6682024726); raise path 「A:先削重复,余额按实测提高」
   // (ruling record 6513306068).
-  ['skills/objectstack-data/rules/validation.md', 2758], // -3 to the measurement (was 2761)
+  // 2761 -> 3466 (#34770): RECEIVES SKILL.md § Conditional Field Rules (the checked example and
+  // its bullets, `showOnCreate` among them) and the run-time half of § Verify your work (what a
+  // bare field ref does in each predicate), and into § State Machine Validation the clause of
+  // the entry's Validation Patterns that `transitions` keys and values are option values, never
+  // labels; no new teaching. PAID DOWN FIRST by restatement cut
+  // on the way in: the invariant-or-transition-gate bullet is one line pointing at this file's
+  // own Script Validation, Tool choice, which says the same; the `readonly: true` bullet keeps
+  // only what the entry's bullet does not; the `visibleWhen` one-liner is gone. The file is
+  // 11031 -> 13861 bytes (+2830) -> 3466 tokens, the row's 3 tokens of
+  // headroom absorbed, ceiling +705, pinned AT the measurement. Authority as the
+  // `references/examples-objects.md` row.
+  //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(13861 / 4)
+  ['skills/objectstack-data/rules/validation.md', 3466],
 
   // objectstack-platform
   ['skills/objectstack-platform/references/plugin-hooks.md', 2413], // -215 to the measurement (was 2628)
@@ -1968,7 +2108,56 @@ export const CEILINGS = new Map([
   // each bound being a CEL envelope). 5957 -> 6170 bytes; the row moves +49, the
   // measured remainder, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-automation/references/examples-flows.md) / 4) == ceil(6170 / 4)
-  ['skills/objectstack-automation/references/examples-flows.md', 1543],
+  // 1543 -> 6551 (#34770): RECEIVES what the router split moved out of SKILL.md, no new
+  // teaching: the CEL-envelope note, `## Flow Types`, `## A flow an installed package ships`,
+  // `## Flow Node Types` (the Control Flow table whole; of the External Integration rows only
+  // what the entry's rows no longer say), the remainder of § notify, § Failure routing & runAs,
+  // § Filter operands and § Valid-but-silently-wrong under `… — the rest` headings, `## Flow
+  // Variables`, `## Triggers — Event-Driven Automation` (the prerequisite table whole; the
+  // trigger-type table as one sentence) and `## Assignment rules`. The two existing examples sit
+  // under a new `## Long examples`, byte-identical, the hosted-served `### Time-relative
+  // triggers — scheduled per-record date sweep` among them. PAID DOWN FIRST: each moved section
+  // was cut to the complement of its SKILL.md section before it landed, so nothing is stated
+  // twice (the full-section copies measured 29784 bytes). The file is 6170 -> 26203 bytes
+  // (+20033) -> 6551 tokens, zero headroom before, ceiling +5008, pinned AT the measurement; the
+  // three objectstack-automation files this change touches are 3899 bytes larger together (44755
+  // -> 48654), the cost of the entry's first checks and routing table and of what ruling record
+  // 7168461386 orders back into the entry.
+  // Authority: the ruling of record that orders the entry file down to router size, decision
+  // record 6943107981 S3 = A (this header: a ruling of record that orders text into a file
+  // authorises its own measured delta), and the maintainer's ruling of 2026-11-24 on the seven
+  // receiving rows of this change (ruling record 7128031203, fork 4 = A): a ceiling raised
+  // because text MOVED between files is accepted when each raised row equals the measured bytes
+  // moved in, with zero headroom, and the sum of ceilings does not rise. Both hold here: every
+  // row is pinned AT its measurement, and the nine rows this change moves sum to 34386,
+  // under the 34426 before it, the +430 ruling record 7168461386 orders into the
+  // objectstack-automation entry set aside. Beside the standing 2026-10-27 ruling 「A:先削重复,余额按实测提高」 (record 6513306068);
+  // as the objectstack-ui rows of part 1.
+  //   ceil($(wc -c < skills/objectstack-automation/references/examples-flows.md) / 4) == ceil(26203 / 4)
+  // 6551 -> 6409 (#34770, ruling record 7168461386, letter A): LOWERED. What the ruling moves
+  // back into SKILL.md leaves this file where it stood here in the same words: the option-label
+  // sentence of `## notify — the rest`, `## Flow Variables`, and the refusal clause of the
+  // value-slot item, which keeps the CEL spellings a refused token is given and shows them
+  // without the token. 26203 -> 25633 bytes (-570) -> 6409 tokens, pinned AT the measurement.
+  // Accounting for ruling record 7128031203, fork 4 = A, over this change: its rows other than
+  // `skills/objectstack-automation/SKILL.md` sum 112 under their sum before the ruling (this row
+  // -142, `skills/objectstack-data/SKILL.md` +18, `rules/field-types.md` +12); that one row rises
+  // 431 on ruling record 7168461386.
+  //   ceil($(wc -c < skills/objectstack-automation/references/examples-flows.md) / 4) == ceil(25633 / 4)
+  // 6409 -> 6433 (#34770, the merge of `main`): while the change was open `main` corrected
+  // item 4 of the entry's § Valid-but-silently-wrong (a label in a start or edge `condition`, a
+  // `filter` or `fields` is refused at publish where the options are inline; a filter for rows
+  // still holding the label takes a CEL envelope operand). The detail of that item lives here
+  // now, as item 3 of `## Value slots and the other silent traps — the rest`, so `main`'s
+  // sentence replaces it here, verbatim: +96 bytes of text `main` had already landed in the
+  // entry. 25633 -> 25729 bytes -> 6433 tokens, pinned AT the measurement.
+  // Accounting for ruling record 7128031203, fork 4 = A, on this tree: the rows this change
+  // moves, `skills/objectstack-automation/SKILL.md` set aside, sum 40 under their sum on the
+  // `main` it merges (34386 against 34426); that one row is 430 over its router size on ruling
+  // record 7168461386. `references/state-machines-and-approvals.md` keeps `main`'s row: its one
+  // re-pointed reference is paid inside the file.
+  //   ceil($(wc -c < skills/objectstack-automation/references/examples-flows.md) / 4) == ceil(25729 / 4)
+  ['skills/objectstack-automation/references/examples-flows.md', 6433],
   // NEW FILE (card #27223): one recipe per integration archetype — OpenAPI with
   // a static key, remote MCP with a static header, plain REST, the vendor
   // callback, a hand-written document for a spec-less vendor — plus the two
@@ -2041,7 +2230,13 @@ export const CEILINGS = new Map([
   // tap A verbatim and untranslated: 「A:先削重复,余额按实测提高」 — the
   // standing path of ruling record 6513306068 on #27847.
   //   ceil($(wc -c < skills/objectstack-automation/references/integration-recipes.md) / 4) == ceil(10377 / 4)
-  ['skills/objectstack-automation/references/integration-recipes.md', 2595],
+  // 2595 -> 3056 (#34770): RECEIVES, no new teaching, SKILL.md § Inbound webhook (`api`)
+  // triggers whole (the section recipe 4 already leaned on; its pointer to the Signature bullet
+  // now stays inside this file) and the platform-code list of § Integrations are declared, not
+  // coded, as `## When the answer is platform code`. The file is 10379 -> 12222 bytes (+1843) -> 3056 tokens, zero headroom before, ceiling +461, pinned AT the
+  // measurement. Authority as the `references/examples-objects.md` row.
+  //   ceil($(wc -c < skills/objectstack-automation/references/integration-recipes.md) / 4) == ceil(12222 / 4)
+  ['skills/objectstack-automation/references/integration-recipes.md', 3056],
   // 5569 -> 5587 (card #26298, audit #26184 row A2): the approval config table
   // gains `excludeSubmitter` (refused beside `onEmptyApprovers: 'auto_approve'`),
   // +105 tokens. Paid down first: Best Practices 1 and 4 restated the Branching
@@ -2115,7 +2310,38 @@ export const CEILINGS = new Map([
   // rename that dropped its intro line (-14) and left headroom, then the
   // review's module pointer paid by the custom-Page aside (the ui skill's
   // rule); the row follows the measurement down, zero headroom.
-  ['skills/objectstack-data/references/examples-objects.md', 1723], // -5 to the measurement (was 1728)
+  // 1728 -> 3585 (#34770): RECEIVES what the router split moved out of SKILL.md, no new
+  // teaching: `## Object keys` (of the optional-properties table the rows the entry's Object
+  // Definition no longer carries: `color`, `highlightFields`, `nameField`, `ownership`; of the
+  // `enable` table `fieldHistory`, `trackHistory`, `apiMethods`, `feeds`, `activities`,
+  // `aiReadable`), `## Search Fields (searchableFields)` and `## Object Extension Model`
+  // (`place` and the paired `.custom` package's arrangement among it), each whole but for the
+  // one sentence the entry's trap 2 and trap 3 now state. Not carried over, each a row the
+  // contract `data/object.zod.ts` states and the section now points at: `label`, `datasource`,
+  // `displayNameField`, `enable`, `fieldGroups`, `lifecycle`, `searchable`, `apiEnabled`,
+  // `files`, `clone`; and `titleFormat`, which a save and `os validate` refuse by name. The file
+  // is 6892 -> 14338 bytes (+7446) -> 3585 tokens, the row's 5 tokens of headroom absorbed,
+  // ceiling +1857, pinned AT the measurement; the six objectstack-data files this change touches
+  // are 2344 bytes smaller together (92992 -> 90648).
+  // Authority: the ruling of record that orders the entry file down to router size, decision
+  // record 6943107981 S3 = A (this header: a ruling of record that orders text into a file
+  // authorises its own measured delta), and the maintainer's ruling of 2026-11-24 on the seven
+  // receiving rows of this change (ruling record 7128031203, fork 4 = A): a ceiling raised
+  // because text MOVED between files is accepted when each raised row equals the measured bytes
+  // moved in, with zero headroom, and the sum of ceilings does not rise. Both hold here: every
+  // row is pinned AT its measurement, and the nine rows this change moves sum to 34386,
+  // under the 34426 before it, the +430 ruling record 7168461386 orders into the
+  // objectstack-automation entry set aside. Beside the standing 2026-10-27 ruling 「A:先削重复,余额按实测提高」 (record 6513306068);
+  // as the objectstack-ui rows of part 1.
+  //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(14338 / 4)
+  // 3585 -> 3611 (#34770, the merge of `main`): while the change was open `main` rewrote the
+  // entry's sentence on what the paired `.custom` extension alone writes (`actionLayout` beside
+  // `fieldGroups` and `relatedLists`, and where an action's own `locations` and `order` go). That
+  // sentence lives here now, in § Object Extension Model, so `main`'s words replace it here,
+  // verbatim: +103 bytes of text `main` had already landed in the entry. 14338 -> 14441 bytes ->
+  // 3611 tokens, pinned AT the measurement; authority as the block above.
+  //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(14441 / 4)
+  ['skills/objectstack-data/references/examples-objects.md', 3611],
   // 970 -> 934: one row for `relationship/inline-edit-needs-bulk`, and the closing "target a
   // lint-clean model" paragraph cut — it restated the table's rows one by one. 3829 -> 3735
   // bytes -> ceil(3735 / 4) = 934; the row follows the measurement down, zero headroom.

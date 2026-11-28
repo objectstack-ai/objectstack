@@ -8,7 +8,7 @@ ObjectStack uses a structured error system of **error categories** and **58 erro
 
 This catalog documents the **wire face** — the codes a client can actually receive. That is not quite the
 `StandardErrorCode` enum: the enum also carries in-process spellings the REST door translates at the
-boundary, and the catalog carries [error-code ledger](/docs/references/api/error-code-ledger) codes the
+boundary, and the catalog carries [error-code ledger](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/api/error-code-ledger.md) codes the
 enum does not. A translated code is documented under the spelling clients receive, and named in that
 entry's cross-reference sentence so the in-process one stays findable.
 
@@ -598,7 +598,7 @@ an environment scope (no `X-Environment-Id` header and no hostname mapping).
 
 ## Size Limit Errors (413)
 
-`PAYLOAD_TOO_LARGE` is an [error-code ledger](/docs/references/api/error-code-ledger) code, listed
+`PAYLOAD_TOO_LARGE` is an [error-code ledger](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/api/error-code-ledger.md) code, listed
 under each package that answers it — `@objectstack/rest` and `@objectstack/service-storage` — not a
 standard-catalog member, so its status is published here rather than inherited from a category.
 The standard catalog names no `413` member.
@@ -741,7 +741,7 @@ if (!res.success) showToast(res.error);
 ## Metadata API Errors (`/meta`)
 
 `/meta` refusals carry codes registered to `@objectstack/metadata-protocol` in the
-[error-code ledger](/docs/references/api/error-code-ledger), not the standard catalog
+[error-code ledger](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/api/error-code-ledger.md), not the standard catalog
 above — so their status is published here rather than inherited from a category. This
 section documents the two **type-boundary** refusals the `/meta` request boundary raises:
 the type-spelling refusal, and the unmintable-type refusal that guards writes. Both answer

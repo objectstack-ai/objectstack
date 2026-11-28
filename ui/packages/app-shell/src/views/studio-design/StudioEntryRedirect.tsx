@@ -11,7 +11,8 @@
  *
  *  1. a package the author was last in — the newest `package` entry of the
  *     recent items the Studio route records (`StudioRoute`), still named by
- *     the package list — opens in Studio;
+ *     the package list — opens in Studio, on its 概览 Overview, where opening
+ *     a package lands (objectstack#37958; ADR-0084, amended 2026-11-28);
  *  2. otherwise the package list: Setup → Packages for a principal who may
  *     open it, and Studio's package-less scope (`/studio/~org`) for one who
  *     may enter Studio and not that Setup page (`studioEntryFallbackPath`).
@@ -32,7 +33,7 @@ import * as React from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import { useRecentItems, type RecentNamedItem } from '../../context/RecentItemsProvider.js';
 import { fetchListedPackageIds } from './packages-io.js';
-import { studioPackagePath } from './studioAddress.js';
+import { studioPackageOverviewPath } from './studioOverviewAddress.js';
 import { studioEntryFallbackPath, studioNewPackageEntryPath } from './studioEntryPermissions.js';
 import { STUDIO_NEW_PACKAGE_VALUE, STUDIO_NEW_PARAM } from './studioNewPackage.js';
 
@@ -63,10 +64,10 @@ export function StudioEntryRedirect({
     fetchListedPackageIds().then(
       (listed) => {
         const open = ids.find((id) => listed.has(id));
-        if (!cancelled) setTarget(open ? studioPackagePath(open) : fallback);
+        if (!cancelled) setTarget(open ? studioPackageOverviewPath(open) : fallback);
       },
       () => {
-        if (!cancelled) setTarget(studioPackagePath(ids[0]));
+        if (!cancelled) setTarget(studioPackageOverviewPath(ids[0]));
       },
     );
     return () => {

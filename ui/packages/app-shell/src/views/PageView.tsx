@@ -545,8 +545,8 @@ export function PageView() {
                 onClick={openInStudio}
                 className="absolute right-3 top-3 z-30 inline-flex h-7 w-7 items-center justify-center rounded-md border border-input bg-background/90 text-muted-foreground shadow-sm backdrop-blur hover:bg-accent hover:text-accent-foreground"
                 data-testid="page-edit-in-studio-button"
-                title={t('common.editInStudio', { defaultValue: 'Edit in studio' })}
-                aria-label={t('common.editInStudio', { defaultValue: 'Edit in studio' })}
+                title={t('common.editInStudio', { defaultValue: 'Edit in App Studio' })}
+                aria-label={t('common.editInStudio', { defaultValue: 'Edit in App Studio' })}
               >
                 <Pencil className="h-3.5 w-3.5" />
               </button>

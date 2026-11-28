@@ -62,13 +62,13 @@ describe('applyProtection', () => {
             protection: {
                 lock: 'full',
                 reason: 'Core admin UI',
-                docsUrl: 'https://objectstack.ai/docs/references/shared/protection',
+                docsUrl: 'https://objectstack.ai/docs/permissions/locked-items',
             },
         } as Record<string, unknown>;
         applyProtection(item, { packageId: 'com.objectstack.platform-objects' });
         expect(item._lock).toBe('full');
         expect(item._lockReason).toBe('Core admin UI');
-        expect(item._lockDocsUrl).toBe('https://objectstack.ai/docs/references/shared/protection');
+        expect(item._lockDocsUrl).toBe('https://objectstack.ai/docs/permissions/locked-items');
         expect(item._lockSource).toBe('package');
         expect(item._provenance).toBe('package');
         expect(item._packageId).toBe('com.objectstack.platform-objects');

@@ -147,6 +147,15 @@ export interface SearchKnowledgeHit {
    * list for a `multiple` lookup).
    */
   groupValue?: unknown;
+  /**
+   * For a hit of an indexed record: the values of the fields its source lists
+   * in `metadataFields` (the parent a child record links to, its status), as
+   * the index stores them, keyed by field name, in the order the source lists
+   * them. Only fields the source lists now are answered; a field it lists
+   * whose stored value is absent or null is left out, and so is the member
+   * when no listed field has a value.
+   */
+  metadata?: Record<string, unknown>;
 }
 
 /**
@@ -220,7 +229,10 @@ const SEARCH_KNOWLEDGE_DESCRIPTION =
   + `${SEARCH_KNOWLEDGE_MAX_SCOPE_ENTRIES} entries of at most ${SEARCH_KNOWLEDGE_MAX_SCOPE_IDS} ids. An entry naming `
   + 'the object a source indexes searches those records\' passages; an entry naming a parent object searches the '
   + 'passages of records that link to those parents (the clauses of a policy). A hit carries `headingPath`, the '
-  + 'headings its passage sits under, where its document has headings.';
+  + 'headings its passage sits under, where its document has headings. A hit of an indexed record also carries '
+  + '`metadata`: the values, by field name, of the fields its source indexes with its passages (for a clause, the '
+  + 'policy it belongs to), as the index stores them. Read the parent or the status a hit names there: it needs no '
+  + 'record read.';
 
 /** A caller's id or name, as the definition bounds it. */
 const NAME_SCHEMA = Object.freeze({ type: 'string', minLength: 1, maxLength: SEARCH_KNOWLEDGE_MAX_NAME_LENGTH });
@@ -482,12 +494,37 @@ function summarize({ id, source }: NamedSource): SearchKnowledgeSourceSummary {
 }
 
 /**
+ * The values of the fields `objSource` lists in `metadataFields` that the
+ * stored `metadata` carries, in the order the source lists them: a field the
+ * source lists now, never a stored key it no longer lists. An own key only, so
+ * a listed name that is also an `Object.prototype` member never answers the
+ * prototype's value. Absent and null values are left out; `undefined` when
+ * none is left.
+ */
+function declaredMetadataOf(
+  stored: Record<string, unknown> | undefined,
+  listed: readonly string[] | undefined,
+): Record<string, unknown> | undefined {
+  if (!stored || !listed || listed.length === 0) return undefined;
+  const entries: Array<[string, unknown]> = [];
+  for (const field of new Set(listed)) {
+    if (!Object.prototype.hasOwnProperty.call(stored, field)) continue;
+    const value = stored[field];
+    if (value !== undefined && value !== null) entries.push([field, value]);
+  }
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+}
+
+/**
  * One hit as the answer carries it: a whitelist, member by member. Nothing
  * else of the service's hit reaches the agent — not its `chunkId`, not the
- * stored `docHash` the record-level freshness check compares, and not its
- * `metadata`, of which only the `groupBy` field's value is answered, and only
- * for a source that lists that field (source admission holds every
- * listed field queryable by the caller, ADR-0161 K8).
+ * stored `docHash` the record-level freshness check compares, and of its
+ * stored `metadata` only the fields its source lists in `metadataFields` now
+ * (`metadata`, {@link declaredMetadataOf}) and, under `groupBy`, that field's
+ * value (`groupValue`), only for a source that lists that field. Neither
+ * serves a field the caller may not query: source admission holds every
+ * listed field queryable by the caller before the source is searched at all
+ * (ADR-0161 K8, `admitSourceFields`).
  */
 function hitOf(
   hit: KnowledgeHit,
@@ -502,6 +539,7 @@ function hitOf(
   const groupValue = groupBy !== undefined && objSource?.metadataFields?.includes(groupBy)
     ? hit.metadata?.[groupBy]
     : undefined;
+  const metadata = declaredMetadataOf(hit.metadata, objSource?.metadataFields);
   return {
     sourceId: hit.sourceId,
     documentId: hit.documentId,
@@ -511,6 +549,7 @@ function hitOf(
     ...(object && hit.sourceRecordId ? { record: { object, id: hit.sourceRecordId } } : {}),
     ...(headingPath && headingPath.length > 0 ? { headingPath } : {}),
     ...(groupValue !== undefined && groupValue !== null ? { groupValue } : {}),
+    ...(metadata ? { metadata } : {}),
   };
 }
 
