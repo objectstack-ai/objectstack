@@ -58,6 +58,19 @@ const BODY_BAG_CLEAR_UPDATE =
 // tenant scope the row's `bagorg` names.
 const HOOK_BAG_SOURCE =
   "if (ctx.input && typeof ctx.input.bagorg === 'string' && ctx.input.bagorg !== '') return { options: { tenantId: ctx.input.bagorg } };";
+// A sandboxed before-hook on reads, updates and deletes that hands back an
+// option bag naming the tenant scope a platform-global config row names, while
+// that row exists.
+const CFG = 'eoww_cfg';
+const HOOK_CFG_BAG_SOURCE =
+  "const cfg = await ctx.api.object('eoww_cfg').find({ where: { name: 'bag' } });" +
+  "if (cfg.length > 0 && typeof cfg[0].org === 'string' && cfg[0].org !== '') return { options: { tenantId: cfg[0].org } };";
+const BODY_CFG_READ =
+  "const rows = await ctx.api.object('eoww_task').find({ where: {} }); return { seen: rows.map((r) => r.name).sort() };";
+const BODY_CFG_UPDATE =
+  "await ctx.api.object('eoww_task').update({ touched: 'cfg' }, { where: { name: { $in: ['A1', 'B1'] } }, multi: true }); return { wrote: 1 };";
+const BODY_CFG_DELETE =
+  "await ctx.api.object('eoww_task').delete({ where: { name: { $in: ['A1', 'B1'] } }, multi: true }); return { removed: 1 };";
 const BODY_BAG_DELETE =
   "await ctx.api.object('eoww_task').delete({ where: { name: input.name }, multi: true, tenantId: input.org }); return { removed: 1 };";
 
@@ -123,11 +136,40 @@ const APP = {
       type: 'script',
       body: { language: 'js', source, capabilities: ['api.read', 'api.write'] },
     })),
+    ...(
+      [
+        ['eoww_cfg_read', BODY_CFG_READ],
+        ['eoww_cfg_update', BODY_CFG_UPDATE],
+        ['eoww_cfg_delete', BODY_CFG_DELETE],
+      ] as const
+    ).map(([name, source]) => ({
+      name,
+      label: name,
+      objectName: TASK,
+      type: 'script',
+      body: { language: 'js', source, capabilities: ['api.read', 'api.write'] },
+    })),
   ],
 };
 
+(APP.objects as unknown[]).push({
+  name: CFG,
+  label: 'Config',
+  tenancy: { enabled: false },
+  sharingModel: 'public_read_write',
+  fields: { name: { type: 'text', label: 'Name' }, org: { type: 'text', label: 'Organization' } },
+});
+
 Object.assign(APP, {
   hooks: [
+    {
+      name: 'eoww_cfg_bag_hook',
+      label: 'Config bag hook',
+      object: TASK,
+      events: ['beforeFind', 'beforeUpdate', 'beforeDelete'],
+      body: { language: 'js', source: HOOK_CFG_BAG_SOURCE, capabilities: ['api.read'] },
+      onError: 'abort',
+    },
     {
       name: 'eoww_bag_hook',
       label: 'Bag hook',
@@ -538,6 +580,53 @@ describe('an app-authored elevation’s writes are judged by its caller’s orga
       const own = await run(alice, 'eoww_replaced_read', { org: orgA });
       expect(own.status, JSON.stringify(own.body)).toBe(200);
       expect(own.body.data).toEqual({ seen: ['A1'] });
+    });
+
+    describe('a sandboxed before-hook that hands back a bag naming another organization', () => {
+      // The config row names the organization while the act runs, and none after.
+      const setCfg = async (org: string) => {
+        const [row] = await ql.find(CFG, { where: { name: 'bag' }, limit: 1 }, SYS);
+        if (row) await ql.update(CFG, { id: row.id, org }, SYS);
+        else await ql.insert(CFG, { name: 'bag', org }, SYS);
+      };
+      const withCfg = async <T>(org: string, act: () => Promise<T>): Promise<T> => {
+        await setCfg(org);
+        try {
+          return await act();
+        } finally {
+          await setCfg('');
+        }
+      };
+
+      it('a read is answered by the read rule', async () => {
+        await reseed();
+        const r = await withCfg(orgB, () => run(alice, 'eoww_cfg_read'));
+        expect(r.status, JSON.stringify(r.body)).toBe(200);
+        expect(r.body.data).toEqual({ seen: [] });
+      });
+
+      it('a predicate update is refused 403', async () => {
+        await reseed();
+        const r = await withCfg(orgB, () => run(alice, 'eoww_cfg_update'));
+        expect(r.status, JSON.stringify(r.body)).toBe(403);
+        expect(r.body.error.code).toBe('PERMISSION_DENIED');
+        expect((await rowNamed('B1'))!.touched ?? null).toBeNull();
+      });
+
+      it('a predicate delete is refused 403', async () => {
+        await reseed();
+        const r = await withCfg(orgB, () => run(alice, 'eoww_cfg_delete'));
+        expect(r.status, JSON.stringify(r.body)).toBe(403);
+        expect(r.body.error.code).toBe('PERMISSION_DENIED');
+        expect(await rowNamed('B1')).toBeDefined();
+      });
+
+      it('control: a bag it hands back naming the caller’s own organization reads there', async () => {
+        await reseed();
+        const r = await withCfg(orgA, () => run(alice, 'eoww_cfg_read'));
+        expect(r.status, JSON.stringify(r.body)).toBe(200);
+        expect(r.body.data).toEqual({ seen: ['A1'] });
+      });
     });
 
     it('a write whose before-hook redefines the bag’s tenant key is held to the wall too', async () => {
