@@ -453,7 +453,7 @@ export function stayBehindText(reported) {
 export const EXIT_SURFACE_UNREAD = 5;
 
 /** How many `inflight: ` self-test cases must register — the mode's battery floor (AGENTS.md, writing a `--self-test`). */
-const INFLIGHT_CASE_FLOOR = 24;
+const INFLIGHT_CASE_FLOOR = 45;
 
 /**
  * The claim template's `File surface:` key line (SKILL.md 〈模板与表〉), read one line at a time. A qualifier in
@@ -710,8 +710,10 @@ export const GENERATED_OUTPUT_GLOBS = Object.freeze(['**/*.generated.*']);
 export function gitattributesGeneratedGlobs(text) {
   const out = [];
   for (const line of String(text ?? '').split(/\r?\n/u)) {
-    const m = /^([^\s#][^\s]*)\s.*(?:^|\s)merge=os-regen(?:\s|$)/u.exec(line);
-    if (m) out.push(m[1].replace(/^\//u, '').includes('/') ? m[1].replace(/^\//u, '') : `**/${m[1]}`);
+    const [pattern, ...attributes] = line.trim().split(/\s+/u);
+    if (!pattern || pattern.startsWith('#') || !attributes.includes('merge=os-regen')) continue;
+    const rooted = pattern.replace(/^\//u, '');
+    out.push(rooted.includes('/') ? rooted : `**/${rooted}`);
   }
   return out;
 }
@@ -1601,6 +1603,72 @@ export function selfTest() {
 
   t('inflight: ⭐ S5 — ONE directory, two spellings, one answer: a fragment that starts inside `DIR` meets `DIR` and `DIR/**` alike; a deeper fragment meets neither, and the clear line says so', meetKind('.claude/skills/pm-dispatch/references', 'references/contract-review.md') === 'suffix' && meetKind('.claude/skills/pm-dispatch/references/**', 'references/contract-review.md') === 'suffix' && meetKind('.claude/skills/pm-dispatch/references/**', 'lanes/director.md') === null && meetKind('.claude/skills/pm-dispatch/references', 'lanes/director.md') === null && inflightText(inflightVerdict({ paths: ['x/y.md'], held: [] }), { repo: 'o/r', paths: ['x/y.md'], read: 'x' }).includes('deeper inside a dispatched directory'));
   t('inflight: N8 — a single-segment dispatch directory (`scripts/`) lists a claimed bare name NOT COMPARED, like `scripts/pm/` and `scripts/**`', ['scripts/', 'scripts/pm/', 'scripts/**'].map((d) => inflightVerdict({ paths: [d], held: [{ issue: IF_CARD(), ...inflightSurface(IF_CARD(), [IF_CLAIM('File surface: `card-pick.mjs`.')]) }] }).notCompared.length).join() === '1,1,1');
+
+  // The claim-surface card, PR A: the qualified key, each claim's width, and the reconciliation against its pull.
+  const PR1 = inflightSurface(IF_CARD(), [IF_CLAIM('File surface (PR 1): `a.ts`')]);
+  t('inflight: ⭐ READING (a) — `File surface (PR 1): \\`a.ts\\`` was read as no line; it is the same key now, and the dispatch meets it', PR1.declared === true && PR1.paths.join() === 'a.ts' && inflightVerdict({ paths: ['a.ts'], held: [{ issue: IF_CARD(), ...PR1 }] }).exit === EXIT_REFUSED);
+  t('inflight: the qualified key reads bolded, and EVERY qualified line of one comment is read — one claim\'s surface split by pull', fileSurfaceValue('**File surface (PR 1):** `a/b.ts`') === '`a/b.ts`' && surfaceTokens(fileSurfaceValue('File surface (PR 1): `a/b.ts`\nBranch: `x`\nFile surface (PR 2): `a/c.ts`')).paths.join() === 'a/b.ts,a/c.ts' && fileSurfaceValue('File surface (PR 1) `a.ts`') === null);
+  {
+    // The reading before this change, kept verbatim as the CONTROL's oracle: today's claims must read exactly as they did.
+    const OLD_LINE = /^[ \t]*(?:>[ \t]*)?(?:[-*+][ \t]+)?(?:\*\*)?`?File surface`?(?:\*\*)?[ \t]*[:：](?:\*\*)?(.*)$/u;
+    const oldValue = (body) => {
+      const lines = String(body ?? '').split(/\r?\n/);
+      const at = lines.findIndex((l) => OLD_LINE.test(l));
+      if (at < 0) return null;
+      const parts = [OLD_LINE.exec(lines[at])[1]];
+      for (let i = at + 1; i < lines.length; i++) {
+        if (lines[i].trim() === '' || NEXT_KEY_LINE.test(lines[i]) || !CONTINUATION_LINE.test(lines[i])) break;
+        parts.push(lines[i]);
+      }
+      return parts.join('\n').trim();
+    };
+    const TODAY = [OWN_SURFACE, MULTI, '- **File surface:** `a/b.mjs`', '> File surface: `a/b.mjs`, `c/`', 'File surface：`x/y.md`', 'File surface: `a/b.mjs`\nFile surface: `c/d.mjs`', 'File surface: prose only', 'no surface here', IF_CLAIM('File surface: `scripts/pm/dispatch-gates.mjs`, `scripts/pm/dispatch-gates.data.mjs`. (stop on breach)').body];
+    t('inflight: ⭐ CONTROL — every claim spelling read before this change reads byte-for-byte as it did, a second PLAIN `File surface:` line still unread', TODAY.every((b) => fileSurfaceValue(b) === oldValue(b)) && fileSurfaceValue('File surface: `a/b.mjs`\nFile surface: `c/d.mjs`') === '`a/b.mjs`');
+  }
+  const WS = workspacePackageGlobs('packages:\n  - packages/*\n  # a comment\n  - "packages/plugins/*"\n  - \'!packages/private\'\n  - ui\n  - ui/packages/*\n\nonlyBuiltDependencies:\n  - esbuild\n');
+  t('inflight: the workspace globs read from `pnpm-workspace.yaml` — quotes, comments and negations handled, stopping at the next key', WS.join() === 'packages/*,packages/plugins/*,ui,ui/packages/*');
+  const W = (e, ws = WS) => surfaceWidth(e, { workspace: ws }).width;
+  t('inflight: ⭐ WIDTH wide — a top-level directory, a whole package, a directory holding packages, a package-wide `**`', ['scripts', 'docs/', 'ui/**', '.claude', 'packages/lint', 'packages/lint/', 'packages/lint/**', 'packages/lint/**/*.test.ts', 'packages/plugins', 'packages/plugins/plugin-auth/**', 'ui/packages/app-shell', 'packages/*', '**'].every((e) => W(e) === 'wide') && surfaceWidth('packages/lint/**', { workspace: WS }).why === 'a package-wide `**`' && surfaceWidth('packages/lint', { workspace: WS }).why === 'a whole package');
+  t('inflight: ⭐ WIDTH dir — a sub-directory, a `**` over one, a glob over one directory\'s files', ['docs/adr', 'scripts/pm/', 'scripts/pm/**', 'packages/lint/src', 'packages/lint/src/**', 'scripts/pm/*.mjs', 'docs/adr/0162-*.md', '.changeset/*.md'].every((e) => W(e) === 'dir'));
+  t('inflight: ⭐ WIDTH file — a path, a fragment, a bare name, a dot-file path; and with no workspace globs a package reads `dir`, never `file`', ['scripts/pm/x.mjs', 'lanes/director.md', 'os-dev.md', '.changeset/x.md', 'packages/lint/package.json'].every((e) => W(e) === 'file') && W('packages/lint', []) === 'dir' && W('scripts', []) === 'wide');
+  const GA = gitattributesGeneratedGlobs('# comment\npackages/spec/api-surface/**   merge=os-regen\n*.generated.ts merge=os-regen\npnpm-lock.yaml merge=binary\ncontent/docs/references/**  merge=os-regen  -diff\n');
+  t('inflight: the generated outputs read off `.gitattributes` — every `merge=os-regen` pattern, a slash-less one at any depth, nothing else', GA.join() === 'packages/spec/api-surface/**,**/*.generated.ts,content/docs/references/**');
+  t('inflight: ⭐ a test BESIDE a claimed file is recognised in every measured spelling, ⛔ a sibling module or another stem is not', ['scripts/pm/x.test.mjs', 'scripts/pm/x.self-test.mjs', 'scripts/pm/x.topic-123.test.ts', 'scripts/pm/x-38236-bulk.test.ts', 'scripts/pm/__tests__/x.test.mjs', 'scripts/pm/x.fixture.json'].every((f) => besideClaimedTest(f, 'scripts/pm/x.mjs')) && !['scripts/pm/x.data.mjs', 'scripts/pm/y.test.mjs', 'other/dir/x.test.mjs', 'scripts/pm/x.mjs'].some((f) => besideClaimedTest(f, 'scripts/pm/x.mjs')) && besideClaimedTest('ui/src/views/ObjectView.createKanban-11581.test.tsx', 'ObjectView.tsx') && !besideClaimedTest('scripts/pm/x.test.mjs', 'scripts/pm/**'));
+  const REC = reconcileClaim({ paths: ['scripts/pm/x.mjs', 'docs/adr', 'lanes/director.md'], files: ['scripts/pm/x.mjs', 'scripts/pm/x.test.mjs', '.changeset/claim-x.md', 'packages/spec/api-surface/core.json', 'a/b.generated.ts', 'scripts/pm/y.mjs', '.claude/skills/pm-dispatch/references/lanes/director.md'], generated: ['**/*.generated.*', 'packages/spec/api-surface/**'] });
+  t('inflight: ⭐ RECONCILE — EXCESS is claimed and untouched, BREACH touched and unclaimed; tests beside a claimed file, generated outputs and changesets are implicit, never BREACH', REC.excess.join() === 'docs/adr' && REC.breach.join() === 'scripts/pm/y.mjs' && REC.implicit.map((x) => x.why).sort().join() === 'a changeset,a generated output,a generated output,a test beside a claimed file');
+  t('inflight: ⭐ CONTROL — a file-level claim its pull matches exactly reconciles clean, and a claimed directory is touched by a file under it', (() => { const r = reconcileClaim({ paths: ['scripts/pm/a.mjs', 'scripts/pm/b.mjs'], files: ['scripts/pm/a.mjs', 'scripts/pm/b.mjs'] }); const d = reconcileClaim({ paths: ['docs/adr'], files: ['docs/adr/0162-x.md'] }); return r.excess.length === 0 && r.breach.length === 0 && r.implicit.length === 0 && d.excess.length === 0 && d.breach.length === 0; })());
+  const PRS = [
+    { number: 501, body: 'Part of #37064', head: { ref: 'claude/issue-37064-x' } },
+    { number: 502, body: 'Part of #37064', head: { ref: 'claude/issue-37064-y' } },
+    { number: 503, body: 'Fixes #40000', head: { ref: 'claude/issue-37064-z' } },
+  ];
+  t('inflight: the claim\'s pull — the pulls delivering its card, narrowed to the one on the claim\'s own `Branch:` when one is', claimPulls(PRS, 37064, 'Claim: x\nBranch: `claude/issue-37064-x`').map((p) => p.number).join() === '501' && claimPulls(PRS, 37064, 'Claim: x\nBranch: `claude/issue-37064-q`').map((p) => p.number).join() === '501,502' && claimPulls(PRS, 40001, 'Claim: x').length === 0);
+  const HELD_A = { issue: IF_CARD(), ...inflightSurface(IF_CARD(), [IF_CLAIM('File surface: `scripts/pm/x.mjs`, `docs/adr`.')]) };
+  const HELD_U = { issue: { number: 37767 }, ...prose };
+  const OK_FILES = new Map([[501, { files: [{ filename: 'scripts/pm/x.mjs' }, { filename: 'scripts/pm/z.mjs', previous_filename: 'scripts/pm/old.mjs' }] }]]);
+  const rowsOk = reconcileRows([HELD_A, HELD_U], { pulls: [PRS[0]], pullFiles: OK_FILES, workspace: WS });
+  t('inflight: ⭐ RECONCILE rows — measured on a read file list (a rename touches both names), `surface-unread` for a claim naming no path', rowsOk[0].state === 'measured' && rowsOk[0].fileCount === 3 && rowsOk[0].breach.join() === 'scripts/pm/z.mjs,scripts/pm/old.mjs' && rowsOk[0].excess.join() === 'docs/adr' && rowsOk[1].state === 'surface-unread');
+  const rowsListing = reconcileRows([HELD_A], { pulls: null, listingError: 'GET /repos/o/r/pulls -> HTTP 502' });
+  // Neither pull is on the claim's `Branch:`, so the claim is reconciled against both: one read, one truncated.
+  const P504 = { number: 504, body: 'Part of #37064', head: { ref: 'claude/issue-37064-w' } };
+  const rowsFiles = reconcileRows([HELD_A], { pulls: [PRS[1], P504], pullFiles: new Map([[502, OK_FILES.get(501)], [504, { error: 'the file list of pull #504 filled 30 pages — not read to its end' }]]) });
+  t('inflight: ⭐ NOT MEASURED — a failed pull listing, or ANY of a claim\'s pulls whose file list did not read (truncated included), is no reading at all: ⛔ no partial union, no EXCESS, no BREACH', rowsListing[0].state === 'not-measured' && /HTTP 502/u.test(rowsListing[0].reason) && rowsFiles[0].state === 'not-measured' && rowsFiles[0].pulls.join() === '502,504' && /#504/u.test(rowsFiles[0].reason) && !/#502/u.test(rowsFiles[0].reason) && /30 pages/u.test(rowsFiles[0].reason) && rowsFiles[0].excess === undefined && rowsFiles[0].breach === undefined && reconcileRows([HELD_A], { pulls: [PRS[0]] })[0].state === 'not-measured');
+  const textNm = reconcileText({ rows: [...rowsListing, ...rowsFiles], sources: 's' });
+  const textOk = reconcileText({ rows: reconcileRows([{ issue: IF_CARD(), ...inflightSurface(IF_CARD(), [IF_CLAIM('File surface: `scripts/pm/x.mjs`.')]) }], { pulls: [PRS[0]], pullFiles: new Map([[501, { files: [{ filename: 'scripts/pm/x.mjs' }, { filename: '.changeset/a.md' }] }]]) }), sources: 's' });
+  t('inflight: ⭐ the NOT MEASURED line says so on every such row, ⛔ never silence and never a clean line; a measured clean pull says reconciled', (textNm.match(/NOT MEASURED: /gu) ?? []).length === 2 && !/EXCESS `|BREACH `|reconciled —/u.test(textNm) && /pull #501, 2 file\(s\) touched: reconciled — every claimed entry touched/u.test(textOk) && /1 implicit \(a changeset\)/u.test(textOk) && reconcileText({ rows: [{ ...rowsOk[0], state: 'no-pull', pulls: [] }] }).includes('no open pull delivers it'));
+  t('inflight: a long EXCESS or BREACH list is capped and counted, never cut silently', (() => { const many = Array.from({ length: RECONCILE_LIST_CAP + 3 }, (_, i) => `x/f${i}.ts`); const txt = reconcileText({ rows: [{ ...rowsOk[0], breach: many, excess: [], implicit: [] }] }); return txt.includes(`… and 3 more (${many.length} in all)`) && !txt.includes(`x/f${RECONCILE_LIST_CAP}.ts`); })());
+  const B = inflightSurface(IF_CARD(), [IF_CLAIM('File surface: `scripts/pm/x.mjs` only; the ADR text in `docs/adr` stays as it is.')]);
+  t('inflight: ⭐ READING (b), made REPORTABLE and not decided — a code-spanned directory in a reason clause is still surface (the overlap meets it), and the claim now prints it as `dir` and, against its pull, as EXCESS', B.paths.includes('docs/adr') && inflightVerdict({ paths: ['docs/adr/0162-x.md'], held: [{ issue: IF_CARD(), ...B }] }).exit === EXIT_REFUSED && reconcileRows([{ issue: IF_CARD(), ...B }], { pulls: [PRS[0]], pullFiles: OK_FILES, workspace: WS })[0].widths.find((x) => x.path === 'docs/adr')?.width === 'dir' && reconcileRows([{ issue: IF_CARD(), ...B }], { pulls: [PRS[0]], pullFiles: OK_FILES })[0].excess.join() === 'docs/adr');
+  const C = inflightSurface(IF_CARD(), [IF_CLAIM('File surface: `packages/lint/**`'), comment(47, 60, `${IF_SIG}\n\nClaim amendment: narrowed · 2026-11-28T02:00Z\nFile surface: \`packages/lint/src/rule-a.ts\`, \`packages/lint/src/rule-b.ts\`; not \`packages/lint/**\`.`)]);
+  t('inflight: ⭐ READING (c) — the fence form narrows: an amendment naming files and ending "; not `packages/lint/**`" reads as the files alone, every one `file` wide', C.paths.join() === 'packages/lint/src/rule-a.ts,packages/lint/src/rule-b.ts' && C.paths.every((p) => W(p) === 'file') && W('packages/lint/**') === 'wide');
+  t('inflight: the checkout\'s origin is read as `owner/name` from https, ssh and proxy remotes', remoteRepoName('https://github.com/objectstack-ai/objectstack.git') === 'objectstack-ai/objectstack' && remoteRepoName('git@github.com:o/r.git') === 'o/r' && remoteRepoName('http://local_proxy@127.0.0.1:1234/git/o/r\n') === 'o/r' && remoteRepoName('') === null);
+  {
+    const ownSource = readFileSync(SELF_PATH, 'utf8');
+    const inflightRun = ownSource.slice(ownSource.indexOf('async function runInflight('), ownSource.indexOf('async function run(options) {'));
+    const reconcileLive = ownSource.slice(ownSource.indexOf('async function reconcileHeld('), ownSource.indexOf('async function probeOnce('));
+    t('inflight: ⭐ structural — the verdict is FIXED before the reconciliation reads, the exit is the verdict\'s, and every reconciliation read is caught where it is made', inflightRun.indexOf('const verdict = inflightVerdict(') > 0 && inflightRun.indexOf('const verdict = inflightVerdict(') < inflightRun.indexOf('await reconcileHeld(') && /return verdict\.exit;/u.test(inflightRun) && (reconcileLive.match(/try \{/gu) ?? []).length === 2 && /pulls = await readOpenPulls\(repo\);/u.test(reconcileLive) && /\{ files: await readPullFiles\(repo, pr\.number\) \}/u.test(reconcileLive) && !/reconcile/u.test(ownSource.slice(ownSource.indexOf('export function inflightVerdict('), ownSource.indexOf('export function inflightText('))));
+    t('inflight: CONTROL — with no reconciliation handed in the text is exactly as before, and with one the block sits between the findings and the `Read:` line', (() => { const v = inflightVerdict({ paths: ['scripts/pm/round-open.mjs'], held: [HELD_A] }); const base = inflightText(v, { repo: 'o/r', paths: ['x'], read: 'r' }); const withR = inflightText(v, { repo: 'o/r', paths: ['x'], read: 'r', reconcile: { rows: rowsOk, sources: 's' } }); return base.split('\n').at(-1) === '  Read: r.' && withR.replace(`\n${reconcileText({ rows: rowsOk, sources: 's' })}`, '') === base && withR.split('\n').at(-1) === '  Read: r.'; })());
+  }
 
   // The floor for this mode's cases: a deleted block must not pass as a shorter green run.
   const inflightCases = cases.filter((c) => c.name.startsWith('inflight: ')).length;
