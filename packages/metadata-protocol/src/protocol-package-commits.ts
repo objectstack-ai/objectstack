@@ -1,10 +1,10 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [#29985 codemod] The "Package revert, duplicate, import, orphans, commits,
+ * [#29985 codemod] The "Package revert, duplicate, import, commits,
  * revertCommit, rollback" facet of `ObjectStackProtocolImplementation`: the
  * bodies of `revertStoredPackage`, `duplicatePackage`,
- * `importUnmanagedPackage`, `reassignOrphanedMetadata`, `listCommits`,
+ * `importUnmanagedPackage`, `listCommits`,
  * `readRevertableCommit`, `revertCommit`, `rollbackToPackageCommit`,
  * `rollbackMetaItem`, `rollbackMetaItemUnaudited` moved out of `protocol.ts`
  * whole (split by #29998 and #30687).
@@ -34,7 +34,6 @@ import { packageScopedRowWhere } from './sys-metadata-repository.js';
 import { overlayMemberWhere } from './migrations/overlay-index.js';
 import type { SysMetadataRepository } from './sys-metadata-repository.js';
 import { ConflictError, assertProtocolCompat } from '@objectstack/metadata-core';
-import { isPlatformRecordRow } from '@objectstack/metadata';
 import {
     planUnmanagedImport,
     UNMANAGED_SEED_TYPE,
@@ -71,7 +70,6 @@ import {
     canonicalizeMetaRequestType,
     overlaySchemaDeclaredKey,
 } from './protocol-meta-type-schema.js';
-import { permissionSetOwnerBindingRefusal } from './protocol-authoring-refusals.js';
 import { zodIssuesToMetadataIssues } from './protocol-metadata-issues.js';
 import {
     bundleMemberDiscriminator,
@@ -916,202 +914,6 @@ export class ProtocolPackageCommitsFacet {
             // lock listed was dropped from a copy that now exists.
             strippedLocks: plan.strippedLocks,
             ...(baseInstance !== undefined ? { baseInstance } : {}),
-        };
-    }
-
-    /** The body of `ObjectStackProtocolImplementation#reassignOrphanedMetadata`; the method's docblock there is its contract. */
-    static async reassignOrphanedMetadata(host: Pick<ProtocolHost, 'applyRegistryWriteThrough' | 'classifyObjectContribution' | 'engine' | 'findEnvironmentRows' | 'isArtifactBacked' | 'overlayPackageMismatchError' | 'refuseOrganizationScopedWrite' | 'releaseAdoptedObjectOwner' | 'storedOverlayEntries'>, request: {
-            targetPackageId: string;
-            actor?: string;
-        }): Promise<{
-            success: boolean;
-            reassignedCount: number;
-            reassigned: Array<{ type: string; name: string }>;
-            targetPackageId: string;
-        }> {
-        // [ADR-0131 D6] FIRST: an organization-scoped adoption is refused.
-        host.refuseOrganizationScopedWrite(
-            `Package '${request.targetPackageId}'`, request,
-        );
-        // The ENVIRONMENT's orphans: ADR-0070 D5 makes the environment the unit
-        // ("bulk-assign legacy orphans to a default base named for the
-        // environment"), and since ADR-0131 D6 every new orphan is
-        // environment-wide (`saveMetaItem` writes `organization_id = NULL`). A
-        // legacy organization-scoped row is left as it is stored — rebinding
-        // it would be an organization-scoped write; the promotion ceremony
-        // (ADR-0131 C7) carries it to the environment layer, where a later
-        // adoption sees it.
-        const where: Record<string, unknown> = {};
-        // [#21911] The explicit system opt-in — see findServedOverlayRow.
-        const rows = (await host.findEnvironmentRows('sys_metadata', { where, context: { isSystem: true } })) as any[];
-        const orphans = rows.filter(
-            (r) => (r?.package_id == null || r.package_id === '' || r.package_id === 'sys_metadata')
-                // [#23198] An overlay of an artifact item keeps its binding
-                // (ADR-0070); see the header. The type folds as the save's does.
-                && !host.isArtifactBacked(PLURAL_TO_SINGULAR[r.type] ?? r.type, String(r.name))
-                // [#37604] …nor the platform's own record: the package-less row
-                // the platform registers at every boot is no orphan an author
-                // left behind, and rebound it would become the target's item,
-                // mark and all (`isPlatformRecordRow`, `@objectstack/metadata`,
-                // the one reader the restore refusal and the overlay census ask).
-                && !isPlatformRecordRow(r),
-        );
-
-        // [ADR-0029 D9.9, ADR-0086 D3, #28776] ⭐ THE OWNER JUDGES, in the save
-        // door's order (before the `__c` judge below), against the TARGET and
-        // before the first update: refused whole, each with its own envelope.
-        // The object arm skips the `'sys_metadata'` sentinel owner, the orphan's
-        // own registration this adoption hands over; see the header.
-        for (const row of orphans) {
-            if (row?.state !== 'active' || typeof row.name !== 'string') continue;
-            const type = canonicalMetaType(String(row.type));
-            if (type === 'object') {
-                const layer = host.classifyObjectContribution(row.name, request.targetPackageId);
-                if (layer.kind === 'mismatch' && layer.ownerPackageId !== 'sys_metadata') {
-                    throw host.overlayPackageMismatchError(
-                        row.name, request.targetPackageId, layer.ownerPackageId,
-                    );
-                }
-            } else if (type === 'permission') {
-                let body: unknown;
-                try {
-                    body = typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata;
-                } catch {
-                    continue;
-                }
-                const ownerRefusal = permissionSetOwnerBindingRefusal(
-                    type, body, row.name, request.targetPackageId, 'save',
-                );
-                if (ownerRefusal) throw ownerRefusal;
-            }
-        }
-
-        // [ADR-0146 D10, #28735] ⭐ THE `__c` RESERVATION, JUDGED AGAINST THE
-        // TARGET, before the first update below: each active object row this
-        // adoption rebinds becomes the target's own object. Refused whole, with
-        // the save door's judge and envelope; see the header. An unparseable
-        // row is left to the loop, as `duplicatePackage` leaves it.
-        {
-            const adoptedObjects: Record<string, unknown> = {};
-            for (const row of orphans) {
-                if (canonicalMetaType(String(row?.type)) !== 'object' || row.state !== 'active') continue;
-                if (typeof row.name !== 'string') continue;
-                let body: unknown;
-                try {
-                    body = typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata;
-                } catch {
-                    continue;
-                }
-                if (body && typeof body === 'object' && !Array.isArray(body)) {
-                    adoptedObjects[row.name] = { ...(body as Record<string, unknown>), name: row.name };
-                }
-            }
-            const suffixRefusals = judgeExtensionFieldSuffix({ packageId: request.targetPackageId, objects: adoptedObjects });
-            if (suffixRefusals.length > 0) throw extensionFieldSuffixRefusalError(suffixRefusals);
-        }
-
-        const reassigned: Array<{ type: string; name: string }> = [];
-        // [#12981] The refusal channel this loop used to lack entirely.
-        //
-        // The catch below is the card's defining shape, and this method is the
-        // sharpest instance of it in the file: a refused `update` was dropped
-        // whole -- not logged, not rethrown, not carried on the response -- and
-        // the return then reported `success: reassigned.length > 0`. So an
-        // adoption where 99 of 100 orphans were refused answered
-        // `{success: true, reassignedCount: 1}`, byte-identical in shape to a
-        // healthy run with one orphan to move, and the 99 stayed orphans with
-        // nothing anywhere recording that they had been tried. Nothing retries
-        // them and no later boot reconstructs the attempt.
-        //
-        // A COUNTER plus one report AFTER the loop, deliberately, and not a
-        // `console.error` inside the catch: AGENTS.md -> "Degradation log
-        // levels" says an operator-facing degradation is stated ONCE, at the
-        // first occurrence, not once per failed write -- and a refused
-        // `sys_metadata` write is refused for every row, so the per-row
-        // spelling would print one line per orphan in the environment. This is
-        // the same shape #12923's shared refusal accumulator takes at the other
-        // repaired seams of this family.
-        let refusedCount = 0;
-        let firstRefusal = '';
-        for (const row of orphans) {
-            try {
-                await host.engine.update(
-                    'sys_metadata',
-                    { package_id: request.targetPackageId },
-                    { where: { id: row.id }, context: { isSystem: true } },
-                );
-                reassigned.push({ type: row.type, name: row.name });
-            } catch (e: any) {
-                // Control flow is UNCHANGED: a row that cannot be rebound must
-                // not abort the adoption of the rows that can. Only the
-                // silence changes.
-                refusedCount += 1;
-                if (firstRefusal === '') firstRefusal = e?.message ?? String(e);
-                continue;
-            }
-            // [#23198] The registry follows the rebound row now, not at the
-            // next restart; see the header. [#23646] A view, and an object.
-            const type = canonicalMetaType(String(row.type));
-            if (type !== 'view' && type !== 'object') continue;
-            // [#23646, #23690] Only an ACTIVE row reaches the registry: the
-            // boot registers no other ({@link loadMetaFromDb}), and a draft
-            // never reaches the runtime. An adopted draft is rebound in
-            // storage only.
-            if (row.state !== 'active') continue;
-            let rebound: { name: string; data: unknown };
-            try {
-                // The row as the list read hydrates it, at its new binding.
-                [rebound] = host.storedOverlayEntries({ type }, [{ ...row, package_id: request.targetPackageId }]);
-            } catch (err: any) {
-                // Best-effort, as the write-through's own failure is: the row
-                // is rebound, and the next list read hydrates it.
-                console.warn(`[Protocol] registry write-through failed for ${type}/${row.name}: ${err?.message ?? err}`);
-                continue;
-            }
-            // [#23646] An object's one registry owner moves with its row.
-            if (
-                type === 'object'
-                && !host.releaseAdoptedObjectOwner(rebound.name, rebound.data, request.targetPackageId)
-            ) {
-                continue;
-            }
-            await host.applyRegistryWriteThrough({
-                type,
-                name: rebound.name,
-                item: rebound.data,
-                packageId: request.targetPackageId,
-                organizationId: null,
-                reboundFrom: { packageId: row.package_id ?? null },
-            });
-        }
-        if (refusedCount > 0) {
-            // `error` and not `warn`, by the one question AGENTS.md turns this
-            // on -- after the degradation the system still looks normal from
-            // the outside while something it claims to have persisted did not
-            // land. It is the same verdict, on the same sink, that
-            // `recordPackageCommit` in this file already reaches for the
-            // `sys_metadata_commit` write, and the inverse of the one
-            // `clientFacingRowFailureText` records for its `console.warn`
-            // (there the row reports `success: false` and the counters
-            // reconcile, so nothing was silently dropped; here neither holds).
-            console.error(
-                `[Protocol] reassignOrphanedMetadata: ${refusedCount} of ${orphans.length} orphaned `
-                + `metadata row(s) were NOT rebound to package '${request.targetPackageId}' -- the `
-                + `update was REFUSED. The call still answers reassignedCount=${reassigned.length}`
-                + `${reassigned.length > 0 ? ' with success: true' : ''}, so nothing looks broken, but `
-                + 'those rows are STILL orphans: they keep `package_id` null or the `sys_metadata` '
-                + 'sentinel, this environment has NOT converged on the package-first model (ADR-0070 '
-                + 'D5 completes when an environment has no orphans), and nothing retries them. '
-                + `First refusal: ${firstRefusal}. Fix: restore write access to \`sys_metadata\` for `
-                + 'the system context and run the adoption again -- it is idempotent, rows already '
-                + 'bound to a real package are left untouched.',
-            );
-        }
-        return {
-            success: reassigned.length > 0,
-            reassignedCount: reassigned.length,
-            reassigned,
-            targetPackageId: request.targetPackageId,
         };
     }
 

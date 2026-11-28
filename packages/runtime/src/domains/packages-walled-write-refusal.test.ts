@@ -28,7 +28,7 @@ function boot(posture: 'single' | 'isolated' | 'group' | null) {
         listCommits: vi.fn().mockResolvedValue([{ id: 'c1' }]),
         revertCommit: vi.fn().mockResolvedValue({ success: true }),
         rollbackToPackageCommit: vi.fn().mockResolvedValue({ success: true }),
-        reassignOrphanedMetadata: vi.fn().mockResolvedValue({ reassigned: 0 }),
+        moveIntoPackage: vi.fn().mockResolvedValue({ outcome: 'moved', targetPackageId: PKG, moved: [], refused: [] }),
         duplicatePackage: vi.fn().mockResolvedValue({ package: { id: 'com.example.pkg-b' } }),
         ensureCustomizationPackage: vi.fn().mockResolvedValue({ basePackageId: PKG, packageId: `${PKG}.custom`, namespace: 'pkg_custom', dependencyRange: '^1', created: true, writable: true }),
         updatePackage: vi.fn().mockResolvedValue({ package: { manifest: { id: PKG } } }),
@@ -73,7 +73,8 @@ const DOORS: Array<{ method: string; path: string; body?: unknown; action: strin
     { method: 'POST', path: `/${PKG}/commits/c1/revert`, body: {}, action: 'Reverting commit "c1"' },
     { method: 'POST', path: `/${PKG}/rollback`, body: { commitId: 'c1' }, action: `Rolling back package "${PKG}"` },
     { method: 'POST', path: `/${PKG}/revert`, body: {}, action: `Reverting package "${PKG}"` },
-    { method: 'POST', path: `/${PKG}/adopt-orphans`, body: {}, action: `Adopting orphaned metadata into package "${PKG}"` },
+    // [#38150] The move door replaced `adopt-orphans` (retired).
+    { method: 'POST', path: `/${PKG}/move-in`, body: { items: [{ type: 'flow', name: 'f1' }] }, action: `Moving loose metadata into package "${PKG}"` },
     { method: 'POST', path: `/${PKG}/duplicate`, body: { targetPackageId: 'com.example.pkg-b' }, action: `Duplicating package "${PKG}"` },
     { method: 'POST', path: `/${PKG}/ensure-customization`, action: `Ensuring the customization package of "${PKG}"` },
     { method: 'DELETE', path: `/${PKG}`, action: `Deleting package "${PKG}"` },

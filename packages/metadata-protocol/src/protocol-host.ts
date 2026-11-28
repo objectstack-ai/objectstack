@@ -217,7 +217,6 @@ export interface ProtocolHost {
     readonly registryAllowsOverlay: (typeof ObjectStackProtocolImplementation)['registryAllowsOverlay'];
     readonly registryMemberServedAt: ObjectStackProtocolImplementation['registryMemberServedAt'];
     readonly registryTakesStoredRows: ObjectStackProtocolImplementation['registryTakesStoredRows'];
-    readonly releaseAdoptedObjectOwner: ObjectStackProtocolImplementation['releaseAdoptedObjectOwner'];
     readonly reportPageRequiresAbsentAtLoad: ObjectStackProtocolImplementation['reportPageRequiresAbsentAtLoad'];
     readonly reportSealedOverlayRows: ObjectStackProtocolImplementation['reportSealedOverlayRows'];
     readonly resolveAppPackageIdKey: ObjectStackProtocolImplementation['resolveAppPackageIdKey'];

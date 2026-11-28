@@ -1948,13 +1948,6 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.packages.detail.duplicate': '复制',
   'engine.packages.detail.duplicating': '复制中…',
   'engine.packages.detail.duplicated': '软件包已复制为新基座。',
-  'engine.packages.detail.adoptOrphans': '收编散落项',
-  'engine.packages.detail.adopting': '收编中…',
-  'engine.packages.detail.adoptTitle': '把散落项收编进 "{name}" 吗？',
-  'engine.packages.detail.adoptDescription': '本系统中所有无软件包（散落）的元数据项都会移入此基座。已属于某个软件包的项保持不动。',
-  // zh has one plural form, so the `…One` / `…Other` pair carries the same row.
-  'engine.packages.detail.adoptedOne': '已收编 {count} 个散落项进此基座。',
-  'engine.packages.detail.adoptedOther': '已收编 {count} 个散落项进此基座。',
   // engine.studio.{access,if,data,auto,settings}, the data source pages
   // (engine.datasource, engine.externalDatasource, engine.datasourcePreview) and
   // the field types (engine.fieldType, engine.fieldTypeDesc, engine.fieldCategory)

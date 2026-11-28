@@ -152,9 +152,11 @@ function protocolDouble() {
             takeCommit(record('rollbackToPackageCommit', req), req.commitId);
             return { success: true };
         },
-        reassignOrphanedMetadata: async (req: any) => {
-            const reassigned = record('reassignOrphanedMetadata', req).orphans.splice(0);
-            return { success: true, reassignedCount: reassigned.length, reassigned };
+        // [#38150] The move door replaced `adopt-orphans` (retired): it moves the
+        // selection out of the partition the request reaches.
+        moveIntoPackage: async (req: any) => {
+            const moved = record('moveIntoPackage', req).orphans.splice(0);
+            return { outcome: 'moved', targetPackageId: req.targetPackageId, moved: moved.map((name) => ({ type: 'flow', name })), refused: [] };
         },
         duplicatePackage: async (req: any) => ({ success: true, copied: [...record('duplicatePackage', req).rows] }),
         deletePackage: async (req: any) => {
@@ -371,7 +373,7 @@ const DOORS: Door[] = [
     { name: 'GET /packages/:id/commits', method: 'GET', path: `/packages/${PKG}/commits`, verb: 'listCommits' },
     { name: 'POST /packages/:id/commits/:commitId/revert', method: 'POST', path: `/packages/${PKG}/commits/cmt_alpha/revert`, body: {}, verb: 'revertCommit' },
     { name: 'POST /packages/:id/rollback', method: 'POST', path: `/packages/${PKG}/rollback`, body: { commitId: 'cmt_alpha' }, verb: 'rollbackToPackageCommit' },
-    { name: 'POST /packages/:id/adopt-orphans', method: 'POST', path: `/packages/${PKG}/adopt-orphans`, body: {}, verb: 'reassignOrphanedMetadata' },
+    { name: 'POST /packages/:id/move-in', method: 'POST', path: `/packages/${PKG}/move-in`, body: { items: [{ type: 'flow', name: 'shared_orphan' }] }, verb: 'moveIntoPackage' },
     { name: 'POST /packages/:id/duplicate', method: 'POST', path: `/packages/${PKG}/duplicate`, body: { targetPackageId: 'com.acme.crm_copy' }, verb: 'duplicatePackage' },
     { name: 'DELETE /packages/:id', method: 'DELETE', path: `/packages/${PKG}`, verb: 'deletePackage' },
     { name: 'GET /packages/:id/export', method: 'GET', path: `/packages/${PKG}/export`, verb: 'getMetaItems' },

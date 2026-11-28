@@ -113,6 +113,39 @@ describe('the move door facet (#38150)', () => {
         expect(restoredF1.body).toMatchObject({ name: 'f1' });
     });
 
+    it('a row stored at any package-less spelling (null, \'\', the sys_metadata sentinel) is loose; a package\'s row is not', async () => {
+        // [ADR-0070 D5] The three spellings the retired adopt-orphans door rebound
+        // (#38150 PR-B1 removed its objectql pin with the door).
+        const { host } = stubHost([
+            { ...flowRow('a'), package_id: null },
+            { ...flowRow('b'), package_id: '' },
+            { ...flowRow('c'), package_id: 'sys_metadata' },
+            { ...flowRow('owned'), package_id: 'app.existing' },
+        ]);
+        const loose = await move(host, [{ type: 'flow', name: 'a' }, { type: 'flow', name: 'b' }, { type: 'flow', name: 'c' }], true);
+        expect(loose.outcome).toBe('would_move');
+        expect(loose.moved.map((m) => m.name)).toEqual(['a', 'b', 'c']);
+        const owned = await move(host, [{ type: 'flow', name: 'owned' }], true);
+        expect(owned.refused.map((r) => `${r.name}:${r.code}`)).toEqual(['owned:NOT_LOOSE']);
+    });
+
+    it('the platform\'s own record is not loose: refused NOT_LOOSE, and an author\'s row of a package-named body is', async () => {
+        // [#37604] A package-less row whose body carries the platform's mark is the
+        // record the platform registers at every boot (`isPlatformRecordRow`), not
+        // an item an author left behind. The retired adopt-orphans door pinned the
+        // same exclusion (#38150 PR-B1 removed its test with the door).
+        const platformRow = { ...flowRow('helper'), metadata: JSON.stringify({ name: 'helper', label: 'helper', _provenance: 'platform' }) };
+        const { host } = stubHost([platformRow]);
+        const answer = await move(host, [{ type: 'flow', name: 'helper' }], true);
+        expect(answer.outcome).toBe('refused');
+        expect(answer.refused.map((r) => `${r.name}:${r.code}`)).toEqual(['helper:NOT_LOOSE']);
+
+        // Control: a body that names a package is no platform record, and moves.
+        const named = { ...flowRow('helper'), metadata: JSON.stringify({ name: 'helper', label: 'helper', _provenance: 'platform', _packageId: 'com.acme.crm' }) };
+        const control = stubHost([named]);
+        expect((await move(control.host, [{ type: 'flow', name: 'helper' }], true)).outcome).toBe('would_move');
+    });
+
     it('a refusal with no code of its own is MOVE_FAILED, its declared sentence quoted', async () => {
         const { host } = stubHost([flowRow('f1')]);
         host.saveMetaItem.mockRejectedValueOnce(refusal('The flow cannot be saved here.', 400));

@@ -8,8 +8,9 @@
  *
  * What this file pins, through THIS route on a booted CRM stack:
  *
- * - #37468's three defects of the old `adopt-orphans` door, as regression
- *   tests on the new one: a move into an uninstalled package (A1), an object
+ * - #37468's three defects of the old `adopt-orphans` door (retired by
+ *   #38150 PR-B1, which pins that it answers 404), as regression tests on the
+ *   new one: a move into an uninstalled package (A1), an object
  *   without the target's namespace prefix (A2), and a moved flow and dataset
  *   readable at the package's address with no restart (A3).
  * - The ADR-0150 D3 (a) set rule: a report that reads a loose dataset is
@@ -403,6 +404,12 @@ describe('dogfood: POST /packages/:id/move-in, the move door (#38150)', { timeou
             `flow/${SHIPPED_FLOW}@loose:active`,
             `flow/probe_pair_flow@${CRM}.custom:active`,
         ]);
+    });
+
+    it('the retired all-at-once door is gone: POST …/adopt-orphans answers 404 and moves nothing (#38150 PR-B1)', async () => {
+        const res = await stack.apiAs(token, 'POST', `/packages/${encodeURIComponent(TARGET)}/adopt-orphans`, {});
+        expect(res.status, await res.clone().text()).toBe(404);
+        expect(await stored('probe_dry_flow')).toEqual(['flow/probe_dry_flow@loose:active']);
     });
 
     it('a body the schema refuses answers 400 and names the member', async () => {
