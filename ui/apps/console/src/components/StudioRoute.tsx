@@ -112,7 +112,7 @@ function StudioAccessRequired({ home }: { home: string }) {
         </div>
         <EmptyTitle>
           {t('console.studio.accessRequired', {
-            defaultValue: 'You need Studio access to open Studio. An administrator can grant it with a permission set in Setup → Permission Set Assignment.',
+            defaultValue: 'You need App Studio access to open App Studio. An administrator can grant it with a permission set in Setup → Permission Set Assignment.',
           })}
         </EmptyTitle>
         <div className="mt-4">

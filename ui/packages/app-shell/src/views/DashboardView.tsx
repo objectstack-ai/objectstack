@@ -286,7 +286,7 @@ export function DashboardView({ dataSource }: { dataSource?: any }) {
   const startEdit = async () => {
     const refused = await edit.open();
     if (!refused) return;
-    if (refused.reason === 'pending-draft') toast.error(tt('dashboard.inPageEdit.pendingDraft', 'This dashboard has unpublished changes in Studio. Publish or discard them there, then edit it here.'));
+    if (refused.reason === 'pending-draft') toast.error(tt('dashboard.inPageEdit.pendingDraft', 'This dashboard has unpublished changes in App Studio. Publish or discard them there, then edit it here.'));
     else if (refused.reason === 'walled') toast.error(tt('dashboard.inPageEdit.walled', "On this deployment, only the platform operator can customize an installed app's dashboard."));
     else if (refused.reason === 'no-version') toast.error(tt('dashboard.inPageEdit.noVersion', 'The package list does not say which version of this app is installed, so its dashboard cannot be customized here.'));
     else if (refused.reason === 'no-package') toast.error(tt('dashboard.inPageEdit.noPackage', "This dashboard cannot be saved here: its app has no package this account can customize."), refused.detail ? { description: refused.detail } : undefined);
@@ -296,7 +296,7 @@ export function DashboardView({ dataSource }: { dataSource?: any }) {
     try {
       const outcome = await edit.save();
       if (outcome === 'published') toast.success(tt('dashboard.inPageEdit.saved', 'Dashboard saved'));
-      else if (outcome === 'pending-draft') toast.error(tt('dashboard.inPageEdit.pendingDraft', 'This dashboard has unpublished changes in Studio. Publish or discard them there, then edit it here.'));
+      else if (outcome === 'pending-draft') toast.error(tt('dashboard.inPageEdit.pendingDraft', 'This dashboard has unpublished changes in App Studio. Publish or discard them there, then edit it here.'));
       else toast.error(tt('dashboard.inPageEdit.saveFailed', 'The dashboard could not be saved'));
     } catch (err: any) {
       toast.error(tt('dashboard.inPageEdit.saveFailed', 'The dashboard could not be saved'), { description: err?.message || String(err) });

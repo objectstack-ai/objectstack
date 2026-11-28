@@ -346,6 +346,31 @@ describe('audit writers — operational plumbing is excluded (#5193, ADR-0057 D5
     expect(created).toEqual([]);
   });
 
+  it("writes NO audit/activity row for a knowledge source's sync-state writes, while the same writes on a business object do (ADR-0161)", async () => {
+    // The knowledge service's writes to one source's row, in order: the row
+    // at boot, a build's start, its progress, its end, a counted failure, a
+    // reconcile's clear, and the row's removal with its source.
+    const row = (extra: Record<string, unknown>) => ({ id: 'kb', source: 'kb', failure_count: 0, ...extra });
+    const lifecycle = (object: string): Array<[string, Record<string, any>]> => [
+      ['afterInsert', { object, input: row({}), result: row({}) }],
+      ['afterUpdate', { object, input: { build_status: 'running' }, previous: row({}), result: row({ build_status: 'running' }) }],
+      ['afterUpdate', { object, input: { build_indexed: 40 }, previous: row({ build_status: 'running' }), result: row({ build_status: 'running', build_indexed: 40 }) }],
+      ['afterUpdate', { object, input: { build_status: 'done' }, previous: row({ build_status: 'running' }), result: row({ build_status: 'done' }) }],
+      ['afterUpdate', { object, input: { failure_count: 1 }, previous: row({ build_status: 'done' }), result: row({ build_status: 'done', failure_count: 1 }) }],
+      ['afterUpdate', { object, input: { failure_count: 0 }, previous: row({ failure_count: 1 }), result: row({ failure_count: 0 }) }],
+      ['afterDelete', { object, input: { id: 'kb' }, previous: row({}), result: { id: 'kb' } }],
+    ];
+    const COLUMNS = ['id', 'source', 'build_status', 'build_indexed', 'failure_count'];
+    const { engine, fire, created } = makeEngine({ ...SCHEMA, sys_knowledge_sync_state: COLUMNS, crm_lead: COLUMNS });
+    installAuditWriters(engine as any, 'test.audit');
+    for (const [event, ctx] of lifecycle('sys_knowledge_sync_state')) await fire(event, { ...ctx, session: { isSystem: true } });
+    expect(created).toEqual([]);
+
+    // The control: the same seven writes on a business object are audited.
+    for (const [event, ctx] of lifecycle('crm_lead')) await fire(event, { ...ctx, session: { isSystem: true } });
+    expect(created.length).toBeGreaterThan(0);
+  });
+
   it('pays no before-phase snapshot read — for the skipped object OR the business one (#6656)', async () => {
     // [#6656] This case used to assert the saving for `sys_job_queue` only,
     // with `crm_lead` as the CONTROL that still paid — because #5860 could
