@@ -3559,7 +3559,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "source.split": {
         label: "段落",
-        helpText: "每个文档如何切分为段落。留空：递归切分，使用设置页的分块大小（未修改时为 800 个字符）。"
+        helpText: "每个文档如何切分为段落。整组留空则递归切分，使用设置页的分块大小（未修改时为 800 个字符）。若要设置段落长度，还须选择策略：只有长度而没有策略，保存时会被拒绝。"
       },
       "source.split.strategy": {
         label: "策略",
@@ -3572,11 +3572,11 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "source.split.maxChars": {
         label: "最长段落",
-        helpText: "以字符计。优先于设置页的分块大小；嵌入模型的输入上限可能会降低它。整篇文档策略不读取此值。"
+        helpText: "以字符计。需要选择策略。优先于设置页的分块大小；嵌入模型的输入上限可能会降低它。整篇文档策略不读取此值。"
       },
       "source.split.minChars": {
         label: "最短段落",
-        helpText: "短于此长度的相邻片段会被合并，直至达到此长度（默认 200）。仅适用于递归和 Markdown。"
+        helpText: "以字符计。需要选择策略。短于此长度的相邻片段会被合并，直至达到此长度（默认 200）。仅适用于递归和 Markdown。"
       },
       refresh: {
         label: "刷新",

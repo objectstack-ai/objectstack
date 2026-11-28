@@ -77,11 +77,14 @@ export const knowledgeSourceForm = defineMetadataForm({
               field: 'split',
               label: 'Passages',
               type: 'composite',
-              helpText: 'How each document is cut into passages. Blank: recursive, with the settings page\'s chunk size (800 characters unless changed).',
+              helpText: 'How each document is cut into passages. Leave the whole group blank for recursive with the settings page\'s chunk size (800 characters unless changed). To set a passage length, choose a strategy too: a length without a strategy is refused at save.',
               fields: [
                 {
                   field: 'strategy',
                   label: 'Strategy',
+                  // Required once the group is used (`KnowledgeSplitSchema`); a nested mark is
+                  // the asterisk only, so the group's help says what a blank strategy does.
+                  required: true,
                   options: [
                     { label: 'Whole document', value: 'whole' },
                     { label: 'Recursive', value: 'recursive' },
@@ -89,8 +92,8 @@ export const knowledgeSourceForm = defineMetadataForm({
                   ],
                   helpText: 'Whole: one passage per document. Recursive: cut at blank lines, then line breaks, then sentence ends. Markdown: one passage per heading, carrying its heading path.',
                 },
-                { field: 'maxChars', label: 'Longest passage', helpText: 'In characters. Wins over the settings page\'s chunk size; the embedding model\'s input limit can lower it. Not read by Whole document.' },
-                { field: 'minChars', label: 'Shortest passage', helpText: 'Adjacent pieces shorter than this are merged, up to this length (default 200). Recursive and Markdown only.' },
+                { field: 'maxChars', label: 'Longest passage', helpText: 'In characters. Needs a strategy. Wins over the settings page\'s chunk size; the embedding model\'s input limit can lower it. Not read by Whole document.' },
+                { field: 'minChars', label: 'Shortest passage', helpText: 'In characters. Needs a strategy. Adjacent pieces shorter than this are merged, up to this length (default 200). Recursive and Markdown only.' },
               ],
             },
           ],

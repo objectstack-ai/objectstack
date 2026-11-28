@@ -25,7 +25,7 @@ import '@objectstack/formula';
 import '@objectstack/lint';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, cleanup, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, waitFor, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { z } from 'zod';
 import { knowledgeSourceForm } from '@objectstack/spec/ai';
@@ -46,6 +46,8 @@ const SOURCE = vi.hoisted(() => ({
     label: 'Task notes',
     source: { kind: 'object', object: 'acme_task', content: ['title', 'notes'], metadataFields: ['status'] },
   } as Record<string, unknown>,
+  /** A source authored in Studio: an org layer and no code layer, so the editor may write it. */
+  orgAuthored: false,
 }));
 
 /** The server's `/meta/types` row for `knowledge_source`: the served form and the served schema. */
@@ -61,11 +63,15 @@ const ENTRY = {
 const mockClient = {
   list: vi.fn(async () => []),
   listDrafts: vi.fn(async () => []),
-  layered: vi.fn(async () => ({ effective: SOURCE.item, code: SOURCE.item, editable: true })),
+  layered: vi.fn(async () => (SOURCE.orgAuthored
+    ? { effective: SOURCE.item, org: SOURCE.item, provenance: 'org', editable: true }
+    : { effective: SOURCE.item, code: SOURCE.item, editable: true })),
   getDraft: vi.fn(async () => null),
   get: vi.fn(async (type: string, name: string) => (type === 'object' && name === TASK.name ? TASK : null)),
   references: vi.fn(async () => []),
   saveDraft: vi.fn(async () => ({})),
+  save: vi.fn(async () => ({})),
+  publish: vi.fn(async () => ({})),
 };
 
 vi.mock('./useMetadata', async (importOriginal) => {
@@ -90,6 +96,8 @@ registerBuiltinDesigners();
 afterEach(() => {
   cleanup();
   mockClient.get.mockClear();
+  mockClient.saveDraft.mockClear();
+  mockClient.save.mockClear();
 });
 
 describe('the object a form\'s field pickers are bound to, as the form declares it (objectstack#37309)', () => {
@@ -140,6 +148,45 @@ describe('MetadataResourceEditPage — a knowledge source\'s field pickers offer
       expect(mockClient.get.mock.calls.filter(([type]) => type === 'object')).toEqual([]);
     } finally {
       SOURCE.item = before;
+    }
+  });
+});
+
+describe('MetadataResourceEditPage — what a knowledge source\'s form controls save (objectstack#37309)', () => {
+  it('an edit typed into the label and passage-length controls is the body the Save writes, the rest as it was', async () => {
+    const before = SOURCE.item;
+    SOURCE.item = {
+      name: 'task_notes',
+      label: 'Task notes',
+      source: { kind: 'object', object: 'acme_task', content: ['title', 'notes'], metadataFields: ['status'], split: { strategy: 'recursive' } },
+    };
+    SOURCE.orgAuthored = true;
+    try {
+      render(
+        <MemoryRouter initialEntries={['/metadata/knowledge_source/task_notes']}>
+          <MetadataResourceEditPage type="knowledge_source" name="task_notes" />
+        </MemoryRouter>,
+      );
+      // The header and the read-only body both offer Edit; either enters editing.
+      fireEvent.click((await screen.findAllByRole('button', { name: 'Edit' }, { timeout: 8000 }))[0]!);
+      const label = (await screen.findByDisplayValue('Task notes', {}, { timeout: 8000 })) as HTMLInputElement;
+      fireEvent.change(label, { target: { value: 'Task notes, edited' } });
+      fireEvent.change(screen.getByLabelText(/Longest passage/), { target: { value: '400' } });
+      // Past the live pass's debounce, so it cannot land after the Save.
+      await new Promise((r) => setTimeout(r, 400));
+      fireEvent.click(screen.getByTestId('resource-save'));
+      const writes = () => [...mockClient.save.mock.calls, ...mockClient.saveDraft.mock.calls] as unknown as Array<[string, string, any]>;
+      await waitFor(() => expect(writes().length).toBeGreaterThan(0), { timeout: 8000 });
+      const [type, name, body] = writes().at(-1)!;
+      expect([type, name]).toEqual(['knowledge_source', 'task_notes']);
+      expect(body).toMatchObject({
+        name: 'task_notes',
+        label: 'Task notes, edited',
+        source: { kind: 'object', object: 'acme_task', content: ['title', 'notes'], metadataFields: ['status'], split: { strategy: 'recursive', maxChars: 400 } },
+      });
+    } finally {
+      SOURCE.item = before;
+      SOURCE.orgAuthored = false;
     }
   });
 });

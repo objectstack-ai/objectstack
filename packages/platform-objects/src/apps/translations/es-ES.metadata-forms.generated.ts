@@ -3559,7 +3559,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "source.split": {
         label: "Pasajes",
-        helpText: "Cómo se divide cada documento en pasajes. En blanco: recursiva, con el tamaño de fragmento de la página de configuración (800 caracteres si no se ha cambiado)."
+        helpText: "Cómo se divide cada documento en pasajes. Deje todo el grupo en blanco para usar la estrategia recursiva con el tamaño de fragmento de la página de configuración (800 caracteres si no se ha cambiado). Para fijar una longitud de pasaje, elija también una estrategia: una longitud sin estrategia se rechaza al guardar."
       },
       "source.split.strategy": {
         label: "Estrategia",
@@ -3572,11 +3572,11 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "source.split.maxChars": {
         label: "Pasaje más largo",
-        helpText: "En caracteres. Prevalece sobre el tamaño de fragmento de la página de configuración; el límite de entrada del modelo de embeddings puede reducirlo. Documento completo no lo lee."
+        helpText: "En caracteres. Requiere una estrategia. Prevalece sobre el tamaño de fragmento de la página de configuración; el límite de entrada del modelo de embeddings puede reducirlo. Documento completo no lo lee."
       },
       "source.split.minChars": {
         label: "Pasaje más corto",
-        helpText: "Las piezas adyacentes más cortas que esto se fusionan, hasta esta longitud (200 de forma predeterminada). Solo Recursiva y Markdown."
+        helpText: "En caracteres. Requiere una estrategia. Las piezas adyacentes más cortas que esto se fusionan, hasta esta longitud (200 de forma predeterminada). Solo Recursiva y Markdown."
       },
       refresh: {
         label: "Actualización",

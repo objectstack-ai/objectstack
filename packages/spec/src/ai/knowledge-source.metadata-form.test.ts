@@ -64,6 +64,21 @@ describe('knowledge_source form (ADR-0161 K4 clause 2)', () => {
     expect(strategy?.options?.map((o) => o.value)).toEqual(['whole', 'recursive', 'markdown']);
   });
 
+  it('marks `split.strategy` required, and says a length needs one: the schema refuses `split` with a length alone', () => {
+    const split = sourceRow('split');
+    expect(split?.fields?.find((r) => r.field === 'strategy')).toMatchObject({ required: true });
+    // A nested mark is display-only in the editor, so the group's help carries the rule.
+    expect(split?.helpText).toMatch(/whole group blank/);
+    expect(split?.helpText).toMatch(/a length without a strategy is refused at save/);
+    const base = { name: 'a', label: 'A', source: { kind: 'object', object: 'task', content: ['title'] } };
+    const lengthOnly = KnowledgeSourceSchema.safeParse({ ...base, source: { ...base.source, split: { maxChars: 600 } } });
+    expect(lengthOnly.success).toBe(false);
+    expect(lengthOnly.error?.issues.map((i) => i.path.join('.'))).toContain('source.split.strategy');
+    // CONTROL: the same length with a strategy parses, and so does a blank group.
+    expect(KnowledgeSourceSchema.safeParse({ ...base, source: { ...base.source, split: { strategy: 'recursive', maxChars: 600 } } }).success).toBe(true);
+    expect(KnowledgeSourceSchema.safeParse(base).success).toBe(true);
+  });
+
   it('edits `where` as an ObjectQL filter object (the JSON editor), not as a view rule list', () => {
     // `filter-builder` writes `[{ field, operator, value }]`; `where` is a record, which refuses a list.
     expect(sourceRow('where')).toMatchObject({ widget: 'json' });

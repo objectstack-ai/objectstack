@@ -3559,7 +3559,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "source.split": {
         label: "Passages",
-        helpText: "How each document is cut into passages. Blank: recursive, with the settings page's chunk size (800 characters unless changed)."
+        helpText: "How each document is cut into passages. Leave the whole group blank for recursive with the settings page's chunk size (800 characters unless changed). To set a passage length, choose a strategy too: a length without a strategy is refused at save."
       },
       "source.split.strategy": {
         label: "Strategy",
@@ -3572,11 +3572,11 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "source.split.maxChars": {
         label: "Longest passage",
-        helpText: "In characters. Wins over the settings page's chunk size; the embedding model's input limit can lower it. Not read by Whole document."
+        helpText: "In characters. Needs a strategy. Wins over the settings page's chunk size; the embedding model's input limit can lower it. Not read by Whole document."
       },
       "source.split.minChars": {
         label: "Shortest passage",
-        helpText: "Adjacent pieces shorter than this are merged, up to this length (default 200). Recursive and Markdown only."
+        helpText: "In characters. Needs a strategy. Adjacent pieces shorter than this are merged, up to this length (default 200). Recursive and Markdown only."
       },
       refresh: {
         label: "Refresh",

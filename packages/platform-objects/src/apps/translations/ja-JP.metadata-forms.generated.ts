@@ -3559,7 +3559,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "source.split": {
         label: "パッセージ",
-        helpText: "各ドキュメントをパッセージに分割する方法。空欄：再帰分割で、設定ページのチャンクサイズ（変更されていなければ 800 文字）を使用します。"
+        helpText: "各ドキュメントをパッセージに分割する方法。グループ全体を空欄にすると、再帰分割で設定ページのチャンクサイズ（変更されていなければ 800 文字）を使用します。パッセージの長さを設定する場合は戦略も選択してください。戦略のない長さは保存時に拒否されます。"
       },
       "source.split.strategy": {
         label: "方式",
@@ -3572,11 +3572,11 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "source.split.maxChars": {
         label: "最長パッセージ",
-        helpText: "文字数。設定ページのチャンクサイズより優先されます。埋め込みモデルの入力上限によって小さくなる場合があります。ドキュメント全体では読み取られません。"
+        helpText: "文字数。戦略が必要です。設定ページのチャンクサイズより優先されます。埋め込みモデルの入力上限によって小さくなる場合があります。ドキュメント全体では読み取られません。"
       },
       "source.split.minChars": {
         label: "最短パッセージ",
-        helpText: "この長さより短い隣接する断片は、この長さまで結合されます（既定 200）。再帰と Markdown のみ。"
+        helpText: "文字数。戦略が必要です。この長さより短い隣接する断片は、この長さまで結合されます（既定 200）。再帰と Markdown のみ。"
       },
       refresh: {
         label: "更新",
