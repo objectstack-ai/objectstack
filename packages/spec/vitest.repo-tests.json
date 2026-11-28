@@ -21,6 +21,7 @@
   "scripts/publish-smoke-port-collision.test.ts",
   "scripts/published-projection-choke-point.test.ts",
   "scripts/query-pointer-row.test.ts",
+  "scripts/reference-placement.test.ts",
   "scripts/references-banner.test.ts",
   "scripts/root-index.test.ts",
   "scripts/schema-tree-freshness.test.ts",

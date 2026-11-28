@@ -6,8 +6,8 @@
  * can sit in different places, and that the docs app's redirect table and this
  * module name the same folder and the same origins.
  */
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
@@ -15,13 +15,17 @@ import {
   DOCS_SITE_ORIGIN,
   placeDocsLinks,
   placementOf,
+  isRepoPartFile,
   REPO_BLOB_BASE,
+  REPO_PAGE_BYTE_BUDGET,
   REPO_REFERENCE_CATEGORIES,
   REPO_REFERENCES_REL,
   REPO_TREE_BASE,
   REPO_WEB_ROOT,
   renderRepoCategoryReadme,
+  repoPartSlug,
   spellDocsLink,
+  splitRepoPage,
 } from './lib/reference-placement';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -64,6 +68,74 @@ describe('spellDocsLink', () => {
       `${DOCS_SITE_ORIGIN}/docs/references/data/object#object`,
     );
     expect(spellDocsLink('/docs/kernel', repo)).toBe(`${DOCS_SITE_ORIGIN}/docs/kernel`);
+  });
+});
+
+describe('spellDocsLink into a split page', () => {
+  const partOf = (category: string, slug: string, anchor: string) =>
+    category === 'api' && slug === 'protocol' && anchor === 'getmetaitemresponse' ? 'protocol.part-2' : undefined;
+
+  it('names the part that holds the anchor, from either place, and keeps the page file otherwise', () => {
+    expect(spellDocsLink('/docs/references/api/protocol#getmetaitemresponse', { ...site, partOf })).toBe(
+      `${REPO_BLOB_BASE}/api/protocol.part-2.md#getmetaitemresponse`,
+    );
+    expect(spellDocsLink('/docs/references/api/protocol#getmetaitemresponse', { ...repo, partOf })).toBe(
+      'protocol.part-2.md#getmetaitemresponse',
+    );
+    expect(spellDocsLink('/docs/references/api/protocol#aichatrequest', { ...repo, partOf })).toBe(
+      'protocol.md#aichatrequest',
+    );
+    expect(spellDocsLink('/docs/references/api/protocol', { ...site, partOf })).toBe(`${REPO_BLOB_BASE}/api/protocol.md`);
+  });
+});
+
+describe('splitRepoPage', () => {
+  const section = (name: string, bytes: number) => `## ${name}\n\n${'x'.repeat(bytes)}\n\n---\n\n`;
+  const banner = '<!-- banner -->';
+  const page = (names: string[], bytes: number) => ({
+    slug: 'protocol',
+    schemaNames: names,
+    markdown: `# Protocol\n\n${banner}\n\nAbout the module.\n\n${names.map(n => section(n, bytes)).join('')}`,
+  });
+  const anchorOf = (n: string) => n.toLowerCase();
+
+  it('leaves a page within the budget whole', () => {
+    const p = page(['A', 'B'], 100);
+    expect(splitRepoPage(p, anchorOf, 10_000)).toEqual([{ slug: 'protocol', markdown: p.markdown, anchors: ['a', 'b'] }]);
+  });
+
+  it('cuts at schema sections, never inside one, and lists every part on part 1', () => {
+    const parts = splitRepoPage(page(['A', 'B', 'C', 'D'], 4_000), anchorOf, 10_000);
+    expect(parts.map(p => p.slug)).toEqual(['protocol', 'protocol.part-2']);
+    expect(parts.flatMap(p => p.anchors)).toEqual(['a', 'b', 'c', 'd']);
+    for (const p of parts) for (const a of p.anchors) expect(p.markdown).toContain(`\n## ${a.toUpperCase()}\n\n${'x'.repeat(4_000)}\n`);
+    expect(parts[0].markdown.startsWith(`# Protocol\n\n${banner}\n\n> This reference is split into 2 files`)).toBe(true);
+    expect(parts[0].markdown).toContain('- Part 2: [C](protocol.part-2.md#c), [D](protocol.part-2.md#d)');
+    expect(parts[0].markdown).toContain('About the module.');
+    expect(parts[1].markdown.startsWith(`# Protocol (part 2 of 2)\n\n${banner}\n\n> Part 2 of [Protocol](protocol.md)`)).toBe(true);
+  });
+
+  it('names continuation files so the redirect table can tell them from pages', () => {
+    expect(repoPartSlug('protocol', 1)).toBe('protocol');
+    expect(isRepoPartFile(`${repoPartSlug('protocol', 3)}.md`)).toBe(true);
+    expect(isRepoPartFile('protocol.md')).toBe(false);
+  });
+});
+
+describe('the generated repo tree', () => {
+  // GitHub showed the 349 KB `api/protocol` page as source, not as a document;
+  // the budget is what every file the generator writes must stay within.
+  it('holds no file over the GitHub rendering budget', () => {
+    const root = resolve(REPO, REPO_REFERENCES_REL);
+    const files = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter(f => f.endsWith('.md'));
+    expect(files.length).toBeGreaterThan(100);
+    const over = files.filter(f => statSync(join(root, f)).size > REPO_PAGE_BYTE_BUDGET);
+    expect(over).toEqual([]);
+  });
+
+  it('the docs app skips the same continuation files the generator names', () => {
+    const redirects = readFileSync(resolve(REPO, 'apps/docs/reference-redirects.mjs'), 'utf8');
+    expect(redirects).toContain(String.raw`!/\.part-\d+\.md$/.test(f)`);
   });
 });
 

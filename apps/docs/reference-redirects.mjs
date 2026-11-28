@@ -79,7 +79,10 @@ export function repoReferencePages(root = REPO_ROOT) {
   const out = new Map();
   for (const entry of readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory())) {
     const slugs = readdirSync(join(dir, entry.name))
-      .filter((f) => f.endsWith('.md') && f !== 'README.md')
+      // A `<page>.part-N.md` continues a page split for GitHub rendering; it had
+      // no site URL of its own, and the page's row already lands on part 1,
+      // which lists every part.
+      .filter((f) => f.endsWith('.md') && f !== 'README.md' && !/\.part-\d+\.md$/.test(f))
       .map((f) => f.slice(0, -'.md'.length))
       .sort();
     out.set(entry.name, slugs);

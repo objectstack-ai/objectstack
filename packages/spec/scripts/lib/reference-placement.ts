@@ -71,6 +71,12 @@ export interface LinkOrigin {
   placement: Placement;
   /** The page's own category; a repo page links a sibling by bare file name. */
   category: string;
+  /**
+   * The file (without `.md`) that holds `#anchor` of repo page `category/slug`,
+   * when that page was split into parts (`splitRepoPage`); undefined keeps the
+   * page's own file. Absent, every link lands on the page's own file.
+   */
+  partOf?: (category: string, slug: string, anchor: string) => string | undefined;
 }
 
 const REFERENCE_ROUTE = /^\/docs\/references\/([a-z0-9-]+)(?:\/([a-z0-9-]+))?\/?$/;
@@ -98,7 +104,8 @@ export function spellDocsLink(target: string, from: LinkOrigin): string {
   const m = route.match(REFERENCE_ROUTE);
   if (m && placementOf(m[1]) === 'repo') {
     const [, category, slug] = m;
-    const file = slug ? `${slug}.md` : REPO_INDEX_FILE;
+    const part = slug && anchor ? from.partOf?.(category, slug, anchor.slice(1)) : undefined;
+    const file = slug ? `${part ?? slug}.md` : REPO_INDEX_FILE;
     if (from.placement === 'repo') {
       return `${category === from.category ? '' : `../${category}/`}${file}${anchor}`;
     }
@@ -203,4 +210,111 @@ export function renderRepoRootReadme(categories: readonly RepoRootReadmeCategory
     md += `| [${c.title}](${c.category}/${REPO_INDEX_FILE}) | ${c.pages} | ${c.blurb.replace(/\|/g, '\\|')} |\n`;
   }
   return md;
+}
+
+
+/**
+ * The largest page GitHub was measured to render, in bytes of markdown, with
+ * margin. Measured on this branch's first push: a 158 KB page renders as a
+ * document; the 349 KB `api/protocol` page was served as source
+ * (`richTextTruncated: true`), i.e. a wall of pipes no one can read as a table.
+ * A repo page over this budget is split into parts at schema boundaries.
+ */
+export const REPO_PAGE_BYTE_BUDGET = 150_000;
+
+/** The file name of part `n` (2 and up) of a split page; part 1 keeps the page's own name. */
+export const repoPartSlug = (slug: string, n: number) => (n === 1 ? slug : `${slug}.part-${n}`);
+
+/** Whether a repo file name is a continuation part, not a page of its own (`apps/docs` skips these). */
+export const isRepoPartFile = (file: string) => /\.part-\d+\.md$/.test(file);
+
+export interface RepoPagePart {
+  /** File name without `.md`. */
+  slug: string;
+  markdown: string;
+  /** The schema anchors (`anchorFor`, without its `#`) whose sections this part holds. */
+  anchors: string[];
+}
+
+/**
+ * Split a repo page that GitHub would not render into parts it will.
+ *
+ * The cut points are the page's own schema sections (`## <SchemaName>`, one per
+ * schema, in render order), so no table is ever cut; everything above the first
+ * section stays in part 1. Parts are packed greedily up to `budget`; a single
+ * section larger than the budget is a part of its own. Part 1 gains a list of
+ * every part with the schemas in it, so an old deep link that lands on part 1
+ * still reaches its section in one click.
+ */
+export function splitRepoPage(
+  page: { slug: string; markdown: string; schemaNames: readonly string[] },
+  anchorOf: (schemaName: string) => string,
+  budget = REPO_PAGE_BYTE_BUDGET,
+): RepoPagePart[] {
+  const size = (s: string) => Buffer.byteLength(s, 'utf8');
+  if (size(page.markdown) <= budget) {
+    return [{ slug: page.slug, markdown: page.markdown, anchors: page.schemaNames.map(anchorOf) }];
+  }
+
+  const starts = page.schemaNames.map(name => {
+    const at = page.markdown.indexOf(`\n## ${name}\n`);
+    if (at === -1) throw new Error(`splitRepoPage: no "## ${name}" section on ${page.slug}`);
+    return { name, at: at + 1 };
+  });
+  for (let i = 1; i < starts.length; i++) {
+    if (starts[i].at <= starts[i - 1].at) throw new Error(`splitRepoPage: sections of ${page.slug} are not in render order`);
+  }
+  const head = page.markdown.slice(0, starts[0]?.at ?? page.markdown.length);
+  const sections = starts.map((s, i) => ({
+    name: s.name,
+    text: page.markdown.slice(s.at, i + 1 < starts.length ? starts[i + 1].at : page.markdown.length),
+  }));
+
+  const title = (page.markdown.match(/^# (.+)$/m) ?? [, page.slug])[1];
+  const banner = page.markdown.match(/^<!--.*-->$/m)?.[0] ?? '';
+
+  // Greedy packing. What each part adds above its sections is reserved up front,
+  // with room to spare: part 1 the parts list (one link per schema), every later
+  // part its own heading and the line back to part 1.
+  const partsListReserve =
+    200 + page.schemaNames.reduce((n, name) => n + 2 * name.length + page.slug.length + 24, 0);
+  const partHeadReserve = 2 * size(title) + size(banner) + page.slug.length + 160;
+  const groups: Array<typeof sections> = [[]];
+  let used = size(head) + partsListReserve;
+  for (const section of sections) {
+    const current = groups[groups.length - 1];
+    if (current.length > 0 && used + size(section.text) > budget) {
+      groups.push([]);
+      used = partHeadReserve;
+    }
+    groups[groups.length - 1].push(section);
+    used += size(section.text);
+  }
+
+  const n = groups.length;
+  const partsList =
+    `> This reference is split into ${n} files, each small enough for GitHub to show as a document.\n\n` +
+    groups
+      .map((g, i) => {
+        const file = `${repoPartSlug(page.slug, i + 1)}.md`;
+        const links = g.map(s => `[${s.name}](${i === 0 ? '' : file}#${anchorOf(s.name)})`).join(', ');
+        return `- Part ${i + 1}: ${links}`;
+      })
+      .join('\n') +
+    '\n\n';
+
+  // The list goes right after the title and banner, ahead of the module description.
+  const headEnd = banner ? head.indexOf(banner) + banner.length + 1 : head.indexOf('\n') + 1;
+  const part1Head = `${head.slice(0, headEnd)}\n${partsList}${head.slice(headEnd).replace(/^\n+/, '')}`;
+
+  return groups.map((g, i) => {
+    const slug = repoPartSlug(page.slug, i + 1);
+    const body = g.map(s => s.text).join('');
+    const markdown =
+      i === 0
+        ? `${part1Head}${body}`
+        : `# ${title} (part ${i + 1} of ${n})\n\n${banner ? `${banner}\n\n` : ''}` +
+          `> Part ${i + 1} of [${title}](${page.slug}.md), which lists every part.\n\n---\n\n${body}`;
+    return { slug, markdown, anchors: g.map(s => anchorOf(s.name)) };
+  });
 }

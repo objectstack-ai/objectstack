@@ -782,6 +782,8 @@
         "$TURBO_ROOT$/packages/**/*.object.ts",
         "$TURBO_ROOT$/packages/lint/src/**",
         "$TURBO_ROOT$/content/docs/references/**",
+        "$TURBO_ROOT$/apps/docs/reference-redirects.mjs",
+        "$TURBO_ROOT$/apps/docs/redirects.mjs",
         "$TURBO_ROOT$/scripts/**",
         "$TURBO_ROOT$/packages/cli/src/commands/serve.ts",
         "$TURBO_ROOT$/packages/runtime/src/**",

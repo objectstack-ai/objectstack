@@ -111,6 +111,12 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
       // scripts/root-index.test.ts reads the index; scripts/category-title.test.ts and
       // scripts/file-description.test.ts walk the whole references tree by category.
       'content/docs/references/**',
+      // scripts/reference-placement.test.ts pins the docs app's spelling of the
+      // repo reference folder and the site origin to the generator's, reading
+      // the two modules as text. Per-file, for the reason the error-catalog
+      // entry below gives.
+      'apps/docs/reference-redirects.mjs',
+      'apps/docs/redirects.mjs',
       // scripts/dist-freshness.test.ts stages a fixture around the root scripts dir
       'scripts/**',
       // `serve.ts` is named in a comment rather than read, the same shape as

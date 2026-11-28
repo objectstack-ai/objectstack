@@ -46,6 +46,7 @@ import {
   REPO_REFERENCES_REL,
   renderRepoCategoryReadme,
   renderRepoRootReadme,
+  splitRepoPage,
 } from './lib/reference-placement';
 import {
   blurbCoverage,
@@ -615,9 +616,11 @@ function generateZodFileMarkdown(zodFile: string, schemas: Array<{name: string, 
     md += `\n---\n\n`;
   });
 
-  // Every renderer above spells a link as a site route; respell each for where
-  // this page and its target are published (`lib/reference-placement.ts`).
-  return placeDocsLinks(md, { placement: placementOf(category), category });
+  // Every renderer above spells a link as a site route; §2 respells each for
+  // where this page and its target are published (`lib/reference-placement.ts`),
+  // once every page is rendered and split, so a link can name the part its
+  // section landed in.
+  return md;
 }
 
 /**
@@ -934,13 +937,45 @@ if (fs.existsSync(DOCS_ROOT)) {
 // page a schema lands on decides both what this loop writes and what
 // `sourcePathToDocsRoute` calls a live route, and two enumerations of that could
 // disagree — the same discipline §2.6 already applies to the root index.
+//
+// Two passes. The first renders every page and splits each repo page GitHub
+// would not render (`splitRepoPage`), recording which part each schema section
+// landed in; the second respells every page's links with that record in hand,
+// so a deep link into a split page names the part that holds its section, from
+// a site page and a repo page alike.
+/** The repo pages split into parts this run, reported once below. */
+const splitPages: string[] = [];
+const RENDERED_PAGES = new Map<string, Map<string, ReturnType<typeof splitRepoPage>>>();
+/** `category/slug#anchor` -> the part file holding it, for split pages only. */
+const PART_OF_ANCHOR = new Map<string, string>();
+PAGES_BY_CATEGORY.forEach((zodFileSchemas, category) => {
+  const rendered = new Map<string, ReturnType<typeof splitRepoPage>>();
+  zodFileSchemas.forEach((schemas, zodFile) => {
+    const markdown = generateZodFileMarkdown(zodFile, schemas, category);
+    const parts =
+      placementOf(category) === 'repo'
+        ? splitRepoPage({ slug: zodFile, markdown, schemaNames: schemas.map(s => s.name) }, name =>
+            anchorFor(name).slice(1),
+          )
+        : [{ slug: zodFile, markdown, anchors: [] }];
+    if (parts.length > 1) {
+      splitPages.push(`${category}/${zodFile} (${parts.length} parts)`);
+      for (const part of parts) for (const a of part.anchors) PART_OF_ANCHOR.set(`${category}/${zodFile}#${a}`, part.slug);
+    }
+    rendered.set(zodFile, parts);
+  });
+  RENDERED_PAGES.set(category, rendered);
+});
+const partOf = (category: string, slug: string, anchor: string) => PART_OF_ANCHOR.get(`${category}/${slug}#${anchor}`);
+if (splitPages.length) console.log(`  split for GitHub rendering: ${splitPages.join(', ')}`);
+
 PAGES_BY_CATEGORY.forEach((zodFileSchemas, category) => {
   const categoryDir = pageDirFor(category);
 
-  // Generate file
-  zodFileSchemas.forEach((schemas, zodFile) => {
-    const mdx = generateZodFileMarkdown(zodFile, schemas, category);
-    emit(pagePathFor(category, zodFile), mdx);
+  // Generate file(s): a split page's continuation parts sit beside it.
+  const from = { placement: placementOf(category), category, partOf };
+  RENDERED_PAGES.get(category)!.forEach(parts => {
+    for (const part of parts) emit(pagePathFor(category, part.slug), placeDocsLinks(part.markdown, from));
   });
 
   // Hand the same grouping to the root index — never a second enumeration.
