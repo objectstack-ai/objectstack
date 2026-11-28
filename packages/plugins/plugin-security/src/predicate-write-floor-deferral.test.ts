@@ -85,7 +85,9 @@ const LINE_MASTER_READ = 'pwf_line_master_read';
 const LINE_OWNER_MAY_EDIT = 'pwf_line_owner_may_edit';
 /** The same detail with an OPTIONAL master: a row that names none is its owner's. */
 const LINE_OPTIONAL = 'pwf_line_optional';
-const LINES = [LINE, LINE_MASTER_READ, LINE_OWNER_MAY_EDIT, LINE_OPTIONAL] as const;
+/** [#36367] The same detail carrying a `stage`, for an APP-AUTHORED update / delete policy to read. */
+const LINE_STAGED = 'pwf_line_staged';
+const LINES = [LINE, LINE_MASTER_READ, LINE_OWNER_MAY_EDIT, LINE_OPTIONAL, LINE_STAGED] as const;
 type LineObject = (typeof LINES)[number];
 const ORG = 'org_pwf';
 
@@ -189,9 +191,25 @@ const EMEA_CHECK_SET = PermissionSetSchema.parse({
   objects: { [DEAL]: CRUD },
   rowLevelSecurity: [{ name: 'pwf_stays_in_emea', object: DEAL, operation: 'update', check: "region == 'emea'" }],
 });
+/**
+ * [#36367] APP-AUTHORED row-level write policies on the staged detail, one
+ * verb each: only an open line may be updated, or deleted. The grants are
+ * REP_SET's, so the caller's standing on the order is what it is there.
+ */
+const OPEN_LINES_UPDATE_SET = PermissionSetSchema.parse({
+  name: 'pwf_open_lines_update',
+  objects: onOrderAndLines(CRUD),
+  rowLevelSecurity: [{ name: 'pwf_open_lines_update_only', object: LINE_STAGED, operation: 'update', using: "stage == 'open'" }],
+});
+const OPEN_LINES_DELETE_SET = PermissionSetSchema.parse({
+  name: 'pwf_open_lines_delete',
+  objects: onOrderAndLines(CRUD),
+  rowLevelSecurity: [{ name: 'pwf_open_lines_delete_only', object: LINE_STAGED, operation: 'delete', using: "stage == 'open'" }],
+});
 const SETS = [
   MEMBER_DEFAULT, REP_SET, MANAGER_SET, NARROW_SET, WIDENER_SET, EMEA_CHECK_SET,
   MODIFY_ALL_WIDENER_SET, WIDENER_EMEA_CHECK_SET, MEMO_WIDENER_SET, UPDATE_WIDENER_SET, DELETE_WIDENER_SET,
+  OPEN_LINES_UPDATE_SET, OPEN_LINES_DELETE_SET,
 ];
 
 /** The execution context `resolveAuthzContext` hands the middleware for an organization member holding the sets. */
@@ -312,6 +330,10 @@ beforeAll(async () => {
         sharing: { controlledByParent: { ownerMayEdit: true } },
       }),
       lineObject(LINE_OPTIONAL, 'Order line, order optional', {}, false),
+      {
+        ...lineObject(LINE_STAGED, 'Order line, with a stage'),
+        fields: { ...lineObject(LINE_STAGED, '').fields, stage: { name: 'stage', type: 'text' } },
+      },
     ],
   } as never);
   await engine.syncSchemas();
@@ -1254,6 +1276,8 @@ describe('[#35802] a predicate write of a controlled_by_parent detail writes the
     underOtherOrder?: readonly Role[];
     /** Rows that name no order (the optional-master detail only). */
     noOrder?: readonly Role[];
+    /** Per-row column values beside the matrix's (the staged detail's `stage`). */
+    overrides?: Overrides;
   };
 
   async function seedLines(object: LineObject, seed: LineSeed = {}): Promise<{ batch: string; ids: Ids }> {
@@ -1284,6 +1308,7 @@ describe('[#35802] a predicate write of a controlled_by_parent detail writes the
       order: seed.noOrder?.includes(role) ? null : seed.underOtherOrder?.includes(role) ? otherOrder : order,
       organization_id: ORG,
       ...MATRIX[role],
+      ...seed.overrides?.[role],
     })), SYS);
     return { batch, ids };
   }
@@ -1380,6 +1405,55 @@ describe('[#35802] a predicate write of a controlled_by_parent detail writes the
       });
     });
   }
+
+  // [#36367 · ruling record 7073030861, item 1] With the floor handed to the
+  // master gate, an APP-AUTHORED write-class policy with a `using` on the
+  // detail bounds the predicate write alone: the rows the caller created that
+  // the policy does not admit are no longer matched through the floor as one
+  // more OR term. By id they were already refused, so this is the by-id
+  // comparison again. On the staged detail ALICE, the order's owner, created
+  // r1 and r3 and they are closed; CAROL created r2 and r4 and they are open.
+  describe('[#36367] an app-authored update / delete policy with a using on the detail bounds the vouched write alone', () => {
+    const STAGES: Overrides = { r1: { stage: 'closed' }, r2: { stage: 'open' }, r3: { stage: 'closed' }, r4: { stage: 'open' } };
+    const POLICY_ON = { update: OPEN_LINES_UPDATE_SET, delete: OPEN_LINES_DELETE_SET } as const;
+    const OTHER_VERB = { update: 'delete', delete: 'update' } as const;
+
+    for (const verb of ['update', 'delete'] as const) {
+      it(`${verb}: the master's owner writes the open r2 and r4 the policy admits, and skips the closed r1 and r3 she created`, async () => {
+        expect([MATRIX.r1.created_by, MATRIX.r3.created_by]).toEqual([ALICE, ALICE]);
+        await expectLinesMatchById(LINE_STAGED, verb, memberOf(ALICE, POLICY_ON[verb].name), ['r2', 'r4'], { overrides: STAGES });
+      });
+
+      it(`${verb}: CONTROL — a policy on the other verb binds nothing here, so every row is written, the closed ones included`, async () => {
+        await expectLinesMatchById(LINE_STAGED, verb, memberOf(ALICE, POLICY_ON[OTHER_VERB[verb]].name), ALL, { overrides: STAGES });
+      });
+    }
+  });
+
+  // [#36367] The #35802 sharing relief ({@link predicateWriteFloorDropIds})
+  // replaces the floor row by row; a write the master gate vouched for has no
+  // floor left to replace, so it asks the sharing service nothing.
+  describe('[#36367] a vouched predicate write asks no sharing write verdict', () => {
+    for (const verb of ['update', 'delete'] as const) {
+      it(`${verb}: the master's owner writes beyond the floor, and no verdict is asked about any row, with or without an authored policy`, async () => {
+        const policySet = verb === 'update' ? OPEN_LINES_UPDATE_SET : OPEN_LINES_DELETE_SET;
+        const runs: [LineObject, object, LineSeed, readonly Role[]][] = [
+          [LINE, memberOf(ALICE, REP_SET.name), {}, ALL],
+          [LINE_STAGED, memberOf(ALICE, policySet.name), { overrides: { r1: { stage: 'closed' }, r2: { stage: 'open' }, r3: { stage: 'closed' }, r4: { stage: 'open' } } }, ['r2', 'r4']],
+        ];
+        for (const [object, caller, seed, written] of runs) {
+          const { batch, ids } = await seedLines(object, seed);
+          const from = verdictCalls.length;
+          const fromSet = setFormCalls.length;
+          await predicateWrite(object, verb, batch, caller);
+          // The gate vouched: CAROL's r2 and r4 are written, which the floor alone refuses.
+          expect(await changedRows(object, ids, verb), `${object}: the rows written`).toEqual([...written]);
+          expect(verdictCalls.slice(from).filter((c) => c.object === object), `${object}: per-row verdicts asked`).toEqual([]);
+          expect(setFormCalls.slice(fromSet).filter((c) => c.object === object), `${object}: set-form verdicts asked`).toEqual([]);
+        }
+      });
+    }
+  });
 
   it('all matched rows or none: a newly matched row a beforeDelete hook refuses refuses the whole delete', async () => {
     // Before the ruling ALICE's predicate delete matched r1 and r3 alone (the
