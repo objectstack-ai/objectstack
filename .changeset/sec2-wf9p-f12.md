@@ -10,7 +10,7 @@ Metadata-protocol: none
 
 <!-- adr-0087: not-required (no-migration-prescription) No key of any schema is added, removed, renamed or re-shaped, and no export changes shape. What moves is the answer a data operation gets under an action body's, a system hook's or a system flow's elevation: no stored row, registry key or authored value changes, so there is nothing for a migration to rewrite and no tombstone. -->
 
-The rule: an app-authored elevation (an action body, a hook that runs as system, a flow that runs as system) is held to its caller's organization wall on the row as it will be stored and on the tenant scope its option bag asks for, as the caller's plain door is (ADR-0095 D1, ADR-0123 D2).
+The rule: an app-authored elevation (an action body, a hook that runs as system, a flow that runs as system) is held to its caller's organization wall on the row as it will be stored and on the tenant scope its option bag asks for (ADR-0095 D1, ADR-0123 D2).
 
 **BREAKING** for an action body, a system hook or a system flow run for a signed-in caller.
 
@@ -21,7 +21,7 @@ The rule: an app-authored elevation (an action body, a hook that runs as system,
   - a read (`find`, `findOne`) whose option bag names or clears an organization scope is answered by the read rule: the caller's wall is composed onto its predicate, so it reads only rows the wall admits;
   - the option bag a before-hook leaves (a key it sets, a bag it replaces or hands back) is judged by the same rule where the engine builds the driver's options: a write's is refused with `403 PERMISSION_DENIED`, a read's is narrowed to the organizations the wall admits. Where no verdict is worked out for the operation, that bag is judged against the caller's active organization alone.
 
-**Not moved.** A caller with an active organization keeps exactly its reach: a before-hook that keeps the row in an organization the caller's wall admits, and an option bag that names one, behave as before. Objects outside tenancy, objects with no organization column, and a platform operator crossing the wall on an object whose posture permits it are answered as the caller's own requests answer them. System work that runs for no caller (a scheduled run, a platform plugin's own system context, the seeders) is unchanged, its option bag included.
+**Not moved.** A write whose stored rows stay in organizations the caller's wall admits, and an option bag the operation is handed that names only such organizations, behave as before; an operation that names no tenant key keeps its reach, under `group` the union of the caller's memberships included. A bag a before-hook leaves is judged against the caller's active organization alone where no verdict is worked out for the operation, so for a `group` member it is narrower than the member's union. Objects outside tenancy, objects with no organization column, and a platform operator crossing the wall on an object whose posture permits it are answered as the caller's own requests answer them. System work that runs for no caller (a scheduled run, a platform plugin's own system context, the seeders) is unchanged, its option bag included.
 
 Also in this change: `@objectstack/objectql`'s `OperationContext` gains `driverTenantScopeCheck` (type `DriverTenantScopeCheck`), an enforcement layer's bound on the explicit `tenantId` / `tenantIds` of an operation's option bag. The engine applies it to every driver bag it builds for that operation, after every before-hook; absent, nothing changes.
 

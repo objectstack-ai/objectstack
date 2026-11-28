@@ -487,6 +487,7 @@ describe('group: a system flow run for a member of two organizations reads exact
       expect(r.status, JSON.stringify(r.body)).toBe(404);
       expect(r.body.error.code).toBe('RECORD_NOT_FOUND');
       expect(await rowNamed(TASK, 'DEL-C')).toBeDefined();
+      await ql.delete(TASK, { where: { id: foreign.id }, context: { isSystem: true, tenantId: orgs.C } });
     });
   });
 

@@ -638,13 +638,13 @@ describe('an app-authored elevation’s writes are judged by its caller’s orga
         if (r.status === 403) expect(r.body.error.code).toBe('PERMISSION_DENIED');
       };
 
-      it('a predicate update never reaches another organization’s rows', async () => {
+      it('control: a predicate update never reaches another organization’s rows', async () => {
         await reseed();
         heldWrite(await withCfg(orgB, () => run(alice, 'eoww_cfg_update')));
         expect((await rowNamed('B1'))!.touched ?? null).toBeNull();
       });
 
-      it('a predicate delete never reaches another organization’s rows', async () => {
+      it('control: a predicate delete never reaches another organization’s rows', async () => {
         await reseed();
         heldWrite(await withCfg(orgB, () => run(alice, 'eoww_cfg_delete')));
         expect(await rowNamed('B1')).toBeDefined();
