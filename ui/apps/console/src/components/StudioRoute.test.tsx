@@ -154,7 +154,7 @@ const pathname = () => screen.getByTestId('pathname').textContent;
  * answers. That the packs answer in the caller's language is the sibling
  * file's pin.
  */
-const NOTICE = 'You need Studio access to open Studio. An administrator can grant it with a permission set in Setup → Permission Set Assignment.';
+const NOTICE = 'You need App Studio access to open App Studio. An administrator can grant it with a permission set in Setup → Permission Set Assignment.';
 /** jsdom's window is 1024 px wide: a desktop, whose way home opens an app's start page. */
 const WAY_HOME = 'Back to app start page';
 /** A phone's way home, to its app list. */

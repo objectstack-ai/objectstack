@@ -222,7 +222,7 @@ describe('Studio home loop (objectui#12513)', () => {
     const row = screen.getByTestId('studio-package-row');
     expect(within(row).getAllByRole('button')[0]).toBe(back);
     expect(within(screen.getByTestId('studio-brand-row')).getByTestId('studio-menu-toggle')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Studio home' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'App Studio home' })).toBeNull();
   });
   // objectstack#36903 — the Automations rail's empty blocks went with the rail:
   // the package-less scope's list offers no create (StudioDesignSurface.packageLessFlows-11553).
