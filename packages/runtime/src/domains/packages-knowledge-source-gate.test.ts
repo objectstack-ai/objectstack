@@ -239,8 +239,8 @@ describe('/packages — duplicate admits each knowledge source it copies for the
         message: "The knowledge source \"faq\" was not saved: you may not query field 'salary' of object 'article'.",
     };
     /** A stack whose kernel also serves a knowledge service answering `admit`. */
-    function withKnowledge(holding: Holding, admit: (item: unknown, ctx: unknown) => unknown) {
-        const admitAuthoredSource = vi.fn(async (item: unknown, c: unknown) => admit(item, c));
+    function withKnowledge(holding: Holding, admit: (item: unknown, ctx: unknown, options?: { door?: unknown }) => unknown) {
+        const admitAuthoredSource = vi.fn(async (item: unknown, c: unknown, options?: { door?: unknown }) => admit(item, c, options));
         return { ...make(holding, { admitAuthoredSource }), admitAuthoredSource };
     }
 
@@ -256,24 +256,31 @@ describe('/packages — duplicate admits each knowledge source it copies for the
         expect(s.admitAuthoredSource).toHaveBeenCalledWith(SOURCE_ITEM, caller.executionContext, { door: 'duplicate' });
     });
 
-    // The save refusal of a source whose `adapter` the deployment does not
-    // mount is a `400`, where the gates' own are `403`: the door answers the
-    // predicate's status and sentence, never one of its own.
-    it('a source naming an adapter the deployment does not mount refuses the duplicate 400 VALIDATION_ERROR with the save\'s sentence, and nothing is copied', async () => {
-        const UNMOUNTED = {
+    // The refusal of a source whose `adapter` the deployment does not mount is
+    // a `400`, where the gates' own are `403`: the door answers the service's
+    // status and its sentence for this door, worded for the duplicate's caller
+    // (the service is asked with `door: 'duplicate'`), never one of its own.
+    it('a source naming an adapter the deployment does not mount refuses the duplicate 400 VALIDATION_ERROR with the service\'s duplicate-door sentence, and nothing is copied', async () => {
+        const verdictFor = (door: unknown) => ({
             admitted: false, status: 400, code: 'VALIDATION_ERROR',
-            message: "The knowledge source \"faq\" was not saved: it names adapter 'ragflow', which this deployment does not mount (mounted: memory).",
-        };
+            message: door === 'duplicate'
+                ? "The knowledge source \"faq\" cannot be copied: it names adapter 'ragflow', which this deployment does not mount (mounted: memory), and a source's `adapter` must name a mounted store. Mount the 'ragflow' store and duplicate the package again."
+                : "The knowledge source \"faq\" was not saved: it names adapter 'ragflow', which this deployment does not mount (mounted: memory), and a source's `adapter` must name a mounted store. Mount the 'ragflow' store and save it again.",
+        });
         const held = { ...SOURCE_ITEM, adapter: 'ragflow' };
-        const s = withKnowledge({ items: [held] }, () => UNMOUNTED);
+        const s = withKnowledge({ items: [held] }, (_item: unknown, _ctx: unknown, options?: { door?: unknown }) => verdictFor(options?.door));
         const caller = authed(BOTH);
         const r = await call(s, DUPLICATE, caller);
         expect(r.response?.status).toBe(400);
         expect(r.response?.body?.error?.code).toBe('VALIDATION_ERROR');
-        expect(r.response?.body?.error?.message).toContain('nothing was copied');
-        expect(r.response?.body?.error?.message).toContain(UNMOUNTED.message);
+        const message: string = r.response?.body?.error?.message;
+        expect(message).toContain(verdictFor('duplicate').message);
+        expect(message).toContain('cannot be copied');
+        expect(message).toMatch(/duplicate the package again/i);
+        expect(message).not.toMatch(/save the source|save it again|Nothing was written|was not saved/);
+        expect(message.match(/nothing was copied/gi)).toHaveLength(1);
         expect(s.protocol.duplicatePackage).not.toHaveBeenCalled();
-        expect(s.admitAuthoredSource).toHaveBeenCalledWith(held, caller.executionContext);
+        expect(s.admitAuthoredSource).toHaveBeenCalledWith(held, caller.executionContext, { door: 'duplicate' });
     });
 
     it('every source is asked about: the second one refused refuses the duplicate', async () => {
