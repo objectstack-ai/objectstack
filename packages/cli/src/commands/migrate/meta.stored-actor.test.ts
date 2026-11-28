@@ -47,6 +47,7 @@ const CLEAN_REPORT = {
   failed: 0,
   rows: [],
   decisionModeReview: [],
+  viewAllFieldsReview: [],
 };
 
 const migrateStoredMetadata = vi.fn();

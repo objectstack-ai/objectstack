@@ -85,6 +85,7 @@ function reportOf(rows: ReturnType<typeof failedRow>[], apply = false) {
     failed: rows.length,
     rows,
     decisionModeReview: [],
+    viewAllFieldsReview: [],
   };
 }
 
