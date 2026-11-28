@@ -3,10 +3,11 @@
 /**
  * Pins `lib/reference-placement.ts`: which categories leave the docs site for
  * repo markdown, how a link between two reference pages is spelled once the two
- * can sit in different places, and that the docs app's redirect table and this
- * module name the same folder and the same origins.
+ * can sit in different places, and how a page too long for GitHub is split.
+ * That the docs app spells the same folder, repository and origin is held by
+ * `scripts/check-docs-redirects.mjs`, which can read both packages.
  */
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -19,9 +20,7 @@ import {
   REPO_BLOB_BASE,
   REPO_PAGE_BYTE_BUDGET,
   REPO_REFERENCE_CATEGORIES,
-  REPO_REFERENCES_REL,
   REPO_TREE_BASE,
-  REPO_WEB_ROOT,
   renderRepoCategoryReadme,
   repoPartSlug,
   spellDocsLink,
@@ -29,7 +28,8 @@ import {
 } from './lib/reference-placement';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const REPO = resolve(HERE, '../../..');
+/** The generated repo reference tree, in this package. */
+const REPO_TREE = resolve(HERE, '../docs/references');
 
 const site = { placement: 'site' as const, category: 'data' };
 const repo = { placement: 'repo' as const, category: 'api' };
@@ -126,16 +126,11 @@ describe('the generated repo tree', () => {
   // GitHub showed the 349 KB `api/protocol` page as source, not as a document;
   // the budget is what every file the generator writes must stay within.
   it('holds no file over the GitHub rendering budget', () => {
-    const root = resolve(REPO, REPO_REFERENCES_REL);
+    const root = REPO_TREE;
     const files = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter(f => f.endsWith('.md'));
     expect(files.length).toBeGreaterThan(100);
     const over = files.filter(f => statSync(join(root, f)).size > REPO_PAGE_BYTE_BUDGET);
     expect(over).toEqual([]);
-  });
-
-  it('the docs app skips the same continuation files the generator names', () => {
-    const redirects = readFileSync(resolve(REPO, 'apps/docs/reference-redirects.mjs'), 'utf8');
-    expect(redirects).toContain(String.raw`!/\.part-\d+\.md$/.test(f)`);
   });
 });
 
@@ -172,21 +167,5 @@ describe('renderRepoCategoryReadme', () => {
     });
     expect(md.startsWith('# QA protocol reference\n\n<!-- banner -->\n\n')).toBe(true);
     expect(md).toContain('## Suites\n\n- [TESTING](testing.md) — `packages/spec/src/qa/testing.zod.ts`\n- [MISC](misc.md)\n');
-  });
-});
-
-describe('the docs app names the same folder and origins', () => {
-  // Read as text: the docs app is another package, and this pin is about two
-  // spellings agreeing, not about running its module.
-  const redirects = readFileSync(resolve(REPO, 'apps/docs/reference-redirects.mjs'), 'utf8');
-  const siteOrigins = readFileSync(resolve(REPO, 'apps/docs/redirects.mjs'), 'utf8');
-
-  it('reference-redirects.mjs walks the folder the generator writes, under the same repository', () => {
-    expect(redirects).toContain(`export const REPO_REFERENCES_REL = '${REPO_REFERENCES_REL}';`);
-    expect(redirects).toContain(`export const REPO_WEB_ROOT = '${REPO_WEB_ROOT}';`);
-  });
-
-  it('a repo page links back to the origin the site declares', () => {
-    expect(siteOrigins).toContain(`export const DOCS_SITE_ORIGIN = '${DOCS_SITE_ORIGIN}';`);
   });
 });

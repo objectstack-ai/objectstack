@@ -55,8 +55,9 @@ export const REPO_TREE_BASE = `${REPO_WEB_ROOT}/tree/main/${REPO_REFERENCES_REL}
 
 /**
  * The docs site's origin, for links FROM a repo page back to the site. Must
- * equal `DOCS_SITE_ORIGIN` in `apps/docs/redirects.mjs`; the pin in
- * `reference-placement.test.ts` holds the two equal.
+ * equal `DOCS_SITE_ORIGIN` in `apps/docs/redirects.mjs`; `check:docs-redirects`
+ * holds the two equal, and this module's folder and repository equal
+ * `apps/docs/reference-redirects.mjs`'s.
  */
 export const DOCS_SITE_ORIGIN = 'https://objectstack.ai';
 

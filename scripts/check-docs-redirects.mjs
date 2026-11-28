@@ -114,7 +114,7 @@
 // served AHEAD of `docsRedirects`, so both tables chain against the two of
 // them in that order.
 
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -550,11 +550,12 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'The green states its own scope': 1,
   'A host-scoped table chains against the table its destinations are served by': 5,
   'A repository destination resolves against the checkout, and only this repository\'s': 8,
+  'The generator and the docs app spell the repo reference folder alike': 4,
 });
 
 // DELETING an entry silences that battery's floor exactly as effectively as
 // zeroing it, so the roster's own size is pinned too.
-const SELF_TEST_BATTERY_FLOOR = 7;
+const SELF_TEST_BATTERY_FLOOR = 8;
 
 // The key an assertion is filed under when no battery is open. It is not a
 // declared battery, so it reds by the same set difference rather than silently
@@ -889,6 +890,33 @@ async function selfTest() {
       summarise(repoChecked.stats).includes('5 repository destination(s)'),
       'the summary states how many destinations were resolved against the checkout',
     );
+
+    battery('The generator and the docs app spell the repo reference folder alike');
+    const spelling = join(dir, 'spelling');
+    const part = String.raw`/\.part-\d+\.md$/`;
+    const placementAt = (rel, origin) =>
+      `export const REPO_REFERENCES_REL = '${rel}';\nexport const REPO_WEB_ROOT = 'https://github.com/o/r';\n` +
+      `export const DOCS_SITE_ORIGIN = '${origin}';\nconst isPart = (f) => ${part}.test(f);\n`;
+    const plant = (placement, partInTable = true) => {
+      write('spelling/packages/spec/scripts/lib/reference-placement.ts', placement);
+      write(
+        'spelling/apps/docs/reference-redirects.mjs',
+        `export const REPO_REFERENCES_REL = 'packages/x/docs';\nexport const REPO_WEB_ROOT = 'https://github.com/o/r';\n` +
+          `const isPart = (f) => ${partInTable ? part : '/x/'}.test(f);\n`,
+      );
+      write('spelling/apps/docs/redirects.mjs', `export const DOCS_SITE_ORIGIN = 'https://site.example';\n`);
+    };
+    plant(placementAt('packages/x/docs', 'https://site.example'));
+    assert((await placementSpellingDrift(spelling)).length === 0, 'control: equal spellings report no drift');
+    plant(placementAt('packages/y/docs', 'https://site.example'));
+    const folderDrift = await placementSpellingDrift(spelling);
+    assert(folderDrift.length === 1 && folderDrift[0].startsWith('REPO_REFERENCES_REL'), `a different folder is named -- got ${JSON.stringify(folderDrift)}`);
+    plant(placementAt('packages/x/docs', 'https://other.example'));
+    const originDrift = await placementSpellingDrift(spelling);
+    assert(originDrift.length === 1 && originDrift[0].startsWith('DOCS_SITE_ORIGIN'), `a different origin is named -- got ${JSON.stringify(originDrift)}`);
+    plant(placementAt('packages/x/docs', 'https://site.example'), false);
+    const partDrift = await placementSpellingDrift(spelling);
+    assert(partDrift.length === 1 && partDrift[0].includes('continuation-file pattern'), `a table that skips other files is named -- got ${JSON.stringify(partDrift)}`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -953,6 +981,38 @@ async function selfTest() {
 
 // ---------------------------------------------------------------------------
 
+/**
+ * The docs app and the spec's generator each spell the repo reference folder,
+ * the repository and the site origin: the generator writes the pages and their
+ * links (`packages/spec/scripts/lib/reference-placement.ts`), the docs app
+ * derives its redirect rows from the same folder (`reference-redirects.mjs`)
+ * and declares the origin (`redirects.mjs`). Neither package can import the
+ * other's module, so this gate, which reads both, holds the spellings equal.
+ * Also the continuation-file pattern of a split page. Returns one line per
+ * disagreement.
+ */
+export async function placementSpellingDrift(root) {
+  const placement = readFileSync(join(root, 'packages/spec/scripts/lib/reference-placement.ts'), 'utf8');
+  const reference = await import(pathToFileURL(join(root, 'apps/docs/reference-redirects.mjs')).href);
+  const site = await import(pathToFileURL(join(root, 'apps/docs/redirects.mjs')).href);
+  const want = [
+    ['REPO_REFERENCES_REL', reference.REPO_REFERENCES_REL, 'apps/docs/reference-redirects.mjs'],
+    ['REPO_WEB_ROOT', reference.REPO_WEB_ROOT, 'apps/docs/reference-redirects.mjs'],
+    ['DOCS_SITE_ORIGIN', site.DOCS_SITE_ORIGIN, 'apps/docs/redirects.mjs'],
+  ];
+  const drift = want
+    .filter(([name, value]) => !placement.includes(`export const ${name} = '${value}';`))
+    .map(([name, value, from]) => `${name} is '${value}' in ${from} but not in packages/spec/scripts/lib/reference-placement.ts`);
+  // A page split for GitHub rendering continues in `<page>.part-N.md`; the
+  // redirect table must skip exactly the files the generator names that way.
+  const PART_FILE = String.raw`/\.part-\d+\.md$/`;
+  const tableSource = readFileSync(join(root, 'apps/docs/reference-redirects.mjs'), 'utf8');
+  if (!placement.includes(PART_FILE) || !tableSource.includes(PART_FILE)) {
+    drift.push(`the continuation-file pattern ${PART_FILE} is not spelled in both reference-placement.ts and reference-redirects.mjs`);
+  }
+  return drift;
+}
+
 async function main() {
   const root = scriptRepoRoot();
   const file = join(root, 'apps/docs/redirects.mjs');
@@ -972,7 +1032,12 @@ async function main() {
   const exitDocs = report(docs.findings, docs.stats, 'apps/docs/redirects.mjs docsRedirects');
   const exitReference = report(reference.findings, reference.stats, 'apps/docs/reference-redirects.mjs referenceRedirects');
   const exitObjectui = report(objectui.findings, objectui.stats, 'apps/docs/redirects.mjs objectuiRedirects');
-  process.exit(exitDocs || exitReference || exitObjectui);
+  const drift = await placementSpellingDrift(root);
+  for (const line of drift) console.error(`check-docs-redirects: PLACEMENT-DRIFT ${line}`);
+  if (drift.length === 0) {
+    console.log('check-docs-redirects: OK (the generator and the docs app spell the repo reference folder, repository and site origin alike).');
+  }
+  process.exit(exitDocs || exitReference || exitObjectui || (drift.length ? 1 : 0));
 }
 
 /* Run only when invoked as a program — `docsRelative`, `pageCandidates` and
