@@ -21,6 +21,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { DriverOptionsSchema } from '@objectstack/spec/data';
+import type { EngineQueryOptions } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { ObjectQL } from './engine.js';
 import {
@@ -330,7 +331,9 @@ describe('the tenant keys the engine fills itself are not judged as the bag’s'
 
   it('control: a bag that asks beyond the projected scope is still judged', async () => {
     const { engine, asked } = await groupEngineWithRefusingCheck();
-    await expect(engine.find('dopt_task', { where: {}, tenantId: 'org_c', context: MEMBER } as any)).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
+    // The driver pass-through keys ride the bag at runtime; the typed options do not declare them.
+    const beyond = { where: {}, tenantId: 'org_c', context: MEMBER } as unknown as EngineQueryOptions;
+    await expect(engine.find('dopt_task', beyond)).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
     expect(asked).toEqual([{ tenantId: 'org_c', tenantIds: undefined }]);
   });
 });
