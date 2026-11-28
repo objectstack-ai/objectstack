@@ -55,14 +55,37 @@ export const DEFAULT_SPLIT_MIN_CHARS = 200;
 export const SPLIT_TOKEN_BUDGET_SHARE = 0.8;
 
 /**
- * The version of this splitter's algorithm — one of the index fingerprint's
- * components (ADR-0161 K7). Bump it in the change that makes the splitter
- * give different passages for the same text and the same resolved split:
- * every index built by an adapter that takes chunks then reads as built under
- * another fingerprint, and is rebuilt as a new generation rather than mixing
- * old passages with new ones.
+ * The version every split strategy started at (ADR-0161 K7). The index
+ * fingerprint no longer reads it: each strategy carries its own version
+ * (`SPLIT_ALGORITHM_VERSION_BY_STRATEGY`, beside it), so a change to one
+ * strategy's passages rebuilds only the sources that resolve to that strategy.
+ * Kept, at its value, because the package publishes it; bumping it rebuilds
+ * nothing.
  */
 export const SPLIT_ALGORITHM_VERSION = 1;
+
+/**
+ * The version of this splitter's algorithm, per strategy. The index
+ * fingerprint's split algorithm version (ADR-0161 K7) is the entry for the
+ * source's RESOLVED strategy, which is part of the settings K7 names. Bump one
+ * entry in the change that makes that strategy give different passages for
+ * the same text and the same resolved split: every index of a source that
+ * resolves to it, built by an adapter that takes chunks, then reads as built
+ * under another fingerprint and is rebuilt as a new generation rather than
+ * mixing old passages with new ones. Sources of the other strategies keep
+ * their fingerprint and are not rebuilt.
+ *
+ * A change shared by several strategies (`markdown` cuts each section as
+ * `recursive` does) bumps every strategy whose passages it changes. Every
+ * entry started at {@link SPLIT_ALGORITHM_VERSION}, so introducing this table
+ * changed no fingerprint. Typed over every strategy, so a new strategy cannot
+ * reach the fingerprint without a version.
+ */
+export const SPLIT_ALGORITHM_VERSION_BY_STRATEGY: Readonly<Record<KnowledgeSplitStrategy, number>> = Object.freeze({
+  whole: 1,
+  recursive: 1,
+  markdown: 1,
+});
 
 /** The split a source resolves to: what {@link splitDocument} cuts by. */
 export interface ResolvedSplit {
