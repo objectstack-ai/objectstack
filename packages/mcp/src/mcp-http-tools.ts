@@ -3991,8 +3991,12 @@ export function registerObjectTools(
           const visible = allowSystem
             ? diagnosed.objects
             : await filterAsync(diagnosed.objects, async (o) => !isSystemObject(o.name) || await attestsAiRead(o.name));
+          // [#35707] A translation fault: the labels are untranslated, and the answer says why.
+          const untranslated = typeof diagnosed.translationWarning === 'string' && diagnosed.translationWarning.length > 0
+            ? { translationWarning: diagnosed.translationWarning }
+            : {};
           if (!diagnosed.degraded) {
-            return textResult({ objects: visible, totalCount: visible.length });
+            return textResult({ objects: visible, totalCount: visible.length, ...untranslated });
           }
           return textResult({
             objects: visible,
@@ -4001,6 +4005,7 @@ export function registerObjectTools(
             warning: metadataPartialListingSentence('objects', visible.length),
             code: METADATA_UNAVAILABLE_CODE,
             status: 503,
+            ...untranslated,
           });
         } catch (err) {
           return metaDoorErrorResult(err, 'list_objects', undefined, faultLogger);
@@ -4022,7 +4027,10 @@ export function registerObjectTools(
           + 'does not honour it yet; '
           + 'your write may still set it, judged by the validations), system, '
           + 'options (send the value) and defaultValue (omit the field to get it; never copy the value); the active '
-          + 'validations; the enabled features. readonly is the schema\'s, not your edit permission.',
+          + 'validations; the enabled features; the object\'s uiReadonlyWhen where set (while true no person edits '
+          + 'the record at the console, but a field listing its own uiReadonly / uiReadonlyWhen is judged by that, '
+          + 'which may lock it too; use an action; your write may still set every field). '
+          + 'readonly is the schema\'s, not your edit permission.',
         inputSchema: strictToolInput(
           { surface: 'this describe_object call', aliases: { ...OBJECT_NAME_ALIASES, name: 'objectName' } },
           { objectName: z.string().describe('The object/table name, e.g. "task"') },

@@ -3190,14 +3190,10 @@ const en = {
       hideChats: 'Hide chats',
       showChats: 'Show chats',
       discussing: 'Viewing: {{target}}',
-      // objectstack#36999 — the conversation focus: the record the chat is pinned to.
+      // objectstack#36999 — the conversation focus: the record the conversation is about.
       focus: {
-        pin: 'Keep asking about this record',
         pinned: 'Asking about: {{target}}',
         remove: 'Stop asking about this record',
-        switchPrompt: 'Ask about "{{target}}" instead?',
-        switchAccept: 'Switch',
-        switchDecline: 'Keep',
       },
       justNow: 'just now',
       minutesAgo: '{{count}}m ago',
@@ -5417,6 +5413,8 @@ const en = {
     statusExecuted: 'Executed',
     statusFailed: 'Failed',
     statusRejected: 'Rejected',
+    statusExpired: 'Expired',
+    expiredDetail: 'Not answered in time, or the person who asked for it lost access.',
     colTool: 'Tool',
     colAction: 'Action',
     colObject: 'Object',
@@ -6338,8 +6336,6 @@ const en = {
     openAppNamed: 'Open {{name}}',
     editApp: 'Edit app',
     editAppNamed: 'Edit {{name}}',
-    editWithAi: 'Edit with AI',
-    editWithAiNamed: 'Edit {{name}} with AI',
     enableApp: 'Enable app',
     disableApp: 'Disable app',
     enableAppNamed: 'Enable {{name}}',
