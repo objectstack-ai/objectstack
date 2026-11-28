@@ -274,8 +274,9 @@ Per card and mode the runner writes `docs/qa/platform-checklist/runs/<date>-scen
 error. **3** when a card's ask mode measured nothing: it planned question, dataset-question and operation turns and
 asked none of them — its host app never became ready, its build was not installed, or no turn reached the driver.
 Otherwise 0. Every record is still written, and the runner prints one `nothing measured: …` line per such card. Only ask mode
-counts: every other mode runs an authoring turn first, and an ask mode skipped because this run's scratch build did
-not pass leaves that build's fail as the result. A wrapper (the daily ask round, a keep/drop round) reads 3 as "this
+counts: every other mode runs an authoring turn first, and an ask mode skipped because this run's scratch build was
+measured and did not pass leaves that build's fail as the result (a scratch mode that measured no Build half — a
+scaffold or namespace skip, an authoring turn that did not finish — does not). A wrapper (the daily ask round, a keep/drop round) reads 3 as "this
 round measured nothing", apart from a crash, as `skill-evals` exits 3 when its quota stop left turns not run.
 
 ### Many runs in one table — `summary`

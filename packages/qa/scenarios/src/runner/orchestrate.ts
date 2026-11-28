@@ -2452,12 +2452,19 @@ export function askModeRefusal(modes: ReadonlyArray<ModeRun['mode']>, templateSu
  * `turn`), which it leaves as it is. Ask mode alone: every other mode runs an
  * authoring turn first, whose Build half is a measurement however the rest
  * goes; and an ask mode skipped because this run's scratch build did not pass
- * ({@link NO_VERIFIED_BUILD}) leaves that build's fail as the run's result.
+ * ({@link NO_VERIFIED_BUILD}) leaves that build's fail as the run's result —
+ * when that Build half was measured. A scratch mode that measured no Build half
+ * (its scaffold or namespace skipped it, or its authoring turn did not finish)
+ * leaves the ask mode's 0 of N as the round's whole reading.
  * The CLI exits {@link NOTHING_MEASURED_EXIT} on one (#37593).
  */
 export function askPhaseNotRun(card: Pick<Card, 'run'>, run: CardRun): string | undefined {
   const mode = run.modes.find((m) => m.mode === 'ask');
-  if (!mode || mode.skipped === NO_VERIFIED_BUILD) return undefined;
+  if (!mode) return undefined;
+  // This run's scratch build did not pass: its measured Build half is the result. One that was never measured (a
+  // scaffold or namespace skip, an authoring turn that did not finish) leaves the round with nothing measured.
+  const scratch = run.modes.find((m) => m.mode === 'scratch');
+  if (mode.skipped === NO_VERIFIED_BUILD && scratch?.build !== undefined && scratch.build.notMeasured === undefined && scratch.skipped === undefined) return undefined;
   const repeats = run.askRepeats ?? 1;
   const planned = (run.counts.questionTurns + (card.run.datasetQuestions?.length ?? 0)) * repeats + run.counts.operations;
   if (planned === 0) return undefined;

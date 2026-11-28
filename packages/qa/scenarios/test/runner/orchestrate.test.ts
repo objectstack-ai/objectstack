@@ -3233,11 +3233,22 @@ describe('askPhaseNotRun — an ask mode that asked none of its planned turns is
     expect(askPhaseNotRun(card(), r)).toBe(`crm_account_with_contacts: ask mode asked 0 of ${PLANNED} planned turns — unmanaged install refused: 409 UNCOPYABLE the build carries a managed item`);
   });
 
-  it('a scratch build that did not pass is that run\'s result, not nothing measured; and a run without ask mode is never told', async () => {
+  it('a scratch build that was measured and did not pass is that run\'s result, not nothing measured; one never measured is; a run without ask mode is never told', async () => {
     const degraded = setup({ degradedBuild: true });
     const run = await runCard(degraded.scenario, degraded.driver, degraded.ops, { modes: ['scratch', 'ask'], admin: ADMIN });
     expect(run.modes[1]!.skipped).toBe(NO_VERIFIED_BUILD);
     expect(askPhaseNotRun(card(), run)).toBeUndefined();
+
+    // A scratch mode that measured no Build half is no result to stand on: the round measured nothing (review F2).
+    const killed = setup({ authorAs: { 'scratch/build': KILLED } });
+    const unmeasured = await runCard(killed.scenario, killed.driver, killed.ops, { modes: ['scratch', 'ask'], admin: ADMIN });
+    expect([unmeasured.modes[0]!.build!.notMeasured !== undefined, unmeasured.modes[1]!.skipped]).toEqual([true, NO_VERIFIED_BUILD]);
+    expect(askPhaseNotRun(card(), unmeasured)).toBe(`crm_account_with_contacts: ask mode asked 0 of ${PLANNED} planned turns — ${NO_VERIFIED_BUILD}`);
+    const noScaffold = setup();
+    noScaffold.ops.scaffold = async (name, under) => ({ dir: `${under}/${name}`, result: { command: `create-objectstack ${name}`, exit: 1, tail: 'npm ERR! 404', ms: 1 } });
+    const skipped = await runCard(noScaffold.scenario, noScaffold.driver, noScaffold.ops, { modes: ['scratch', 'ask'], admin: ADMIN });
+    expect([skipped.modes[0]!.skipped, skipped.modes[1]!.skipped]).toEqual(['scaffold failed: npm ERR! 404', NO_VERIFIED_BUILD]);
+    expect(askPhaseNotRun(card(), skipped)).toBe(`crm_account_with_contacts: ask mode asked 0 of ${PLANNED} planned turns — ${NO_VERIFIED_BUILD}`);
 
     const scratchOnly = setup();
     scratchOnly.ops.boot = async () => {
