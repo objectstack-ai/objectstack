@@ -156,7 +156,7 @@ import type {
     StoredFlowCanonicalization,
     StoredMigrationReport,
 } from './stored-migration.js';
-import { collectDecisionModeReview, collectViewAllFieldsReview } from './stored-migration.js';
+import { collectDecisionModeReview } from './stored-migration.js';
 // [#25467 cut 1] The bulk data writes (`batchData`, the `*ManyData` verbs, their
 // loops and response builders); the methods of the same names below hand each
 // body the members it reads (`BatchDataHost`).
@@ -9480,15 +9480,6 @@ export class ObjectStackProtocolImplementation implements
      * built from the stored body with the D2 entry's own predicate
      * ({@link collectDecisionModeReview}), it is the same on preview and apply,
      * and it moves no row outcome, no count and no verdict.
-     *
-     * `viewAllFieldsReview` (maintainer ruling option A on #36055), the same
-     * posture for protocol 19: every stored permission set's `objects` entry,
-     * the `'*'` entry included, that carries `viewAllRecords: true` or
-     * `modifyAllRecords: true` and no `viewAllFields`. Such an entry read every
-     * field of the object before 19 and reads no field another set hides now;
-     * the D2 entry that writes `viewAllFields: true` replays only over authored
-     * sources (`os migrate meta --from 18`). Built with that entry's own
-     * predicate ({@link collectViewAllFieldsReview}); report only.
      *
      * ## What it declines to touch, and says so
      *
