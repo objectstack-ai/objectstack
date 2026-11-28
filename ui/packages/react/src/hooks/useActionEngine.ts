@@ -26,14 +26,13 @@
 import { useCallback, useContext, useMemo } from 'react';
 import {
   ActionEngine,
-  subjectPermissionsOf,
   type ActionLocation,
   type ActionDef,
   type ActionContext,
   type ActionResult,
 } from '@object-ui/core';
 import { ActionCtxReact } from '../context/ActionContext.js';
-import { usePredicateScope } from './useExpression.js';
+import { useRunnerScopeBindings } from './useRunnerScopeBindings.js';
 
 export interface UseActionEngineOptions {
   /** Action definitions to register */
@@ -71,43 +70,28 @@ export function useActionEngine(options: UseActionEngineOptions = {}): UseAction
   const providerCtx = useContext(ActionCtxReact);
   const sharedRunner = providerCtx?.runner ?? null;
 
-  // The acting subject the host's predicate scope binds as `current_user`
-  // (objectui#11212): the ONE object `ExpressionProvider` publishes under
-  // `current_user` / `user` / `ctx.user` / `os.user`, carrying the caller's
-  // effective object permissions once they have loaded. The engine filters
-  // `visible` against the RUNNER's bag, which a host seeds with its own `user`
-  // and never with `current_user` — so `current_user.can(…)`, and any other
-  // `current_user.*` predicate, faulted on this path in every state and the
-  // action was hidden even for a grant holder, while the same predicate
-  // answered on every predicate-scope surface. Binding the scope's subject
-  // itself — the same object, not a copy, because the engine answers `can`
-  // only for a receiver IDENTICAL to the bound `current_user` — is what makes
-  // the two paths one bag (objectui#6493). With no host scope (`{}`) nothing
-  // is bound and the path behaves as it always did.
+  // The roots of the host's predicate scope the runner's bag binds —
+  // `current_user` and `features` (`useRunnerScopeBindings`, which says what
+  // each one answers and why). The engine filters `visible` against the
+  // RUNNER's bag, which a host seeds with its own `record` / `user` / `ctx` and
+  // never with either root, so `current_user.can(…)` (objectui#11212) and
+  // every `requiresFeature`-lowered `… && features.<flag> …` gate faulted on
+  // this path in every state and the action was hidden fail-closed, while the
+  // same predicate answered on every predicate-scope surface. With no host
+  // scope (`{}`) nothing is bound and the path behaves as it always did.
   //
-  // Only `current_user` is added. The runner's `user` / `ctx.user` / `os.user`
-  // stay the host's own object: it carries what the runner itself reads (the
-  // `systemPermissions` capability set), which the scope's subject does not.
-  //
-  // Since objectui#11242 `<ActionProvider>` binds the same subject on its own
+  // Since objectui#11242 `<ActionProvider>` binds the same roots on its own
   // runner, so under a provider mounted INSIDE the predicate scope this write
-  // re-binds the object that is already there. It stays for the two runners
+  // re-binds the objects that are already there. It stays for the two runners
   // no provider binds: this hook's own standalone runner (no provider at
   // all), and a shared runner whose provider sits ABOVE the scope — the
   // console's global provider does (`GlobalActionRuntimeProvider` wraps the
   // routes, and `ExpressionProvider` is mounted inside them) — where the
   // provider has no scope to read.
-  const subject = usePredicateScope().current_user as Record<string, unknown> | undefined;
-  // Keyed on what the binding READS, never on the subject's identity (a
-  // memoised value upstream — AGENTS.md #10): its serialisable fields, and the
-  // permissions map it carries, which the upstream adapter caches per payload
-  // outside React. A discarded-and-recomputed subject with the same content
-  // keeps the engine; the permissions arriving (or leaving) rebuilds it.
-  const subjectKey = subject === undefined ? '' : JSON.stringify(subject);
-  const subjectPermissions = subjectPermissionsOf(subject);
+  const { bound: scopeBound, key: scopeKey, subjectPermissions } = useRunnerScopeBindings();
 
   const engine = useMemo(() => {
-    const bound: Partial<ActionContext> = subject !== undefined ? { current_user: subject } : {};
+    const bound = scopeBound;
     // When standalone (no surrounding `<ActionProvider>`), normalize the
     // context so predicates can use both `record`/`user` and `ctx.*`.
     const normalizedStandalone = (context && Object.keys(context).length > 0)
@@ -139,15 +123,15 @@ export function useActionEngine(options: UseActionEngineOptions = {}): UseAction
         ...bound,
       };
       runner.updateContext(merged as any);
-    } else if (sharedRunner && subject !== undefined) {
-      // A caller that passes no per-render keys: the subject is still bound,
-      // onto the same shared runner the location filter reads.
+    } else if (sharedRunner && Object.keys(bound).length > 0) {
+      // A caller that passes no per-render keys: the scope's roots are still
+      // bound, onto the same shared runner the location filter reads.
       e.getRunner().updateContext(bound);
     }
     e.registerActions(actions);
     return e;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sharedRunner, JSON.stringify(actions), JSON.stringify(context), subjectKey, subjectPermissions]);
+  }, [sharedRunner, JSON.stringify(actions), JSON.stringify(context), scopeKey, subjectPermissions]);
 
   const getActionsForLocation = useCallback(
     (location: ActionLocation) => engine.getActionsForLocation(location),
