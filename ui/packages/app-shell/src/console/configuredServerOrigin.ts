@@ -31,6 +31,4 @@ export function serverOriginOf(value: unknown): string | undefined {
 }
 
 /** The configured server's origin, or `undefined` when none is configured. */
-export const CONFIGURED_SERVER_ORIGIN: string | undefined = serverOriginOf(
-  (import.meta as { env?: Record<string, unknown> }).env?.VITE_SERVER_URL,
-);
+export const CONFIGURED_SERVER_ORIGIN: string | undefined = serverOriginOf(import.meta.env.VITE_SERVER_URL);

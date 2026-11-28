@@ -23,7 +23,7 @@
 
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { SchemaRendererProvider } from '@object-ui/react';
 import { TokenStorage, createAuthenticatedFetch } from '@object-ui/auth';
 import { sessionEndEvents } from '../../../auth/src/session-end-events';
@@ -31,6 +31,9 @@ import { ShareDialog } from '@object-ui/components';
 import { useAgents, useAiModels, useHitlInChat, usePendingActions } from '@object-ui/plugin-chatbot';
 import { __resetAgentsCatalog } from '../../../plugin-chatbot/src/useAgents';
 import { resetAiModelsSession } from '../../../plugin-chatbot/src/useAiModels';
+import { readFileSync, readdirSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const TOKEN = 'stored-session-token';
 const AI = '/api/v1/ai';
@@ -45,6 +48,10 @@ function answer(path: string, method: string): Response {
   if (path === '/api/v1/share-links' && method === 'GET') {
     return reply({ links: [{ id: 'sl_1', token: 'tok_1', permission: 'view', audience: 'link_only', label: 'Board review link' }] });
   }
+  if (path === '/api/v1/share-links' && method === 'POST') {
+    return reply({ link: { id: 'sl_2', token: 'tok_2', permission: 'view', audience: 'link_only', label: 'New link' } });
+  }
+  if (path === '/api/v1/share-links/sl_1' && method === 'DELETE') return new Response(null, { status: 204 });
   if (path === `${AI}/agents`) return reply({ agents: [{ name: 'helper', label: 'Helper', active: true }] });
   if (path === `${AI}/models`) {
     return reply({ models: [{ id: 'm_fast', label: 'Fast' }, { id: 'm_deep', label: 'Deep' }], defaultModelId: 'm_fast' });
@@ -101,6 +108,7 @@ afterEach(() => {
   __resetAgentsCatalog();
   resetAiModelsSession();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   TokenStorage.clear();
 });
 
@@ -180,5 +188,217 @@ describe('the chatbot hooks (plugin-chatbot) under a bearer-only session', () =>
     await waitFor(() => expect(result.current.error).toBeDefined());
     expect(sent).toEqual([{ path: `${AI}/agents`, method: 'GET', ...cookieOnly }]);
     expect(sessionEnds).toBe(1);
+  });
+});
+
+/**
+ * Split origin: the console built with `VITE_SERVER_URL` on another origin than
+ * the page (happy-dom's `http://localhost:3000`). The console's composition
+ * passes the configured server's origin as `trustedOrigin`, read once when
+ * `configuredServerOrigin` loads, so each case reloads that module under the
+ * build env it names.
+ */
+describe('split origin: the server configured on another origin than the console', () => {
+  const SERVER = 'https://api.example.com';
+
+  type SentTo = { origin: string; method: string; path: string; authorization: string | null };
+  let sentTo: SentTo[] = [];
+
+  /**
+   * The configured server answers only the bearer; any other host answers
+   * whatever it is sent, so every flow runs to its end and each of its requests
+   * can be read.
+   */
+  function splitOriginServer(input: RequestInfo | URL, init?: RequestInit): Response {
+    const url = new URL(String(input instanceof Request ? input.url : input), 'http://localhost:3000');
+    const method = (init?.method ?? 'GET').toUpperCase();
+    const authorization = new Headers(init?.headers).get('Authorization');
+    sentTo.push({ origin: url.origin, method, path: url.pathname, authorization });
+    if (url.origin === SERVER && authorization !== `Bearer ${TOKEN}`) {
+      return reply({ error: { code: 'UNAUTHENTICATED', message: 'Authentication is required to access this endpoint.' } }, 401);
+    }
+    return answer(url.pathname, method);
+  }
+
+  beforeEach(() => {
+    sentTo = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => splitOriginServer(input, init)));
+  });
+
+  type Wrap = (props: { children: ReactNode }) => ReactNode;
+
+  /** The console's host fetch, as a build with `env` composes it. */
+  async function consoleBuiltWith(env: Record<string, string>) {
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+    vi.resetModules();
+    const { CONFIGURED_SERVER_ORIGIN } = await import('./configuredServerOrigin');
+    const hostFetch = createAuthenticatedFetch({ sameOriginOnly: true, trustedOrigin: CONFIGURED_SERVER_ORIGIN });
+    const wrap: Wrap = ({ children }) => (
+      <SchemaRendererProvider dataSource={null} apiFetch={hostFetch}>
+        {children}
+      </SchemaRendererProvider>
+    );
+    return { trustedOrigin: CONFIGURED_SERVER_ORIGIN, wrap };
+  }
+
+  const sawRequest = (method: string, pathname: string) =>
+    waitFor(() => expect(sentTo.some((r) => r.method === method && r.path === pathname)).toBe(true));
+
+  /** The share dialog's three requests: list, revoke, create. */
+  async function driveShareDialog(apiBase: string, wrap: Wrap) {
+    render(<ShareDialog open onOpenChange={() => {}} objectName="ai_conversations" recordId="c1" apiBase={apiBase} />, {
+      wrapper: wrap,
+    });
+    await screen.findByText('Board review link');
+    fireEvent.click(screen.getByTestId('share-link-revoke'));
+    await sawRequest('DELETE', '/api/v1/share-links/sl_1');
+    fireEvent.click(screen.getByTestId('share-create'));
+    await sawRequest('POST', '/api/v1/share-links');
+    cleanup();
+  }
+
+  /** The chatbot hooks' requests: agents, models, pending list and approve, in-chat approve. */
+  async function driveAiCalls(aiBase: string, wrap: Wrap) {
+    const agents = renderHook(() => useAgents({ apiBase: aiBase }), { wrapper: wrap });
+    await waitFor(() => expect(agents.result.current.agents.map((a) => a.name)).toEqual(['helper']));
+    const models = renderHook(() => useAiModels({ apiBase: aiBase }), { wrapper: wrap });
+    await waitFor(() => expect(models.result.current.models.map((m) => m.id)).toEqual(['m_fast', 'm_deep']));
+    const pending = renderHook(() => usePendingActions({ apiBase: aiBase, pollInterval: 0 }), { wrapper: wrap });
+    await waitFor(() => expect(pending.result.current.items.map((row) => row.id)).toEqual(['pa_1']));
+    await act(async () => {
+      await pending.result.current.approve('pa_1');
+    });
+    const messages = [
+      {
+        id: 'm1',
+        role: 'assistant' as const,
+        content: '',
+        toolInvocations: [
+          { toolCallId: 'call_1', toolName: 'delete_record', pendingActionId: 'pa_1', state: 'approval-requested' as const },
+        ],
+      },
+    ];
+    const hitl = renderHook(() => useHitlInChat({ messages: messages as never, apiBase: aiBase }), { wrapper: wrap });
+    await act(async () => {
+      await hitl.result.current.decide('call_1', true);
+    });
+    cleanup();
+  }
+
+  const SHARE_REQUESTS = [
+    ['GET', '/api/v1/share-links'],
+    ['DELETE', '/api/v1/share-links/sl_1'],
+    ['POST', '/api/v1/share-links'],
+  ] as const;
+  const AI_REQUESTS = [
+    ['GET', `${AI}/agents`],
+    ['GET', `${AI}/models`],
+    ['GET', `${AI}/pending-actions`],
+    ['POST', `${AI}/pending-actions/pa_1/approve`],
+    ['GET', `${AI}/pending-actions`],
+    ['POST', `${AI}/pending-actions/pa_1/approve`],
+  ] as const;
+  const expected = (origin: string, requests: ReadonlyArray<readonly [string, string]>, authorization: string | null) =>
+    requests.map(([method, pathname]) => ({ origin, method, path: pathname, authorization }));
+
+  it('the seven calls carry the bearer to the configured server origin, and go nowhere else', async () => {
+    TokenStorage.set(TOKEN);
+    const built = await consoleBuiltWith({ VITE_SERVER_URL: `${SERVER}/` });
+    expect(built.trustedOrigin).toBe(SERVER);
+    // With no separate AI base configured, the AI base is the server URL's `/api/v1/ai`.
+    await driveShareDialog(`${SERVER}/api`, built.wrap);
+    await driveAiCalls(`${SERVER}${AI}`, built.wrap);
+    expect(sentTo).toEqual([
+      ...expected(SERVER, SHARE_REQUESTS, `Bearer ${TOKEN}`),
+      ...expected(SERVER, AI_REQUESTS, `Bearer ${TOKEN}`),
+    ]);
+    expect(sessionEnds).toBe(0);
+  });
+
+  it.each([
+    ['another domain', 'https://evil.test'],
+    ['the same host on another port', 'https://api.example.com:8443'],
+    ['the same host on another scheme', 'http://api.example.com'],
+    ['a host that has the server host as a prefix', 'https://api.example.com.evil.test'],
+    ['a host that has the server host as a suffix', 'https://evilapi.example.com'],
+  ])('the same calls send no bearer to %s', async (_label, elsewhere) => {
+    TokenStorage.set(TOKEN);
+    const built = await consoleBuiltWith({ VITE_SERVER_URL: SERVER });
+    await driveShareDialog(`${elsewhere}/api`, built.wrap);
+    await driveAiCalls(`${elsewhere}${AI}`, built.wrap);
+    expect(sentTo).toEqual([...expected(elsewhere, SHARE_REQUESTS, null), ...expected(elsewhere, AI_REQUESTS, null)]);
+  });
+
+  it('a separately configured AI origin gets no bearer, while the server origin keeps it', async () => {
+    TokenStorage.set(TOKEN);
+    const AI_ORIGIN = 'https://ai.example.com';
+    const built = await consoleBuiltWith({ VITE_SERVER_URL: SERVER, VITE_AI_BASE_URL: `${AI_ORIGIN}${AI}` });
+    expect(built.trustedOrigin).toBe(SERVER);
+    await driveShareDialog(`${SERVER}/api`, built.wrap);
+    await driveAiCalls(`${AI_ORIGIN}${AI}`, built.wrap);
+    expect(sentTo).toEqual([
+      ...expected(SERVER, SHARE_REQUESTS, `Bearer ${TOKEN}`),
+      ...expected(AI_ORIGIN, AI_REQUESTS, null),
+    ]);
+  });
+
+  it.each([
+    ['no server URL', ''],
+    ['a relative server URL', '/backend'],
+    ['a server URL that does not parse', 'https://api.example.com:99999'],
+    ['a server URL on another scheme than http(s)', 'ftp://api.example.com'],
+  ])('CONTROL: with %s configured, the server origin gets no bearer (the page origin alone is trusted)', async (_label, value) => {
+    TokenStorage.set(TOKEN);
+    const built = await consoleBuiltWith({ VITE_SERVER_URL: value });
+    expect(built.trustedOrigin).toBeUndefined();
+    const agents = renderHook(() => useAgents({ apiBase: `${SERVER}${AI}` }), { wrapper: built.wrap });
+    await waitFor(() => expect(agents.result.current.error).toBeDefined());
+    expect(sentTo).toEqual(expected(SERVER, [['GET', `${AI}/agents`]], null));
+  });
+});
+
+/**
+ * Every `sameOriginOnly` builder in app-shell hands the configured server's
+ * origin as its `trustedOrigin`, read off its source.
+ */
+describe('the sameOriginOnly builders pass the configured server origin', () => {
+  const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const BUILDERS = [
+    'console/ConsoleShell.tsx',
+    'hooks/useConsoleActionRuntime.tsx',
+    'layout/ContextSelectors.tsx',
+    'views/personalViews.ts',
+  ];
+
+  function sourceFiles(dir: string): string[] {
+    return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) return entry.name === '__tests__' ? [] : sourceFiles(full);
+      return /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) ? [full] : [];
+    });
+  }
+
+  /** The option objects of every `createAuthenticatedFetch({ … })` call naming `sameOriginOnly`. */
+  function sameOriginOnlyOptions(text: string): string[] {
+    return [...text.matchAll(/createAuthenticatedFetch\(\s*\{([^}]*)\}\s*\)/g)]
+      .map((m) => m[1])
+      .filter((options) => /sameOriginOnly\s*:/.test(options));
+  }
+
+  it('each named builder builds with trustedOrigin: CONFIGURED_SERVER_ORIGIN', () => {
+    for (const file of BUILDERS) {
+      const options = sameOriginOnlyOptions(readFileSync(path.join(SRC, file), 'utf8'));
+      expect(options.length, file).toBeGreaterThan(0);
+      for (const option of options) expect(option, file).toMatch(/trustedOrigin\s*:\s*CONFIGURED_SERVER_ORIGIN\b/);
+    }
+  });
+
+  it('no other sameOriginOnly builder in app-shell leaves it out', () => {
+    const missing = sourceFiles(SRC).filter((file) =>
+      sameOriginOnlyOptions(readFileSync(file, 'utf8')).some(
+        (option) => !/trustedOrigin\s*:\s*CONFIGURED_SERVER_ORIGIN\b/.test(option),
+      ),
+    );
+    expect(missing.map((file) => path.relative(SRC, file))).toEqual([]);
   });
 });
