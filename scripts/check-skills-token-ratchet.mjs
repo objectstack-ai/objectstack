@@ -532,7 +532,19 @@ export const CEILINGS = new Map([
   // ceil(28590 / 4) = 7148; the row moves +242, the measured remainder only.
   // Pinned AT the measurement.
   //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(28590 / 4)
-  ['skills/objectstack-ai/SKILL.md', 7148],
+  // 7148 -> 7200 (2026-11-28, the unmounted-adapter save refusal): the
+  // `adapter` row named the refusal of an omitted adapter only; a run-time save
+  // naming an adapter the deployment does not mount is refused too
+  // (`400 VALIDATION_ERROR`, nothing written), and the row now says so with
+  // what the refusal names and the two remedies. Raise path the standing ruling
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID DOWN
+  // FIRST: the row's "Optional" (its "Omitted:" clause says it). Arithmetic in
+  // priced bytes (stamp line excluded), against `main`'s 28590 (the row's 7148,
+  // headroom 0): the file is 28617 -> 28827 bytes, so the LANDED priced text is
+  // 28800 -> ceil(28800 / 4) = 7200; the row moves +52, the measured remainder
+  // only. Pinned AT the measurement.
+  //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(28800 / 4)
+  ['skills/objectstack-ai/SKILL.md', 7200],
   // -12 (was 6331): the `http.server` decision-table row dropped a trailing
   // clause that taught `contributes.routes` as a key that "parses but serves
   // nothing". The key is retired — an authored entry is now REFUSED, carrying

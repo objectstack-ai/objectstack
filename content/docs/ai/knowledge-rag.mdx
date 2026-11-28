@@ -206,7 +206,7 @@ An AI client searches through one tool, `search_knowledge`, defined once by the 
 | `groupBy` | One hit per value of a field the source lists in `metadataFields`, such as `policy`: "which policies", not "which clauses". Implies `"record"`; refused with `"chunk"`. A source of indexed records that does not list the field answers nothing for that call; a file or web source still answers, one hit per document, with no `groupValue`. |
 | `scope` | Only inside these records: a list of `{ object, ids }`, as `KnowledgeSearchOptions.scope` reads it above. At most 10 entries of at most 500 ids. |
 
-Each hit carries `sourceId`, `documentId`, `title`, `snippet`, `score`, and for an indexed record `record: { object, id }`, which the record tools read. It also carries `headingPath`, the headings its passage sits under, where the document has headings, and under `groupBy` the group's value as `groupValue`: the value as the index stores it (a string, a number, or a list for a multi-value lookup), absent on a hit of a file or web source. The answer also lists the searchable `sources`, and in `refused` any source that could not be searched.
+Each hit carries `sourceId`, `documentId`, `title`, `snippet`, `score`, and for an indexed record `record: { object, id }`, which the record tools read. It also carries `headingPath`, the headings its passage sits under, where the document has headings, and under `groupBy` the group's value as `groupValue`: the value as the index stores it (a string, a number, or a list for a multi-value lookup), absent on a hit of a file or web source. A hit of an indexed record carries `metadata` too: the values of the fields its source lists in `metadataFields` now, by field name, as the index stores them (a stored field the source no longer lists, and a null value, are left out), so a clause's hit names its policy without a record read. Source admission has already required the caller to be able to query every one of those fields before the source is searched. The answer also lists the searchable `sources`, and in `refused` any source that could not be searched.
 
 The tool is stricter than the service in a few places, so that a mistake is reported instead of being answered as "nothing matched":
 
@@ -342,11 +342,30 @@ The default `memory` adapter holds nothing after a restart, so with it **every b
 To rebuild a source yourself, as an administrator (an account with `manage_platform_settings`):
 
 ```bash
-os knowledge status                    # each source: built, never built or due a rebuild, and the last build
+os knowledge status                    # each source: built, never built or due a rebuild, its last build and failed syncs
 os knowledge rebuild support_articles  # start a complete build and follow its progress
 ```
 
-`os knowledge rebuild` starts the build on the server and prints its progress — rows read, documents written, unchanged, purged, and those that cannot be indexed — until it ends; `--no-wait` returns once it has started. Both commands call the `knowledge` settings actions `rebuild` and `index_status` (`POST /api/settings/knowledge/rebuild` with `{ "source": "ID" }`). The server logs each build's start, its progress every ten seconds, and its result. A build's progress lives on the node that runs it: behind a load balancer, read it from that node.
+`os knowledge rebuild` starts the build on the server and prints its progress — rows read, documents written, unchanged, purged, and those that cannot be indexed — until it ends; `--no-wait` returns once it has started. Both commands call the `knowledge` settings actions `rebuild` and `index_status` (`POST /api/settings/knowledge/rebuild` with `{ "source": "ID" }`). The server logs each build's start, its progress every ten seconds, and its result. The progress the commands read is the source's sync state (below), so behind a load balancer any node answers it. On the `memory` adapter the index itself lives in each server process: a rebuild fills the index of the node that ran it only, and the command says so when it ends.
+
+### Each source's sync state
+
+Every source has one sync-state row, in the system object `sys_knowledge_sync_state`, which every node reads and writes, so every node answers the same and a restart forgets nothing. A platform administrator reads it in **Setup → Knowledge Sync Status** (beside the Knowledge settings), with `os knowledge status`, or through the `index_status` action. Nothing but the knowledge service writes it, and no other account reads it.
+
+The row holds the source (its name, package, adapter and object), its **last build** and its **failed syncs**. The statuses below are spelled as `index_status` and `os knowledge status` answer them; Setup shows each one's label:
+
+| Last build status | What it means |
+|:--|:--|
+| `running` | the build is walking; its counts are written at most every ten seconds |
+| `done` | every row was read and the index recorded the build |
+| `failed` | it did not finish; the reason is in the server log of the node that ran it |
+| `lease-lost` | its cluster lease was lost, so it stopped; another node may build the source now |
+| `timed-out` | no page finished in time, so it was cancelled |
+| `interrupted` | the node running it stopped; the next boot, or the next node that takes the source's build lease, closes it |
+
+After any status but `done`, the index keeps what it held, and the next reconcile, boot or rebuild builds again. A build that did not run (another node held the source's build, or nothing was due) is not written: the row keeps the build that did. Only the last build is kept; the reconcile job's run history is the job service's.
+
+A **failed sync** is a record sync that spent every attempt and waits as a dead letter on the `knowledge-record-sync` queue. Each one adds one to the count, with its time and a sentence naming the record, the attempts and the kind of error. It never holds a field value, and never the embedding provider's own text, which may quote the record: that is in the server log of the node that ran the sync. A sync that succeeds on a retry counts nothing. The first failure of a source asks for a reconcile of that source two minutes later, however many follow. When a reconcile of the source completes, it clears the failures recorded before its walk began and removes their dead letters; failures recorded during its walk stay counted for the next one. The count is exact after a completed reconcile, which sets it from the dead letters it finds; between two reconciles it can miss a message the queue dead-letters without running it (its lease ran out), or count one message twice when it is delivered twice on its last attempt. Only a reconcile clears failures, not an operator rebuild, so the failures of a source the reconcile does not walk (its store lists no documents) stay counted until the source is removed. `os knowledge status` also prints how many record syncs are waiting on the queue (every source's together); the database queue counts at most 10,000 waiting messages, so a larger backlog reads as 10,000. Removing a source removes its row.
 
 ## Self-hosted vector store: PostgreSQL + pgvector
 

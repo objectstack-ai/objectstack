@@ -191,6 +191,7 @@
     "content/docs/permissions/explain.mdx",
     "content/docs/permissions/field-level-security.mdx",
     "content/docs/permissions/index.mdx",
+    "content/docs/permissions/locked-items.mdx",
     "content/docs/permissions/permission-metadata.mdx",
     "content/docs/permissions/permission-sets.mdx",
     "content/docs/permissions/permissions-matrix.mdx",

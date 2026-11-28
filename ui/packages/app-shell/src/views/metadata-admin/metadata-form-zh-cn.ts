@@ -736,6 +736,28 @@ export const ZH_CN_SPEC_FORMS: NonNullable<TranslationData['metadataForms']> = {
       'body.field': { label: '正文字段' },
     },
   },
+  knowledge_source: {
+    label: '知识源',
+    fields: {
+      name: { label: '名称' },
+      label: { label: '标签' },
+      description: { label: '描述' },
+      aiExposed: { label: '可供 AI 智能体检索' },
+      adapter: { label: '存储' },
+      source: { label: '来源' },
+      'source.kind': { label: '类型' },
+      'source.object': { label: '对象' },
+      'source.content': { label: '内容字段' },
+      'source.metadataFields': { label: '筛选字段' },
+      'source.where': { label: '要索引的记录' },
+      'source.split': { label: '段落' },
+      'source.split.strategy': { label: '策略' },
+      'source.split.maxChars': { label: '最长段落' },
+      'source.split.minChars': { label: '最短段落' },
+      refresh: { label: '刷新' },
+      'refresh.onRecordChange': { label: '记录变更时同步' },
+    },
+  },
   flow: {
     label: '流程',
     fields: {

@@ -36,7 +36,7 @@ export function StudioReturnButton({ to, dirty = false }: { to: string; dirty?: 
   const tt = useSafeTranslate();
   const navigate = useNavigate();
   const leaveMessage = useStudioReturnLeaveMessage();
-  const label = tt('studioReturn.closeLabel', 'Close and go back to the Studio list');
+  const label = tt('studioReturn.closeLabel', 'Close and go back to the App Studio list');
   return (
     <Button
       variant="ghost"
@@ -56,7 +56,7 @@ export function StudioReturnButton({ to, dirty = false }: { to: string; dirty?: 
       }}
     >
       <X className="h-4 w-4 sm:mr-1.5" aria-hidden="true" />
-      <span className="hidden sm:inline">{tt('studioReturn.close', 'Back to Studio')}</span>
+      <span className="hidden sm:inline">{tt('studioReturn.close', 'Back to App Studio')}</span>
     </Button>
   );
 }

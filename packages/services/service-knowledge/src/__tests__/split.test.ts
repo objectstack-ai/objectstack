@@ -128,14 +128,19 @@ describe('splitter — the rules the golden files pin, asserted directly', () =>
     expect(chunks.some((c) => c.headingPath?.includes('# not a heading inside a code fence'))).toBe(false);
   });
 
-  it('markdown: a heading with no body joins the next passage', () => {
+  it("markdown: a heading with no body is named by its descendant's path, or is a passage of its own", () => {
     const chunks = chunksOf(fixture('headings.md'), resolveSplit({ split: { strategy: 'markdown', maxChars: 120, minChars: 40 } }));
-    // "## Lodging" has no text; it is carried into the "## Meals" passage.
+    // "## Lodging" has no text, and the section after it ("## Meals") is its
+    // sibling: a passage of its own, never a line of the "## Meals" passage.
+    expect(chunks.filter((c) => c.headingPath?.join('/') === 'Travel policy/Lodging').map((c) => c.content))
+      .toEqual(['Travel policy > Lodging']);
     const meals = chunks.find((c) => c.content.includes('daily allowance'));
-    expect(meals?.content).toContain('Lodging');
-    expect(chunks.some((c) => c.headingPath?.[c.headingPath.length - 1] === 'Lodging')).toBe(false);
-    // "## Transport" has no text of its own, and is its children's ancestor.
+    expect(meals?.headingPath).toEqual(['Travel policy', 'Meals']);
+    expect(meals?.content).not.toContain('Lodging');
+    // "## Transport" has no text of its own, and is its children's ancestor:
+    // their paths name it, and it has no passage of its own.
     expect(chunks.filter((c) => c.headingPath?.join('/') === 'Travel policy/Transport')).toEqual([]);
+    expect(chunks.some((c) => c.headingPath?.join('/') === 'Travel policy/Transport/Air')).toBe(true);
   });
 
   it('ids are documentId#index, in order', () => {
@@ -143,6 +148,45 @@ describe('splitter — the rules the golden files pin, asserted directly', () =>
     chunks.forEach((c, i) => {
       expect(c).toMatchObject({ id: `doc#${i}`, documentId: 'doc', index: i });
     });
+  });
+});
+
+describe('splitter — markdown: headings with no body', () => {
+  const markdown = resolveSplit({ split: { strategy: 'markdown' } });
+  const shape = (content: string, split: ResolvedSplit = markdown) =>
+    chunksOf(content, split).map((c) => ({ headingPath: c.headingPath, content: c.content }));
+
+  it('a parent whose children have no body: each child is a passage under its own path, never under the next chapter', () => {
+    const text = [
+      '## Chapter 1 General', '', '### Article 1 Alpha applies.', '', '### Article 2 Beta applies.', '',
+      '## Chapter 2 Duties', '', '### Article 3', '', 'Gamma body text.', '',
+    ].join('\n');
+    expect(shape(text)).toEqual([
+      { headingPath: ['Chapter 1 General', 'Article 1 Alpha applies.'], content: 'Chapter 1 General > Article 1 Alpha applies.' },
+      { headingPath: ['Chapter 1 General', 'Article 2 Beta applies.'], content: 'Chapter 1 General > Article 2 Beta applies.' },
+      { headingPath: ['Chapter 2 Duties', 'Article 3'], content: 'Chapter 2 Duties > Article 3\n\nGamma body text.' },
+    ]);
+  });
+
+  it('a trailing run of sibling headings with no body: every one is a passage, not only the last', () => {
+    const text = '## Article 1 Alpha applies.\n\n## Article 2 Beta applies.\n\n## Article 3 Gamma applies.\n';
+    expect(shape(text)).toEqual([
+      { headingPath: ['Article 1 Alpha applies.'], content: 'Article 1 Alpha applies.' },
+      { headingPath: ['Article 2 Beta applies.'], content: 'Article 2 Beta applies.' },
+      { headingPath: ['Article 3 Gamma applies.'], content: 'Article 3 Gamma applies.' },
+    ]);
+  });
+
+  it('a heading with no body and too long for the bounds is cut by characters, never dropped', () => {
+    const own = 'An article written as one very long heading line';
+    const split = resolveSplit({ split: { strategy: 'markdown', maxChars: 20, minChars: 0 } });
+    const chunks = chunksOf(`# Part\n\n## ${own}\n`, split);
+    expect(chunks.length).toBeGreaterThan(1);
+    for (const c of chunks) {
+      expect(c.headingPath).toEqual(['Part', own]);
+      expect(c.content.length).toBeLessThanOrEqual(20);
+    }
+    expect(chunks.map((c) => c.content).join('').replace(/\s+/g, '')).toBe(own.replace(/\s+/g, ''));
   });
 });
 
@@ -270,6 +314,91 @@ describe('splitter — property: no passage is over the budget', () => {
         for (const c of out.chunks) expect(estimateTokens(c.content)).toBeLessThanOrEqual(split.maxTokens!);
       } else {
         expect(out.estimate).toBeGreaterThan(split.maxTokens!);
+      }
+    }
+  });
+});
+
+// ── Property: every heading and body line is kept, under its own path ──
+
+interface GeneratedHeading { text: string; path: string[]; lines: string[] }
+
+/**
+ * A random Markdown heading tree: levels 1–4 in any order (a level may skip,
+ * as authors write), some sections with no body, and now and then text
+ * before the first heading. Heading and body texts are unique and none is a
+ * substring of another, so each one is found where it lands.
+ */
+function randomHeadingDoc(next: () => number): { text: string; preface: string[]; headings: GeneratedHeading[] } {
+  const out: string[] = [];
+  const preface: string[] = [];
+  const headings: GeneratedHeading[] = [];
+  const stack: Array<{ level: number; text: string }> = [];
+  const bodyLines = (id: string): string[] => {
+    const n = 1 + Math.floor(next() * 3);
+    return Array.from({ length: n }, (_, k) => `Body ${id} line ${k} text.`);
+  };
+  if (next() < 0.3) preface.push(...bodyLines('pre'));
+  out.push(...preface, '');
+  const count = 1 + Math.floor(next() * 12);
+  for (let h = 0; h < count; h++) {
+    const level = 1 + Math.floor(next() * 4);
+    const text = `Heading ${h} end`;
+    while (stack.length > 0 && stack[stack.length - 1].level >= level) stack.pop();
+    stack.push({ level, text });
+    const lines = next() < 0.5 ? [] : bodyLines(String(h));
+    headings.push({ text, path: stack.map((s) => s.text), lines });
+    out.push(`${'#'.repeat(level)} ${text}`, '');
+    // A body is one paragraph or two.
+    if (lines.length > 1 && next() < 0.5) out.push(lines[0], '', ...lines.slice(1), '');
+    else if (lines.length > 0) out.push(...lines, '');
+  }
+  return { text: out.join('\n'), preface, headings };
+}
+
+describe('splitter — property: markdown keeps every heading and line, under its own path', () => {
+  const configs: Array<{ name: string; split: KnowledgeSplit; maxInputTokens?: number }> = [
+    { name: 'default bounds', split: { strategy: 'markdown' } },
+    // Tight enough that the heading path shortens to its innermost heading.
+    { name: 'tight bounds', split: { strategy: 'markdown', maxChars: 60, minChars: 20 }, maxInputTokens: 64 },
+  ];
+
+  it.each(configs)('400 seeded heading trees, $name', ({ split: requested, maxInputTokens }) => {
+    const next = rng(38350);
+    const split = resolveSplit({ split: requested, maxInputTokens });
+    for (let i = 0; i < 400; i++) {
+      const doc = randomHeadingDoc(next);
+      const chunks = chunksOf(doc.text, split);
+      const where = (what: string) => `case ${i}: ${what}\n${doc.text}`;
+      const pathKey = (p: string[] | undefined) => (p ?? []).join(' / ');
+      const known = new Set([pathKey([]), ...doc.headings.map((h) => pathKey(h.path))]);
+      for (const c of chunks) {
+        // No path is invented: each passage's path is a heading's path in the source.
+        expect(known.has(pathKey(c.headingPath)), where(`invented path ${pathKey(c.headingPath)}`)).toBe(true);
+        // A heading is never filed under one that is not its ancestor: a
+        // heading text in a passage is in that passage's path.
+        for (const named of c.content.match(/Heading \d+ end/g) ?? []) {
+          expect(c.headingPath ?? [], where(`"${named}" filed under ${pathKey(c.headingPath)}`)).toContain(named);
+        }
+        expect(c.content.length, where('over maxChars')).toBeLessThanOrEqual(split.maxChars);
+        if (split.maxTokens !== undefined) expect(estimateTokens(c.content), where('over the token budget')).toBeLessThanOrEqual(split.maxTokens);
+      }
+      for (const h of doc.headings) {
+        // Every heading line is kept: it is in the path of a passage of its own or of a descendant.
+        expect(
+          chunks.some((c) => h.path.every((t, k) => c.headingPath?.[k] === t)),
+          where(`heading "${h.text}" is in no passage's path`),
+        ).toBe(true);
+        // Every body line is kept, under its own heading's path.
+        for (const line of h.lines) {
+          expect(
+            chunks.some((c) => pathKey(c.headingPath) === pathKey(h.path) && c.content.includes(line)),
+            where(`"${line}" is not in a passage under ${pathKey(h.path)}`),
+          ).toBe(true);
+        }
+      }
+      for (const line of doc.preface) {
+        expect(chunks.some((c) => (c.headingPath ?? []).length === 0 && c.content.includes(line)), where(`preface "${line}" lost`)).toBe(true);
       }
     }
   });

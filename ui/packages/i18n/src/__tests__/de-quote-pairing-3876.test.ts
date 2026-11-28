@@ -502,7 +502,13 @@ describe('objectui#3876 — de pack closes „ with “ and not with a straight 
     // and `chatbot.build.draftPosture` — six spans fewer.
     // 128 once objectstack-ai/objectstack#37861 removed `console.ai.focus.switchPrompt`
     // with the offer it drew („{{target}}“) — one interpolated span fewer.
-    expect(okSpans, 'correctly paired spans').toBe(128);
+    // 131 once objectstack-ai/objectstack#37359 added the Import Wizard's shared
+    // mapping save: `grid.import.sharedSaveHint` and `.sharedSaved` name the
+    // „Gespeicherte Zuordnung“ list, and `.sharedSaved` its new „{{name}}“ — three spans.
+    // 133 once the list page's half of the same card added
+    // `console.objectView.sharedMappingNameTaken` and `.sharedMappingDraftPending`,
+    // one „{{name}}“ each — two spans.
+    expect(okSpans, 'correctly paired spans').toBe(133);
   });
 
   it('keeps the count identity that replaces the card’s count(„) === count(“)', () => {
@@ -650,7 +656,11 @@ describe('objectui#3876 — de pack closes „ with “ and not with a straight 
     // 129 / 129 / 0 after objectstack-ai/objectstack#37682 retired six build-chat
     // keys, one matched pair each.
     // 128 / 128 / 0 after objectstack-ai/objectstack#37861 removed `console.ai.focus.switchPrompt`.
-    expect({ open, close, rdq }).toEqual({ open: 128, close: 128, rdq: 0 });
+    // 131 / 131 / 0 after objectstack-ai/objectstack#37359 added three matched
+    // pairs to `grid.import.sharedSaveHint` and `grid.import.sharedSaved`.
+    // 133 / 133 / 0 after the same card added `console.objectView.sharedMappingNameTaken`
+    // and `.sharedMappingDraftPending`, one matched pair each.
+    expect({ open, close, rdq }).toEqual({ open: 133, close: 133, rdq: 0 });
     // The durable shape: every „ closed by a “, every surplus “ an English
     // opener answered by a ”. Survived translating the two English values.
     expect(close).toBe(open + rdq);

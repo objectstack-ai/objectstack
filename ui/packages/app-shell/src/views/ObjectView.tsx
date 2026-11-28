@@ -110,6 +110,7 @@ import { viewSaveRefusalText } from './viewSaveRefusal.js';
 import { listDraftPreference, listDraftScope, useListDraft } from './listDraftStore.js';
 import { useObjectViewViewCrud, useRuntimeCreateApp } from './objectViewViewCrud.js';
 import { mayManageViews, useViewSharing } from './objectViewViewSharing.js';
+import { sharedMappingDoors } from './objectViewSharedMapping.js';
 import { useCanAuthorMetadata } from '../hooks/useCanAuthorMetadata.js';
 import {
     PERSONAL_VIEW_OBJECT,
@@ -901,6 +902,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         handleReorderViews,
         handleConfigView,
         handleAddView,
+        packageAskDialog,
     } = useObjectViewViewCrud({
         dataSource,
         objects,
@@ -1203,7 +1205,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     // objectstack#36409 — only an administrator holding the shared view's write
     // capability (`canManageViews`, above) creates a shared view, and it is
     // published at once (`./objectViewViewSharing.ts`).
-    const sharingApp = useRuntimeCreateApp(t);
+    const sharingApp = useRuntimeCreateApp();
     const viewSharing = useViewSharing({
         objectName: objectDef.name,
         objectDef,
@@ -1615,6 +1617,22 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
                        <IdentityImportResultExtra serverResult={res?.serverResult} />
                      ),
                    } : {})}
+                   {...sharedMappingDoors({
+                     // objectstack#37359 — a shared mapping is metadata every
+                     // importer of the object picks: only the reader who may
+                     // share a view saves one, into a package of the app or
+                     // the one they pick when asked (a cancelled ask writes
+                     // nothing), and Manage opens the object's mapping list.
+                     canManageViews,
+                     identityImport: identityImportEnabled,
+                     metadataClient,
+                     dataSource,
+                     objectName: objectDef.name,
+                     app: sharingApp,
+                     t,
+                     navigate,
+                     closeWizard: () => setShowImport(false),
+                   })}
                    onComplete={(result) => {
                      refreshData();
                      const ok = result.importedRows;
@@ -1751,6 +1769,9 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     return (
         <ActionProvider {...actionRuntime.actionProviderProps}>
         <RelatedRecordActionsProvider value={listRecordActions}>
+        {/* objectstack#38149 — the package ask a view create opens. */}
+        {packageAskDialog}
+        {sharingApp.askDialog}
         {/* objectstack#25992 slice 10: the record pane moved to `./objectViewRecordOverlay.tsx`.
             On a phone no pane is mounted: a row opens the record's page
             (objectstack#27058). */}

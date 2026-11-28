@@ -30,7 +30,7 @@
  */
 
 import { describe, expect, it, vi, afterEach, beforeEach, type Mock } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import {
   NATIVE_HOST_GLOBAL,
@@ -186,8 +186,10 @@ describe('a shell whose platform is neither ios nor android', () => {
     const { rerender } = render(<App />);
     expect(await screen.findByTestId('login-page')).toBeInTheDocument();
 
+    // The auth pages are lazy: the first route's passive effects (`ready()`,
+    // `routeChanged`, the root attribute) can run after the DOM query returns.
+    await waitFor(() => expect(events).toEqual(['ready:login-page', 'route:/login']));
     expect(document.documentElement.getAttribute('data-os-native-shell')).toBe('desktop');
-    expect(events).toEqual(['ready:login-page', 'route:/login']);
 
     // Every typed call, from inside the running Console: the announced ones
     // reach the shell, the rest resolve `unavailable` without a call.
@@ -234,7 +236,7 @@ describe('a bridge speaking a newer protocol is no bridge', () => {
     const { events } = installBridge({ platform: 'ios', version: 1, capabilities: ['haptic'] });
     render(<App />);
     expect(await screen.findByTestId('login-page')).toBeInTheDocument();
+    await waitFor(() => expect(events).toEqual(['ready:login-page', 'route:/login']));
     expect(document.documentElement.getAttribute('data-os-native-shell')).toBe('ios');
-    expect(events).toEqual(['ready:login-page', 'route:/login']);
   });
 });
