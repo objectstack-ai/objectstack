@@ -1247,7 +1247,22 @@ export class ProtocolPackageCommitsFacet {
         return row;
     }
 
-    /** The body of `ObjectStackProtocolImplementation#revertCommit`; the method's docblock there is its contract. */
+    /**
+     * The body of `ObjectStackProtocolImplementation#revertCommit`; the
+     * method's docblock there is its contract, and two of its rules are
+     * stated here, where they run:
+     *
+     * - **The walk order** ({@link revertWalkOrder}): the plan's items newest
+     *   first, so an item is taken back before an item it depends on (a view
+     *   before the new object it binds), except that every `form` item is
+     *   walked after every `view` row the commit edited (ADR-0159 D5). Each
+     *   other item keeps its newest-first place.
+     * - **The hold** ({@link editedViewsNotPutBack}, ADR-0067 D3): a `form`
+     *   item is taken back only once every `view` row the commit edited stands
+     *   again. While one is in `failed[]`, the form goes into `failed[]` too,
+     *   nothing written, and stays as published; the commit's other items,
+     *   of every other type, are still reverted.
+     */
     static async revertCommit(host: Pick<ProtocolHost, 'applyRegistryWriteThrough' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'findEnvironmentRow' | 'getOverlayRepo' | 'isArtifactBacked' | 'namedBaseOverlayWriteRefusal' | 'parseCommitItems' | 'readRevertableCommit' | 'recordPackageCommit' | 'refuseOrganizationScopedWrite' | 'restoreArtifactRegistryView' | 'restoreWriteFor' | 'runMutationProjector'>, request: {
             commitId: string;
             /**

@@ -752,3 +752,85 @@ describe('[#33851] revertCommit reports a removed item whose registry heal stops
         expect(storedLabelOf(rows, c)).toBe('Other');
     });
 });
+
+// ═══════════════════════════════════════════════════════════════════════════
+// [ADR-0159 D5, ADR-0067 D3] The form's walk order and hold: a commit's
+// `page` and `permission` (permission set) items keep theirs
+// ═══════════════════════════════════════════════════════════════════════════
+
+describe('[ADR-0159 D5, ADR-0067 D3] a commit\'s page and permission set revert beside a `form` the hold keeps', () => {
+    const pageBody = (label: string) => ({ name: 'ticket_home', label, type: 'app', regions: [] });
+    const permissionBody = (label: string) => ({ name: 'ticket_agent', label, objects: {} });
+    const formBody = {
+        name: 'ticket.entry', object: 'ticket', type: 'simple', sections: [{ fields: [{ field: 'title' }] }],
+    };
+    const labelOf = (rows: Map<string, Row>, type: string, name: string): string | undefined => {
+        for (const r of rows.values()) {
+            if (r.type === type && r.name === name && r.state === 'active') return JSON.parse(r.metadata).label;
+        }
+        return undefined;
+    };
+    const hasRow = (rows: Map<string, Row>, type: string, name: string): boolean =>
+        [...rows.values()].some((r) => r.type === type && r.name === name && r.state === 'active');
+
+    /**
+     * The page and the permission set saved twice (v1 'Before', v2 'After'),
+     * a list view saved twice, and the form the commit created. `viewPutBack`
+     * false records the view as edited with no version to restore, so it
+     * lands in `failed[]` and the hold keeps the form.
+     */
+    async function commitWithForm(viewPutBack: boolean) {
+        const rig = makeProtocol();
+        const save = (type: string, name: string, item: unknown) => rig.protocol.saveMetaItem({ type, name, item, packageId: PKG });
+        await save('object', 'ticket', objectBody('Ticket'));
+        await save('page', 'ticket_home', pageBody('Before'));
+        await save('page', 'ticket_home', pageBody('After'));
+        await save('permission', 'ticket_agent', permissionBody('Before'));
+        await save('permission', 'ticket_agent', permissionBody('After'));
+        const view = (label: string) => ({ name: 'ticket.board', object: 'ticket', label, viewKind: 'list', config: { type: 'grid', columns: ['title'] } });
+        await save('view', 'ticket.board', view('Before'));
+        await save('view', 'ticket.board', view('After'));
+        await save('form', 'ticket.entry', formBody);
+        recordApply(rig.commits, 'c1', [
+            { type: 'view', name: 'ticket.board', existedBefore: true, prevVersion: viewPutBack ? 1 : null },
+            { type: 'page', name: 'ticket_home', existedBefore: true, prevVersion: 1 },
+            { type: 'permission', name: 'ticket_agent', existedBefore: true, prevVersion: 1 },
+            { type: 'form', name: 'ticket.entry', existedBefore: false, prevVersion: null },
+        ]);
+        return rig;
+    }
+
+    it('the view not put back holds the form as published, and the page and the permission set are restored all the same', async () => {
+        const { protocol, rows } = await commitWithForm(false);
+        expect(hasRow(rows, 'form', 'ticket.entry')).toBe(true);
+
+        const res = await protocol.revertCommit({ commitId: 'c1', packageId: PKG });
+
+        expect(res.success).toBe(false);
+        expect(res.failed.map((f: { type: string; name: string }) => `${f.type}/${f.name}`)).toEqual(['view/ticket.board', 'form/ticket.entry']);
+        expect(res.reverted).toEqual(expect.arrayContaining([
+            { type: 'page', name: 'ticket_home', action: 'restored' },
+            { type: 'permission', name: 'ticket_agent', action: 'restored' },
+        ]));
+        expect(labelOf(rows, 'page', 'ticket_home')).toBe('Before');
+        expect(labelOf(rows, 'permission', 'ticket_agent')).toBe('Before');
+        expect(hasRow(rows, 'form', 'ticket.entry')).toBe(true);
+    });
+
+    it('CONTROL: the view put back, the form is removed too, and the page and the permission set are restored', async () => {
+        const { protocol, rows } = await commitWithForm(true);
+
+        const res = await protocol.revertCommit({ commitId: 'c1', packageId: PKG });
+
+        expect(res.failed).toEqual([]);
+        expect(res.reverted.map((r: { type: string; name: string; action: string }) => `${r.type}/${r.name}:${r.action}`)).toEqual([
+            'permission/ticket_agent:restored',
+            'page/ticket_home:restored',
+            'view/ticket.board:restored',
+            'form/ticket.entry:removed',
+        ]);
+        expect(labelOf(rows, 'page', 'ticket_home')).toBe('Before');
+        expect(labelOf(rows, 'permission', 'ticket_agent')).toBe('Before');
+        expect(hasRow(rows, 'form', 'ticket.entry')).toBe(false);
+    });
+});
