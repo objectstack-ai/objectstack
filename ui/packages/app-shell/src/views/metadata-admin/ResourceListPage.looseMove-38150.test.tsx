@@ -176,6 +176,7 @@ describe('the cross-package list: "Loose" (objectstack#38150)', () => {
     expect(within(dialog).getByText('_env/loose_none')).toBeInTheDocument();
     expect(within(dialog).getByText('alpha/loose_none')).toBeInTheDocument();
     expect(within(dialog).getByTestId('loose-move-notes')).toBeInTheDocument();
+    expect(within(dialog).getByText('Move into Alpha')).toBeInTheDocument();
 
     fireEvent.click(within(dialog).getByTestId('loose-move-confirm'));
     await waitFor(() => expect(moveCalls).toHaveLength(2));

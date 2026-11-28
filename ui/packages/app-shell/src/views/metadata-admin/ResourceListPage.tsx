@@ -47,6 +47,7 @@ import { MetadataTypeActions } from './MetadataTypeActions.js';
 import { PACKAGE_PICKED_STATE, usePackageCreateAsk } from './PackageCreateAsk.js';
 import { LooseMoveDialog } from './LooseMoveDialog.js';
 import { isLooseRow, looseItemKey, type LooseItem } from './looseMove.js';
+import { fetchPackages } from '../studio-design/packages-io.js';
 import {
   useMetadataClient,
   useMetadataTypes,
@@ -955,7 +956,14 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
       title: tFormat('engine.looseMove.pick.title', locale, { count: items.length }),
       description: t('engine.looseMove.pick.description', locale),
     });
-    if (target) setLooseMove({ target: { id: target, label: target }, items });
+    if (!target) return;
+    // The confirm names the package as the ask listed it (the list read is the
+    // ask's own, already held); its id when the name cannot be read.
+    const label = await fetchPackages().then(
+      (entries) => entries.find((p) => p.id === target)?.name ?? target,
+      () => target,
+    );
+    setLooseMove({ target: { id: target, label }, items });
   };
   // objectstack#36896 — × / Back from a detail lands where the list was: the
   // position is kept per list address and restored once the rows are drawn.
@@ -1149,7 +1157,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
     return seen;
   };
   const gridColumns: MetadataGridColumn[] = [
-    ...(looseSelecting ? [{ key: SELECT_COLUMN, label: '', width: '44px' }] : []),
+    ...(looseSelecting ? [{ key: SELECT_COLUMN, label: t('engine.looseMove.col.select', locale), width: '64px' }] : []),
     ...shownColumns.map((c, ci) => ({
       key: c.key,
       // The Studio list heads its label-first column by the identity it

@@ -4091,6 +4091,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.packageAsk.systemApp.report': 'A report can’t be saved in a system app: it ships with the platform and has no package for your changes. Create the report in one of your business apps instead.',
   'engine.packageAsk.callerRefused': 'This can’t be saved in the app’s package for you: {reason}',
   // objectstack#38150 — the move door's console half: the "Loose" list's selection, the confirm step, the Packages page banner.
+  'engine.looseMove.col.select': 'Select',
   'engine.looseMove.select': 'Select {name}',
   'engine.looseMove.selectAll': 'Select all ({count})',
   'engine.looseMove.selected': 'Selected: {count}',
