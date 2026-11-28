@@ -1,0 +1,31 @@
+{
+  "number": 38371,
+  "kind": "issue",
+  "title": "examples/app-starter: the Starter's namespace is starter; rename it to biz, keeping the manifest id",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-11-28T16:19:34Z",
+  "updated_at": "2026-11-28T16:24:26Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38371",
+  "body": "repo:objectstack#8 · sunhaolin · session_017xRBcSSm1UGomShRsemA1N\n\nFiling gate: ③ maintainer-directed. Source: maintainer. Key words (maintainer, 2026-11-28, this session): 「模版项目这个前缀是不是很奇怪 starter_company」「这个是基础的模版应用，推荐10个选项」, then the ruling 「biz」, then 「biz 分析完之后立卡」「和模版增加知识文章的任务一起派发」「相关任务都派发」. Shaped by an independent Fable impact review.\nGrading: area:package · Bug · Cosmetic (a UX problem: no p3) · reach: builders and agents who read API names in every environment that installs the Starter · p2 · evidence: read on main c6a1328d; both publish workflows show 0 runs (Actions API), so no environment holds the old names through this pipeline yet.\n\n## 维护者速读\n\n- 问题：新工作区自动装上的基础模板应用，对象接口名带着 starter 前缀（公司、联系人），看接口名的搭建者和 AI 都会看到，读起来像临时代号。\n- 做什么：前缀换成 biz，应用编号不变，一个小改动；和「模板增加知识文章」一起做。\n- 为什么现在：这款应用还没经发布管线上架到云端市场，改名不需要迁移任何数据；下一次版本发布会自动推到预发市场，要赶在它之前合入。\n- 要你做的：无（已裁定 biz）。\n\n## What\n\nRename the Starter app's namespace from `starter` to `biz`. Every name that carries the prefix moves with it: the two objects, the app, the dashboard, the two datasets, their translation keys. The manifest id stays `com.example.starter` (the cloud reads the starter by that id; changing it would pull the governed publish workflows and the cloud into this card), and so do the package name, the file names and the display name. No alias, no retirement window (stage posture; an unmanaged install is a copy with no upgrade channel, ADR-0131 D6). `biz` passes every namespace rule (`packages/spec/src/kernel/address-grammar.ts`; not in `PLATFORM_RESERVED_NAMESPACES`; no object named `biz`; no `biz_custom` object).\n\n## Acceptance\n\n- `examples/app-starter/objectstack.config.ts` declares `namespace: 'biz'`; `manifest.id` is unchanged.\n- `git grep -n \"starter_\" -- examples/app-starter ':!examples/app-starter/CHANGELOG.md'` prints nothing.\n- Objects `biz_company`, `biz_contact`; app `biz_app`; dashboard `biz_overview_dashboard`; datasets `biz_company_metrics`, `biz_contact_metrics`; every reference (lookup, related list, view `data.object`, menu, dashboard widgets, translation keys in both locales) names the new spelling.\n- `examples/app-starter/README.md` (the marketplace listing text) names the new object names.\n- `pnpm --filter @objectstack/example-starter validate` and `test` pass; the boot test still installs unmanaged, reads the menu and uninstalls.\n- `packages/create-objectstack/src/blank-template-starter-parity.test.ts` passes with its namespace guard reading `'biz'`; the blank template keeps `blank_*` and `namespace: 'blank'`.\n- `node scripts/ci/publish-starter-marketplace.mjs --self-test` passes; a `--dry-run` after a build prints `namespace: \"biz\"` and `manifest_id: \"com.example.starter\"`.\n- A changeset for `@objectstack/example-starter` (patch) states the rename and that the manifest id is unchanged.\n\n## File surface\n\n`examples/app-starter/objectstack.config.ts`, `examples/app-starter/README.md`, `examples/app-starter/src/objects/company.object.ts`, `examples/app-starter/src/objects/contact.object.ts`, `examples/app-starter/src/views/company.view.ts`, `examples/app-starter/src/views/contact.view.ts`, `examples/app-starter/src/apps/starter.app.ts`, `examples/app-starter/src/dashboards/overview.dashboard.ts`, `examples/app-starter/src/datasets/company.dataset.ts`, `examples/app-starter/src/datasets/contact.dataset.ts`, `examples/app-starter/src/translations/starter.translation.ts`, `examples/app-starter/test/boot.test.ts`, `packages/create-objectstack/src/blank-template-starter-parity.test.ts`, `scripts/ci/publish-starter-marketplace.mjs` (self-test fixture only, optional), one changeset.\n\nOut of scope: the manifest id and both publish workflows; `examples/app-starter/CHANGELOG.md` and `.changeset/pre/36944-app-starter.md` (release-owned history); the standalone fixtures in `packages/spec/src/stack-nav-platform-object-requires-object.test.ts` and `packages/lint/src/validate-object-references.test.ts` (the latter held by #35143); any migration of an environment that holds `starter_*` objects.\nTiming: land before the next Version Packages PR, which auto-publishes the Starter to staging.\nReader: `repo:objectstack#8` after triage's first touch; folded with the knowledge-article card filed next (same files, one PR).\nDedupe: `starter namespace` 0 open · `\"starter_company\"` 1 (#36944, closed) · `biz_company` 0."
+}

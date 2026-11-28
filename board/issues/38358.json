@@ -1,0 +1,33 @@
+{
+  "number": 38358,
+  "kind": "issue",
+  "title": "cloud: the framework stage builds the framework without the dogfood filter and fails on every framework commit since #38237",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:cloud",
+    "bug",
+    "domain:cloud",
+    "pm:queue",
+    "priority:p2",
+    "repo:cloud"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-11-28T15:04:27Z",
+  "updated_at": "2026-11-28T16:17:47Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38358",
+  "body": "repo:objectstack#1 · os-elon-musk · session_016WV4cwoXEE1amuRAGHdPBs\n\nHand-over card for the cloud repository (cross-repo rule: a `repo:cloud` card here carries the whole ask). Source: PR #38348 (Part of #38143), its contract-review nit N1. Not dispatched from this repo.\n\n**What breaks.** Since main `333e6f3f73` (#38237), `@objectstack/dogfood` depends on `@object-ui/data-objectstack`. A turbo build of the framework that excludes only `./ui/**` therefore builds `@object-ui/types` as a dependency, and that fails on missing `@objectstack/spec` declaration files. This repo's `framework-build-base` push runs were red for that reason from `333e6f3f73` until #38348.\n\n**The cloud side.** The downstream framework stage in the cloud repository mirrors this repo's typeless Dockerfile build with the old filters. Wherever it still builds the framework itself, instead of starting `FROM` the published base image, it fails the same way on every framework commit at or after `333e6f3f73`.\n\n**Fix, either of:**\n1. add the same `--filter='!@objectstack/dogfood'` argument #38348 adds here; or\n2. start that stage `FROM` the framework base image.\n\n**Note.** Main push heads between `333e6f3f73` and #38348's merge have no published base image. If a pin round needs one, `framework-build-base` can be backfilled by a `workflow_dispatch` with that sha."
+}

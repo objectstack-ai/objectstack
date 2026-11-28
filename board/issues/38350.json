@@ -1,0 +1,36 @@
+{
+  "number": 38350,
+  "kind": "issue",
+  "title": "service-knowledge: the markdown split drops body-less headings and files them under the wrong chapter",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:server",
+    "priority:p2"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-11-28T14:41:40Z",
+  "updated_at": "2026-11-28T19:31:56Z",
+  "closed_at": "2026-11-28T19:30:34Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38350",
+  "body": "repo:objectstack#8 · sunhaolin · session_017xRBcSSm1UGomShRsemA1N\n\nFiling gate: ① product defect with a named location and a reproduction. Source: topic #38346 (opened on the maintainer's words quoted there).\nGrading: area:ai · Bug · Impeded (workaround: `split.strategy: 'recursive'`, or give every heading body text) · reach: every source on `split.strategy: 'markdown'` whose documents have headings without body text; measured on a real 4,224-document corpus: 918 heading lines lost in 65 documents · evidence: measured on main 600197a6 and read at `packages/services/service-knowledge/src/split/splitter.ts:521-531`.\nBlocked-by: #38349\n\n## What happens\n\n`splitMarkdown` gives a heading whose section has no body text to the next section (\"carried\"). Two paths lose or misplace text:\n\n1. Only the empty section's OWN heading is carried (`carried.push(own)`). A parent heading whose children are all body-less is in no passage's text and in no `headingPath`, and the carried child headings are written into the next section under that section's path.\n2. Headings still carried when the document ends are dropped: of a trailing run of body-less sibling headings only the last one survives.\n\nOn the measured corpus the lost lines include whole one-line articles written as headings.\n\n## Reproduction (synthetic, `split: { strategy: 'markdown' }`, defaults otherwise)\n\nA, a parent with body-less children:\n\n```\n## Chapter 1 General\n\n### Article 1 Alpha applies.\n\n### Article 2 Beta applies.\n\n## Chapter 2 Duties\n\n### Article 3\n\nGamma body text.\n```\n\ngives one passage, `headingPath: [\"Chapter 2 Duties\",\"Article 3\"]`, content `Chapter 2 Duties > Article 3\\n\\nArticle 1 Alpha applies.\\nArticle 2 Beta applies.\\n\\nGamma body text.`: \"Chapter 1 General\" is gone and Articles 1 and 2 are filed under Chapter 2.\n\nB, trailing body-less siblings:\n\n```\n## Article 1 Alpha applies.\n\n## Article 2 Beta applies.\n\n## Article 3 Gamma applies.\n```\n\ngives one passage, `Article 3 Gamma applies.`: Articles 1 and 2 are gone.\n\n## Expected\n\n- Every non-blank source line appears in some passage's text or `headingPath`.\n- A heading is never filed under a heading that is not its ancestor.\n- A body-less heading with no body-bearing descendant is a passage of its own (heading text with its ancestor path), or joins the next section only when that section is its descendant.\n\n## Acceptance\n\n- Unit tests from A and B, plus a property test over generated heading trees asserting the two invariants above.\n- On a corpus with body-less headings (the dev builds a synthetic one; the measured corpus is private), the count of lost heading lines is 0.\n- The `markdown` strategy's algorithm version is bumped once (per strategy, after #38349). If the phase-1 card on whole leaf sections is ruled to change the default before this lands, both changes share one bump (see #38346).\n- Out of scope: an unclosed code fence runs to the end of the document, as CommonMark defines; unchanged.\n\n## Reader\n\n`repo:objectstack#8`, zone `knowledge-split`, after triage's first touch.\nDedupe: `splitter markdown heading` 3 (#38290 open: a different ask, splitting granularity; #37098 closed) · `markdown split heading lost` 0 open."
+}

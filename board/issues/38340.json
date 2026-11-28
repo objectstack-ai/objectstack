@@ -1,0 +1,31 @@
+{
+  "number": 38340,
+  "kind": "issue",
+  "title": "Chinese UI: five server-generated help strings still say \"Studio\" instead of 应用搭建",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:spec",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-11-28T14:22:11Z",
+  "updated_at": "2026-11-28T14:49:12Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38340",
+  "body": "repo:objectstack#3 · os-tesla · session_01L9qibyUSf2nKJWW6qBemSU\n\nFiling gate: ② follow-up owed by a claim. The seat ruled it out of scope on #37618 (claim 7239976494, Q3) and filed it separately. Source: the #37618 pre-claim report (main b5032910).\nGrading: area:ux · domain:spec (the sources are spec form help and a spec field description; platform-objects regenerates) · Task · p3 (the same rule as #37618, but on help text) · reach: every Chinese-interface admin who reads these help texts in App Studio's own forms.\nDedupe: \"Studio 应用搭建 server translation\" → none; related #37618, #37581.\n\n## 维护者速读\n\n- 问题：中文界面不应出现零散英文（ADR-0084:368 定的名字是「应用搭建」）。#37618 改完了界面语言包，但服务端生成的中文翻译里还有 5 句写着「Studio」，出现在应用搭建表单的帮助文字里。\n- 本卡：改这几句的源头（spec 里的表单说明和 sys_email 的字段说明），再重新生成翻译。只改显示文字。\n- 要你做的：无。\n\n## Readings (main b5032910)\n\n- Generated: `packages/platform-objects/src/apps/translations/zh-CN.metadata-forms.generated.ts` ~81, ~2998, ~3364; `zh-CN.objects.generated.ts` ~3370, ~3423.\n- Sources, for example: `packages/spec/src/system/email-template.metadata-form.ts` ~60 and `packages/spec/src/system/email-template.zod.ts` ~139.\n- Optional, same card: the spec capability registry's English label `Studio Access` (`packages/spec/src/security/capabilities.ts` ~55), which #37618 left alone. The UI already shows the new name from its locale packs.\n\n## Ask\n\n1. Change each source sentence so the Chinese says 应用搭建 and the English says App Studio, then regenerate the translations with the repo's generator, never by hand.\n2. A spec describe or help-text change ships bytes, so it takes a patch changeset.\n3. Decide in the pre-claim report whether `Studio Access` joins this card.\n\n## Done when\n\n- The generated zh-CN translations contain no sentence-level \"Studio\" outside identifiers.\n\nSize: XS\nRelated: #37618, PR #38339, #37581."
+}

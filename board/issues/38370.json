@@ -1,0 +1,36 @@
+{
+  "number": 38370,
+  "kind": "pull_request",
+  "title": "chore(i18n): remove the unused savedOutsideApp messages from every locale",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T16:19:08Z",
+  "updated_at": "2026-11-28T17:32:41Z",
+  "closed_at": "2026-11-28T17:32:39Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-28T17:32:39Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38370",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao2kRNNd8UR35wDQqCUcVVEy)_\n\nPart of #38149\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：用户无感，只是删掉两句已经不再显示的提示文字（11 种语言）。\n- 为什么做：上一步已把“保存到应用之外”改成先询问或直接拒绝，这两句提示从此没人用。\n- 出错会怎样：若仍有地方读取它们会显示原始键名；已确认没有任何代码读取，可直接撤回。\n- 要你做什么：无。\n\n## What changes\nPR 2 of #38149. PR 1 (#38204, merged at bc31d453ea) stopped reading the i18n keys `view.savedOutsideApp` and `report.builder.savedOutsideApp`; this PR deletes both entries from each of the 11 bundled locales in `ui/packages/i18n/src/locales/` (ar, de, en, es, fr, ja, ko, pt-BR, ru, zh-Hans, zh-Hant) — 22 deleted lines, nothing else. One patch changeset on `@object-ui/i18n`. `.changeset/pre/*` untouched.\n\nPremise grep at base bc31d453ea (`git grep -n savedOutsideApp`): hits only the 11 locale files, the two `.changeset/pre` entries, and historical CHANGELOG.md lines in app-shell and i18n. No source or test file reads either key. After the change: only the `.changeset/pre` entries and CHANGELOGs remain.\n\nNo key-census baseline lists them; `all-locales-key-parity.test.ts` stays green because every locale drops both keys together.\n\n## Tests\n<details><summary>i18n package (head e2ac23de1b)</summary>\n\n- `pnpm --filter @object-ui/i18n test`: Test Files 110 passed (110), Tests 1874 passed | 13 skipped\n- `pnpm --filter @object-ui/i18n type-check`: VERDICT command-exit 0\n</details>\n\n## Verification\nRead first: any one locale diff, e.g. `ui/packages/i18n/src/locales/en.ts`. Two-minute check: `git grep -n savedOutsideApp -- ui/packages/*/src` prints nothing.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibzywxH36FPH6ayWMUe\n"
+}

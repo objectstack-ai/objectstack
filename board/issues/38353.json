@@ -1,0 +1,37 @@
+{
+  "number": 38353,
+  "kind": "pull_request",
+  "title": "feat(service-knowledge): a search_knowledge hit carries its source's declared metadataFields values",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T14:44:03Z",
+  "updated_at": "2026-11-28T15:53:37Z",
+  "closed_at": "2026-11-28T15:53:35Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-28T15:53:35Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38353",
+  "body": "Fixes #38291\nClause-②: yes (widening) — each `search_knowledge` hit gains the values of its source's declared `metadataFields`\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:AI 用知识检索查到条款这类子记录时,每条结果直接带上所属的政策等字段,不必再额外查一次记录。\n- 为什么做:替 BrightRule 这类按条款建索引的应用省掉每问一次的额外查询,把单轮用量压低。\n- 出错会怎样:只回传数据源当前声明、且调用者有权查询的字段;万一有问题,撤回此改动即恢复原来的结果形状。\n- 要你做什么:无\n\n## What changes\n\n`packages/services/service-knowledge/src/knowledge-tools.ts`\n\n- `SearchKnowledgeHit` gains an optional `metadata` member (an object from field name to value): for a hit of an indexed record, the values of the fields its source lists in `metadataFields` **now**, read from the `metadata` the index already stores with the passage, keyed by field name in the order the source lists them (`declaredMetadataOf`).\n  - A stored key for a field the source no longer lists is not answered.\n  - A listed field whose stored value is absent or `null` is left out; no listed value ⇒ no `metadata` member (a file or web source's hit carries none).\n  - Own keys only (`hasOwnProperty`), so a listed name that is also an `Object.prototype` member never answers the prototype's value; the object is built with `Object.fromEntries`.\n- No new argument, no live record read. `groupValue` under `groupBy` is unchanged (same code path, untouched).\n- The tool description now tells the model that a hit of an indexed record carries `metadata` and that the parent or status it names needs no record read.\n- `content/docs/ai/knowledge-rag.mdx`: the \"Each hit carries\" paragraph names the new member. This file is one beyond the claim's declared surface (the hit-shape paragraph would otherwise go incomplete); `skills/**` is untouched.\n\n**Why it is safe (verified on main 600197a6a):** `KnowledgeService.admitSources` runs `admitSourceFields` for every non-system caller before a source is searched; `servedFieldsOf` adds every `metadataFields` member to the served set, and one served field that is not QUERYABLE by the caller refuses the whole source (`knowledge-source-admission.ts`, ADR-0161 K8). So no value this member answers is one the caller could not query. The existing service-level pin is `knowledge-source-admission.test.ts` › \"`title` and `metadataFields` are served fields too: either one hidden refuses the source\"; this PR adds the same pin through the tool.\n\n## Tests\n\n`src/__tests__/knowledge-tools.test.ts`, new `describe` \"a hit carries the values of the fields its source lists in `metadataFields`\":\n\n- every hit carries exactly the listed fields' values, in listed order;\n- after the declaration drops `status`, a corpus indexed under `['policy', 'status']` answers `policy` only (and `declared: []` answers no member);\n- null and absent values are left out, an unlisted stored key (`secret`) never reaches the answer, a listed `constructor` with no own stored value answers nothing;\n- field gate through the tool: a caller who may not query `status` gets no hit and the source is never searched; a caller who may gets the values.\n\nUpdated: the whitelist pin now expects `metadata` beside `groupValue`; the `groupBy` pin no longer asserts that `status` is absent (that was the behaviour this card changes); the description pin names `` `metadata` ``.\n\n<details><summary>Readings (head 1c8472c7ea9)</summary>\n\n- `pnpm --filter @objectstack/service-knowledge exec vitest run --maxWorkers=2` — Test Files 19 passed (19), Tests 686 passed (686); `typecheck` (tsc + `check:test-typecheck` over `tsconfig.test.json`) exit 0. Lock verdict `command-exit 0`.\n- Ablation (`scripts/ablation-replace.mjs`, on src: the tests import `../knowledge-tools.js`, no dist hop): anchor `for (const field of new Set(listed)) {` → `for (const field of Object.keys(stored)) {`, landed (anchor 1 → 0, blob b07dfa562bce → cd682e3614cf). `knowledge-tools.test.ts`: 2 failed | 57 passed — \"a field the source no longer lists is not answered…\" and \"a listed field whose stored value is null or absent…\". Restored: blob == HEAD, `git diff HEAD` empty.\n\n</details>\n\n## Acceptance notes\n\n- A field that became `internal` or credential-class after the index was built is no longer in the gate's served set, while a stale stored passage may still carry its value until the rebuild that recipe change triggers. The same holds today for `groupValue`, the `scope` metadata terms and the snippet text itself. This PR adds no new exposure class. Recorded as a boundary, not filed.\n\n## Verification\n\n<details><summary>Local gate subset (dispatch-gates --commands, head 1c8472c7ea9)</summary>\n\n- 99 derived families: 98 exit 0. `check:dual-build-cjs-loads` exit 3 (PREREQUISITE NOT MET: reads every package's dist, needs a full build) is NOT MEASURED locally, so CI owns it. `check:skill-examples` first exit 3 (client-react dist missing); after building `@objectstack/client-react...` it exits 0.\n- `dispatch-gates --ran`: \"99 derived famil(ies) accounted for — 98 run, 1 NOT-MEASURED (1 DERIVED from a recorded exit 3)\".\n- Head 5282883f385 changes only the changeset's `Clause-②` line (copied verbatim from the claim); the changeset families were re-run there: `check-adr-0087-registration`, `check-changeset-no-major`, `check-empty-changeset` and `check:nul-bytes`, each exit 0.\n- Not merged with origin/main: the 9 commits since the branch point touch no file under `packages/services/service-knowledge` (only `packages/spec/src/ai/dataset-tools.zod.ts` nearby).\n\n</details>\n\nRead first (by risk): `knowledge-tools.ts` `declaredMetadataOf` and its call in `hitOf`; the field-gate test in `knowledge-tools.test.ts`.\n\nTwo-minute check: `pnpm --filter @objectstack/service-knowledge exec vitest run --maxWorkers=2 src/__tests__/knowledge-tools.test.ts`. Expect 59 passed, including the four tests under \"a hit carries the values of the fields its source lists in `metadataFields`\".\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4cwPhGV4g9p1BGQaZbP)_\n"
+}

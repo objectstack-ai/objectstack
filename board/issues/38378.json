@@ -1,0 +1,36 @@
+{
+  "number": 38378,
+  "kind": "pull_request",
+  "title": "test(service-knowledge): measured timeouts for the multi-node sync-state cases",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T17:10:48Z",
+  "updated_at": "2026-11-28T18:04:53Z",
+  "closed_at": "2026-11-28T18:04:51Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-28T18:04:51Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38378",
+  "body": "Part of #37736\nCloses #38376\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n用户无感:只改知识库同步状态的一个测试文件里四个多节点用例的超时上限,产品代码一行未动。\n为什么做:这个用例在合并队列高负载下超过默认 5 秒被判超时,把一个无关的 PR 踢出了队列(属于知识库同步状态的工作)。\n出错会怎样:最坏只是超时上限偏宽、真卡住的用例要多等十几秒才报红;可直接撤回本 PR。\n要你做什么:无。\n\n## What changes\n\n`packages/services/service-knowledge/src/__tests__/sync-state.test.ts` only. The case \"a rebuild through node A reads identically on node B while it runs and after it ends — an index already current included — and after both restart\" boots four kernels over one SQLite file, seeds three records (each a queued record sync it waits on), runs two rebuilds (each followed by a `vi.waitFor` of 5000 ms) and restarts both nodes, all inside vitest's default 5000 ms `testTimeout`. Under the merge queue's full-suite load it timed out twice:\n\n- PR CI on #38341: job 141025552341 (`Error: Test timed out in 5000ms.`; green on its one re-run);\n- merge-queue run 46164293751, job 141039144745 (Test Core 6/12), which ejected #38341 from the queue. #38341 does not touch this file.\n\nEach multi-node case in the file now carries an explicit per-case timeout, with a one-line reason comment naming its shape and its measured worst:\n\n| case | shape | worst measured (doubled suite load) | budget = worst x 20, rounded up to a whole second |\n|---|---|---|---|\n| rebuild through node A reads identically on node B ... after both restart | 4 kernel boots, 3 seeded syncs, 2 rebuilds, 2 restarts | 1279 ms | 26_000 |\n| a build whose node stopped mid-walk reads running ... then interrupted | 2 kernel boots, 3 seeded syncs, 1 rebuild, 1 restart | 771 ms | 16_000 |\n| over a cluster lock: a boot leaves a build whose lease another node holds ... | 3 kernel boots, 3 seeded syncs, 1 rebuild | 808 ms | 17_000 |\n| the next lease holder closes the build a stopped node left running ... | 2 kernel boots, 3 seeded syncs, 3 rebuild calls | 455 ms | 10_000 |\n\nHeadroom factor x20: the queue shard ran the first case past 5000 ms, at least 3.9x its worst local reading under doubled load (1279 ms), so the factor is that observed floor rounded to 4 and multiplied by a further 5x margin. Nothing is skipped, no assertion changes, and no `vi.waitFor` changes. The single-node cases are not in this shape and are unchanged.\n\nNo changeset: the package publishes `dist`, `README.md` and `CHANGELOG.md` only; the test file is not an entry point (built `dist/` holds zero hits for the new comment text, while the positive control `sys_knowledge_sync_state` hits `dist/index.js` and `dist/index.cjs`), so this PR carries `skip-changeset`. An empty-frontmatter changeset is refused by `check-empty-changeset`.\n\n## Tests\n\nAll measured at `77e6bad77df` (base `bc31d453ea9`) on a 4-vCPU container, under `os-verify-lock.sh`, from vitest's JSON reporter (per-case `duration`, ms; cases in file order).\n\n<details><summary>File alone, 5 runs (--maxWorkers=2)</summary>\n\n```\nrun 1 file 2682 ms  995 231 284 201 93 120 95 165 302 110 84 1\nrun 2 file 2337 ms  742 181 267 198 96 121 92 158 288 109 82 1\nrun 3 file 2239 ms  672 177 259 193 95 119 90 156 290 105 80 1\nrun 4 file 2606 ms  813 190 341 231 114 124 96 163 306 130 96 1\nrun 5 file 2306 ms  657 183 260 199 95 116 93 188 291 114 109 1\n```\n</details>\n\n<details><summary>Inside the full service-knowledge suite, 3 runs (--maxWorkers=2; 700/700 each)</summary>\n\n```\nsuite 1  sync-state file 1806 ms  585 133 206 152 73 100 78 125 197 96 59 0\nsuite 2  sync-state file 2404 ms  776 164 250 235 96 122 94 152 296 125 93 1\nsuite 3  sync-state file 2455 ms  766 260 308 212 88 103 92 157 283 98 85 1\n```\n</details>\n\n<details><summary>Doubled load: two full suites at once, --maxWorkers=4 each, on 4 vCPU (load average 6.90), 2 rounds; 700/700 each</summary>\n\n```\nA1 file 4087 ms  1023 330 808 403 185 190 130 194 455 180 188 0\nA2 file 4380 ms  1279 365 526 386 196 137 158 282 614 233 200 1\nB1 file 4285 ms  1023 771 679 303 166 229 247 255 336 155 120 0\nB2 file 4121 ms  1172 371 431 371 204 176 196 223 583 224 171 1\n```\n</details>\n\n<details><summary>First-case warm-up control: the cluster-lock case run alone (so it runs first), 3 runs</summary>\n\n```\n532 / 496 / 519 ms   (vs 177-341 ms when it runs third)\n```\n\nAbout 250 ms of the first case's cost is the file's first-case warm-up, not its own work; `check:test-source-alias` (which reads clocked-window dynamic loads in an edited test's reach) is green on this tree, so the warm-up is not a module load the gate's rule would move to module top.\n</details>\n\n<details><summary>Package test and typecheck after the edit (77e6bad77df)</summary>\n\n```\n(in packages/services/service-knowledge) pnpm test && pnpm typecheck && pnpm build\npnpm test       Test Files 20 passed (20) · Tests 700 passed (700)\npnpm typecheck  tsc --noEmit, then check-test-typecheck over tsconfig.test.json\npnpm build      check-dts-emitted: @objectstack/service-knowledge - 3/3 declared declaration file(s) present.\nos-verify-lock: VERDICT command-exit 0 · held the lock 40s\n```\n</details>\n\nNo ablation: the diff changes only per-case timeouts, not a behaviour any test pins.\n\n## Acceptance notes\n\n- The single-node cases are outside this card's shape and keep the default 5000 ms. The reconcile case (single node, three syncs and a held reconcile) read up to 614 ms under doubled load, about 8x under its budget; not changed here.\n- The derived gate `pnpm check:dual-build-cjs-loads` exited 3 (PREREQUISITE NOT MET) inside the sequential gate run, and its output was overwritten before it was read; a standalone rerun exited 0 (126 require entry points across 74 packages load). The `--ran` record keeps both readings and counts it NOT MEASURED; CI's run is the verdict.\n\n## Verification\n\nFiles to read first: `packages/services/service-knowledge/src/__tests__/sync-state.test.ts`, the four `}, N_000);` closings and the comment line above each `it`.\n\nTwo minutes: `pnpm --filter @objectstack/service-knowledge exec vitest run --maxWorkers=2 src/__tests__/sync-state.test.ts` prints `Tests 12 passed (12)`.\n\nLocal gates: `node scripts/pm/dispatch-gates.mjs --commands` derived 53 families for this diff at `77e6bad77df`; 52 exited 0, `check:dual-build-cjs-loads` as above. `--ran` reconciliation: 53 derived, 52 run, 1 NOT-MEASURED. Repo-wide scans and the rest of the farm are CI's.\n\n---\n\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4cwPhGV4g9p1BGQaZbP)_\n"
+}

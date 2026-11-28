@@ -1,0 +1,31 @@
+{
+  "number": 38377,
+  "kind": "issue",
+  "title": "review follow-ups of PR #38375",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-11-28T17:01:06Z",
+  "updated_at": "2026-11-28T17:43:15Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38377",
+  "body": "repo:objectstack#8 · sunhaolin · session_017xRBcSSm1UGomShRsemA1N\n\nFiling gate: L1 follow-ups of PR #38375 (the per-PR review follow-ups card, one card for every item the L1 record named). Source: topic #38346.\nGrading: area:ai · Task · p3 · reach: package consumers reading the published constant; readers of ADR-0161 K7 · evidence: read in PR #38375's diff at head 49bcd5201c.\n\n## 维护者速读\n\n- 做什么：收尾 PR #38375 留下的两件小事：撤掉一个已经没人读取的公开常量；在知识平台架构决策记录里补一条“切分版本按策略计”的修订记账。\n- 为什么：声明了却不生效的东西会误导作者和 AI；决策记录要和代码一致。\n- 影响：撤常量属于收窄公开面，按收窄走审批；记账只改文字。\n- 要你做的：无。\n\n## Items\n\n- [ ] **Retire `SPLIT_ALGORITHM_VERSION`.** After PR #38375 the index fingerprint reads `SPLIT_ALGORITHM_VERSION_BY_STRATEGY`; the published `SPLIT_ALGORITHM_VERSION` (`packages/services/service-knowledge/src/split/splitter.ts`, re-exported at `packages/services/service-knowledge/src/index.ts`) is read by no runtime code, only by its re-export and a pin test. Stage posture: a retirement takes effect at once, no alias. A narrowing of the package's published surface: `Clause-②: no`, one contract-review-tier review before the queue, a changeset that names it. Touches `src/index.ts`, which PR #38307 (card #37736) edited; it has landed, so no queue is owed, re-check with the overlap tool at claim.\n- [ ] **ADR-0161 K7 revisions row.** K7's components table says \"Split algorithm version | a constant the splitter exports; it changes when the splitter gives different passages for the same text and settings\". PR #38375 reads it per resolved strategy (the strategy is part of the settings). Record it as a row on the open \"ADR revisions, week of …\" card (or open next week's if none): ADR-0161, K7 components table, what it says, what is true now, landing PR #38375 (`carrier:` PR #38375).\n\nReader: `repo:objectstack#8`, zone `knowledge-split`, after triage's first touch.\nDedupe: `review follow-ups of PR #38375` 0 · `SPLIT_ALGORITHM_VERSION` 0 open."
+}

@@ -1,0 +1,33 @@
+{
+  "number": 38383,
+  "kind": "pull_request",
+  "title": "fix(service-knowledge): the splitter matches each document line in linear time",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T20:15:08Z",
+  "updated_at": "2026-11-28T20:16:18Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38383",
+  "body": "Clause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:知识库把文档切成段落时,每一行的标题识别和表格分隔行识别改为只随行长线性增长的读法,普通文档切出的段落前后一字不变。\n- 属于知识库检索的切分加固,替维护知识库的管理员把切分耗时控制在随文档长度增长的范围内。\n- 若有误,碰到的是知识库管理员:个别标题或表格的切分与以前不同;可直接撤回,已建的索引无需重建。\n- 无\n\n## What changes\n\nThe knowledge splitter matches each document line in time linear in its length.\n\n- The `markdown` strategy reads each line outside a code fence for an ATX heading through `matchHeading`, a scan from both ends of the line.\n- The table split decides whether its second row is a separator row through `isTableSeparatorRow`, one scan from the start of the row.\n- Both readings are unchanged for every line: a heading reads to the same level and text, and a row is a separator row in exactly the same cases. No passage changes, so `SPLIT_ALGORITHM_VERSION_BY_STRATEGY` is not bumped and no index needs rebuilding.\n- The two helpers are exported from `split/splitter.ts` for their tests only (marked `@internal`); the package's entry points export nothing new.\n\nRead first, by risk:\n\n1. `packages/services/service-knowledge/src/split/splitter.ts`, `matchHeading`: the heading text keeps its first character, and a line of only `#` and spaces or tabs is a heading only when something follows the first space or tab. These two edge rules are the readings the old code gave, pinned by the capture table.\n2. `packages/services/service-knowledge/src/split/splitter.ts`, `isTableSeparatorRow`.\n3. `packages/services/service-knowledge/src/__tests__/split-linear-time.test.ts`, the two capture tables.\n\n## Tests\n\nNew file `src/__tests__/split-linear-time.test.ts`, 18 tests:\n\n- **Captures.** 53 heading lines and 27 table rows (closing `#` runs with and without spaces, trailing spaces and tabs, CJK headings, `#` with no text, seven `#`, indented lines, line-ending characters inside a line; separator rows with and without leading pipes, colons and spaces). Each table entry is the reading the splitter gave that line on `main` 9b783ee1, captured before the edit; the new code gives every one of them unchanged.\n- **Linear time, line match.** Eight shapes of a 100,000-character heading line and six shapes of a 100,000-character table row: the best of 5 runs is under 50 ms (measured here: 0.2 ms to 2 ms).\n- **Linear time, whole split.** A markdown document carrying each long heading line, and a table carrying each long second row, split end to end: the best of 3 runs is under 1,000 ms. The end-to-end time at this length is about 30 ms on this box, nearly all of it the passage cutting the splitter already did, which is itself linear; that is why the end-to-end bound is wider than the line-match bound.\n- The existing split suite and its golden files pass byte-identical (no golden file is in the diff).\n\nAdditional, not committed: a seeded differential run of 400,000 generated lines (an alphabet of `#`, spaces, tabs, letters, CJK, line-ending characters, `:`, `-`, `|`) read identically by the old and new line matching, 0 mismatches.\n\nReverse verification, against the committed fix: each of the two line matchers was put back to its pre-change reading on disk in turn, through `scripts/ablation-replace.mjs`. Both legs: the 2 capture tests green (the tables are the pre-change readings), the 100,000-character tests red; then restored, blob equal to `HEAD` and `git diff HEAD` empty.\n\n## Acceptance notes\n\n- No card: this is a no-card hardening order.\n- The end-to-end split of a 100,000-character line is asserted under 1,000 ms rather than 50 ms, for the reason given under Tests; the 50 ms bound is asserted on the line match itself.\n\n## Verification\n\nTwo minutes: `pnpm --filter @objectstack/service-knowledge exec vitest run src/__tests__/split-linear-time.test.ts`. Expected: 1 file, 18 tests passed, in a few seconds.\n\n<details><summary>Local readings at 7382828d</summary>\n\n- `pnpm --filter @objectstack/service-knowledge test`: Test Files 21 passed (21), Tests 725 passed (725).\n- `pnpm --filter @objectstack/service-knowledge typecheck`: exit 0; `check:test-typecheck: OK`, and `tsc -p tsconfig.test.json --listFiles` lists the new test file.\n- Derived gate list (`dispatch-gates.mjs --commands`, 63 commands): 61 exit 0; 2 exit 3, NOT MEASURED: `check-plugin-teardown-shape.mjs --self-test` (reason: the shallow checkout cannot reach its pinned positive-control commit) and `check:dual-build-cjs-loads` (reason: it reads every package's built output, and only this package's dependency closure was built). Both run in CI. `--ran` reconciliation: 63 derived, 61 run, 2 NOT-MEASURED, 0 UNRUN.\n- `check-platform-checklist.mjs --changed-from origin/main`: exit 0, no anchored file in the change set.\n\n</details>\n\n<!-- signed: repo:objectstack#8 · sunhaolin · session_017xRBcSSm1UGomShRsemA1N -->\n"
+}

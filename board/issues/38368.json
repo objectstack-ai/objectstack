@@ -1,0 +1,31 @@
+{
+  "number": 38368,
+  "kind": "issue",
+  "title": "ADR-0161 dated note: a mounted knowledge service is enabled by configuration; until then its sources are held and not served",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:skills",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-11-28T16:13:51Z",
+  "updated_at": "2026-11-28T16:17:22Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38368",
+  "body": "repo:objectstack#8 · sunhaolin · session_017xRBcSSm1UGomShRsemA1N\n\nFiling gate: ③ maintainer-directed. Source: maintainer. Key words (maintainer, 2026-11-28, this session, in order): 「如果我还是想把知识库放到 统一的 app-starter，但是根据平台的实际运行情况，决定是否有知识搜索的能力呢？」「也就是同一套元数据，企业版和社区版运行结果不一样」「平台没有知识服务时，知识源不应该启用啊。」「知识服务本身应该也可以有一个开关」「云端不需要管，企业版其实看的也是有没有配置相关的参数」「私有部署判断的是相关参数有没有配置」; on the three choices marked ◆ below, presented with their recommendations: 「以上都同意」. An independent Fable review shaped the note (it replaced the session's first idea, mounting the service only when configured, which cannot work: the composition runs before the settings are readable, and the embedder settings section is contributed by the knowledge plugin itself).\nGrading: area:ai · Task · p2 (it blocks the implementation card filed beside it) · reach: every self-hosted deployment serving an app that ships a `knowledge_source` · evidence: read from the code on main c6a1328d.\n\n## 维护者速读\n\n- 做什么：给知识平台的架构决策记录加一条带日期的注记：知识服务挂上不等于启用；嵌入参数和存储都齐了才启用，没齐时知识源留着但不生效。\n- 为什么：您今天定的规则（同一套元数据，私有部署看参数配没配；云端不管）现有条文没写，实现卡要有据可依。\n- 影响：原有条文一字不改，不加任何契约成员；三处您已同意的选择逐条写进注记。\n- 要你做的：审阅并合并这份注记（受管面）。\n\n## What\n\nOne dated note under ADR-0161 K8, read with item 12, and one cross-reference under K4. The K8 table stays as written (\"The table is left as written; read item 12 with this note\"). The note states:\n\n1. Item 12 is unchanged: the `knowledge` token, or a shipped `knowledge_source`, mounts the service and the deployment's store.\n2. Mounted is not enabled. A knowledge service the runtime composes is enabled when, at `kernel:bootstrapped`, an embedder is available (registered by another plugin, or built from the saved `ai.embedder_*` settings) and the deployment's store is mounted. Read once per boot; a changed setting takes effect at the next restart (the settings page already says so).\n3. Not enabled: sources are loaded and listed to administrators, and are not built, synced, reconciled or searched; the service hands out no tool definition, so no transport registers `search_knowledge` (K9 rule 1: absent everywhere); a direct `search` is refused with a coded refusal, never answered empty (K7 rule 5); it is said once (K8 rule 2).\n4. Configuring an embedder is the deployment's egress decision (K5). The boot that first finds one builds every held source and names each.\n5. The switch is `ai.embedder_provider`, whose default is `none`. No key is added.\n6. ◆ (ruled) An author's save is refused while the service is not enabled, at the three save doors of #37983's ruling D, with the remedy \"save an embedder provider, restart, then save\". The package duplicate door is not refused then.\n7. ◆ (ruled) Log level: `info` when only a shipped item mounted the service and nothing was configured; `warn` when the stack lists `requires: ['knowledge']`, the saved settings are incomplete, or the store could not be mounted. Never a boot refusal (ADR-0078 §4).\n8. ◆ (ruled) A knowledge service a host mounts itself in `plugins[]` is outside this note: its adapters may embed on their own (K1).\n9. Known gap, stated: record changes missed while a deployment was not enabled are repaired by the daily reconcile or an operator rebuild, not by the enabling boot (the service keeps no state of its own).\n10. Alternatives not taken: mounting by configuration (composition runs before settings are readable; the embedder section is contributed by the service); an always-on service (ruling D item 5, record 7220511579).\n11. Cloud is out of scope by the maintainer's word.\n\n## Acceptance\n\n- The note sits under K8 with the line \"The table is left as written; read item 12 with this note\"; K4 carries a cross-reference.\n- The three ◆ choices are recorded as ruled, with the words above.\n- No file outside `docs/adr/` changes.\n\n## File surface\n\n- `docs/adr/0161-knowledge-platform-boundary-platform-owns-assembly-sync-split-record-return-knowledge-source-is-a-governed-type.md`\n\nGoverned surface (`docs/adr/**`): the maintainer approves the merge.\nRelated: #37000 (knowledge platform topic), #37983 (ruling D), #38346 (knowledge splitting topic; its manual-search pause waits on this card).\nReader: triage routes it to the lane holding #37000.\nDedupe: `search_knowledge no embedder listed` 8 (none open but #37000) · `knowledge service not enabled embedder` 40 (no open card on this) · `knowledge enabled configuration embedder_provider` 0 · `UnconfiguredEmbedder` 0."
+}

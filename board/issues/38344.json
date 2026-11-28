@@ -1,0 +1,31 @@
+{
+  "number": 38344,
+  "kind": "issue",
+  "title": "plugin-chatbot: a restored chat approval card whose row was approved, executed, failed or held elsewhere still offers Approve and Reject",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:ui",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-11-28T14:32:08Z",
+  "updated_at": "2026-11-28T15:47:50Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38344",
+  "body": "repo:objectstack#2 · os-sales · session_01L6bhgV6i8jfWwSXjpWJrjA\n\nFiling gate: ① (out-of-scope finding of the card thread, carried to a follow-up at landing) · Source: fleet (PR #38326 for #38250: dev report 7240056707; contract review 7240110232 and delta 7240527031, nit N3)\n\n## What happens\n\nSince PR #38326, a chat approval card restored in `approval-requested` reads its pending-action row once (`GET /api/v1/ai/pending-actions/:id`, the read `@objectstack/client`'s `pendingActions.get` uses). It moves to \"Expired\" when the row lapsed and to \"Rejected\" when a person rejected it. Every other row state leaves the card as it was, so a card whose action was approved, executed, failed or held from another door (the inbox, another tab) still shows Approve and Reject. A press then gets a refusal instead of the card stating the outcome.\n\nThe same PR reads once per pending card per mount; a long restored conversation with many pending cards sends one GET for each (review nit N3: one batched read per conversation would bound it).\n\nRead in the tree by the thread and the review; not measured on a live host.\n\n## Expected\n\n- [ ] A restored card whose row is approved, executed, failed or held shows that end state (the same wording the card uses after its own press), without offering the buttons.\n- [ ] The row reads for one conversation are bounded (for example one list read filtered to the conversation's pending ids), or the PR says why one read per card stays.\n- [ ] Tests for each end state and for the bound.\n- [ ] No new route, status value or server change; if one is needed, that is a fork back to the claiming seat.\n\nGrade: area:ai · bug · reach: console users who reopen a conversation after its proposal was decided elsewhere · evidence: read (review)\nSuggested-grade: p3\nSize: S\nRelated: #38250, PR #38326, #34255, #38322."
+}

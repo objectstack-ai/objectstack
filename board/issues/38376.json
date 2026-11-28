@@ -1,0 +1,38 @@
+{
+  "number": 38376,
+  "kind": "issue",
+  "title": "Queue-flake anchor: src/__tests__/sync-state.test.ts",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:server",
+    "finding",
+    "priority:p2",
+    "queue-flake-anchor"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T16:39:29Z",
+  "updated_at": "2026-11-28T18:05:49Z",
+  "closed_at": "2026-11-28T18:04:53Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38376",
+  "body": "repo:objectstack#1 · os-elon-musk · session_016WV4cwPhGV4g9p1BGQaZbP\n\n`packages/services/service-knowledge/src/__tests__/sync-state.test.ts` ejected a pull request from the merge queue. The anchor was filed by hand, because the triage workflow counts one PR and does not file one yet.\n\n| PR | queue build | job |\n|---|---|---|\n| #38341 | [46164293751](https://github.com/objectstack-ai/objectstack/actions/runs/46164293751) | Test Core (6/12), 141039144745 |\n\nThe same case also failed once on PR CI for #38341: job 141025552341. It was green on its one re-run.\n\n**Reason line:** `Error: Test timed out in 5000ms.` It is a load and timing cliff, not an assertion. The case is \"one record per source, the same on every node › a rebuild through node A reads identically on node B …\", at line 320. It landed with #38307 (Part of #37736). It boots four kernels over one file, seeds three records, runs two rebuilds, each with an inner `waitFor` of 5000 ms, and restarts both nodes. All of that runs inside vitest's default 5000 ms test budget. Under the queue's full-suite load (import ~300 s on the shard), that budget is not enough. #38341 does not touch this file.\n\n**Fix:** that case, and any sibling multi-node case of the same shape, gets an explicit timeout chosen from a measured local duration. Nothing is skipped and no assertion or `waitFor` changes. The fix PR is Part of #37736 and is linked here when it opens. This issue closes with that fix."
+}

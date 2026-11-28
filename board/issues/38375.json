@@ -1,0 +1,37 @@
+{
+  "number": 38375,
+  "kind": "pull_request",
+  "title": "fix(service-knowledge): read the split algorithm version per strategy",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T16:28:53Z",
+  "updated_at": "2026-11-28T17:23:26Z",
+  "closed_at": "2026-11-28T17:23:23Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-28T17:23:23Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38375",
+  "body": "Fixes #38349\n\nClause-②: no\nMetadata-protocol: none\n\nClaim: comment 7241090032 · Seat `repo:objectstack#8` · zone `knowledge-split` · Session: `session_017xRBcSSm1UGomShRsemA1N` · Account: `sunhaolin` · Branch: `claude/issue-38349-split-version-per-strategy` · Worktree: `objectstack-issue-38349`\n\n## 维护者速读\n\n- 用户无感:今天所有知识源的索引指纹一个字节都不变,上线不会触发任何重建。\n- 属于知识平台阶段 0(专题卡里的分段专题),先把「分段算法版本」拆成按策略各一份,下一张修 Markdown 分段的卡才不会把所有知识源都重建一遍。\n- 出错的话最坏是某类知识源该重建时没重建,或不该重建时被重建;改动只有一个读取点,直接撤回即可。\n- 无\n\n## What changes\n\n- `split/splitter.ts`: a frozen per-strategy table, `SPLIT_ALGORITHM_VERSION_BY_STRATEGY` (`whole: 1`, `recursive: 1`, `markdown: 1`), typed as a readonly record keyed by every `KnowledgeSplitStrategy`, so a strategy added to the spec enum cannot reach the fingerprint without a version. Exported from `split/index.ts` only, not from the package entry.\n- `knowledge-index-fingerprint.ts`: the fingerprint's `splitAlgorithm` component reads the entry for the RESOLVED strategy instead of the one global constant. Still `null` when the adapter takes no chunks.\n- `SPLIT_ALGORITHM_VERSION` keeps its name and value (still published from `src/index.ts`, which this PR does not touch). Its JSDoc now says the fingerprint no longer reads it, so bumping it rebuilds nothing: the old text told a maintainer to bump it, which after this change would have done nothing.\n- ADR-0161 K7 kept: the row says the version \"changes when the splitter gives different passages for the same text and settings\". The resolved strategy is part of those settings, and the version is still a constant the splitter owns. The alternative the ADR rejects is one version per ADAPTER, which this is not. The claim records that an ADR wording note is owed at landing; this PR leaves `docs/adr/**` untouched.\n\nRead first, by risk:\n1. `packages/services/service-knowledge/src/knowledge-index-fingerprint.ts`, the `splitAlgorithm:` line in `computeIndexFingerprint`. This is the only behaviour hunk.\n2. `packages/services/service-knowledge/src/split/splitter.ts`, the table and both JSDoc blocks.\n3. `packages/services/service-knowledge/src/__tests__/index-fingerprint.test.ts`, the `PINNED` values and the bump test.\n\n## Tests\n\n- New pin: the fingerprint of the fixed source for `whole`, `recursive`, `markdown` and no split equals the value measured on `origin/main` c6a1328d BEFORE the edit (same fixture, run against the base tree with `tsx`). The `markdown` value is the existing inline snapshot, unchanged.\n- New: with only the `markdown` version bumped (a fresh copy of the fingerprint module over a mocked split module, `vi.doMock`), the `whole` and `recursive` fingerprints are byte-identical to the pins, the no-split one too, and the `markdown` one differs.\n- The existing pin now also asserts the table equals `{ whole: 1, recursive: 1, markdown: 1 }` and is frozen.\n\n<details><summary>Package suite and typecheck</summary>\n\nAfter merging `origin/main` (which brought in the sync-state change to this package), at 49bcd520, under the verify lock: dependency closure rebuilt, then `pnpm --filter @objectstack/service-knowledge build && … test && … typecheck`: `VERDICT command-exit 0`; `Test Files 20 passed (20)`, `Tests 698 passed (698)`; `check:test-typecheck: OK`. Before the merge, at a3b2b4f5: 19 files, 685 tests, all passed. The test file is in the `tsconfig.test.json` program (`--listFiles` count 1).\n\n</details>\n\n<details><summary>Ablation (the bump test can fail)</summary>\n\nCommitted at 4897d470, then through `scripts/ablation-replace.mjs`: the `splitAlgorithm` read changed from the resolved strategy's entry to the `recursive` entry (anchor 1 to 0, blob f55b94bf1ccf to 45095300c800). Result: `Tests 1 failed | 7 passed (8)`, the bump test failing on `expected 'fp1:1455ed0d…' not to be 'fp1:1455ed0d…'`. Restored: blob equals HEAD and `git diff HEAD` is empty.\n\n</details>\n\n<details><summary>Built declarations (decides Clause-②)</summary>\n\nMeasured twice. First, `dist/` built on base c6a1328d and at a3b2b4f5. Second, at the merge head 49bcd520: built as is, then built again with this PR's three source files restored to `origin/main`'s bytes (worktree only, then restored; `git diff HEAD` empty afterwards). Both times `testing.d.ts` is byte-identical, and `index.d.ts` and `index.d.cts` differ in 6 lines each. All 6 are lines of the JSDoc comment on `SPLIT_ALGORITHM_VERSION`; no declaration line differs. `SPLIT_ALGORITHM_VERSION_BY_STRATEGY` is declared in neither entry. The published surface gains and loses nothing, so `Clause-②: no`.\n\n</details>\n\n## Acceptance notes\n\n- `SPLIT_ALGORITHM_VERSION` is now read by no runtime code: only the package entry's re-export and the pin test read it. Retiring a published export is a separate narrowing card, not this one.\n- A change shared by several strategies (`markdown` cuts each section as `recursive` does) has to bump every strategy whose passages it changes. The table's JSDoc says this; no test can enforce it.\n\n## Verification\n\nTwo-minute check: `pnpm --filter @objectstack/service-knowledge exec vitest run --maxWorkers=2 src/__tests__/index-fingerprint.test.ts`. Expected: `Tests 8 passed (8)`, including `with only the markdown version bumped, a whole and a recursive source keep their fingerprint and a markdown source gets another`.\n\n<details><summary>Derived gate families, local subset</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands --repo objectstack-ai/objectstack`, derived at the merge head 49bcd520: 64 commands for the 5 changed paths. All 64 were run at 49bcd520, each exit code captured before any pipe. 63 exited 0. One exited 3, `node scripts/check-plugin-teardown-shape.mjs --self-test`: PREREQUISITE NOT MET, because its positive control is pinned to a commit this shallow clone cannot reach. It grades the checker's own fixtures, not this diff, so it is NOT MEASURED here and left to CI. `--ran` reconciliation: `64 derived famil(ies) accounted for — 63 run, 1 NOT-MEASURED`. On the pre-merge run at a3b2b4f5, `pnpm check:dual-build-cjs-loads` also exited 3 (no `dist/` for most packages). At 49bcd520 it exited 0.\n\nThe repo-wide scans, the dogfood shards and the type-check lanes are CI's.\n\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_017xRBcSSm1UGomShRsemA1N)_\n"
+}

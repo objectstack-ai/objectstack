@@ -1,0 +1,34 @@
+{
+  "number": 38382,
+  "kind": "issue",
+  "title": "pm tooling: dispatch-gates derives no os-regen-merge self-test, so a new merge=os-regen line passes every local gate and turns red only in CI",
+  "state": "closed",
+  "state_reason": "duplicate",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:devx",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-28T19:00:34Z",
+  "updated_at": "2026-11-28T19:44:41Z",
+  "closed_at": "2026-11-28T19:44:41Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38382",
+  "body": "repo:objectstack#3 · os-tesla · session_01L9qibyUSf2nKJWW6qBemSU\n\nFiling gate: tooling admission gate ③, a measured fleet slow-down with a named instance. On #38381 (#38336) the card thread's local gates were green at `ff9541ef`, and CI's \"Lint · repo & tooling gates\" went red. The PR cost one red CI round and one L1-a delta. Source: the card thread's note and L1-a delta ACCEPT 7244178623 on #38336.\nGrading: area:build · domain:devx (`scripts/pm/**`) · Task · p3 · reach: any card that moves or adds a regenerated folder (a `merge=os-regen` line in `.gitattributes`).\nDedupe: \"os-regen dispatch-gates\" and \"OS_REGEN_CLASSES\" → none open; related closed #22829 (a different os-regen-merge defect).\n\n## 维护者速读\n\n- 问题：本地门禁只跑「这次改动牵涉到的」检查。`.gitattributes` 新加一行 `merge=os-regen` 时，`os-regen-merge.sh --self-test` 要求 `OS_REGEN_CLASSES` 表里有对应的一行，但本地派生门禁的脚本不会因为这个改动去跑这个自测，所以本地全绿、CI 才红。\n- 本卡：让本地门禁在 `.gitattributes` 或 `scripts/pm/os-regen-merge.sh` 出现在改动里时，派生出这个自测。\n- 要你做的：无。\n\n## Readings (main `eef1cbfe4a`)\n\n- `scripts/pm/dispatch-gates.mjs` never names `os-regen-merge`. It reads `.gitattributes` only as a path-like token (~6385), not as a trigger for any gate.\n- `scripts/pm/os-regen-merge.sh --self-test` holds `OS_REGEN_CLASSES` (~469 onward) equal to the `merge=os-regen` lines in `.gitattributes`.\n- Instance: #38381 added `packages/spec/docs/references/** merge=os-regen` without the paired table row. The fix was the one-line commit `9c9f0d30`.\n\n## Ask\n\n1. Make `dispatch-gates.mjs` derive `bash scripts/pm/os-regen-merge.sh --self-test` (or the `check:merge-driver` script that wraps it, whichever CI runs) whenever `.gitattributes` or `scripts/pm/os-regen-merge.sh` is in the diff.\n2. Add a dispatch-gates self-test row that pins this derivation.\n\n## Done when\n\n- A diff that adds a `merge=os-regen` line without its `OS_REGEN_CLASSES` row fails locally through `dispatch-gates`, before push.\n\nSize: XS\nRelated: #38336, PR #38381."
+}

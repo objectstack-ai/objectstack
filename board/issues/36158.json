@@ -2,7 +2,7 @@
   "number": 36158,
   "kind": "pull_request",
   "title": "docs(skills): objectstack-data and objectstack-automation SKILL.md become routers",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": true,
   "author": {
@@ -21,11 +21,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-11-21T16:54:53Z",
-  "updated_at": "2026-11-25T18:24:49Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-11-28T14:43:54Z",
+  "closed_at": "2026-11-28T14:43:54Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/36158",
   "body": "repo:objectstack#4 · os-justin · session_01QSeKYo86w1wqy2z2fMrryr\nPart of #34770\nClause-②: no\nMetadata-protocol: none\n\nParts 2 and 3 of 3 of #34770 (objectstack-data and objectstack-automation; part 1, objectstack-ui, landed as PR #35077). The card stays open after this merges: its line \"the catalog total falls toward 0.5 MB\" is not met.\n\n## 维护者速读\n\n- **用户能看到什么变化**：用 AI 搭建数据模型和自动化流程的用户无感；AI 每次加载这两份技能先读到的入口文件从约 27 KB 缩到 9 KB，只留动手前的检查、运行时才出错的陷阱、和「做什么就打开哪份文件」的路由表，其余内容原样搬进已有的规则/参考文件。\n- **为什么做**：已发布技能内容这条线：入口越短，AI 越早读到真正相关的那份规则。\n- **出错会怎样**：AI 可能没去打开被搬走的那份文件而答错；托管产品按标题下发的十一节变短（裁定 ①A，改指向由云端卡 #36934 做）。撤回只需回退这次合并，不涉及数据和运行时。\n- **要你做什么**：Tier H（`skills/**` 且改了上限脚本，审核记录 `Security-touching: yes`）——评测席「改动后」一轮按裁定 ②A 与 #37235 的基线对齐后，请审阅并亲手合并。\n\n## Ruling\n\nMaintainer ruling 7128031203 on #34770: ①A land with every served heading kept (hosted repoint = #36934) · ②A the eval seat runs before (#37235: 73/94 with skill, 21 failing cases as the parity baseline) and after rounds before this is readied · ④A a ceiling raised because text MOVED is accepted when (a) each raised row equals the measured bytes, zero headroom, and (b) the sum of all ceilings does not rise. Seat rulings on the dev's forks: landing order A (entry-file edits by others are held until this lands); served-section pointers re-pointed (②B); the pay-down accepted only where it keeps meaning.\n\n## State at head `1a90f70d`\n\n| | `main` | This head |\n|:--|:--|:--|\n| `skills/objectstack-data/SKILL.md` | 26,854 bytes · 471 lines | 8,902 bytes · 165 lines |\n| `skills/objectstack-automation/SKILL.md` | 28,198 bytes · 480 lines | 8,973 bytes · 181 lines |\n| Sum of all 60 ratchet ceilings | 203,016 | 203,016 (④A (b) holds, zero margin) |\n\nFrontmatter (lines 1–17) byte-identical to `main` in both entries; every served heading (`packages/spec/scripts/skill-served-sections.json`) present once at `main`'s level; `skills/objectstack-ui/**` untouched.\n\nRatchet rows (④A (a): each = `ceil(bytes / 4)`, zero headroom): the two entries lowered 6710 → 2221 and 7045 → 2239; `data/references/examples-objects.md` 1728 → 3585; `data/rules/field-types.md` 3541 → 4187; `data/rules/relationships.md` 4203 → 4332; `data/rules/security.md` 4292 → 4781; `data/rules/validation.md` 2761 → 3466; `automation/references/examples-flows.md` 1543 → 6551; `automation/references/integration-recipes.md` 2595 → 3056. `automation/references/state-machines-and-approvals.md` is touched (one pointer) and not raised (5936).\n\nWhat moved where, every rule that left an entry and its home, the 17 + 1 pay-down cuts with where each one's content stays, and `main`'s later edits carried onto the relocated text (PR #36932/#36718 and the rest) are tabled in the dev reports on #34770: 7151308696 (round 2), 7153988410 (round 3), 7159632810 (round 4).\n\n## Review history\n\n- Round 2 (`71540330`): an off-tier reading found a lost run-time trap and two stale served-section pointers (not posted as a record; the reviewer fell back off-tier).\n- Round 3 (`8fbebd27`): contract review 7157718394, FAIL — S1/S2 closed; S3 (a new sentence in `rules/security.md` § Access depth misstated three refusals) and S4 (a cut that removed two `RESOURCE_CONFLICT` reason glosses).\n- Round 4 (`1a90f70d`): S3 reverted to `main`'s clause, S4 glosses restored verbatim; delta contract review 7162900809 PASS (S3, S4 closed; ④A holds at zero margin). `Security-touching: yes` (moved permission/sharing text).\n\n## Tests\n\nNo tested behaviour changes. At `1a90f70d`: `node scripts/check-skills-token-ratchet.mjs` exit 0 (60 files within ceilings; authored 198,071 / 203,016); `check:skill-served-sections` exit 0; `check:skill-links` exit 0; `check:skill-identifier-liveness`, `check:doc-authoring`, `check-nul-bytes` exit 0; `packages/spec/scripts/platform-catalog.test.ts` 20 passed. #36718's flow-shape checks over every flow example the two skills teach: 0 findings on shapes the text offers (round 3). Skill-eval after-round: owed to the eval seat at this head (ruling ②A).\n\n## Verification\n\nTwo-minute check: `node scripts/check-skills-token-ratchet.mjs` — the nine rows read `(+0)` and `ratcheted (authored)` reads `198071 / 203016`.\n\n---\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01QSeKYo86w1wqy2z2fMrryr\n"
