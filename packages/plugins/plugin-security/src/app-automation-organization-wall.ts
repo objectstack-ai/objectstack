@@ -481,7 +481,7 @@ export async function applyAppAutomationOrganizationWall(
   // them at the plain door: a row stored in an organization the caller's wall
   // does not admit, or an update left in none, is refused. The judging half
   // only — the system strips stay off. A row in the caller's own active
-  // organization needs no verdict, so the common write pays nothing.
+  // organization needs no verdict, so the common write pays no verdict.
   if (operation === 'insert' || operation === 'update') {
     const prior = opCtx.postHookWriteImageCheck;
     opCtx.postHookWriteImageCheck = {

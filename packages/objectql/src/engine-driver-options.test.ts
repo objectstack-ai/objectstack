@@ -329,6 +329,25 @@ describe('the tenant keys the engine fills itself are not judged as the bag’s'
     expect(asked).toEqual([]);
   });
 
+  it('every verb under group with no tenant key reaches the driver, and the check is never asked', async () => {
+    const { engine, received, asked } = await groupEngineWithRefusingCheck();
+    const [a] = (await engine.insert('dopt_task', [{ title: 'a', status: 'todo' }, { title: 'b', status: 'todo' }], { context: MEMBER } as any)) as Array<
+      Record<string, unknown>
+    >;
+    await engine.find('dopt_task', { where: { status: 'todo' }, context: MEMBER });
+    await engine.findOne('dopt_task', { where: { id: a!.id }, context: MEMBER });
+    await engine.count('dopt_task', { where: { status: 'todo' } }, { context: MEMBER });
+    await engine.update('dopt_task', { id: a!.id, title: 'a2' }, { context: MEMBER } as any);
+    await engine.update('dopt_task', { status: 'done' }, { where: { status: 'todo' }, multi: true, context: MEMBER } as any);
+    await engine.delete('dopt_task', { where: { id: a!.id }, context: MEMBER } as any);
+    await engine.delete('dopt_task', { where: { status: 'done' }, multi: true, context: MEMBER } as any);
+    for (const method of ['find', 'findOne', 'update', 'updateMany', 'delete', 'deleteMany']) {
+      expect(received.some((c) => c.method === method), method).toBe(true);
+    }
+    expect(received.some((c) => c.method === 'bulkCreate' || c.method === 'create')).toBe(true);
+    expect(asked).toEqual([]);
+  });
+
   it('control: a bag that asks beyond the projected scope is still judged', async () => {
     const { engine, asked } = await groupEngineWithRefusingCheck();
     // The driver pass-through keys ride the bag at runtime; the typed options do not declare them.
