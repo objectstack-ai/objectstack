@@ -54,6 +54,18 @@ const BODY_BAG_CLEAR_FIND =
   "const rows = await ctx.api.object('eoww_task').find({ where: {}, tenantId: null }); return { seen: rows.map((r) => r.name).sort() };";
 const BODY_BAG_CLEAR_UPDATE =
   "await ctx.api.object('eoww_task').update({ touched: 'bag' }, { where: { name: input.name }, multi: true, tenantId: '' }); return { wrote: 1 };";
+// A read whose `where` carries, as its fourth `$in` member, the organization a
+// sandboxed before-hook then hands back as the bag's tenant scope.
+const BODY_BAG_HOOK_READ =
+  "const rows = await ctx.api.object('eoww_task').find({ where: { name: { $in: ['A1', 'B1', 'O1', input.org] } } }); return { seen: rows.map((r) => r.name).sort() };";
+// A sandboxed before-hook that hands back an option bag naming a tenant scope:
+// on an insert, the one the row's `bagorg` names; on a read, the fourth member
+// of the `where`'s `name.$in`.
+const HOOK_BAG_SOURCE =
+  "if (ctx.input && typeof ctx.input.bagorg === 'string' && ctx.input.bagorg !== '') return { options: { tenantId: ctx.input.bagorg } };" +
+  'const w = ctx.inputOptions && ctx.inputOptions.where;' +
+  'const list = w && w.name && w.name.$in;' +
+  'if (Array.isArray(list) && list.length === 4) return { options: { tenantId: list[3] } };';
 const BODY_BAG_DELETE =
   "await ctx.api.object('eoww_task').delete({ where: { name: input.name }, multi: true, tenantId: input.org }); return { removed: 1 };";
 
@@ -69,6 +81,8 @@ const APP = {
         name: { type: 'text', label: 'Name' },
         touched: { type: 'text', label: 'Touched' },
         hint: { type: 'text', label: 'Hint' },
+        bagorg: { type: 'text', label: 'Bag organization' },
+        reporg: { type: 'text', label: 'Replaced bag organization' },
       },
     },
   ],
@@ -96,6 +110,10 @@ const APP = {
     { name: 'eoww_hooked_sweep', label: 'Hooked sweep', objectName: TASK, type: 'script', target: 'eowwHookedSweep' },
     { name: 'eoww_late_bag', label: 'Late bag', objectName: TASK, type: 'script', target: 'eowwLateBag' },
     { name: 'eoww_late_read', label: 'Late read', objectName: TASK, type: 'script', target: 'eowwLateRead' },
+    { name: 'eoww_bag_land', label: 'Bag land', objectName: TASK, type: 'script', target: 'eowwBagLand' },
+    { name: 'eoww_replaced_land', label: 'Replaced land', objectName: TASK, type: 'script', target: 'eowwReplacedLand' },
+    { name: 'eoww_replaced_read', label: 'Replaced read', objectName: TASK, type: 'script', target: 'eowwReplacedRead' },
+    { name: 'eoww_redefined_bag', label: 'Redefined bag', objectName: TASK, type: 'script', target: 'eowwRedefinedBag' },
     ...(
       [
         ['eoww_bag_find', BODY_BAG_FIND],
@@ -105,6 +123,7 @@ const APP = {
         ['eoww_bag_delete', BODY_BAG_DELETE],
         ['eoww_bag_clear_find', BODY_BAG_CLEAR_FIND],
         ['eoww_bag_clear_update', BODY_BAG_CLEAR_UPDATE],
+        ['eoww_bag_hook_read', BODY_BAG_HOOK_READ],
       ] as const
     ).map(([name, source]) => ({
       name,
@@ -115,6 +134,19 @@ const APP = {
     })),
   ],
 };
+
+Object.assign(APP, {
+  hooks: [
+    {
+      name: 'eoww_bag_hook',
+      label: 'Bag hook',
+      object: TASK,
+      events: ['beforeInsert', 'beforeFind'],
+      body: { language: 'js', source: HOOK_BAG_SOURCE, capabilities: [] },
+      onError: 'abort',
+    },
+  ],
+});
 
 const SYS = { context: { isSystem: true } } as const;
 
@@ -197,6 +229,64 @@ describe('an app-authored elevation’s writes are judged by its caller’s orga
       },
       { object: TASK },
     );
+    // In-process before-hooks that REPLACE the option bag they are handed: on
+    // an insert with the scope the row's `reporg` names, and on a read with the
+    // scope the next handler names.
+    ql.registerHook(
+      'beforeInsert',
+      async (ctx: any) => {
+        const org = ctx.input?.data?.reporg;
+        if (typeof org === 'string' && org !== '') ctx.input.options = { ...(ctx.input.options ?? {}), tenantId: org };
+      },
+      { object: TASK },
+    );
+    let replacedReadOrg: string | undefined;
+    ql.registerHook(
+      'beforeFind',
+      async (ctx: any) => {
+        if (replacedReadOrg !== undefined) ctx.input.options = { ...(ctx.input.options ?? {}), tenantId: replacedReadOrg };
+      },
+      { object: TASK },
+    );
+    // An in-process before-hook that REDEFINES the bag's tenant key.
+    ql.registerHook(
+      'beforeUpdate',
+      async (ctx: any) => {
+        const touched = ctx.input?.data?.touched;
+        if (typeof touched === 'string' && touched.startsWith('redef:') && ctx.input.options) {
+          Object.defineProperty(ctx.input.options, 'tenantId', {
+            value: touched.slice('redef:'.length),
+            enumerable: true,
+            configurable: true,
+            writable: true,
+          });
+        }
+      },
+      { object: TASK },
+    );
+    ql.registerAction(TASK, 'eowwBagLand', async (ctx: any) => {
+      await ctx.engine.insert(TASK, { name: ctx.params?.name, bagorg: ctx.params?.org });
+      return { landed: 1 };
+    });
+    ql.registerAction(TASK, 'eowwReplacedLand', async (ctx: any) => {
+      await ctx.engine.insert(TASK, { name: ctx.params?.name, reporg: ctx.params?.org });
+      return { landed: 1 };
+    });
+    ql.registerAction(TASK, 'eowwReplacedRead', async (ctx: any) => {
+      replacedReadOrg = String(ctx.params?.org);
+      try {
+        const rows = await ctx.api.object(TASK).find({ where: {} });
+        return { seen: rows.map((r: any) => r.name).sort() };
+      } finally {
+        replacedReadOrg = undefined;
+      }
+    });
+    ql.registerAction(TASK, 'eowwRedefinedBag', async (ctx: any) => {
+      await ctx.api
+        .object(TASK)
+        .update({ touched: `redef:${String(ctx.params?.org)}` }, { where: { name: { $in: ['A1', ctx.params?.name] } }, multi: true });
+      return { wrote: 1 };
+    });
     ql.registerAction(TASK, 'eowwHookedLand', async (ctx: any) => {
       await ctx.engine.insert(TASK, { name: ctx.params?.name, hint: ctx.params?.org });
       return { landed: 1 };
@@ -428,6 +518,47 @@ describe('an app-authored elevation’s writes are judged by its caller’s orga
       const own = await run(alice, 'eoww_late_read', { org: orgA });
       expect(own.status, JSON.stringify(own.body)).toBe(200);
       expect(own.body.data).toEqual({ seen: ['A1'] });
+    });
+
+    it('an insert whose before-hook hands back a bag naming another organization is refused 403', async () => {
+      await reseed();
+      const sandboxed = await run(alice, 'eoww_bag_land', { name: 'BAG-LAND-B', org: orgB });
+      expect(sandboxed.status, JSON.stringify(sandboxed.body)).toBe(403);
+      expect(sandboxed.body.error.code).toBe('PERMISSION_DENIED');
+      expect(await rowNamed('BAG-LAND-B')).toBeUndefined();
+      const replaced = await run(alice, 'eoww_replaced_land', { name: 'REP-LAND-B', org: orgB });
+      expect(replaced.status, JSON.stringify(replaced.body)).toBe(403);
+      expect(replaced.body.error.code).toBe('PERMISSION_DENIED');
+      expect(await rowNamed('REP-LAND-B')).toBeUndefined();
+    });
+
+    it('control: an insert whose before-hook hands back the caller’s own organization lands there', async () => {
+      await reseed();
+      const r = await run(alice, 'eoww_bag_land', { name: 'BAG-LAND-A', org: orgA });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect((await rowNamed('BAG-LAND-A'))!.organization_id).toBe(orgA);
+    });
+
+    it('a read whose before-hook replaces the bag with another organization is answered by the read rule', async () => {
+      await reseed();
+      const sandboxed = await run(alice, 'eoww_bag_hook_read', { org: orgB });
+      expect(sandboxed.status, JSON.stringify(sandboxed.body)).toBe(200);
+      expect(sandboxed.body.data).toEqual({ seen: [] });
+      const replaced = await run(alice, 'eoww_replaced_read', { org: orgB });
+      expect(replaced.status, JSON.stringify(replaced.body)).toBe(200);
+      expect(replaced.body.data).toEqual({ seen: [] });
+      const own = await run(alice, 'eoww_replaced_read', { org: orgA });
+      expect(own.status, JSON.stringify(own.body)).toBe(200);
+      expect(own.body.data).toEqual({ seen: ['A1'] });
+    });
+
+    it('a write whose before-hook redefines the bag’s tenant key is held to the wall too', async () => {
+      await reseed();
+      const r = await run(alice, 'eoww_redefined_bag', { name: 'B1', org: orgB });
+      expect(r.status, JSON.stringify(r.body)).toBe(403);
+      expect(r.body.error.code).toBe('PERMISSION_DENIED');
+      expect((await rowNamed('B1'))!.touched ?? null).toBeNull();
+      expect((await rowNamed('A1'))!.touched ?? null).toBeNull();
     });
 
     it('control: a bag naming the caller’s own organization reads and writes there', async () => {
