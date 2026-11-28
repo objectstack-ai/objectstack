@@ -1593,9 +1593,14 @@ export default defineConfig({
             // `plugin-chatbot` is reached only through the lazy chat surfaces.
             // `includeDependenciesRecursively: false` for the reason `types-zod`
             // above gives. ⛔ A module added to `core.ts` belongs in this list.
+            // `hitlContinuation` and `chat/questionSkip` were re-exported without
+            // being listed, and that put `plugin-chatbot` and `plugin-markdown`
+            // back into every first load (objectstack#37572). The eager-closure
+            // gate now fails when either chunk is eager
+            // (`evaluateLazyChatChunks` in `scripts/check-eager-closure-budget.mjs`).
             {
               name: 'plugin-chatbot-core',
-              test: /[\\/]packages[\\/]plugin-chatbot[\\/]src[\\/](core|useAgents|agentAliases|aiUsageEvents|publishHealth|toolResultParsers)\.tsx?$/,
+              test: /[\\/]packages[\\/]plugin-chatbot[\\/]src[\\/](core|useAgents|agentAliases|aiUsageEvents|publishHealth|toolResultParsers|hitlContinuation|chat[\\/]questionSkip)\.tsx?$/,
               priority: 71,
               includeDependenciesRecursively: false,
             },

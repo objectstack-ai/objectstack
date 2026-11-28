@@ -10,7 +10,6 @@ import { useEffect, useState } from 'react';
 import { useAuth } from '@object-ui/auth';
 import { Button, Input, Label } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
-import { toCanvas } from 'qrcode';
 import { useImpersonationExit, type ImpersonationExit } from '../layout/useImpersonationExit.js';
 
 /**
@@ -239,7 +238,12 @@ function TotpQr({ uri }: { uri: string }) {
   const [error, setError] = useState<string | null>(null);
   const ref = (node: HTMLCanvasElement | null) => {
     if (!node || !uri) return;
-    toCanvas(node, uri, { width: 184, margin: 1 }, (err) => { if (err) setError(err.message); });
+    // `qrcode` loads when a QR first draws, not with every console page
+    // (objectstack#37572). A failed chunk load shows its message in place of
+    // the canvas, as an encoding error does.
+    void import('qrcode')
+      .then(({ toCanvas }) => toCanvas(node, uri, { width: 184, margin: 1 }, (err) => { if (err) setError(err.message); }))
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
   };
   return (
     <div className="flex justify-center rounded-md border bg-white p-3">

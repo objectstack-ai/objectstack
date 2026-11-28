@@ -4371,12 +4371,119 @@ export function readReport(reportPath) {
 }
 
 /**
+ * The chat UI's chunks, which every console first load must leave out, keyed
+ * by chunk NAME (the `advancedChunks` group name the report carries) with the
+ * `packages/<dir>` whose modules the chunk is named for.
+ *
+ * ## Why these two (objectstack#37572)
+ *
+ * objectui#13410 took the chat UI off the first load: the shell reaches the
+ * chatbot only through `@object-ui/plugin-chatbot/core`, and the
+ * `plugin-chatbot-core` group in `apps/console/vite.config.ts` holds exactly
+ * the modules `core.ts` re-exports, so the `plugin-chatbot` chunk loads when a
+ * chat surface first renders. Two re-exports were later added to `core.ts`
+ * without being added to that group. They landed in `plugin-chatbot`, the core
+ * chunk imported it statically, and the whole chat UI came back into every
+ * first load, with `plugin-markdown` (the highlighter) behind it. Measured on
+ * `1cd47961c`: 236,909 + 69,180 gzipped bytes, and the aggregate ceiling stayed
+ * green, because its headroom was larger than the regression. A ceiling weighs
+ * HOW MUCH; this half names WHAT must stay lazy, so a repeat reds at any size.
+ *
+ * `plugin-markdown` is here because the console's own markdown surfaces reach
+ * it through lazy boundaries too (its registration and the docs reader); in a
+ * correct build it is lazy whatever the chat does.
+ */
+export const LAZY_CHAT_CHUNKS = Object.freeze({
+  'plugin-chatbot': 'plugin-chatbot',
+  'plugin-markdown': 'plugin-markdown',
+});
+
+/**
+ * The chat-chunks-stay-lazy verdict.
+ *
+ * The pass condition is an ABSENCE (no guarded chunk in the eager closure), so
+ * it proves it looked first, in the spirit of {@link evaluatePerChunkMembership}:
+ * the membership artifact of the SAME build, counted over every emitted chunk,
+ * must show each guarded chunk holding modules of its package. A group that was
+ * renamed, or a package whose modules went to another chunk, would make the
+ * eager closure lack the name for a reason that says nothing about laziness;
+ * that is an `error` (exit 2), never a pass.
+ *
+ * @param {object} input
+ * @param {unknown} input.report  parsed `eager-closure.json`, or null
+ * @param {unknown} input.membership  parsed `chunk-membership.json`, or null
+ * @param {Record<string, string>} [input.chunks]  chunk name -> package dir
+ * @param {string} [input.reportPath]
+ * @returns {{ status: 'pass' | 'fail' | 'error', message: string }}
+ */
+export function evaluateLazyChatChunks({
+  report,
+  membership,
+  chunks = LAZY_CHAT_CHUNKS,
+  reportPath = DEFAULT_REPORT_PATH,
+}) {
+  const files = /** @type {{ files?: unknown }} */ (report ?? {}).files;
+  if (!Array.isArray(files)) {
+    return {
+      status: 'error',
+      message:
+        `Chat chunks: no eager closure to judge (${reportPath} is missing or has no \`files\`), ` +
+        `so whether the chat UI is in the first load is unknown.`,
+    };
+  }
+  const packages = /** @type {{ packages?: unknown }} */ (membership ?? {}).packages;
+  if (packages === null || typeof packages !== 'object') {
+    return {
+      status: 'error',
+      message:
+        `Chat chunks: no membership artifact beside ${reportPath}, so this half cannot show the ` +
+        `chat chunks exist in this build, and their absence from the eager closure proves nothing.`,
+    };
+  }
+  const blind = Object.entries(chunks).filter(([chunk, pkg]) => {
+    const counts = /** @type {Record<string, unknown>} */ (packages)[pkg];
+    const held = counts && typeof counts === 'object' ? /** @type {Record<string, unknown>} */ (counts)[chunk] : 0;
+    return !(typeof held === 'number' && held > 0);
+  });
+  if (blind.length > 0) {
+    return {
+      status: 'error',
+      message:
+        `Chat chunks: counter-probe failed. ${blind
+          .map(([chunk, pkg]) => `\`packages/${pkg}\` has no module in a chunk named \`${chunk}\``)
+          .join('; ')}, so a missing name in the eager closure would say nothing about laziness. ` +
+        `A renamed or removed \`advancedChunks\` group is re-pinned in LAZY_CHAT_CHUNKS deliberately.`,
+    };
+  }
+  const eager = /** @type {{ name?: unknown, gzipBytes?: unknown }[]} */ (files).filter(
+    (file) => typeof file?.name === 'string' && Object.prototype.hasOwnProperty.call(chunks, file.name),
+  );
+  if (eager.length > 0) {
+    return {
+      status: 'fail',
+      message:
+        `Chat chunks are in the EAGER closure, so every console page downloads the chat UI before ` +
+        `it draws: ${eager.map((file) => `\`${String(file.name)}\` ${kb(Number(file.gzipBytes) || 0)} KB`).join(', ')}. ` +
+        `The usual cause is a module \`packages/plugin-chatbot/src/core.ts\` re-exports that the ` +
+        `\`plugin-chatbot-core\` group in \`apps/console/vite.config.ts\` does not list, so it lands in ` +
+        `\`plugin-chatbot\` and the eager core chunk imports that chunk.`,
+    };
+  }
+  return {
+    status: 'pass',
+    message: `Chat chunks stay lazy: ${Object.keys(chunks)
+      .map((chunk) => `\`${chunk}\``)
+      .join(' and ')} hold modules in this build and none of them is in the eager closure.`,
+  };
+}
+
+/**
  * Every status the halves are declared to produce, and the only ones
  * {@link foldHalfStatuses} knows how to weigh.
  *
  * DERIVED, not invented: it is the union of the `@returns` unions above —
  * {@link evaluateClosureBudget}, {@link evaluatePerChunkBudgets} and
- * {@link evaluatePerChunkMembership} (`pass | fail | error`),
+ * {@link evaluatePerChunkMembership} and {@link evaluateLazyChatChunks} (`pass | fail | error`),
  * {@link evaluateHeadroomSensitivity} (`pass | error`), and
  * {@link evaluateCeilingFreshness} (`pass | error | not-applicable`). `scripts/__tests__/` re-derives that union
  * from this file's own text and reds when the two disagree, so a half that
@@ -4497,8 +4604,9 @@ export function main(argv = process.argv.slice(2), env = process.env) {
   // field for: WHERE a budgeted group's declared packages landed, counted over
   // every emitted chunk rather than the eager closure alone (objectui#9345).
   const membershipPath = path.join(path.dirname(resolved), MEMBERSHIP_REPORT_FILE_NAME);
+  const membershipReport = readMembershipReport(membershipPath);
   const membership = evaluatePerChunkMembership({
-    membership: readMembershipReport(membershipPath),
+    membership: membershipReport,
     // The SAME build's eager closure, by chunk name — needed only to admit a
     // carve-out into a chunk no ceiling governs, which is admissible only while
     // that chunk stays out of the closure. `null` when the report is unreadable,
@@ -4509,6 +4617,9 @@ export function main(argv = process.argv.slice(2), env = process.env) {
     reportPath: membershipPath,
   });
   const sensitivity = evaluateHeadroomSensitivity({ report, reportPath });
+  // The sixth half names WHAT must stay out of the first load rather than how
+  // much may be in it (objectstack#37572), from the same two artifacts.
+  const chatLazy = evaluateLazyChatChunks({ report, membership: membershipReport, reportPath });
   // The fourth half asks about the CEILING rather than the payload, so its
   // inputs are source texts and not the report: this file as checked out,
   // and this file at two commits on the base branch. See
@@ -4542,6 +4653,11 @@ export function main(argv = process.argv.slice(2), env = process.env) {
     console.log(`✅ ${sensitivity.message}`);
   } else {
     console.error(`❌ ${sensitivity.message}`);
+  }
+  if (chatLazy.status === 'pass') {
+    console.log(`✅ ${chatLazy.message}`);
+  } else {
+    console.error(`❌ ${chatLazy.message}`);
   }
   // `not-applicable` is printed rather than skipped. A half that says nothing
   // is indistinguishable from a half that was switched off, and this file's
@@ -4599,6 +4715,7 @@ export function main(argv = process.argv.slice(2), env = process.env) {
     'per-chunk': perChunk.status,
     membership: membership.status,
     sensitivity: sensitivity.status,
+    'chat-lazy': chatLazy.status,
     freshness: freshness.status,
   });
   for (const { half, status } of unrecognised) {

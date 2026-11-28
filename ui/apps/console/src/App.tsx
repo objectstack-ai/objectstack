@@ -18,10 +18,6 @@ import { useNativeHostRouting } from '@object-ui/mobile';
 import { AuthProvider, useAuth, createAuthenticatedFetch } from '@object-ui/auth';
 import { UploadProvider } from '@object-ui/fields';
 import { createObjectStackUploadAdapter } from '@object-ui/data-objectstack';
-import { DevMasterDetail } from './dev/DevMasterDetail';
-import { DevLists } from './dev/DevLists';
-import { DevModal } from './dev/DevModal';
-import { DevLookup } from './dev/DevLookup';
 import {
   AiAddressRedirect,
   ConsoleShell,
@@ -59,15 +55,6 @@ import { useNativePushRegistration } from './nativePushRegistration';
 import { FormPage } from './components/FormPage';
 import { InternalFormRoute } from './components/InternalFormRoute';
 import { MetadataHmrReloader } from './components/MetadataHmrReloader';
-import { LoginPage } from './pages/auth/LoginPage';
-import { RegisterPage } from './pages/auth/RegisterPage';
-import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage';
-import { ResetPasswordPage } from './pages/auth/ResetPasswordPage';
-import { SetPasswordPage } from './pages/auth/SetPasswordPage';
-import { VerifyEmailPage } from './pages/auth/VerifyEmailPage';
-import { VerifyEmailPromptPage } from './pages/auth/VerifyEmailPromptPage';
-import { OAuthConsentPage } from './pages/auth/OAuthConsentPage';
-import { DeviceAuthPage } from './pages/auth/DeviceAuthPage';
 
 /*
  * Package documentation portal (ADR-0046 section 6), lazy on purpose.
@@ -106,6 +93,26 @@ const SharedRecordPage = lazy(() => import('./pages/SharedRecordPage'));
 // Dev-only page drawn with `ObjectGrid`: lazy, so the grid package stays off
 // every first load.
 const DevRowActions = lazy(() => import('./dev/DevRowActions'));
+
+/*
+ * The public auth pages and the dev harness pages are route-only: a signed-in
+ * first screen draws none of them, so they load with their route instead of
+ * riding every first load (objectstack#37572). Each route element sits in its
+ * own `<Suspense>`, as `DevRowActions` above does.
+ */
+const LoginPage = lazy(() => import('./pages/auth/LoginPage').then((m) => ({ default: m.LoginPage })));
+const RegisterPage = lazy(() => import('./pages/auth/RegisterPage').then((m) => ({ default: m.RegisterPage })));
+const ForgotPasswordPage = lazy(() => import('./pages/auth/ForgotPasswordPage').then((m) => ({ default: m.ForgotPasswordPage })));
+const ResetPasswordPage = lazy(() => import('./pages/auth/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage })));
+const SetPasswordPage = lazy(() => import('./pages/auth/SetPasswordPage').then((m) => ({ default: m.SetPasswordPage })));
+const VerifyEmailPage = lazy(() => import('./pages/auth/VerifyEmailPage').then((m) => ({ default: m.VerifyEmailPage })));
+const VerifyEmailPromptPage = lazy(() => import('./pages/auth/VerifyEmailPromptPage').then((m) => ({ default: m.VerifyEmailPromptPage })));
+const OAuthConsentPage = lazy(() => import('./pages/auth/OAuthConsentPage').then((m) => ({ default: m.OAuthConsentPage })));
+const DeviceAuthPage = lazy(() => import('./pages/auth/DeviceAuthPage').then((m) => ({ default: m.DeviceAuthPage })));
+const DevMasterDetail = lazy(() => import('./dev/DevMasterDetail').then((m) => ({ default: m.DevMasterDetail })));
+const DevLists = lazy(() => import('./dev/DevLists').then((m) => ({ default: m.DevLists })));
+const DevModal = lazy(() => import('./dev/DevModal').then((m) => ({ default: m.DevModal })));
+const DevLookup = lazy(() => import('./dev/DevLookup').then((m) => ({ default: m.DevLookup })));
 
 const SERVER_URL = import.meta.env.VITE_SERVER_URL || '';
 const AUTH_URL = `${SERVER_URL}/api/v1/auth`;
@@ -316,10 +323,10 @@ export function App() {
               * unauthenticated visitors can reach them. Each page handles
               * its own redirect-once-authenticated logic.
               */}
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/register" element={<RegisterPage />} />
-            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-            <Route path="/reset-password" element={<ResetPasswordPage />} />
+            <Route path="/login" element={<Suspense fallback={<LoadingScreen />}><LoginPage /></Suspense>} />
+            <Route path="/register" element={<Suspense fallback={<LoadingScreen />}><RegisterPage /></Suspense>} />
+            <Route path="/forgot-password" element={<Suspense fallback={<LoadingScreen />}><ForgotPasswordPage /></Suspense>} />
+            <Route path="/reset-password" element={<Suspense fallback={<LoadingScreen />}><ResetPasswordPage /></Suspense>} />
             {/*
               * Set an initial local password after SSO-as-owner entry on a
               * per-environment runtime. Public (session cookie already set by
@@ -327,15 +334,15 @@ export function App() {
               * surfaces — see SetPasswordPage. The cloud auth-proxy redirects
               * here as `/set-password?next=…`.
               */}
-            <Route path="/set-password" element={<SetPasswordPage />} />
-            <Route path="/verify-email" element={<VerifyEmailPage />} />
-            <Route path="/verify-email-prompt" element={<VerifyEmailPromptPage />} />
+            <Route path="/set-password" element={<Suspense fallback={<LoadingScreen />}><SetPasswordPage /></Suspense>} />
+            <Route path="/verify-email" element={<Suspense fallback={<LoadingScreen />}><VerifyEmailPage /></Suspense>} />
+            <Route path="/verify-email-prompt" element={<Suspense fallback={<LoadingScreen />}><VerifyEmailPromptPage /></Suspense>} />
             {/* Public ONLY while the deployment is un-bootstrapped — see
               * SetupRoute. Once an owner exists this is the platform-settings
               * deep link and carries this host's normal auth guard. */}
             <Route path="/setup" element={<SetupRoute />} />
-            <Route path="/oauth/consent" element={<OAuthConsentPage />} />
-            <Route path="/auth/device" element={<DeviceAuthPage />} />
+            <Route path="/oauth/consent" element={<Suspense fallback={<LoadingScreen />}><OAuthConsentPage /></Suspense>} />
+            <Route path="/auth/device" element={<Suspense fallback={<LoadingScreen />}><DeviceAuthPage /></Suspense>} />
             {/*
               * Invitation acceptance — app-shell's `DefaultAcceptInvitationPage`
               * (objectui#3811). This route used to render a console-local thin
@@ -471,25 +478,25 @@ export function App() {
             {/* Dev-only: ADR-0001 master-detail subform verification harness. */}
             <Route path="/dev/master-detail" element={
               <ProtectedRoute>
-                <DevMasterDetail />
+                <Suspense fallback={<LoadingScreen />}><DevMasterDetail /></Suspense>
               </ProtectedRoute>
             } />
             {/* Dev-only: lightweight list primitives (definition-list, repeater). */}
             <Route path="/dev/lists" element={
               <ProtectedRoute>
-                <DevLists />
+                <Suspense fallback={<LoadingScreen />}><DevLists /></Suspense>
               </ProtectedRoute>
             } />
             {/* Dev-only: action modal transport (center/side/bottom/fullscreen). */}
             <Route path="/dev/modal" element={
               <ProtectedRoute>
-                <DevModal />
+                <Suspense fallback={<LoadingScreen />}><DevModal /></Suspense>
               </ProtectedRoute>
             } />
             {/* Dev-only: line-item grid with a lookup cell. */}
             <Route path="/dev/lookup" element={
               <ProtectedRoute>
-                <DevLookup />
+                <Suspense fallback={<LoadingScreen />}><DevLookup /></Suspense>
               </ProtectedRoute>
             } />
             {/* Dev-only: row-action inline-overflow (multiple primary actions). */}
