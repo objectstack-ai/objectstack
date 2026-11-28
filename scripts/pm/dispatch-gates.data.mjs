@@ -1368,7 +1368,7 @@ export const CHANGE_KIND_ROWS = [
     ],
   },
   {
-    kind: "changes FieldSchema's or ObjectSchema's KEY SET (a key added, removed or renamed in either schema or in the protection fields both spread, read from the DIFF against the merge base)",
+    kind: "changes FieldSchema's or ObjectSchema's KEY SET, or one of the nested key sets the same test classifies (InlineGridColumnSchema, ListColumnSchema, ColumnPrefixSchema, ColumnSummaryConfigSchema, or the lookupAutofill pair declared inline in FieldSchema): a key added, removed or renamed in any of them or in the protection fields both top-level schemas spread, read from the DIFF against the merge base",
     matches: 'object-reference-key-set',
     gates: [
       {
@@ -1376,12 +1376,12 @@ export const CHANGE_KIND_ROWS = [
         ciJob: 'Test Core',
         ciRunner: 'set -- pnpm turbo run test',
         ciSubset: 'packages/metadata-core/src/object-schema-fls-references.test.ts',
-        why: "it holds FIELD_REFERENCE_POSITIONS equal to FieldSchema's declared keys, and OBJECT_REFERENCE_POSITIONS equal to ObjectSchema's (less `fields`, the projection itself), both directions, so a key added, removed or renamed in either schema reds it until the field-level-security scrub says whether the key can name another field. It is a metadata-core test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config does NOT alias the spec package, so the test reads the BUILT spec dist and a stale dist answers green for your edit: build the closure first, pnpm --filter '@objectstack/metadata-core^...' build . Repair by classifying the key in the table for its schema (a changeset entry for the package is owed with it)",
+        why: "it holds FIELD_REFERENCE_POSITIONS equal to FieldSchema's declared keys, and OBJECT_REFERENCE_POSITIONS equal to ObjectSchema's (less `fields`, the projection itself), both directions, and five nested tables the same way (INLINE_COLUMN_POSITIONS for the inline grid column, LIST_COLUMN_POSITIONS, COLUMN_PREFIX_POSITIONS and COLUMN_SUMMARY_POSITIONS for the list column and its prefix and summary, LOOKUP_AUTOFILL_PAIR_POSITIONS for a lookupAutofill pair), so a key added, removed or renamed in any of those schemas reds it until the field-level-security scrub says whether the key can name another field. It is a metadata-core test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config does NOT alias the spec package, so the test reads the BUILT spec dist and a stale dist answers green for your edit: build the closure first, pnpm --filter '@objectstack/metadata-core^...' build . Repair by classifying the key in the table for its schema (a changeset entry for the package is owed with it)",
       },
     ],
   },
   {
-    kind: "changes the top-level KEY SET of a metadata type the protocol's property-count pins count (action, agent, app, dashboard, dataset, field, flow, hook, object, page, position, report, skill or tool: a key added, removed or renamed in the type's schema or in the protection fields or override declaration it spreads, read from the DIFF against the merge base)",
+    kind: "changes the top-level KEY SET of a metadata type the protocol's property-count pins count (action, agent, app, dashboard, dataset, field, flow, hook, object, page, position, report, skill or tool: a key added, removed or renamed in the type's schema or in the protection fields or override declaration it spreads), or the member list of the `view` union (an arm added, removed or renamed in VIEW_METADATA_MEMBERS), read from the DIFF against the merge base",
     matches: 'served-type-key-set',
     gates: [
       {
@@ -1389,7 +1389,7 @@ export const CHANGE_KIND_ROWS = [
         ciJob: 'Test Core',
         ciRunner: 'set -- pnpm turbo run test',
         ciSubset: 'packages/metadata-protocol/src/protocol.meta-types-degenerate-derivation.test.ts',
-        why: "its CARD_PROPERTY_COUNTS control counts the top-level properties the protocol serves for thirteen metadata types, and a sibling case counts `action`'s, so a key added to or removed from one of those schemas, or from the protection fields or override declaration they spread, moves a count by one and reds it until the pin is moved with a line naming the key. A rename moves no count, and the row still names the test for one: the question it answers is the key set, read the same way for every pin. It is a metadata-protocol test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config aliases only the sdui-parser, so the spec and six other workspace packages are read from their BUILT dist and a stale one answers for your edit: build the closure first, pnpm --filter '@objectstack/metadata-protocol^...' build . Repair by moving that type's count and its comment line in the test",
+        why: "its CARD_PROPERTY_COUNTS control counts the top-level properties the protocol serves for thirteen metadata types, and a sibling case counts `action`'s, so a key added to or removed from one of those schemas, or from the protection fields or override declaration they spread, moves a count by one and reds it until the pin is moved with a line naming the key; a sibling control holds `view` to a four-arm union, so an arm added to or removed from the union's member record reds it the same way. A rename moves no count, and the row still names the test for one: the question it answers is the key set, read the same way for every pin. It is a metadata-protocol test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config aliases only the sdui-parser, so the spec and six other workspace packages are read from their BUILT dist and a stale one answers for your edit: build the closure first, pnpm --filter '@objectstack/metadata-protocol^...' build . Repair by moving that type's count and its comment line in the test",
       },
     ],
   },
@@ -1402,6 +1402,44 @@ export const CHANGE_KIND_ROWS = [
         ciJob: 'Test UI',
         ciRunner: 'pnpm --dir ui exec vitest run',
         why: "its coverage case holds a maximal report fixture plus a named exclusion list (the protection fields and the override declaration, read from the spec, and two keys named in the test) equal to the top-level properties of ReportSchema's JSON Schema, so a key added, removed or renamed in ReportSchema itself reds it until the key joins the fixture with a valid non-joined value or the exclusions with its reason. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by adding the key to the test's MAXIMAL fixture or to its EXCLUDED set with the reason",
+      },
+    ],
+  },
+  {
+    kind: "changes the KEY SET of a served repeater row the protocol's unauthorable-columns pins hold whole (PageComponentSchema, the `page.regions[].components` row, or DashboardWidgetSchema, the `dashboard.widgets` row: a key added, removed or renamed, tombstones included), or the member list of the `view` union (VIEW_METADATA_MEMBERS), read from the DIFF against the merge base",
+    matches: 'served-row-key-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/metadata-protocol exec vitest run src/protocol.meta-types-unauthorable-columns.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/metadata-protocol/src/protocol.meta-types-unauthorable-columns.test.ts',
+        why: "its control counts the pre-strip `page.regions[].components` row at a fixed number of columns (the live ones plus the two tombstones) and holds the served row equal to a named list of the live ones, holds the `dashboard.widgets` row equal to a named list both before and after the strip, and holds `view` to a four-arm union, so a key added to, removed from or renamed in PageComponentSchema or DashboardWidgetSchema, or an arm added to or removed from the `view` union, reds it until the count or the list moves with the key. It is a metadata-protocol test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config aliases only the sdui-parser, so the spec and the other workspace packages are read from their BUILT dist and a stale one answers for your edit: build the closure first, pnpm --filter '@objectstack/metadata-protocol^...' build . Repair by moving the count or the named column list in the test, with the key",
+      },
+    ],
+  },
+  {
+    kind: "changes DashboardWidgetOptionsSchema's KEY SET (a key added, removed or renamed in the widget options schema, read from the DIFF against the merge base)",
+    matches: 'dashboard-widget-options-key-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/plugin-dashboard/src/__tests__/dashboard-widget-options-census.test.ts',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "its census holds every key DashboardWidgetOptionsSchema declares to the accepted widget option keys (CONSUMED_WIDGET_OPTION_KEYS, from the sdui-parser) and every accepted key back to the schema, both directions, so a key added to or removed from the widget options schema reds it until the renderer accepts the key or stops accepting it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by accepting the key in CONSUMED_WIDGET_OPTION_KEYS (or dropping it there), with the read site that justifies it",
+      },
+    ],
+  },
+  {
+    kind: "changes the KEY SET of DatasourceSchema's inline `pool` block (a key added, removed or renamed in the pool object, read from the DIFF against the merge base)",
+    matches: 'datasource-pool-key-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/service-datasource exec vitest run src/__tests__/datasource-pool-support.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/services/service-datasource/src/__tests__/datasource-pool-support.test.ts',
+        why: "it holds the pool block's declared keys equal to a literal list, in order, and partitions them into the keys the mongodb arm reads and the keys it refuses as unread, so a key added to, removed from or renamed in the pool object reds it until the list and the partition move with it. ⚠ The list is ordered and this row reads a set: a reorder alone also reds it and does not derive this row. It is a service-datasource test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config aliases core, metadata-core, objectql, platform-objects/system and two drivers to source, NOT the spec package, so the test reads the BUILT spec dist and a stale dist answers for your edit: build the closure first, pnpm --filter '@objectstack/service-datasource^...' build . Repair by moving the literal list and classifying the key as read or unread for each driver",
       },
     ],
   },
@@ -1488,6 +1526,30 @@ export const SERVED_KEY_SET_DECLARATIONS = Object.freeze([
   Object.freeze({ type: 'tool', path: 'packages/spec/src/ai/tool.zod.ts', declares: 'ToolSchema', call: 'strictObject', argument: 1 }),
   Object.freeze({ spread: 'MetadataProtectionFields', path: 'packages/spec/src/kernel/metadata-protection.zod.ts', declares: 'MetadataProtectionFields', call: null, argument: 0 }),
   Object.freeze({ spread: 'OverrideDeclarationFields', path: 'packages/spec/src/kernel/override-declaration.zod.ts', declares: 'OverrideDeclarationFields', call: null, argument: 0 }),
+  Object.freeze({ schema: 'InlineGridColumnSchema', path: 'packages/spec/src/data/field.zod.ts', declares: 'InlineGridColumnSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({
+    schema: 'FieldSchema.lookupAutofill',
+    path: 'packages/spec/src/data/field.zod.ts',
+    declares: 'FieldSchema',
+    call: 'strictObject',
+    argument: 1,
+    within: Object.freeze([Object.freeze({ member: 'lookupAutofill', call: 'strictObject', argument: 1 })]),
+  }),
+  Object.freeze({ schema: 'ListColumnSchema', path: 'packages/spec/src/ui/view.zod.ts', declares: 'ListColumnSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'ColumnPrefixSchema', path: 'packages/spec/src/ui/view.zod.ts', declares: 'ColumnPrefixSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'ColumnSummaryConfigSchema', path: 'packages/spec/src/ui/view.zod.ts', declares: 'ColumnSummaryConfigSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'VIEW_METADATA_MEMBERS', path: 'packages/spec/src/ui/view.zod.ts', declares: 'VIEW_METADATA_MEMBERS', call: null, argument: 0 }),
+  Object.freeze({ schema: 'PageComponentSchema', path: 'packages/spec/src/ui/page.zod.ts', declares: 'PageComponentSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'DashboardWidgetSchema', path: 'packages/spec/src/ui/dashboard.zod.ts', declares: 'DashboardWidgetSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'DashboardWidgetOptionsSchema', path: 'packages/spec/src/ui/dashboard.zod.ts', declares: 'DashboardWidgetOptionsSchema', call: 'z.object', argument: 0 }),
+  Object.freeze({
+    schema: 'DatasourceSchema.pool',
+    path: 'packages/spec/src/data/datasource.zod.ts',
+    declares: 'DatasourceSchema',
+    call: 'strictObject',
+    argument: 1,
+    within: Object.freeze([Object.freeze({ member: 'pool', call: 'strictObject', argument: 1 })]),
+  }),
 ]);
 
 /**
@@ -1508,12 +1570,24 @@ export const SERVED_KEY_SET_DECLARATIONS = Object.freeze([
  */
 export const SERVED_KEY_SET_PINS = Object.freeze({
   'field-schema-key-set': Object.freeze({ types: Object.freeze(['field']), throughSpreads: true }),
-  'object-reference-key-set': Object.freeze({ types: Object.freeze(['field', 'object']), throughSpreads: true }),
+  'object-reference-key-set': Object.freeze({
+    types: Object.freeze(['field', 'object']),
+    schemas: Object.freeze(['InlineGridColumnSchema', 'FieldSchema.lookupAutofill', 'ListColumnSchema', 'ColumnPrefixSchema', 'ColumnSummaryConfigSchema']),
+    throughSpreads: true,
+  }),
   'served-type-key-set': Object.freeze({
     types: Object.freeze(['action', 'agent', 'app', 'dashboard', 'dataset', 'field', 'flow', 'hook', 'object', 'page', 'position', 'report', 'skill', 'tool']),
+    schemas: Object.freeze(['VIEW_METADATA_MEMBERS']),
     throughSpreads: true,
   }),
   'report-inspector-key-set': Object.freeze({ types: Object.freeze(['report']), throughSpreads: false }),
+  'served-row-key-set': Object.freeze({
+    types: Object.freeze([]),
+    schemas: Object.freeze(['PageComponentSchema', 'DashboardWidgetSchema', 'VIEW_METADATA_MEMBERS']),
+    throughSpreads: true,
+  }),
+  'dashboard-widget-options-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['DashboardWidgetOptionsSchema']), throughSpreads: true }),
+  'datasource-pool-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['DatasourceSchema.pool']), throughSpreads: true }),
 });
 
 /**
