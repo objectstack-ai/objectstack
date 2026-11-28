@@ -11,9 +11,10 @@
  *   that source (`KnowledgeService.rebuildSource`, trigger `operator`) in the
  *   background and answers once the build has taken the source's lease and
  *   its start is recorded, with the build's record; a build of the source
- *   already running on the node that answers is refused, not doubled, and a
- *   build that does not start (another node holds the source's build) is
- *   refused naming why.
+ *   already running on the node that answers is refused, not doubled. A
+ *   build that does not start (another node holds the source's build, or the
+ *   cluster lock did not answer) answers `ok`, as this action always has, with
+ *   the build's status `not-run` and why.
  * - `index_status` — payload `{}` or `{ "source": "ID" }`. Answers, per
  *   source, what its adapter holds against what the service expects
  *   (`readIndexState`), and the source's sync state (`syncStateOf`): its last
