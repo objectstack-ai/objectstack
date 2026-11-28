@@ -233,6 +233,8 @@ export interface MetadataStore {
 export const MetadataStoreCtx = createContext<MetadataStore | null>(null);
 
 const NO_STORE_SUBSCRIBE = (): (() => void) => () => {};
+/** Joins a reader's types into one dependency; no metadata type name holds it. */
+const TYPES_SEPARATOR = '\u0000';
 
 /**
  * The last selection a reader made: the value it was read from, the selector
@@ -261,11 +263,10 @@ function useStoreSelection<T>(
   // `MetadataCtx`, whose value is new on every provider change.
   const legacy = store ? null : (use(MetadataCtx) ?? NO_METADATA_PROVIDER);
   // `types` is read through its joined key: a caller may pass a new array each render.
-  const typesKey = types ? types.join('\u0000') : null;
-  const typesRef = useRef(types);
-  typesRef.current = types;
+  const typesKey = types ? types.join(TYPES_SEPARATOR) : null;
   const subscribe = useCallback(
-    (listener: () => void) => (store ? store.subscribe(listener, typesKey === null ? undefined : typesRef.current) : NO_STORE_SUBSCRIBE()),
+    (listener: () => void) =>
+      store ? store.subscribe(listener, typesKey === null ? undefined : typesKey.split(TYPES_SEPARATOR)) : NO_STORE_SUBSCRIBE(),
     [store, typesKey],
   );
   const lastRef = useRef<Selection<T> | null>(null);

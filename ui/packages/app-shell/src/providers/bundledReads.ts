@@ -81,7 +81,7 @@ const BUNDLE_STORE_KEYS: readonly string[] = [BUNDLE_STORE_KEY];
 const NO_SUBSCRIBE = (): (() => void) => () => {};
 
 /** The same answer: the same state, and for a hit, the same item. */
-function sameBundledRead(a: BundledRead<any>, b: BundledRead<any>): boolean {
+function sameBundledRead(a: BundledRead<unknown>, b: BundledRead<unknown>): boolean {
   if (a.state !== b.state) return false;
   return a.state !== 'hit' || (b.state === 'hit' && Object.is(a.value, b.value));
 }
