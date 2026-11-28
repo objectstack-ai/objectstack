@@ -139,6 +139,7 @@ import { ProtocolCheckSkippedNote } from '../../console/marketplace/ProtocolChec
 import type { InstalledPackageAtEitherStage } from '@objectstack/spec/api-assembled';
 import type { PackagePublishResult } from '@objectstack/spec/system';
 import { studioHomePath } from '../studio-design/studioAddress.js';
+import { LooseItemsBanner } from './LooseItemsBanner.js';
 import { PackageCustomizationsPanel } from '../studio-design/PackageCustomizationsPanel.js';
 import { isCustomizationPackage } from '@objectstack/spec/kernel';
 import {
@@ -2053,6 +2054,10 @@ export function PackagesPage() {
           {t('engine.packages.installedApps.updatesUnavailable', locale)}
         </p>
       )}
+
+      {/* objectstack#38150 — the items of this environment that belong to no
+          package, counted per type, each a link to its "Loose" list. */}
+      <LooseItemsBanner locale={locale} />
 
       {importMsg && (
         <div

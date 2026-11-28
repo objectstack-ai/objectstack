@@ -31,7 +31,11 @@ import { compareChangedAt } from './listChangedAt.js';
 
 /** The search text. */
 export const LIST_QUERY_PARAM = 'q';
-/** The source filter: `artifact` or `runtime`; absent = every source. */
+/**
+ * The source filter: `artifact`, `runtime` or `loose`; absent = every source.
+ * `loose` (objectstack#38150) is offered on the cross-package leg only: the
+ * rows bound to no package, read by `isPackageLessItem` exactly.
+ */
 export const LIST_SOURCE_PARAM = 'source';
 /** "Only customizations": `1`; absent = off. */
 export const LIST_CUSTOMIZED_PARAM = 'customized';
@@ -49,7 +53,10 @@ export const LIST_STATE_PARAMS: readonly string[] = [
   LIST_SORT_PARAM,
 ];
 
-export type ListSourceFilter = 'all' | 'artifact' | 'runtime';
+export type ListSourceFilter = 'all' | 'artifact' | 'runtime' | 'loose';
+
+/** The source filter's value for the loose rows (objectstack#38150). */
+export const LIST_LOOSE_SOURCE = 'loose';
 export type ListStatusFilter = 'all' | 'active' | 'inactive';
 
 /**
@@ -116,7 +123,7 @@ export function decodeListState(params: URLSearchParams): MetadataListState {
   const status = params.get(LIST_STATUS_PARAM);
   return {
     query: params.get(LIST_QUERY_PARAM) ?? '',
-    source: source === 'artifact' || source === 'runtime' ? source : 'all',
+    source: source === 'artifact' || source === 'runtime' || source === LIST_LOOSE_SOURCE ? source : 'all',
     customizedOnly: params.get(LIST_CUSTOMIZED_PARAM) === '1',
     status: status === 'active' || status === 'inactive' ? status : 'all',
     sort: decodeListSort(params.get(LIST_SORT_PARAM)),
@@ -167,6 +174,12 @@ export interface ListRowReader<R> {
   matches(row: R, query: string): boolean;
   /** Where the row comes from. */
   source(row: R): 'artifact' | 'runtime';
+  /**
+   * The "Loose" source value is offered (objectstack#38150, the cross-package
+   * leg): is the row bound to no package? Absent, `source=loose` is not
+   * offered and reads as every source, as an unoffered filter does.
+   */
+  loose?: (row: R) => boolean;
   /** "Only customizations" is offered: is the row a customization? */
   customized?: (row: R) => boolean;
   /**
@@ -219,7 +232,9 @@ export function applyListState<R>(
   const collator = collatorFor(locale);
   const kept = rows.filter((row) => {
     if (state.query && !read.matches(row, state.query)) return false;
-    if (state.source !== 'all' && read.source(row) !== state.source) return false;
+    if (state.source === LIST_LOOSE_SOURCE) {
+      if (read.loose && !read.loose(row)) return false;
+    } else if (state.source !== 'all' && read.source(row) !== state.source) return false;
     if (state.customizedOnly && read.customized && !read.customized(row)) return false;
     if (state.status !== 'all' && read.active) {
       const active = read.active(row);
