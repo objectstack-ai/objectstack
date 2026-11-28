@@ -1,26 +1,44 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * 概览 Overview — the open package's own page, the menu's first entry
- * (objectstack#37454; ADR-0084, amended 2026-11-26, § 概览 Overview). It is
- * drawn in the frame an item's page has, the item header and its tab row
- * (`StudioItemHeader`), so a package opens like anything else Studio opens.
- *
- * This is the first phase's thin build:
+ * 概览 Overview — the open package's own page, the menu's first entry and where
+ * opening a package lands (objectstack#37454, objectstack#37958; ADR-0084,
+ * § 概览 Overview, amended 2026-11-26 and 2026-11-28). It is drawn in the frame
+ * an item's page has, the item header and its tab row (`StudioItemHeader`), so
+ * a package opens like anything else Studio opens.
  *
  *  - **The header**: the package's name; a chip that reads 系统自带 (read-only,
  *    with a lock) or 可写, from the server's writable verdict; a chip that reads
- *    使用中 or 已停用, from the row's `enabled`; the description; and the ⋯
- *    package menu (`StudioPackageMenu`), moved here from the top bar with its
- *    six rows as they were. Disable, enable and delete stay in Setup →
- *    Packages (question 1, ruled B): the menu's last row leads there.
+ *    使用中 or 已停用, from the row's `enabled`; the description; Export, a
+ *    button of its own; and the ⋯ package menu (`StudioPackageMenu`), which
+ *    holds what is left: edit info, duplicate, adopt loose items and Manage in
+ *    Setup. Disable, enable and delete stay in Setup → Packages (question 1,
+ *    ruled B): the menu's last row leads there.
  *  - **信息 Info**: the business fields, read-only — name, description,
  *    source, version, the package's app — with the technical ones (id,
  *    namespace, type) folded away.
  *  - **待发布 Pending**: the changes panel that exists (`DraftChangesPanel`),
  *    drawn in place, with its Publish. The host hands it in, wired to the same
  *    publish the top bar's Publish runs, so a publish from here is that
- *    publish. Its count is the tab's badge and the menu row's.
+ *    publish. Its count is the tab's badge.
+ *  - **发布历史 Publish history**: the package's publishes, newest first, read
+ *    from the commit list the build timeline reads (`fetchCommits`), and
+ *    "Revert to last publish" with the confirmation it has always had. A list
+ *    and that one revert, nothing more: an entry has no revert of its own here.
+ *
+ * **What Export, the history and the revert act on.** A read-only package's
+ * changes are held by its paired `<base>.custom` package (ADR-0146). Where the
+ * open package has that pair, all three act on the pair, the package Pending
+ * and Publish already act on: Export downloads the pair and says so ("Export
+ * customizations of <name>"), the history lists the pair's publishes, and the
+ * revert discards the pair's pending changes. With no pair they act on the
+ * open package. The revert is greyed only where nothing can be published (a
+ * read-only package with no pair) or nothing is pending.
+ *
+ * **Read-only, said to everyone** (objectstack#37687). Where nothing can be
+ * published here, the Pending tab says why in words on the page, and the tab
+ * carries the same sentence as its accessible description; the greyed revert
+ * names its reason the same way. Neither is a tooltip alone.
  *
  * ⛔ There is no `package` metadata type: everything here is read through the
  * package REST surface, the listed row of `GET /api/v1/packages`
@@ -28,17 +46,36 @@
  * Nothing is guessed: a row with no boolean `enabled` draws no 使用中 / 已停用
  * chip, and an unknown writable verdict draws no 系统自带 / 可写 chip.
  *
- * The open tab is the address's (`?tab=pending`, `studioPackageOverviewPath`),
- * so the menu's badge can lead straight to Pending.
+ * ⛔ Every request and dialog is the development face's own
+ * (`metadata-admin/packageActions.tsx`); the revert's confirmation is the one
+ * the ⋯ menu drew until objectstack#37958, moved here, never a second copy.
+ *
+ * The open tab is the address's (`?tab=pending`, `?tab=history`;
+ * `studioPackageOverviewPath`), so the menu's badge can lead straight to
+ * Pending.
  */
 
 import * as React from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ChevronRight, Loader2, Lock, Package } from 'lucide-react';
-import { cn } from '@object-ui/components';
+import { toast } from 'sonner';
+import { ChevronRight, Download, Loader2, Lock, Package, Undo2 } from 'lucide-react';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  cn,
+} from '@object-ui/components';
+import { fetchCommits, isCommitStoreUnreachable, type CommitEntry } from '../../preview/commitHistory.js';
 import { AppMark, type AppMarkApp } from '../../layout/AppMark.js';
 import { navItemLabelText } from '../metadata-admin/previews/navItemLabel.js';
 import { t, tFormat } from '../metadata-admin/i18n.js';
+import { formatChangedAt } from '../metadata-admin/listChangedAt.js';
+import { exportPackageFile, revertPackage } from '../metadata-admin/packageActions.js';
 import { StudioItemHeader, StudioTab } from './StudioItemHeader.js';
 import { STUDIO_KIND_CHIP } from './studio-tokens.js';
 import { fetchListedPackageManifests, type ListedPackageManifest } from './packages-io.js';
@@ -55,19 +92,34 @@ export interface StudioPackageOverviewPageProps {
   packageName: string;
   /** The server's writable verdict; `null` / `undefined` while unknown draws no 系统自带 / 可写 chip. */
   writable: boolean | null | undefined;
+  /**
+   * The open package's paired `<base>.custom` package, or `null` where it has
+   * none. Export, the publish history and the revert act on it where it is
+   * there, as Pending and Publish do.
+   */
+  pairId: string | null;
+  /** True where nothing can be published here: a read-only package with no pair. */
+  publishReadOnly: boolean;
+  /** Whether the person may run the package's actions (`manage_metadata`): Export and the revert are drawn only then. */
+  canManage: boolean;
   /** The package's published apps (the Info tab's 打开应用 row opens the first). */
   apps: readonly StudioAppTarget[];
   /** The package's app, for the header's logo; `null` draws the package glyph. */
   app: AppMarkApp | null;
-  /** The open package's pending drafts, as the top bar counts them; `null` while unknown. */
+  /**
+   * The pending drafts of what Pending and Publish act on (the pair's where
+   * there is one), as the top bar counts them; `null` while unknown.
+   */
   pendingCount: number | null;
   locale: string;
   /** The ⋯ package menu, or `null` where the person may not use it. */
   menu: React.ReactNode;
   /** The Pending tab's body: the changes panel, in place. Rendered only while that tab is open. */
   pending: React.ReactNode;
-  /** Changes whenever the package may have changed (a publish, a revert, a rename): the row is read again. */
+  /** Changes whenever the package may have changed (a publish, a revert, a rename): the row and the history are read again. */
   refreshKey: unknown;
+  /** A revert changed what the package holds: the host re-reads it. */
+  onChanged: () => void;
   /** The surface's unsaved-work veto: return false to stay. */
   beforeNavigate: () => boolean;
   navigate: (path: string) => void;
@@ -96,10 +148,56 @@ function useListedRow(packageId: string, refreshKey: unknown): RowRead {
 
 const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
 
+type HistoryRead =
+  | { state: 'loading' }
+  | { state: 'failed'; error: string; unreachable: boolean }
+  | { state: 'read'; commits: CommitEntry[] };
+
+/**
+ * The publishes of `target`, newest first as the server lists them. Read while
+ * `enabled` (the history tab is open) and again whenever `refreshKey` changes;
+ * a list already read stays on screen during the re-read.
+ */
+function usePublishHistory(target: string, refreshKey: unknown, enabled: boolean): HistoryRead {
+  const [read, setRead] = React.useState<{ target: string; read: HistoryRead } | null>(null);
+  React.useEffect(() => {
+    if (!enabled) return;
+    let cancelled = false;
+    fetchCommits(target).then(
+      (commits) => {
+        if (!cancelled) setRead({ target, read: { state: 'read', commits } });
+      },
+      (e: unknown) => {
+        if (cancelled) return;
+        const error = e instanceof Error ? e.message : String(e);
+        setRead({ target, read: { state: 'failed', error, unreachable: isCommitStoreUnreachable(e) } });
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [target, refreshKey, enabled]);
+  // Another package's answer is never shown as this one's.
+  return read !== null && read.target === target ? read.read : { state: 'loading' };
+}
+
+type Busy = 'export' | 'revert' | null;
+
+const failureText = (e: unknown, locale: string): string =>
+  e instanceof Error && e.message ? e.message : t('engine.packages.detail.actionFailed', locale);
+
+/** A labelled button of the page: the header's Export, the history's revert. */
+const OVERVIEW_BUTTON =
+  'inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border bg-background px-2.5 text-xs font-medium text-foreground hover:bg-muted ' +
+  'disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
+
 export function StudioPackageOverviewPage({
   packageId,
   packageName,
   writable,
+  pairId,
+  publishReadOnly,
+  canManage,
   apps,
   app,
   pendingCount,
@@ -107,6 +205,7 @@ export function StudioPackageOverviewPage({
   menu,
   pending,
   refreshKey,
+  onChanged,
   beforeNavigate,
   navigate,
 }: StudioPackageOverviewPageProps): React.ReactElement {
@@ -132,6 +231,64 @@ export function StudioPackageOverviewPage({
   const notSet = t('engine.studio.overview.notSet', locale);
   const readOnly = writable === false;
   const shownPending = typeof pendingCount === 'number' && pendingCount > 0 ? pendingCount : null;
+
+  // objectstack#37958 (ADR-0084, amended 2026-11-28) — what Export, the publish
+  // history and the revert act on: the package's pair where it has one, the
+  // package Pending and Publish act on; else the open package.
+  const actionTarget = pairId ?? packageId;
+  const history = usePublishHistory(actionTarget, refreshKey, tab === 'history');
+  const [busy, setBusy] = React.useState<Busy>(null);
+  const [revertOpen, setRevertOpen] = React.useState(false);
+  const ids = React.useId();
+  const readOnlyReason = t('engine.studio.pkg.readonlyHint', locale);
+  // Greyed where nothing can be published here, or nothing is pending. A count
+  // the surface has not learned yet greys nothing: the server answers.
+  const revertReason = publishReadOnly
+    ? readOnlyReason
+    : pendingCount === 0
+      ? t('engine.studio.packageMenu.noChanges', locale)
+      : null;
+  const revertReasonId = `${ids}-revert-reason`;
+  const pendingReasonId = `${ids}-pending-reason`;
+
+  /** One action from start to answer: busy while it runs, a toast with its answer. */
+  async function run(action: Exclude<Busy, null>, fn: () => Promise<string>) {
+    setBusy(action);
+    try {
+      toast.success(await fn());
+    } catch (e) {
+      toast.error(failureText(e, locale));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const exportLabel =
+    pairId !== null
+      ? tFormat('engine.studio.overview.exportCustomizations', locale, { name: packageName })
+      : t('engine.packages.detail.export', locale);
+  const exportButton = canManage ? (
+    <button
+      type="button"
+      data-testid="studio-overview-export"
+      data-target={actionTarget}
+      disabled={busy !== null}
+      title={exportLabel}
+      onClick={() =>
+        void run('export', async () => {
+          await exportPackageFile(actionTarget);
+          return t('engine.packages.detail.exported', locale);
+        })
+      }
+      className={OVERVIEW_BUTTON}
+    >
+      <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      {/* On a narrow title row the label leaves the row and stays the button's name. */}
+      <span className="sr-only @min-[560px]:not-sr-only">
+        <span className="block max-w-[16rem] truncate">{exportLabel}</span>
+      </span>
+    </button>
+  ) : null;
 
   const chips = (
     <>
@@ -163,9 +320,23 @@ export function StudioPackageOverviewPage({
   );
 
   const tabLabel = (id: StudioOverviewTab) =>
-    t(id === 'info' ? 'engine.studio.overview.tab.info' : 'engine.studio.overview.tab.pending', locale);
+    t(
+      id === 'info'
+        ? 'engine.studio.overview.tab.info'
+        : id === 'pending'
+          ? 'engine.studio.overview.tab.pending'
+          : 'engine.studio.overview.tab.history',
+      locale,
+    );
   const tabs = STUDIO_OVERVIEW_TABS.map((id) => (
-    <StudioTab key={id} active={tab === id} onClick={() => openTab(id)} data-testid={`studio-overview-tab-${id}`}>
+    <StudioTab
+      key={id}
+      active={tab === id}
+      onClick={() => openTab(id)}
+      data-testid={`studio-overview-tab-${id}`}
+      // objectstack#37687 — why nothing can be published here, said with the tab.
+      aria-describedby={id === 'pending' && publishReadOnly ? pendingReasonId : undefined}
+    >
       {tabLabel(id)}
       {id === 'pending' && shownPending !== null && (
         <span
@@ -255,6 +426,128 @@ export function StudioPackageOverviewPage({
     </section>
   );
 
+  const historyTitleId = `${ids}-history-title`;
+  const historyBody = (
+    <section
+      data-testid="studio-overview-history"
+      data-target={actionTarget}
+      aria-labelledby={historyTitleId}
+      className="max-w-3xl rounded-lg border bg-card px-5 py-4"
+    >
+      <div className="flex flex-wrap items-start gap-x-4 gap-y-2 pb-3">
+        <div className="min-w-0 flex-1 basis-64">
+          <h2 id={historyTitleId} className="text-sm font-semibold">
+            {t('engine.studio.overview.tab.history', locale)}
+          </h2>
+          <p className="mt-0.5 text-sm text-muted-foreground" data-testid="studio-overview-history-note">
+            {pairId !== null
+              ? tFormat('engine.studio.overview.history.noteCustomizations', locale, { name: packageName })
+              : t('engine.studio.overview.history.note', locale)}
+          </p>
+        </div>
+        {canManage && (
+          <div className="flex min-w-0 flex-col items-end gap-1">
+            {/* `aria-disabled`, never `disabled`: the greyed button keeps its
+                place in the tab order, so its reason is reached and read. */}
+            <button
+              type="button"
+              data-testid="studio-overview-revert"
+              data-target={actionTarget}
+              aria-disabled={revertReason !== null || busy !== null ? true : undefined}
+              aria-describedby={revertReason !== null ? revertReasonId : undefined}
+              onClick={() => {
+                if (revertReason === null && busy === null) setRevertOpen(true);
+              }}
+              className={OVERVIEW_BUTTON}
+            >
+              <Undo2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              {t('engine.studio.packageMenu.revert', locale)}
+            </button>
+            {revertReason !== null && (
+              <p id={revertReasonId} data-testid="studio-overview-revert-reason" className="max-w-xs text-right text-xs text-muted-foreground">
+                {revertReason}
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+      {history.state === 'loading' ? (
+        <p role="status" className="flex items-center gap-2 border-t py-3 text-sm text-muted-foreground" data-testid="studio-overview-history-loading">
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+          <span className="sr-only">{t('engine.studio.overview.history.loading', locale)}</span>
+        </p>
+      ) : history.state === 'failed' ? (
+        <p role="alert" className="border-t py-3 text-sm text-destructive" data-testid="studio-overview-history-failed">
+          {history.unreachable
+            ? t('engine.studio.overview.history.unreachable', locale)
+            : tFormat('engine.studio.overview.history.loadFailed', locale, { error: history.error })}
+        </p>
+      ) : history.commits.length === 0 ? (
+        <p className="border-t py-3 text-sm text-muted-foreground" data-testid="studio-overview-history-empty">
+          {t('engine.studio.overview.history.empty', locale)}
+        </p>
+      ) : (
+        <ol data-testid="studio-overview-history-list">
+          {history.commits.map((commit) => {
+            const when = formatChangedAt(commit.createdAt, locale);
+            return (
+              <li
+                key={commit.id}
+                data-testid="studio-overview-history-entry"
+                data-operation={commit.operation}
+                className="border-t py-2.5 text-sm"
+              >
+                <p className="flex min-w-0 items-baseline gap-2">
+                  <span className="shrink-0 font-medium">
+                    {t(
+                      commit.operation === 'revert'
+                        ? 'engine.studio.overview.history.undone'
+                        : 'engine.studio.overview.history.published',
+                      locale,
+                    )}
+                  </span>
+                  {commit.message && (
+                    <span className="min-w-0 truncate text-muted-foreground" title={commit.message}>
+                      {commit.message}
+                    </span>
+                  )}
+                </p>
+                <p className="mt-0.5 flex flex-wrap gap-x-2 text-xs text-muted-foreground">
+                  {when !== null && <time dateTime={commit.createdAt}>{when}</time>}
+                  <span>
+                    {tFormat(
+                      commit.itemCount === 1
+                        ? 'engine.studio.overview.history.itemsOne'
+                        : 'engine.studio.overview.history.items',
+                      locale,
+                      { count: commit.itemCount },
+                    )}
+                  </span>
+                  {commit.actor && <span>{commit.actor}</span>}
+                </p>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </section>
+  );
+
+  // objectstack#37687 — why nothing can be published here. One element holds
+  // the sentence the Pending tab is described by: the visible line of the
+  // Pending tab while it is open, else a hidden one.
+  const pendingReason =
+    publishReadOnly && tab === 'pending' ? (
+      <p
+        id={pendingReasonId}
+        data-testid="studio-overview-pending-readonly"
+        className="flex max-w-3xl items-start gap-1.5 px-4 pb-3 text-sm text-muted-foreground"
+      >
+        <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span>{readOnlyReason}</span>
+      </p>
+    ) : null;
+
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="studio-package-overview" data-tab={tab}>
       <StudioItemHeader
@@ -265,21 +558,61 @@ export function StudioPackageOverviewPage({
         titleProps={{ 'data-testid': 'studio-overview-title' }}
         chips={chips}
         note={description ? <span data-testid="studio-overview-description">{description}</span> : undefined}
-        actions={menu ?? undefined}
+        actions={
+          exportButton || menu ? (
+            <>
+              {exportButton}
+              {menu}
+            </>
+          ) : undefined
+        }
         tabs={tabs}
       />
+      {publishReadOnly && tab !== 'pending' && (
+        <span id={pendingReasonId} hidden>
+          {readOnlyReason}
+        </span>
+      )}
       <div className="min-h-0 flex-1 overflow-y-auto">
         {tab === 'info' ? (
           <div className="px-6 py-5">{info}</div>
+        ) : tab === 'history' ? (
+          <div className="px-6 py-5">{historyBody}</div>
         ) : (
           <div className="flex min-h-full flex-col py-4" data-testid="studio-overview-pending">
             <p className="max-w-3xl px-4 pb-3 text-sm text-foreground" data-testid="studio-overview-pending-note">
               {t('engine.studio.overview.pendingNote', locale)}
             </p>
+            {pendingReason}
             {pending}
           </div>
         )}
       </div>
+
+      <AlertDialog open={revertOpen} onOpenChange={setRevertOpen}>
+        <AlertDialogContent data-testid="studio-overview-revert-dialog">
+          <AlertDialogHeader>
+            <AlertDialogTitle>{tFormat('engine.studio.packageMenu.revertTitle', locale, { name: packageName })}</AlertDialogTitle>
+            <AlertDialogDescription>{t('engine.studio.packageMenu.revertDescription', locale)}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel data-testid="studio-overview-revert-cancel">{t('engine.cancel', locale)}</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              data-testid="studio-overview-revert-confirm"
+              onClick={() =>
+                void run('revert', async () => {
+                  await revertPackage(actionTarget);
+                  onChanged();
+                  return t('engine.packages.detail.reverted', locale);
+                })
+              }
+            >
+              {t('engine.packages.detail.revert', locale)}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

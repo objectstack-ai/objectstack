@@ -22,8 +22,25 @@
  *     loading state (announced) comes before its failure, which comes before
  *     the fields.
  *
+ * objectstack#37958 — the full page (ADR-0084, amended 2026-11-28), pinned in
+ * its own blocks at the end of this file:
+ *
+ *  6. Export is a button of the header; the ⋯ menu holds neither it nor the
+ *     revert.
+ *  7. 发布历史 Publish history: the package's publishes, newest first, and
+ *     "Revert to last publish" with its confirmation; a list and that one
+ *     revert, no revert per entry.
+ *  8. A read-only package with a `<base>.custom` pair: Export, the history and
+ *     the revert all act on the pair, the package Pending and Publish act on.
+ *     The revert is greyed only where nothing can be published or nothing is
+ *     pending.
+ *  9. objectstack#37687 — where nothing can be published, the Pending tab says
+ *     why in words and as its accessible description, and the greyed revert
+ *     names its reason the same way.
+ *
  * The REAL `StudioDesignSurface`, metadata client and permission provider over
- * a fetch stub serving the package list and the package's drafts.
+ * a fetch stub serving the package list, the package's drafts, its publishes
+ * and its export and revert doors, recording every request to a package door.
  * `DraftChangesPanel` is a probe recording each mount's props, so the two
  * doors' wiring is compared prop by prop; the panel's embedded drawing has its
  * own pins (`../../preview/__tests__/DraftChangesPanel.posture-12517.test.tsx`).
@@ -70,15 +87,19 @@ vi.mock('../../preview/DraftChangesPanel', () => ({
   },
 }));
 
+import { toast } from 'sonner';
 import { StudioDesignSurface } from './StudioDesignSurface';
 import { StudioPillarRedirect } from './StudioPillarRedirect';
 import { t, tFormat } from '../metadata-admin/i18n';
+import { formatChangedAt } from '../metadata-admin/listChangedAt';
 import { STUDIO_PACKAGE_MENU_ITEMS } from './StudioPackageMenu';
-import { StudioPackageOverviewPage } from './StudioPackageOverviewPage';
+import { StudioPackageOverviewPage, type StudioPackageOverviewPageProps } from './StudioPackageOverviewPage';
 import { studioOrgScopePath } from './studioScope';
 
 const OWN = 'com.example.sales';
 const INSTALLED = 'com.vendor.crm';
+/** The installed package's paired customization package, listed only by the cases that say so. */
+const PAIR = 'com.vendor.crm.custom';
 const PAUSED = 'com.example.paused';
 
 window.matchMedia = ((query: string) => ({
@@ -127,26 +148,62 @@ const PACKAGE_LIST = {
   ],
 };
 
+/** The pair's listed row: a read-only base has a pair once this is served. */
+const PAIR_ROW = {
+  manifest: { id: PAIR, name: 'Vendor CRM customizations', namespace: 'vcrm_custom', version: '0.0.1', type: 'module' },
+  writable: true,
+  enabled: true,
+  source: 'authored',
+};
+
 /** Each package's pending drafts. */
 let drafts: Record<string, Array<{ type: string; name: string }>> = {};
+/** The rows `GET /api/v1/packages` serves. */
+let listed: unknown[] = PACKAGE_LIST.data;
+/** Each package's publishes, newest first; a function answers the request itself. */
+let commits: Record<string, unknown[] | (() => Response)> = {};
+/** Every request to a package door (`/api/v1/packages/<id>/…`), in order: `METHOD path`. */
+let doors: string[] = [];
 
 beforeEach(() => {
   localeFixture = 'en-US';
   panels.sheet = null;
   panels.embedded = null;
   drafts = { [OWN]: [{ type: 'object', name: 'sales_lead' }, { type: 'flow', name: 'notify' }] };
+  listed = PACKAGE_LIST.data;
+  commits = {};
+  doors = [];
+  vi.mocked(toast.success).mockClear();
+  vi.mocked(toast.error).mockClear();
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (input: unknown) => {
+    vi.fn(async (input: unknown, init?: RequestInit) => {
       const url = new URL(String(input), 'http://localhost');
       const path = url.pathname;
-      if (path === '/api/v1/packages') return json(PACKAGE_LIST);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (path === '/api/v1/packages') return json({ success: true, data: listed });
+      const door = /^\/api\/v1\/packages\/([^/]+)\/(commits|export|revert)$/.exec(path);
+      if (door) {
+        const [, id, verb] = door;
+        doors.push(`${method} ${path}`);
+        if (verb === 'commits') {
+          const served = commits[id] ?? [];
+          return typeof served === 'function' ? served() : json({ success: true, data: { commits: served } });
+        }
+        if (verb === 'export') return json({ success: true, data: { manifest: { id } } });
+        // A revert drops the package's pending drafts.
+        drafts = { ...drafts, [id]: [] };
+        return json({ success: true, data: { success: true } });
+      }
       if (path === '/api/v1/meta/_drafts') return json({ drafts: drafts[url.searchParams.get('package') ?? ''] ?? [] });
       if (path.endsWith('/layers')) return json({ code: null, overlay: null, overlayScope: null, effective: null });
       if (/^\/api\/v1\/meta\/[^/]+\/[^/]+$/.test(path)) return json({}, 404);
       return json([]);
     }) as unknown as typeof fetch,
   );
+  // Export downloads a file: the browser half is stubbed, the request is real.
+  URL.createObjectURL = vi.fn(() => 'blob:export');
+  URL.revokeObjectURL = vi.fn();
 });
 
 afterEach(() => {
@@ -252,7 +309,7 @@ describe('the overview header: name, two chips, the description, and the ⋯ men
     await waitFor(() => expect(within(overviewHeader()).getByTestId('studio-overview-chip-access')).toHaveTextContent('可写'));
   });
 
-  it('the ⋯ menu is in the header with its six rows; the left column draws none', async () => {
+  it('the ⋯ menu is in the header with its rows; the left column draws none', async () => {
     renderAt(`/studio/${OWN}/overview`);
     await overviewRead('Sales');
     const trigger = await within(overviewHeader()).findByTestId('studio-package-menu', undefined, { timeout: 8000 });
@@ -358,13 +415,16 @@ describe('the Pending tab: the changes panel in place, wired as the top bar’s 
 // ---------------------------------------------------------------------------
 
 /** The page alone, with its address printed outside it. */
-function renderPage(entry = `/studio/${OWN}/overview`) {
+function renderPage(entry = `/studio/${OWN}/overview`, props: Partial<StudioPackageOverviewPageProps> = {}) {
   return render(
     <MemoryRouter initialEntries={[entry]}>
       <StudioPackageOverviewPage
         packageId={OWN}
         packageName="Sales"
         writable
+        pairId={null}
+        publishReadOnly={false}
+        canManage
         apps={[]}
         app={null}
         pendingCount={null}
@@ -372,8 +432,10 @@ function renderPage(entry = `/studio/${OWN}/overview`) {
         menu={null}
         pending={null}
         refreshKey={0}
+        onChanged={() => {}}
         beforeNavigate={() => true}
         navigate={() => {}}
+        {...props}
       />
       <Where />
     </MemoryRouter>,
@@ -461,5 +523,382 @@ describe('the overview\'s branch order (objectstack#37454)', () => {
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(studioOrgScopePath()), { timeout: 8000 });
     expect(screen.queryByTestId('studio-package-overview')).toBeNull();
     expect(screen.queryByTestId('studio-package-menu')).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 6. objectstack#37958 — Export is the header's own button
+// ---------------------------------------------------------------------------
+
+const exportButton = () => within(overviewHeader()).getByTestId('studio-overview-export');
+/** The package doors asked so far, without the history's reads. */
+const doorsBut = (verb: string) => doors.filter((d) => !d.endsWith(`/${verb}`));
+
+/** The header has the package's name (the Info card is not drawn on another tab). */
+async function headerNamed(name: string) {
+  await waitFor(() => expect(within(overviewHeader()).getByTestId('studio-overview-title')).toHaveTextContent(name), { timeout: 8000 });
+}
+
+async function openMenu(): Promise<HTMLElement> {
+  const trigger = await within(overviewHeader()).findByTestId('studio-package-menu', undefined, { timeout: 8000 });
+  fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: 'mouse' });
+  return screen.findByTestId('studio-package-menu-content');
+}
+
+describe('Export is a button of the overview header, and has left the ⋯ menu with the revert (objectstack#37958)', () => {
+  it.each([
+    ['en-US', 'Export'],
+    ['zh-CN', '导出'],
+  ] as const)('%s: named %s, before the ⋯ menu; it reads the open package’s export door and downloads the file', async (locale, name) => {
+    localeFixture = locale;
+    renderAt(`/studio/${OWN}/overview`);
+    await overviewRead('Sales');
+    const button = await within(overviewHeader()).findByRole('button', { name }, { timeout: 8000 });
+    expect(button).toBe(exportButton());
+    expect(button).toHaveAttribute('data-target', OWN);
+    const titleRow = within(overviewHeader()).getByTestId('studio-overview-title').parentElement!;
+    const order = [...titleRow.querySelectorAll('[data-testid]')].map((n) => n.getAttribute('data-testid'));
+    expect(order.indexOf('studio-overview-export')).toBeGreaterThan(order.indexOf('studio-overview-title'));
+    expect(order.indexOf('studio-package-menu')).toBeGreaterThan(order.indexOf('studio-overview-export'));
+
+    fireEvent.click(button);
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(t('engine.packages.detail.exported', locale)));
+    expect(doors).toEqual([`GET /api/v1/packages/${OWN}/export`]);
+    expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
+  });
+
+  it('the ⋯ menu holds edit info, duplicate, adopt loose items and Manage in Setup: no export row, no revert row', async () => {
+    renderAt(`/studio/${OWN}/overview`);
+    await overviewRead('Sales');
+    const content = await openMenu();
+    expect(within(content).getAllByRole('menuitem').map((i) => i.getAttribute('data-testid'))).toEqual([
+      'studio-package-menu-edit',
+      'studio-package-menu-duplicate',
+      'studio-package-menu-adopt',
+      'studio-package-menu-manage',
+    ]);
+    expect(within(content).queryByText(t('engine.packages.detail.export', 'en-US'))).toBeNull();
+    expect(within(content).queryByText(t('engine.studio.packageMenu.revert', 'en-US'))).toBeNull();
+  });
+
+  it('CONTROL: a user without manage_metadata gets neither Export nor the revert; the history is still listed', async () => {
+    commits = { [OWN]: [{ id: 'c1', operation: 'apply', itemCount: 2, createdAt: '2026-11-20T08:00:00.000Z' }] };
+    renderAt(`/studio/${OWN}/overview?tab=history`, STUDIO_ONLY);
+    await headerNamed('Sales');
+    expect(await screen.findAllByTestId('studio-overview-history-entry', undefined, { timeout: 8000 })).toHaveLength(1);
+    expect(screen.queryByTestId('studio-overview-export')).toBeNull();
+    expect(screen.queryByTestId('studio-overview-revert')).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 7. objectstack#37958 — 发布历史 Publish history
+// ---------------------------------------------------------------------------
+
+const PUBLISHES = [
+  { id: 'c3', operation: 'apply', message: 'Add the renewal flow', actor: 'ada@example.com', itemCount: 3, createdAt: '2026-11-27T09:30:00.000Z' },
+  { id: 'c2', operation: 'revert', itemCount: 1, createdAt: '2026-11-25T14:00:00.000Z' },
+  { id: 'c1', operation: 'apply', itemCount: 1, createdAt: '2026-11-20T08:00:00.000Z' },
+];
+
+const revertButton = (locale: string = 'en-US') => screen.getByRole('button', { name: t('engine.studio.packageMenu.revert', locale) });
+const historyEntries = () => screen.findAllByTestId('studio-overview-history-entry', undefined, { timeout: 8000 });
+
+describe('the Publish history tab: the package’s publishes and one revert (objectstack#37958)', () => {
+  it.each([
+    ['en-US', 'Publish history'],
+    ['zh-CN', '发布历史'],
+  ] as const)('%s: the third tab, named %s; opening it puts `?tab=history` in the address', async (locale, name) => {
+    localeFixture = locale;
+    renderAt(`/studio/${OWN}/overview`);
+    await overviewRead('Sales');
+    const tabIds = [...overviewHeader().querySelectorAll('button[data-testid^="studio-overview-tab-"]')].map((b) =>
+      b.getAttribute('data-testid'),
+    );
+    expect(tabIds).toEqual(['studio-overview-tab-info', 'studio-overview-tab-pending', 'studio-overview-tab-history']);
+    const tab = within(overviewHeader()).getByRole('button', { name });
+    expect(tab).toBe(screen.getByTestId('studio-overview-tab-history'));
+    // Read only once it is open.
+    expect(doors).toEqual([]);
+    fireEvent.click(tab);
+    expect(await screen.findByTestId('studio-overview-history')).toBeInTheDocument();
+    expect(screen.getByTestId('where')).toHaveTextContent(`/studio/${OWN}/overview?tab=history`);
+    expect(tab).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('studio-package-overview')).toHaveAttribute('data-tab', 'history');
+    await waitFor(() => expect(doors).toEqual([`GET /api/v1/packages/${OWN}/commits`]));
+  });
+
+  it.each(['en-US', 'zh-CN'] as const)('%s: lists the publishes as served, newest first: what each was, when, how much, and who', async (locale) => {
+    localeFixture = locale;
+    commits = { [OWN]: PUBLISHES };
+    renderAt(`/studio/${OWN}/overview?tab=history`);
+    const entries = await historyEntries();
+    expect(entries.map((e) => e.getAttribute('data-operation'))).toEqual(['apply', 'revert', 'apply']);
+    expect(screen.getByTestId('studio-overview-history-list').tagName).toBe('OL');
+
+    const [newest, undone, oldest] = entries;
+    expect(newest).toHaveTextContent(t('engine.studio.overview.history.published', locale));
+    expect(newest).toHaveTextContent('Add the renewal flow');
+    expect(newest).toHaveTextContent(tFormat('engine.studio.overview.history.items', locale, { count: 3 }));
+    expect(newest).toHaveTextContent('ada@example.com');
+    const time = newest.querySelector('time')!;
+    expect(time).toHaveAttribute('datetime', '2026-11-27T09:30:00.000Z');
+    expect(time).toHaveTextContent(formatChangedAt('2026-11-27T09:30:00.000Z', locale)!);
+
+    expect(undone).toHaveTextContent(t('engine.studio.overview.history.undone', locale));
+    expect(oldest).toHaveTextContent(tFormat('engine.studio.overview.history.itemsOne', locale, { count: 1 }));
+    expect(screen.getByTestId('studio-overview-history-note')).toHaveTextContent(t('engine.studio.overview.history.note', locale));
+    if (locale === 'zh-CN') {
+      expect(newest).toHaveTextContent('发布');
+      expect(newest).toHaveTextContent('3 项');
+    }
+  });
+
+  it('a list and one revert: no entry carries a revert of its own', async () => {
+    commits = { [OWN]: PUBLISHES };
+    renderAt(`/studio/${OWN}/overview?tab=history`);
+    const entries = await historyEntries();
+    for (const entry of entries) expect(within(entry).queryAllByRole('button')).toEqual([]);
+    expect(within(screen.getByTestId('studio-overview-history')).getAllByRole('button')).toEqual([revertButton()]);
+  });
+
+  it('nothing published yet: the list says so', async () => {
+    renderAt(`/studio/${OWN}/overview?tab=history`);
+    expect(await screen.findByTestId('studio-overview-history-empty', undefined, { timeout: 8000 })).toHaveTextContent(
+      t('engine.studio.overview.history.empty', 'en-US'),
+    );
+    expect(screen.queryByTestId('studio-overview-history-list')).toBeNull();
+  });
+
+  it('a refused read says the server’s sentence; an unreachable store says it is not known', async () => {
+    commits = { [OWN]: () => json({ success: false, error: { code: 'PERMISSION_DENIED', message: 'studio.access is required' } }, 403) };
+    renderAt(`/studio/${OWN}/overview?tab=history`);
+    const failed = await screen.findByTestId('studio-overview-history-failed', undefined, { timeout: 8000 });
+    expect(failed).toHaveAttribute('role', 'alert');
+    expect(failed).toHaveTextContent(
+      tFormat('engine.studio.overview.history.loadFailed', 'en-US', { error: 'studio.access is required' }),
+    );
+    cleanup();
+
+    commits = { [OWN]: () => json({ success: false, error: { code: 'SERVICE_UNAVAILABLE', message: 'Internal server error' } }, 503) };
+    renderAt(`/studio/${OWN}/overview?tab=history`);
+    expect(await screen.findByTestId('studio-overview-history-failed', undefined, { timeout: 8000 })).toHaveTextContent(
+      t('engine.studio.overview.history.unreachable', 'en-US'),
+    );
+    expect(screen.queryByTestId('studio-overview-history-empty')).toBeNull();
+  });
+
+  it('the history still on the wire: an announced loading row, neither a list nor "nothing published"', async () => {
+    let answer!: (r: Response) => void;
+    const wire = new Promise<Response>((resolve) => {
+      answer = resolve;
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown) => (String(input).endsWith('/commits') ? wire : json(PACKAGE_LIST))) as unknown as typeof fetch,
+    );
+    renderPage(`/studio/${OWN}/overview?tab=history`);
+    const loading = screen.getByTestId('studio-overview-history-loading');
+    expect(loading).toHaveAttribute('role', 'status');
+    expect(loading).toHaveTextContent(t('engine.studio.overview.history.loading', 'en-US'));
+    expect(screen.queryByTestId('studio-overview-history-empty')).toBeNull();
+    answer(json({ success: true, data: { commits: [] } }));
+    expect(await screen.findByTestId('studio-overview-history-empty')).toBeInTheDocument();
+  });
+
+  it('the revert asks first: Cancel sends nothing; confirm sends the revert, and the pending count re-reads', async () => {
+    renderAt(`/studio/${OWN}/overview?tab=history`);
+    await headerNamed('Sales');
+    await waitFor(() => expect(screen.getByTestId('studio-overview-tab-pending-count')).toHaveTextContent('2'), { timeout: 8000 });
+    expect(revertButton()).not.toHaveAttribute('aria-disabled');
+    fireEvent.click(revertButton());
+    let dialog = await screen.findByTestId('studio-overview-revert-dialog');
+    expect(within(dialog).getByRole('heading')).toHaveTextContent(
+      tFormat('engine.studio.packageMenu.revertTitle', 'en-US', { name: 'Sales' }),
+    );
+    expect(dialog).toHaveTextContent(t('engine.studio.packageMenu.revertDescription', 'en-US'));
+    fireEvent.click(within(dialog).getByTestId('studio-overview-revert-cancel'));
+    await waitFor(() => expect(screen.queryByTestId('studio-overview-revert-dialog')).toBeNull());
+    expect(doorsBut('commits')).toEqual([]);
+
+    fireEvent.click(revertButton());
+    dialog = await screen.findByTestId('studio-overview-revert-dialog');
+    fireEvent.click(within(dialog).getByTestId('studio-overview-revert-confirm'));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(t('engine.packages.detail.reverted', 'en-US')));
+    expect(doorsBut('commits')).toEqual([`POST /api/v1/packages/${OWN}/revert`]);
+    // The host re-reads: nothing is left to publish, and the revert greys with its reason.
+    await waitFor(() => expect(screen.queryByTestId('studio-overview-tab-pending-count')).toBeNull(), { timeout: 8000 });
+    await waitFor(() => expect(revertButton()).toHaveAttribute('aria-disabled', 'true'));
+    expect(revertButton()).toHaveAccessibleDescription(t('engine.studio.packageMenu.noChanges', 'en-US'));
+  });
+
+  it.each(['en-US', 'zh-CN'] as const)('%s: with nothing pending the revert is greyed, says why, and a click opens nothing', async (locale) => {
+    localeFixture = locale;
+    drafts = {};
+    renderAt(`/studio/${OWN}/overview?tab=history`);
+    await headerNamed('Sales');
+    await waitFor(() => expect(revertButton(locale)).toHaveAttribute('aria-disabled', 'true'), { timeout: 8000 });
+    const reason = t('engine.studio.packageMenu.noChanges', locale);
+    expect(revertButton(locale)).toHaveAccessibleDescription(reason);
+    // Said on the page, not in a tooltip alone.
+    expect(screen.getByTestId('studio-overview-revert-reason')).toBeVisible();
+    expect(screen.getByTestId('studio-overview-revert-reason')).toHaveTextContent(reason);
+    fireEvent.click(revertButton(locale));
+    expect(screen.queryByTestId('studio-overview-revert-dialog')).toBeNull();
+    expect(doorsBut('commits')).toEqual([]);
+  });
+
+  it('CONTROL: a pending count not learned yet greys nothing', () => {
+    renderPage(`/studio/${OWN}/overview?tab=history`, { pendingCount: null });
+    expect(revertButton()).not.toHaveAttribute('aria-disabled');
+    expect(screen.queryByTestId('studio-overview-revert-reason')).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 8. objectstack#37958 — a read-only package with a pair: everything acts on the pair
+// ---------------------------------------------------------------------------
+
+describe('on a read-only package with a pair, Export, the history and the revert act on the pair (objectstack#37958)', () => {
+  beforeEach(() => {
+    listed = [...PACKAGE_LIST.data, PAIR_ROW];
+    drafts = { [PAIR]: [{ type: 'view', name: 'vcrm_account.all' }] };
+    commits = {
+      [PAIR]: [{ id: 'p1', operation: 'apply', itemCount: 2, createdAt: '2026-11-26T10:00:00.000Z' }],
+      [INSTALLED]: [{ id: 'b1', operation: 'apply', message: 'the base’s own', itemCount: 9, createdAt: '2026-11-01T10:00:00.000Z' }],
+    };
+  });
+
+  /** The surface has found the pair: the Pending tab counts the pair's drafts. */
+  async function pairRead() {
+    await headerNamed('Vendor CRM');
+    await waitFor(() => expect(screen.getByTestId('studio-overview-tab-pending-count')).toHaveTextContent('1'), { timeout: 8000 });
+  }
+
+  it.each([
+    ['en-US', 'Export customizations of Vendor CRM'],
+    ['zh-CN', '导出 Vendor CRM 的定制'],
+  ] as const)('%s: Export is named 「%s」 and downloads the pair, never the base', async (locale, name) => {
+    localeFixture = locale;
+    renderAt(`/studio/${INSTALLED}/overview`);
+    await pairRead();
+    const button = within(overviewHeader()).getByRole('button', { name });
+    expect(button).toHaveAttribute('data-target', PAIR);
+    fireEvent.click(button);
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(t('engine.packages.detail.exported', locale)));
+    expect(doors).toEqual([`GET /api/v1/packages/${PAIR}/export`]);
+  });
+
+  it.each(['en-US', 'zh-CN'] as const)('%s: the history lists the pair’s publishes and says whose they are', async (locale) => {
+    localeFixture = locale;
+    renderAt(`/studio/${INSTALLED}/overview?tab=history`);
+    await pairRead();
+    await waitFor(() => expect(screen.getByTestId('studio-overview-history')).toHaveAttribute('data-target', PAIR));
+    const entries = await historyEntries();
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toHaveTextContent(tFormat('engine.studio.overview.history.items', locale, { count: 2 }));
+    expect(screen.getByTestId('studio-overview-history')).not.toHaveTextContent('the base’s own');
+    expect(screen.getByTestId('studio-overview-history-note')).toHaveTextContent(
+      tFormat('engine.studio.overview.history.noteCustomizations', locale, { name: 'Vendor CRM' }),
+    );
+    // Once the pair is known the base's publishes are not what is shown; the
+    // last read is the pair's.
+    expect(doors[doors.length - 1]).toBe(`GET /api/v1/packages/${PAIR}/commits`);
+  });
+
+  it('the revert is offered while the pair has changes pending, and reverts the pair, never the base', async () => {
+    renderAt(`/studio/${INSTALLED}/overview?tab=history`);
+    await pairRead();
+    // The base is read-only: the surface knows it, and the revert is still offered.
+    await waitFor(() => expect(within(overviewHeader()).getByTestId('studio-overview-chip-access')).toHaveAttribute('data-writable', 'false'));
+    expect(revertButton()).not.toHaveAttribute('aria-disabled');
+    expect(screen.queryByTestId('studio-overview-revert-reason')).toBeNull();
+
+    fireEvent.click(revertButton());
+    const dialog = await screen.findByTestId('studio-overview-revert-dialog');
+    expect(within(dialog).getByRole('heading')).toHaveTextContent(
+      tFormat('engine.studio.packageMenu.revertTitle', 'en-US', { name: 'Vendor CRM' }),
+    );
+    fireEvent.click(within(dialog).getByTestId('studio-overview-revert-confirm'));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(t('engine.packages.detail.reverted', 'en-US')));
+    expect(doorsBut('commits')).toEqual([`POST /api/v1/packages/${PAIR}/revert`]);
+    // Nothing is pending on the pair any more: the count goes and the revert greys.
+    await waitFor(() => expect(screen.queryByTestId('studio-overview-tab-pending-count')).toBeNull(), { timeout: 8000 });
+    await waitFor(() => expect(revertButton()).toHaveAttribute('aria-disabled', 'true'));
+    expect(revertButton()).toHaveAccessibleDescription(t('engine.studio.packageMenu.noChanges', 'en-US'));
+  });
+
+  it('with nothing pending on the pair the revert is greyed for that reason, not for read-only', async () => {
+    drafts = {};
+    renderAt(`/studio/${INSTALLED}/overview?tab=history`);
+    await headerNamed('Vendor CRM');
+    await waitFor(() => expect(screen.getByTestId('studio-overview-history')).toHaveAttribute('data-target', PAIR), { timeout: 8000 });
+    await waitFor(() => expect(revertButton()).toHaveAttribute('aria-disabled', 'true'), { timeout: 8000 });
+    expect(revertButton()).toHaveAccessibleDescription(t('engine.studio.packageMenu.noChanges', 'en-US'));
+  });
+
+  it('CONTROL: a read-only package with no pair exports itself, lists its own publishes, and its revert is greyed as read-only', async () => {
+    listed = PACKAGE_LIST.data;
+    drafts = {};
+    renderAt(`/studio/${INSTALLED}/overview?tab=history`);
+    await headerNamed('Vendor CRM');
+    await waitFor(() => expect(revertButton()).toHaveAccessibleDescription(t('engine.studio.pkg.readonlyHint', 'en-US')), { timeout: 8000 });
+    expect(revertButton()).toHaveAttribute('aria-disabled', 'true');
+    expect(await screen.findByText('the base’s own')).toBeInTheDocument();
+    expect(screen.getByTestId('studio-overview-history')).toHaveAttribute('data-target', INSTALLED);
+    const button = within(overviewHeader()).getByRole('button', { name: t('engine.packages.detail.export', 'en-US') });
+    expect(button).toHaveAttribute('data-target', INSTALLED);
+    fireEvent.click(revertButton());
+    expect(screen.queryByTestId('studio-overview-revert-dialog')).toBeNull();
+    expect(doorsBut('commits')).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 9. objectstack#37687 — why nothing can be published, said to everyone
+// ---------------------------------------------------------------------------
+
+describe('a read-only package’s Pending tab says why nothing can be published (objectstack#37687)', () => {
+  it.each(['en-US', 'zh-CN'] as const)('%s: the tab is described by the reason before it is opened, and the open tab says it in words', async (locale) => {
+    localeFixture = locale;
+    drafts = {};
+    const reason = t('engine.studio.pkg.readonlyHint', locale);
+    renderAt(`/studio/${INSTALLED}/overview`);
+    await overviewRead('Vendor CRM');
+    // Found by role, name and description: what a screen reader announces at the tab.
+    const tab = await screen.findByRole(
+      'button',
+      { name: t('engine.studio.overview.tab.pending', locale), description: reason },
+      { timeout: 8000 },
+    );
+    expect(tab).toBe(screen.getByTestId('studio-overview-tab-pending'));
+    expect(screen.queryByTestId('studio-overview-pending-readonly')).toBeNull();
+
+    fireEvent.click(tab);
+    const line = await screen.findByTestId('studio-overview-pending-readonly');
+    expect(line).toBeVisible();
+    expect(line).toHaveTextContent(reason);
+    expect(screen.getByTestId('studio-overview-pending')).toContainElement(line);
+    // Still the tab's description, now the visible line: one element carries it.
+    expect(screen.getByRole('button', { name: t('engine.studio.overview.tab.pending', locale), description: reason })).toBe(tab);
+    expect(document.querySelectorAll(`[id="${tab.getAttribute('aria-describedby')}"]`)).toHaveLength(1);
+  });
+
+  it('CONTROL: a writable package’s Pending tab carries no such description, and its body no such line', async () => {
+    renderAt(`/studio/${OWN}/overview?tab=pending`);
+    await screen.findByTestId('pending-panel-probe', undefined, { timeout: 8000 });
+    await waitFor(() => expect(within(overviewHeader()).getByTestId('studio-overview-chip-access')).toHaveAttribute('data-writable', 'true'));
+    expect(screen.getByTestId('studio-overview-tab-pending')).not.toHaveAttribute('aria-describedby');
+    expect(screen.queryByTestId('studio-overview-pending-readonly')).toBeNull();
+  });
+
+  it('CONTROL: a read-only package with a pair can publish its customizations, so its Pending tab carries none either', async () => {
+    listed = [...PACKAGE_LIST.data, PAIR_ROW];
+    drafts = { [PAIR]: [{ type: 'view', name: 'vcrm_account.all' }] };
+    renderAt(`/studio/${INSTALLED}/overview?tab=pending`);
+    await screen.findByTestId('pending-panel-probe', undefined, { timeout: 8000 });
+    await waitFor(() => expect(panels.embedded?.onPublish).toBeTypeOf('function'), { timeout: 8000 });
+    expect(screen.getByTestId('studio-overview-tab-pending')).not.toHaveAttribute('aria-describedby');
+    expect(screen.queryByTestId('studio-overview-pending-readonly')).toBeNull();
   });
 });

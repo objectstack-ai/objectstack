@@ -5,25 +5,30 @@
  * development-face actions now that the Studio home is gone.
  *
  * objectstack#37454 — re-pointed: the menu moved from the top bar's left end
- * to 概览 Overview's header (ADR-0084, amended 2026-11-26), its six rows as
- * they were. Every case below reads it there; case 1 also pins that the top
- * bar no longer draws it.
+ * to 概览 Overview's header (ADR-0084, amended 2026-11-26). Every case below
+ * reads it there; case 1 also pins that the top bar no longer draws it.
+ *
+ * objectstack#37958 — re-pointed again (ADR-0084, amended 2026-11-28): Export
+ * became a button of the overview's header and "Revert to last publish" moved
+ * to the overview's Publish history tab, so the menu holds four rows. What
+ * Export and the revert do is pinned with the page
+ * (`StudioPackageOverview-37454.test.tsx`); case 5 still holds both to the
+ * development face's one copy.
  *
  *  1. A `manage_metadata` holder on a package's overview sees it, at the end
- *     of the header, with the maintainer's six items in the table's order, in en
- *     and zh-CN.
+ *     of the header, with its four items in their order, in en and zh-CN.
  *  2. Each item's greyed state: on a read-only package Edit package info,
- *     Duplicate, Revert and Adopt are greyed (the server refuses each there);
- *     Revert is greyed too while nothing has changed since the last publish.
- *     Export and Manage in Setup… are never greyed.
+ *     Duplicate and Adopt are greyed (the server refuses each there). Manage
+ *     in Setup… is never greyed.
  *  3. No 「⋯」 on `~org` or `~all` (no current package): its one home, a
  *     package's overview, is not drawn there at its own address. None for a
  *     user without `manage_metadata`.
  *  4. Each item does what the development face's action does: the same door,
  *     the same confirmation, the same answer; Manage in Setup… opens Setup →
  *     Packages on this package's row.
- *  5. The menu and the development face's sheet share one copy of each
- *     action (`metadata-admin/packageActions.tsx`), read off the source.
+ *  5. The menu, the overview page and the development face's sheet share one
+ *     copy of each action (`metadata-admin/packageActions.tsx`), read off the
+ *     source.
  *
  * The REAL `StudioDesignSurface`, metadata client and permission provider over
  * a fetch stub that serves the package list, the package's drafts and the
@@ -108,7 +113,6 @@ const srv = {
   /** The open package's pending drafts. */
   drafts: [] as Array<{ type: string; name: string }>,
   writes: [] as Write[],
-  exports: 0,
 };
 
 const PACKAGE_LIST = {
@@ -131,7 +135,6 @@ beforeEach(() => {
   localeFixture = 'en-US';
   srv.drafts = [{ type: 'object', name: 'sales_lead' }];
   srv.writes = [];
-  srv.exports = 0;
   vi.mocked(toast.success).mockClear();
   vi.mocked(toast.error).mockClear();
   vi.stubGlobal(
@@ -142,19 +145,11 @@ beforeEach(() => {
       const method = (init?.method ?? 'GET').toUpperCase();
       if (method !== 'GET') {
         srv.writes.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : null });
-        if (path.endsWith('/revert')) {
-          srv.drafts = [];
-          return json({ success: true, data: { success: true } });
-        }
         if (path.endsWith('/adopt-orphans')) return json({ success: true, data: { success: true, reassignedCount: 3, reassigned: [] } });
         if (path.endsWith('/duplicate')) return json({ success: true, data: { success: true, copiedCount: 2, failedCount: 0 } });
         return json({ success: true, data: {} });
       }
       if (path === '/api/v1/packages') return json(PACKAGE_LIST);
-      if (path === `/api/v1/packages/${OWN}/export`) {
-        srv.exports += 1;
-        return json({ success: true, data: { manifest: { id: OWN } } });
-      }
       if (path === '/api/v1/meta/_drafts') {
         const pkg = url.searchParams.get('package');
         return json({ drafts: pkg === OWN ? srv.drafts : [] });
@@ -166,9 +161,6 @@ beforeEach(() => {
       return json([]);
     }) as unknown as typeof fetch,
   );
-  // Export downloads a file: the browser half is stubbed, the request is real.
-  URL.createObjectURL = vi.fn(() => 'blob:export');
-  URL.revokeObjectURL = vi.fn();
 });
 
 afterEach(() => {
@@ -253,11 +245,11 @@ async function pendingRead(count: number) {
 // ---------------------------------------------------------------------------
 
 const LABELS: Record<'en-US' | 'zh-CN', string[]> = {
-  'en-US': ['Edit package info', 'Export', 'Duplicate as a new package', 'Revert to last publish', 'Adopt loose items', 'Manage in Setup…'],
-  'zh-CN': ['编辑软件包信息', '导出', '复制为新软件包', '还原到上次发布', '收编散落项', '在设置中管理…'],
+  'en-US': ['Edit package info', 'Duplicate as a new package', 'Adopt loose items', 'Manage in Setup…'],
+  'zh-CN': ['编辑软件包信息', '复制为新软件包', '收编散落项', '在设置中管理…'],
 };
 
-describe('the 「⋯」 package menu: in the overview header, six items in the table’s order (objectstack#37139, objectstack#37454)', () => {
+describe('the 「⋯」 package menu: in the overview header, four items in their order (objectstack#37139, objectstack#37454, objectstack#37958)', () => {
   it.each(['en-US', 'zh-CN'] as const)('%s: a manage_metadata holder sees it in the overview header, and not in the left column', async (locale) => {
     localeFixture = locale;
     renderAt(`/studio/${OWN}/overview`);
@@ -278,6 +270,8 @@ describe('the 「⋯」 package menu: in the overview header, six items in the t
       STUDIO_PACKAGE_MENU_ITEMS.map((id) => `studio-package-menu-${id}`),
     );
     expect(items.map((i) => i.textContent?.trim())).toEqual(LABELS[locale]);
+    // objectstack#37958 — Export and the revert are the page's own now.
+    expect(STUDIO_PACKAGE_MENU_ITEMS).toEqual(['edit', 'duplicate', 'adopt', 'manage']);
     // No 「发布全部草稿」: the top bar's Changes / Publish already do it.
     expect(content.textContent).not.toMatch(locale === 'zh-CN' ? /发布全部|草稿/ : /Publish all|draft/i);
   });
@@ -297,7 +291,7 @@ describe('which items are greyed (objectstack#37139)', () => {
     for (const id of STUDIO_PACKAGE_MENU_ITEMS) expect(isGreyed(id), id).toBe(false);
   });
 
-  it.each(['en-US', 'zh-CN'] as const)('%s: a read-only installed package greys Edit, Duplicate, Revert and Adopt, and says why', async (locale) => {
+  it.each(['en-US', 'zh-CN'] as const)('%s: a read-only installed package greys Edit, Duplicate and Adopt, and says why', async (locale) => {
     localeFixture = locale;
     renderAt(`/studio/${INSTALLED}/overview`);
     await settledOn('Vendor CRM');
@@ -307,27 +301,23 @@ describe('which items are greyed (objectstack#37139)', () => {
     await waitFor(() => expect(isGreyed('edit')).toBe(true), { timeout: 8000 });
     expect({
       edit: isGreyed('edit'),
-      export: isGreyed('export'),
       duplicate: isGreyed('duplicate'),
-      revert: isGreyed('revert'),
       adopt: isGreyed('adopt'),
       manage: isGreyed('manage'),
-    }).toEqual({ edit: true, export: false, duplicate: true, revert: true, adopt: true, manage: false });
+    }).toEqual({ edit: true, duplicate: true, adopt: true, manage: false });
     const reason = t('engine.studio.pkg.readonlyHint', locale);
-    for (const id of ['edit', 'duplicate', 'revert', 'adopt']) {
+    for (const id of ['edit', 'duplicate', 'adopt']) {
       expect(menuItem(id)).toHaveAttribute('data-disabled-reason', reason);
     }
   });
 
-  it.each(['en-US', 'zh-CN'] as const)('%s: with nothing changed since the last publish, only Revert is greyed', async (locale) => {
+  it.each(['en-US', 'zh-CN'] as const)('%s: with nothing changed since the last publish, the menu greys nothing', async (locale) => {
     localeFixture = locale;
     srv.drafts = [];
     renderAt(`/studio/${OWN}/overview`);
     await settledOn('Sales');
     await openMenu();
-    await waitFor(() => expect(isGreyed('revert')).toBe(true), { timeout: 8000 });
-    expect(menuItem('revert')).toHaveAttribute('data-disabled-reason', t('engine.studio.packageMenu.noChanges', locale));
-    for (const id of ['edit', 'export', 'duplicate', 'adopt', 'manage']) expect(isGreyed(id), id).toBe(false);
+    for (const id of STUDIO_PACKAGE_MENU_ITEMS) expect(isGreyed(id), id).toBe(false);
   });
 });
 
@@ -389,41 +379,6 @@ describe('no 「⋯」 without a current package or without manage_metadata (obj
 // ---------------------------------------------------------------------------
 
 describe('each item runs the development face’s action (objectstack#37139)', () => {
-  it('Export reads the export door and downloads the file', async () => {
-    renderAt(`/studio/${OWN}/overview`);
-    await settledOn('Sales');
-    await openMenu();
-    fireEvent.click(menuItem('export'));
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(t('engine.packages.detail.exported', 'en-US')));
-    expect(srv.exports).toBe(1);
-    expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
-    expect(srv.writes).toEqual([]);
-  });
-
-  it('Revert asks first: Cancel sends nothing; confirm sends the revert', async () => {
-    renderAt(`/studio/${OWN}/overview`);
-    await settledOn('Sales');
-    await pendingRead(1);
-    await openMenu();
-    fireEvent.click(menuItem('revert'));
-    let dialog = await screen.findByTestId('studio-package-menu-revert-dialog');
-    expect(within(dialog).getByRole('heading')).toHaveTextContent(
-      tFormat('engine.studio.packageMenu.revertTitle', 'en-US', { name: 'Sales' }),
-    );
-    fireEvent.click(within(dialog).getByTestId('studio-package-menu-revert-cancel'));
-    await waitFor(() => expect(screen.queryByTestId('studio-package-menu-revert-dialog')).toBeNull());
-    expect(srv.writes).toEqual([]);
-
-    await openMenu();
-    fireEvent.click(menuItem('revert'));
-    dialog = await screen.findByTestId('studio-package-menu-revert-dialog');
-    fireEvent.click(within(dialog).getByTestId('studio-package-menu-revert-confirm'));
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(t('engine.packages.detail.reverted', 'en-US')));
-    expect(srv.writes.map((w) => `${w.method} ${w.path}`)).toEqual([`POST /api/v1/packages/${OWN}/revert`]);
-    // The pending count re-reads: nothing is left to publish.
-    await waitFor(() => expect(screen.queryByTestId('studio-menu-overview-pending')).toBeNull(), { timeout: 8000 });
-  });
-
   it('Adopt loose items asks first, then adopts and says how many moved', async () => {
     renderAt(`/studio/${OWN}/overview`);
     await settledOn('Sales');
@@ -488,22 +443,37 @@ describe('each item runs the development face’s action (objectstack#37139)', (
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-describe('the menu and the development face share one copy of each action (objectstack#37139)', () => {
+describe('the menu, the overview page and the development face share one copy of each action (objectstack#37139, objectstack#37958)', () => {
   const menu = readFileSync(resolve(HERE, 'StudioPackageMenu.tsx'), 'utf8');
+  // objectstack#37958 — Export and the revert are run by the overview page now.
+  const overview = readFileSync(resolve(HERE, 'StudioPackageOverviewPage.tsx'), 'utf8');
   const page = readFileSync(resolve(HERE, '../metadata-admin/PackagesPage.tsx'), 'utf8');
-  const shared = ['revertPackage', 'exportPackageFile', 'adoptLooseItems', 'AdoptLooseItemsDialog', 'DuplicatePackageForm', 'EditPackageDialog'];
+  const shared: Array<[string, string]> = [
+    ['revertPackage', overview],
+    ['exportPackageFile', overview],
+    ['adoptLooseItems', menu],
+    ['AdoptLooseItemsDialog', menu],
+    ['DuplicatePackageForm', menu],
+    ['EditPackageDialog', menu],
+  ];
 
-  it.each(shared)('%s comes from packageActions in both surfaces', (name) => {
-    for (const source of [menu, page]) {
+  it.each(shared)('%s comes from packageActions in Studio and in the development face', (name, studio) => {
+    for (const source of [studio, page]) {
       const imported = source.match(/import \{([^}]*)\} from '(?:\.\.\/metadata-admin\/|\.\/)packageActions\.js';/)?.[1] ?? '';
       expect(imported.split(',').map((s) => s.trim())).toContain(name);
     }
   });
 
-  it('neither surface spells the revert or adopt door itself', () => {
-    for (const source of [menu, page]) {
+  it('no surface spells the revert or adopt door itself, and Studio does not spell the export door', () => {
+    for (const source of [menu, overview, page]) {
       // A request spelled in place: `${…}/revert` in a template literal.
       expect(source).not.toMatch(/\}\/revert`|\}\/adopt-orphans`/);
     }
+    for (const source of [menu, overview]) expect(source).not.toMatch(/\}\/export`/);
+  });
+
+  it('the revert’s confirmation has one copy in Studio: the overview page’s, with none left in the menu', () => {
+    expect(overview.match(/engine\.studio\.packageMenu\.revertTitle/g)).toHaveLength(1);
+    expect(menu).not.toMatch(/revertTitle|revertPackage|exportPackageFile/);
   });
 });

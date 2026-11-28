@@ -45,7 +45,6 @@ import { useMetadataClient } from '../metadata-admin/useMetadata.js';
 // objectui#11773 — every draft save of an existing item sends the version its buffer was built on.
 // objectstack#26858 — the served verdict a flow's inspectors read at their own paths.
 import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
-import { STUDIO_HOME_PILLAR } from './studioInterfacesRetired.js';
 import {
   StudioSaveControls,
 } from './studioSaveBar.js';
@@ -55,6 +54,7 @@ import {
   customizationPairBaseOf,
 } from './StudioRailCustomizations.js';
 import {
+  STUDIO_OVERVIEW_SECTION,
   studioMetadataTypePath,
   studioPillarPath,
 } from './studioAddress.js';
@@ -113,13 +113,17 @@ export interface StudioDesignSurfaceProps {
  * objectstack#36909 — a retired pillar's address (`data`, `automations`,
  * `access`, `interfaces`) is redirected by the route (`StudioPillarRedirect`)
  * before this surface mounts, so none is handled here.
+ *
+ * objectstack#37958 — the pair's bare address is its base's 概览 Overview, as
+ * the base's own bare address is. The route answers that before this surface
+ * mounts too; a host that mounts the surface without it gets the same landing.
  */
 export function StudioDesignSurface(props: StudioDesignSurfaceProps): React.ReactElement {
   const params = useParams<{ packageId?: string; tab?: string }>();
   const location = useLocation();
   const pairBase = props.area ? null : customizationPairBaseOf(params.packageId ?? null);
   if (pairBase !== null) {
-    const tab = params.tab ?? STUDIO_HOME_PILLAR;
+    const tab = params.tab ?? STUDIO_OVERVIEW_SECTION;
     return <Navigate to={studioPillarPath(pairBase, tab, { search: location.search })} state={location.state} replace />;
   }
   return <StudioDesignSurfaceBody {...props} />;
@@ -209,7 +213,8 @@ function StudioDesignSurfaceBody({ aiSlot, area }: StudioDesignSurfaceProps): Re
   // for a Studio-only author (the same choice as Studio's entry).
   const notFoundExit = studioEntryFallbackPath(useStudioEntryPermissions());
   // objectstack#37139 — the package's 「⋯」 menu (`StudioPackageMenu`) is a
-  // manage_metadata holder's. A revert or an adoption changes what the package
+  // manage_metadata holder's, as 概览's Export and revert are
+  // (objectstack#37958). A revert or an adoption changes what the package
   // holds: the pillars re-read their baseline, the pending count re-reads (the
   // nonce's effect above), and the other surfaces hear of it. Saved package
   // info renames the bar's package name in place.
@@ -256,14 +261,15 @@ function StudioDesignSurfaceBody({ aiSlot, area }: StudioDesignSurfaceProps): Re
   // objectstack#37139 — the package's 「⋯」 menu: a current package (never
   // `~org` or `~all`) that is there, and a manage_metadata holder.
   // objectstack#37454 — drawn in 概览 Overview's header, moved there from the
-  // top bar with its six rows as they were (ADR-0084, amended 2026-11-26).
+  // top bar (ADR-0084, amended 2026-11-26). objectstack#37958 — Export and the
+  // revert left it for the page itself, which acts on the pair where the
+  // package has one (`canAuthorPackage` and `onPackageChanged` go with them).
   const packageMenu =
     packageId !== null && !pkgMissing && canAuthorPackage ? (
       <StudioPackageMenu
         packageId={packageId}
         packageName={pkgEntry?.id === packageId ? pkgEntry.name : packageId}
         writable={pkgWritable}
-        pendingCount={shownPendingCount}
         locale={locale}
         onChanged={onPackageChanged}
         onRenamed={onPackageRenamed}
@@ -360,6 +366,8 @@ function StudioDesignSurfaceBody({ aiSlot, area }: StudioDesignSurfaceProps): Re
         notFoundExit={notFoundExit}
         customization={customization}
         packageMenu={packageMenu}
+        canAuthorPackage={canAuthorPackage}
+        onPackageChanged={onPackageChanged}
         overviewRefresh={overviewRefresh}
       />
     </StudioSurfaceFrame>

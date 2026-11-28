@@ -23,20 +23,35 @@
 import { RECORD_DETAIL_TAB_PARAM } from '../../urlParams.js';
 import { STUDIO_OVERVIEW_SECTION, studioPath } from './studioAddress.js';
 
-/** The overview's tabs, in their order: 信息 Info, then 待发布 Pending. */
-export const STUDIO_OVERVIEW_TABS = ['info', 'pending'] as const;
+/**
+ * The overview's tabs, in their order: 信息 Info, 待发布 Pending, then 发布历史
+ * Publish history (objectstack#37958).
+ */
+export const STUDIO_OVERVIEW_TABS = ['info', 'pending', 'history'] as const;
 export type StudioOverviewTab = (typeof STUDIO_OVERVIEW_TABS)[number];
 
-/** The overview's tab a `?tab=` value names: `pending`, else Info (the default). */
+/** The overview's tab a `?tab=` value names: `pending` or `history`, else Info (the default). */
 export function studioOverviewTab(value: string | null | undefined): StudioOverviewTab {
-  return value === 'pending' ? 'pending' : 'info';
+  return STUDIO_OVERVIEW_TABS.find((tab) => tab === value) ?? 'info';
 }
 
 /**
- * A package's 概览 Overview, `/studio/<package>/overview`, on its Info tab, or
- * on its Pending tab (`?tab=pending`, where the menu's pending badge leads).
+ * A package's 概览 Overview, `/studio/<package>/overview`, on its Info tab, on
+ * its Pending tab (`?tab=pending`, where the menu's pending badge leads) or on
+ * its Publish history tab (`?tab=history`).
+ *
+ * objectstack#37958 (ADR-0084, amended 2026-11-28) — this is where opening a
+ * package lands: the switcher, the bare `/studio/<package>` address and
+ * Studio's entry all arrive here (`studioPillarRedirectModel.ts`).
  */
-export function studioPackageOverviewPath(packageId: string, options: { tab?: StudioOverviewTab } = {}): string {
+export function studioPackageOverviewPath(
+  packageId: string,
+  options: {
+    tab?: StudioOverviewTab;
+    /** A search string carried over exactly as given, `?` included (`location.search`); not with `tab`. */
+    search?: string | null;
+  } = {},
+): string {
   const query = options.tab && options.tab !== 'info' ? new URLSearchParams([[RECORD_DETAIL_TAB_PARAM, options.tab]]) : null;
-  return studioPath(packageId, STUDIO_OVERVIEW_SECTION, null, { query });
+  return studioPath(packageId, STUDIO_OVERVIEW_SECTION, null, query ? { query } : { search: options.search });
 }

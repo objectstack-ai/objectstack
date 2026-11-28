@@ -36,7 +36,7 @@ import {
   STUDIO_QUERY_PARAMS,
   STUDIO_RETIRED_INTERFACES_KEPT_PARAMS,
 } from './studioAddressTable.js';
-import { studioOverviewTab, studioPackageOverviewPath } from './studioOverviewAddress.js';
+import { STUDIO_OVERVIEW_TABS, studioOverviewTab, studioPackageOverviewPath } from './studioOverviewAddress.js';
 import { DESIGNER_SURFACE_PARAM } from '../metadata-admin/nav-selection.js';
 import { CATALOG_SCOPE_PARAM, ENVIRONMENT_SCOPE } from '../metadata-admin/catalog-scope.js';
 import {
@@ -175,11 +175,23 @@ describe('studioPackageOverviewPath — 概览 Overview\'s own route (objectstac
     expect(studioPackageOverviewPath('com.example crm')).toBe('/studio/com.example%20crm/overview');
   });
 
-  it('reads `?tab=`: `pending` opens Pending; anything else, or nothing, opens Info', () => {
+  it('reads `?tab=`: `pending` opens Pending, `history` Publish history; anything else, or nothing, opens Info', () => {
     expect(studioOverviewTab('pending')).toBe('pending');
     expect(studioOverviewTab('info')).toBe('info');
     expect(studioOverviewTab(null)).toBe('info');
-    expect(studioOverviewTab('history')).toBe('info');
+    // objectstack#37958 — a tab now; it read as Info while the page had no such tab.
+    expect(studioOverviewTab('history')).toBe('history');
+    expect(studioOverviewTab('settings')).toBe('info');
+    expect(studioOverviewTab('')).toBe('info');
+  });
+
+  it('objectstack#37958: the Publish history tab has its address, and a landing keeps the query it came with', () => {
+    expect(STUDIO_OVERVIEW_TABS).toEqual(['info', 'pending', 'history']);
+    expect(studioPackageOverviewPath('crm', { tab: 'history' })).toBe('/studio/crm/overview?tab=history');
+    // The bare package address lands here with its own query, `?` included, untouched.
+    expect(studioPackageOverviewPath('crm', { search: '?changes=review' })).toBe('/studio/crm/overview?changes=review');
+    expect(studioPackageOverviewPath('crm', { search: '' })).toBe('/studio/crm/overview');
+    expect(studioPackageOverviewPath('crm', { search: null })).toBe('/studio/crm/overview');
   });
 });
 
