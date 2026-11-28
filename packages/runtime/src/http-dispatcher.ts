@@ -20,7 +20,7 @@ import {
     judgeEnvironmentMembership as judgeEnvironmentMembershipOf, isMembershipJudgedEnvironment,
     type AuthGate,
 } from '@objectstack/core';
-import { isMcpServerEnabled, looksLikeInternalErrorLeak, INTERNAL_ERROR_MESSAGE, declaredUserMessage, inProcessSessionReadInput, driverNotNullRefusalAnswer, thrownAnswerOf } from '@objectstack/types';
+import { isMcpServerEnabled, looksLikeInternalErrorLeak, INTERNAL_ERROR_MESSAGE, declaredUserMessage, inProcessSessionReadInput, driverNotNullRefusalAnswer, thrownAnswerOf, answerVariesByLanguage, LOCALIZED_ANSWER_VARY } from '@objectstack/types';
 import { measureServerTiming, allowPerfDisclosure, isPerfDisclosurePrincipal } from '@objectstack/observability';
 import { CoreServiceName, serviceUnavailableMessage, inProcessServiceMessage } from '@objectstack/spec/system';
 import type { AuthSessionApi, IDataEngine, IObjectQLEngine } from '@objectstack/spec/contracts';
@@ -35,7 +35,7 @@ import { apiErrorResponse } from './error-envelope.js';
 import { resolveRuntimeVersion } from './runtime-version.js';
 import { readSeedReadiness, type SeedReadiness } from './seed-readiness.js';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import { DomainHandlerRegistry, type DomainRoute, type DomainHandlerDeps } from './domain-handler-registry.js';
+import { DomainHandlerRegistry, type DomainRoute, type DomainHandlerDeps, type ClassifiedServiceLookup } from './domain-handler-registry.js';
 // `import * as actionExec from './action-execution.js'` was dropped in #4936:
 // the dispatcher's own `callData` delegate was its last consumer here, and the
 // delegate died with the `handleApiEndpoint` branch. The domain modules import
@@ -85,6 +85,8 @@ import {
     describeDeniedDiagnostics,
     routeObjectFromPath,
 } from './security/permission-denied-envelope.js';
+// [#38232] A sandboxed hook's refusal on a `/data/:object` route, answered as `RestServer` answers it.
+import { dataRouteHookRefusalAnswer } from './data-route-hook-refusal.js';
 
 // randomUUID moved to ./domains/auth.ts with its only consumer (D11③ PR-7).
 
@@ -425,26 +427,6 @@ function withSeedReading<T extends { status: string }>(
 }
 
 /**
- * [#16402] What {@link HttpDispatcher.classifyService} answers — the classified
- * service lookup's three non-fault outcomes.
- *
- * ⛔ Module-local and deliberately NOT exported, for the same reason
- * `PrimaryDatasourceReading` above is not: it is an internal reading, and
- * `DomainHandlerDeps.resolveServiceOrLoud` — which IS part of an exported type —
- * keeps answering the service or `undefined`, unchanged. Nothing published
- * gains a member.
- *
- * A caller that named no scope and asked for a `SCOPED` registration is NOT
- * here: that stays the unbranded rejection `packages/core` raises, so
- * `Scope ID required for scoped service '<name>'` keeps reaching the one caller
- * it is true about.
- */
-type ClassifiedServiceLookup =
-    | { readonly outcome: 'resolved'; readonly value: any }
-    | { readonly outcome: 'never-registered' }
-    | { readonly outcome: 'no-instance-in-scope'; readonly scopeId: string };
-
-/**
  * [#32887] The environment a host's {@link KernelResolver} placed each request
  * in, kept beside the request and readable only through
  * {@link resolverPlacedEnvironmentOf}.
@@ -596,6 +578,11 @@ export class HttpDispatcher {
         // it does not reroute a name for every domain (#15900 option C).
         resolveServiceOrLoud: (context: HttpProtocolContext, name: string, environmentId?: string) =>
             this.resolveServiceOrLoud(this.requestKernel(context), name, environmentId),
+        // The same lookup with its two quiet misses told apart, for a door
+        // whose answer differs between them (the `knowledge_source` save
+        // doors). Opted into per call site, as the member above is.
+        classifyServiceOrLoud: (context: HttpProtocolContext, name: string, environmentId?: string) =>
+            this.classifyService(this.requestKernel(context), name, environmentId),
         getService: (context: HttpProtocolContext, name: string) =>
             this.getService(this.requestKernel(context), name as Parameters<HttpDispatcher['getService']>[1]),
         getObjectQL: (context, environmentId) =>
@@ -2874,10 +2861,13 @@ export class HttpDispatcher {
      * back. Reading that value as a fault would be this lookup overruling the
      * registry.
      *
-     * ⛔ The distinction stays HERE rather than on
-     * {@link DomainHandlerDeps.resolveServiceOrLoud}: that member is part of an
-     * EXPORTED type, and no door needs to act on the difference — both misses
-     * license the same answer. A caller that needs the fact asks this method.
+     * ⛔ The distinction stays off
+     * {@link DomainHandlerDeps.resolveServiceOrLoud}: at the doors that read
+     * that member both misses license the same answer. A door whose answer
+     * differs between them (the `knowledge_source` save doors: "this
+     * deployment runs no knowledge service" is false for a scope-relative
+     * miss) asks this method, through the optional
+     * {@link DomainHandlerDeps.classifyServiceOrLoud}.
      */
     private async classifyService(
         kernel: any,
@@ -3300,6 +3290,41 @@ export class HttpDispatcher {
             response: this.routeNotFound(cleanPath),
         };
         } catch (e) {
+            // [#38232] A hook's refusal on a `/data/:object` route is answered
+            // HERE, with `RestServer`'s body for it (`mapDataError`), for the
+            // reason the NOT NULL arm below states. Thrown on, it reached the
+            // Hono exit (`declaredEnvelopeForThrow`), which serves only a
+            // registered code: a hook's own code (`OVERLAP`, `CREDIT_LIMIT`)
+            // answered `500 INTERNAL_ERROR` with no `userMessage` and no
+            // `details.refusals`, and a registered one kept a `userMessage` the
+            // REST routes cut at 500 characters. See `dataRouteHookRefusalAnswer`.
+            //
+            // Asked FIRST, ahead of the PERMISSION_DENIED arm: a hook may declare
+            // that registered code in its `refusals` catalogue, and
+            // `isPermissionDeniedError` matches on the code, so that arm would
+            // take the hook's refusal and answer it with a body `RestServer`
+            // does not send for it. The same holds for a hook body that CRASHED
+            // with a code set on the native error: `RestServer` answers it the
+            // sanitised `500`, so this arm does too. Only a throw a hook body
+            // raised is taken here; a denial from anything else reaches that
+            // arm exactly as before.
+            const routeObject = routeObjectFromPath(cleanPath);
+            const hookRefusal = routeObject !== undefined ? dataRouteHookRefusalAnswer(e, routeObject) : undefined;
+            if (hookRefusal) {
+                const response = this.error(
+                    hookRefusal.message, hookRefusal.status, hookRefusal.details, hookRefusal.code, hookRefusal.extra,
+                );
+                // [#37828] A declared `userMessage` is in the caller's language,
+                // so the answer varies by `Accept-Language`, as the Hono exit
+                // this arm displaces declared it. The array form is the
+                // contract's multi-value one, which the hosts APPEND.
+                return {
+                    handled: true,
+                    response: answerVariesByLanguage(response.body)
+                        ? { ...response, headers: { Vary: [LOCALIZED_ANSWER_VARY] } }
+                        : response,
+                };
+            }
             if (isPermissionDeniedError(e)) {
                 // [#7450] The denial's `details` does NOT reach the wire.
                 //
@@ -3377,7 +3402,6 @@ export class HttpDispatcher {
             // `RestServer`'s is. Only the `/data/:object` routes ask: they are
             // the routes `RestServer` answers this arm for, and every other
             // throw leaves exactly as before.
-            const routeObject = routeObjectFromPath(cleanPath);
             const notNullRefusal = routeObject !== undefined ? driverNotNullRefusalAnswer(e, routeObject) : undefined;
             if (notNullRefusal) {
                 const { error: message, ...details } = notNullRefusal.body;
