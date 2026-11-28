@@ -1642,7 +1642,6 @@ export const CEILINGS = new Map([
   // `origin/main` the file was 16164 bytes (4041 tokens, headroom 0); the
   // LANDED file is 16272 bytes -> 4068 tokens, ceiling +27, pinned AT the
   // measurement, zero headroom.
-  //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(16272 / 4)
   // 4068 -> 4292 (card #36053, the Skills-docs follow-up of the field-axis
   // split, ruling of record 6912661484): the three permission axes in the
   // ruled model's words (object permission, record scope, fields);

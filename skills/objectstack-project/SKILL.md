@@ -168,11 +168,11 @@ command fails on it, then replace the test with a one-line
 ## 5 · Bumping the platform, and customer data on upgrade
 
 Bump:
-1. Move every `@objectstack/*` package to one version together, `@objectstack/skills`
+1. Move every `@objectstack/*` package to one version, `@objectstack/skills`
    included, then re-sync the skills and commit them:
    `npx skills@1.7.2 experimental_sync --agent claude-code --copy -y` (name your
    own runtime after `--agent`).
-2. Read each package's `CHANGELOG.md` between the two versions for breaking
+2. Read each package's `CHANGELOG.md` between the versions for breaking
    entries. Crossing a protocol major: objectstack-upgrade.
 3. Run the four checks. A new rule that reports existing metadata is fixed in
    the metadata, ⛔ never silenced.
@@ -182,16 +182,16 @@ Bump:
 
 Data already installed:
 - Added objects, fields and indexes apply on boot. A rename carries
-  `renamedFrom`. A type change, a drop or a relaxed `NOT NULL` goes through
+  `renamedFrom`. A type change, a drop or a relaxed `NOT NULL` takes
   `os migrate plan` then `os migrate apply` (`--allow-destructive` for a drop).
-  Detail: objectstack-data, "Schema evolution".
+  Detail: objectstack-data `rules/field-types.md` § Changing a field that has data.
 - Removing a field or object, or changing what its value means, puts the old
   values out of reach once the new metadata is installed. Copy them first with
   a backfill script in `scripts/`:
-  - run it against each deployment while it is still on the old release;
+  - run it on each deployment while still on the old release;
   - REST API only, no import from `src/`, so it works on any installed metadata;
   - report by default, write only with `--apply`;
-  - touch only the rows that need it; a second run reports zero;
+  - touch only rows that need it; a second run reports zero;
   - sign in as an administrator named on the command line; the password or
     token comes from the environment or a prompt, never an argument.
 - ★ The release note names the script and when to run it.
