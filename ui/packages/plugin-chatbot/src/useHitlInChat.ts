@@ -259,7 +259,8 @@ export function useHitlInChat(options: UseHitlInChatOptions): UseHitlInChatRetur
 
     async function readRow(pendingActionId: string) {
       try {
-        const response = await (apiFetch ?? fetch)(
+        const doFetch = apiFetch ?? fetch;
+        const response = await doFetch(
           `${base}/pending-actions/${encodeURIComponent(pendingActionId)}`,
           { method: 'GET', credentials: 'include', headers: buildHeaders(headers, false) },
         );
