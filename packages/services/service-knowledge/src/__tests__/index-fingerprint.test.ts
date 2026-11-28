@@ -7,8 +7,8 @@
 // RECIPE_HASH_VERSION in the same change — every stored index then reads as
 // built under another hash, never as matching one it was not built under.
 
-import { describe, expect, it } from 'vitest';
-import type { KnowledgeSource } from '@objectstack/spec/ai';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { KnowledgeSource, KnowledgeSplitStrategy } from '@objectstack/spec/ai';
 import {
   ASSEMBLY_RULE_VERSION,
   INDEX_FINGERPRINT_VERSION,
@@ -16,7 +16,7 @@ import {
   computeIndexFingerprint,
   computeRecipeHash,
 } from '../knowledge-index-fingerprint.js';
-import { SPLIT_ALGORITHM_VERSION, resolveSplit } from '../split/index.js';
+import { SPLIT_ALGORITHM_VERSION, SPLIT_ALGORITHM_VERSION_BY_STRATEGY, resolveSplit } from '../split/index.js';
 
 const source = (extra: Record<string, unknown> = {}): KnowledgeSource =>
   ({
@@ -27,15 +27,38 @@ const source = (extra: Record<string, unknown> = {}): KnowledgeSource =>
   }) as KnowledgeSource;
 
 const embedding = { model: 'text-embedding-3-large', dimensions: 3072, maxInputTokens: 8191 };
-const split = resolveSplit({ split: { strategy: 'markdown', maxChars: 600 }, maxInputTokens: 8191 });
+const splitFor = (strategy: KnowledgeSplitStrategy) =>
+  resolveSplit({ split: { strategy, maxChars: 600 }, maxInputTokens: 8191 });
+const split = splitFor('markdown');
+
+/** The fingerprint of `source()` under `embedding`, per resolved strategy, as it stood under one global split version. */
+const PINNED = {
+  whole: 'fp1:02171c5bcf94ff5d951de321a1a7206b059e684e094d329c9674309d7e472ce3',
+  recursive: 'fp1:b332d9c5571459584c100a5c78b1dcbe529b6dc8259c74314929dc03e462e0e9',
+  markdown: 'fp1:1455ed0d278a0e58b26ccc2d423298c29d65162125032d76453847fbbc9b58ed',
+  /** No split: an adapter that does not take chunks. */
+  none: 'fp1:095e4f30dfe05572ba8e0a9d4ffdb81f9c22d49e01bb48f1aa42721304646939',
+} as const;
 
 describe('index fingerprint (ADR-0161 K7)', () => {
   it('is pinned for a fixed input', () => {
     expect([INDEX_FINGERPRINT_VERSION, SPLIT_ALGORITHM_VERSION, ASSEMBLY_RULE_VERSION]).toEqual(['fp1', 1, 1]);
+    expect(SPLIT_ALGORITHM_VERSION_BY_STRATEGY).toEqual({ whole: 1, recursive: 1, markdown: 1 });
+    expect(Object.isFrozen(SPLIT_ALGORITHM_VERSION_BY_STRATEGY)).toBe(true);
     expect(computeIndexFingerprint({ source: source(), embedding, split })).toBe(
       computeIndexFingerprint({ source: source(), embedding: { ...embedding }, split: { ...split } }),
     );
     expect(computeIndexFingerprint({ source: source(), embedding, split })).toMatchInlineSnapshot(`"fp1:1455ed0d278a0e58b26ccc2d423298c29d65162125032d76453847fbbc9b58ed"`);
+  });
+
+  // The values the fingerprint had while one global split version was read:
+  // the per-strategy table starts every strategy at that version, so no
+  // stored index reads as built under another fingerprint when it lands.
+  it('is unchanged for every strategy, and for an adapter that does not take chunks, by the per-strategy version', () => {
+    expect(computeIndexFingerprint({ source: source(), embedding, split: splitFor('whole') })).toBe(PINNED.whole);
+    expect(computeIndexFingerprint({ source: source(), embedding, split: splitFor('recursive') })).toBe(PINNED.recursive);
+    expect(computeIndexFingerprint({ source: source(), embedding, split: splitFor('markdown') })).toBe(PINNED.markdown);
+    expect(computeIndexFingerprint({ source: source(), embedding })).toBe(PINNED.none);
   });
 
   it('changes with each of its five components', () => {
@@ -59,6 +82,38 @@ describe('index fingerprint (ADR-0161 K7)', () => {
     expect(computeIndexFingerprint({ source: source({ where: { status: 'published' }, metadataFields: [] }), embedding, split })).toBe(base);
     // The limit reaches the fingerprint through the resolved split only.
     expect(computeIndexFingerprint({ source: source(), embedding: { ...embedding, maxInputTokens: 1 }, split })).toBe(base);
+  });
+});
+
+// A change to one strategy's passages bumps that strategy's version only, and
+// so rebuilds only the sources that resolve to it. The bump is made in a
+// fresh copy of the fingerprint module, over a split module whose table has
+// `markdown` one version on; the module under test stays as it ships.
+describe('split algorithm version per strategy (ADR-0161 K7)', () => {
+  afterEach(() => {
+    vi.doUnmock('../split/index.js');
+    vi.resetModules();
+  });
+
+  it('with only the markdown version bumped, a whole and a recursive source keep their fingerprint and a markdown source gets another', async () => {
+    vi.resetModules();
+    vi.doMock('../split/index.js', async (importOriginal) => {
+      const actual = await importOriginal<typeof import('../split/index.js')>();
+      const versions = actual.SPLIT_ALGORITHM_VERSION_BY_STRATEGY;
+      return {
+        ...actual,
+        SPLIT_ALGORITHM_VERSION_BY_STRATEGY: Object.freeze({ ...versions, markdown: versions.markdown + 1 }),
+      };
+    });
+    const bumped = await import('../knowledge-index-fingerprint.js');
+    const fp = (strategy: KnowledgeSplitStrategy) =>
+      bumped.computeIndexFingerprint({ source: source(), embedding, split: splitFor(strategy) });
+
+    expect(fp('whole')).toBe(PINNED.whole);
+    expect(fp('recursive')).toBe(PINNED.recursive);
+    expect(fp('markdown')).not.toBe(PINNED.markdown);
+    expect(fp('markdown')).toMatch(/^fp1:[0-9a-f]{64}$/);
+    expect(bumped.computeIndexFingerprint({ source: source(), embedding })).toBe(PINNED.none);
   });
 });
 

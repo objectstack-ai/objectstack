@@ -43,6 +43,13 @@ export const LIST_CUSTOMIZED_PARAM = 'customized';
 export const LIST_STATUS_PARAM = 'status';
 /** The sort: a key, `-` before it for descending; absent = {@link DEFAULT_LIST_SORT}. */
 export const LIST_SORT_PARAM = 'sort';
+/**
+ * objectstack#37359 — the object a list of an object-bound type is narrowed to:
+ * the rows whose `targetObject` is that object (the import wizard's Manage
+ * opens the mapping list this way). Absent = every object. Only a type whose
+ * rows name a `targetObject` is narrowed ({@link ListRowReader.targetObject}).
+ */
+export const LIST_TARGET_OBJECT_PARAM = 'targetObject';
 
 /** Every param the list state writes. */
 export const LIST_STATE_PARAMS: readonly string[] = [
@@ -51,6 +58,7 @@ export const LIST_STATE_PARAMS: readonly string[] = [
   LIST_CUSTOMIZED_PARAM,
   LIST_STATUS_PARAM,
   LIST_SORT_PARAM,
+  LIST_TARGET_OBJECT_PARAM,
 ];
 
 export type ListSourceFilter = 'all' | 'artifact' | 'runtime' | 'loose';
@@ -85,6 +93,8 @@ export interface MetadataListState {
   customizedOnly: boolean;
   status: ListStatusFilter;
   sort: ListSort;
+  /** objectstack#37359 — the object the rows are narrowed to ({@link LIST_TARGET_OBJECT_PARAM}); absent = every object. */
+  targetObject?: string;
 }
 
 export const DEFAULT_LIST_STATE: MetadataListState = {
@@ -121,12 +131,14 @@ export function decodeListSort(raw: string | null | undefined): ListSort {
 export function decodeListState(params: URLSearchParams): MetadataListState {
   const source = params.get(LIST_SOURCE_PARAM);
   const status = params.get(LIST_STATUS_PARAM);
+  const targetObject = params.get(LIST_TARGET_OBJECT_PARAM)?.trim();
   return {
     query: params.get(LIST_QUERY_PARAM) ?? '',
     source: source === 'artifact' || source === 'runtime' || source === LIST_LOOSE_SOURCE ? source : 'all',
     customizedOnly: params.get(LIST_CUSTOMIZED_PARAM) === '1',
     status: status === 'active' || status === 'inactive' ? status : 'all',
     sort: decodeListSort(params.get(LIST_SORT_PARAM)),
+    ...(targetObject ? { targetObject } : {}),
   };
 }
 
@@ -143,6 +155,7 @@ export function writeListState(params: URLSearchParams, state: MetadataListState
   put(LIST_CUSTOMIZED_PARAM, state.customizedOnly ? '1' : '');
   put(LIST_STATUS_PARAM, state.status === 'all' ? '' : state.status);
   put(LIST_SORT_PARAM, encodeListSort(state.sort));
+  put(LIST_TARGET_OBJECT_PARAM, state.targetObject ?? '');
   return next;
 }
 
@@ -194,6 +207,12 @@ export interface ListRowReader<R> {
    * every row has none and the `changed` sort is by name.
    */
   changedAt?: (row: R) => string | undefined;
+  /**
+   * objectstack#37359 — the object the row is bound to (a mapping's
+   * `targetObject`). Absent, the type's rows name no object and
+   * {@link MetadataListState.targetObject} narrows nothing.
+   */
+  targetObject?: (row: R) => string | undefined;
 }
 
 const COLLATORS = new Map<string, Intl.Collator>();
@@ -235,6 +254,7 @@ export function applyListState<R>(
     if (state.source === LIST_LOOSE_SOURCE) {
       if (read.loose && !read.loose(row)) return false;
     } else if (state.source !== 'all' && read.source(row) !== state.source) return false;
+    if (state.targetObject && read.targetObject && read.targetObject(row) !== state.targetObject) return false;
     if (state.customizedOnly && read.customized && !read.customized(row)) return false;
     if (state.status !== 'all' && read.active) {
       const active = read.active(row);

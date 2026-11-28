@@ -3586,6 +3586,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.directory.customizations.tile': '已定制 {customized}',
   'engine.directory.customizations.tileTitle': '此类型已定制的项：{customized}',
   'engine.list.customizations.only': '仅看定制（{marked}）',
+  'engine.list.targetObject': '对象：{object}',
+  'engine.list.targetObject.clear': '显示所有对象（当前为 {object}）',
   'engine.home.recent': '最近访问',
   'engine.diagnostics.title': '元数据诊断',
   'engine.diagnostics.description':

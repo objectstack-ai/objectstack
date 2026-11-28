@@ -4052,6 +4052,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.directory.customizations.tile': '{customized} customized',
   'engine.directory.customizations.tileTitle': 'Customized items of this type: {customized}',
   'engine.list.customizations.only': 'Only customizations ({marked})',
+  'engine.list.targetObject': 'Object: {object}',
+  'engine.list.targetObject.clear': 'Show every object (now {object})',
   'engine.home.recent': 'Recently viewed',
   'engine.diagnostics.title': 'Metadata Diagnostics',
   'engine.diagnostics.description':

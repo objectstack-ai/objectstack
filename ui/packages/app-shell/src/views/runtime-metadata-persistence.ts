@@ -53,8 +53,10 @@ import { overrideDraftBody } from './studio-design/customizeOverride.js';
 
 /** The runtime-editable artifact types ADR-0034 unifies. `page` (a record
  *  `PageSchema`) joins the original three (#1541): a record page is edited in
- *  the browser and staged/published through the same `/meta` draft model. */
-export type RuntimeArtifactType = 'view' | 'report' | 'dashboard' | 'page';
+ *  the browser and staged/published through the same `/meta` draft model.
+ *  objectstack#37359 — `mapping`, a shared import mapping saved from the import
+ *  wizard, is created the same way: into a package of the app, published at once. */
+export type RuntimeArtifactType = 'view' | 'report' | 'dashboard' | 'page' | 'mapping';
 
 /**
  * The metadata `name` (the `:name` in `/meta/page/:name`) for an object's
