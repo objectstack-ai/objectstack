@@ -19,6 +19,9 @@ import { render, cleanup, screen, waitFor, within } from '@testing-library/react
 import '@testing-library/jest-dom';
 import * as React from 'react';
 import { MemoryRouter } from 'react-router-dom';
+// The source reaches `celAuthoring`'s dynamic `@objectstack/lint` import; its
+// first load is paid here, at collection (`check:test-source-alias`).
+import '@objectstack/lint';
 
 let canAuthor = true;
 let rows: Record<string, unknown[] | Error> = {};

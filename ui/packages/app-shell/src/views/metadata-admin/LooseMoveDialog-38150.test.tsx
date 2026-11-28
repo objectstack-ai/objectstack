@@ -21,6 +21,9 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, cleanup, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import * as React from 'react';
+// The source reaches `celAuthoring`'s dynamic `@objectstack/lint` import; its
+// first load is paid here, at collection (`check:test-source-alias`).
+import '@objectstack/lint';
 import type { MoveIntoPackageResponse } from '@objectstack/spec/api';
 import { LooseMoveDialog } from './LooseMoveDialog';
 import type { LooseItem } from './looseMove';

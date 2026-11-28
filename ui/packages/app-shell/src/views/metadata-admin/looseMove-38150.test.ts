@@ -15,6 +15,9 @@
  *    never twice.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
+// The source reaches `celAuthoring`'s dynamic `@objectstack/lint` import; its
+// first load is paid here, at collection (`check:test-source-alias`).
+import '@objectstack/lint';
 import {
   applyListState,
   decodeListState,
