@@ -765,6 +765,9 @@ function describeServedObject(def: any, declared: any): Record<string, unknown> 
         })),
         validations: describedRules(def.validations),
         enableFeatures: def.enable ?? {},
+        // The whole-record hand lock, off the served object (the object level
+        // of the two-tier field-lock model): its predicate text, where authored.
+        ...describedHandLockPredicate(def),
     };
 }
 
@@ -781,12 +784,30 @@ function describeServedObject(def: any, declared: any): Record<string, unknown> 
  * The twin is `describedHandLock` in `packages/mcp/src/mcp-server-runtime.ts`.
  */
 function describedHandLock(f: any): { uiReadonly?: true; uiReadonlyWhen?: string } {
-    const when = f?.uiReadonlyWhen;
-    const source = typeof when === 'string' ? when : typeof when?.source === 'string' ? when.source : undefined;
     return {
         ...(f?.uiReadonly === true ? { uiReadonly: true as const } : {}),
-        ...(source !== undefined && source.trim() !== '' ? { uiReadonlyWhen: source } : {}),
+        ...describedHandLockPredicate(f),
     };
+}
+
+/**
+ * A `uiReadonlyWhen` predicate's text as `describe_object` serves it, on a
+ * field or on the object: `{ uiReadonlyWhen }` where the definition, as the
+ * caller is served it, authors a non-blank one, and nothing otherwise. On the
+ * object it is the whole-record hand lock — the default of every field that
+ * declares no hand lock of its own, which `describe_object` leaves for the
+ * reader to apply: a field's own `uiReadonlyWhen`, or `uiReadonly: true`, where
+ * listed, wins (`uiReadonly` is listed only when true, so a stored `false` —
+ * which follows the object lock — is never mistaken for an opt-out). Like the field key it
+ * locks a person at the console only; an agent's write still sets every field,
+ * judged by the validations.
+ *
+ * The twin is `describedHandLockPredicate` in `packages/mcp/src/mcp-server-runtime.ts`.
+ */
+function describedHandLockPredicate(def: any): { uiReadonlyWhen?: string } {
+    const when = def?.uiReadonlyWhen;
+    const source = typeof when === 'string' ? when : typeof when?.source === 'string' ? when.source : undefined;
+    return source !== undefined && source.trim() !== '' ? { uiReadonlyWhen: source } : {};
 }
 
 /**
@@ -1136,9 +1157,17 @@ export function buildMcpBridge(
      * No locale, or a key the bundle does not carry, leaves the authored text;
      * names never change.
      */
-    const inCallerLocale = async (served: readonly any[]): Promise<any[]> => {
+    const inCallerLocale = async (served: readonly any[], reportTranslationFault?: (warning: string) => void): Promise<any[]> => {
         if (served.length === 0) return [...served];
-        const translated = await translateMetaList(metaTranslationSources(deps, context, getProtocol), 'object', [...served]);
+        const translated = await translateMetaList(
+            {
+                ...metaTranslationSources(deps, context, getProtocol),
+                // [#35707] Handed back to the tool that says the fault on its answer.
+                ...(reportTranslationFault ? { reportTranslationFault } : {}),
+            },
+            'object',
+            [...served],
+        );
         return Array.isArray(translated) ? translated : [...served];
     };
 
@@ -1148,7 +1177,7 @@ export function buildMcpBridge(
         return def ? await servedToCaller(def) : def;
     };
 
-    const listObjectSummaries = async (): Promise<any[]> => {
+    const listObjectSummaries = async (reportTranslationFault?: (warning: string) => void): Promise<any[]> => {
         const objs = await readServedObjects();
         const served: any[] = [];
         // [ADR-0106 D5(2)] Every listed object as this caller is served it,
@@ -1162,7 +1191,7 @@ export function buildMcpBridge(
         }
         const out: any[] = [];
         // [#34872] …in the caller's locale, the page translated in one call.
-        for (const o of await inCallerLocale(served)) {
+        for (const o of await inCallerLocale(served, reportTranslationFault)) {
             out.push({
                 name: o.name,
                 label: o.label ?? o.name,
@@ -1188,12 +1217,15 @@ export function buildMcpBridge(
         const def: any = declared ? await servedToCaller(declared) : declared;
         if (!def) return null;
         // `declared` is read for the `readonly` verdict alone, which no translation touches.
-        const [localized] = await inCallerLocale([def]);
-        return describeServedObject(localized, declared);
+        // [#35707] A translation fault is said on the answer, as `translationWarning`.
+        let translationWarning: string | undefined;
+        const [localized] = await inCallerLocale([def], (warning) => { translationWarning = warning; });
+        const described = describeServedObject(localized, declared);
+        return translationWarning === undefined ? described : { ...described, translationWarning };
     };
 
     const bridge = {
-        listObjects: listObjectSummaries,
+        listObjects: () => listObjectSummaries(),
         /**
          * [#6504] The HTTP transport's half of the `list_objects` completeness
          * fix — the stdio bridge (`packages/mcp/src/stdio-data-bridge.ts`)
@@ -1218,10 +1250,13 @@ export function buildMcpBridge(
          * that cannot manufacture a claim.
          */
         listObjectsDiagnosed: async () => {
-            const objects = await listObjectSummaries();
+            // [#35707] A translation fault rides the listing as `translationWarning`.
+            let translationWarning: string | undefined;
+            const objects = await listObjectSummaries((warning) => { translationWarning = warning; });
+            const said = translationWarning === undefined ? {} : { translationWarning };
             const meta: any = await getMeta();
             if (!meta || typeof meta.listDiagnosed !== 'function') {
-                return { objects, degraded: false, errors: [] };
+                return { objects, degraded: false, errors: [], ...said };
             }
             try {
                 const diagnosed: any = await meta.listDiagnosed('object');
@@ -1229,9 +1264,10 @@ export function buildMcpBridge(
                     objects,
                     degraded: diagnosed?.degraded === true,
                     errors: Array.isArray(diagnosed?.errors) ? diagnosed.errors : [],
+                    ...said,
                 };
             } catch {
-                return { objects, degraded: false, errors: [] };
+                return { objects, degraded: false, errors: [], ...said };
             }
         },
         // [#25120] Answered from the listing `list_objects` serves
@@ -1878,7 +1914,7 @@ function recordContextMembers(
  */
 export interface McpDatasetToolsService {
     datasetTools(deps: {
-        loadDatasets: (context: unknown) => Promise<readonly unknown[] | { items: readonly unknown[]; warning?: string }>;
+        loadDatasets: (context: unknown) => Promise<readonly unknown[] | { items: readonly unknown[]; warning?: string; translationWarning?: string }>;
         translationLocale?: (context: unknown) => Promise<string | undefined>;
         diagnoseDelegation?: (object: string, context: unknown) => Promise<{ narrowed: boolean; statement?: string } | undefined>;
         maxQueryLimit?: number;
@@ -2023,7 +2059,7 @@ function metaTranslationSources(
  *   the REST door localizes a saved dataset. A throwing read is left to throw:
  *   the executor answers it as a degraded read (`partial` / 503), never as an
  *   empty catalogue. [#34993] A translation fault is no failed read: the rows
- *   are handed over untranslated, with the fault's sentence as their `warning`.
+ *   are handed over untranslated, with the fault's sentence as their `translationWarning` (#35707).
  * - [#35083] `translationLocale` is the locale that translation read, so the
  *   executor's labels and its sentences speak one language.
  * - The narrowing probe is the bridge's own `diagnoseDelegation` read, asked
@@ -2050,7 +2086,7 @@ function datasetToolMembers(
             items,
         );
         const rows = Array.isArray(translated) ? translated : items;
-        return warning === undefined ? rows : { items: rows, warning };
+        return warning === undefined ? rows : { items: rows, translationWarning: warning };
     };
     const translationLocale = async () => {
         const sources = metaTranslationSources(deps, context, getProtocol);

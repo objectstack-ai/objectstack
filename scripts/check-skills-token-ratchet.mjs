@@ -513,7 +513,26 @@ export const CEILINGS = new Map([
   // ceil(27623 / 4) = 6906; the row moves +13, the measured remainder only.
   // Pinned AT the measurement.
   //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(27623 / 4)
-  ['skills/objectstack-ai/SKILL.md', 6906], //          -18 (was 6824), then -5 A2′ (was 6806)
+  // 6906 -> 7148 (2026-11-28, knowledge sources over business objects): the
+  // section taught a source for a document library only. It now says three
+  // things, one example each: `content` lists long free text only (a title or
+  // subject line with it), and counts and filters go to the record tools,
+  // named by both spellings (`aggregate_records`, `aggregate_data` in `ask`);
+  // one source per corpus, a skill's `instructions` naming which to pass in
+  // `sourceIds`, the argument of `search_knowledge`; attachment text reaches
+  // an index through a text field. Raise path the standing ruling
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID DOWN
+  // FIRST: the `content` row's "Meaningful text only" (the first rule says
+  // it; the row keeps "Never ids or system fields"), and the `agent.knowledge`
+  // pitfall row's "describe intended grounding in `instructions`", now a
+  // pointer to the second rule; the retired-kinds line's "no form in 19"
+  // became a pointer to the third rule. Arithmetic in priced bytes (stamp
+  // line excluded), against `main`'s 27621 (the row's 6906, headroom 0): the
+  // file is 27648 -> 28617 bytes, so the LANDED priced text is 28590 ->
+  // ceil(28590 / 4) = 7148; the row moves +242, the measured remainder only.
+  // Pinned AT the measurement.
+  //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(28590 / 4)
+  ['skills/objectstack-ai/SKILL.md', 7148],
   // -12 (was 6331): the `http.server` decision-table row dropped a trailing
   // clause that taught `contributes.routes` as a key that "parses but serves
   // nothing". The key is retired — an authored entry is now REFUSED, carrying
@@ -1180,7 +1199,10 @@ export const CEILINGS = new Map([
   // ceiling +6, the measured remainder only, pinned AT the measurement (2 under the 2264 the
   // row held before the fence dropped its key). Standing ruling (2026-10-27, tap A):
   // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B).
-  ['skills/objectstack-ui/SKILL.md', 2262], // +6 to the measurement (was 2256)
+  // 2262 -> 2228: the Action Types table drops its `ask_ai` row and the footnote under it
+  // drops the same name, the type having left `ActionType` (ADR-0160 D7). 9075 bytes (9048
+  // priced) -> 8937 (8910 priced) -> 2228 tokens; the row follows the measurement down.
+  ['skills/objectstack-ui/SKILL.md', 2228], // -34 to the measurement (was 2262)
   // 8333 -> 6193: RE-LOCK at the landed count after the #19715 split (decision
   // batch #213 item 1, maintainer 「1 2 4 同意」): the worked R1, the report
   // template and the v17-canonical shapes block moved VERBATIM into

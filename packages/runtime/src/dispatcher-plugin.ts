@@ -493,6 +493,20 @@ function sendResultBase(
                     res.header(k, v);
                 }
             }
+            // [#38123] The RETURNED exit's half of #37828's rule. A domain that
+            // catches its own fault answers through `errorFromThrown`, `deps.error`
+            // with a `userMessage` (the automation resume and trigger doors), the
+            // dispatch foot's `PERMISSION_DENIED` or the `/actions` door, and every
+            // one of those HTTP answers leaves here, never through
+            // `errorResponseBase`. (mcp.ts's `resumeDoorError` answers the in-process
+            // `dispatchActionResume`, not a route, so no header applies to it.)
+            // When the body carries a `userMessage` it is in the caller's
+            // language, so the answer varies by `Accept-Language`
+            // (`answerVariesByLanguage`, `@objectstack/types`, asked of the body
+            // actually sent). Written after the route's own
+            // headers and in the contract's multi-value form, which the hosts
+            // APPEND, so a `Vary` the route or another layer wrote keeps its tokens.
+            if (answerVariesByLanguage(result.response.body)) res.header('Vary', [LOCALIZED_ANSWER_VARY]);
             res.json(result.response.body);
             return;
         }
@@ -1715,6 +1729,8 @@ export function createDispatcherPlugin(config: DispatcherPluginConfig = {}): Plu
                 // the ADR-0067 commit-history / rollback family.
                 mountPackagesRoute('post', '/:id/duplicate', (req) => `/${req.params.id}/duplicate`);
                 mountPackagesRoute('post', '/:id/adopt-orphans', (req) => `/${req.params.id}/adopt-orphans`);
+                // [ADR-0084 amendment 2026-11-26] Move a selection of loose items into the package.
+                mountPackagesRoute('post', '/:id/move-in', (req) => `/${req.params.id}/move-in`);
                 mountPackagesRoute('post', '/:id/discard-drafts', (req) => `/${req.params.id}/discard-drafts`);
                 mountPackagesRoute('get', '/:id/commits', (req) => `/${req.params.id}/commits`);
                 mountPackagesRoute('post', '/:id/commits/:commitId/revert', (req) => `/${req.params.id}/commits/${req.params.commitId}/revert`);
