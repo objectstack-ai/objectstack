@@ -110,7 +110,7 @@ export function DraftReviewCard({ review, onOpenReviewLink, reviewLinkHref, clas
         {t('chatbot.draftReview.title', { defaultValue: 'Drafts saved in this turn' })}
       </div>
       <p className="mb-2 text-muted-foreground">
-        {t('chatbot.draftReview.hint', { defaultValue: 'Nothing is published yet. Review the drafts and publish them in Studio.' })}
+        {t('chatbot.draftReview.hint', { defaultValue: 'Nothing is published yet. Review the drafts and publish them in App Studio.' })}
       </p>
       <div className="flex flex-col gap-3">
         {groups.map((group) => (
@@ -124,7 +124,7 @@ export function DraftReviewCard({ review, onOpenReviewLink, reviewLinkHref, clas
                 t('chatbot.draftReview.reviewAndPublish', { defaultValue: 'Review and publish' }),
                 t('chatbot.draftReview.reviewAndPublishAria', {
                   name: group.name,
-                  defaultValue: 'Review and publish the drafts of package {{name}} in Studio',
+                  defaultValue: 'Review and publish the drafts of package {{name}} in App Studio',
                 }),
                 'draft-review-changes-link',
               )}
@@ -152,7 +152,7 @@ export function DraftReviewCard({ review, onOpenReviewLink, reviewLinkHref, clas
                       {link(
                         draft.review.item,
                         t('chatbot.draftReview.review', { defaultValue: 'Review' }),
-                        t('chatbot.draftReview.reviewAria', { name: shown, defaultValue: 'Review the draft {{name}} in Studio' }),
+                        t('chatbot.draftReview.reviewAria', { name: shown, defaultValue: 'Review the draft {{name}} in App Studio' }),
                         'draft-review-item-link',
                       )}
                     </span>

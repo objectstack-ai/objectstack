@@ -95,7 +95,7 @@ describe('CapabilityMultiSelectField', () => {
     expect(await screen.findByText('Platform')).toBeInTheDocument();
     expect(screen.getByText('Organization')).toBeInTheDocument();
     // labels, not raw names
-    expect(screen.getByRole('button', { name: 'Studio Access' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'App Studio Access' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: 'Manage Users' })).toHaveAttribute('aria-pressed', 'false');
   });
 
@@ -129,8 +129,8 @@ describe('CapabilityMultiSelectField', () => {
     // Chip labels now resolve through the i18n bundle (objectui#2600 B5), so an
     // async translation-settle can re-render the chips between findBy and the
     // click — re-query at click time so we act on the live node, not a detached one.
-    await screen.findByRole('button', { name: 'Studio Access' });
-    fireEvent.click(screen.getByRole('button', { name: 'Studio Access' }));
+    await screen.findByRole('button', { name: 'App Studio Access' });
+    fireEvent.click(screen.getByRole('button', { name: 'App Studio Access' }));
     const emitted = onChange.mock.calls[0][0];
     expect(typeof emitted).toBe('string');
     expect(JSON.parse(emitted)).toEqual(['manage_users']);
@@ -159,7 +159,7 @@ describe('CapabilityMultiSelectField', () => {
       />,
     );
     // No toggle buttons in readonly mode.
-    expect(await screen.findByText('Studio Access')).toBeInTheDocument();
+    expect(await screen.findByText('App Studio Access')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Manage Users' })).not.toBeInTheDocument();
   });
 

@@ -145,7 +145,7 @@ try {
 
 ### 5. Startup Failure Rollback
 
-Automatically rollback started plugins if any plugin fails:
+When the boot fails, every plugin whose `init()` finished is destroyed, in reverse init order, whether or not its `start()` ran — so a `destroy()` must tolerate `start()` never having run:
 
 ```typescript
 const plugin1: Plugin = {
