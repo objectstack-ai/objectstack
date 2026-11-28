@@ -13,7 +13,9 @@ export const entry: SemanticMigration = {
   surface:
     'The per-item publish (`POST /api/v1/meta/object/:name/publish`) and the package publish (`POST /api/v1/packages/:id/publish-drafts`) of an '
     + '`object` draft: the draft is parsed against the current `ObjectSchema`, as served (the stored-row conversion '
-    + 'chain applied), before it is promoted, and refused `422 INVALID_METADATA` with the save door\'s `issues[]`',
+    + 'chain applied), before it is promoted. The per-item publish refuses it `422 INVALID_METADATA` with the save '
+    + 'door\'s `issues[]`; the package publish answers `outcome: \'refused\'`, with the draft in `failed[]` under '
+    + '`code: \'INVALID_METADATA\'` and the same `issues[]`',
   replacement:
     'Fix the keys the refusal\'s `issues[]` names, save the draft again (the save answers the same refusal until '
     + 'the body parses), then publish',
