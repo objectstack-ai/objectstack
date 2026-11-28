@@ -56,8 +56,8 @@ export const SPLIT_TOKEN_BUDGET_SHARE = 0.8;
 
 /**
  * The version every split strategy started at (ADR-0161 K7). The index
- * fingerprint no longer reads it: each strategy carries its own version
- * (`SPLIT_ALGORITHM_VERSION_BY_STRATEGY`, beside it), so a change to one
+ * fingerprint no longer reads it: each strategy carries its own version, in
+ * the splitter's per-strategy table (not published), so a change to one
  * strategy's passages rebuilds only the sources that resolve to that strategy.
  * Kept, at its value, because the package publishes it; bumping it rebuilds
  * nothing.
