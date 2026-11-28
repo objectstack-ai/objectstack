@@ -12,11 +12,11 @@
  *
  *  | address                                   | lands on                                        |
  *  |-------------------------------------------|-------------------------------------------------|
- *  | `/studio/<package>` (bare)                | the package's home, as `/data` below            |
+ *  | `/studio/<package>` (bare)                | the package's 概览 Overview, its query kept      |
  *  | `/studio/<package>/data[?surface=object:]`| the object list, or that object's designer      |
  *  | `/studio/<package>/automations[?surface=flow:]` | the flow list, or that flow's designer    |
  *  | `/studio/<package>/access[?surface=…]`    | the permission set list, a set's matrix, or the sharing overview (`AccessPillarLanding`) |
- *  | `/studio/<package>/interfaces[?…]`        | the package's home, saying where interface editing went |
+ *  | `/studio/<package>/interfaces[?…]`        | the package's object list, saying where interface editing went |
  *  | `/studio/~org/automations[?surface=flow:]`| the package-less scope's flow list, or that flow |
  *  | `/studio/~org/<anything else>`            | the package-less scope's flow list              |
  *
@@ -27,10 +27,16 @@
  * ({@link settledAreaAddress}), so the old address reaches it in ONE redirect:
  * the area finds nothing to change and redirects no further.
  *
+ * objectstack#37958 (ADR-0084, § 概览 Overview, amended 2026-11-28) — the bare
+ * package address is no pillar's: opening a package has one landing, its
+ * 概览 Overview, the address Studio's entry (`StudioEntryRedirect`) and the
+ * package switcher open too. The old `/data` address stays the object list.
+ *
  * A base's `.custom` pair keeps the rule each pillar had: its Data and
  * Automations addresses land in the pair's own area, its Access and
  * Interfaces addresses on the base (the base's Studio lists and edits the
- * pair's items, ADR-0146 D3).
+ * pair's items, ADR-0146 D3). Its bare address opens the base's 概览: the pair
+ * has no page of its own.
  *
  * Every other segment is no retired pillar: `null`, and the route draws the
  * page that answers to it (the sharing overview, or the not-found state).
@@ -43,6 +49,7 @@ import { automationsPillarRedirect } from './automationsPillarRedirect.js';
 import { dataPillarRedirect, isStudioAllPackagesScope, settledAreaAddress } from './metadataArea.js';
 import { RETIRED_INTERFACES_SEGMENT, STUDIO_HOME_PILLAR, type StudioPillarKey } from './studioAddress.js';
 import { retiredInterfacesState, retiredInterfacesTarget } from './studioInterfacesRetired.js';
+import { studioPackageOverviewPath } from './studioOverviewAddress.js';
 import { isStudioOrgScope, studioOrgScopePath } from './studioScope.js';
 
 /** A retired pillar's route segment: the three pillars, and the Interfaces pillar retired before them. */
@@ -85,14 +92,24 @@ export function studioPillarRedirect(
   search: string,
 ): StudioPillarRedirectTarget | null {
   if (!segment || isStudioAllPackagesScope(segment)) return null;
-  const section = pillar ?? STUDIO_HOME_PILLAR;
   if (isStudioOrgScope(segment)) {
     // objectstack#36903 — the scope's one pillar was Automations; it has an
-    // area of its flows alone, so every other address of it lands on that list.
-    const to = section === AUTOMATIONS_SEGMENT ? automationsPillarRedirect(segment, search) : studioOrgScopePath();
+    // area of its flows alone, so every other address of it lands on that
+    // list: the bare one too, the scope drawing no 概览.
+    const to = pillar === AUTOMATIONS_SEGMENT ? automationsPillarRedirect(segment, search) : studioOrgScopePath();
     return { kind: 'navigate', to };
   }
-  switch (section) {
+  if (pillar === null || pillar === undefined) {
+    // objectstack#37958 — the bare package address opens the package's 概览
+    // Overview; a pair's, its base's. The query is carried over as it came.
+    return {
+      kind: 'navigate',
+      to: studioPackageOverviewPath(customizationBasePackageId(segment) ?? segment, {
+        search: search && !search.startsWith('?') ? `?${search}` : search,
+      }),
+    };
+  }
+  switch (pillar) {
     case STUDIO_HOME_PILLAR:
       return { kind: 'navigate', to: settledAreaAddress(dataPillarRedirect(segment, search)) };
     case AUTOMATIONS_SEGMENT:

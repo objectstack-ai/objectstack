@@ -44,7 +44,12 @@
 /** The root every Studio address starts with. */
 export const STUDIO_ROOT_PATH = '/studio';
 
-/** The pillar a package's Studio opens on: its home. */
+/**
+ * The retired Data pillar's segment, which {@link studioHomePath} spells: the
+ * route lands it on the package's object list. objectstack#37958 — it is not
+ * where the bare package address opens: that is 概览 Overview
+ * ({@link studioPackagePath}).
+ */
 export const STUDIO_HOME_PILLAR = 'data';
 
 /** The "All metadata" area's route segment, beside the pillars' (`/studio/<package>/metadata`). */
@@ -202,7 +207,10 @@ export function studioLandingPath(options: Omit<StudioPathOptions, 'segmentEncod
   return studioPath(null, null, null, options);
 }
 
-/** A package's Studio, `/studio/<package>`: the route lands it on {@link STUDIO_HOME_PILLAR}. */
+/**
+ * A package's Studio, `/studio/<package>`: the route lands it on the package's
+ * 概览 Overview (objectstack#37958; `studioPillarRedirectModel.ts`).
+ */
 export function studioPackagePath(packageId: string): string {
   return studioPath(packageId);
 }
@@ -212,7 +220,7 @@ export function studioPillarPath(segment: string, pillar: string, options: Studi
   return studioPath(segment, pillar, null, options);
 }
 
-/** A package's Studio home, `/studio/<package>/data`. */
+/** A package's old Data pillar address, `/studio/<package>/data`: the route lands it on the object list. */
 export function studioHomePath(packageId: string, options: StudioPathOptions = {}): string {
   return studioPillarPath(packageId, STUDIO_HOME_PILLAR, options);
 }

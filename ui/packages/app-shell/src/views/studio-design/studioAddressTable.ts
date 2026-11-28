@@ -76,7 +76,7 @@ export const STUDIO_ADDRESS_FAMILIES: readonly StudioAddressFamily[] = Object.fr
     id: 'package',
     today: '/studio/<package>',
     builder: 'studioPackagePath',
-    meaning: "A package's Studio; the route lands it on the package's object list in one redirect (objectstack#36904, objectstack#36909).",
+    meaning: "A package's Studio; the route lands it on the package's 概览 Overview in one redirect (objectstack#37958; ADR-0084, § 概览 Overview, amended 2026-11-28). A pair's lands on its base's.",
   },
   {
     id: 'pillar',
@@ -98,10 +98,10 @@ export const STUDIO_ADDRESS_FAMILIES: readonly StudioAddressFamily[] = Object.fr
   },
   {
     id: 'overview',
-    today: `/studio/<package>/${STUDIO_OVERVIEW_SECTION}[?${RECORD_DETAIL_TAB_PARAM}=pending]`,
+    today: `/studio/<package>/${STUDIO_OVERVIEW_SECTION}[?${RECORD_DETAIL_TAB_PARAM}=pending|history]`,
     builder: 'studioPackageOverviewPath',
     meaning:
-      "A package's own page, 概览 Overview (objectstack#37454, ADR-0084 as amended 2026-11-26): the menu's first entry, on its Info tab or its Pending tab. Not a metadata item: there is no package type. Its builder is in `studioOverviewAddress.ts`, beside this module's others in all but file: it reads the console's `tab` key from `urlParams.ts`, which `studioAddress.ts` cannot import.",
+      "A package's own page, 概览 Overview (objectstack#37454, ADR-0084 as amended 2026-11-26): the menu's first entry and where opening a package lands (objectstack#37958), on its Info, Pending or Publish history tab. Not a metadata item: there is no package type. Its builder is in `studioOverviewAddress.ts`, beside this module's others in all but file: it reads the console's `tab` key from `urlParams.ts`, which `studioAddress.ts` cannot import.",
   },
   {
     id: 'org-scope',

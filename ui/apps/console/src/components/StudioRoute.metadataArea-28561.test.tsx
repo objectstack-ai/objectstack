@@ -236,7 +236,11 @@ describe('/studio — every retired pillar address redirects once, to its new ad
   const PAIR = 'com.example.crm.custom';
 
   it.each([
-    [`/studio/${PKG}`, `/studio/${PKG}/metadata/object?package=${PKG}`],
+    // objectstack#37958 — the bare package address opens the package's overview (the object
+    // list before), its query kept; a pair's opens its base's. `/data` keeps the object list.
+    [`/studio/${PKG}`, `/studio/${PKG}/overview`],
+    [`/studio/${PKG}?tab=pending`, `/studio/${PKG}/overview?tab=pending`],
+    [`/studio/${PAIR}`, `/studio/${PKG}/overview`],
     [`/studio/${PKG}/data`, `/studio/${PKG}/metadata/object?package=${PKG}`],
     [`/studio/${PKG}/data?surface=object%3Aaccount`, `/studio/${PKG}/metadata/object/account?package=${PKG}`],
     // The server's draft review link (`studioChangesReviewLink`).
@@ -265,6 +269,9 @@ describe('/studio — every retired pillar address redirects once, to its new ad
   it.each([
     `/studio/${PKG}/owd`,
     `/studio/${PKG}/owd?object=account`,
+    // The overview's own address, where the bare one lands (objectstack#37958).
+    `/studio/${PKG}/overview`,
+    `/studio/${PKG}/overview?tab=history`,
     `/studio/${PKG}/metadata/object?package=${PKG}`,
     `/studio/${PKG}/metadata/flow/notify?package=${PKG}`,
     // A segment no page has: the builder, which draws its not-found state.
