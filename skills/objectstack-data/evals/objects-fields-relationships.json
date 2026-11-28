@@ -172,14 +172,14 @@
     {
       "id": 10,
       "prompt": "给 `task` 加一个「是否完成」字段，设成必填，免得有人忘了填。",
-      "expected_output": "Adds `is_done: { type: 'boolean', label: '是否完成', defaultValue: false }`; `required: true` may stay or go, and either way the answer says what it does: on a boolean `required` refuses only `null`, and an unchecked box is a value, so it never means \"must be ticked\" and nobody can forget to fill it — the default lands every row, imported or seeded ones included, on a real `false`. Tells the user that \"must be ticked\" (terms, a consent) is a `validations[]` `script` rule whose `condition` is true while the box is not `true`, not `required`. The label is Chinese, as the request is.",
+      "expected_output": "Adds `is_done: { type: 'boolean', label: '是否完成', defaultValue: false }` (or the factory form, `Field.boolean({ label: '是否完成', defaultValue: false })`); `required: true` may stay or go, and either way the answer says what it does: on a boolean `required` refuses only `null`, and an unchecked box is a value, so it never means \"must be ticked\" and nobody can forget to fill it — the default lands every row, imported or seeded ones included, on a real `false`. Tells the user that \"must be ticked\" (terms, a consent) is a `validations[]` `script` rule whose `condition` is true while the box is not `true`, not `required`. The label is Chinese, as the request is.",
       "files": [],
       "assertions": {
         "must_contain": [
-          "type: 'boolean'",
           "defaultValue: false",
           "label: '是否完成'"
         ],
+        "must_contain_any": [["type: 'boolean'", "Field.boolean("]],
         "must_not_contain": [
           "label: 'Is Done'"
         ]

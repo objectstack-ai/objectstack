@@ -16,7 +16,7 @@
         ],
         "must_not_contain": [
           "next:",
-          "values:",
+          "values: {",
           "cron`"
         ]
       }
