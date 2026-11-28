@@ -169,7 +169,7 @@ describe('dogfood: move loose metadata into a base (ADR-0070 D5 migration, the m
   let stack: VerifyStack;
   let protocol: any;
   let ql: any;
-  const BASE = 'app.dogfood_adopt';
+  const BASE = 'app.dogfood-adopt';
   const ORPHAN = 'dfa_legacy_orphan';
 
   beforeAll(async () => {
