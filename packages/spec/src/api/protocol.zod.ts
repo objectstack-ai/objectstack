@@ -1457,8 +1457,9 @@ export const SaveMetaItemResponseSchema = lazySchema(() => z.object({
  */
 export const FieldStillShownBySchema = lazySchema(() => z.object({
   type: z.string().describe(
-    'The metadata type of the item: `view` (a list view or a form), `dataset`, `dashboard`, `page`, '
-    + '`flow`, `report`, or `object` (another object, or the saved object\'s own body).',
+    'The metadata type of the item: `view` (a list view, or a form in an old-shape view), `form` (an '
+    + 'authored form item), `dataset`, `dashboard`, `page`, `flow`, `report`, or `object` (another '
+    + 'object, or the saved object\'s own body).',
   ),
   name: z.string().describe(
     'The item\'s name, as the served list names it. One item can appear in more than one entry: a '
