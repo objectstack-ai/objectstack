@@ -1430,29 +1430,75 @@ describe('[#35802] a predicate write of a controlled_by_parent detail writes the
     }
   });
 
-  // [#36367] The #35802 sharing relief ({@link predicateWriteFloorDropIds})
-  // replaces the floor row by row; a write the master gate vouched for has no
-  // floor left to replace, so it asks the sharing service nothing.
+  // [#36367] The #35802 sharing relief (`predicateWriteFloorRelief`, which
+  // asks {@link predicateWriteFloorDropIds}) replaces the floor row by row; a
+  // write the master gate vouched for has no floor left to replace, and the
+  // middleware skips the relief for it. The first case is that outcome end to
+  // end. The skip itself moves no row on any fixture here, so the second case
+  // pins why: each of three facts alone would make an asked verdict change
+  // nothing.
   describe('[#36367] a vouched predicate write asks no sharing write verdict', () => {
+    const STAGED: LineSeed = { overrides: { r1: { stage: 'closed' }, r2: { stage: 'open' }, r3: { stage: 'closed' }, r4: { stage: 'open' } } };
+    const policySetFor = (verb: 'update' | 'delete') => (verb === 'update' ? OPEN_LINES_UPDATE_SET : OPEN_LINES_DELETE_SET);
+    const askedAbout = (object: string, fromRow: number, fromSet: number) => [
+      ...verdictCalls.slice(fromRow).filter((c) => c.object === object),
+      ...setFormCalls.slice(fromSet).filter((c) => c.object === object),
+    ];
+
     for (const verb of ['update', 'delete'] as const) {
-      it(`${verb}: the master's owner writes beyond the floor, and no verdict is asked about any row, with or without an authored policy`, async () => {
-        const policySet = verb === 'update' ? OPEN_LINES_UPDATE_SET : OPEN_LINES_DELETE_SET;
+      it(`${verb}: the master's owner writes beyond the floor and is asked no verdict, with or without an authored policy; a by-id write of the same detail is`, async () => {
         const runs: [LineObject, object, LineSeed, readonly Role[]][] = [
           [LINE, memberOf(ALICE, REP_SET.name), {}, ALL],
-          [LINE_STAGED, memberOf(ALICE, policySet.name), { overrides: { r1: { stage: 'closed' }, r2: { stage: 'open' }, r3: { stage: 'closed' }, r4: { stage: 'open' } } }, ['r2', 'r4']],
+          [LINE_STAGED, memberOf(ALICE, policySetFor(verb).name), STAGED, ['r2', 'r4']],
         ];
         for (const [object, caller, seed, written] of runs) {
           const { batch, ids } = await seedLines(object, seed);
-          const from = verdictCalls.length;
+          const fromRow = verdictCalls.length;
           const fromSet = setFormCalls.length;
           await predicateWrite(object, verb, batch, caller);
+          expect(askedAbout(object, fromRow, fromSet), `${object}: verdicts the predicate write asked`).toEqual([]);
           // The gate vouched: CAROL's r2 and r4 are written, which the floor alone refuses.
           expect(await changedRows(object, ids, verb), `${object}: the rows written`).toEqual([...written]);
-          expect(verdictCalls.slice(from).filter((c) => c.object === object), `${object}: per-row verdicts asked`).toEqual([]);
-          expect(setFormCalls.slice(fromSet).filter((c) => c.object === object), `${object}: set-form verdicts asked`).toEqual([]);
+
+          // The recorder sees this detail: a by-id write of one of its rows asks.
+          const byId = await seedLines(object, seed);
+          const fromById = verdictCalls.length;
+          expect(await byIdAdmits(object, verb, byId.ids, caller, ['r2'])).toEqual(['r2']);
+          expect(askedAbout(object, fromById, setFormCalls.length).length, `${object}: verdicts a by-id ${verb} asked`).toBeGreaterThan(0);
         }
       });
     }
+
+    it('why the skip moves no row: no floor in the vouched Layer 1, the floor-only replacement is not empty beside a policy, and sharing abstains', async () => {
+      const plugin = securityPlugin as any;
+      const rep = memberOf(ALICE, REP_SET.name);
+      for (const verb of ['update', 'delete'] as const) {
+        // No authored policy: the vouched Layer 1 is empty, so the relief,
+        // which relieves a Layer 1, has none to start from.
+        const bare = await plugin.computeLayeredRlsFilter([REP_SET, MEMBER_DEFAULT], LINE, verb, rep, { masterGateCoversThisWrite: true });
+        expect(bare.layer1 ?? null, `${verb}: the vouched Layer 1 without a policy`).toBeNull();
+
+        // An authored `using`: the vouched Layer 1 is that policy alone, and
+        // replacing the floor alone (the relief's own test) keeps the authored
+        // term, so the relief answers before any verdict is asked.
+        const set = policySetFor(verb);
+        const authored = memberOf(ALICE, set.name);
+        const vouched = await plugin.computeLayeredRlsFilter([set, MEMBER_DEFAULT], LINE_STAGED, verb, authored, { masterGateCoversThisWrite: true });
+        expect(vouched.layer1, `${verb}: the vouched Layer 1 beside a policy`).toEqual({ stage: 'open' });
+        const replaced = await plugin.computeLayeredRlsFilter([set, MEMBER_DEFAULT], LINE_STAGED, verb, authored, { dropPlatformOwnershipFloor: true });
+        expect(replaced.layer1, `${verb}: the floor-only replacement beside a policy`).toBeTruthy();
+
+        // And an asked verdict would replace no floor: record sharing abstains
+        // on every row of a controlled_by_parent detail.
+        for (const object of [LINE, LINE_STAGED] as const) {
+          const { ids } = await seedLines(object, object === LINE_STAGED ? STAGED : {});
+          const verdicts = verb === 'update'
+            ? await sharing!.checkEditMany!(object, Object.values(ids), { ...rep } as never)
+            : await sharing!.checkDeleteMany!(object, Object.values(ids), { ...rep } as never);
+          expect(verdicts, `${verb} on ${object}: the sharing verdicts`).toEqual(['abstain', 'abstain', 'abstain', 'abstain']);
+        }
+      }
+    });
   });
 
   it('all matched rows or none: a newly matched row a beforeDelete hook refuses refuses the whole delete', async () => {
