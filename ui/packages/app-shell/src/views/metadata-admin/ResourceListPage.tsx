@@ -1409,11 +1409,12 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
     if (!info) return null;
     const item = looseItemOf(info.row);
     return (
-      // The row's click opens the item; the box only selects it.
-      <span className="inline-flex items-center" onClick={(e) => e.stopPropagation()}>
+      <span className="inline-flex items-center">
         <Checkbox
           checked={looseSelected.has(looseItemKey(item))}
           onCheckedChange={(on) => toggleLoose(item, on === true)}
+          // The row's click opens the item; the box only selects it.
+          onClick={(e) => e.stopPropagation()}
           aria-label={tFormat('engine.looseMove.select', locale, { name: info.name })}
           data-testid={`loose-select-${info.name}`}
         />
