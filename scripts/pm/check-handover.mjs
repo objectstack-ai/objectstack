@@ -134,8 +134,16 @@
  * root-relative; a claimed bare file name reads anywhere and a claimed path fragment as a whole-segment suffix, a
  * dispatched one is the root file; a name against a directory or `DIR/**` is not judged, and is listed as NOT
  * COMPARED). The surface is read in thread order: a fence removes only what was declared at or before it. `--card=N` leaves the card being
- * dispatched out. ⛔ It does not read open PRs' diffs — `overlap-check.mjs` is that reading — nor a surface written in
- * prose with no path in it: such a claim is named, and the run exits 5, never 0.
+ * dispatched out. ⛔ The overlap does not read open PRs' diffs — `overlap-check.mjs` is that reading — nor a surface written in
+ * prose with no path in it: such a claim is named, and the run exits 5, never 0. A key qualified in parentheses
+ * (`File surface (PR 1):`) is the same key, and every such line of one comment is read.
+ *
+ * Beside the verdict, INFORMATIONAL and never changing the exit: each held claim's WIDTH (`surfaceWidth`: `wide` = a
+ * top-level directory, a whole package or a package-wide `**`; `dir` = a sub-directory; `file`), and, for a claim
+ * whose card an open pull delivers (`claimPulls`), its RECONCILIATION against that pull's file list (`reconcileClaim`):
+ * EXCESS = claimed and untouched, BREACH = touched and unclaimed, with tests beside a claimed file, generated outputs
+ * and changesets implicit. Those reads are GETs too; one that fails prints NOT MEASURED on its row, ⛔ never silence
+ * and never a clean line, and never the exit 4 that belongs to the overlap reading.
  *
  * Exit: 0 handover clear (`--inflight`: no claimed surface meets) · 1 usage · 2 REFUSED (a finding; `--inflight`: an
  * OVERLAP, each pair named) · 3 PREREQUISITE NOT MET (no route; nothing read) · 4 the read failed or was truncated
@@ -145,6 +153,7 @@
 import process from 'node:process';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isEntrypoint } from '../invoked-as.mjs';
 import {
@@ -158,6 +167,7 @@ import {
   PROXY_FLAG,
   RELEASE_COMMENT_MARKER,
   SEAT_SESSION_ID,
+  claimedBranches,
   classifyTransportProbe,
   deliveryEvidence,
   describeTransportRoute,
@@ -180,6 +190,8 @@ import { seatPostVacancy } from './post-stamped.mjs';
 import { SEAT_RECORD_MARKER, seatRecordAccepts } from './seat-record.mjs';
 
 const SELF_PATH = fileURLToPath(import.meta.url);
+/** The checkout this file sits in — where `--inflight` reads the workspace globs and the generated-artifact register. */
+const CHECKOUT_ROOT = resolve(dirname(SELF_PATH), '..', '..');
 const API = 'https://api.github.com';
 const TOKEN = process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN ?? '';
 
@@ -443,8 +455,12 @@ export const EXIT_SURFACE_UNREAD = 5;
 /** How many `inflight: ` self-test cases must register — the mode's battery floor (AGENTS.md, writing a `--self-test`). */
 const INFLIGHT_CASE_FLOOR = 24;
 
-/** The claim template's `File surface:` key line (SKILL.md 〈模板与表〉), read one line at a time. */
-export const FILE_SURFACE_LINE = /^[ \t]*(?:>[ \t]*)?(?:[-*+][ \t]+)?(?:\*\*)?`?File surface`?(?:\*\*)?[ \t]*[:：](?:\*\*)?(.*)$/u;
+/**
+ * The claim template's `File surface:` key line (SKILL.md 〈模板与表〉), read one line at a time. A qualifier in
+ * parentheses between the key and its colon — `File surface (PR 1):`, the measured spelling of a claim that splits its
+ * surface by pull request — is the same key: group 1 is the value, group 2 the qualifier when one is written.
+ */
+export const FILE_SURFACE_LINE = /^[ \t]*(?:>[ \t]*)?(?:[-*+][ \t]+)?(?:\*\*)?`?File surface`?(?:\*\*)?(?:[ \t]*(\([^()\n]*\)))?(?:\*\*)?[ \t]*[:：](?:\*\*)?(.*)$/u;
 
 /** A key line that ends a multi-line value — `Container & model:`, `Clause-②:` and the template's other keys. */
 const NEXT_KEY_LINE = /^[ \t]*(?:>[ \t]*)?(?:\*\*)?`?[A-Z][^\s:：`*]*(?:[ \t][^\s:：`*]+){0,3}`?(?:\*\*)?[ \t]*[:：]/u;
@@ -459,18 +475,26 @@ export const CLAIM_AMENDMENT_HEAD = /^[ \t>]*(?:\*\*)?Claim amendment\b/iu;
  * The `File surface:` value of one comment, or `null` when it carries no such line. The value is the line's own text
  * and, when that is empty or ends the line in a list, every continuation line under it up to the next key or a blank
  * line — the measured multi-line spelling (`File surface:` then `- PATH: …` items).
+ *
+ * The FIRST surface line is read, as it always was; a later one is read too only when its key carries a qualifier
+ * (`File surface (PR 2):`), the per-pull-request spelling, whose lines together are one claim's surface. A second
+ * plain `File surface:` line is not read, so a claim that reads today reads exactly as it did.
  */
 export function fileSurfaceValue(body) {
   const lines = String(body ?? '').split(/\r?\n/);
-  const at = lines.findIndex((l) => FILE_SURFACE_LINE.test(l));
-  if (at < 0) return null;
-  const parts = [FILE_SURFACE_LINE.exec(lines[at])[1]];
-  for (let i = at + 1; i < lines.length; i++) {
-    const line = lines[i];
-    if (line.trim() === '' || NEXT_KEY_LINE.test(line) || !CONTINUATION_LINE.test(line)) break;
-    parts.push(line);
+  const values = [];
+  for (let at = 0; at < lines.length; at++) {
+    const key = FILE_SURFACE_LINE.exec(lines[at]);
+    if (key === null || (values.length > 0 && key[1] === undefined)) continue;
+    const parts = [key[2]];
+    for (let i = at + 1; i < lines.length; i++) {
+      const line = lines[i];
+      if (line.trim() === '' || NEXT_KEY_LINE.test(line) || !CONTINUATION_LINE.test(line)) break;
+      parts.push(line);
+    }
+    values.push(parts.join('\n').trim());
   }
-  return parts.join('\n').trim();
+  return values.length === 0 ? null : values.join('\n');
 }
 
 /** `{a,b}` groups expanded, left to right, every combination. */
@@ -607,6 +631,193 @@ const notComparable = (dispatch, claimed) => {
   return !String(claimed).includes('/') && String(dispatch).includes('/') && (/(?:^|\/)\*\*$/u.test(d) || (!GLOB_CHAR.test(d) && !hasExtension(d)));
 };
 
+// ---------------------------------------------------------------------------
+// --inflight's width and reconciliation readings — INFORMATIONAL: neither changes the exit or the overlap verdict.
+// ---------------------------------------------------------------------------
+
+/** A path segment that names a FILE: a dot AFTER its first character, then an extension — `.claude` is a directory. */
+const fileSegment = (seg) => /^.+\.[A-Za-z][A-Za-z0-9]{0,7}$/u.test(String(seg ?? ''));
+
+/** The package globs a `pnpm-workspace.yaml` text lists under `packages:`, negations dropped. Pure; the live layer reads the checkout's file. */
+export function workspacePackageGlobs(yaml) {
+  const out = [];
+  let inList = false;
+  for (const line of String(yaml ?? '').split(/\r?\n/u)) {
+    if (/^packages[ \t]*:/u.test(line)) {
+      inList = true;
+      continue;
+    }
+    if (!inList || /^[ \t]*(?:#.*)?$/u.test(line)) continue;
+    if (/^\S/u.test(line)) break;
+    const m = /^[ \t]+-[ \t]+['"]?([^'"#\s]+)['"]?/u.exec(line);
+    if (m && !m[1].startsWith('!')) out.push(m[1].replace(/\/+$/u, ''));
+  }
+  return out;
+}
+
+/** A directory (no trailing slash) under the workspace globs: `'package'` when it is a package root, `'holds'` when packages sit under it, else null. */
+const packageReading = (dir, workspace) =>
+  workspace.some((g) => globRegex(g).test(dir)) ? 'package' : workspace.some((g) => staticPrefix(g).startsWith(`${dir}/`)) ? 'holds' : null;
+
+/** A directory's width: top-level, a package or a directory holding packages is wide; anything deeper is `dir`. */
+const directoryWidth = (dir, workspace, how) => {
+  if (dir === '') return { width: 'wide', why: `${how} the whole repository`.trim() };
+  if (!dir.includes('/')) return { width: 'wide', why: `${how} a top-level directory`.trim() };
+  const pkg = packageReading(dir, workspace);
+  if (pkg === 'package') return { width: 'wide', why: how === '' ? 'a whole package' : 'a package-wide `**`' };
+  if (pkg === 'holds') return { width: 'wide', why: `${how} a directory holding packages`.trim() };
+  return { width: 'dir', why: how === '' ? 'a sub-directory' : `${how} a sub-directory` };
+};
+
+/**
+ * How WIDE one claimed entry is; the claim template's unit is the file. Pure, and informational in `--inflight`:
+ *
+ *   wide  a top-level directory (`scripts`, `docs/`, `ui/**`), a whole package or a directory holding packages by the
+ *         workspace globs (`packages/lint`, `packages/plugins/`), or a `**` rooted at one of them (`packages/lint/**`,
+ *         a package-wide `**`); a glob whose last segment is no file pattern (`packages/*`) reads as that `**`;
+ *   dir   any other directory (`docs/adr`, `scripts/pm/`, `scripts/pm/**`), or a glob over one directory's files
+ *         (`scripts/pm/*.mjs`, `docs/adr/0162-*.md`);
+ *   file  a path, a path fragment or a bare name whose last segment names a file (a dot after its first character).
+ *
+ * A file with no extension (`Dockerfile`) reads as a directory: the classifier sees spelling, never the tree.
+ * @returns {{ width: 'wide'|'dir'|'file', why: string }}
+ */
+export function surfaceWidth(entry, { workspace = [] } = {}) {
+  const raw = String(entry ?? '').trim().replace(/^\.\//u, '');
+  const trailing = raw.endsWith('/');
+  const p = raw.replace(/\/+$/u, '');
+  if (GLOB_CHAR.test(p)) {
+    const head = staticPrefix(p).replace(/\/+$/u, '');
+    const last = p.split('/').pop() ?? '';
+    if (p.includes('**') || !fileSegment(last)) return directoryWidth(head, workspace, 'a `**` over');
+    return { width: 'dir', why: "a glob over one directory's files" };
+  }
+  if (!trailing && fileSegment(p.split('/').pop())) return { width: 'file', why: 'a file' };
+  return directoryWidth(p, workspace, '');
+}
+
+/** A changeset — `.changeset/NAME.md` — is implicit beside every claim. */
+const CHANGESET_PATH = /^\.changeset\/[^/]+\.md$/u;
+
+/** The generated outputs this reader knows without the checkout: the `*.generated.*` spelling AGENTS.md's AUTO-GEN rows carry. */
+export const GENERATED_OUTPUT_GLOBS = Object.freeze(['**/*.generated.*']);
+
+/**
+ * The generator-owned artifacts a `.gitattributes` text declares — every pattern routed to `merge=os-regen`, the
+ * register the regeneration driver keeps (`pnpm check:merge-driver` holds it to the generators). A pattern with no
+ * slash matches at any depth, as git reads it. Pure; the live layer reads the checkout's file.
+ */
+export function gitattributesGeneratedGlobs(text) {
+  const out = [];
+  for (const line of String(text ?? '').split(/\r?\n/u)) {
+    const m = /^([^\s#][^\s]*)\s.*(?:^|\s)merge=os-regen(?:\s|$)/u.exec(line);
+    if (m) out.push(m[1].replace(/^\//u, '').includes('/') ? m[1].replace(/^\//u, '') : `**/${m[1]}`);
+  }
+  return out;
+}
+
+/** The test file's tail after `STEM.` or `STEM-`: optional words, then `test`, `spec`, `self-test` or `fixture`, then the extension. */
+const TEST_TAIL = /^(?:[\w-]+\.)*?(?:test|spec|self-test|fixture)\.[A-Za-z0-9]+$/u;
+
+/**
+ * Is `file` a test beside the claimed `claimed` file — named after the claimed file's stem, joined by `.` or `-`, and
+ * ending `.test|spec|self-test|fixture.EXT` (`x.test.mjs`, `x.self-test.mjs`, `x.topic-123.test.ts`,
+ * `x-38236-topic.test.ts`, the measured spellings), in the claimed file's directory or its `__tests__`? Lenient on
+ * purpose: `a-b.test.ts` beside a claimed `a.ts` reads as its test. Read through `meetKind`: the test's own name swapped
+ * for the claimed name must be a path the claimed entry meets, so a claimed bare name or fragment is honoured as the
+ * overlap reads it. Pure.
+ */
+export function besideClaimedTest(file, claimed) {
+  const c = String(claimed ?? '');
+  if (GLOB_CHAR.test(c) || surfaceWidth(c).width !== 'file') return false;
+  const name = c.replace(/\/+$/u, '').split('/').pop();
+  const stem = name.replace(/\.[^.]+$/u, '');
+  const segs = String(file ?? '').split('/');
+  const base = segs.pop() ?? '';
+  if (base === name || !(base.startsWith(`${stem}.`) || base.startsWith(`${stem}-`)) || !TEST_TAIL.test(base.slice(stem.length + 1))) return false;
+  if (segs.at(-1) === '__tests__') segs.pop();
+  return meetKind([...segs, name].join('/'), c) !== null;
+}
+
+/**
+ * One held claim against the files its pull request touches, both read as the overlap reads them (`meetKind`, the
+ * touched file in the dispatch position). Pure.
+ *
+ *   EXCESS    a claimed entry that no touched file meets — claimed, untouched;
+ *   BREACH    a touched file that no claimed entry meets and that is not implicit — touched, unclaimed;
+ *   implicit  a test beside a claimed file (`besideClaimedTest`), a generated output (`generated`, globs) or a
+ *             changeset: never BREACH, each listed with why.
+ * @returns {{ excess: string[], breach: string[], implicit: { file: string, why: string }[] }}
+ */
+export function reconcileClaim({ paths = [], files = [], generated = GENERATED_OUTPUT_GLOBS } = {}) {
+  const touched = (c) => files.some((f) => meetKind(f, c) !== null);
+  const excess = paths.filter((c) => !touched(c));
+  const breach = [];
+  const implicit = [];
+  for (const f of files) {
+    if (paths.some((c) => meetKind(f, c) !== null)) continue;
+    const why = CHANGESET_PATH.test(f)
+      ? 'a changeset'
+      : generated.some((g) => globRegex(g).test(f))
+        ? 'a generated output'
+        : paths.some((c) => besideClaimedTest(f, c))
+          ? 'a test beside a claimed file'
+          : null;
+    if (why === null) breach.push(f);
+    else implicit.push({ file: f, why });
+  }
+  return { excess, breach, implicit };
+}
+
+/**
+ * The open pull(s) a held claim is reconciled against: those delivering its card (`deliveryEvidence`, the patrol's
+ * one reading of "this pull delivers card N"), narrowed to the pull on the claim's own `Branch:` (`claimedBranches`)
+ * when one is. Pure.
+ */
+export function claimPulls(pulls, number, claimBody) {
+  const delivering = (Array.isArray(pulls) ? pulls : []).filter((p) => deliveryEvidence(p, number) !== null);
+  const branches = claimedBranches(claimBody);
+  const own = delivering.filter((p) => branches.includes(p?.head?.ref));
+  return own.length > 0 ? own : delivering;
+}
+
+/** How many EXCESS or BREACH entries one row prints before it says how many more there are. */
+export const RECONCILE_LIST_CAP = 12;
+
+/**
+ * The width and reconciliation block `--inflight` prints, from the live layer's rows. Each row's `state`:
+ * `measured` (EXCESS / BREACH / implicit read), `no-pull`, `surface-unread`, or `not-measured` with its `reason` —
+ * ⛔ a read that failed is never silence and never a clean line. Pure.
+ */
+export function reconcileText(recon) {
+  const rows = recon?.rows ?? [];
+  const tick = (xs) => xs.slice(0, RECONCILE_LIST_CAP).map((x) => `\`${x}\``).join(', ') + (xs.length > RECONCILE_LIST_CAP ? ` … and ${xs.length - RECONCILE_LIST_CAP} more (${xs.length} in all)` : '');
+  const who = (r) => `#${r.issue.number} (claim ${r.claim?.id ?? '?'} · ${r.session ?? 'no session read'}${r.seat ? ` · ${r.seat}` : ''})`;
+  const lines = ['  Claim width and reconciliation — INFORMATIONAL: neither changes the exit nor the verdict above.'];
+  for (const r of rows) {
+    const count = (w) => (r.widths ?? []).filter((x) => x.width === w).length;
+    const broad = (r.widths ?? []).filter((x) => x.width !== 'file');
+    const width = (r.widths ?? []).length === 0
+      ? 'width: no path read'
+      : `width: ${count('file')} file · ${count('dir')} dir · ${count('wide')} wide${broad.length > 0 ? ` — ${broad.map((x) => `\`${x.path}\` ${x.width} (${x.why})`).join(', ')}` : ''}`;
+    lines.push(`    ${who(r)}: ${width}`);
+    const pulls = (r.pulls ?? []).map((n) => `#${n}`).join(', ');
+    if (r.state === 'measured') {
+      const imp = (r.implicit ?? []).length;
+      const parts = [];
+      if (r.excess.length > 0) parts.push(`EXCESS ${tick(r.excess)}`);
+      if (r.breach.length > 0) parts.push(`BREACH ${tick(r.breach)}`);
+      const head = `      pull ${pulls}, ${r.fileCount} file(s) touched: `;
+      lines.push(head + (parts.length > 0 ? parts.join('; ') : 'reconciled — every claimed entry touched, every touched file claimed or implicit') + (imp > 0 ? `; ${imp} implicit (${[...new Set(r.implicit.map((x) => x.why))].join(', ')})` : ''));
+    } else if (r.state === 'no-pull') lines.push('      no open pull delivers it — nothing to reconcile yet');
+    else if (r.state === 'surface-unread') lines.push('      not reconciled — the claim\'s surface names no path');
+    else lines.push(`      NOT MEASURED: ${r.reason ?? 'no reason recorded'}${pulls ? ` (pull ${pulls})` : ''} — no EXCESS or BREACH reading, ⛔ not a clean one`);
+  }
+  if (rows.length === 0) lines.push('    no held claim to read.');
+  if (recon?.sources) lines.push(`    Read with: ${recon.sources}.`);
+  return lines.join('\n');
+}
+
 /** The session a claim names: its `Session:` line, else its signature's, else the first session id in it. */
 export function claimSession(body) {
   const text = String(body ?? '');
@@ -697,7 +908,7 @@ export function inflightVerdict({ paths = [], held = [], exclude = new Set() } =
 }
 
 /** What `--inflight` prints — the verdict line first, then every overlap with its meeting pairs, then the unread. */
-export function inflightText(verdict, { repo, paths, read }) {
+export function inflightText(verdict, { repo, paths, read, reconcile = null }) {
   const who = (h) => `#${h.issue.number} (claim ${h.claim?.id ?? '?'} · ${h.session ?? 'no session read'}${h.seat ? ` · ${h.seat}` : ''})`;
   const head =
     verdict.exit === EXIT_REFUSED
@@ -713,6 +924,7 @@ export function inflightText(verdict, { repo, paths, read }) {
   if (verdict.overlaps.length > 0) lines.push('     Queue behind each, or yield, as the overlap check rules (`area-lease.md`); ⛔ never dispatch over it.');
   if (verdict.unread.length > 0) lines.push(`  Surface unread (no \`File surface:\` line, or no path in it): ${verdict.unread.map((h) => `${who(h)}${h.declared ? '' : ' — no line'}`).join(', ')}.`);
   if (verdict.notCompared?.length > 0) lines.push(`  Not compared (a claimed bare name against a directory or a \`DIR/**\`, whose contents this reader cannot list): ${verdict.notCompared.map((x) => `#${x.issue.number} \`${x.claimed}\` against \`${x.dispatch}\``).join(', ')}.`);
+  if (reconcile !== null) lines.push(reconcileText(reconcile));
   lines.push(`  Read: ${read}.`);
   return lines.join('\n');
 }
@@ -838,6 +1050,135 @@ const readThread = (repo, number) => readPages(`/repos/${repo}/issues/${number}/
 const readTimeline = (repo, number) => readPages(`/repos/${repo}/issues/${number}/timeline`, `the timeline of #${number}`);
 const readOpenPulls = (repo) => readPages(`/repos/${repo}/pulls?state=open`, 'the open pull listing', OPEN_LISTING_PAGE_CEILING);
 
+/** A pull's file list stops at 3,000 files, 30 pages: a list that fills them is truncated, and reads NOT MEASURED. */
+export const PULL_FILES_PAGE_CEILING = 30;
+const readPullFiles = (repo, number) => readPages(`/repos/${repo}/pulls/${number}/files`, `the file list of pull #${number}`, PULL_FILES_PAGE_CEILING);
+
+/** `owner/name` from a git remote URL (https, ssh or a proxy path), or null. Pure. */
+export function remoteRepoName(url) {
+  const m = /[/:]([^/:\s]+)\/([^/\s]+?)(?:\.git)?\/?$/u.exec(String(url ?? '').trim());
+  return m ? `${m[1]}/${m[2]}` : null;
+}
+
+/**
+ * The two declarations `--inflight`'s width and reconciliation read from THIS checkout — the workspace's package globs
+ * and the generated-artifact register — applied only when the checkout's `origin` is the swept board; otherwise, or
+ * when a read fails, the reading goes on without them and its `Read with:` line says so.
+ */
+function readCheckoutDeclarations(repo) {
+  const notes = [];
+  const origin = spawnSync('git', ['-C', CHECKOUT_ROOT, 'remote', 'get-url', 'origin'], { encoding: 'utf8' });
+  const checkout = origin.status === 0 ? remoteRepoName(origin.stdout) : null;
+  if (checkout === null || checkout.toLowerCase() !== String(repo).toLowerCase()) {
+    return { workspace: [], generated: [...GENERATED_OUTPUT_GLOBS], sources: `no workspace globs and only \`${GENERATED_OUTPUT_GLOBS.join('`, `')}\` as generated output — this checkout's origin is ${checkout === null ? 'unread' : `\`${checkout}\``}, not \`${repo}\`, so a whole package reads \`dir\`` };
+  }
+  let workspace = [];
+  try {
+    workspace = workspacePackageGlobs(readFileSync(resolve(CHECKOUT_ROOT, 'pnpm-workspace.yaml'), 'utf8'));
+    notes.push(`${workspace.length} workspace glob(s) from \`pnpm-workspace.yaml\``);
+  } catch (err) {
+    notes.push(`no workspace globs (\`pnpm-workspace.yaml\` unread: ${err.message}), so a whole package reads \`dir\``);
+  }
+  let generated = [...GENERATED_OUTPUT_GLOBS];
+  try {
+    const declared = gitattributesGeneratedGlobs(readFileSync(resolve(CHECKOUT_ROOT, '.gitattributes'), 'utf8'));
+    generated = [...generated, ...declared];
+    notes.push(`generated outputs: \`${GENERATED_OUTPUT_GLOBS.join('`, `')}\` and ${declared.length} \`merge=os-regen\` pattern(s) from \`.gitattributes\``);
+  } catch (err) {
+    notes.push(`generated outputs: \`${GENERATED_OUTPUT_GLOBS.join('`, `')}\` only (\`.gitattributes\` unread: ${err.message})`);
+  }
+  return { workspace, generated, sources: notes.join('; ') };
+}
+
+/**
+ * The reconciliation rows over what the reads returned — pure, so every state is pinned offline. `pulls` is the open
+ * pull listing, or null when it failed (`listingError` then says why); `pullFiles` maps a pull number to
+ * `{ files }` (REST rows: `filename`, and `previous_filename` on a rename, both touched) or `{ error }`. A claim whose
+ * pull did not read is NOT MEASURED with that reason — ⛔ never a partial union read as EXCESS or BREACH.
+ */
+export function reconcileRows(held, { pulls = null, listingError = null, pullFiles = new Map(), workspace = [], generated = GENERATED_OUTPUT_GLOBS } = {}) {
+  const rows = [];
+  for (const h of Array.isArray(held) ? held : []) {
+    const paths = h.paths ?? [];
+    const row = { issue: h.issue, claim: h.claim, session: h.session, seat: h.seat, widths: paths.map((path) => ({ path, ...surfaceWidth(path, { workspace }) })), pulls: [] };
+    rows.push(row);
+    if (paths.length === 0) {
+      row.state = 'surface-unread';
+      continue;
+    }
+    if (pulls === null) {
+      row.state = 'not-measured';
+      row.reason = `the open pull listing did not read (${listingError ?? 'no reason recorded'})`;
+      continue;
+    }
+    const mine = claimPulls(pulls, h.issue.number, h.claim?.body);
+    row.pulls = mine.map((p) => p.number);
+    if (mine.length === 0) {
+      row.state = 'no-pull';
+      continue;
+    }
+    const files = new Set();
+    const failed = [];
+    for (const pr of mine) {
+      const read = pullFiles.get(pr.number);
+      if (!read || !Array.isArray(read.files)) {
+        failed.push(`pull #${pr.number}'s file list did not read (${read?.error ?? 'never read'})`);
+        continue;
+      }
+      for (const f of read.files) {
+        if (typeof f?.filename === 'string') files.add(f.filename);
+        if (typeof f?.previous_filename === 'string') files.add(f.previous_filename);
+      }
+    }
+    if (failed.length > 0) {
+      row.state = 'not-measured';
+      row.reason = failed.join('; ');
+      continue;
+    }
+    row.state = 'measured';
+    row.fileCount = files.size;
+    Object.assign(row, reconcileClaim({ paths, files: [...files], generated }));
+  }
+  return rows;
+}
+
+/**
+ * The reconciliation reads: the open pull listing once, then the file list of each pull a held claim is reconciled
+ * against, once per pull. Every failure is caught HERE and handed to `reconcileRows` as a NOT MEASURED reason — ⛔ it
+ * never throws into the overlap verdict's catch, whose exit 4 belongs to the overlap reading alone.
+ */
+async function reconcileHeld(repo, held) {
+  const local = readCheckoutDeclarations(repo);
+  let pulls = null;
+  let listingError = null;
+  try {
+    pulls = await readOpenPulls(repo);
+  } catch (err) {
+    listingError = err?.message ?? String(err);
+  }
+  const pullFiles = new Map();
+  if (pulls !== null) {
+    for (const h of held) {
+      if ((h.paths ?? []).length === 0) continue;
+      for (const pr of claimPulls(pulls, h.issue.number, h.claim?.body)) {
+        if (pullFiles.has(pr.number)) continue;
+        try {
+          pullFiles.set(pr.number, { files: await readPullFiles(repo, pr.number) });
+        } catch (err) {
+          pullFiles.set(pr.number, { error: err?.message ?? String(err) });
+        }
+      }
+    }
+  }
+  const rows = reconcileRows(held, { pulls, listingError, pullFiles, workspace: local.workspace, generated: local.generated });
+  const lists = [...pullFiles.values()];
+  const read =
+    pulls === null
+      ? `reconciliation: the open pull listing did not read (${listingError})`
+      : `reconciliation: ${pulls.length} open pull(s) listed, ${lists.filter((x) => x.files).length} pull file list(s) read${lists.some((x) => x.error) ? `, ${lists.filter((x) => x.error).length} NOT read` : ''}`;
+  return { rows, sources: local.sources, read };
+}
+
 async function probeOnce(path, token = TOKEN) {
   try {
     const res = await fetch(`${API}${path}`, { headers: { accept: 'application/vnd.github+json', ...(token ? { authorization: `Bearer ${token}` } : {}) } });
@@ -898,11 +1239,14 @@ async function runInflight(options, repo) {
     }
     const exclude = new Set(options.cardNumber === null ? [] : [options.cardNumber]);
     const verdict = inflightVerdict({ paths: options.inflightPaths, held, exclude });
+    // The verdict is fixed above; the reconciliation only reads beside it, and catches its own failures.
+    const reconcile = await reconcileHeld(repo, held.filter((h) => !exclude.has(h.issue.number)));
     const read =
       `${dispatched.length} open \`pm:dispatched\` card(s), every thread read; ${held.length} held claim(s)` +
       (exclude.size > 0 ? `, #${options.cardNumber} left out as the card being dispatched` : '') +
-      (notHeld.length > 0 ? `; not in flight: ${notHeld.join(', ')}` : '');
-    const text = inflightText(verdict, { repo, paths: options.inflightPaths, read });
+      (notHeld.length > 0 ? `; not in flight: ${notHeld.join(', ')}` : '') +
+      `; ${reconcile.read}`;
+    const text = inflightText(verdict, { repo, paths: options.inflightPaths, read, reconcile });
     if (verdict.exit === EXIT_OK) console.log(text);
     else console.error(text);
     return verdict.exit;
@@ -1190,7 +1534,9 @@ export function selfTest() {
     const ownSource = readFileSync(SELF_PATH, 'utf8');
     const head = ownSource.slice(ownSource.indexOf('import process'), ownSource.indexOf('const SELF_PATH'));
     t('structural: the hand-back readers are IMPORTED from their owners, ⛔ none restated here', ['latestDevReport', 'devReportPayloadCandidates', 'deliveryEvidence', 'enqueuerFromTimeline', 'seatRecordAccepts'].every((name) => new RegExp(`\\b${name}\\b`, 'u').test(head) && !new RegExp(`function\\s+${name}\\b`, 'u').test(ownSource)) && head.includes("import { enqueuerFromTimeline } from './check-governed-queue-guard.mjs';") && head.includes("import { SEAT_RECORD_MARKER, seatRecordAccepts } from './seat-record.mjs';") && !/const\s+(?:OS_DEV_REPORT_MARKER|SEAT_RECORD_MARKER)\b/u.test(ownSource));
-    t('structural: the pull reads are bought only for a declared tail — the open listing sits inside that branch', ownSource.indexOf('if (tails.length > 0) {') > 0 && ownSource.indexOf('await readOpenPulls(repo)') > ownSource.indexOf('if (tails.length > 0) {'));
+    // Scoped to the handover's `run()`: `--inflight`'s reconciliation lists the open pulls on every run, by design.
+    const handover = ownSource.slice(ownSource.indexOf('async function run(options) {'), ownSource.indexOf('function rearmThroughProxy('));
+    t('structural: the pull reads are bought only for a declared tail — the open listing sits inside that branch', handover.indexOf('if (tails.length > 0) {') > 0 && handover.indexOf('await readOpenPulls(repo)') > handover.indexOf('if (tails.length > 0) {') && (handover.match(/await readOpenPulls\(/gu) ?? []).length === 1);
   }
 
   // the CLI and the contract
