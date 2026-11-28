@@ -5628,13 +5628,143 @@ function membersOf(surface, typeName, ts) {
   return { state: 'ok', symbol, props, unresolved: [...new Set(unresolved)] };
 }
 
-/** What predicate 3 reads, said once for every message that refuses on it. */
-const FROM_BLOCK_READS =
+/**
+ * What predicate 3 reads, said once for every message that refuses on it. One
+ * function, because `runtime-member-retyped` (#37447) evaluates the SAME predicate
+ * through `fromOperandsNamedProblems`; only the category's ordinal differs.
+ */
+const fromBlockReads = (ordinal) =>
   '      This category reads the FROM side of a `FROM ... TO ...` line, of an arrow `X -> Y` (or\n' +
   '      `X -> delete it`), and of the FROM column of a `| FROM | TO |` / `| Wrote | Write instead |`\n' +
   '      table. Every FROM operand must be a named operand, spelled as the marker spells it, and\n' +
   '      every named operand must have a FROM side; what the detector still reads after that is\n' +
-  '      the `no-migration-prescription` refusal, inherited (ADR-0087, the seventh category).';
+  `      the \`no-migration-prescription\` refusal, inherited (ADR-0087, the ${ordinal} category).`;
+
+/**
+ * Predicate 2, `no-metadata-surface`, for ONE export or member operand read at ONE
+ * rev: its declaration (and the member's) is not a metadata surface, it is not a
+ * Zod projection, and no metadata surface references it in code -- the
+ * `runtime-interface-only` primitives. Lifted out of `verifyRuntimeExportRetired`
+ * unchanged (#37447), because `runtime-member-retyped` asks the same question of
+ * the same operand shape, at BOTH revs where the export category asks it at the
+ * merge base only.
+ *
+ * @param {{ t: string, op: object, surface: object, symbol: object, member: object|null, ts: object,
+ *           rev: string, texts: () => Map<string, string>, pkgs: () => Map<string, object> }} ctx
+ *        `t` opens every message; `rev` names where the declaration was looked for; `texts`
+ *        and `pkgs` are thunks, so a claim that fails earlier never reads the surfaces
+ * @returns {{ problem: string } | { problem: null, declared: string }}
+ */
+function exportMetadataSurfaceRead({ t, op, surface, symbol, member, ts, rev, texts, pkgs }) {
+  const files = declarationFiles(surface, symbol);
+  if (files.length === 0) {
+    return { problem: `${t} cannot be verified: the declaration of \`${op.exportName}\` cannot be located at ${rev}.` };
+  }
+  const site = [...files, ...declarationFiles(surface, member)].find((f) => metadataSurfaceKind(f) !== null);
+  if (site) {
+    return {
+      problem:
+        `${t} is false: \`${op.spelling}\` is declared in ${site} (${metadataSurfaceKind(site)}).\n` +
+        '      A metadata surface is what `objectstack migrate meta` reaches, so the ledger IS a channel here.\n' +
+        '      fix: register the migration.',
+    };
+  }
+  const projection = (symbol.declarations ?? []).find((d) => ts.isTypeAliasDeclaration(d) && ZOD_PROJECTION_RE.test(d.type.getText()));
+  if (projection) {
+    return {
+      problem:
+        `${t} is false: \`${op.exportName}\` is a projection of a Zod schema (${projection.type.getText().slice(0, 90)}).\n` +
+        '      Under Prime Directive #1 that is the house spelling of "this type IS metadata".',
+    };
+  }
+  const hit = metadataSurfaceReference(op.exportName, files[0], texts(), pkgs);
+  if (hit) {
+    return {
+      problem:
+        `${t} is false: ${hit.hitPath} (${metadataSurfaceKind(hit.hitPath)}) ` +
+        (hit.kind === 'import'
+          ? `IMPORTS \`${op.exportName}\` from the module that declares it.`
+          : `mentions \`${op.exportName}\` IN CODE while neither declaring nor importing it:\n        ${hit.line.slice(0, 140)}`) +
+        '\n      An export a metadata surface reaches HAS a metadata surface (comment spans are already excluded).',
+    };
+  }
+  return { problem: null, declared: files[0] };
+}
+
+/**
+ * Predicate 3, `from-operands-named`, shared by `runtime-export-retired` (#22918)
+ * and `runtime-member-retyped` (#37447): the FROM -> TO block names EXACTLY the
+ * named operands, each spelled as the marker spells it, and once those FROM sides
+ * are set aside `findMigrationPrescription` reads nothing more (`readFromBlock`).
+ * Lifted out of `verifyRuntimeExportRetired` unchanged, so the two categories
+ * cannot drift into two readings of one predicate.
+ *
+ * @param {{ ref: string, spelling: string, whole: boolean }[]} operands the parsed, named operands
+ * @param {string} body the changeset body
+ * @param {string} category the marker's category, for the message
+ * @param {string} ordinal the category's ordinal in ADR-0087, for the message
+ * @returns {string[]} one problem per failure
+ */
+function fromOperandsNamedProblems(operands, body, category, ordinal) {
+  const problems = [];
+  const reads = fromBlockReads(ordinal);
+  const t3 = `\`not-required (${category})\` [predicate 3: from-operands-named]`;
+  const named = new Set(operands.map((o) => o.spelling));
+  const block = readFromBlock(body);
+  for (const u of block.unread) {
+    problems.push(`${t3}: the body carries ${u.shape}, which this category does not read:\n        ${u.text.slice(0, 160)}\n${reads}`);
+  }
+  // A whole package's FROM side is the package name -- a whole subpath key's, the
+  // specifier `<package>/<subpath>` (#30598) -- which is no identifier: read it as
+  // that operand's spelling exactly when the marker names it with `#*`.
+  const wholeNames = new Set(operands.filter((o) => o.whole).map((o) => o.spelling));
+  const wholeNote = wholeNames.size === 0 ? '' :
+    '\n      A package retired whole (`<package>#*`) is named on ONE FROM line, by the package name, and a\n' +
+    '      subpath key retired whole (`<package>/<subpath>#*`) by its specifier; its exports take no line of their own.';
+  const seen = new Set();
+  const reported = new Set();
+  for (const raw of block.sides) {
+    const bare = stripTicks(raw.operand).trim();
+    const side = raw.spelling === null && wholeNames.has(bare) ? { ...raw, spelling: bare } : raw;
+    if (side.spelling === null) {
+      if (reported.has(side.operand)) continue;
+      reported.add(side.operand);
+      problems.push(
+        `${t3}: the FROM operand ${side.operand} is not a canonical operand:\n        ${side.text.slice(0, 160)}\n` +
+        '      An export is spelled by its name -- a call `name(...)` or `new Name(...)` reads as that name --\n' +
+        '      and a member as `<Type>.<member>`. Nothing inside an argument list or an object literal is\n' +
+        '      read (the ruling\'s ⛔ on parsing constructor arguments).',
+      );
+      continue;
+    }
+    seen.add(side.spelling);
+    if (named.has(side.spelling) || reported.has(side.spelling)) continue;
+    reported.add(side.spelling);
+    problems.push(
+      `${t3}: the FROM operand ${side.operand} names \`${side.spelling}\`, which the marker does not name -- out of range:\n` +
+      `        ${side.text.slice(0, 160)}\n` +
+      '      A prescription for anything but the named operands keeps the `no-migration-prescription` refusal.\n' +
+      `      A${category === 'runtime-export-retired' ? ' retired' : ''} MEMBER is named \`<Type>.<member>\` in the marker and written the same way on the FROM side.` +
+      wholeNote,
+    );
+  }
+  for (const op of operands) {
+    if (seen.has(op.spelling)) continue;
+    problems.push(
+      `${t3}: the named operand \`${op.ref}\` has no FROM side in the body. The block must name EXACTLY the\n` +
+      `      named operands: write the one-line fix a consumer needs, a line such as\n` +
+      `        - FROM \`${op.spelling}\` TO <what to write instead>\n${reads}`,
+    );
+  }
+  if (block.residual) {
+    problems.push(
+      `${t3}: once the named FROM sides are set aside, the body still carries a migration prescription\n` +
+      `      (${block.residual.branch}):\n        ${block.residual.line.slice(0, 160)}\n${reads}`,
+    );
+  }
+
+  return problems;
+}
 
 /**
  * Verify one `runtime-export-retired` claim: the three predicates, all three, by
@@ -5849,99 +5979,17 @@ export function verifyRuntimeExportRetired(refs, { base, head, cwd, body, packag
       verified.push({ ref: op.ref, kind: 'package', declared: r.pkgFile });
       continue;
     }
-    const files = declarationFiles(at, symbol);
-    if (files.length === 0) {
-      problems.push(`${t} cannot be verified: the declaration of \`${op.exportName}\` cannot be located at the merge base.`);
-      continue;
-    }
-    const site = [...files, ...declarationFiles(at, member)].find((f) => metadataSurfaceKind(f) !== null);
-    if (site) {
-      problems.push(
-        `${t} is false: \`${op.spelling}\` is declared in ${site} (${metadataSurfaceKind(site)}).\n` +
-        '      A metadata surface is what `objectstack migrate meta` reaches, so the ledger IS a channel here.\n' +
-        '      fix: register the migration.',
-      );
-      continue;
-    }
-    const projection = (symbol.declarations ?? []).find((d) => ts.isTypeAliasDeclaration(d) && ZOD_PROJECTION_RE.test(d.type.getText()));
-    if (projection) {
-      problems.push(
-        `${t} is false: \`${op.exportName}\` is a projection of a Zod schema (${projection.type.getText().slice(0, 90)}).\n` +
-        '      Under Prime Directive #1 that is the house spelling of "this type IS metadata".',
-      );
-      continue;
-    }
-    metadataTexts ??= showManyOrNull(base, surfacePaths, cwd);
-    const hit = metadataSurfaceReference(op.exportName, files[0], metadataTexts, () => packagesAt(base));
-    if (hit) {
-      problems.push(
-        `${t} is false: ${hit.hitPath} (${metadataSurfaceKind(hit.hitPath)}) ` +
-        (hit.kind === 'import'
-          ? `IMPORTS \`${op.exportName}\` from the module that declares it.`
-          : `mentions \`${op.exportName}\` IN CODE while neither declaring nor importing it:\n        ${hit.line.slice(0, 140)}`) +
-        '\n      An export a metadata surface reaches HAS a metadata surface (comment spans are already excluded).',
-      );
-      continue;
-    }
-    verified.push({ ref: op.ref, kind: op.member === null ? 'export' : 'member', declared: files[0] });
+    const p2 = exportMetadataSurfaceRead({
+      t, op, surface: at, symbol, member, ts, rev: 'the merge base',
+      texts: () => (metadataTexts ??= showManyOrNull(base, surfacePaths, cwd)), pkgs: () => packagesAt(base),
+    });
+    if (p2.problem) { problems.push(p2.problem); continue; }
+    verified.push({ ref: op.ref, kind: op.member === null ? 'export' : 'member', declared: p2.declared });
   }
 
   // ---- predicate 3: the FROM -> TO block names exactly the named operands ------
   P('from-operands-named');
-  const t3 = '`not-required (runtime-export-retired)` [predicate 3: from-operands-named]';
-  const named = new Set(operands.map((o) => o.spelling));
-  const block = readFromBlock(body);
-  for (const u of block.unread) {
-    problems.push(`${t3}: the body carries ${u.shape}, which this category does not read:\n        ${u.text.slice(0, 160)}\n${FROM_BLOCK_READS}`);
-  }
-  // A whole package's FROM side is the package name -- a whole subpath key's, the
-  // specifier `<package>/<subpath>` (#30598) -- which is no identifier: read it as
-  // that operand's spelling exactly when the marker names it with `#*`.
-  const wholeNames = new Set(operands.filter((o) => o.whole).map((o) => o.spelling));
-  const wholeNote = wholeNames.size === 0 ? '' :
-    '\n      A package retired whole (`<package>#*`) is named on ONE FROM line, by the package name, and a\n' +
-    '      subpath key retired whole (`<package>/<subpath>#*`) by its specifier; its exports take no line of their own.';
-  const seen = new Set();
-  const reported = new Set();
-  for (const raw of block.sides) {
-    const bare = stripTicks(raw.operand).trim();
-    const side = raw.spelling === null && wholeNames.has(bare) ? { ...raw, spelling: bare } : raw;
-    if (side.spelling === null) {
-      if (reported.has(side.operand)) continue;
-      reported.add(side.operand);
-      problems.push(
-        `${t3}: the FROM operand ${side.operand} is not a canonical operand:\n        ${side.text.slice(0, 160)}\n` +
-        '      An export is spelled by its name -- a call `name(...)` or `new Name(...)` reads as that name --\n' +
-        '      and a member as `<Type>.<member>`. Nothing inside an argument list or an object literal is\n' +
-        '      read (the ruling\'s ⛔ on parsing constructor arguments).',
-      );
-      continue;
-    }
-    seen.add(side.spelling);
-    if (named.has(side.spelling) || reported.has(side.spelling)) continue;
-    reported.add(side.spelling);
-    problems.push(
-      `${t3}: the FROM operand ${side.operand} names \`${side.spelling}\`, which the marker does not name -- out of range:\n` +
-      `        ${side.text.slice(0, 160)}\n` +
-      '      A prescription for anything but the named operands keeps the `no-migration-prescription` refusal.\n' +
-      '      A retired MEMBER is named `<Type>.<member>` in the marker and written the same way on the FROM side.' +
-      wholeNote,
-    );
-  }
-  for (const op of operands) {
-    if (seen.has(op.spelling)) continue;
-    problems.push(
-      `${t3}: the named operand \`${op.ref}\` has no FROM side in the body. The block must name EXACTLY the\n` +
-      `      named operands: write the one-line fix a consumer needs, a line such as\n` +
-      `        - FROM \`${op.spelling}\` TO <what to write instead>\n${FROM_BLOCK_READS}`,
-    );
-  }
-  if (block.residual) {
-    problems.push(
-      `${t3}: once the named FROM sides are set aside, the body still carries a migration prescription\n` +
-      `      (${block.residual.branch}):\n        ${block.residual.line.slice(0, 160)}\n${FROM_BLOCK_READS}`,
-    );
-  }
+  problems.push(...fromOperandsNamedProblems(operands, body, 'runtime-export-retired', 'seventh'));
 
   return { problems, verified, checked };
 }
