@@ -250,6 +250,7 @@ const ROOT = resolve(import.meta.dirname, '..');
 const SELF = 'scripts/check-published-readme-links.mjs';
 const CONTENT_ROOT = join(ROOT, 'content/docs');
 const REDIRECTS_FILE = join(ROOT, 'apps/docs/redirects.mjs');
+const REFERENCE_REDIRECTS_FILE = join(ROOT, 'apps/docs/reference-redirects.mjs');
 
 /**
  * The one origin an author may write, ruled by the maintainer on 2026-08-21.
@@ -676,9 +677,16 @@ function report(findings, stats, population) {
   return 1;
 }
 
+/**
+ * Every row the docs site serves, in the order `next.config.mjs` serves them:
+ * the generated-reference table (`apps/docs/reference-redirects.mjs`, the
+ * modules published as repo markdown) ahead of the hand-kept docs table. A
+ * README link to a moved reference page is followable through the first.
+ */
 async function loadRedirectTable(file) {
   const module = await import(`${resolve(file)}`);
-  return module.docsRedirects;
+  const reference = await import(`${resolve(REFERENCE_REDIRECTS_FILE)}`);
+  return [...reference.referenceRedirects, ...module.docsRedirects];
 }
 
 async function run() {
