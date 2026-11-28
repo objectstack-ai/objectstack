@@ -155,11 +155,25 @@ describe('os knowledge rebuild', () => {
 
   it('exits 1 with the server refusal text, and asks nothing more', async () => {
     const run = await drive(KnowledgeRebuild, ['kb', ...target], [
-      refused("Rebuild of source 'kb' was not started: another node holds the build of this source; this node built nothing."),
+      refused("A build of source 'kb' is already running on this node (started 2026-11-26T05:00:00.000Z, 3 row(s) read so far); it was not started again."),
     ]);
     expect(run.failure).toMatchObject({ exit: 1 });
-    expect(run.failure?.message).toContain('another node holds the build');
+    expect(run.failure?.message).toContain('already running');
     expect(run.requests).toHaveLength(1);
+  });
+
+  it('exits 1 at once when the server took the request and did not start the build (ok, status not-run), with or without --no-wait', async () => {
+    const message = "Rebuild of source 'kb' was not started: another node holds the build of this source; this node built nothing.";
+    const notStarted = () => ok({
+      ok: true,
+      message,
+      details: { source: 'kb', build: { ...startedRecord, status: 'not-run', finishedAt: STARTED_AT, message: 'another node holds the build of this source; this node built nothing.' } },
+    });
+    for (const argv of [['kb', ...target], ['kb', '--no-wait', ...target]]) {
+      const run = await drive(KnowledgeRebuild, argv, [notStarted()]);
+      expect(run.failure, argv.join(' ')).toMatchObject({ message, exit: 1 });
+      expect(run.requests).toHaveLength(1);
+    }
   });
 
   it('keeps following a poll whose record does not name this build yet, and does not exit 1 for it', async () => {

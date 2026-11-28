@@ -64,7 +64,11 @@ export {
   knowledgeIndexStatusActionHandler,
   knowledgeRebuildActionHandler,
 } from './knowledge-build-actions.js';
-export type { KnowledgeIndexStatusEntry, KnowledgeIndexStatusQueue } from './knowledge-build-actions.js';
+export type {
+  KnowledgeIndexStatusBuild,
+  KnowledgeIndexStatusEntry,
+  KnowledgeIndexStatusQueue,
+} from './knowledge-build-actions.js';
 export { KNOWLEDGE_SYNC_STATE_OBJECT, ObjectStoreKnowledgeSyncState } from './knowledge-sync-state.js';
 export type {
   KnowledgeStoredBuild,

@@ -1549,6 +1549,9 @@ export class KnowledgeService implements IKnowledgeService {
       return finish('failed', message);
     } finally {
       fence.close();
+      // The build's end lands before its lease is released, so a node that
+      // takes the lease next never reads this finished build as `running`.
+      await durable.chain;
       if (handle) {
         try {
           await handle.release();
@@ -1597,6 +1600,7 @@ export class KnowledgeService implements IKnowledgeService {
   /** The record's counts of a build record. */
   private storedCounts(record: KnowledgeBuildRecord): KnowledgeStoredBuildCounts {
     return {
+      pages: record.progress.pages,
       discovered: record.progress.discovered,
       indexed: record.progress.indexed,
       skipped: record.progress.skipped,
@@ -1722,6 +1726,17 @@ export class KnowledgeService implements IKnowledgeService {
           handle = await lock.acquire(buildLockKey(state.key), { ttlMs: BUILD_LEASE_MS, waitMs: 0 });
           if (!handle) continue; // A node is building it now.
         }
+      } catch (err) {
+        // The lock, not the record: the build is left as it reads, and the
+        // next node that takes the source's lease closes it.
+        this.options.logger?.warn?.(
+          `[knowledge] the build of source '${state.source}' a stopped node may have left running was not closed at ` +
+            `boot: the cluster lock did not answer (${errorText(err)}). The next node that takes the source's build ` +
+            'lease closes it.',
+        );
+        continue;
+      }
+      try {
         if (await store.closeInterrupted(state.key, state.buildId, new Date().toISOString())) closed++;
       } catch (err) {
         this.syncStateWriteFailed(`the interrupted build of source '${state.source}' was not closed at boot`, err);
@@ -1754,6 +1769,11 @@ export class KnowledgeService implements IKnowledgeService {
         this.syncStateWriteFailed(`the sync-state row of source '${entry.face}' could not be written`, err);
       }
     }
+  }
+
+  /** Whether each source's sync state is the durable record (`syncState` is wired), the same on every node. */
+  hasDurableSyncState(): boolean {
+    return this.options.syncState !== undefined;
   }
 
   /**
@@ -1910,21 +1930,29 @@ export class KnowledgeService implements IKnowledgeService {
     }
   }
 
-  /** Every dead letter on the record-sync queue that names the source under `key`, with when it failed. */
+  /**
+   * Every dead letter on the record-sync queue that names the source under
+   * `key`, with when it failed, once each.
+   *
+   * Filtered here, not in the queue: `IQueueService.listFailed` takes a queue
+   * name and a page and no predicate, so no query can name the source. The
+   * pages are read by offset while letters may arrive, so a letter can be read
+   * on two pages; it is kept once, by its id.
+   */
   private async deadLettersOf(key: string, view: KnowledgeRecordSyncQueueView): Promise<Array<{ id: string; at: number }>> {
-    const out: Array<{ id: string; at: number }> = [];
+    const byId = new Map<string, number>();
     const page = 500;
     for (let offset = 0; offset < DEAD_LETTER_SCAN_MAX; offset += page) {
       const letters = await view.listFailed!(KNOWLEDGE_RECORD_SYNC_QUEUE, { limit: page, offset });
       for (const letter of letters) {
         const named = readRecordSyncMessage(letter.data)?.source ?? (letter.metadata as { source?: unknown } | undefined)?.source;
-        if (named !== key) continue;
+        if (named !== key || byId.has(letter.id)) continue;
         const at = Date.parse(String(letter.completedAt ?? letter.updatedAt ?? letter.createdAt));
-        out.push({ id: letter.id, at: Number.isNaN(at) ? 0 : at });
+        byId.set(letter.id, Number.isNaN(at) ? 0 : at);
       }
       if (letters.length < page) break;
     }
-    return out;
+    return [...byId].map(([id, at]) => ({ id, at }));
   }
 
   /**

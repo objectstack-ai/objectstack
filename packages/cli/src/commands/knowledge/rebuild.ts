@@ -17,9 +17,10 @@ import {
  * Calls the `knowledge` settings namespace's `rebuild` action, which admits an
  * administrator only and starts the build in the background on the node that
  * answers. The action answers once the build holds the source's build lease
- * and its start is in the source's sync state, or refuses (exit 1) when the
- * build did not start: another node holds the source's build, or the cluster
- * lock did not answer. Then, unless `--no-wait`, the command reads
+ * and its start is in the source's sync state. When the build did not start
+ * (another node holds the source's build, or the cluster lock did not
+ * answer), the action still answers `ok`, with the build's status `not-run`
+ * and why; the command then exits 1 at once. Then, unless `--no-wait`, the command reads
  * `index_status` every `--interval` seconds and prints the build's progress
  * until it ends. With `--no-wait` it exits 0 once the build has started and
  * reports no outcome: the build may still end `failed`, `lease-lost` (its
@@ -86,6 +87,13 @@ export default class KnowledgeRebuild extends Command {
       this.error(started.message, { exit: 1 });
       return;
     }
+    const startedBuild = started.details.build as KnowledgeBuildView | null | undefined;
+    if (startedBuild?.status === 'not-run' || startedBuild === null) {
+      // The server took the request and did not start the build: another node
+      // holds it, the cluster lock did not answer, or the source went.
+      this.error(started.message ?? 'The rebuild was not started.', { exit: 1 });
+      return;
+    }
     if (started.message) this.log(started.message);
     if (!flags.wait) {
       // Exit 0 here says "started", never "built": the build can still end
@@ -93,7 +101,6 @@ export default class KnowledgeRebuild extends Command {
       this.log('Not followed (--no-wait): the build may still fail. Read its outcome with os knowledge status.');
       return;
     }
-    const startedBuild = started.details.build as KnowledgeBuildView | null | undefined;
     const startedAt = startedBuild?.startedAt;
     const startedMs = startedAt === undefined ? NaN : Date.parse(startedAt);
 

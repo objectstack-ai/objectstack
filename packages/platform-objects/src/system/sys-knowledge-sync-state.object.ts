@@ -158,6 +158,14 @@ export const SysKnowledgeSyncState = ObjectSchema.create({
     build_started_at: Field.datetime({ label: 'Build Started At', required: false, readonly: true, group: 'Last Build' }),
     build_finished_at: Field.datetime({ label: 'Build Finished At', required: false, readonly: true, group: 'Last Build' }),
 
+    build_pages: Field.number({
+      label: 'Pages Read',
+      required: false,
+      readonly: true,
+      scale: 0,
+      group: 'Last Build',
+      description: 'Pages of rows the last build read.',
+    }),
     build_discovered: Field.number({
       label: 'Rows Read',
       required: false,

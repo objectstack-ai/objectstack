@@ -44,8 +44,8 @@ export interface KnowledgeBuildCountsView {
  */
 export interface KnowledgeBuildView {
   trigger?: string;
-  /** `interrupted`: the node running it stopped before it ended. */
-  status?: 'running' | 'done' | 'failed' | 'lease-lost' | 'timed-out' | 'interrupted';
+  /** `interrupted`: the node running it stopped before it ended. `not-run`: the `rebuild` answer of a build that did not start. */
+  status?: 'running' | 'done' | 'failed' | 'not-run' | 'lease-lost' | 'timed-out' | 'interrupted';
   startedAt?: string;
   finishedAt?: string;
   counts?: KnowledgeBuildCountsView;

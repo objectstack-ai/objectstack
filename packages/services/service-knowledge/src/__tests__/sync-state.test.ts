@@ -337,6 +337,20 @@ describe('one record per source, the same on every node', () => {
     const ended = await b.status();
     expect(ended.build).toMatchObject({ startedAt, counts: { discovered: 3, failed: 0 } });
     expect(ended.build!.counts.indexed + ended.build!.counts.skipped).toBe(3);
+    // The members this answer carried before the record, kept and filled from
+    // the same row: the same answer on node B, which never ran the build.
+    expect(ended.build).toMatchObject({
+      sourceId: 'kb',
+      progress: { discovered: 3, failed: 0 },
+      result: { ok: true, discovered: 3, failed: 0 },
+    });
+    expect(ended.build!.progress.pages).toBeGreaterThan(0);
+    expect(ended.build!.progress.pages).toBe(ended.build!.counts.pages);
+    expect(ended.build!.progress.indexed).toBe(ended.build!.counts.indexed);
+    expect(ended.build!.result?.indexed).toBe(ended.build!.counts.indexed);
+    expect(ended.build!.result?.purged).toBe(ended.build!.counts.purged);
+    expect(whileRunning.build).toMatchObject({ sourceId: 'kb', progress: { discovered: 0 } });
+    expect(whileRunning.build).not.toHaveProperty('result');
     expect(ended.index.state).toBe('current');
     expect((await b.status()).index.state).toBe('current');
     expect((await a.status()).build).toEqual(ended.build);
@@ -414,9 +428,12 @@ describe('one record per source, the same on every node', () => {
     const stale = (await b.status()).build!;
     expect(stale.status).toBe('running');
 
-    // Node B asks while A holds the lease: refused, and the record keeps A's build.
+    // Node B asks while A holds the lease: not started, and the record keeps
+    // A's build. The answer is `ok`, as this action always answered it; the
+    // build's status says it did not run.
     const refused = await b.rebuild();
-    expect(refused).toMatchObject({ ok: false, severity: 'warning' });
+    expect(refused).toMatchObject({ ok: true, details: { source: 'kb', build: { status: 'not-run', trigger: 'operator' } } });
+    expect(refused.message).toContain('was not started');
     expect(refused.message).toContain('another node holds the build');
     expect((await b.status()).build).toEqual(stale);
 
@@ -454,6 +471,27 @@ describe('sync failures: one per dead letter, cleared by the reconcile that repa
     expect(errors.some((l) => l.includes('ninety thousand')), 'the provider text did quote the record').toBe(true);
     const rows = await n.stateRows();
     expect(rows).toHaveLength(1);
+    const stored = JSON.stringify(rows[0]);
+    for (const value of ['Salary bands', 'ninety thousand', 'Band four', 'not allowed', 'published']) {
+      expect(stored, value).not.toContain(value);
+    }
+  });
+
+  it("a build that fails on a provider message quoting the record stores the platform's sentence, never that text", async () => {
+    const store = makeStore();
+    const n = await bootNode({ file: freshFile(), store });
+    store.state.failUpserts = true;
+    await n.insert({ title: 'Salary bands', body: 'Band four starts at ninety thousand', status: 'published' });
+    await n.drained();
+
+    await n.rebuild();
+    await vi.waitFor(async () => expect((await n.status()).build?.status).toBe('failed'), { timeout: 5000, interval: 20 });
+    // The provider's text quoted the record, and the server log has it.
+    const warns = n.logger.warn.mock.calls.map((c) => String(c[0]));
+    expect(warns.some((l) => l.includes('did not finish') && l.includes('ninety thousand')), 'the provider text did quote the record').toBe(true);
+    const rows = await n.stateRows();
+    expect(rows).toHaveLength(1);
+    expect(String(rows[0]!.build_message)).toContain('The build did not finish.');
     const stored = JSON.stringify(rows[0]);
     for (const value of ['Salary bands', 'ninety thousand', 'Band four', 'not allowed', 'published']) {
       expect(stored, value).not.toContain(value);

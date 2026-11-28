@@ -36,7 +36,13 @@
  */
 
 import type { SettingsActionHandler } from '@objectstack/service-settings';
-import type { KnowledgeBuildRecord, KnowledgeIndexReading } from './knowledge-build.js';
+import type { KnowledgeReindexResult } from '@objectstack/spec/contracts';
+import type {
+  KnowledgeBuildProgress,
+  KnowledgeBuildRecord,
+  KnowledgeBuildTrigger,
+  KnowledgeIndexReading,
+} from './knowledge-build.js';
 import type { KnowledgeService, KnowledgeSourceDescription } from './knowledge-service.js';
 import type { KnowledgeStoredBuild, KnowledgeSyncFailures } from './knowledge-sync-state.js';
 import { KNOWLEDGE_RECORD_SYNC_QUEUE } from './knowledge-record-sync-queue.js';
@@ -57,6 +63,7 @@ export type KnowledgeBuildActionsService = Pick<
   | 'buildRecord'
   | 'boundAdapterId'
   | 'syncStateOf'
+  | 'hasDurableSyncState'
   | 'pendingRecordSyncs'
 >;
 
@@ -75,11 +82,110 @@ export interface KnowledgeIndexStatusEntry {
   /** What the adapter holds against what the service expects. */
   index: KnowledgeIndexReading;
   /** The source's last build, from its sync state (the same on every node), or `null` when none ran. */
-  build: KnowledgeStoredBuild | null;
+  build: KnowledgeIndexStatusBuild | null;
   /** The source's record syncs that failed and are not yet repaired; `null` when its sync state could not be read. */
   failures: KnowledgeSyncFailures | null;
   /** Why the sync state could not be read; absent when it was. */
   syncStateError?: string;
+}
+
+/**
+ * A source's last build in an `index_status` answer, read from its sync state.
+ * `counts` is the record's own shape; `sourceId`, `progress` and `result` are
+ * the members this answer carried when it read the answering node's build
+ * record, kept and filled from the same row.
+ */
+export interface KnowledgeIndexStatusBuild {
+  /** The source the build is of: the entry's `id`. */
+  sourceId: string;
+  trigger: KnowledgeBuildTrigger;
+  /**
+   * How the build ended, or `running`. `interrupted`: the node running it
+   * stopped before it ended. `not-run` stays in the vocabulary and is not
+   * answered from the record: a build that did not run leaves the record with
+   * the build that ran.
+   */
+  status: KnowledgeBuildRecord['status'] | 'interrupted';
+  /** ISO-8601 time the build was asked for. */
+  startedAt: string;
+  /** ISO-8601 time it ended; absent while it runs. */
+  finishedAt?: string;
+  /** Its counts: so far while it runs, the totals once it ended. */
+  counts: KnowledgeStoredBuild['counts'];
+  /**
+   * @deprecated Read `counts`, which holds the same numbers. The build's
+   * pages and counts, as the answering node's build record held them.
+   */
+  progress: KnowledgeBuildProgress;
+  /**
+   * @deprecated Read `status` and `counts`. Present once a build ended `done`
+   * or `failed`; `ok` is whether it was `done`. It never carries the walk's own
+   * `message` or `failures`: the record keeps the platform's sentence only
+   * (`message` above).
+   */
+  result?: KnowledgeReindexResult;
+  /** The platform's sentence for the build, once it ended. */
+  message?: string;
+}
+
+/** A stored build as an `index_status` answer carries it ({@link KnowledgeIndexStatusBuild}). */
+export function indexStatusBuild(sourceId: string, build: KnowledgeStoredBuild): KnowledgeIndexStatusBuild {
+  const { counts } = build;
+  const walked = build.status === 'done' || build.status === 'failed';
+  return {
+    sourceId,
+    trigger: build.trigger,
+    status: build.status,
+    startedAt: build.startedAt,
+    ...(build.finishedAt === undefined ? {} : { finishedAt: build.finishedAt }),
+    counts: { ...counts },
+    progress: {
+      pages: counts.pages,
+      discovered: counts.discovered,
+      indexed: counts.indexed,
+      skipped: counts.skipped,
+      failed: counts.failed,
+    },
+    ...(walked
+      ? {
+        result: {
+          ok: build.status === 'done',
+          discovered: counts.discovered,
+          indexed: counts.indexed,
+          skipped: counts.skipped,
+          purged: counts.purged,
+          failed: counts.failed,
+        },
+      }
+      : {}),
+    ...(build.message === undefined ? {} : { message: build.message }),
+  };
+}
+
+/**
+ * This node's build record as an `index_status` answer carries it: the answer
+ * of a composition with no durable sync state, as it read before the record
+ * existed, with `counts` beside it.
+ */
+function nodeStatusBuild(record: KnowledgeBuildRecord): KnowledgeIndexStatusBuild {
+  return {
+    sourceId: record.sourceId,
+    trigger: record.trigger,
+    status: record.status,
+    startedAt: record.startedAt,
+    ...(record.finishedAt === undefined ? {} : { finishedAt: record.finishedAt }),
+    counts: {
+      pages: record.progress.pages,
+      discovered: record.progress.discovered,
+      indexed: record.progress.indexed,
+      skipped: record.progress.skipped,
+      purged: record.result?.purged ?? null,
+      failed: record.progress.failed,
+    },
+    progress: { ...record.progress },
+    ...(record.result === undefined ? {} : { result: record.result }),
+    ...(record.message === undefined ? {} : { message: record.message }),
+  };
 }
 
 /** The record-sync queue in an `index_status` answer. */
@@ -162,15 +268,32 @@ export function knowledgeRebuildActionHandler(service: KnowledgeBuildActionsServ
     // answer waits only until the build took the source's lease and its start
     // is recorded (or it ended without walking); the build promise answers a
     // record and never rejects for a registered source.
-    const build = await new Promise<KnowledgeBuildRecord>((resolve) => {
+    const started = await new Promise<{ build: KnowledgeBuildRecord } | { thrown: unknown }>((resolve) => {
       service
-        .rebuildSource(source.id, { trigger: 'operator', onStarted: resolve })
-        .then(resolve, () => undefined);
+        .rebuildSource(source.id, { trigger: 'operator', onStarted: (build) => resolve({ build }) })
+        .then((build) => resolve({ build }), (thrown: unknown) => resolve({ thrown }));
     });
-    if (build.status === 'not-run') {
+    if ('thrown' in started) {
+      // The source went between the lookup above and the start. Answered as
+      // a build that did not start, the way this action has always answered:
+      // `ok` says the request was taken, `build.status` says what came of it.
       return {
-        ok: false,
-        severity: 'warning',
+        ok: true,
+        severity: 'info',
+        message:
+          `Rebuild of source '${source.id}' was not started: ` +
+          `${started.thrown instanceof Error ? started.thrown.message : String(started.thrown)}`,
+        details: { source: source.id, build: null },
+      };
+    }
+    const build = started.build;
+    if (build.status === 'not-run') {
+      // `ok` as this action has always answered it; `build.status` is
+      // `not-run` and `message` says why (another node holds the build, or
+      // the cluster lock did not answer).
+      return {
+        ok: true,
+        severity: 'info',
         message: `Rebuild of source '${source.id}' was not started: ${build.message ?? 'no reason given'}`,
         details: { source: source.id, build },
       };
@@ -231,8 +354,14 @@ async function readSyncState(
   service: KnowledgeBuildActionsService,
   sourceId: string,
 ): Promise<Pick<KnowledgeIndexStatusEntry, 'build' | 'failures' | 'syncStateError'>> {
+  if (!service.hasDurableSyncState()) {
+    // No durable record composed: this node's last build, as before it existed.
+    const record = service.buildRecord(sourceId);
+    return { build: record === undefined ? null : nodeStatusBuild(record), failures: { count: 0 } };
+  }
   try {
-    return await service.syncStateOf(sourceId);
+    const state = await service.syncStateOf(sourceId);
+    return { build: state.build === null ? null : indexStatusBuild(sourceId, state.build), failures: state.failures };
   } catch (err) {
     return {
       build: null,

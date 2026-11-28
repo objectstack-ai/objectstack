@@ -352,20 +352,20 @@ os knowledge rebuild support_articles  # start a complete build and follow its p
 
 Every source has one sync-state row, in the system object `sys_knowledge_sync_state`, which every node reads and writes, so every node answers the same and a restart forgets nothing. A platform administrator reads it in **Setup → Knowledge Sync Status** (beside the Knowledge settings), with `os knowledge status`, or through the `index_status` action. Nothing but the knowledge service writes it, and no other account reads it.
 
-The row holds the source (its name, package, adapter and object), its **last build** and its **failed syncs**:
+The row holds the source (its name, package, adapter and object), its **last build** and its **failed syncs**. The statuses below are spelled as `index_status` and `os knowledge status` answer them; Setup shows each one's label:
 
 | Last build status | What it means |
 |:--|:--|
 | `running` | the build is walking; its counts are written at most every ten seconds |
 | `done` | every row was read and the index recorded the build |
 | `failed` | it did not finish; the reason is in the server log of the node that ran it |
-| `lease_lost` | its cluster lease was lost, so it stopped; another node may build the source now |
-| `timed_out` | no page finished in time, so it was cancelled |
+| `lease-lost` | its cluster lease was lost, so it stopped; another node may build the source now |
+| `timed-out` | no page finished in time, so it was cancelled |
 | `interrupted` | the node running it stopped; the next boot, or the next node that takes the source's build lease, closes it |
 
 After any status but `done`, the index keeps what it held, and the next reconcile, boot or rebuild builds again. A build that did not run (another node held the source's build, or nothing was due) is not written: the row keeps the build that did. Only the last build is kept; the reconcile job's run history is the job service's.
 
-A **failed sync** is a record sync that spent every attempt and waits as a dead letter on the `knowledge-record-sync` queue. Each one adds one to the count, with its time and a sentence naming the record, the attempts and the kind of error. It never holds a field value, and never the embedding provider's own text, which may quote the record: that is in the server log of the node that ran the sync. A sync that succeeds on a retry counts nothing. The first failure of a source asks for a reconcile of that source two minutes later, however many follow. When a reconcile of the source completes, it clears the failures recorded before its walk began and removes their dead letters; failures recorded during its walk stay counted for the next one. `os knowledge status` also prints how many record syncs are waiting on the queue (every source's together). Removing a source removes its row.
+A **failed sync** is a record sync that spent every attempt and waits as a dead letter on the `knowledge-record-sync` queue. Each one adds one to the count, with its time and a sentence naming the record, the attempts and the kind of error. It never holds a field value, and never the embedding provider's own text, which may quote the record: that is in the server log of the node that ran the sync. A sync that succeeds on a retry counts nothing. The first failure of a source asks for a reconcile of that source two minutes later, however many follow. When a reconcile of the source completes, it clears the failures recorded before its walk began and removes their dead letters; failures recorded during its walk stay counted for the next one. The count is exact after a completed reconcile, which sets it from the dead letters it finds; between two reconciles it can miss a message the queue dead-letters without running it (its lease ran out), or count one message twice when it is delivered twice on its last attempt. Only a reconcile clears failures, not an operator rebuild, so the failures of a source the reconcile does not walk (its store lists no documents) stay counted until the source is removed. `os knowledge status` also prints how many record syncs are waiting on the queue (every source's together); the database queue counts at most 10,000 waiting messages, so a larger backlog reads as 10,000. Removing a source removes its row.
 
 ## Self-hosted vector store: PostgreSQL + pgvector
 

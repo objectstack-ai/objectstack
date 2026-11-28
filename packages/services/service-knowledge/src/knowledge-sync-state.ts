@@ -76,7 +76,7 @@ export interface KnowledgeStoredBuild {
   /** ISO-8601 time it ended; absent while it runs. */
   finishedAt?: string;
   /** Its counts: so far while it runs, the totals once it ended. `purged` is `null` when it purged nothing. */
-  counts: { discovered: number; indexed: number; skipped: number; purged: number | null; failed: number };
+  counts: { pages: number; discovered: number; indexed: number; skipped: number; purged: number | null; failed: number };
   /** The platform's sentence for it ({@link storedBuildMessage}). */
   message?: string;
 }
@@ -236,6 +236,7 @@ function identityFields(identity: KnowledgeSyncStateIdentity): Row {
 
 function countFields(counts: KnowledgeStoredBuildCounts): Row {
   return {
+    build_pages: counts.pages,
     build_discovered: counts.discovered,
     build_indexed: counts.indexed,
     build_skipped: counts.skipped,
@@ -263,6 +264,7 @@ export function readSyncStateRow(row: Row): KnowledgeSyncState {
         startedAt,
         ...(finishedAt === undefined ? {} : { finishedAt }),
         counts: {
+          pages: count(row.build_pages),
           discovered: count(row.build_discovered),
           indexed: count(row.build_indexed),
           skipped: count(row.build_skipped),
@@ -370,7 +372,7 @@ export class ObjectStoreKnowledgeSyncState implements KnowledgeSyncStateStore {
         build_started_at: startedAt,
         build_finished_at: null,
         build_message: null,
-        ...countFields({ discovered: 0, indexed: 0, skipped: 0, purged: null, failed: 0 }),
+        ...countFields({ pages: 0, discovered: 0, indexed: 0, skipped: 0, purged: null, failed: 0 }),
       },
       { failure_count: 0 },
     );
