@@ -104,7 +104,7 @@ const STUDIO_ZH: Record<string, string> = {
   'perm.subtitle.set': '权限集',
   'perm.field.systemCapabilities': '系统功能',
   'perm.field.systemCapabilitiesHelp':
-    '授予此权限集持有者的平台/组织能力(如 Studio 访问、用户管理)。在此设计,Setup 中只读展示。',
+    '授予此权限集持有者的平台/组织能力(如应用搭建访问、用户管理)。在此设计,Setup 中只读展示。',
   'perm.rls.title': '数据范围规则',
   'perm.rls.help': 'CEL 行过滤条件,限定持有者可读取/修改的记录范围。',
   'perm.rls.name': '策略名称',
@@ -1072,7 +1072,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.refusal.publishWhere': '未发布。请检查{where}：详情中说明了需要修改的内容。',
   'engine.studio.refusal.publishUnlocated': '未发布：服务端拒绝了此草稿。详情中说明了原因。',
   'engine.studio.refusal.publishPlain': '未发布：{reason}',
-  'engine.studio.refusal.draftUnreadable': '此项有一份您无权读取的未发布草稿，因此 Studio 没有打开它：在这里编辑已发布版本会覆盖那份草稿。持有该草稿所需权限的人可以编辑或发布它。详情中有服务器的答复。',
+  'engine.studio.refusal.draftUnreadable': '此项有一份您无权读取的未发布草稿，因此应用搭建没有打开它：在这里编辑已发布版本会覆盖那份草稿。持有该草稿所需权限的人可以编辑或发布它。详情中有服务器的答复。',
   'engine.studio.publishRefused': '未发布：{count} 项需要修改。「待发布的变更」会保留每项原因，直到修复为止。',
   'engine.studio.publishRefusedOne': '未发布：{count} 项需要修改。「待发布的变更」会保留原因，直到修复为止。',
   'engine.studio.publishRefusedBatch': '没有内容生效：软件包作为一个整体发布，其余草稿会等待这项修复。',
@@ -1367,9 +1367,9 @@ const STUDIO_ZH: Record<string, string> = {
   // objectstack#36481 — the note under the name / title box when readers in the
   // session language are served a translation instead of the saved text.
   'engine.inspector.servedLabel.kept':
-    '使用该语言的读者看到的是「{served}」：这个名称有一条译文，排在这里保存的文字之前。要改读者看到的文字，请到 Studio ›「全部元数据」›「翻译」里修改这条译文。',
+    '使用该语言的读者看到的是「{served}」：这个名称有一条译文，排在这里保存的文字之前。要改读者看到的文字，请到应用搭建 ›「全部元数据」›「翻译」里修改这条译文。',
   'engine.inspector.servedLabel.ifKept':
-    '使用该语言的读者现在看到的是译文「{served}」。如果这条译文存放在本环境自己的翻译或定制包的翻译里，保存后读者仍会看到它。要改它，请到 Studio ›「全部元数据」›「翻译」里修改这条译文。',
+    '使用该语言的读者现在看到的是译文「{served}」。如果这条译文存放在本环境自己的翻译或定制包的翻译里，保存后读者仍会看到它。要改它，请到应用搭建 ›「全部元数据」›「翻译」里修改这条译文。',
   'engine.inspector.report.type': '报表类型',
   'engine.inspector.report.type.tabular': '表格',
   'engine.inspector.report.type.summary': '汇总',
@@ -1731,7 +1731,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.packages.empty': '暂无软件包',
   'engine.packages.emptyCreate': '创建第一个软件包以开始编写元数据。',
   'engine.packages.emptyFiltered': '没有匹配筛选条件的软件包。',
-  'engine.packages.admin.description': '启用、停用或删除本系统中安装的软件包。新建的软件包会在 Studio 中打开，在那里设计。',
+  'engine.packages.admin.description': '启用、停用或删除本系统中安装的软件包。新建的软件包会在应用搭建中打开，在那里设计。',
   'engine.packages.installedApps.empty': '尚未从应用市场安装任何应用',
   'engine.packages.installedApps.emptyHint': '从应用市场安装的应用会列在这里。',
   'engine.packages.installedApps.col.update': '更新',
@@ -1843,10 +1843,10 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.packages.detail.type': '类型',
   'engine.packages.detail.description': '描述',
   'engine.packages.detail.browseMetadata': '浏览此软件包的元数据',
-  'engine.packages.detail.openInStudio': '在 Studio 中打开',
+  'engine.packages.detail.openInStudio': '在应用搭建中打开',
   'engine.packages.customizations.heading': '本环境的定制',
-  'engine.packages.customizations.customize': '在 Studio 中定制',
-  'engine.packages.customizations.customizeTitle': '在 Studio 中打开这个应用，在那里定制它的条目',
+  'engine.packages.customizations.customize': '在应用搭建中定制',
+  'engine.packages.customizations.customizeTitle': '在应用搭建中打开这个应用，在那里定制它的条目',
   'engine.packages.customizations.loading': '正在读取定制…',
   'engine.packages.customizations.failed': '无法读取定制',
   'engine.packages.customizations.none': '本环境还没有改动',
@@ -1880,7 +1880,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.packages.customizations.type.dashboard': '仪表盘',
   'engine.packages.customizations.type.report': '报表',
   'engine.packages.customizations.type.action': '动作',
-  'engine.packages.customizations.rowTitle': '在 Studio 中打开 {name}',
+  'engine.packages.customizations.rowTitle': '在应用搭建中打开 {name}',
   'engine.packages.detail.pendingChanges': '待发布更改',
   'engine.packages.detail.pendingHint': '草稿尚未发布。可以发布整个应用，也可以逐项查看。',
   'engine.packages.detail.publishApp': '发布应用（{count}）',
@@ -2402,7 +2402,7 @@ const STUDIO_ZH: Record<string, string> = {
   // objectstack#36748 — 新建的对象自动加入所属软件包唯一应用的菜单。
   'engine.studio.data.appMenu.failed': '「{object}」已创建，但没能加入应用「{app}」的菜单：{reason}可以在应用的设计布局里添加。',
   'engine.studio.data.appMenu.failedNoApp': '「{object}」已创建，但没能加入所属应用的菜单：{reason}可以在应用的设计布局里添加。',
-  'engine.studio.data.appMenu.pendingDraft': '这个应用在 Studio 里有尚未发布的改动。',
+  'engine.studio.data.appMenu.pendingDraft': '这个应用在应用搭建里有尚未发布的改动。',
   'engine.studio.data.appMenu.unreadable': '读不到这个应用的菜单。',
   'engine.studio.data.fieldCount': '{count} 个字段',
   'engine.studio.data.fieldCountOne': '{count} 个字段',
@@ -3112,11 +3112,11 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.close': '关闭',
   'engine.studio.deselect': '取消选择',
   'engine.studio.toggleRail': '切换侧栏',
-  'engine.studio.desktopHint': 'Studio 专为桌面屏幕设计。',
+  'engine.studio.desktopHint': '应用搭建专为桌面屏幕设计。',
   'engine.studio.notFound.package': '未找到包。本部署没有安装 ID 为“{id}”的包，因此无处可构建。',
   'engine.studio.notFound.packageList': '打开软件包列表',
   'engine.studio.notFound.allMetadata': '打开「组织流程」',
-  'engine.studio.notFound.pillar': '页面不存在。Studio 没有“{pillar}”这一栏，请在上方选择数据、自动化、界面、权限或全部元数据。',
+  'engine.studio.notFound.pillar': '页面不存在。应用搭建没有“{pillar}”这一栏，请在上方选择数据、自动化、界面、权限或全部元数据。',
   // objectui#12725 — Studio 右栏（属性面板）。
   'engine.studio.slot.label': '右栏',
   'engine.studio.slot.collapse': '收起右栏',
@@ -3132,7 +3132,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.copilotChanges.discardFailed': '有改动未能放弃：{items}。',
   'engine.studio.copilotChanges.itemSeparator': '、',
   // objectstack#36899 — Studio 左侧菜单（ADR-0084 修订）：六个分组，名称取自域词典，以及不打开类型列表的入口。
-  'engine.studio.menu.label': 'Studio 菜单',
+  'engine.studio.menu.label': '应用搭建菜单',
   'engine.studio.menu.search': '搜索菜单',
   'engine.studio.menu.noMatches': '菜单里没有匹配的项。',
   'engine.studio.menu.expand': '展开菜单',
@@ -3142,7 +3142,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.menu.owd': '默认共享',
   'engine.studio.menu.diagnostics': '诊断',
   'engine.studio.menu.environment': '岗位与权限',
-  'engine.setup.accessDirectory.notAllowed': '打开此页需要 {capability} 权限，即进入 Studio 所需的权限。',
+  'engine.setup.accessDirectory.notAllowed': '打开此页需要 {capability} 权限，即进入应用搭建所需的权限。',
   // objectstack#37201 — the 「高级」 fold (ADR-0084, amended 2026-11-25), and a 常用 type with no item yet.
   'engine.studio.menu.advanced': '高级',
   'engine.studio.menu.emptyType': '还没有：打开列表新建第一项',
@@ -3180,8 +3180,8 @@ const STUDIO_ZH: Record<string, string> = {
   // Header · package-level publish + app bridge
   'engine.studio.changes': '变更',
   'engine.studio.backToApp': '返回应用',
-  'engine.studio.backToAppTitle': '离开 Studio，回到 {app}',
-  'engine.studio.backToAppTitleNoApp': '离开 Studio，回到你的应用',
+  'engine.studio.backToAppTitle': '离开应用搭建，回到 {app}',
+  'engine.studio.backToAppTitleNoApp': '离开应用搭建，回到你的应用',
   'engine.studio.mark': '应用搭建',
   // objectstack#37456 — the package row of the top left (ADR-0084, amended
   // 2026-11-26): the way back, then the package switcher. Studio's row reads
@@ -3234,7 +3234,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.customize.noVersion': '软件包列表没有给出已安装的 {package} 版本，因此无法在此定制它的项。',
   // objectstack#36716 — the report builder's refusals at open.
   'engine.studio.customize.noPackage': '此项不能在这里保存：它所在的软件包不是这个账号能保存或定制的。',
-  'engine.studio.customize.pendingDraft': '此项在 {package} 中有未发布的更改。请先在 Studio 中发布或丢弃它们，再在这里编辑。',
+  'engine.studio.customize.pendingDraft': '此项在 {package} 中有未发布的更改。请先在应用搭建中发布或丢弃它们，再在这里编辑。',
   'engine.studio.customize.overrides': '覆盖 {package}',
   'engine.studio.customize.overridesTitle': '此项在本部署中替换 {package} 中的同名项，取自 {package} {basedOn}。',
   'engine.studio.customize.draftFooter': '编辑会保存为本部署定制的草稿；发布后生效。',
@@ -3695,7 +3695,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.catalog.readOnly.single':
     '您的账号只能查看。{type}由平台管理员定义（需要 `manage_metadata` 能力）；您的组织负责分配。',
   'engine.catalog.readOnly.walled':
-    '组织管理员只能查看。此部署中由平台运营方在 Studio 中为所有组织定义{type}；您的组织负责分配。',
+    '组织管理员只能查看。此部署中由平台运营方在应用搭建中为所有组织定义{type}；您的组织负责分配。',
   'engine.catalog.declaredOnly.hint.sharing_rule':
     '这些共享规则由已安装的软件包声明，只读。可以停用某条规则，或将其克隆为您组织自己的规则。您组织编写的规则在「组织规则」页面中。',
   'engine.catalog.declaredOnly.authoredLink.sharing_rule': '组织规则',
@@ -4429,7 +4429,7 @@ const STUDIO_ZH: Record<string, string> = {
   // They ship in the released `@object-ui/i18n@18.6.0`, so they stay published,
   // unread: removing a published key is a narrowing a separate change decides.
   // (The home's four Manage / All packages keys never shipped and are gone.)
-  'engine.studio.landingHome': 'Studio 首页',
+  'engine.studio.landingHome': '应用搭建首页',
   'engine.studio.landing.title': '应用构建',
   'engine.studio.landing.description': '在一个可写软件包里设计对象、表单、自动化与界面;编辑存为草稿,整包一次发布。源码与已安装的软件包为只读：可在此浏览，并用「定制」或「新建类似」修改其条目，修改保存在该软件包的 .custom 定制包中。',
   'engine.studio.landing.mineHeading': '我的软件包(可写)',
@@ -4446,7 +4446,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.landing.customizations.switchedOff': '已停用 {switchedOff} 项',
   'engine.studio.landing.customizations.loading': '正在读取定制…',
   'engine.studio.landing.customizations.failed': '无法读取定制',
-  'engine.studio.landing.customizations.pairTitle': '在 Studio 中打开定制包 {pair}',
+  'engine.studio.landing.customizations.pairTitle': '在应用搭建中打开定制包 {pair}',
   'engine.studio.landing.customizations.switchedOffTitle': '打开该软件包的自动化，在那里启用或停用其中的项',
   'engine.studio.landing.customizations.switchedOffActionsLead': '动作：',
   'engine.studio.landing.customizations.switchedOffActionsMore': '另 {count} 项',
