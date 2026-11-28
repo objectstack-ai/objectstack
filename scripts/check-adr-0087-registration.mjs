@@ -5490,9 +5490,12 @@ export function packageReference(pkg, pkgDir, surfaceTexts) {
  * behind it.
  *
  * `extraOptions` is spread over the compiler options. Only `runtime-member-retyped`
- * (#37447) passes one, `strictNullChecks`: it compares a member's TYPE, and without
- * it the checker prints `T | null` and `T | undefined` as `T`. Membership -- the
- * export category's whole question -- does not depend on it.
+ * (#37447) passes one, `strictNullChecks: true`: it compares a member's TYPE, and
+ * with the option off the checker prints `T | null` and `T | undefined` as `T`
+ * (measured). The installed TypeScript 6 already defaults `strict` on, so today the
+ * option restates the default; it is explicit so the reading does not move with a
+ * compiler default. Membership -- the export category's whole question -- does not
+ * depend on it.
  *
  * @returns {{ refusal: string } | { pkg: string, entry: string, dir: string, sourceFiles: string[], names: Map<string, object>,
  *            unresolvedStars: {file: string, specifier: string}[], checker: object, entryFile: object,
@@ -9490,8 +9493,10 @@ function selfTest() {
     body: '- FROM `Hooks.onSave` taking a whole user TO the same hook taking a partial one.',
   }))));
 
-  // RMR-G3: `| null` is part of the declared type. Without `strictNullChecks` the
+  // RMR-G3: `| null` is part of the declared type. With `strictNullChecks` OFF the
   // checker prints `T | null` as `T`, and this narrowing would read as no change.
+  // (TypeScript 6 defaults it on, so this pins the behaviour, and the explicit
+  // option, not the default, is what keeps it.)
   green('RMR-G3 a `| null` dropped from a member\'s type is a retyping (the reader compiles with strictNullChecks)', run(mk(RMR_FIXTURE(['AuthClient.getSession'], {
     head: RMR_TYPES().replace('getSession: () => Promise<AuthUser | null>;', 'getSession: () => Promise<AuthUser>;'),
     body: '- FROM `AuthClient.getSession` resolving null when signed out TO the same member rejecting instead.',
