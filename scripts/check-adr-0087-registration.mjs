@@ -569,7 +569,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'V3: the real repository is the case that matters -- this gate\'s own vocabulary': 10,
   'W1-W6 (#22485): the parser-rot witness is GENERATED at head, never read from a committed copy': 9,
   'GR1-GR7 (#22554): the migration ledger is GENERATED at build, read from its template and entry files': 13,
-  'EM (#38240): an entry this PR adds is filed at or above PROTOCOL_MAJOR': 29,
+  'EM (#38240): an entry this PR adds is filed at or above PROTOCOL_MAJOR': 31,
   'CR1-CR3 (#29987): the conversions ledger is split per entry, read from registry.ts and its modules': 3,
   'Unit pins on the two pattern-shaped judgements': 29,
   'the floors: what the new vocabulary must refuse': 9,
@@ -11273,6 +11273,15 @@ function selfTest() {
     red('EM-R5 an added retired-keys/18.* under PROTOCOL_MAJOR 19 is refused', em({
       head: { [`${KEYS}/18.ui__Thing__gone.ts`]: "export const entry = 'ui/Thing:gone';\n" },
     }), [new RegExp(`${KEYS}/18\\.ui__Thing__gone\\.ts`), new RegExp(`git mv \\S+ ${KEYS}/19\\.ui__Thing__gone\\.ts`)]);
+
+    // EM-G6: the same for `retired-keys/`, where the key is the ONLY guard (no
+    // `id:` line, so no `ledgerAdded` to fall back on).
+    const g6 = em({
+      base: { [`${KEYS}/19.ui__Thing__moved.ts`]: "export const entry = 'ui/Thing:moved';\n" },
+      head: { [`${KEYS}/19.ui__Thing__moved.ts`]: null, [`${KEYS}/18.ui__Thing__moved.ts`]: "export const entry = 'ui/Thing:moved';\n" },
+    });
+    green('EM-G6 a renamed retired-keys entry is not counted as added', g6);
+    assert(g6.addedEntries.length === 0, `EM-G6: a rename adds nothing -- got ${JSON.stringify(g6.addedEntries)}`);
 
     // EM-U1: the backfill marker is not an `adr-0087:` disposition.
     assert(
