@@ -349,11 +349,11 @@ export interface StoredFormPlanInput {
     readonly unreadable: readonly { readonly type: string; readonly name: string; readonly packageId?: string; readonly reason: string; readonly links: readonly string[] }[];
     readonly drafts?: readonly StoredFormDraft[];
     /**
-     * The packages that ship any item of `name`, a list or a form, in either
-     * type: what {@link servedAtAnotherAddress} asks of the package a row is
-     * stored against. Absent, the packages that ship it as a form.
+     * The packages that ship an item of `name` in the `view` type, a list or
+     * a form in the old shape: the reading the served `view` list takes of
+     * the name, which {@link servedAtAnotherAddress} asks as that list does.
      */
-    readonly shipsName?: (name: string) => readonly string[];
+    readonly shipsView: (name: string) => readonly string[];
 }
 
 // ── The rules ───────────────────────────────────────────────────────────────
@@ -491,9 +491,13 @@ function bindingOf(
  * hold where its pair cannot be ensured; D7-e is unchanged, and ruling
  * `7250977204` stands for every row its premise holds for.
  *
- * "Ships" is read over both types, as D6 rule 11 reads a base: the address's
- * package ships the form in either type (`formShippers`), and the package
- * the row is stored against ships nothing of the name in either (`ships`).
+ * The question is the served `view` list's, so it is asked as that list asks
+ * it, in the `view` type (`ships`): the address's package ships the form
+ * there, the package the row is stored against ships nothing of the name
+ * there, and the row is a stored `view` row. A row the read serves at the
+ * package it is bound to is not here, and ruling `7250977204`'s premise holds
+ * for it: a stored `form` row, and a row where the name is shipped as a
+ * `form` item only.
  */
 function servedAtAnotherAddress(
     holding: readonly StoredFormPlace[],
@@ -641,12 +645,20 @@ export function planStoredForms(input: StoredFormPlanInput): StoredFormCensus {
         const holding = input.places.filter((place) => place.holds.has(name));
         const bindings = new Map<StoredFormPlace, Binding>();
         const formShippers = shipped(name).map((s) => s.packageId).sort();
-        const nameShippers = input.shipsName?.(name) ?? formShippers;
-        const shipsName: ShipsName = { item: (p) => formShippers.includes(p), name: (p) => nameShippers.includes(p) };
-        const servedAt = servedAtAnotherAddress(holding, name, formShippers, input.installed, shipsName);
+        const viewShippers = input.shipsView(name);
+        const shipsInView: ShipsName = { item: (p) => viewShippers.includes(p), name: (p) => viewShippers.includes(p) };
+        const servedAt = servedAtAnotherAddress(holding, name, formShippers, input.installed, shipsInView);
         for (const place of holding) {
+            const own = bindingOf(place, name, input, shipsReadOnly);
             const at = servedAt.get(place);
-            bindings.set(place, at !== undefined ? { kind: 'elsewhere', at } : bindingOf(place, name, input, shipsReadOnly));
+            if (at === undefined) {
+                bindings.set(place, own);
+                continue;
+            }
+            // The package the row is stored against may ship the form itself
+            // (as a `form` item): the read then serves the row there as well.
+            const ownToo = own.kind === 'at' && own.unshipped === undefined && formShippers.includes(own.packageId);
+            bindings.set(place, { kind: 'elsewhere', at: ownToo ? [own.packageId, ...at] : at });
         }
         // A pair's declared override of a base that ships no form of the name
         // is read at that base's address where a stored row seats it: the
@@ -698,7 +710,7 @@ export function planStoredForms(input: StoredFormPlanInput): StoredFormCensus {
                 if (binding.kind === 'packageless') return true;
                 if (binding.kind === 'elsewhere') return at !== null && binding.at.includes(at);
                 return binding.packageId === at;
-            }, shipsName);
+            }, shipsInView);
             rowsAt.set(addressKey(address), rows);
             for (const row of rows) readAt.set(row.place, [...(readAt.get(row.place) ?? []), address]);
         }
@@ -952,7 +964,7 @@ function foldOf(
     // nothing); `behind` is the form rows among them, in the same order.
     const forms = rest.filter((row) => row.holding.kind === 'form');
     let layer: StoredFormPlace | undefined;
-    if (address.kind === 'base' && first.overrideOf !== undefined) layer = rest.find((row) => row.overrideOf === undefined && row.moved === undefined)?.place;
+    if (address.kind === 'base' && first.overrideOf !== undefined) layer = rest.find((row) => row.overrideOf === undefined)?.place;
     const closesToday = behind.some((row, i) => row.withdraws !== undefined && (forms[i]?.place === layer || forms[i]?.moved !== undefined));
     // The address that closes is the kept body's: it keeps its own link and switches it off.
     return { carries: { slug: served.link, from }, newlyClosed: !closesToday };
@@ -1139,13 +1151,11 @@ export async function listStoredForms(host: StoredFormCensusHost): Promise<Store
         },
         unreadable,
         drafts,
-        shipsName: (name) => {
+        shipsView: (name) => {
             const out = new Set<string>();
-            for (const type of ['view', 'form']) {
-                for (const a of host.shippedArtifactsOf(type, name)) {
-                    const pkg = (a as { _packageId?: unknown } | null)?._packageId;
-                    if (typeof pkg === 'string' && pkg !== '') out.add(pkg);
-                }
+            for (const a of host.shippedArtifactsOf('view', name)) {
+                const pkg = (a as { _packageId?: unknown } | null)?._packageId;
+                if (typeof pkg === 'string' && pkg !== '') out.add(pkg);
             }
             return [...out];
         },

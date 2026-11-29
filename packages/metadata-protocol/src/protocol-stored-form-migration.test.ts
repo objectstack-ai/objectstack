@@ -93,6 +93,8 @@ function input(places: StoredFormPlace[], over: Partial<StoredFormPlanInput> & {
         places,
         installed: NOTHING_INSTALLED,
         shippedForms: (name) => ships[name] ?? [],
+        // Every shipped form here is in the old shape, a `view`, unless a test says otherwise.
+        shipsView: (name) => (ships[name] ?? []).map((s) => s.packageId),
         isWritable: (pkg) => pkg === WORKSPACE || pkg === PAIR,
         actionTargets: new Set(),
         pairFix: () => PAIR_OK,
@@ -626,9 +628,38 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
     });
 
     it('control: a package that ships a list at the name still holds it, so a row bound to it stays its own', () => {
-        const census = planStoredForms(input([viewFormRow(SUITE, { enabled: false })], { ...over(), shipsName: () => [MODULE, SUITE] }));
+        const census = planStoredForms(input([viewFormRow(SUITE, { enabled: false })], { ...over(), shipsView: () => [MODULE, SUITE] }));
         expect(census.forms.map((f) => [f.address, f.outcome, destinationOf(f)])).toEqual([
             [{ kind: 'base', packageId: SUITE }, 'move', { kind: 'pair_form', base: SUITE, pair: SUITE_PAIR }],
+        ]);
+    });
+
+    it('a row the read serves at the package it is bound to is not such a row: where the name is shipped as a `form` item only, ruling 7250977204 stands for it', () => {
+        const ownPair = { kind: 'pair_form', base: SUITE, pair: SUITE_PAIR };
+        for (const row of [viewFormRow(SUITE, { enabled: false }), viewFormRow(SUITE_PAIR, { enabled: false, overrides: SUITE })]) {
+            const census = planStoredForms(input([row], { ...over(), shipsView: () => [] }));
+            expect(census.forms.map((f) => [f.served.packageId, f.outcome, destinationOf(f)])).toEqual([[row.packageId, 'move', ownPair]]);
+            expect(census.forms.some((f) => f.address.kind !== 'environment' && f.address.packageId === MODULE)).toBe(false);
+        }
+    });
+
+    it('a stored `form` row is not such a row either: the read serves none at another address, and it keeps its own', () => {
+        const ownPair = { kind: 'pair_form', base: SUITE, pair: SUITE_PAIR };
+        const bound = planStoredForms(input([formRow(SUITE, { enabled: false })], over()));
+        expect(bound.forms.map((f) => [f.address, f.outcome, destinationOf(f)])).toEqual([[{ kind: 'base', packageId: SUITE }, 'move', ownPair]]);
+        const inPair = planStoredForms(input([formRow(SUITE_PAIR, { enabled: false, overrides: SUITE })], over()));
+        expect(inPair.forms.map((f) => [f.served.packageId, f.outcome, destinationOf(f)])).toEqual([[SUITE_PAIR, 'keep', ownPair]]);
+    });
+
+    it('a row the read serves at its own package as well, which ships the name as a `form` item, is read at both addresses', () => {
+        const census = planStoredForms(input([viewFormRow(SUITE, { enabled: null })], {
+            ...over(),
+            ships: { [NAME]: [shippedBy(MODULE), shippedBy(SUITE)] },
+            shipsView: () => [MODULE],
+        }));
+        expect(census.forms.map((f) => [f.address, f.outcome, destinationOf(f), f.alsoReadAt.map((e) => e.address)])).toEqual([
+            [{ kind: 'base', packageId: MODULE }, 'move', toPair(MODULE), [{ kind: 'base', packageId: SUITE }]],
+            [{ kind: 'base', packageId: SUITE }, 'move', toPair(SUITE), [{ kind: 'base', packageId: MODULE }]],
         ]);
     });
 });

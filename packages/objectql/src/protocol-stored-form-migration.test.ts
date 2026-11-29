@@ -174,7 +174,11 @@ async function boot() {
     return { engine, protocol, snapshot };
 }
 
-/** An App that ships no form, and its module that ships `SUITE_NAME`, linked and open; `second`, a second module that ships it too. */
+/**
+ * An App that ships no form, and its module that ships `SUITE_NAME`, linked and open, in the old shape;
+ * `second`, a second module that ships it too; `moduleAs: 'form'`, the module ships it as a `form` item
+ * instead; `appShipsForm`, the App ships it as a `form` item as well.
+ */
 const SUITE = 'com.example.suite';
 const MODULE = 'com.example.suite.service';
 const SECOND = 'com.example.suite.sales';
@@ -182,7 +186,7 @@ const SUITE_PAIR = 'com.example.suite.custom';
 const SUITE_OBJECT = 'suite_ticket';
 const SUITE_NAME = `${SUITE_OBJECT}.contact`;
 
-async function bootSuite(second = false) {
+async function bootSuite({ second = false, moduleAs = 'view', appShipsForm = false }: { second?: boolean; moduleAs?: 'view' | 'form'; appShipsForm?: boolean } = {}) {
     const engine = new ObjectQL();
     const { driver, stores } = makeMemoryDriver();
     engine.registerDriver(driver, true);
@@ -191,12 +195,15 @@ async function bootSuite(second = false) {
     for (const o of [SysMetadataHistoryObject, SysMetadataAuditObject, SysMetadataCommitObject]) {
         engine.registry.registerObject(o as any, 'test-package');
     }
-    engine.registerApp({ id: SUITE, name: 'suite', version: '3.0.0', type: 'app', namespace: 'suite' } as any);
+    const formItem = { name: SUITE_NAME, object: SUITE_OBJECT, label: 'Shipped form', type: 'simple', sections: [{ fields: ['name'] }], ...sharing(true) };
+    engine.registerApp({ id: SUITE, name: 'suite', version: '3.0.0', type: 'app', namespace: 'suite', ...(appShipsForm ? { forms: [formItem] } : {}) } as any);
     engine.registerApp({
         id: MODULE, name: 'suite-service', version: '3.1.0', type: 'module', namespace: 'suite',
         dependencies: { [SUITE]: '^3.0.0' },
         objects: [objectOf(SUITE_OBJECT)],
-        views: [{ object: SUITE_OBJECT, formViews: { contact: formBody(SUITE_OBJECT, sharing(true)) } }],
+        ...(moduleAs === 'form'
+            ? { forms: [formItem] }
+            : { views: [{ object: SUITE_OBJECT, formViews: { contact: formBody(SUITE_OBJECT, sharing(true)) } }] }),
     } as any);
     if (second) {
         engine.registerApp({
@@ -210,9 +217,9 @@ async function bootSuite(second = false) {
     return { engine, protocol, snapshot };
 }
 
-const storeRow = (engine: ObjectQL, name: string, body: Record<string, unknown>, packageId: string | null = null) =>
+const storeRow = (engine: ObjectQL, name: string, body: Record<string, unknown>, packageId: string | null = null, type: 'view' | 'form' = 'view') =>
     engine.insert('sys_metadata', {
-        type: 'view', name, organization_id: null, package_id: packageId,
+        type, name, organization_id: null, package_id: packageId,
         metadata: JSON.stringify(body), state: 'active', version: 1,
     }, { context: { isSystem: true } });
 
@@ -334,7 +341,7 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
     }
 
     it('served at two modules: the read serves the stored body at each, and the census plans a move at each address, into that module\'s pair', async () => {
-        const { engine, protocol } = await bootSuite(true);
+        const { engine, protocol } = await bootSuite({ second: true });
         // No link of its own: at each address the row stands over that module's linked form.
         await storeRow(engine, SUITE_NAME, { ...viewItem(SUITE_NAME, SUITE_OBJECT), label: 'No link' }, SUITE);
         expect((await servedForms(protocol)).sort()).toEqual([[SECOND, 'No link'], [MODULE, 'No link']]);
@@ -360,5 +367,32 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
             carries: expect.objectContaining({ slug: SLUG }),
             newlyClosed: false,
         })]);
+    });
+    it('a row the read serves at the package it is bound to stays there: where the module ships the name as a `form` item, the census plans it at its own address (ruling 7250977204)', async () => {
+        const { engine, protocol } = await bootSuite({ moduleAs: 'form' });
+        await storeRow(engine, SUITE_NAME, { ...viewItem(SUITE_NAME, SUITE_OBJECT, sharing(true)), label: 'Stored' }, SUITE);
+        // The read today: the stored body under the App it is bound to, the module's own form at the module.
+        expect((await servedForms(protocol)).sort()).toEqual([[SUITE, 'Stored'], [MODULE, 'Shipped form']]);
+        expect((await plansOf(protocol)).map((f) => [f.address.packageId, f.served.packageId, f.outcome, f.destination])).toEqual([
+            [SUITE, SUITE, 'move', { kind: 'pair_form', base: SUITE, pair: SUITE_PAIR }],
+        ]);
+    });
+
+    it('a stored `form` row is served at its own address, and the census plans it there', async () => {
+        const { engine, protocol } = await bootSuite();
+        await storeRow(engine, SUITE_NAME, { name: SUITE_NAME, object: SUITE_OBJECT, label: 'Stored form', type: 'simple', sections: [{ fields: ['name'] }] }, SUITE, 'form');
+        expect((await servedForms(protocol)).map(([pkg]) => pkg).sort()).toEqual([SUITE, MODULE]);
+        expect((await servedForms(protocol)).find(([pkg]) => pkg === SUITE)).toEqual([SUITE, 'Stored form']);
+        expect((await plansOf(protocol)).map((f) => [f.address.packageId, f.served.packageId, f.destination?.kind])).toEqual([[SUITE, SUITE, 'pair_form']]);
+    });
+
+    it('served at its own package as well: where the App ships the name as a `form` item and the module in the old shape, the read serves the stored body at both, and the census plans a move at each', async () => {
+        const { engine, protocol } = await bootSuite({ appShipsForm: true });
+        await storeRow(engine, SUITE_NAME, { ...viewItem(SUITE_NAME, SUITE_OBJECT), label: 'No link' }, SUITE);
+        expect((await servedForms(protocol)).sort()).toEqual([[SUITE, 'No link'], [MODULE, 'No link']]);
+        expect((await plansOf(protocol)).map((f) => [f.address.packageId, f.outcome, f.destination]).sort()).toEqual([
+            [SUITE, 'move', { kind: 'pair_override', base: SUITE, pair: SUITE_PAIR, basedOn: '3.0.0' }],
+            [MODULE, 'move', { kind: 'pair_override', base: MODULE, pair: SUITE_PAIR, basedOn: '3.1.0' }],
+        ]);
     });
 });
