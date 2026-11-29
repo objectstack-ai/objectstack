@@ -376,6 +376,15 @@ export function registerMetaItemHistoryRoutes(this: MetaItemHistoryRouteHost, sc
                 const result = await p.historyMetaItem(historyRequest);
                 res.json(result);
             } catch (error: any) {
+                // [#37915, ADR-0150 D3] A withheld name's absence (one only
+                // disabled packages hold, which the protocol answers `404
+                // RESOURCE_NOT_FOUND`) is answered in the plain read's own
+                // body, as {@link eventDoorRefusal} answers a gated type's,
+                // recognised as the plain read's catch recognises it.
+                if (thrownAnswerIsBareNotFound(error)) {
+                    sendMetaItemAbsent(res);
+                    return;
+                }
                 // [#32905] A two-holder refusal names its holders (`details.candidates`), as the by-name reads do.
                 handleRouteError(res, error, undefined, { packageScopedCandidates: true });
             }
