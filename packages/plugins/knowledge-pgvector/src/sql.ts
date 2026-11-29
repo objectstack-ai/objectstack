@@ -131,13 +131,13 @@ export function keywordIndexDdl(schema: string, dimensions: number): string {
  */
 export const MAX_KEYWORD_TERMS = 16;
 
-/** The shortest term (in characters) matched on the `tsvector`; a shorter one is matched by `ILIKE`. */
+/** The shortest term (in characters) matched on the `tsvector`; a shorter one is matched as a substring ({@link containsOperator}). */
 export const WORD_MIN_CHARS = 3;
 
 /**
  * A character the `simple` parser does not split a run of text at: Han,
  * Hiragana, Katakana and Hangul. A run of them is one `tsvector` word, so a
- * term holding one is matched by `ILIKE`, as a substring, never as a word.
+ * term holding one is matched as a substring ({@link containsOperator}), never as a word.
  */
 export const UNSEGMENTED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 
@@ -199,14 +199,24 @@ export function keywordTerms(query: string): string[] {
   return terms;
 }
 
-/** Whether a term is matched on the `tsvector` (a word of three characters or more the parser splits), not by `ILIKE`. */
+/** Whether a term is matched on the `tsvector` (a word of three characters or more the parser splits), not as a substring. */
 export function isWordTerm(term: string): boolean {
   return [...term].length >= WORD_MIN_CHARS && !UNSEGMENTED.test(term);
 }
 
-/** An `ILIKE` pattern that holds `term` anywhere, its `%`, `_` and `\\` matched literally (the default escape). */
+/** A `LIKE` / `ILIKE` pattern that holds `term` anywhere, its `%`, `_` and `\\` matched literally (the default escape). */
 export function containsPattern(term: string): string {
   return `%${term.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+}
+
+/**
+ * The operator a term not matched on the `tsvector` is matched by: `LIKE` for
+ * a term without a cased letter (a piece of Han, kana or Hangul, a figure),
+ * where the case folding of `ILIKE` can find nothing more and costs several
+ * times as much on every row it reads; `ILIKE` for a term holding one.
+ */
+export function containsOperator(term: string): 'LIKE' | 'ILIKE' {
+  return term.toLowerCase() === term.toUpperCase() ? 'LIKE' : 'ILIKE';
 }
 
 /** The text a vector is bound as: pgvector's `[x,y,…]` literal. */

@@ -1,10 +1,14 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 // The keyword leg's terms, without a database: the same rule as the libSQL
-// store's, pinned with the same cases, and how each kind of term is matched.
+// store's, pinned with the same cases, and how each kind of term is matched,
+// down to the operator in the statement a search sends.
 
 import { describe, expect, it } from 'vitest';
-import { isWordTerm, keywordTerms } from '../sql.js';
+import type { KnowledgeSource } from '@objectstack/spec/ai';
+import { PgvectorKnowledgeAdapter, type PgPoolLike } from '../index.js';
+import { containsOperator, isWordTerm, keywordTerms } from '../sql.js';
+import { FakeEmbedder } from './live-pg.testkit.js';
 
 describe('knowledge-pgvector keywordTerms', () => {
   it('splits a query into terms at white space and punctuation, keeping a code whole', () => {
@@ -36,9 +40,48 @@ describe('knowledge-pgvector keywordTerms', () => {
     expect(keywordTerms('휴가는')).toEqual(['휴가는', '휴가', '가는']);
   });
 
-  it('matches a piece by ILIKE and a figure or a code of three characters or more on the tsvector', () => {
+  it('matches a piece as a substring and a figure or a code of three characters or more on the tsvector', () => {
     expect(keywordTerms('住宿费2000元以下').map((t) => [t, isWordTerm(t)])).toEqual([
       ['2000', true], ['住宿费', false], ['元以下', false], ['住宿', false], ['宿费', false], ['元以', false], ['以下', false],
     ]);
+  });
+
+  it('matches a substring term without a cased letter by LIKE, and one holding a cased letter by ILIKE', () => {
+    for (const term of ['元以下', '出差', 'コー', '휴가', '42']) expect(containsOperator(term)).toBe('LIKE');
+    for (const term of ['ab', 'X-200', 'É']) expect(containsOperator(term)).toBe('ILIKE');
+  });
+});
+
+describe('knowledge-pgvector keyword leg statement', () => {
+  const source = { name: 'kw', label: 'kw', adapter: 'pgvector', source: { kind: 'object', object: 'a', content: ['b'] } } as KnowledgeSource;
+
+  /** A store with one stable active generation, which records each ranking statement and its values. */
+  function recordingPool(): { pool: PgPoolLike; ranked: Array<{ text: string; values: unknown[] }> } {
+    const ranked: Array<{ text: string; values: unknown[] }> = [];
+    const answer = async <R>(text: string, values: unknown[] = []): Promise<{ rows: R[] }> => {
+      if (text.includes('FROM pg_extension')) return { rows: [{ schema: 'public', version: '0.8.0' }] as R[] };
+      if (text.includes('to_regclass')) return { rows: [{ present: 'x' }] as R[] };
+      if (/SELECT generation, fingerprint, recipe_hash, dim, state FROM/.test(text)) {
+        return { rows: [{ generation: 1, fingerprint: 'fp', recipe_hash: 'rh', dim: 384, state: 'active' }] as R[] };
+      }
+      if (text.includes('AS distance')) ranked.push({ text, values });
+      return { rows: [] as R[] };
+    };
+    return { pool: { query: answer, connect: async () => ({ query: answer, release: () => undefined }) }, ranked };
+  }
+
+  it('sends a caseless Chinese piece as content LIKE and a cased Latin term as content ILIKE', async () => {
+    const { pool, ranked } = recordingPool();
+    const adapter = new PgvectorKnowledgeAdapter({ id: 'kw', pool, embedder: new FakeEmbedder() });
+    await adapter.search('出差 ab', { source, topK: 5, index: { fingerprint: 'fp', recipeHash: 'rh' } });
+    expect(ranked).toHaveLength(1);
+    const { text, values } = ranked[0];
+    // The operator in front of the placeholder a pattern is bound to, read from the statement itself.
+    const operatorOf = (pattern: string): string | undefined => {
+      const at = values.indexOf(pattern) + 1;
+      return at === 0 ? undefined : new RegExp(`content (I?LIKE) \\$${at}::text`).exec(text)?.[1];
+    };
+    expect(operatorOf('%出差%')).toBe('LIKE');
+    expect(operatorOf('%ab%')).toBe('ILIKE');
   });
 });
