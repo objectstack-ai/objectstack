@@ -5788,17 +5788,17 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
   /**
    * [ADR-0162 Execution item 8] Whether `requestId`'s timeline already holds a
-   * line with no actor that reads `comment`: a write the reconciler tries
-   * again on each pass reports its failure once. A read that fails answers
-   * `false`, and the line is left again.
+   * comment that reads `comment`, a sentence only the platform writes: a
+   * write the reconciler tries again on each pass reports its failure once.
+   * A read that fails answers `false`, and the line is left again.
    */
   private async hasTimelineLine(requestId: string, comment: string): Promise<boolean> {
     try {
       const rows = await this.engine.find('sys_approval_action', {
         where: { request_id: requestId, action: 'comment', comment },
-        fields: ['id', 'actor_id'], limit: 5, context: SYSTEM_CTX,
+        fields: ['id'], limit: 1, context: SYSTEM_CTX,
       });
-      return (Array.isArray(rows) ? rows : []).some((r: any) => r?.actor_id == null || r.actor_id === '');
+      return Array.isArray(rows) && rows.length > 0;
     } catch {
       return false;
     }
