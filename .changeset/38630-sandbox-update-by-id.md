@@ -10,7 +10,7 @@ fix(runtime,cli,lint,spec)!: a sandboxed body's `ctx.api.object(X).updateById(id
 Clause-②: no (narrowing)
 Metadata-protocol: narrowed
 
-<!-- adr-0087: not-required (already-registered publish-refuses-seeds-and-actions-that-save-and-do-not-work, hook-action-body-system-identity-assignment-write-refused) both refusals this change extends were registered when they landed; `updateById` is one more write call each already judges by its kind: an action body's `ctx.api` write without `api.write`, and an elevated body's write to an identity-assignment object. No id is added and no key is added, removed or re-shaped. -->
+<!-- adr-0087: registered hook-action-body-system-identity-assignment-update-by-id-refused, publish-refuses-seeds-and-actions-that-save-and-do-not-work -->
 
 **BREAKING** for two authoring doors, which now refuse at save and in `os validate` a body that calls `updateById` where they already refused the same write spelled any other way:
 
