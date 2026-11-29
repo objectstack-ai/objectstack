@@ -222,7 +222,10 @@ const SEARCH_KNOWLEDGE_DESCRIPTION =
   + 'being rebuilt, for example): its passages are missing, not absent, so say that this source could not be '
   + 'searched rather than that it holds nothing. '
   + 'To find which records match rather than which passages (which policies, not which clauses), send '
-  + '`granularity: "record"`: one hit per record, its best passage, and `topK` counts records. To group by a '
+  + '`granularity: "record"`: one hit per record, its best passage, and `topK` counts records; for a source that '
+  + 'declares a document unit (`documentBy`, the field linking each record to its parent, a clause to its policy), '
+  + 'one hit per parent instead, which the hit carries as `groupValue` (a record with no parent is its own hit). '
+  + 'To group by a '
   + 'field the source indexes with its passages instead (one hit per policy for a search over clauses, say), send '
   + '`groupBy` with that field\'s name: one hit per value, which the hit carries as `groupValue` (the value as the '
   + 'index stores it: a string, a number or a list). A source that does not index that field '
@@ -525,8 +528,8 @@ function declaredMetadataOf(
  * (`metadata`, {@link declaredMetadataOf}) and, under `groupBy`, that field's
  * value (`groupValue`), only for a source that lists that field — or, under
  * `granularity: 'record'` with no `groupBy`, the parent its source's
- * `documentBy` names ({@link documentUnitValueOf}), a field the parse holds in
- * `metadataFields`. Neither
+ * `documentBy` names ({@link documentUnitValueOf}), likewise only for a source
+ * that lists that field. Neither
  * serves a field the caller may not query: source admission holds every
  * listed field queryable by the caller before the source is searched at all
  * (ADR-0161 K8, `admitSourceFields`).
@@ -547,6 +550,7 @@ function hitOf(
   const groupValue = groupBy !== undefined
     ? (objSource?.metadataFields?.includes(groupBy) ? hit.metadata?.[groupBy] : undefined)
     : granularity === 'record' && objSource?.documentBy !== undefined
+        && objSource.metadataFields?.includes(objSource.documentBy)
       ? documentUnitValueOf(hit.metadata, objSource.documentBy)
       : undefined;
   const metadata = declaredMetadataOf(hit.metadata, objSource?.metadataFields);

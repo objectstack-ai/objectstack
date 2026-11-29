@@ -37,7 +37,11 @@ export interface KnowledgeSearchOptions {
    *
    * - `'chunk'` (the default): one hit per matching passage, as before.
    * - `'record'`: one hit per record — the best-scoring passage of the
-   *   record, so `topK` counts records. Each hit returned is checked against
+   *   record, so `topK` counts records. For a source that declares
+   *   `documentBy` (its document unit), one hit per parent record instead —
+   *   the best passage among that parent's records, the parent read from the
+   *   hit's `metadata[documentBy]` — and a record with no parent is its own
+   *   hit; two sources never share a parent. Each hit returned is checked against
    *   the record as it reads now: a record that was deleted, left the
    *   source's `where`, or changed since it was indexed is not returned, and
    *   its document is repaired in the background — except in a source with
@@ -56,7 +60,8 @@ export interface KnowledgeSearchOptions {
    * passing an empty name, or an unknown `granularity`) is refused with
    * `code: 'VALIDATION_ERROR'`, `status: 400`. An `object` source that does not list the field in its
    * `metadataFields` answers no hits for this search (never ungrouped), and
-   * neither does a record with no value for it.
+   * neither does a record with no value for it. An explicit `groupBy` takes
+   * the place of a source's `documentBy` for this search.
    */
   groupBy?: string;
   /** Adapter-specific filter (passed opaquely). */

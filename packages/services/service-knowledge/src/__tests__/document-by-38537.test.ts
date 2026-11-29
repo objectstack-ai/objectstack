@@ -17,11 +17,12 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
-import type { IDataEngine, IKnowledgeAdapter } from '@objectstack/spec/contracts';
+import type { IDataEngine, IKnowledgeAdapter, IKnowledgeService } from '@objectstack/spec/contracts';
 import type { KnowledgeHit, KnowledgeSource, ObjectKnowledgeSource } from '@objectstack/spec/ai';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { KnowledgeService, recordToDocument } from '../knowledge-service.js';
 import { computeIndexFingerprint, computeRecipeHash } from '../knowledge-index-fingerprint.js';
+import { createKnowledgeTools } from '../knowledge-tools.js';
 
 const MEMBER: ExecutionContext = { userId: 'u1', positions: ['member'], permissions: [], isSystem: false };
 
@@ -188,6 +189,27 @@ describe("documentBy — a record-level search with no groupBy answers one hit p
     expect(byRecord.hits[2]).not.toHaveProperty('groupValue');
     const byChunk = await svc.knowledgeTools().searchKnowledge({ query: 'q', topK: 10 }, MEMBER);
     for (const hit of byChunk.hits) expect(hit).not.toHaveProperty('groupValue');
+  });
+
+  it('search_knowledge over any service: a documentBy its source does not list in metadataFields serves no groupValue', async () => {
+    const stored: KnowledgeHit = {
+      chunkId: 'policy_clause:c1#0', sourceId: 'clauses', documentId: 'policy_clause:c1', sourceRecordId: 'c1', snippet: 's', score: 0.9,
+      metadata: { policy: 'P_leave', hidden_parent: 'H_1' },
+    };
+    const toolsOver = (source: KnowledgeSource) => createKnowledgeTools({
+      listSources: () => [source],
+      search: async () => [stored],
+    } as unknown as IKnowledgeService);
+    // A stub service that never parsed its source: `hidden_parent` is not listed.
+    const unlisted = await toolsOver(clauseSource('clauses', { metadataFields: ['policy'], documentBy: 'hidden_parent' }))
+      .searchKnowledge({ query: 'q', granularity: 'record' }, MEMBER);
+    expect(unlisted.hits).toHaveLength(1);
+    expect(unlisted.hits[0]).not.toHaveProperty('groupValue');
+    expect(JSON.stringify(unlisted)).not.toContain('H_1');
+    // Positive control: the same hit under a listed documentBy carries its parent.
+    const listed = await toolsOver(clauseSource('clauses', { metadataFields: ['policy'], documentBy: 'policy' }))
+      .searchKnowledge({ query: 'q', granularity: 'record' }, MEMBER);
+    expect(listed.hits[0]?.groupValue).toBe('P_leave');
   });
 });
 
