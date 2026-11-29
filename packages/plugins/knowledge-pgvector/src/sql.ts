@@ -136,17 +136,20 @@ export const WORD_MIN_CHARS = 3;
 
 /**
  * A character the `simple` parser does not split a run of text at: Han,
- * Hiragana, Katakana and Hangul. A run of them is one `tsvector` word, so a
- * term holding one is matched as a substring ({@link containsOperator}), never as a word.
+ * Hiragana, Katakana and Hangul, and the marks 々, 〆 and 〇 a run holds. A run
+ * of them is one `tsvector` word, so a term holding one is matched as a
+ * substring ({@link containsOperator}), never as a word.
  */
-export const UNSEGMENTED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+export const UNSEGMENTED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3005-\u3007]/u;
 
 /**
  * A run of characters written without spaces between words: Han, Hiragana,
  * Katakana (with the prolonged sound mark, which belongs to no script) and
- * Hangul.
+ * Hangul, and the three marks written inside a word in the CJK symbols block,
+ * 々 (U+3005), 〆 (U+3006) and 〇 (U+3007), named whatever their script, since
+ * the split below takes the rest of that block as punctuation.
  */
-const UNSEGMENTED_RUN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u30fc\uff70]+/gu;
+const UNSEGMENTED_RUN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3005-\u3007\u30fc\uff70]+/gu;
 
 /**
  * The terms of a query for the keyword leg: split at white space and at
@@ -174,7 +177,7 @@ export function keywordTerms(query: string): string[] {
     const stripped = text.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
     if (stripped !== '') words.push(stripped);
   };
-  for (const term of query.split(/[\s,;:!?()[\]{}<>"'`|\\=*~^$%&\u3000-\u303f\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65\u2018-\u201f\u2026]+/u)) {
+  for (const term of query.split(/[\s,;:!?()[\]{}<>"'`|\\=*~^$%&\u3000-\u3004\u3008-\u303f\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65\u2018-\u201f\u2026]+/u)) {
     let at = 0;
     for (const run of term.matchAll(UNSEGMENTED_RUN)) {
       word(term.slice(at, run.index));

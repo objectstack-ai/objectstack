@@ -1010,6 +1010,14 @@ for (const kind of ['memory', 'file'] as StoreKind[]) {
       expect(keywordTerms('휴가는')).toEqual(['휴가는', '휴가', '가는']);
     });
 
+    it('keeps 々, 〆 and 〇 inside a run, and still splits at 、 and 。', () => {
+      // The three marks sit in the CJK symbols block, whose other characters are punctuation.
+      expect(keywordTerms('人々')).toEqual(['人々']);
+      expect(keywordTerms('二〇二四年')).toEqual(['二〇二', '〇二四', '二四年', '二〇', '〇二', '二四', '四年']);
+      expect(keywordTerms('〆切日')).toEqual(['〆切日', '〆切', '切日']);
+      expect(keywordTerms('出差、住宿。审批')).toEqual(['出差', '住宿', '审批']);
+    });
+
     it('the organization filter, the record scope and the metadata filter hold in the keyword leg too', async () => {
       const adapter = store.adapter();
       const s = source('kw_scope');
