@@ -118,7 +118,7 @@ export const SysApprovalRequest = ObjectSchema.create({
   searchableFields: [
     'process_name', 'process_package', 'process_label', 'object_name', 'record_id', 'submitter_comment', 'status',
     'cancel_reason', 'current_step', 'current_step_label', 'pending_approvers', 'pending_approver_labels',
-    'flow_run_id', 'flow_node_id', 'root_run_id', 'record_run_id', 'node_config_json',
+    'flow_run_id', 'flow_node_id', 'root_run_id', 'record_run_id', 'between_steps_json', 'node_config_json',
   ],
 
   // Curated built-in list views — render as segmented tabs in the console.
@@ -551,6 +551,23 @@ export const SysApprovalRequest = ObjectSchema.create({
       maxLength: 100,
       readonly: true,
       description: 'Automation run that carries the record this request is on.',
+      group: 'State',
+    }),
+
+    // [ADR-0162 Execution item 7] The nodes that stand between two steps of the
+    // request's approval: a JSON list of `{ flow, node }`, the flow by the key
+    // the engine files it under. The check when an approval opens works the set
+    // out at the approval's first request and stamps it on every request of
+    // the approval as it opens, so that a stop or a pause of the run can later
+    // be placed against it (ADR-0162 item 8). Engine-written at open and never
+    // re-derived; null on a request of an approval no step of which can act on
+    // an object that declares `closedStates`, and on one the plugin could not
+    // place.
+    between_steps_json: Field.textarea({
+      label: 'Between Steps',
+      required: false,
+      readonly: true,
+      description: 'Flow nodes that stand between two steps of the approval this request belongs to.',
       group: 'State',
     }),
 

@@ -243,6 +243,8 @@ export function registerApprovalNode(
           runRoot: !hasParentRun(context),
           rootRun,
           recordRun,
+          // [ADR-0162 Execution item 7] A refused opening is worded in the run's locale.
+          locale: typeof context?.locale === 'string' ? context.locale : undefined,
         }, {
           ...SYSTEM_CTX,
           userId: context?.userId,

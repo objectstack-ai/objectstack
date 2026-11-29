@@ -117,6 +117,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Datensatzausführung",
         help: "Automatisierungsausführung, die den Datensatz dieser Anfrage trägt."
       },
+      between_steps_json: {
+        label: "Zwischen Schritten",
+        help: "Flussknoten, die zwischen zwei Schritten der Genehmigung stehen, zu der diese Anfrage gehört."
+      },
       node_config_json: {
         label: "Knotenkonfiguration",
         help: "Momentaufnahme der Konfiguration des Genehmigungsknotens (Genehmiger/Verhalten) bei knotengesteuerten Anfragen."
