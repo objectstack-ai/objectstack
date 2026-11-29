@@ -25,11 +25,10 @@
 
 import { useCallback } from 'react';
 import { toast } from 'sonner';
-import type { useObjectTranslation } from '@object-ui/i18n';
+import { useObjectTranslation } from '@object-ui/i18n';
 import { buildAddViewSpec } from './objectViewTabs.js';
-import { isRuntimeCreateNotSaved, saveAndPublishRuntimeMetadata, viewEnvelope } from './runtime-metadata-persistence.js';
-import { runtimeCreateRefusalText } from './metadata-admin/PackageCreateAsk.js';
-import { useMetadataLocale } from './metadata-admin/i18n.js';
+import { saveAndPublishRuntimeMetadata, viewEnvelope } from './runtime-metadata-persistence.js';
+import { reportViewNotSaved } from './objectViewViewCrud.js';
 import type { RuntimeCreateApp, RuntimePersistCtx } from './runtime-metadata-persistence.js';
 import { viewSaveRefusalText } from './viewSaveRefusal.js';
 
@@ -78,7 +77,7 @@ export function useViewSharing({
     refresh: () => void;
     t: TFn;
 }): UseViewSharing {
-    const locale = useMetadataLocale();
+    const { language } = useObjectTranslation();
     const openView = useCallback((id: string) => {
         if (routeViewId) navigate(`../${id}`, { relative: 'path' });
         else navigate(`view/${id}`);
@@ -109,11 +108,7 @@ export function useViewSharing({
             return true;
         } catch (err) {
             // objectstack#38149 — no package took it: nothing was written.
-            if (isRuntimeCreateNotSaved(err)) {
-                const text = runtimeCreateRefusalText(err, 'view', locale);
-                if (text) toast.error(text);
-                return false;
-            }
+            if (reportViewNotSaved(err, language)) return false;
             console.error('[ObjectView] Failed to create a shared view:', err);
             toast.error(t('form.saveError'), {
                 description: viewSaveRefusalText(err, t),
@@ -121,7 +116,7 @@ export function useViewSharing({
             });
             return false;
         }
-    }, [metadataClient, objectDef, objectName, publishNew, refresh, openView, t, locale]);
+    }, [metadataClient, objectDef, objectName, publishNew, refresh, openView, t, language]);
 
     return { createShared };
 }

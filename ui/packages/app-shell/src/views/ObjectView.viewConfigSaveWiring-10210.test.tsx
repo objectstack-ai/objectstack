@@ -21,7 +21,7 @@
 
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, cleanup, act, screen, fireEvent } from '@testing-library/react';
+import { render, cleanup, act, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { ViewMetadataSchema } from '@objectstack/spec/ui';
 
@@ -116,6 +116,27 @@ vi.mock('./ViewConfigPanel', () => {
 
 // The view's source reaches a dynamic import of `@objectstack/lint`: pay its
 // load at collection, never inside a case's clocked window (`check:test-source-alias`).
+// objectstack#37444: the list's Settings view action, drawn beside the real
+// plugin view (whose own view switcher the console hides), so a case can open
+// the panel the way the action does.
+vi.mock('@object-ui/plugin-view', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@object-ui/plugin-view')>();
+  const Real = actual.ObjectView;
+  return {
+    ...actual,
+    ObjectView: (props: React.ComponentProps<typeof Real>) => (
+      <>
+        <button
+          type="button"
+          data-testid="stub-view-action-settings"
+          onClick={() => props.onViewAction?.('settings', 'grid')}
+        />
+        <Real {...props} />
+      </>
+    ),
+  };
+});
+
 import '@objectstack/lint';
 import { ObjectView } from './ObjectView';
 import { ExpressionProvider } from '../providers/ExpressionProvider';
@@ -182,10 +203,22 @@ function mountObjectView() {
     );
 }
 
+/**
+ * objectstack#37444 — the panel mounts the first time it is opened, so each case
+ * opens it through the list's Settings view action (the `viewActions` entry
+ * `objectViewPluginSchema.ts` gives an administrator; the view switcher draws
+ * it as a button that calls `onViewAction('settings', type)`).
+ */
+async function openViewConfig() {
+  fireEvent.click(await waitFor(() => screen.getByTestId('stub-view-action-settings')));
+  await waitFor(() => screen.getByTestId('stub-view-config-save'));
+}
+
 describe('ObjectView — Edit view config → Save (objectui#10210)', () => {
   it('stages a spec-valid ViewItem envelope on the row the tab is keyed by', async () => {
     mountObjectView();
     await settle();
+    await openViewConfig();
 
     await act(async () => {
       fireEvent.click(screen.getByTestId('stub-view-config-save'));
@@ -208,6 +241,7 @@ describe('ObjectView — the view settings save writes through the panel\'s guar
   it('sends the envelope through the guard the panel hands it, never straight to the client', async () => {
     mountObjectView();
     await settle();
+    await openViewConfig();
 
     await act(async () => {
       fireEvent.click(screen.getByTestId('stub-view-config-guarded-save'));
