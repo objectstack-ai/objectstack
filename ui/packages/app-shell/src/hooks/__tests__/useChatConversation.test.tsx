@@ -1428,16 +1428,13 @@ describe('sanitizeChatMessagesForCache — a pending approval survives the cache
     return throughLocalStorage(sanitizeChatMessagesForCache([live]));
   }
 
-  it('re-mints the MINIMAL current pending answer into the cached tool part', () => {
+  it('re-mints the MINIMAL pending envelope into the cached tool part', () => {
     const toolPart = cacheTheLiveApproval()[0]?.parts.find(
       (p) => p.type === 'tool-action_delete_task',
     );
-    // The CURRENT answer (`ActionConfirmationPending`), whichever answer the
-    // live result carried: the retired `pending_approval` literal is read,
-    // never written.
     expect(toolPart?.output).toEqual({
-      status: 'pending_confirmation',
-      pendingId: PENDING_ACTION_ID,
+      status: 'pending_approval',
+      pendingActionId: PENDING_ACTION_ID,
     });
     // Leanness: the operator-facing prose and the proposed arguments are NOT
     // re-serialized into the cache.
@@ -1460,12 +1457,13 @@ describe('sanitizeChatMessagesForCache — a pending approval survives the cache
     expect(decision?.state).toBe('success');
   });
 
-  it('restores an entry an earlier writer cached with the old pending_approval answer', async () => {
-    // What the writer before the answer moved re-minted into `output`: the
-    // retired literal with `pendingActionId`. That writer also wrote the id as
-    // a part key; it is left out here on purpose, so what is proven is the one
-    // recogniser reading the stored answer, not the cache-side fallback beside
-    // it. Approve still reaches the item.
+  it('restores a cached entry from the stored pending_approval envelope alone', async () => {
+    // The retired literal with `pendingActionId` in `output`, as the cache
+    // writer mints it and as a conversation stored before the answer moved
+    // carries it. The writer also writes the id as a part key; it is left out
+    // here on purpose, so what is proven is the one recogniser reading the
+    // stored answer, not the cache-side fallback beside it. Approve still
+    // reaches the item.
     const oldEntry: HydratedUIMessage[] = [
       {
         id: 'a1',

@@ -266,20 +266,17 @@ interface CacheableChatMessage {
  * second hand-rolled reader on the cache side would be the second dialect of
  * one contract that Commandment #0.1 refuses.
  *
- * It mints the CURRENT pending answer, `pending_confirmation` with `pendingId`
- * (`ActionConfirmationPending`, `@objectstack/spec/contracts`), whichever
- * answer the live result carried: the retired `pending_approval` literal is
- * read, never written. An entry an earlier writer cached with
- * `{ status: 'pending_approval', pendingActionId }` still restores, because
- * the one detector reads that stored answer too.
+ * It mints `{ status: 'pending_approval', pendingActionId }` whichever answer
+ * the live result carried, `pending_confirmation` with `pendingId` included:
+ * the one detector reads both, so a cached entry restores either way.
  *
  * The two keys the detector reads are the only two written: the framework's
  * real envelope also carries a human `message` and the proposed arguments, and
  * none of that is re-serialized, which is why a cached thread does not grow a
  * copy of every pending action's payload.
  */
-function pendingApprovalToCachedResult(pendingId: string): Record<string, unknown> {
-  return { status: 'pending_confirmation', pendingId };
+function pendingApprovalToCachedResult(pendingActionId: string): Record<string, unknown> {
+  return { status: 'pending_approval', pendingActionId };
 }
 
 const CACHE_PREFIX = 'objectstack:ai-chat-conversation-id';
@@ -462,7 +459,7 @@ export function sanitizeChatMessagesForCache(
           // the envelope above rather than as a rival arm: it is not an
           // affordance and must never displace one. A data tool usually has no
           // envelope, so it gets an `output` of its own; a turn that also
-          // carries a pending approval keeps `status` / `pendingId` and
+          // carries a pending approval keeps `status` / `pendingActionId` and
           // gains `source`, and `detectPendingApproval` and
           // `detectAnswerSource` each read their own keys back.
           // objectstack#33734 — a `query_dataset` lift (`kind: 'dataset'`)
