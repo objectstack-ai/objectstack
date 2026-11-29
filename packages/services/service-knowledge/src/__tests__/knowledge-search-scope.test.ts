@@ -10,7 +10,9 @@ import {
   SEARCH_SCOPE_MAX_ENTRIES,
   SEARCH_SCOPE_MAX_IDS,
   SEARCH_VISIBLE_IDS_MAX,
+  documentUnitOf,
   narrowToVisible,
+  parentLinkRule,
   readSearchScope,
   scopeCheck,
   scopeTermsFor,
@@ -176,6 +178,48 @@ describe('scopeTermsFor — the terms a source is handed', () => {
     expect(scopeTermsFor(source, [{ object: 'clause', ids: [] }, { object: 'policy', ids: [] }], schemaOf()).terms).toEqual([]);
   });
 
+});
+
+describe('parentLinkRule — the one parent-link rule, read by the scope and by the document unit', () => {
+  const clause = { name: 'clause', fields: { ...CLAUSE_FIELDS, cited_policies: { type: 'lookup', reference: 'policy', multiple: true } } };
+
+  it('a lookup or master_detail field, not withheld, with a readable target, is a link to that target', () => {
+    const linkOf = parentLinkRule(clause)!;
+    expect(linkOf('policy')).toEqual({ link: true, target: 'policy', type: 'lookup', multiple: false });
+    expect(linkOf('chapter')).toEqual({ link: true, target: 'chapter', type: 'master_detail', multiple: false });
+    expect(linkOf('cited_policies')).toEqual({ link: true, target: 'policy', type: 'lookup', multiple: true });
+  });
+
+  it('names why anything else is no link', () => {
+    const linkOf = parentLinkRule({ name: 'clause', fields: { ...CLAUSE_FIELDS, no_target: { type: 'lookup', reference: { object: 'policy' } } } })!;
+    expect(linkOf('body')).toEqual({ link: false, reason: 'not-a-link', type: 'textarea' });
+    expect(linkOf('owner')).toEqual({ link: false, reason: 'not-a-link', type: 'user' });
+    expect(linkOf('supersedes')).toEqual({ link: false, reason: 'not-a-link', type: 'tree' });
+    expect(linkOf('audit_policy')).toEqual({ link: false, reason: 'withheld', type: 'lookup' });
+    expect(linkOf('no_target')).toEqual({ link: false, reason: 'no-target', type: 'lookup' });
+    expect(linkOf('created_by')).toEqual({ link: false, reason: 'undeclared' });
+  });
+
+  it('draws no verdict without fields to read', () => {
+    expect(parentLinkRule(undefined)).toBeUndefined();
+    expect(parentLinkRule({ name: 'clause' })).toBeUndefined();
+  });
+
+  it('documentUnitOf: a single-valued parent link only; a multiple lookup is refused by name', () => {
+    expect(documentUnitOf('policy', clause)).toEqual({ unit: true, target: 'policy' });
+    expect(documentUnitOf('chapter', clause)).toEqual({ unit: true, target: 'chapter' });
+    expect(documentUnitOf('cited_policies', clause)).toEqual({ unit: false, reason: 'multiple', type: 'lookup' });
+    expect(documentUnitOf('owner', clause)).toEqual({ unit: false, reason: 'not-a-link', type: 'user' });
+    expect(documentUnitOf('audit_policy', clause)).toEqual({ unit: false, reason: 'withheld', type: 'lookup' });
+    expect(documentUnitOf('policy', undefined)).toBeUndefined();
+  });
+
+  it('the scope still takes a multiple lookup as a parent link: only the document unit refuses it', () => {
+    const source = clauseSource(['cited_policies']);
+    expect(scopeTermsFor(source, [{ object: 'policy', ids: ['p1'] }], () => clause).terms).toEqual([
+      { kind: 'metadata', field: 'cited_policies', ids: ['p1'] },
+    ]);
+  });
 });
 
 describe('scopeCheck — every hit, after the adapter answers', () => {

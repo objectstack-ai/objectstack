@@ -4821,6 +4821,19 @@ const ru = {
     recordCitations: {
       title: 'Цитаты из записей',
     },
+    // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
+    answerFeedback: {
+      groupLabel: 'Оценить этот ответ',
+      rateUp: 'Хороший ответ',
+      rateDown: 'Плохой ответ',
+      consent: 'Отрицательная оценка передаёт этот вопрос и вашу заметку администраторам вашей организации',
+      noteLabel: 'Заметка (необязательно)',
+      notePlaceholder: 'Добавить заметку (необязательно)',
+      send: 'Отправить',
+      cancel: 'Отмена',
+      remove: 'Удалить оценку',
+      saveFailed: 'Не удалось сохранить оценку. Попробуйте ещё раз.',
+    },
     // The drafts an ask turn saved, with their verdicts and Studio review links.
     draftReview: {
       title: 'Черновики, сохранённые в этом ходе',

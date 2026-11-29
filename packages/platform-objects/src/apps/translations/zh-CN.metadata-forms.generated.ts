@@ -3553,6 +3553,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "筛选字段",
         helpText: "保存在每个段落旁边的字段，使检索可以按它们筛选（例如状态或负责人）。每个字段都必须是你可以查询的字段。"
       },
+      "source.documentBy": {
+        label: "文档单位",
+        helpText: "可选。把每条记录关联到它所属父记录的字段（例如条款所属的制度）：须是单值的查找或主从字段，并且同时列在筛选字段中。按记录检索时，每个父记录只返回一条命中，而不是每条记录一条；没有父记录的记录单独作为一条命中。设置它不会触发重建；把该字段首次加入筛选字段则会。"
+      },
       "source.where": {
         label: "要索引的记录",
         helpText: "对该对象的 ObjectQL 筛选条件，例如 {\"status\": {\"$ne\": \"done\"}}。只有匹配的记录会被索引。留空：所有记录。"
