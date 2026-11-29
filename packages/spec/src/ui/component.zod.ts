@@ -5484,7 +5484,7 @@ export const ObjectGridPropsSchema = lazySchema(() => strictObject({
    * never had an effect there.
    *
    * The live mechanism is `editable` (with the viewer's write verdict). The
-   * protocol-18 conversion `object-grid-single-click-edit-removed` deletes the
+   * protocol-19 conversion `object-grid-single-click-edit-removed` deletes the
    * key from authored grids.
    */
   singleClickEdit: retiredKey(

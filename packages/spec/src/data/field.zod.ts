@@ -1685,7 +1685,7 @@ function refuseMalformedLookupFilterEntry(
  * something nothing did, and the arm leaves the vocabulary; `'grid'` and
  * `'form'` stay.
  *
- * Stored and built metadata never meets this refusal: the protocol-18
+ * Stored and built metadata never meets this refusal: the protocol-19
  * ADR-0087 conversion `field-inline-edit-boolean-removed` deletes a boolean
  * `inlineEdit` (lossless — absent is what it read as) on every data-at-rest
  * seam, and is retired from the authoring funnel, so a live author is refused
