@@ -276,8 +276,8 @@ const board: ListView = {
 };
 ```
 
-> Group by a single-valued `select`, boolean or lookup: a field with no fixed
-> lanes warns `list-view-kanban-group-field-uncategorical` (use a grid `grouping`).
+> Group by a single-valued `select`, boolean or lookup: a text, number or date
+> field or a multi-valued one warns `list-view-kanban-group-field-uncategorical`.
 
 > `lanes` chooses the lanes and their order, not the records: a record whose
 > value is unlisted lands in `Uncategorized`, so filter the view to keep records
