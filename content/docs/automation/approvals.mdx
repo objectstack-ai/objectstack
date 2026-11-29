@@ -1560,55 +1560,13 @@ Nothing in the message is the submitter's to fix: every gap is the app's
 configuration or the host's. Whoever maintains the app fixes the field, the flow
 or the host, and the submitter then submits again.
 
-### When the outcome lands on the record
-
-Where the object closes on a step's mirror field at `approved` or `rejected`,
-the step's decision is held back: the request records it, and the field keeps
-`pending` until the approval is over for the record. Every other status is
-written as before: `pending` as a request opens, `returned` at a send-back, and
-what an abandoned request leaves.
-
-After each action that moves a run of the approval on (a decision, by a person
-or by the escalation clock, a send-back, a resubmission, a recall, and the
-continuation of a restored run), the platform reads the approval's requests on
-the record and every run of the approval: the run that carries the record and,
-through the steps that started them, every `subflow` child under it, and every
-`map` item run that holds a request of the approval. It answers one of:
-
-- **In progress.** A request is pending or returned on the record, or a run is
-  parked at a node between two steps. Nothing is written.
-- **Ended between two steps.** A run stopped on a node a step could still follow
-  (it failed or was cancelled there), a failure the flow routed at the top level
-  of a run ended it, or a later step could not open. The approval is abandoned,
-  below.
-- **Cannot tell.** A run is being advanced by another process, or a run or the
-  requests cannot be read. Nothing is written.
-- **Finished**, otherwise: every run reached an end of the flow, a refusing end
-  included, stopped after the last step, or is parked at a pause no step can
-  follow. The latest request's decision is written, in the name of the person
-  who decided it.
-
-Every decision on an approval any step of which can act on an object that
-declares `closedStates` leaves a mark on its request (`unjudged_since`), also
-where nothing is held back. The mark is cleared once the approval is judged, or
-when its next request opens. The plugin's sweeps run a reconciler that judges
-every approval whose mark still stands, oldest first, as the action would have:
-after a process that died, a run that was cancelled, or a parent run cancelled
-while its child's request was pending. Once the mark has stood for an hour, it
-also reads as stopped where it stood a run that reports paused while its pause
-is gone, and a run parked at a `subflow` or a `map` whose child run has ended.
-Where nothing was held back it clears the mark and writes nothing. A write that
-a rule or a hook refuses is reported as above, once, and tried again on each
-sweep while the mark stands. Where the record was deleted, the reconciler clears
-the mark and writes nothing.
-
 ### What an abandoned approval leaves
 
 Three writers abandon a request: its submitter's recall, of a pending request or
 of a returned one in its revise window; an administrator's override of a pending
 request, the override arm of the same recall; and the sweep that releases a
 record held by a dead run. Each records `recalled` on the request. The platform
-also abandons an approval whose run ended between two steps, above, at the
+also abandons an approval whose run ended between two steps, below, at the
 action that found it or in the reconciler: the requests keep the decisions
 already made, a line with no actor on the latest request's timeline says that
 the approval did not go on, why, and what the record was put back to, and the
@@ -1645,6 +1603,48 @@ required field that is not `readonly`, with no default the mirror can use, the
 write of empty is refused: the field keeps the value it holds, and the refusal is
 logged, and reported as above where the object closes on the field at `approved`
 or `rejected`.
+
+### When the outcome lands on the record
+
+Where the object closes on a step's mirror field at `approved` or `rejected`,
+the step's decision is held back: the request records it, and the field keeps
+`pending` until the approval is over for the record. Every other status is
+written as before: `pending` as a request opens, `returned` at a send-back, and
+what an abandoned request leaves.
+
+After each action that moves a run of the approval on (a decision, by a person
+or by the escalation clock, a send-back, a resubmission, a recall, and the
+continuation of a restored run), the platform reads the approval's requests on
+the record and every run of the approval: the run that carries the record and,
+through the steps that started them, every `subflow` child under it, and every
+`map` item run that holds a request of the approval. It answers one of:
+
+- **In progress.** A request is pending or returned on the record, or a run is
+  parked at a node between two steps. Nothing is written.
+- **Ended between two steps.** A run stopped on a node a step could still follow
+  (it failed or was cancelled there), a failure the flow routed at the top level
+  of a run ended it, or a later step could not open. The approval is abandoned,
+  above.
+- **Cannot tell.** A run is being advanced by another process, or a run or the
+  requests cannot be read. Nothing is written.
+- **Finished**, otherwise: every run reached an end of the flow, a refusing end
+  included, stopped after the last step, or is parked at a pause no step can
+  follow. The latest request's decision is written, in the name of the person
+  who decided it.
+
+Every decision on an approval any step of which can act on an object that
+declares `closedStates` leaves a mark on its request (`unjudged_since`), also
+where nothing is held back. The mark is cleared once the approval is judged, or
+when its next request opens. The plugin's sweeps run a reconciler that judges
+every approval whose mark still stands, oldest first, as the action would have:
+after a process that died, a run that was cancelled, or a parent run cancelled
+while its child's request was pending. Once the mark has stood for an hour, it
+also reads as stopped where it stood a run that reports paused while its pause
+is gone, and a run parked at a `subflow` or a `map` whose child run has ended.
+Where nothing was held back it clears the mark and writes nothing. A write that
+a rule or a hook refuses is reported as above, once, and tried again on each
+sweep while the mark stands. Where the record was deleted, the reconciler clears
+the mark and writes nothing.
 
 ## Why
 
