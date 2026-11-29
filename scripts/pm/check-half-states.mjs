@@ -1528,6 +1528,17 @@ export function readSignatureLine(body) {
 }
 
 /**
+ * A line SHAPED like a signature, read whether or not its `@ACCOUNT` seat is the signer's: `readSignatureLine`'s
+ * reading, or — for the near miss that reader refuses, `LANE@X` signed by account Y — the same four parts. For a
+ * fence that asks "did a seat write this line" and must not let the near miss pass as "no seat did". ⛔ Not a
+ * signature reader: no writer gate and no attribution asks it. Pure.
+ */
+export function signatureShapedLine(text) {
+  const m = SEAT_SIGNATURE_LINE.exec(String(text ?? '').trim());
+  return m ? { lane: m[1], seat: seatMark(m[2]), account: m[3], session: m[4], line: m[0] } : null;
+}
+
+/**
  * The body a first-line recogniser reads: unchanged when its first non-empty line is not a
  * signature, else everything from the next non-empty line on — ONE signature line and the blank
  * lines around it removed, so "the first line" is the same line it was before the rule. Pure.

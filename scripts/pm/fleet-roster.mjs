@@ -176,7 +176,7 @@ import { isL2ReviewLane, L2_REVIEW_LANE, LEDGER_EXCLUSION, MAILBOX_BRANCH_PREFIX
 // re-spells it. The relay that imports `ROSTER_MARKER` from here (`fleet-write/dispatch.mjs`) already imports
 // check-half-states itself, so this import loads nothing new there. The opener's lane-word lists cannot import it
 // (the patrol loads the opener lazily, so that edge would be a cycle); the self-test holds the two equal.
-import { GOVERNED_PR_AWAITING_MERGE_LABEL, readSignatureLine, SEAT_SIGNATURE_LINE, seatIdOf, seatTitleAccount } from './check-half-states.mjs';
+import { GOVERNED_PR_AWAITING_MERGE_LABEL, readSignatureLine, SEAT_SIGNATURE_LINE, seatIdOf, seatMarkOf, seatNameId, seatNumbersOf, seatTitleAccount, signedSeatId } from './check-half-states.mjs';
 // `--health`'s reverse read and the inbox label: the shared `Blocked-by:` reader (body and thread, cross-repo keyed)
 // and the decision label, imported, never re-spelled.
 import { blockerTargetsFor, DECISION_INBOX_LABEL } from './check-half-states.mjs';
@@ -363,10 +363,14 @@ export function epicSeatsHeld(lane, mailboxes) {
 }
 const isEpicLane = (lane) => lane.startsWith(`${SEAT_EPIC_KIND}:`);
 
-/** The seat a body is signed by — its FIRST non-empty line, `readSignatureLine`'s reading — as `LANE#N` or `LANE@account`, or null. Pure. */
+/**
+ * The seat a body is signed by — its FIRST non-empty line, `readSignatureLine`'s reading — as `LANE#N` or
+ * `LANE@account`, or null. Answered as readers compare it (`signedSeatId`): a retired number signed by the account
+ * the table names for it is that account's seat, the key its renamed post's row is looked up by (`seatNameId`).
+ */
 export function signedSeatOf(body) {
   const signed = readSignatureLine(body);
-  return signed ? seatIdOf(signed.lane, signed.seat) : null;
+  return signed ? signedSeatId(signed) : null;
 }
 /** A seat id's lane: everything before its mark, `#N` or `@account`. */
 const laneOfSeatId = (id) => id.slice(0, Math.max(id.lastIndexOf('#'), id.lastIndexOf('@')));
@@ -417,8 +421,19 @@ export function reviewClaims(snapshot, { now }) {
 /** Where the signed-comment read starts: `STALE_HOURS` before `now` — no older comment can lift a flag. Pure. */
 export const activitySince = (now) => new Date(Date.parse(now) - STALE_HOURS * 3_600_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
-/** A seat row's mailbox slug — its `LANE#N` as the opener spells it in a ref — or null. Pure. */
+/** A seat row's mailbox slug — its seat id as the opener spells it in a ref — or null. Pure. */
 const seatSlugOf = (row) => seatKey(seatIdOf(row.lane, row.seat))?.slug ?? null;
+/**
+ * Every slug a mailbox of this row's seat may carry: its own, and — for a seat named by its account — the slug of
+ * each retired number the table names that account for, so a mailbox opened before the rename stays on its row.
+ * Pure over the retired-number table.
+ */
+function seatSlugsOf(row) {
+  const mark = seatMarkOf(row.lane, row.seat);
+  const ids = [seatIdOf(row.lane, row.seat), seatIdOf(row.lane, mark)];
+  if (typeof mark === 'string') for (const old of seatNumbersOf(row.lane, mark)) ids.push(`${old.lane}#${old.number}`);
+  return [...new Set(ids.map((id) => seatKey(id)?.slug).filter(Boolean))];
+}
 
 /** Every open `pm:mailbox` pull in the snapshot, with whose it is (`mailboxOwner`), ordered by ref. Pure. */
 export function readMailboxes(snapshot) {
@@ -437,7 +452,7 @@ export function readMailboxes(snapshot) {
  * (it names no seat, and its login holds several), or a per-seat one whose seat no seat post carries. Pure.
  */
 export function unassignedMailboxes(snapshot, rows) {
-  const read = new Set(rows.map(seatSlugOf).filter(Boolean));
+  const read = new Set(rows.flatMap(seatSlugsOf));
   return readMailboxes(snapshot)
     .filter((m) => m.slug === null || !read.has(m.slug))
     .map((m) => ({ ...m, why: m.slug === null ? 'legacy per-login, names no seat' : 'no seat post or epic parent carries this seat' }));
@@ -515,7 +530,7 @@ export function buildRows(snapshot, { now }) {
   const out = rows.map((row) => {
     const acct = lc(row.account);
     // An L2 seat's claims are signed per seat, so it never shares: its in-flight is the pulls its live claims hold.
-    const claims = isL2ReviewLane(row.lane) ? (claimed.get(seatIdOf(row.lane, row.seat)) ?? []).sort(byRef) : null;
+    const claims = isL2ReviewLane(row.lane) ? (claimed.get(seatNameId(row.lane, row.seat)) ?? []).sort(byRef) : null;
     // One account on two seats of one lane: the cards cannot say which seat, so the lowest seat shows them once.
     const first = row.account && claims === null ? rows.find((r) => r.repo === row.repo && r.lane === row.lane && lc(r.account) === acct) : row;
     const sharesWith = first !== row ? first.seat : null;
@@ -523,9 +538,10 @@ export function buildRows(snapshot, { now }) {
     const awaitingLanding = inFlight.flatMap((c) => landing.get(keyOf(c)) ?? []);
     const awaitingMerge = inFlight.flatMap((c) => merging.get(keyOf(c)) ?? []);
     // Per seat, never per account: one account holds several seats, and each seat opens its own.
-    const mailbox = mailboxes.filter((m) => m.slug !== null && m.slug === seatSlugOf(row)).map((m) => m.ref);
+    // A mailbox under a retired number is the row's only while its opener is the row's own account.
+    const mailbox = mailboxes.filter((m) => m.slug !== null && (m.slug === seatSlugOf(row) || (seatSlugsOf(row).includes(m.slug) && lc(m.login) === acct))).map((m) => m.ref);
     // The seat's own traces: a seat sharing its lane's account with a lower seat has no in-flight cards of its own.
-    const times = [row.updatedAt, ...inFlight.map((c) => c.updatedAt), ...(claims ?? []).map((m) => pullUpdatedAt.get(keyOf(m))), ...mailbox.map((m) => pullUpdatedAt.get(keyOf(m))), signed.get(seatIdOf(row.lane, row.seat))].filter(Boolean).sort();
+    const times = [row.updatedAt, ...inFlight.map((c) => c.updatedAt), ...(claims ?? []).map((m) => pullUpdatedAt.get(keyOf(m))), ...mailbox.map((m) => pullUpdatedAt.get(keyOf(m))), signed.get(seatNameId(row.lane, row.seat))].filter(Boolean).sort();
     const lastActivity = times.at(-1) ?? null;
     const ageHours = lastActivity && Number.isFinite(nowMs) ? (nowMs - Date.parse(lastActivity)) / 3_600_000 : null;
     return {
@@ -1301,7 +1317,7 @@ async function selfTest() {
       return [line.includes('| = seat 1 |'), line.includes(SUSPECTED_WALL)];
     })(), [true, false]);
     t('the comment read starts STALE_HOURS before now, and the footer names it', [activitySince(NOW), readsFor([R]).some((q) => q.startsWith(`GET /repos/${R}/issues/comments?since=`))], ['2026-11-01T22:00:00Z', true]);
-    t('the signature pattern is check-half-states\' SEAT_SIGNATURE_LINE, imported — no second spelling of the lane alternation in this file (and the awaiting-merge label rides the same import, no second spelling of it either)', [/^import \{ GOVERNED_PR_AWAITING_MERGE_LABEL, readSignatureLine, SEAT_SIGNATURE_LINE, seatIdOf, seatTitleAccount \} from '\.\/check-half-states\.mjs';$/mu.test(readFileSync(SELF_PATH, 'utf8')), readFileSync(SELF_PATH, 'utf8').includes(['triage', 'director', 'coordinator'].join('|')), readFileSync(SELF_PATH, 'utf8').includes(["'pm:", 'awaiting-merge', "'"].join(''))], [true, false, false]);
+    t('the signature pattern is check-half-states\' SEAT_SIGNATURE_LINE, imported — no second spelling of the lane alternation in this file (and the awaiting-merge label rides the same import, no second spelling of it either)', [/^import \{ GOVERNED_PR_AWAITING_MERGE_LABEL, readSignatureLine, SEAT_SIGNATURE_LINE, seatIdOf, seatMarkOf, seatNameId, seatNumbersOf, seatTitleAccount, signedSeatId \} from '\.\/check-half-states\.mjs';$/mu.test(readFileSync(SELF_PATH, 'utf8')), readFileSync(SELF_PATH, 'utf8').includes(['triage', 'director', 'coordinator'].join('|')), readFileSync(SELF_PATH, 'utf8').includes(["'pm:", 'awaiting-merge', "'"].join(''))], [true, false, false]);
     // The lane grammar's two remaining owners, held equal here (the only file that imports both): the signature's
     // alternation and the opener's lane-word lists. `coordinator` is the one lane that signs and has no mailbox.
     const signatureLanes = (/^\^\(\(\?:([^()]*)\)\)\(/u.exec(SEAT_SIGNATURE_LINE.source)?.[1] ?? '').split('|');
@@ -1332,7 +1348,7 @@ async function selfTest() {
     t('⛔ account X signing account Y\'s seat signs nothing: no seat reads the trace', (() => { const s = snap([{ body: sig('repo:objectstack@os-bill', 'os-elon'), updated_at: fresh }]); return [rowOf(s, 400).lastActivity, rowOf(s, 500).lastActivity]; })(), ['2026-10-30T00:00:00Z', '2026-10-30T00:00:00Z']);
     t('⭐ CONTROL — a `#1` comment by the vacant seat still reads as seat 1\'s, whoever signed it: ⛔ not as that login\'s account seat', (() => { const s = snap([{ body: sig('repo:objectstack#1', 'os-elon'), updated_at: fresh }]); return [rowOf(s, 100).lastActivity, rowOf(s, 500).lastActivity, signedSeatOf(sig('repo:objectstack#1', 'os-elon')), signedSeatOf(sig('repo:objectstack@os-elon', 'os-elon'))]; })(), [fresh, '2026-10-30T00:00:00Z', 'repo:objectstack#1', 'repo:objectstack@os-elon']);
     t('⭐ the mailbox column by lane AND account: the account seat\'s own mailbox, read off the body line or the head, and never seat 1\'s nor another account\'s', (() => { const s = snap([], [{ number: 601, state: 'open', head: { ref: 'claude/project-thread-1' }, body: 'Mailbox-of: repo:objectstack@os-bill · os-bill', labels: ['pm:mailbox'], updated_at: fresh }, { number: 602, state: 'open', head: { ref: 'mailbox/os-elon/repo-objectstack_os-elon-0' }, body: '', labels: ['pm:mailbox'], updated_at: fresh }, { number: 603, state: 'open', head: { ref: 'mailbox/os-old/repo-objectstack-1' }, body: 'Mailbox-of: repo:objectstack#1 · os-old', labels: ['pm:mailbox'], updated_at: fresh }]); return [400, 500, 100, 200].map((post) => rowOf(s, post).mailbox.map((m) => m.number)); })(), [[601], [602], [603], []]);
-    t('⭐ an L2 seat named by its account holds its own claims\' pulls, under either lane word — keyed `LANE@account`, ⛔ never a numbered review seat\'s', [...reviewClaims({ repos: { r: { pulls: [{ number: 1, state: 'open', head: { sha: 'a'.repeat(40) } }], recentComments: ['l2-review@os-bill', 'review@os-bill', 'l2-review#2'].map((laneSeat) => ({ issue_url: 'x/issues/1', created_at: NOW, body: `${sig(laneSeat, 'os-bill')}\n\nContract-review-claim: session_01AccountSeatSess · head ${'a'.repeat(40)} · ${NOW}` })) } } }, { now: NOW }).entries()].map(([k, v]) => `${k}=${v.map((x) => x.number)}`), ['l2-review@os-bill=1', 'review@os-bill=1', 'l2-review#2=1']);
+    t('⭐ an L2 seat named by its account holds its own claims\' pulls, under either lane word — ONE seat, keyed `l2-review@account` (`review` and `l2-review` are one lane), ⛔ never a numbered review seat\'s', [...reviewClaims({ repos: { r: { pulls: [{ number: 1, state: 'open', head: { sha: 'a'.repeat(40) } }], recentComments: ['l2-review@os-bill', 'review@os-bill', 'l2-review#2'].map((laneSeat) => ({ issue_url: 'x/issues/1', created_at: NOW, body: `${sig(laneSeat, 'os-bill')}\n\nContract-review-claim: session_01AccountSeatSess · head ${'a'.repeat(40)} · ${NOW}` })) } } }, { now: NOW }).entries()].map(([k, v]) => `${k}=${v.map((x) => x.number)}`), ['l2-review@os-bill=1,1', 'l2-review#2=1']);
     t('⭐ an epic seat named by its account is that epic\'s seat, matched by its own slug under its own login; the numbered epic seat reads as before', [...epicSeatsHeld(`${SEAT_EPIC_KIND}:#27293`, [{ slug: 'epic-27293_sunhaolin-0', login: 'sunhaolin' }, { slug: 'epic-27293-2', login: 'os-x' }, { slug: 'epic-27293_other-0', login: 'sunhaolin' }])], [['@sunhaolin', 'sunhaolin'], [2, 'os-x']]);
     t('the rendered seat cell prints an account mark in a code span — ⛔ never a loose `@login`, which an issue body turns into a mention', (() => { const line = renderBody(buildRows(snap(), { now: NOW }), { now: NOW, repos: [R] }).split('\n').find((l) => l.includes('/issues/400)')); return [line.includes('[`@os-bill`](https://github.com/objectstack-ai/objectstack/issues/400)'), / @os-/.test(line)]; })(), [true, false]);
   }

@@ -181,7 +181,7 @@ import {
   proxyRearmPlan,
   readSignatureLine,
   resolveSweepRepo,
-  seatIdOf,
+  signedSeatId,
   stripMarkdownCode,
   stripSignatureLine,
 } from './check-half-states.mjs';
@@ -873,7 +873,7 @@ export function inflightSurface(issue, comments) {
   const paths = [...current];
   const excluded = [...excludedAll];
   const sig = readSignatureLine(String(claim?.body ?? ''));
-  return { verdict: 'held', claim, session: claimSession(claim?.body), seat: sig ? seatIdOf(sig.lane, sig.seat) : null, declared, paths, excluded };
+  return { verdict: 'held', claim, session: claimSession(claim?.body), seat: sig ? signedSeatId(sig) : null, declared, paths, excluded };
 }
 
 /** `--paths=a,b` → the dispatch's surface entries (code-span backticks tolerated), or the usage error. */

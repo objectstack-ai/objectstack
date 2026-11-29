@@ -110,7 +110,7 @@
 import process from 'node:process';
 
 import { isEntrypoint } from '../invoked-as.mjs';
-import { cardIntakeKeys, CONTRACT_REVIEW_HEADING_MARKER, contractReviewVerdictLines, latestMarkedComment, readSignatureLine, seatIdOf, seatIntakeKeys } from './check-half-states.mjs';
+import { cardIntakeKeys, CONTRACT_REVIEW_HEADING_MARKER, contractReviewVerdictLines, latestMarkedComment, readSignatureLine, seatNameId, seatIntakeKeys, signedSeatId } from './check-half-states.mjs';
 import { repoIdForSlug } from './check-governed-merges.mjs';
 import { GOVERNED_APPROVERS, NARROWING_FACE_LINE, narrowingDeclarationsIn, recordAuthorTrusted, recordTrustedAuthors } from './check-governed-queue-guard.mjs';
 import { FLEET_BOT_LOGIN } from './check-handover.mjs';
@@ -285,11 +285,12 @@ export function recordReading(pull, trusted = RECORD_AUTHORS) {
 /**
  * The seat that signed a record — its first line's seat signature (`readSignatureLine`), as `lane#N` (or
  * `lane@account` for a seat named by its account), the spelling `reviewSeatsOf` names a seat with — or null when
- * it carries none. Pure.
+ * it carries none. A retired number its signer's row carries reads as the account seat it became (`signedSeatId`),
+ * the name `reviewSeatsOf` gives that seat's renamed post.
  */
 export function signerSeatOf(body) {
   const sig = readSignatureLine(body);
-  return sig === null ? null : seatIdOf(sig.lane, sig.seat);
+  return sig === null ? null : signedSeatId(sig);
 }
 
 /** The limbs owe on the declaration face ALONE (`Clause-②: yes`, no schema and no governed path): `TIER_DEFAULT`. Pure. */
@@ -325,7 +326,8 @@ export function reviewSeatsOf(seats) {
   if (!Array.isArray(seats)) return { state: 'unknown', seated: [] };
   const rows = seats.filter((s) => isL2ReviewLane(s?.lane));
   // A seat named by its account (`seat` is `@account`, fleet-roster's `parseSeat`) keeps that name: ⛔ never seat 1.
-  const name = (s) => (typeof s.seat === 'string' && s.seat.startsWith('@') ? seatIdOf(String(s.lane).trim().toLowerCase(), s.seat) : `${String(s.lane).trim().toLowerCase()}#${Number(s.seat) > 0 ? Number(s.seat) : 1}`);
+  // Named as readers compare it (`seatNameId`): `review@X` and `l2-review@X` are one seat, and a numbered post the table carries is its account's.
+  const name = (s) => seatNameId(String(s.lane).trim().toLowerCase(), typeof s.seat === 'string' && s.seat.startsWith('@') ? s.seat : Number(s.seat) > 0 ? Number(s.seat) : 1);
   // `lanes/l2-review.md` 独立性: the pair is two SESSIONS, ⛔ never two accounts (ruling A on #33258) —
   // a seat's account is not read, so one on the PR's own implementing or dispatching account is seated like any other.
   const seated = rows.filter((s) => s.status === 'seated').map(name).sort();
@@ -779,7 +781,7 @@ export function selfTest() {
   const ACCT_REVIEW = [...SEATED, { lane: 'l2-review', seat: '@os-mickey', status: 'seated' }, { lane: 'review', seat: 1, status: 'seated' }];
   t('⭐ a seat named by its account (ruling record 7249169754): the roster names it `lane@account` beside the numbered one, never as seat 1; a hand-off naming it names it and is an L2 seat on the TIER_DEFAULT face', (() => { const s = reviewSeatsOf(ACCT_REVIEW); const h = rv({ headCommittedAt: fresh, comments: [handoff(HEAD, '2026-10-28T12:40:00Z', 'l2-review@os-mickey')] }, ACCT_REVIEW); const d = rv({ ...DECLARED, headCommittedAt: fresh, comments: [handoff(HEAD, '2026-10-28T12:40:00Z', 'l2-review@os-mickey')] }, ACCT_REVIEW); return s.state === 'seated' && s.seated.join() === 'l2-review@os-mickey,review#1' && h.status === 'TAKE' && h.taker === 'l2-review@os-mickey' && d.taker === `the area:ux seat (${TIER_DEFAULT_FACE_NOTE})`; })());
   t('⭐ its own delta by either mark: a record signed `l2-review@os-mickey · os-mickey` is that seat\'s and it takes the head; the signer is read off the first line in both forms', (() => { const r = rv({ comments: [signed(HEAD2, `l2-review@os-mickey · os-mickey · ${REVIEWER}`)] }, ACCT_REVIEW); return r.record.seat === 'l2-review@os-mickey' && r.taker === 'l2-review@os-mickey (the delta of its own record 6911000001)' && signerSeatOf(signed(HEAD2, `l2-review@Os-Mickey · os-mickey · ${REVIEWER}`).body) === 'l2-review@os-mickey' && signerSeatOf(signed(HEAD2, MICKEY).body) === 'review#1'; })());
-  t('⛔ control — neither mark reads as the other: a `review#1` record stays the numbered seat\'s when only an account seat is seated (the lane takes), an `l2-review@os-mickey` record is not `l2-review@os-bill`\'s, and a line signed for another account\'s seat names nobody', (() => { const ONLY_ACCT = [...SEATED, { lane: 'review', seat: '@os-mickey', status: 'seated' }]; const BILL = [...SEATED, { lane: 'l2-review', seat: '@os-bill', status: 'seated' }]; return rv({ comments: [signed(HEAD2, MICKEY)] }, ONLY_ACCT).taker === LANE_TAKES && reviewSeatsOf(ONLY_ACCT).seated.join() === 'review@os-mickey' && rv({ comments: [signed(HEAD2, `l2-review@os-mickey · os-mickey · ${REVIEWER}`)] }, BILL).taker === LANE_TAKES && signerSeatOf(signed(HEAD2, `l2-review@os-bill · os-mickey · ${REVIEWER}`).body) === null; })());
+  t('⛔ control — neither mark reads as the other: a `review#1` record stays the numbered seat\'s when only an account seat is seated (the lane takes; that seat, posted under the old word `review`, is named `l2-review@os-mickey`), an `l2-review@os-mickey` record is not `l2-review@os-bill`\'s, and a line signed for another account\'s seat names nobody', (() => { const ONLY_ACCT = [...SEATED, { lane: 'review', seat: '@os-mickey', status: 'seated' }]; const BILL = [...SEATED, { lane: 'l2-review', seat: '@os-bill', status: 'seated' }]; return rv({ comments: [signed(HEAD2, MICKEY)] }, ONLY_ACCT).taker === LANE_TAKES && reviewSeatsOf(ONLY_ACCT).seated.join() === 'l2-review@os-mickey' && rv({ comments: [signed(HEAD2, `l2-review@os-mickey · os-mickey · ${REVIEWER}`)] }, BILL).taker === LANE_TAKES && signerSeatOf(signed(HEAD2, `l2-review@os-bill · os-mickey · ${REVIEWER}`).body) === null; })());
   t('a record on THIS head is DONE — no taker at all, the signer\'s or anyone\'s', (() => { const r = rv({ comments: [signed(HEAD, MICKEY)] }); return r.status === 'DONE' && r.taker === null && r.record.seat === 'review#1'; })());
   const ATTR = '<!-- claude-projects-attribution: {"github_login":"OS-Support-AI"} -->\n_Requested by **Y**_\n\nPart of #25922\n\nClause-②: no\nMetadata-protocol: none';
   const CLAIMED = [{ id: 7, created_at: '2026-10-28T09:00:00Z', body: 'domain:skills#3 · os-zhuang · session_01Abcdefgh\n\nClaim: PM loop round 1 · 2026-10-28T09:00Z\nBranch: `claude/x`' }];

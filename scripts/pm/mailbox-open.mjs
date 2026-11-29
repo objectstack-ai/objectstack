@@ -41,8 +41,8 @@
  * was a per-seat one; the board falsified that premise, and nothing here reads
  * a login as a seat any more.
  *
- * A seat is spelled `LANE#N` — `domain:ui#4`, `repo:cloud#1`, `triage`,
- * `epic:#27293#1` — its lane one of the ten a seat post's title names
+ * A seat is spelled `LANE@ACCOUNT` (below), and its old spelling `LANE#N` still reads — `domain:ui#4`,
+ * `repo:cloud#1`, `triage`, `epic:#27293#1` — its lane one of the ten a seat post's title names
  * (`domain:<x>`, `repo:<x>`, `triage`, `director`, `security`, `l2-review` and its old spelling `review`, `qa`, `eval`, `queue`) or the epic lane
  * `epic:#<parent>`, the seat signature's spelling for the PM delegated a
  * `pm:epic` parent card (pm-dispatch `seat-lifecycle.md` 〈Epic 子树车道〉), so a
@@ -55,9 +55,10 @@
  * lane may be named `triage`, `director`, `security`, `l2-review`, `review`, `qa`, `eval`, `queue`, `repo-…` or `epic-…` — `seatKey`
  * refuses one — which keeps the slug one-to-one.
  *
- * `LANE@ACCOUNT` is the second accepted spelling (ruling record 7249169754; the
+ * `LANE@ACCOUNT` is the spelling every new seat is opened under (ruling record 7249169754; the
  * grammar's banner is `check-half-states.mjs`'s): a seat named by the account
- * that holds it, `repo:objectstack@os-bill`. Its key keeps that spelling,
+ * that holds it, `repo:objectstack@os-bill`, one seat per account per lane — so `review@X` and `l2-review@X`,
+ * one lane under two words, are ONE key and slug, `l2-review@x`. Its key keeps that spelling,
  * lower-cased, and is its own seat: never the numbered seat its account sits,
  * and never another account's. Its slug is the lane's, `_`, the account, then
  * `-0` (`repo-objectstack_os-bill-0`): a login carries no `_`, so the last one
@@ -216,14 +217,23 @@ export const L2_REVIEW_LANE = 'l2-review';
 /**
  * Every lane word that reads as the L2 seat: the name new writes use, then the old spelling `review`, accepted as an
  * alias so the seats seated under it, their mailboxes (`mailbox/<login>/review-N`), their signatures and the records
- * that name them keep reading. ⛔ The two are NOT folded into one key: `review#1` and `l2-review#1` are two seats.
+ * that name them keep reading. ⛔ The two NUMBERED spellings are not folded into one key: `review#1` and
+ * `l2-review#1` are two seats. A seat named by its account is one seat under either word (`seatKey`).
  */
 export const L2_REVIEW_LANE_WORDS = Object.freeze([L2_REVIEW_LANE, 'review']);
 /** Whether a lane word (a seat post's, a signature's) names the L2 seat, under either spelling. Pure. */
 export const isL2ReviewLane = (lane) => L2_REVIEW_LANE_WORDS.includes(String(lane ?? '').trim().toLowerCase());
 /** The epic lane's kind: `epic:#<parent>` names the `pm:epic` parent card's number, never a word (`epic:#27293#1`). */
 export const SEAT_EPIC_KIND = 'epic';
-const SEAT_SHAPE = new RegExp(`^((?:${SEAT_LANE_KINDS.join('|')}):[a-z0-9._-]+|${SEAT_EPIC_KIND}:#[1-9][0-9]*|${SEAT_BARE_LANES.join('|')})(?:#([1-9][0-9]*)|@(${LOGIN_SHAPE.source.slice(1, -1).replace(/A-Z/g, '')}))?$`);
+/**
+ * A seat's account as `seatKey` reads it — a GitHub login, lower case (the key is read lower-cased), unanchored. It
+ * is `SIGNATURE_ACCOUNT_SOURCE` (`check-half-states.mjs`, which this file cannot import — the lane lists above say
+ * why) with its upper-case range taken out; `record-recognisers.mjs --self-test`, which imports both, holds that.
+ */
+export const SEAT_ACCOUNT_SOURCE = '[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){0,38}';
+const SEAT_SHAPE = new RegExp(`^((?:${SEAT_LANE_KINDS.join('|')}):[a-z0-9._-]+|${SEAT_EPIC_KIND}:#[1-9][0-9]*|${SEAT_BARE_LANES.join('|')})(?:#([1-9][0-9]*)|@(${SEAT_ACCOUNT_SOURCE}))?$`);
+/** A head-only mailbox slug of a seat named by its account: the lane's slug, `_`, the account, `-0`. */
+const ACCOUNT_SEAT_SLUG = new RegExp(`^.+_(${SEAT_ACCOUNT_SOURCE})-0$`);
 // What a `domain:` lane may NOT be named, so the slug stays one-to-one (header): a bare lane word (`domain:triage`
 // would slug to `triage-1`, the triage seat's), or another kind's name with its colon turned into the hyphen the slug
 // uses (`domain:repo-cloud` would slug to `repo-cloud-1`, `repo:cloud#1`'s; `domain:epic-12` to `epic-12-1`, `epic:#12#1`'s).
@@ -239,14 +249,18 @@ const LEGACY_OWNER_LINE = /^(?:To|Mailbox-of):[ \t]*(\S+)$/;
  * named after a reserved lane word (`domain:triage`, `domain:repo-cloud`) is not a seat either: its slug would be
  * another seat's, and the header's one-to-one promise is kept here, not assumed. This is the fleet's ONE seat
  * grammar — the mailbox `To:` line and the doorbell keys' `LANE#N` fields read with it, never a second shape. A
- * seat spelled `LANE@ACCOUNT` (header) reads `{ key, slug, account }`, the account lower-cased. Pure.
+ * seat spelled `LANE@ACCOUNT` (header) reads `{ key, slug, account }`, the account lower-cased, and under the
+ * L2 lane's old word `review` it is keyed and slugged as `l2-review` — one seat per account in that one lane. Pure.
  */
 export function seatKey(text) {
   const m = SEAT_SHAPE.exec(String(text ?? '').trim().toLowerCase());
   if (!m) return null;
   if (m[1].startsWith('domain:') && RESERVED_DOMAIN_LANE.test(m[1].slice('domain:'.length))) return null;
+  if (m[3] !== undefined) {
+    const word = m[1] === 'review' ? L2_REVIEW_LANE : m[1];
+    return { key: `${word}@${m[3]}`, slug: `${word.replace(/^domain:/, '').replace(/:#?/g, '-')}_${m[3]}-0`, account: m[3] };
+  }
   const lane = m[1].replace(/^domain:/, '').replace(/:#?/g, '-');
-  if (m[3] !== undefined) return { key: `${m[1]}@${m[3]}`, slug: `${lane}_${m[3]}-0`, account: m[3] };
   const n = m[2] ?? '1';
   return { key: `${m[1]}#${n}`, slug: `${lane}-${n}` };
 }
@@ -295,7 +309,7 @@ export function parseArgs(argv) {
   } else {
     const seat = opts.seat === null ? null : seatKey(opts.seat);
     if (!opts.seat) opts.errors.push('--seat <seat> is required to open a mailbox — the mailbox is the seat\'s, never the login\'s');
-    else if (!seat) opts.errors.push(`--seat ${JSON.stringify(opts.seat)} is not a seat — spell it LANE#N, e.g. domain:ui#4 or epic:#27293#1`);
+    else if (!seat) opts.errors.push(`--seat ${JSON.stringify(opts.seat)} is not a seat — spell it LANE@ACCOUNT, e.g. repo:objectstack@os-bill or epic:#27293@os-bill (an old LANE#N still reads)`);
     if (!opts.login) opts.errors.push('--login <login> is required to open a mailbox');
     else if (!LOGIN_SHAPE.test(opts.login)) opts.errors.push(`--login ${JSON.stringify(opts.login)} is not a GitHub login`);
     else if (seat?.account !== undefined && seat.account !== opts.login.toLowerCase()) opts.errors.push(`--seat ${JSON.stringify(opts.seat)} is named by another account than --login ${JSON.stringify(opts.login)} — a seat named by an account opens under that account only`);
@@ -383,7 +397,9 @@ const firstLine = (text) => String(text ?? '').split(/\r?\n/).find((l) => l.trim
  * only by its head `mailbox/<login>/<slug>` (`seat` null, `slug` set). A legacy per-login mailbox — head
  * `mailbox/<login>`, or a first line `To: <login>` / `Mailbox-of: <login>` — names a login and NO seat, so its
  * `slug` is null: unassigned to a seat, ⛔ never attributed to the login's seats. A `pm:mailbox` pull that names
- * neither reads `{ seat: null, slug: null, login: null }`. The body outranks the head. The one reading of a
+ * neither reads `{ seat: null, slug: null, login: null }`. The body outranks the head. A head whose slug is a
+ * seat named by an account (`…_ACCOUNT-0`) under ANOTHER login names that login and no seat, as the body line does:
+ * such a seat is its account's alone. The one reading of a
  * mailbox's owner: `fleet-roster.mjs` imports it, never re-spells it. Pure.
  */
 export function mailboxOwner(pr) {
@@ -396,7 +412,11 @@ export function mailboxOwner(pr) {
   if (seat) return { seat: seat.key, slug: seat.slug, login: perSeat[2] };
   const ref = String(pr?.head?.ref ?? '');
   const parts = ref.startsWith(MAILBOX_BRANCH_PREFIX) ? ref.slice(MAILBOX_BRANCH_PREFIX.length).split('/') : [];
-  if (parts.length === 2 && LOGIN_SHAPE.test(parts[0]) && parts[1] !== '') return { seat: null, slug: parts[1].toLowerCase(), login: parts[0] };
+  if (parts.length === 2 && LOGIN_SHAPE.test(parts[0]) && parts[1] !== '') {
+    const slug = parts[1].toLowerCase();
+    const named = ACCOUNT_SEAT_SLUG.exec(slug)?.[1];
+    return { seat: null, slug: named !== undefined && named !== parts[0].toLowerCase() ? null : slug, login: parts[0] };
+  }
   const legacy = LEGACY_OWNER_LINE.exec(first)?.[1] ?? (parts.length === 1 ? parts[0] : null);
   return { seat: null, slug: null, login: legacy !== null && LOGIN_SHAPE.test(legacy) ? legacy : null };
 }
@@ -543,7 +563,7 @@ async function closeLive(plan, opts) {
 
 const USAGE = [
   'usage:',
-  '  node scripts/pm/mailbox-open.mjs --repo owner/name --seat <LANE#N> --login <login> [--head <branch>] [--base main] [--dry-run] [--json]',
+  '  node scripts/pm/mailbox-open.mjs --repo owner/name --seat <LANE@ACCOUNT> --login <login> [--head <branch>] [--base main] [--dry-run] [--json]',
   '  node scripts/pm/mailbox-open.mjs --repo owner/name --close <n> [--dry-run]',
   '  node scripts/pm/mailbox-open.mjs --self-test',
   `  Exits: ${EXIT_OK} done · ${EXIT_USAGE} usage or refused stroke · ${EXIT_PREREQUISITE} prerequisite · ${EXIT_REFUSED} refused on board state · 5+ the relay's own exit`,

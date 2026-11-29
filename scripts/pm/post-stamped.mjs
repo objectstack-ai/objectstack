@@ -474,7 +474,7 @@
  * ## The first line is the seat's signature, or the body is refused (#27113)
  *
  * Every write here lands under one bot login, so the TEXT is the only place a reader learns who wrote it. The first
- * non-empty line of every body this tool writes — `--comment` and `--body` alike — is `LANE#N · ACCOUNT · SESSION`,
+ * non-empty line of every body this tool writes — `--comment` and `--body` alike — is `LANE@ACCOUNT · ACCOUNT · SESSION`,
  * read by `readSignatureLine` (`check-half-states.mjs`, whose banner carries the shape and the ruling); a body whose
  * first line is not one is `EXIT_REFUSED` before any request, a dry run included. It is judged beside the stamp
  * contract, not behind it, so a body missing both hears both. ⛔ Nothing inserts the line: a `--sign-from` that
@@ -971,6 +971,7 @@ import {
   markerMatches,
   protocolStamps,
   proxyRearmPlan,
+  readSignatureLine,
   resolveSweepRepo,
   signatureRefusal,
   signatureRefusalText,
@@ -2006,7 +2007,7 @@ export function substitutionSummary({ substituted = 0, quoted = 0, verbatim = 0 
 
 /** What each owning reader accepts, printed BY the refusal so the fix is one line away. */
 export const CLAIM_KEY_SPELLINGS = Object.freeze({
-  Seat: '`Seat: domain:LANE#N` at the START of a line, lane and number both — e.g. `Seat: domain:skills#2`',
+  Seat: '`Seat: LANE@ACCOUNT` at the START of a line, the lane and the SIGNING account attached, no space — e.g. `Seat: repo:objectstack@os-justin` (an old `LANE#N` line still reads)',
   'Thread-read': '`Thread-read: ID` at the START of a line — ONE comment id, or `none`, and nothing after it',
   'Clause-②': '`Clause-②: yes` or `Clause-②: no` at the START of a line — reasoning after the value is fine, a quotation around it is not',
   'File surface': '`File surface: `PATH`, `PATH` (stop on breach; explain in the report)` at the START of a line — every path in its own code span (a qualifier is the same key: `File surface (PR 1): …`); a path outside a code span, or a value of prose alone, names no path to `check-handover --inflight`',
@@ -2080,8 +2081,14 @@ export function claimKeyedLineRefusals(body) {
   const text = String(body ?? '');
   if (!markerMatches(CLAIM_COMMENT_MARKER, text)) return [];
   const rows = [];
-  if (claimSeatNumber(text) === null)
+  const declaredSeat = claimSeatNumber(text);
+  const signer = readSignatureLine(text);
+  if (declaredSeat === null)
     rows.push({ key: 'Seat', line: keyLine(text, 'Seat'), why: '`claimSeatNumber` reads `null` here — the declaration is present and names no seat. The claim lands on NO seat, and H38 rows another seat\'s post over it.' });
+  // A seat named by an account is that account's alone and does not change hands (ruling record 7249169754, Q2 A):
+  // the signature already holds it to its signer (`readSignatureLine`), and the `Seat:` line is held to it here.
+  else if (typeof declaredSeat === 'string' && signer !== null && declaredSeat !== `@${signer.account.toLowerCase()}`)
+    rows.push({ key: 'Seat', line: keyLine(text, 'Seat'), why: `the \`Seat:\` line names the seat of account \`${declaredSeat.slice(1)}\`, and this claim is signed by \`${signer.account}\` — a seat named by an account is that account's alone. Half the readers would put this claim on that account's seat and half on the signer's.` });
   const thread = threadReadField(text);
   if (!thread.present && THREAD_READ_DECLARATION_ANYWHERE.test(text))
     rows.push({ key: 'Thread-read', line: keyLine(text, 'Thread-read'), why: '`threadReadField` sees NO line: the key is off the line start, so H50 reads this claim as carrying no `Thread-read:` at all.' });
@@ -4368,7 +4375,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the decision facets: a decision analysis carries its marker, and a delta, a record or a quotation is not one': 22,
   'the relay transport: the same act as one op, the comment found on the board, the exit register kept apart': 13,
   "the size route: over the relay's body cap under auto THIS write goes direct with one line naming bytes, cap and identity; at or under it the relay; explicit dispatch refuses naming the bytes; nothing else re-routes": 13,
-  'the signature: every body opens with LANE#N · ACCOUNT · SESSION or is refused, beside the stamp contract; one leading signature changes no reading': 11,
+  'the signature: every body opens with LANE@ACCOUNT · ACCOUNT · SESSION or is refused, beside the stamp contract; one leading signature changes no reading': 11,
   'the one judge: every body refusal on ONE path — `main` and `label-write.mjs --comment-file` call `judgeBody`, never a copy': 11,
   'the review route: a `Request: contract-review` knock addressed to triage is refused; to a review or sibling seat, and every other key to triage, it passes': 13,
   'the record tier: a record naming `CONTRACT_REVIEW_TIER` is written only on a transcript `verify-review-tier.mjs` passes; another tier and a non-record comment are untouched': 16,
@@ -5880,11 +5887,11 @@ export function selfTest() {
   }
 
   // ── the signature (#27113) ─────────────────────────────────────────────────
-  battery('the signature: every body opens with LANE#N · ACCOUNT · SESSION or is refused, beside the stamp contract; one leading signature changes no reading');
+  battery('the signature: every body opens with LANE@ACCOUNT · ACCOUNT · SESSION or is refused, beside the stamp contract; one leading signature changes no reading');
   {
     const SIG = 'domain:skills#2 · os-justin · session_01QSeKYmhU5KEj1nukYhp1Tg';
     t('a signed body has no refusal row; an unsigned one has one naming the line it read', signatureRefusal(`${SIG}\nbody`) === null && signatureRefusal('Hello\nbody')?.line === 'Hello');
-    t('the refusal text prints the shape to write and says nothing was written', signatureRefusalText(signatureRefusal('Hello'), { tool: 'post-stamped' }).includes('LANE#N · ACCOUNT · SESSION') && signatureRefusalText(signatureRefusal('Hello'), { tool: 'post-stamped' }).includes('Nothing was written'));
+    t('the refusal text prints the shape to write and says nothing was written', signatureRefusalText(signatureRefusal('Hello'), { tool: 'post-stamped' }).includes('LANE@ACCOUNT · ACCOUNT · SESSION') && signatureRefusalText(signatureRefusal('Hello'), { tool: 'post-stamped' }).includes('Nothing was written'));
     t('⛔ the positional stamp rule still reads the ACT\'s line: a bare stamp on the claim line under a signature is refused', kinds(`${SIG}\nClaim: seat 2026-09-10T06:37Z`, NOW_MS).join() === 'positional');
     t('…and `{{NOW}}` there is accepted, the signature sent as written above it', renderBody(`${SIG}\nClaim: seat {{NOW}}`, NOW_MS).ok && renderBody(`${SIG}\nClaim: seat {{NOW}}`, NOW_MS).body.split('\n')[0] === SIG);
     const PLAIN = ['Decision record: who lands the gate', '', '- **A**: the seat lands it', '- **B**: the maintainer lands it', '', 'This seat recommends **A**.'].join('\n');
@@ -5920,7 +5927,7 @@ export function selfTest() {
     const SIG = 'domain:skills#2 · os-justin · session_01QSeKYmhU5KEj1nukYhp1Tg';
     const ok = judgeBody(`${SIG}\nClaim: PM loop round 1 · {{NOW}}\nSeat: \`domain:skills#2\`\nContainer & model: \`S\`, \`mode:subagent\`, \`model: ${TIER_DEFAULT}\`, \`effort: medium\``, { mode: 'comment' }, NOW_MS);
     t('⭐ a signed, stamped claim passes and comes back RENDERED — the clock this act read is in it', ok.ok && ok.rendered.substituted === 1 && ok.rendered.body.includes(ok.rendered.stamp) && !ok.rendered.body.includes(STAMP_TOKEN));
-    // The second seat mark (ruling record 7249169754): readers take `LANE@ACCOUNT` beside `LANE#N`; the writers' printed shape is still `#N`.
+    // The seat mark (ruling record 7249169754): the writers print `LANE@ACCOUNT` as the shape to write; readers take an old `LANE#N` beside it for good.
     const ACC = 'repo:objectstack@os-justin · os-justin · session_01QSeKYmhU5KEj1nukYhp1Tg';
     const claimOf = (sig, seat) => `${sig}\nClaim: PM loop round 1 · {{NOW}}\nSeat: \`${seat}\`\nContainer & model: \`S\`, \`mode:subagent\`, \`model: ${TIER_DEFAULT}\`, \`effort: medium\``;
     t('⭐ both seat marks pass the one judge: a claim signed `LANE@ACCOUNT` whose `Seat:` line names that seat is accepted exactly as the `LANE#N` one is — signature and keyed line both read', [judgeBody(claimOf(ACC, 'repo:objectstack@os-justin'), { mode: 'comment' }, NOW_MS).ok, judgeBody(claimOf(ACC, 'repo:objectstack@os-justin'), { mode: 'body' }, NOW_MS).ok, claimKeyedLineRefusals(claimOf(ACC, 'repo:objectstack@os-justin')).length, claimSeatNumber(claimOf(ACC, 'repo:objectstack@os-justin')), claimSeatNumber(claimOf(SIG, 'domain:skills#2'))].join() === [true, true, 0, '@os-justin', 2].join());
@@ -6019,7 +6026,7 @@ export function selfTest() {
     t('a bare `To: triage` reads as `triage#1` (the doorbell reader\'s seat spelling) and is refused the same way', !judged('triage').ok && !judged('Triage#2').ok);
     t('⭐ both seat marks: the same knock addressed to a triage seat named by its account (`triage@ACCOUNT`) is refused exactly as `triage#1` is, whatever the case of the account, and the refusal names the seat as addressed', (() => { const r = judged('triage@os-help'); return !r.ok && r.text.startsWith('post-stamped: REFUSED') && r.text.includes('`To: triage@os-help`') && !judged('Triage@OS-Help').ok && !judged('triage#1').ok; })());
     t('⭐ …a MALFORMED knock to it is refused too, and every other key to it passes, as for the numbered seat', !judged('triage@os-help', `Request: contract-review · PR #26766 · head ${HEAD}`).ok && judged('triage@os-help', 'Request: urgent-triage · #26766 · main red on Test Core').ok && judged('triage@os-help', 'Request: triage · #26766 · which lane takes it').ok);
-    t('⛔ control — the lane word is what is judged, not the mark: an L2 or a sibling lane seat named by its account passes as its numbered seat does, and a lane that only starts with the word is not triage', judged('l2-review@os-bill').ok && judged('review@os-bill').ok && judged('domain:server@os-bill').ok && judged('repo:objectstack@os-help').ok && ['triage#1', 'triage@os-help'].every((to) => triageContractReviewKnock(KNOCK(to))?.to === to) && [KNOCK('l2-review@os-help'), KNOCK('repo:triage@os-help'), KNOCK('repo:triage#1')].every((b) => triageContractReviewKnock(b) === null));
+    t('⛔ control — the lane word is what is judged, not the mark: an L2 or a sibling lane seat named by its account passes as its numbered seat does, and a lane that only ends with the word (`repo:triage`) is not the triage lane', judged('l2-review@os-bill').ok && judged('review@os-bill').ok && judged('domain:server@os-bill').ok && judged('repo:objectstack@os-help').ok && ['triage#1', 'triage@os-help'].every((to) => triageContractReviewKnock(KNOCK(to))?.to === to) && [KNOCK('l2-review@os-help'), KNOCK('repo:triage@os-help'), KNOCK('repo:triage#1')].every((b) => triageContractReviewKnock(b) === null));
     t('⭐ the same knock addressed to an L2 seat passes — under its lane word `l2-review` and under the old spelling `review`', judged('l2-review#1').ok && judged('l2-review#2').ok && judged('review#1').ok && judged('review#2').ok);
     t('…and to a sibling lane seat, the fallback while no L2 seat is seated', judged('domain:server#2').ok);
     t('⛔ every other key to triage is untouched: `Request: urgent-triage` and `Request: triage` pass', judged('triage#1', 'Request: urgent-triage · #26766 · main red on Test Core').ok && judged('triage#1', 'Request: triage · #26766 · which lane takes it').ok);

@@ -677,7 +677,7 @@ import {
   readLowRiskRecordStage,
   unreadableApproval,
 } from '../check-governed-queue-guard.mjs';
-import { readSignatureLine } from '../check-half-states.mjs';
+import { comparedSignature, readSignatureLine, signatureShapedLine } from '../check-half-states.mjs';
 import { scrub } from '../fleet-token.mjs';
 import { classifyHttp } from '../label-write.mjs';
 import { announceBatch, EXIT_WRITE_PACE_REFUSED, fmtDuration, isWriteMethod, noteResponse, paceFilePath, paceWrite, releaseWriteLease, unrecordableText } from '../write-pace.mjs';
@@ -1546,7 +1546,7 @@ async function readSizeLift(req, payload, pull, api, t) {
   const onHead = Array.isArray(verdict.approvals) && verdict.approvals.some((a) => typeof headSha === 'string' && a.commitId === headSha.toLowerCase());
   const id = req.enqueueFront.approvalComment;
   const comment = !onHead && Number.isInteger(id) ? await rest(api, `/repos/${payload.repo}/issues/comments/${id}`, {}, t) : null;
-  return enqueueFrontSizeLift({ verdict, headSha, comment, pull: number, approvers: GOVERNED_APPROVERS, signatureOf: readSignatureLine });
+  return enqueueFrontSizeLift({ verdict, headSha, comment, pull: number, approvers: GOVERNED_APPROVERS, signatureOf: signatureShapedLine });
 }
 
 /**
@@ -1591,13 +1591,14 @@ export const DEQUEUE_COMMENTS_PAGE_CAP = 5;
  * `{ fail }` — the sentence — for a page that did not answer 200 with an array or a walk past the cap: an unread
  * list is never `false`. A comment counts only when its author is the relay itself (`RELAY_COMMENT_AUTHOR`) and
  * its first non-empty line is a seat signature naming `session` and `landing`'s seat and account
- * (`signedByLandingSeat`). Never throws.
+ * (`signedByLandingSeat`), both read as readers compare a seat (`comparedSignature`): a seat that signed the
+ * trailer under its old number and asks under its account name is one seat. Never throws.
  */
 async function landingSeatSignedOn(repo, pull, landing, session, api, t) {
   for (let page = 1; page <= DEQUEUE_COMMENTS_PAGE_CAP; page++) {
     const r = await rest(api, `/repos/${repo}/issues/${pull}/comments?per_page=${DEQUEUE_COMMENTS_PAGE_SIZE}&page=${page}`, {}, t);
     if (r.status !== 200 || !Array.isArray(r.json)) return { fail: `GET /repos/${repo}/issues/${pull}/comments -> HTTP ${r.status}${r.detail ? ` (${r.detail})` : ''}: #${pull}'s comments could not be read` };
-    if (r.json.some((c) => c?.user?.login === RELAY_COMMENT_AUTHOR && signedByLandingSeat(readSignatureLine(c?.body), landing, session))) return true;
+    if (r.json.some((c) => c?.user?.login === RELAY_COMMENT_AUTHOR && signedByLandingSeat(comparedSignature(readSignatureLine(c?.body)), comparedSignature(landing), session))) return true;
     if (r.json.length < DEQUEUE_COMMENTS_PAGE_SIZE) return false;
   }
   return { fail: `#${pull}'s comments ran past the ${DEQUEUE_COMMENTS_PAGE_CAP}-page cap without a comment signed by ${session} — a truncated list is a SUBSET, never read as unsigned` };

@@ -5,7 +5,7 @@
  * round-open — the round-open mutex: before the first write of a fire, does any activity of THIS seat that no
  * stand-down brief closed, less than one round old, belong to another session? Read-only.
  *
- *   node scripts/pm/round-open.mjs --seat repo:objectstack#8 --session session_01… [--own session_01…,…]
+ *   node scripts/pm/round-open.mjs --seat repo:objectstack@ACCOUNT --session session_01… [--own session_01…,…]
  *                                  [--post N] [--intake area:fleet,epic:#N] [--round-minutes 60] [--repo OWNER/NAME]
  *                                  [--json] [--fixture FILE] [--now ISO]
  *   node scripts/pm/round-open.mjs --self-test          # offline, no network at all
@@ -75,16 +75,17 @@ import {
   DEFAULT_SWEEP_REPO,
   SEAT_SESSION_ID,
   cardIntakeKeys,
+  comparedSeatId,
   h44IsRoundOpenMarker,
   h65Headline,
   labelNames,
   markerMatches,
   readSignatureLine,
   SEAT_MARK_SOURCE,
-  seatIdOf,
   seatMark,
   seatTitleAccount,
   seatIntakeKeys,
+  signedSeatId,
 } from './check-half-states.mjs';
 import { ghApi, readAllPages } from './gh-pages.mjs';
 
@@ -132,16 +133,24 @@ export const UNREAD_LEGS = Object.freeze([
 
 /**
  * `LANE#N`: an executing seat — `repo:NAME#N`, `epic:#N#k` or a retired `domain:LANE#N` — or the same lane with the
- * second seat mark, `LANE@ACCOUNT`, a seat named by its account (`seat` is then `@account`). `null` otherwise. Pure.
+ * second seat mark, `LANE@ACCOUNT`, a seat named by its account (`seat` is then `@account`). `null` otherwise.
+ * `name` is the seat as every reading below compares it (`comparedSeatId`): a retired number the table carries is
+ * named by the account seat it became, so a seat asked for under either spelling takes the same readings.
  */
 export function parseSeat(text) {
   const v = String(text ?? '').trim().toLowerCase();
   const m = new RegExp(`^(repo:[a-z0-9][a-z0-9._-]*|epic:#[1-9][0-9]*|domain:[a-z][a-z0-9-]*)(${SEAT_MARK_SOURCE})$`, 'u').exec(v);
-  return m ? { lane: m[1], seat: seatMark(m[2]), name: `${m[1]}${m[2]}` } : null;
+  return m ? { lane: m[1], seat: seatMark(m[2]), name: comparedSeatId(`${m[1]}${m[2]}`) } : null;
 }
 
-/** The seat a `[PM seat] …` title names — `LANE@ACCOUNT`, `LANE · seat N`, `LANE#N`, or bare `LANE` for seat 1. Pure. */
+/** The seat a `[PM seat] …` title names — `LANE@ACCOUNT`, `LANE · seat N`, `LANE#N`, or bare `LANE` for seat 1 — as readers compare it (`comparedSeatId`). */
 export function seatOfPostTitle(title) {
+  const named = seatWrittenInPostTitle(title);
+  return named === null ? null : comparedSeatId(named);
+}
+
+/** The seat a title names, as written and lower-cased. Pure. */
+function seatWrittenInPostTitle(title) {
   const m = /^\[PM seat\]\s*(.*?)\s*—/u.exec(String(title ?? ''));
   if (!m) return null;
   const half = m[1].trim();
@@ -171,13 +180,17 @@ const stampOf = (row) => {
   return Number.isFinite(ms) ? ms : null;
 };
 
-/** The seat a claim declares: its `Seat:` line, else its signature's `LANE#N` or `LANE@ACCOUNT`; `null` when neither reads. Pure. */
+/**
+ * The seat a claim declares: its `Seat:` line, else its signature's `LANE#N` or `LANE@ACCOUNT`; `null` when neither
+ * reads. Answered as readers compare it: a retired number is the account seat it became only when that account
+ * signed the claim (`comparedSeatId`, `signedSeatId`) — an earlier holder's claim stays the numbered seat's.
+ */
 export function claimSeat(body) {
   const text = String(body ?? '');
   const keyed = new RegExp(`^[ \\t]*(?:[-*+][ \\t]+)?>?[ \\t]*(?:\\*\\*)?\`?Seat\`?(?:\\*\\*)?[ \\t]*:[ \\t]*\`?((?:repo:[A-Za-z0-9._-]+|epic:#[1-9][0-9]*|domain:[a-z0-9_-]+)${SEAT_MARK_SOURCE})`, 'imu').exec(text);
-  if (keyed) return keyed[1].toLowerCase();
   const sig = readSignatureLine(text);
-  return sig ? seatIdOf(sig.lane, sig.seat).toLowerCase() : null;
+  if (keyed) return comparedSeatId(keyed[1], sig?.account ?? null);
+  return sig ? signedSeatId(sig).toLowerCase() : null;
 }
 
 /** The session a comment speaks for: a `Session:` line, else its signature's, else the first session id; or null. */
@@ -202,7 +215,7 @@ export function postReadings(rows, seatName, own = new Set()) {
   for (const row of list) {
     if (row === brief || !after(row)) continue;
     const sig = readSignatureLine(String(row?.body ?? ''));
-    if (!sig || seatIdOf(sig.lane, sig.seat).toLowerCase() !== seatName || own.has(sig.session)) continue;
+    if (!sig || signedSeatId(sig).toLowerCase() !== seatName || own.has(sig.session)) continue;
     if (marker === null || (stampOf(row) ?? 0) >= (stampOf(marker) ?? 0)) marker = row;
   }
   return { brief, marker };
@@ -480,7 +493,7 @@ export function fixtureGet(fixture, repo) {
 const USAGE = [
   'round-open — the round-open mutex at fire start, before the first write (read-only).',
   '',
-  '  node scripts/pm/round-open.mjs --seat LANE#N|LANE@ACCOUNT --session SESSION [--own SESSION,…] [--post N]',
+  '  node scripts/pm/round-open.mjs --seat LANE@ACCOUNT --session SESSION [--own SESSION,…] [--post N]   (an old LANE#N still reads)',
   '                                 [--intake area:NAME,epic:#N] [--round-minutes N] [--repo OWNER/NAME]',
   '                                 [--json] [--fixture FILE] [--now ISO]',
   '  node scripts/pm/round-open.mjs --self-test',
