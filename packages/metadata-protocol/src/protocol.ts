@@ -324,7 +324,7 @@ import {
 } from './protocol-artifact-lookup.js';
 // [#25467 cut 16] The stored-overlay row reads: a type's active rows, their parsed entries, the names with a row of their own, and one item's rows.
 import { namesWithOwnStoredRow, readActiveOverlayRows, readItemActiveRows, storedOverlayEntries } from './protocol-stored-overlay-reads.js';
-// [#25467 cut 17] The object-owner verdicts: which contributor kind a stored object row registers as, and handing an adopted object's name to its rebound row.
+// [#25467 cut 17] The object-owner verdicts: which contributor kind a stored object row registers as. (Handing an adopted object's name to its rebound row retired with the adopt-orphans door, #38150.)
 import { classifyObjectContribution } from './protocol-object-owner.js';
 // [#25467 cut 18] The flow save's retired-spelling replay verdict (#23903 ruling B′): does a save newly introduce a retired spelling no stored row carries.
 import { flowSaveReplaysRetired } from './protocol-flow-save-replay.js';

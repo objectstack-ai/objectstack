@@ -41,9 +41,9 @@ import {
  * halves; both were checked before a line was edited.
  *
  * (a) DOES ANY CALLER PASS AN ORG? Yes — one production caller each, both in
- *     `packages/runtime/src/domains/packages.ts`:
- *     `POST /packages/:id/duplicate` (:696) and
- *     `POST /packages/:id/adopt-orphans` (:669). Each forwards
+ *     `packages/runtime/src/domains/packages.ts`, as measured then:
+ *     `POST /packages/:id/duplicate` and `POST /packages/:id/adopt-orphans`
+ *     (retired since, #38150). Each forwarded
  *     `await deps.resolveActiveOrganizationId(_context)`, the same door tier 1
  *     measured.
  *
@@ -168,8 +168,9 @@ const objectBody = (name: string) => ({
 
 /**
  * Publish one item, env-wide. [ADR-0131 D6] Every write is env-wide now — the
- * protocol refuses an organization-scoped one, and `duplicatePackage` /
- * `reassignOrphanedMetadata` take no organization — so the org-scoped cases
+ * protocol refuses an organization-scoped one, and `duplicatePackage` takes
+ * no organization (nor did `reassignOrphanedMetadata`, retired with the
+ * adopt-orphans door, #38150) — so the org-scoped cases
  * this suite once carried are retired; what remains is what holds env-wide.
  */
 async function publish(
