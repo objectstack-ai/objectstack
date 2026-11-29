@@ -761,7 +761,7 @@ export function planStoredForms(input: StoredFormPlanInput): StoredFormCensus {
             const atDestination = first!.place.type === 'form' && (
                 standsIn !== undefined
                     || (address.kind === 'base'
-                        ? first!.overrideOf === address.packageId && first!.moved === undefined
+                        ? first!.overrideOf === address.packageId
                         : address.kind === 'package'
                             ? first!.place.packageId === address.packageId
                             : first!.place.packageId === undefined));
