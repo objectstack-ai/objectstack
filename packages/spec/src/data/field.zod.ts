@@ -1701,7 +1701,7 @@ const INLINE_EDIT_BOOLEAN_RETIRED =
   + 'Delete the key, or write `\'grid\'` (an editable line-item grid) or `\'form\'` (a list whose rows '
   + 'open the child\'s full form) to choose the form factor; to inline the child in the parent\'s form, '
   + 'name it in a field group of the parent (`fieldGroups[].relatedList`). '
-  + 'Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+  + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 
 /**
  * The prose answer for a field-level spelling of "track this field's
