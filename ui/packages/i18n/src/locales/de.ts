@@ -4624,6 +4624,19 @@ const de = {
     recordCitations: {
       title: 'Zitiert aus Datensätzen',
     },
+    // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
+    answerFeedback: {
+      groupLabel: 'Diese Antwort bewerten',
+      rateUp: 'Gute Antwort',
+      rateDown: 'Schlechte Antwort',
+      consent: 'Eine negative Bewertung teilt diese Frage und Ihre Notiz mit den Administratoren Ihrer Organisation',
+      noteLabel: 'Notiz (optional)',
+      notePlaceholder: 'Notiz hinzufügen (optional)',
+      send: 'Senden',
+      cancel: 'Abbrechen',
+      remove: 'Bewertung entfernen',
+      saveFailed: 'Ihre Bewertung konnte nicht gespeichert werden. Versuchen Sie es erneut.',
+    },
     // The drafts an ask turn saved, with their verdicts and Studio review links.
     draftReview: {
       title: 'In dieser Runde gespeicherte Entwürfe',

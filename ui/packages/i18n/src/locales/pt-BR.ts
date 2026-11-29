@@ -4713,6 +4713,19 @@ const pt = {
     recordCitations: {
       title: 'Citado de registros',
     },
+    // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
+    answerFeedback: {
+      groupLabel: 'Avaliar esta resposta',
+      rateUp: 'Boa resposta',
+      rateDown: 'Resposta ruim',
+      consent: 'Um polegar para baixo compartilha esta pergunta e sua nota com os administradores da sua organização',
+      noteLabel: 'Nota (opcional)',
+      notePlaceholder: 'Adicionar uma nota (opcional)',
+      send: 'Enviar',
+      cancel: 'Cancelar',
+      remove: 'Remover avaliação',
+      saveFailed: 'Não foi possível salvar sua avaliação. Tente novamente.',
+    },
     // The drafts an ask turn saved, with their verdicts and Studio review links.
     draftReview: {
       title: 'Rascunhos salvos nesta rodada',

@@ -5563,6 +5563,19 @@ const en = {
     recordCitations: {
       title: 'Cited from records',
     },
+    // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
+    answerFeedback: {
+      groupLabel: 'Rate this answer',
+      rateUp: 'Good answer',
+      rateDown: 'Bad answer',
+      consent: "A thumbs-down shares this question and your note with your organization's administrators",
+      noteLabel: 'Note (optional)',
+      notePlaceholder: 'Add a note (optional)',
+      send: 'Send',
+      cancel: 'Cancel',
+      remove: 'Remove rating',
+      saveFailed: 'Your rating could not be saved. Try again.',
+    },
     // The drafts an ask turn saved, with their verdicts and Studio review links.
     draftReview: {
       title: 'Drafts saved in this turn',

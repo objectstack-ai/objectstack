@@ -4714,6 +4714,19 @@ const fr = {
     recordCitations: {
       title: 'Cité depuis les enregistrements',
     },
+    // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
+    answerFeedback: {
+      groupLabel: 'Évaluer cette réponse',
+      rateUp: 'Bonne réponse',
+      rateDown: 'Mauvaise réponse',
+      consent: 'Un pouce vers le bas partage cette question et votre note avec les administrateurs de votre organisation',
+      noteLabel: 'Note (facultative)',
+      notePlaceholder: 'Ajouter une note (facultative)',
+      send: 'Envoyer',
+      cancel: 'Annuler',
+      remove: 'Retirer l’évaluation',
+      saveFailed: 'Votre évaluation n’a pas pu être enregistrée. Réessayez.',
+    },
     // The drafts an ask turn saved, with their verdicts and Studio review links.
     draftReview: {
       title: 'Brouillons enregistrés pendant ce tour',
