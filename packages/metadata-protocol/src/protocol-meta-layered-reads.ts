@@ -316,8 +316,8 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
         ? await judgeBareActionRead(host, request.name)
         : undefined;
     const exactAddress = await admitExactQualifier(host, { type: request.type, name: request.name, packageId: request.packageId, member });
-    // [#34248, ruling 6893582352] …and a bare doc read of a name two enabled
-    // packages hold, beside the environment's own entry, reads that entry as
+    // [#34248, #34452, ruling 6893582352] …and a bare doc read of a name one
+    // or more enabled packages hold, beside the environment's own entry, reads that entry as
     // {@link getMetaItem} serves it ({@link refuseAmbiguousBareDocRead}): as
     // its code layer, never the package copy the service kept. Its refusal
     // without such an entry stays the door's, as before.
@@ -903,7 +903,7 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
     // [#28409] …and an orphaned row (above) is a shadowed layer of the
     // same kind: `effective` is the code layer the by-name read serves.
     // [#34248, ruling 6893582352] …but not the package-less row behind a bare
-    // doc read's environment entry, beside two enabled holders: the entry the
+    // doc read's environment entry, beside one or more enabled holders: the entry the
     // hydrator lays for it is tenant-authored, so it is no code layer (#21059,
     // above), and the row it came from is the environment's own item, which
     // answers first. Declined, `effective` was the empty code layer while the

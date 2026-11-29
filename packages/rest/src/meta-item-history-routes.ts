@@ -1529,7 +1529,7 @@ export function registerMetaItemPublishedRoute(this: MetaItemPublishedRouteHost,
                     }
                     // [#34248, ruling 6893582352] …and a bare doc's package copy
                     // where the layered read's code layer is the environment's
-                    // own package-less entry (two enabled holders beside it):
+                    // own package-less entry (one or more enabled holders beside it, #34452):
                     // that entry answers first, never the holder registered last.
                     const codeStamp = (publishedCode as { _packageId?: unknown } | null | undefined)?._packageId;
                     if (canonicalMetaUrlType(type) === 'doc' && publishedCode != null && (typeof codeStamp !== 'string' || codeStamp === '' || codeStamp === 'sys_metadata')
