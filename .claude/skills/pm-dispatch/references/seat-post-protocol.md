@@ -28,8 +28,8 @@
 - 会话座位查最新产出评论的时间戳;回收 = 改正文 + 审计评论。
 - 可跑读法:本车道 `pm:dispatched` 卡按 `updated_at` 降序一搜,或读最新认领评论。
 - 写侧刷新三时刻:派发、收班、暂停或交接前;时间戳恒取自 `post-stamped.mjs`。
-- 帖与卡正文首行恒为署名 `LANE@ACCOUNT · ACCOUNT · SESSION`(读方亦认旧 `LANE#N`);缺或他号签 `LANE@X` 即写工具拒发(`post-stamped.mjs` 头注)。
-- PR 正文末非空行署 `<!-- signed: LANE@ACCOUNT · ACCOUNT · SESSION -->`,整篇经 `dispatch.mjs` 的 `issue_patch`。
+- 帖与卡正文首行恒为署名 `LANE@ACCOUNT · ACCOUNT · SESSION`;缺或他号签 `LANE@X` 即写工具拒发(`post-stamped.mjs` 头注)。
+- PR 正文末非空行署 `<!-- signed: LANE@ACCOUNT · ACCOUNT · SESSION -->`,整篇经 `dispatch.mjs` 的 `issue_patch`;两处读方亦认旧 `LANE#N`。
 - 刷新前回执敲门;`--body` 拦截:评论晚于末次戳 ⇒ `--ack-through=ID`;空座欠账无卡号 ⇒ 拒写。
 - 耐久状态只住正文或以 App 写入;正文守中继上限 60,000 字节,超大贴由半状态巡查浮出。
 - 协议升级迁移状态或巡检发现正文不符时,当场改正文 + 审计评论。
