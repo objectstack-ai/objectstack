@@ -99,7 +99,7 @@ describe('the retired Public Forms page lands on Studio\'s list of forms (object
     for (const url of ['/apps/studio/developer/public-forms?package=crm&x=1#top', '/apps/studio/component/developer/public-forms?package=crm#top']) {
       const chain = renderAt(url);
       expect((await screen.findAllByTestId('studio')).length).toBeGreaterThan(0);
-      expect(chain.at(-1), url).toBe(FORM_LIST);
+      expect(chain[chain.length - 1], url).toBe(FORM_LIST);
     }
   });
 
