@@ -500,10 +500,10 @@ Even inside your own worktree, operate defensively:
    ⛔ **These classes of PR never enter this path on green alone:** (a) a diff touching any **governed surface**
    (**Prime Directive #14** holds the current list — re-read it rather than recalling it); (b) the
    **Version Packages** PR, or any PR whose merge performs a release (**Prime Directive #15**); (c) every PR of
-   a card whose PRs, merged ones included, total **over 3,000 changed lines** (the rule's home: pm-dispatch
-   `references/landing-operations.md`) — it lands the way a Tier H surface does: an authorized APPROVED review and
-   then the owning seat, or the maintainer's merge or enqueue. Read the PR's file list (`get_files`), **its author
-   and its card's size** before you arm anything.
+   a card whose PRs, merged ones included, total **over 3,000 changed lines** (generated files included;
+   a PR naming no card is a card of one; the rule's home: pm-dispatch `references/landing-operations.md`) — it
+   lands the way a Tier H surface does. Read the PR's file list (`get_files`), **its author and its card's total**
+   before you arm anything.
 
    **Green means the gate-carrying jobs' `conclusion` is `success`** — not "no failure yet"; `in_progress` is not a
    pass, and arming a red PR hides it ([why](docs/agents/multi-agent-discipline.md#arming-a-red-pr-hides-it)). Always
