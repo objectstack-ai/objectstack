@@ -73,7 +73,7 @@ describe('knowledge-pgvector keyword leg statement', () => {
   it('sends a caseless Chinese piece as content LIKE and a cased Latin term as content ILIKE', async () => {
     const { pool, ranked } = recordingPool();
     const adapter = new PgvectorKnowledgeAdapter({ id: 'kw', pool, embedder: new FakeEmbedder() });
-    await adapter.search('出差 ab', { source, topK: 5, index: { fingerprint: 'fp', recipeHash: 'rh' } });
+    await adapter.search('出差 ab', { source, topK: 5, index: { fingerprint: 'fp' } });
     expect(ranked).toHaveLength(1);
     const { text, values } = ranked[0];
     // The operator in front of the placeholder a pattern is bound to, read from the statement itself.
