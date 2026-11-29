@@ -282,7 +282,7 @@ function StudioPillarAddress({ children }: { children?: ReactNode }) {
  *   `/studio/~org`                    the package-less scope lands on its flow list
  *   `/studio/~all/*`                  lands on Setup's environment directory (objectstack#37565),
  *                                     or the cross-package area for one who may not open Setup
- *   `/studio/:packageId`              a package lands on its object list
+ *   `/studio/:packageId`              a package lands on its 概览 Overview (a pair's, its base's)
  *   `/studio/:packageId/metadata/*`   a package's "All metadata" area, in the builder
  *   `/studio/:packageId/:tab`         a retired pillar redirects; any other segment is
  *                                     the builder (the sharing overview, `owd`, or
