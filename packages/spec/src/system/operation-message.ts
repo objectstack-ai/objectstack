@@ -16,7 +16,8 @@
  * refusal (`approval_recall_not_submitter`; emitter conversion is #11993's
  * half) — and the unique-constraint refusal (`409 UNIQUE_VIOLATION` on the
  * wire, the engine's `DuplicateRecordError`) — and the `userMessage` of the
- * master-detail write gate's `403 PERMISSION_DENIED` (ADR-0055 §3). The catalog is the seat for the rest of the family as they are
+ * master-detail write gate's `403 PERMISSION_DENIED` (ADR-0055 §3) — and the engine's
+ * closed-state lock (`409 RECORD_LOCKED`, ADR-0162 D8). The catalog is the seat for the rest of the family as they are
  * localized — a second mechanism for the second producer is exactly what this
  * module exists to prevent.
  *
@@ -41,6 +42,8 @@
  * | `master_record_edit_denied` / `master_record_read_denied` (and their `_opaque` forms) | they wrote a `controlled_by_parent` record (a detail) without the edit access (or, where the detail asks it, the read access) its master record requires | ask the master record's owner, or an administrator |
  * | `field_edit_denied` / `field_edit_denied_opaque` | they changed a field their permissions do not let them edit | undo that change, or ask an administrator |
  * | `record_locked` (and its `_untitled`, `_unlabeled` and `_opaque` forms) | they tried to change a record an approval in progress holds | wait until that approval is complete |
+ * | `record_closed` (and its `_untitled`, `_unlabeled` and `_opaque` forms) | they tried to change or delete a record, or a line of a record, that is in one of its object's closed states | nothing: the document is final; a closed state is where it ends up |
+ * | `record_closed_delete_blocked` (and its `_untitled` and `_opaque` forms) | they tried to delete a record whose deletion would also remove a closed record, or a line of one | nothing: deleting it would change a final document |
  *
  * `record_write_denied` (commit aa5994e17) is NOT `record_access_denied` restated: the
  * sharing middleware's by-id write gate fires on a row the READ path already
@@ -292,6 +295,50 @@ export function operationMessageTranslationKey(messageKey: string): string {
  * Their English is byte-identical to the fixed sentence the hook answered
  * before it was localized.
  *
+ * [ADR-0162 D8] The four `record_closed*` keys are the end user's sentence of
+ * the engine's closed-state lock (`409 RECORD_LOCKED`, `@objectstack/objectql`
+ * `closed-state-lock.ts`): a record in one of its object's declared closed
+ * states, or a line of one, refuses a caller's change or delete. Same code as
+ * the pending lock, its own sentences, because "wait until that approval is
+ * complete" is false for a closed document. The same four forms and the same
+ * placeholder contract as `record_locked*`:
+ *
+ *   - `record_closed` takes `{{object}}` (the object's LABEL in the caller's
+ *     locale) and `{{title}}` (the record's title as the WRITER would be
+ *     served it under its own field permissions, never the title as stored);
+ *   - `record_closed_untitled` takes `{{object}}` alone: for a record whose
+ *     title the writer may not be served (its title field is one the
+ *     writer's generic read does not return, or the security service is
+ *     registered but cannot be resolved), for a title field whose value is
+ *     not display text (a reference, or a field the object's `closedStates`
+ *     names), for a write that matched rows by a predicate, and for a line
+ *     write, where `{{object}}` is the MASTER's label (the engine reads the
+ *     master's state to judge and reads nothing of it to word the refusal);
+ *   - `record_closed_unlabeled` takes `{{title}}` alone, for an object with no
+ *     label;
+ *   - `record_closed_opaque` names nothing.
+ *
+ * The three `record_closed_delete_blocked*` keys are the same lock's
+ * sentence for a delete refused for what it would also remove: a closed
+ * record, or a line of one, in the set the delete was planned to remove. It
+ * names the record the caller asked to delete and the label of the object
+ * whose closed record stands in the way, and nothing else: no title, id or
+ * count of the closed records.
+ *
+ *   - `record_closed_delete_blocked` takes `{{object}}` and `{{title}}` (the
+ *     record asked to be deleted, its title as the caller is served it) and
+ *     `{{blockingObject}}` (the label of the object in the way);
+ *   - `record_closed_delete_blocked_untitled` drops `{{title}}`: where the
+ *     caller is served no title for that record (its title field is one the
+ *     caller's generic read does not return or is not display text, or the
+ *     security service is registered but cannot be resolved), and where the
+ *     delete names many records or names its rows by a predicate;
+ *   - `record_closed_delete_blocked_opaque` names nothing, where either
+ *     object has no label.
+ *
+ * None of the seven carries a record id, an API name or the state's value: a
+ * reader who may see the state reads it off the record.
+ *
  * Three keys are the `userMessage` of refusals whose `message` stays the
  * developer sentence (code, status and `message` unchanged). None takes a
  * placeholder, re-derived per site:
@@ -472,6 +519,20 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'This {{object}} is locked while an approval is in progress, and cannot be edited until that approval is complete',
     record_locked_opaque:
       'This record is locked while an approval is in progress, and cannot be edited until that approval is complete',
+    record_closed:
+      "{{object}} '{{title}}' is closed, so it and its lines can no longer be changed or deleted",
+    record_closed_unlabeled:
+      "'{{title}}' is closed, so it and its lines can no longer be changed or deleted",
+    record_closed_untitled:
+      'This {{object}} is closed, so it and its lines can no longer be changed or deleted',
+    record_closed_opaque:
+      'This record is closed, so it and its lines can no longer be changed or deleted',
+    record_closed_delete_blocked:
+      "{{object}} '{{title}}' cannot be deleted: deleting it would also remove a closed {{blockingObject}} or one of its lines",
+    record_closed_delete_blocked_untitled:
+      'This {{object}} cannot be deleted: deleting it would also remove a closed {{blockingObject}} or one of its lines',
+    record_closed_delete_blocked_opaque:
+      'This record cannot be deleted: deleting it would also remove a closed record or one of its lines',
     record_not_found: 'This record does not exist, or you do not have access to it.',
     query_field_not_readable:
       'This request filters, sorts or groups by a field you do not have access to. Remove that condition and try again, or contact your administrator if you need access.',
@@ -606,6 +667,13 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     record_locked_unlabeled: '「{{title}}」正在审批中，已被锁定，审批完成前无法编辑',
     record_locked_untitled: '该{{object}}正在审批中，已被锁定，审批完成前无法编辑',
     record_locked_opaque: '该记录正在审批中，已被锁定，审批完成前无法编辑',
+    record_closed: '{{object}}「{{title}}」已关闭，它及其明细行都不能再修改或删除',
+    record_closed_unlabeled: '「{{title}}」已关闭，它及其明细行都不能再修改或删除',
+    record_closed_untitled: '该{{object}}已关闭，它及其明细行都不能再修改或删除',
+    record_closed_opaque: '该记录已关闭，它及其明细行都不能再修改或删除',
+    record_closed_delete_blocked: '无法删除{{object}}「{{title}}」：删除它会一并删除一条已关闭的{{blockingObject}}或其明细行',
+    record_closed_delete_blocked_untitled: '无法删除该{{object}}：删除它会一并删除一条已关闭的{{blockingObject}}或其明细行',
+    record_closed_delete_blocked_opaque: '无法删除该记录：删除它会一并删除一条已关闭的记录或其明细行',
     record_not_found: '该记录不存在，或您无权访问它。',
     query_field_not_readable: '当前请求按您无权查看的字段筛选、排序或分组，请去掉该条件后重试，或联系管理员。',
     delegation_scope_violation: '此更改超出了您被委派管理的范围，如需更改请联系管理员。',
@@ -736,6 +804,13 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     record_locked_unlabeled: '「{{title}}」は承認処理中のためロックされています。承認が完了するまで編集できません',
     record_locked_untitled: 'この{{object}}は承認処理中のためロックされています。承認が完了するまで編集できません',
     record_locked_opaque: 'このレコードは承認処理中のためロックされています。承認が完了するまで編集できません',
+    record_closed: '{{object}}「{{title}}」はクローズ済みのため、明細を含めて変更も削除もできません',
+    record_closed_unlabeled: '「{{title}}」はクローズ済みのため、明細を含めて変更も削除もできません',
+    record_closed_untitled: 'この{{object}}はクローズ済みのため、明細を含めて変更も削除もできません',
+    record_closed_opaque: 'このレコードはクローズ済みのため、明細を含めて変更も削除もできません',
+    record_closed_delete_blocked: '{{object}}「{{title}}」は削除できません。削除すると、クローズ済みの{{blockingObject}}またはその明細も削除されます',
+    record_closed_delete_blocked_untitled: 'この{{object}}は削除できません。削除すると、クローズ済みの{{blockingObject}}またはその明細も削除されます',
+    record_closed_delete_blocked_opaque: 'このレコードは削除できません。削除すると、クローズ済みのレコードまたはその明細も削除されます',
     record_not_found: 'このレコードは存在しないか、アクセスする権限がありません。',
     query_field_not_readable:
       'この要求は、閲覧権限のない項目で絞り込み、並べ替え、またはグループ化しています。その条件を削除して再試行するか、アクセスが必要な場合は管理者にお問い合わせください。',
@@ -889,6 +964,20 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'Este registro de {{object}} está bloqueado mientras hay una aprobación en curso y no se puede editar hasta que esa aprobación finalice',
     record_locked_opaque:
       'Este registro está bloqueado mientras hay una aprobación en curso y no se puede editar hasta que esa aprobación finalice',
+    record_closed:
+      'El registro de {{object}} «{{title}}» está cerrado, por lo que ni él ni sus líneas se pueden modificar ni eliminar',
+    record_closed_unlabeled:
+      'El registro «{{title}}» está cerrado, por lo que ni él ni sus líneas se pueden modificar ni eliminar',
+    record_closed_untitled:
+      'Este registro de {{object}} está cerrado, por lo que ni él ni sus líneas se pueden modificar ni eliminar',
+    record_closed_opaque:
+      'Este registro está cerrado, por lo que ni él ni sus líneas se pueden modificar ni eliminar',
+    record_closed_delete_blocked:
+      'No se puede eliminar el registro de {{object}} «{{title}}»: al eliminarlo también se eliminaría un registro cerrado de {{blockingObject}} o una de sus líneas',
+    record_closed_delete_blocked_untitled:
+      'No se puede eliminar este registro de {{object}}: al eliminarlo también se eliminaría un registro cerrado de {{blockingObject}} o una de sus líneas',
+    record_closed_delete_blocked_opaque:
+      'No se puede eliminar este registro: al eliminarlo también se eliminaría un registro cerrado o una de sus líneas',
     record_not_found: 'Este registro no existe o no tiene acceso a él.',
     query_field_not_readable:
       'Esta solicitud filtra, ordena o agrupa por un campo al que no tiene acceso. Quite esa condición e inténtelo de nuevo, o póngase en contacto con su administrador si necesita acceso.',

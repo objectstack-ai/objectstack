@@ -1560,6 +1560,32 @@ Nothing in the message is the submitter's to fix: every gap is the app's
 configuration or the host's. Whoever maintains the app fixes the field, the flow
 or the host, and the submitter then submits again.
 
+### Refused where the approval is authored
+
+The same conditions are refused before anyone submits, wherever the flow and
+the object are in view together. `os validate`, `os build` and `os lint` fail
+on a project's stack with the finding `approval-closed-state-gap`, one per gap,
+in the same words as the refused opening. Studio, the REST `/meta` API and MCP
+refuse to save or publish a `flow` or an `object` that would leave a gap, with
+`INVALID_METADATA` (422) and the same words: at an active save, when a draft is
+promoted, at a restore, and in a package publish. A draft save is not refused;
+its promotion is. A package that declares `closedStates` and fixes its flow in
+the same publish passes.
+
+An authoring door judges only what it has in view, so the refusal at the first
+request stays the rule. These are left to the first request:
+
+- a flow that a `subflow` or a `map` names and the project or the deployment
+  does not hold there. When one flow is saved on its own, the flows it calls and
+  the flows that call it are not in view;
+- a node type that a plugin adds, between two steps. At authoring only the
+  spec's own pausing types, such as `wait` and `screen`, count as a pause;
+- whether the host runs a `job` service;
+- a flow that declares no object, with no `start` object and no record input,
+  started by an action or by name on a record. At authoring a flow is judged on
+  its `start` object, or where it declares none, on the object of each record
+  input; the first request judges on the record the run was started on.
+
 ### What an abandoned approval leaves
 
 Three writers abandon a request: its submitter's recall, of a pending request or

@@ -88,6 +88,10 @@ export interface CascadePlanningHost {
   /** [ADR-0162 D6] The driver options the closed-state lock reads the cascade set with. */
   buildDriverOptions: ObjectQLClass['buildDriverOptions'];
   resolveEnginePosture: ObjectQLClass['resolveEnginePosture'];
+  /** [ADR-0162 D8] The engine, whose security-service slot answers whether the caller is served the root's title. */
+  readonly facade: ObjectQLClass;
+  /** [ADR-0162 D8] The caller's locale and translator, which the closed-state refusal's sentence is worded in. */
+  validationMessageContext: ObjectQLClass['validationMessageContext'];
   getDriver: ObjectQLClass['getDriver'];
   isTenantColumnSetNull: ObjectQLClass['isTenantColumnSetNull'];
   readonly logger: ObjectQLClass['logger'];
@@ -536,7 +540,7 @@ export class CascadePlanningFacet {
    * (formula values, file references, hooks), so they are not the values a
    * restore must write back.
    */
-  static async cascadeDeleteRelations(this: Pick<CascadePlanningHost, '_registry' | 'buildDriverOptions' | 'cascadeDeleteSets' | 'collectCascadeDeleteSet' | 'getDriver' | 'refuseRestrictsInsideOwnCascade' | 'resolveEnginePosture' | 'resolveObjectName' | 'walkReferencingRelations'>, object: string, ids: ReadonlyArray<string | number>, context?: ExecutionContext, depth = 0, onCollected?: (set: CascadeDeleteSet) => Promise<void>): Promise<void> {
+  static async cascadeDeleteRelations(this: Pick<CascadePlanningHost, '_registry' | 'buildDriverOptions' | 'cascadeDeleteSets' | 'collectCascadeDeleteSet' | 'facade' | 'getDriver' | 'logger' | 'refuseRestrictsInsideOwnCascade' | 'resolveEnginePosture' | 'resolveObjectName' | 'validationMessageContext' | 'walkReferencingRelations'>, object: string, ids: ReadonlyArray<string | number>, context?: ExecutionContext, depth = 0, onCollected?: (set: CascadeDeleteSet) => Promise<void>, named: ReadonlyArray<string | number> = []): Promise<void> {
     const roots: Array<string | number> = [];
     const seen = new Set<string>();
     for (const id of ids) {
@@ -583,7 +587,9 @@ export class CascadePlanningFacet {
     // point: after the caller's gates on the record it asked to delete and
     // before the first row is removed, never leg by leg. A member that is
     // closed, or is a line of a closed record, refuses the delete whole.
-    await judgeClosedStateCascadeSet.call(this, object, cascadeSet.members, context);
+    // [D8] The refusal's title form reads the ids the delete NAMED (`named`),
+    // never the set planned so far.
+    await judgeClosedStateCascadeSet.call(this, object, cascadeSet.members, context, named);
     if (onCollected) await onCollected(cascadeSet);
     await this.cascadeDeleteSets.run(cascadeSet, () =>
       this.walkReferencingRelations(object, fresh, context, objects, cascadeSet),
