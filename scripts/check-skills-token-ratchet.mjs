@@ -1117,7 +1117,25 @@ export const CEILINGS = new Map([
   // row adds 20 bytes, so the LANDED priced text is 24632 bytes -> 6158
   // tokens: the ceiling moves 6153 -> 6158 (+5). Pinned AT the measurement.
   //   ceil(($(wc -c < skills/objectstack-platform/SKILL.md) - 27) / 4) == ceil(24632 / 4)
-  ['skills/objectstack-platform/SKILL.md', 6158],
+  // 6158 -> 2240 (#34770, the entry file becomes a router; authority as the
+  // `skills/objectstack-data/SKILL.md` row): LOWERED. The entry keeps four first checks, five
+  // traps that pass `os validate` and fail at run time (a driver in `plugins:`, customizing an
+  // installed package from its pair, who owns the HTTP server, `manifest.engines.protocol`,
+  // `manifest.namespace`), the routing table, and the three sections a gate binds to this file:
+  // the `defineStack()` key enumeration (`check-skill-top-level-keys`), the `requires:` provider
+  // table and `## Seed Data` (both Leg 2 of `check-skill-identifier-liveness`), each cut to the
+  // enumeration and what fails silently. What left, and its home: Strict Validation, the
+  // manifest notes, Project Structure Conventions, the template paragraph, Runtime Boot
+  // Sequence, the `requires:` detail, `onEnable`, Customizing an installed package and Demo
+  // accounts -> `references/bootstrap.md`; Driver Selection Guide, HTTP Layer (Hono) and the
+  // compile / alias paragraph -> `references/operations.md`. Gone, each restating a file the
+  // entry now names: the App / Platform Boundary section (objectstack-project), the naming
+  // table (objectstack-data), the annotated manifest example (`manifest.zod.ts`), the Hono
+  // usage block, the References list. 24659 bytes (24632 priced) -> 8985 (8958 priced) -> 2240
+  // tokens; the ceiling follows the file down to the measurement, which also pins the 9 KB
+  // budget from here on.
+  //   ceil(($(wc -c < skills/objectstack-platform/SKILL.md) - 27) / 4) == ceil(8958 / 4)
+  ['skills/objectstack-platform/SKILL.md', 2240],
   // `skills/objectstack-pm-dispatch/SKILL.md` (9708) and its
   // `rules/dev-template.md` (1838) left this table on 2026-09-10 with the files:
   // the maintainer deleted the published PM skill whole (verbatim:
@@ -2403,7 +2421,25 @@ export const CEILINGS = new Map([
   ['skills/objectstack-data/references/seeds.md', 1895], // -3 to the measurement (was 1898)
   // 1351 -> 1343: the body-pin values left the count (#31115, ruling B; see
   // BODY_PIN_REPIN); the file's count fell by the same 8, headroom unchanged.
-  ['skills/objectstack-platform/references/bootstrap.md', 1340], // -3 to the measurement (was 1343)
+  // 1340 -> 4404 (#34770): RECEIVES from SKILL.md, no new teaching: `### Strict Validation`,
+  // `### Manifest`, `### Project Structure Conventions`, the template paragraph under
+  // Scaffolding Command, `## Runtime Boot Sequence`, `### requires: in detail`, `### onEnable`,
+  // `## Customizing an installed package`, `## Demo accounts` and `## App or platform`. PAID
+  // DOWN FIRST: the manifest, `requires:` and demo-account sections arrive as the complement of
+  // what the entry still states, and the template paragraph without its three counts. The file
+  // is 5425 -> 17681 bytes (+12256; 5360 -> 17616 priced, the five body pins excluded) -> 4404
+  // tokens, zero headroom before, ceiling +3064, pinned AT the measurement.
+  // Authority: the decision record that orders the entry file down to router size (as the
+  // `skills/objectstack-data/SKILL.md` row) and the maintainer's ruling of 2026-11-24 (ruling
+  // record 7128031203, fork 4 = A), which names "later moves of the same kind": a ceiling
+  // raised because text MOVED between files is accepted when each raised row equals the
+  // measured bytes moved in, with zero headroom, and the sum of ceilings does not rise. Both
+  // hold: the four objectstack-platform rows this change moves are each pinned AT their
+  // measurement and sum to 13503, under the 14014 before it (-3918 entry, +3064 here, +630
+  // `references/operations.md`, -287 `references/plugin-development.md`); the sum of all
+  // ceilings goes 200510 -> 199999.
+  //   ceil(($(wc -c < skills/objectstack-platform/references/bootstrap.md) - 65) / 4) == ceil(17616 / 4)
+  ['skills/objectstack-platform/references/bootstrap.md', 4404],
   // 3108 -> 3287: `os deploy`, the managed-package dev loop — when to deploy
   // rather than publish a release, its entry points, how it picks the
   // environment, its flags, and how to read its exit 1 (refusal before any
@@ -2460,8 +2496,21 @@ export const CEILINGS = new Map([
   // pinned at the measurement. Same maintainer ruling, verbatim and
   // untranslated: 「A:先削重复,余额按实测提高」 (ruling record 6513306068 on
   // #27847).
-  ['skills/objectstack-platform/references/operations.md', 3389], // -5 to the measurement (was 3394)
-  ['skills/objectstack-platform/references/plugin-development.md', 3127], // -10 to the measurement (was 3137)
+  // 3389 -> 4019 (#34770): RECEIVES from SKILL.md, no new teaching: `## Driver Selection
+  // Guide` (the table whole; of the wiring section only what the entry's trap no longer says),
+  // `## HTTP Layer (Hono)` (the two-package table whole, the remainder in three sentences, the
+  // usage block cut) and the compile / alias paragraph above Verify your work. The file is
+  // 13556 -> 16075 bytes (+2519) -> 4019 tokens, zero headroom before, ceiling +630, pinned AT
+  // the measurement. Authority and the sum as the `references/bootstrap.md` row.
+  //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(16075 / 4)
+  ['skills/objectstack-platform/references/operations.md', 4019],
+  // 3127 -> 2840 (#34770): LOWERED, the deletion that pays part of the two rows above. Two
+  // blocks restated a sibling file and are now one pointer each: the `Plugin` interface
+  // (`rules/plugin-lifecycle.md` § Plugin Interface carries the same block) and the hook
+  // example with its event list (`references/plugin-hooks.md`); the `data:*` warning keeps the
+  // silent failure and links the rest. 12505 -> 11360 bytes (-1145) -> 2840 tokens.
+  //   ceil($(wc -c < skills/objectstack-platform/references/plugin-development.md) / 4) == ceil(11360 / 4)
+  ['skills/objectstack-platform/references/plugin-development.md', 2840],
   ['skills/objectstack-upgrade/references/examples-upgrade.md', 1193], // -4 to the measurement (was 1197)
   // NEW FILE, pinned AT the measurement: the context pack (`ai_context`, ADR-0160)
   // is a metadata kind no published skill taught beyond its key name. Card #37177
