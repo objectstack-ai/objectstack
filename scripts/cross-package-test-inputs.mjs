@@ -587,6 +587,7 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
       'content/docs/deployment/index.mdx',
       'content/docs/deployment/troubleshooting.mdx',
       'content/docs/getting-started/index.mdx',
+      'content/docs/getting-started/build-with-claude-code.mdx',
       'content/docs/permissions/authentication.mdx',
       'content/docs/plugins/index.mdx',
       'content/docs/protocol/kernel/index.mdx',
