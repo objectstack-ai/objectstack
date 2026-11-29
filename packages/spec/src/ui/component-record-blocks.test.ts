@@ -23,6 +23,7 @@ import {
   RecordHistoryProps,
   RecordQuickActionsProps,
 } from './component.zod';
+import { ACTION_LOCATIONS, RecordQuickActionsLocationSchema } from './action.zod';
 import { PageComponentType } from './page.zod';
 import { RECORD_CONTEXT_BLOCK_TAGS, reactBlockTagFor } from './react-blocks';
 
@@ -217,7 +218,7 @@ describe('ComponentPropsMap["record:quick_actions"]', () => {
     expect(message).toContain('actionNames');
   });
 
-  it('vets `location` against the spec\'s own ActionLocationSchema — one vocabulary, not a restatement', () => {
+  it('vets `location` against the shared action-location vocabulary — one vocabulary, not a restatement', () => {
     expect(RecordQuickActionsProps.parse({ location: 'record_related' }).location).toBe('record_related');
     expect(RecordQuickActionsProps.safeParse({ location: 'toolbar' }).success).toBe(false);
     // The retired location keeps its retirement prescription — proof the row
@@ -243,6 +244,50 @@ describe('ComponentPropsMap["record:quick_actions"]', () => {
     // registration's input list claims. The parse must not invent that claim
     // either.
     expect(RecordQuickActionsProps.parse({})).toEqual({});
+  });
+});
+
+// #38045 — maintainer ruling A (record 7251596106): `record` is not a place a
+// `record:quick_actions` bar can be set to. On an action the word says what it
+// acts on (the record page AND each list row); a bar sits in one place, and a
+// bar at `record` drew only the actions that declare `record` literally, with
+// no ⋯ fold. The bar at `record_page` already draws the `record` actions.
+describe('record:quick_actions `location` — single places only, never `record` (#38045)', () => {
+  // POSITIVE half: without it the refusal below passes just as well on a
+  // schema that refuses every location, or on an empty accepted set.
+  it('accepts every action location except `record`, and nothing else', () => {
+    const expected = ACTION_LOCATIONS.filter((l) => l !== 'record');
+    expect(expected.length, 'the accepted set is empty — the pin would be vacuous').toBeGreaterThan(0);
+    expect([...RecordQuickActionsLocationSchema.options].sort()).toEqual([...expected].sort());
+    for (const location of expected) {
+      expect(RecordQuickActionsProps.parse({ location }), location).toEqual({ location });
+    }
+  });
+
+  // NEGATIVE half: a hand- or agent-written `location: 'record'` is refused at
+  // parse, on the `location` path, with the prescription naming `record_page`.
+  it('refuses `location: \'record\'` with a prescription that names `record_page`', () => {
+    const result = RecordQuickActionsProps.safeParse({ location: 'record', actionNames: ['approve'] });
+    expect(result.success).toBe(false);
+    const issues = result.error!.issues;
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({ code: 'invalid_value', path: ['location'] });
+    expect(issues[0]!.message).toMatch(/^`record` is not a place a `record:quick_actions` bar can be set to\./);
+    expect(issues[0]!.message).toContain("location: 'record_page'");
+  });
+
+  // The word stays legal where it means what it says: on an action's own
+  // `locations`. The narrowing is the bar's alone.
+  it('leaves `record` on the shared action-location enum untouched', () => {
+    expect(ACTION_LOCATIONS as readonly string[]).toContain('record');
+  });
+
+  // The narrowed copy rides the shared enum: the retired page-part words keep
+  // their own prescriptions, not the `record` one.
+  it('keeps the retired words\' own prescriptions on the bar', () => {
+    const message = messagesOf(RecordQuickActionsProps.safeParse({ location: 'record_header' }));
+    expect(message).toContain('`record_header` became `record_page`');
+    expect(message).not.toContain('is not a place a `record:quick_actions` bar');
   });
 });
 

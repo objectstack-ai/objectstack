@@ -908,7 +908,6 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.inspector.pageBlock.field.record:quick_actions.actionNames': '动作名称',
   'engine.inspector.pageBlock.placeholder.record:quick_actions.actionNames': '动作名称',
   'engine.inspector.pageBlock.field.record:quick_actions.location': '位置',
-  'engine.inspector.pageBlock.option.location.record': '记录 · 页面与行',
   'engine.inspector.pageBlock.option.location.record_page': '记录页',
   'engine.inspector.pageBlock.option.location.record_section': '记录分区',
   'engine.inspector.pageBlock.option.location.record_related': '记录关联列表',

@@ -860,19 +860,55 @@ export const ACTION_LOCATIONS = [
   'record_section',
 ] as const;
 
+// Only a spelling that USED to be legal gets a retirement message.
+// Telling the author of `globalnav` that their value "was removed" would
+// misinform, so everything else keeps zod's own enum error, which already
+// lists the legal locations. (`array_agg` / `crypto.hash` precedent.)
+// Named so that a narrowed copy of the enum keeps the same prescriptions.
+function retiredActionLocationMessage(input: unknown): string | undefined {
+  if (input === 'global_nav') return GLOBAL_NAV_RETIRED;
+  return typeof input === 'string' && Object.prototype.hasOwnProperty.call(PAGE_PART_LOCATIONS_RETIRED, input)
+    ? PAGE_PART_LOCATIONS_RETIRED[input]
+    : undefined;
+}
+
 export const ActionLocationSchema = z.enum(ACTION_LOCATIONS, {
-  // Only a spelling that USED to be legal gets a retirement message.
-  // Telling the author of `globalnav` that their value "was removed" would
-  // misinform, so everything else keeps zod's own enum error, which already
-  // lists the legal locations. (`array_agg` / `crypto.hash` precedent.)
-  error: (issue) => {
-    if (issue.input === 'global_nav') return GLOBAL_NAV_RETIRED;
-    return typeof issue.input === 'string' && Object.prototype.hasOwnProperty.call(PAGE_PART_LOCATIONS_RETIRED, issue.input)
-      ? PAGE_PART_LOCATIONS_RETIRED[issue.input]
-      : undefined;
-  },
+  error: (issue) => retiredActionLocationMessage(issue.input),
 });
 export type ActionLocation = z.input<typeof ActionLocationSchema>;
+
+const RECORD_IS_NO_QUICK_ACTIONS_LOCATION =
+  '`record` is not a place a `record:quick_actions` bar can be set to. On an action, `record` says what the '
+  + 'action acts on: one record, drawn on the record page and on each list row. A bar sits in one place and '
+  + 'draws that place\'s actions. On a record page write `location: \'record_page\'` (the bar\'s default, so '
+  + 'the key can be left out): it draws the record page\'s actions, the ones placed at `record` included. A '
+  + 'bar for another single place names it: `record_row`, `record_related`, `record_section` or `list`.';
+
+/**
+ * The places a `record:quick_actions` bar's own `location` can be set to:
+ * every {@link ACTION_LOCATIONS} word except `record` (maintainer ruling A,
+ * record 7251596106 on objectstack#38045).
+ *
+ * `record` answers "what does this action act on" — one record, on the record
+ * page AND on each list row (`RECORD_SURFACES` in `@object-ui/types`). A bar
+ * is in one place, so its question is "which place am I", and a two-place word
+ * is no answer to it: a bar at `record` matched only the actions that declare
+ * `record` literally, left out every `record_page` action and skipped the ⋯
+ * fold a bar at `record_page` applies. The bar at `record_page` already draws
+ * the actions placed at `record`, so nothing is lost by refusing the word.
+ *
+ * Derived from the shared enum with `.exclude()`, never a copy of its values:
+ * a location the vocabulary adds reaches the bar too, and the retired words
+ * keep their own prescriptions here. Studio's location dropdown for the bar is
+ * typed against {@link RecordQuickActionsLocation}, so it offers exactly this
+ * set. `record` on an action's own `locations` is untouched.
+ */
+export const RecordQuickActionsLocationSchema = ActionLocationSchema.exclude(['record'], {
+  error: (issue) => (issue.input === 'record'
+    ? RECORD_IS_NO_QUICK_ACTIONS_LOCATION
+    : retiredActionLocationMessage(issue.input)),
+});
+export type RecordQuickActionsLocation = z.input<typeof RecordQuickActionsLocationSchema>;
 
 /**
  * Tool category values for {@link ActionAiSchema.category}.
