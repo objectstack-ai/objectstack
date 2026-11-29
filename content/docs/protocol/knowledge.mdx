@@ -546,7 +546,8 @@ one that does not keeps receiving whole documents, and a `whole` document over
 the embedder's budget is removed and reported; and the index fingerprint of
 §3.6 — that every call carries one, that a write or a search under another
 is refused by code, a complete reindex as one build, and, for an adapter that
-keeps generations, the switch at the end of a build. `implements` declares the optional members, and the suite
+keeps generations, the switch at the end of a build; and, for an adapter that declares the optional
+`keywordLeg`, an unspaced Chinese question that ranks the passage holding its figure and words. `implements` declares the optional members, and the suite
 checks the declaration against the adapter. `./testing` is a test-only,
 ESM-only entry that imports `vitest`; nothing in the runtime entry reaches it.
 `knowledge-memory` runs it as the reference implementation; `knowledge-pgvector`
@@ -727,7 +728,9 @@ an exact scan.
   scan by cosine distance, so any width works — including a 3072-wide model —
   and a keyword leg on `to_tsvector('simple', content)` (a GIN expression
   index), a word of three characters or more as a phrase, a shorter term or
-  one in Han, kana or Hangul script by `ILIKE`. The organization filter, the
+  one in Han, kana or Hangul script as a substring (`LIKE` for a term without
+  a cased letter, `ILIKE` otherwise); a run of Han, kana or Hangul in the
+  query is cut into overlapping pieces of three characters and of two. The organization filter, the
   [record scope](#record-scope) and the metadata `filter` (equality per key)
   are one `WHERE`, run in both legs before either ranks.
   `queryPrefix` is put before every query before it is embedded, for a model
@@ -794,7 +797,9 @@ large source of one organization, through an approximate index.
   at most `topK`) before the service's re-check: a vector leg by cosine
   distance (an exact scan, or the approximate index below), and a keyword leg in a contentless FTS5 trigram index beside each
   passage table (kept in step by triggers), a term of three characters or
-  more as a quoted phrase, a shorter one by `LIKE`. The organization filter,
+  more as a quoted phrase, a shorter one by `LIKE`; a run of Han, kana or
+  Hangul in the query is cut into overlapping pieces of three characters and
+  of two. The organization filter,
   the [record scope](#record-scope) and the metadata `filter` (JSON equality
   per key) are one `WHERE`, run in both legs. Without the approximate index
   the vector leg reads every row in scope: 1,000 passages of 1,536 dimensions take 8.3 MB and a search about
