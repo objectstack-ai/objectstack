@@ -1,6 +1,6 @@
 ---
-'@objectstack/runtime': minor
-'@objectstack/cli': minor
+'@objectstack/runtime': patch
+'@objectstack/cli': patch
 '@objectstack/lint': minor
 '@objectstack/spec': minor
 ---
