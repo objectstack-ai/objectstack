@@ -1423,7 +1423,8 @@ const ACTION_BODY_WRITE_UNKNOWN_FIELD_EXPLANATION: RuleExplanation = {
   covers: 'why an undeclared field write is refused',
   paragraphs: [
     'An action body persists records only through `ctx.api`: ' +
-      '`ctx.api.object(NAME).insert({ … })`, or `.update({ id, … })` for one record. `ctx.api` is a scoped handle on ' +
+      '`ctx.api.object(NAME).insert({ … })`, `.update({ id, … })` for one record, `.upsert(…)` or ' +
+      '`.updateMany(…)`, the leaves the sandbox installs that carry fields. `ctx.api` is a scoped handle on ' +
       'the running engine, so the payload arrives as an ordinary CALLER write. An action\'s `ctx.input` ' +
       'is its params bag, validated against the action\'s own `params`, so it is never resolved against ' +
       'fields.',
@@ -1519,6 +1520,55 @@ const ACTION_BODY_WRITE_CAPABILITY_UNDECLARED_EXPLANATION: RuleExplanation = {
     'To fix it, add `\'api.write\'` to the action\'s `body.capabilities` (Studio\'s action inspector ' +
       'draws the list), or remove the write. A body `os build` lowers from a handler gets the grant ' +
       'inferred from the same shapes, so a handler is not refused by its own build.',
+  ],
+};
+
+/**
+ * [#37815] The two ids beside `action-body-write-capability-undeclared`: every
+ * other sandbox gate on an action body, and every gate on a hook body. One
+ * paragraph set, worded per kind.
+ */
+const BODY_GATES_PARAGRAPH =
+  'The sandbox gates these calls, each behind its own token: the `ctx.api.object(…)` read leaves (`find`, ' +
+  '`findOne`, `count`, `aggregate`) behind `api.read`, the write leaves behind `api.write`, ' +
+  '`ctx.api.transaction(…)` behind `api.transaction`, `ctx.log.debug|info|warn|error(…)` behind `log`, ' +
+  '`ctx.crypto.randomUUID()` behind `crypto.uuid`, `ctx.email.send(…)` behind `email.send` and ' +
+  '`ctx.activity.append(…)` behind `activity.append`. A call the body was not granted throws at the call site ' +
+  'with `403 INSUFFICIENT_PRIVILEGES`.';
+const BODY_GATES_READING =
+  'The rule reads the body\'s source with comments, strings and template literals blanked, and finds a gated ' +
+  'call on the `ctx` member itself (with `?.` allowed), on a local bound once to it (`const log = ctx.log`, or ' +
+  '`log` destructured from `ctx`), or, for the `ctx.api.object(…)` leaves, on a handle bound once to ' +
+  '`.object(…)`. It does not parse or run the body: the runtime save door may load no parser. A call spelled ' +
+  'another way is not found, which leaves the author where the sandbox would.';
+
+const ACTION_BODY_CAPABILITY_UNDECLARED_EXPLANATION: RuleExplanation = {
+  rule: 'action-body-capability-undeclared',
+  covers: 'the grant a script action body\'s gated calls need, other than its writes',
+  paragraphs: [
+    'A script action body runs in the QuickJS sandbox with only the capabilities its `body.capabilities` ' +
+      'lists (none by default). ' + BODY_GATES_PARAGRAPH + ' The action answers that refusal every time it ' +
+      'reaches the call. A write without `api.write` has its own id, `action-body-write-capability-undeclared`.',
+    BODY_GATES_READING,
+    'To fix it, add the token the message names to the action\'s `body.capabilities` (Studio\'s action ' +
+      'inspector draws the list), or remove the call.',
+  ],
+};
+
+const HOOK_BODY_CAPABILITY_UNDECLARED_EXPLANATION: RuleExplanation = {
+  rule: 'hook-body-capability-undeclared',
+  covers: 'the grant a hook body\'s gated calls need',
+  paragraphs: [
+    'A hook body runs in the same QuickJS sandbox as an action body, with only the capabilities its ' +
+      '`body.capabilities` lists (none by default). ' + BODY_GATES_PARAGRAPH + ' A hook body also has ' +
+      '`ctx.title(FIELD)`, which reads the related record and needs `api.read`; `ctx.title()` with no argument ' +
+      'needs no token. Under the hook\'s default `onError: \'abort\'` the refusal aborts the write that ran it.',
+    BODY_GATES_READING,
+    'To fix it, add the token the message names to the hook\'s `body.capabilities`, or remove the call. A hook ' +
+      'body is never granted `email.send`, because a message cannot be taken back if the write that runs the ' +
+      'hook rolls back: remove the `ctx.email.send` call and send the mail from an action, a job or a flow. A ' +
+      'hook the build lowered from an inline `handler` is reported at `handler`: the build grants it only the ' +
+      'tokens it infers from the handler\'s calls, so write the hook\'s `body` with the grant instead.',
   ],
 };
 
@@ -7331,6 +7381,8 @@ export const RULE_EXPLANATIONS: Readonly<Record<string, RuleExplanation>> = Obje
   [ACTION_BODY_SOURCE_UNPARSEABLE_EXPLANATION.rule]: ACTION_BODY_SOURCE_UNPARSEABLE_EXPLANATION,
   [ACTION_BODY_DOES_NOT_COMPILE_EXPLANATION.rule]: ACTION_BODY_DOES_NOT_COMPILE_EXPLANATION,
   [ACTION_BODY_WRITE_CAPABILITY_UNDECLARED_EXPLANATION.rule]: ACTION_BODY_WRITE_CAPABILITY_UNDECLARED_EXPLANATION,
+  [ACTION_BODY_CAPABILITY_UNDECLARED_EXPLANATION.rule]: ACTION_BODY_CAPABILITY_UNDECLARED_EXPLANATION,
+  [HOOK_BODY_CAPABILITY_UNDECLARED_EXPLANATION.rule]: HOOK_BODY_CAPABILITY_UNDECLARED_EXPLANATION,
   [SEED_RECORD_UNKNOWN_FIELD_EXPLANATION.rule]: SEED_RECORD_UNKNOWN_FIELD_EXPLANATION,
   [LIST_VIEW_KANBAN_GROUP_FIELD_UNCATEGORICAL_EXPLANATION.rule]: LIST_VIEW_KANBAN_GROUP_FIELD_UNCATEGORICAL_EXPLANATION,
   [LIST_VIEW_FILTER_FIELD_VIRTUAL_EXPLANATION.rule]: LIST_VIEW_FILTER_FIELD_VIRTUAL_EXPLANATION,
