@@ -85,13 +85,16 @@ my-app/
 ├── README.md
 ├── AGENTS.md                    # conventions for coding agents
 └── src/
-    ├── objects/                 # companies and contacts: the platform's
-    │   ├── index.ts             # Starter app, as source
+    ├── objects/                 # companies, contacts and help articles:
+    │   ├── index.ts             # the platform's Starter app, as source
     │   ├── company.object.ts
-    │   └── contact.object.ts
-    ├── views/                   # a grid and a board for each
-    ├── apps/main.app.ts         # the menu: companies, contacts, and the
-    │                            # platform's tasks and notes
+    │   ├── contact.object.ts
+    │   └── article.object.ts
+    ├── views/                   # a grid and a board for companies and
+    │                            # contacts, a grid for articles
+    ├── data/                    # the seed: sample help articles
+    ├── apps/main.app.ts         # the menu: companies, contacts, articles,
+    │                            # and the platform's tasks and notes
     ├── actions/index.ts         # an empty barrel for each directory
     ├── flows/index.ts           # `objectstack generate` writes into,
     ├── dashboards/index.ts      # already wired into objectstack.config.ts

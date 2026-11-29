@@ -282,10 +282,12 @@ thing to check.
 
 What it does **not** touch is what the `blank` template scaffolded in step 1:
 the companies and contacts (`src/objects/company.object.ts` and
-`contact.object.ts`, seven fields each). Nothing asked for them to go, so they
-stay in the project — which is why the counts below read **three** objects and
-**eighteen** fields, not one and four. Delete them once the ticket object has
-replaced them and the same run reports `1 Objects  4 Fields`.
+`contact.object.ts`, seven fields each) and the help articles
+(`article.object.ts`, four fields, with its view and sample articles). Nothing
+asked for them to go, so they stay in the project — which is why the counts
+below read **four** objects and **twenty-two** fields, not one and four. Delete
+them once the ticket object has replaced them and the same run reports
+`1 Objects  4 Fields`.
 
 This is the same metadata that powers the REST API, the Console UI, **and the MCP
 tools exposed to AI** — define it once, and ObjectStack derives the rest.
@@ -347,8 +349,8 @@ Once it's clean:
 
   Support Desk v0.1.0
 
-  Data: 3 Objects  18 Fields
-  UI: 1 Apps  3 Views  1 Actions
+  Data: 4 Objects  22 Fields
+  UI: 1 Apps  4 Views  1 Actions
   Logic: 0 Flows
   Security: 0 Positions  0 Permissions
   Runtime: 3 plugins
