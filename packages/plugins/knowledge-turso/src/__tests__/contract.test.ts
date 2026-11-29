@@ -27,6 +27,7 @@ for (const kind of ['memory', 'file'] as const) {
         generations: true,
         scope: true,
         dropSource: true,
+        keywordLeg: true,
       },
     });
   });
