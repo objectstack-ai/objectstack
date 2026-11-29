@@ -1604,7 +1604,7 @@ export function AutomationsPillar({
                         section,
                         onSectionChange: setFlowSection,
                         onProblemsChange: setProblemTally,
-                        published: current && publishedFlowNames ? publishedFlowNames.has(current.name) : undefined,
+                        published: flowPublished,
                         // objectstack#34818 — in the right slot, Debug draws the simulator there.
                         debugTarget: inSlot && section === 'debug' ? slot.propsTarget : null,
                       }}
