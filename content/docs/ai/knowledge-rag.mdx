@@ -119,8 +119,9 @@ export default defineStack({
 
 Retrieval is a plain service call — no AI runtime required. Resolve the `knowledge`
 service and call `search`. Hits are re-checked against the caller's
-`ExecutionContext` (RLS), sorted by score, and capped at `topK` before they come
-back. Because the re-check runs after ranking, for a caller other than the
+`ExecutionContext` (RLS), sorted by score, re-ordered for the caller when their
+source declares an [order for the asker](#ordering-hits-for-the-asker), and
+capped at `topK` before they come back. Because the re-check runs after ranking, for a caller other than the
 system identity the service asks each source for more hits than `topK`,
 and asks once more when too few records survive, so a caller who may read few of
 the matching records still gets up to `topK` hits
@@ -178,6 +179,34 @@ Protocol, adapters, embedder, and `KnowledgeService.search` — is open, so you 
 `search_knowledge` tool, which the MCP door serves wherever the knowledge service is
 installed ([Connect an MCP Client](/docs/ai/connect-mcp)).
 </Callout>
+
+### Ordering hits for the asker
+
+A source can put the hits related to the person asking first, without
+filtering any out: "the policies of my own company first, then the group's".
+Declare `affinity` on the source, naming fields it lists in `metadataFields`:
+
+```ts
+source: {
+  kind: 'object',
+  object: 'policy',
+  content: ['title', 'body'],
+  metadataFields: ['business_unit', 'owner'],
+  affinity: [
+    { field: 'business_unit', caller: 'business_unit', mode: 'nearest' }, // own unit, then each parent, then the rest
+    { field: 'owner', caller: 'user', mode: 'boost', places: 3 },        // an owned policy passes up to 3 others
+  ],
+},
+```
+
+The platform reads who is asking from the search's own identity (the user, and
+their primary business unit with its parents up to the root, as far as they may
+read them), so no tool argument and no model supplies it. Only that source's
+hits move, by position: each keeps the `score` its store answered, nothing is
+dropped, and a source without `affinity` answers exactly as before. `places` is
+a whole number from 1 to 20, and a source declares at most one `nearest`. The
+rules, and every refusal, are in
+[the protocol](/docs/protocol/knowledge#ordering-for-the-asker).
 
 ## Searching inside chosen records
 

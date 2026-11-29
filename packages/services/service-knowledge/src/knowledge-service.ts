@@ -52,6 +52,7 @@ import {
   declaredFields,
   documentTitleField,
   documentUnitRefusalText,
+  affinityTargetRefusalText,
   type KnowledgeAdmissionDeps,
   type KnowledgeFieldSecurity,
   type KnowledgeSourceAdmission,
@@ -4370,6 +4371,31 @@ export class KnowledgeService implements IKnowledgeService {
           `${named}: ${documentUnitRefusalText(object, documentBy, unit)}${wording.thenAgain}.`,
           documentBy,
         );
+      }
+    }
+
+    // [`source.affinity`] An entry whose field does not point at the object
+    // its caller fact names would match nothing: a permanent mistake, judged
+    // on the object's definition alone. A field not listed in
+    // `metadataFields` is left to the parse, which names that fix.
+    const affinity = (declared as { affinity?: unknown }).affinity;
+    if (Array.isArray(affinity) && affinity.length > 0) {
+      let schema: unknown;
+      try {
+        const deps = this.admissionDeps(engine);
+        schema = deps.isObjectPackageDisabled(object) ? undefined : deps.readSchema(object);
+      } catch (err) {
+        this.reportGateFailure(object, err instanceof Error ? err : new Error(String(err)));
+        return unavailable(operatorText(err));
+      }
+      if (schema !== undefined) {
+        for (const [i, entry] of affinity.entries()) {
+          if (entry === null || typeof entry !== 'object') continue;
+          const field = (entry as { field?: unknown }).field;
+          if (typeof field !== 'string' || !objSource.metadataFields?.includes(field)) continue;
+          const text = affinityTargetRefusalText(object, schema, entry as { field?: unknown; caller?: unknown }, i);
+          if (text !== undefined) return refuse(400, 'VALIDATION_ERROR', `${named}: ${text}${wording.thenAgain}.`, field);
+        }
       }
     }
 
