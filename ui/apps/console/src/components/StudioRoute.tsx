@@ -216,7 +216,7 @@ function StudioEntry() {
  * entry gate: a refused principal never mounts this element.
  *
  * The entry is the package's IDENTITY — its id, and `href` its bare route,
- * which lands on its object list — and no label: a reader labels it from the
+ * which lands on its 概览 Overview (`/studio/PKG/overview`) — and no label: a reader labels it from the
  * package list it loads (objectui#11678's shape). Keyed on the package, not the
  * page, so moving between pages of one package leaves the list as it is,
  * and the provider writes nothing. The package-less scope (`~org`) and the
