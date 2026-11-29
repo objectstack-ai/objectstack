@@ -2684,7 +2684,7 @@ export class KnowledgeService implements IKnowledgeService {
   /** The caller facts of one search ({@link affinityOrderFor}). */
   private async affinityFactsOf(ctx: ExecutionContext, declaring: readonly KnowledgeSource[]): Promise<AffinityCallerFacts> {
     const engine = this.options.dataEngine;
-    if (ctx.isSystem === true || engine === undefined) return NO_AFFINITY_FACTS;
+    if (engine === undefined) return NO_AFFINITY_FACTS;
     try {
       return await resolveAffinityFacts(ctx, async (object, id, fields) => {
         const rows = (await engine.find(object, {

@@ -578,5 +578,8 @@ export type KnowledgeSource = z.input<typeof KnowledgeSourceSchema>;
 /** Post-parse shape of {@link KnowledgeSource} — defaults applied (ADR-0122). */
 export type KnowledgeSourceParsed = z.infer<typeof KnowledgeSourceSchema>;
 export type KnowledgeAffinityCaller = z.input<typeof KnowledgeAffinityCallerSchema>;
+export type KnowledgeAffinityCallerParsed = z.infer<typeof KnowledgeAffinityCallerSchema>;
 export type KnowledgeAffinityMode = z.input<typeof KnowledgeAffinityModeSchema>;
+export type KnowledgeAffinityModeParsed = z.infer<typeof KnowledgeAffinityModeSchema>;
 export type KnowledgeAffinityEntry = z.input<typeof KnowledgeAffinityEntrySchema>;
+export type KnowledgeAffinityEntryParsed = z.infer<typeof KnowledgeAffinityEntrySchema>;
