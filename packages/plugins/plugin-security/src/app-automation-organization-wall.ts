@@ -57,10 +57,10 @@
  *   refused, a read's is narrowed to what the wall admits. The engine asks
  *   the check only for keys beyond the scope it itself projects for the
  *   caller (its active organization, or under `group` its memberships), so a
- *   bag inside that scope passes. Where no verdict is worked out for the
- *   operation (a caller with an active organization, whose wall the engine
- *   already projects), a bag beyond it is judged against the caller's active
- *   organization;
+ *   bag inside that scope passes. A bag beyond it, or one that clears a key,
+ *   is judged against the verdict where one is worked out, and against the
+ *   caller's active organization alone where none is (a caller with an
+ *   active organization, whose wall the engine already projects);
  * - a caller the wall DENIES — no active organization under `isolated`, an
  *   empty membership set under `group`, a person outside every organization
  *   under `single` (ADR-0093 D8.1, as amended) — reads nothing (zero rows, no
