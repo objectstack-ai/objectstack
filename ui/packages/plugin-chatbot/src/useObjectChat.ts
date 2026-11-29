@@ -516,8 +516,9 @@ const warnedApprovalWithoutEnvelope = new Set<string>();
  * whether that is a producer bug worth telling the author about.
  *
  * ⛔ It is NOT, when the invocation carries a `pendingActionId`: an ObjectStack
- * HITL approval is carried by that id and by the `{ status: 'pending_approval' }`
- * tool result, never by the chat runtime's own envelope, and
+ * HITL approval is carried by that id and by the pending tool result
+ * (`pending_confirmation`, or `pending_approval` in a stored conversation, both
+ * read by `detectPendingApproval`), never by the chat runtime's own envelope, and
  * `mapMessages.extractToolInvocations` RE-PROMOTES the state from that same
  * result on the way back out. So the approval card survives the round trip
  * through the derived arm, and there is nothing to report.

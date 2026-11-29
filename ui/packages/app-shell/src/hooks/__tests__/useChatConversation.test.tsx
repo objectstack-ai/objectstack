@@ -1428,13 +1428,16 @@ describe('sanitizeChatMessagesForCache — a pending approval survives the cache
     return throughLocalStorage(sanitizeChatMessagesForCache([live]));
   }
 
-  it('re-mints the MINIMAL pending envelope into the cached tool part', () => {
+  it('re-mints the MINIMAL current pending answer into the cached tool part', () => {
     const toolPart = cacheTheLiveApproval()[0]?.parts.find(
       (p) => p.type === 'tool-action_delete_task',
     );
+    // The CURRENT answer (`ActionConfirmationPending`), whichever answer the
+    // live result carried: the retired `pending_approval` literal is read,
+    // never written.
     expect(toolPart?.output).toEqual({
-      status: 'pending_approval',
-      pendingActionId: PENDING_ACTION_ID,
+      status: 'pending_confirmation',
+      pendingId: PENDING_ACTION_ID,
     });
     // Leanness: the operator-facing prose and the proposed arguments are NOT
     // re-serialized into the cache.
@@ -1452,6 +1455,64 @@ describe('sanitizeChatMessagesForCache — a pending approval survives the cache
   it('restores a message useHitlInChat can index, and Approve reaches the pending action', async () => {
     const restored = hydratedMessagesToChatMessages(cacheTheLiveApproval());
 
+    const { urls, decision } = await pressApprove(restored);
+    expect(urls).toEqual([`${API_BASE}/pending-actions/${PENDING_ACTION_ID}/approve`]);
+    expect(decision?.state).toBe('success');
+  });
+
+  it('restores an entry an earlier writer cached with the old pending_approval answer', async () => {
+    // What the writer before the answer moved re-minted into `output`: the
+    // retired literal with `pendingActionId`. That writer also wrote the id as
+    // a part key; it is left out here on purpose, so what is proven is the one
+    // recogniser reading the stored answer, not the cache-side fallback beside
+    // it. Approve still reaches the item.
+    const oldEntry: HydratedUIMessage[] = [
+      {
+        id: 'a1',
+        role: 'assistant',
+        parts: [
+          { type: 'text', text: 'This needs your approval.' },
+          {
+            type: 'tool-action_delete_task',
+            toolCallId: 'tc-approve',
+            toolName: 'action_delete_task',
+            state: 'approval-requested',
+            output: { status: 'pending_approval', pendingActionId: PENDING_ACTION_ID },
+          },
+        ],
+      },
+    ];
+    const restored = hydratedMessagesToChatMessages(throughLocalStorage(oldEntry));
+    expect(restored[0]?.toolInvocations?.[0]?.pendingActionId).toBe(PENDING_ACTION_ID);
+
+    const { urls, decision } = await pressApprove(restored);
+    expect(urls).toEqual([`${API_BASE}/pending-actions/${PENDING_ACTION_ID}/approve`]);
+    expect(decision?.state).toBe('success');
+  });
+
+  it('round-trips a live pending_confirmation answer through the cache to Approve', async () => {
+    const live = uiMessageToChatMessage({
+      ...liveUiMessage,
+      parts: liveUiMessage.parts.map((p) =>
+        'output' in p
+          ? {
+              ...p,
+              output: {
+                status: 'pending_confirmation',
+                pendingId: PENDING_ACTION_ID,
+                message: 'A confirmation was sent to you.',
+                actionName: 'delete_task',
+              },
+            }
+          : p,
+      ),
+    });
+    expect(live.toolInvocations?.[0]?.pendingActionId).toBe(PENDING_ACTION_ID);
+    expect(live.toolInvocations?.[0]?.state).toBe('approval-requested');
+
+    const restored = hydratedMessagesToChatMessages(
+      throughLocalStorage(sanitizeChatMessagesForCache([live])),
+    );
     const { urls, decision } = await pressApprove(restored);
     expect(urls).toEqual([`${API_BASE}/pending-actions/${PENDING_ACTION_ID}/approve`]);
     expect(decision?.state).toBe('success');
