@@ -914,14 +914,14 @@ export const CEILINGS = new Map([
   // `references/examples-objects.md` § Object Extension Model; the rule list `main` trimmed is
   // the routing table here). 8983 bytes on this tree, whose stamp line is 27 bytes: 8956 priced.
   //   ceil(($(wc -c < skills/objectstack-data/SKILL.md) - 27) / 4) == ceil(8956 / 4)
-  // 2239 -> 2223 (#37405, ADR-0163): LOWERED to the measurement. The first bullet of
+  // 2239 -> 2224 (#37405, ADR-0163): LOWERED to the measurement. The first bullet of
   // `## Conditional Field Rules` keeps its trap (the value is dropped, the write is not
-  // refused) and routes the choice of lock to `rules/validation.md` § Locking a Field in
-  // place of the clause on which writers `readonly: true` binds, which that section now
-  // carries. 8983 -> 8918 bytes (8956 -> 8891 priced), -65, -> 2223 tokens, pinned AT the
-  // measurement.
-  //   ceil(($(wc -c < skills/objectstack-data/SKILL.md) - 27) / 4) == ceil(8891 / 4)
-  ['skills/objectstack-data/SKILL.md', 2223],
+  // refused, a declarative action's included) and routes the choice of lock to
+  // `rules/validation.md` § Locking a Field in place of the clause on which writers
+  // `readonly: true` binds, which that section now carries. 8983 -> 8923 bytes (8956 ->
+  // 8896 priced), -60, -> 2224 tokens, pinned AT the measurement.
+  //   ceil(($(wc -c < skills/objectstack-data/SKILL.md) - 27) / 4) == ceil(8896 / 4)
+  ['skills/objectstack-data/SKILL.md', 2224],
   // 5997 -> 6008 (the formula skills follow-ups of PRs #34443 and #34447): the
   // `label(record.f)` row teaches a multi-select (`multiple: true`) reading each
   // selected label in stored order, joined with `, `, and the built-ins line
@@ -1745,10 +1745,10 @@ export const CEILINGS = new Map([
   // Rules become one pointer at the new section, which says the same once (and corrects their
   // claim that an import is a system-context write); § Conditional Validation loses its first
   // example and the lead-in of the second, whose `when` / `then` / `otherwise` rule shows
-  // everything the first did. -1035 bytes cut, +2621 added: 13861 -> 15447 bytes (+1586) ->
+  // everything the first did. -1035 bytes cut, +2622 added: 13861 -> 15448 bytes (+1587) ->
   // 3862 tokens, no headroom to absorb any of it, ceiling +396, the measured remainder, pinned
   // AT the measurement. Raise path 「A:先削重复,余额按实测提高」 (ruling record 6513306068).
-  //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(15447 / 4)
+  //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(15448 / 4)
   ['skills/objectstack-data/rules/validation.md', 3862],
 
   // objectstack-platform

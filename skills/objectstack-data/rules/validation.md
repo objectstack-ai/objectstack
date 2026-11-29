@@ -371,9 +371,9 @@ editable and the save succeeds without its change (logged); a formula reads
 
 Two questions pick the key: who is kept out, and when.
 
-| | Every non-system write | Only a person editing at the console |
+| | Every write | Only a person at the console |
 |:--|:--|:--|
-| Always | `readonly: true` | `uiReadonly: true` |
+| Always | `readonly: true` (system writes pass) | `uiReadonly: true` |
 | While a `record.*` predicate is TRUE | `readonlyWhen` | `uiReadonlyWhen` |
 
 <!-- os:check -->
@@ -410,7 +410,7 @@ export const SalesOrder = ObjectSchema.create({
 - **Right column, the hand lock: forms, inline edit, grid cells and board or
   calendar drags do not offer the field, and every write still lands**,
   judged by the validations (a `state_machine` on `status`). Under `readonly`
-  the Confirm action's own write would be dropped. Not security: whoever may
+  a declarative Confirm's write would be dropped. Not security: whoever may
   edit the record can write the field through the API.
 - A console create leaves a `uiReadonly` field out: the record takes its
   `defaultValue`, and a `required` field without one fails the create.
