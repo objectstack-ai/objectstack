@@ -57,7 +57,12 @@ const PANEL = {
   columns: [{ name: 'qty', label: 'Qty' }, { name: 'note', label: 'Note' }],
 } as any;
 
-function mount(status: string, note: Record<string, unknown> = {}, parentSchema: unknown = PARENT_SCHEMA) {
+function mount(
+  status: string,
+  note: Record<string, unknown> = {},
+  parentSchema: unknown = PARENT_SCHEMA,
+  opts: { rowLoaded?: boolean; panel?: Record<string, unknown> } = {},
+) {
   const ds = {
     getObjectSchema: vi.fn(async (obj: string) => (obj === CHILD ? childSchema(note) : null)),
     find: vi.fn().mockResolvedValue({ data: [LINE] }),
@@ -70,11 +75,11 @@ function mount(status: string, note: Record<string, unknown> = {}, parentSchema:
       <RecordContextProvider
         objectName={PARENT}
         recordId="SO1"
-        data={{ id: 'SO1', ref: 'SO-1', status }}
+        data={opts.rowLoaded === false ? undefined : { id: 'SO1', ref: 'SO-1', status }}
         objectSchema={parentSchema}
         dataSource={ds as any}
       >
-        <LineItemsPanel schema={PANEL} />
+        <LineItemsPanel schema={{ ...PANEL, ...opts.panel }} />
       </RecordContextProvider>
     </SchemaRendererProvider>,
   );
@@ -127,6 +132,20 @@ describe("LineItemsPanel: the parent object's uiReadonlyWhen hand-locks the reco
     expect(qtyCell().disabled).toBe(false);
     expect(noteCell().disabled).toBe(false);
     expect(offered()).toEqual({ add: true, duplicate: true, remove: true, reorder: true });
+  });
+
+  it('a parent row the record context has not loaded yet locks the lines (the hand lock fails closed)', async () => {
+    const ds = mount('draft', {}, PARENT_SCHEMA, { rowLoaded: false });
+    await lineLoaded(ds);
+    await waitFor(() => expect(qtyCell().disabled).toBe(true));
+    expect(offered()).toEqual({ add: false, duplicate: false, remove: false, reorder: false });
+  });
+
+  it("CONTROL: a panel bound to another parent than the record context's is not judged by that record", async () => {
+    const ds = mount('confirmed', {}, PARENT_SCHEMA, { panel: { parentObject: PARENT, parentId: 'SO2' } });
+    await lineLoaded(ds);
+    expect(qtyCell().disabled).toBe(false);
+    expect(offered().add).toBe(true);
   });
 
   it('CONTROL: a parent object that declares no uiReadonlyWhen leaves the lines open', async () => {

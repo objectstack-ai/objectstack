@@ -82,6 +82,11 @@ const offered = () => ({
 
 const qtyCell = () => screen.getByDisplayValue('3') as HTMLInputElement;
 const noteCell = () => screen.getByDisplayValue('gift wrap') as HTMLInputElement;
+/** Whether an input a person can type in holds the note. */
+const noteOpen = () => {
+  const input = screen.queryByDisplayValue('gift wrap') as HTMLInputElement | null;
+  return input !== null && !input.disabled;
+};
 const lineLoaded = () => waitFor(() => expect(screen.getByDisplayValue('3')).toBeTruthy());
 
 describe("RecordBodyTableEditor: the parent object's uiReadonlyWhen hand-locks the edit state's lines (objectstack#38521)", () => {
@@ -105,7 +110,9 @@ describe("RecordBodyTableEditor: the parent object's uiReadonlyWhen hand-locks t
     mount('confirmed', { uiReadonly: true });
     await lineLoaded();
     await waitFor(() => expect(qtyCell().disabled).toBe(true));
-    expect(noteCell().disabled).toBe(true);
+    // The derived columns never list a `uiReadonly: true` child field
+    // (`deriveInlineGridColumns`), so the note is drawn in no input at all.
+    expect(noteOpen()).toBe(false);
   });
 
   it('CONTROL: while the parent predicate does not hold, the lines are edited as before', async () => {
