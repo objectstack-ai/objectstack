@@ -73,7 +73,7 @@ import {
   Source,
 } from './elements/sources';
 import { detectPackageRemovedResult } from './mapMessages';
-import { AnswerSourceBlock } from './AnswerSource';
+import { AnswerSourceBlock, type AnswerSourceBlockProps } from './AnswerSource';
 import { RecordCitations } from './RecordCitations';
 import { DraftReviewCard } from './chat/DraftReviewCard';
 import type {
@@ -136,6 +136,72 @@ function formatMessageProps(role: ChatbotEnhancedMessage['role']): MessageProps[
   // The vendored Message only knows user/assistant — render system as assistant
   // (FloatingChatbotProvider already renders system messages inline elsewhere).
   return role === 'user' ? 'user' : 'assistant';
+}
+
+/**
+ * objectstack#38457 — a finished assistant turn with no body: no showable
+ * prose (empty, whitespace or the persisted `(called …)` placeholder), no
+ * chart, no question, no record citations, no draft review. The conversation
+ * store persists each step of one answer as its own assistant row, so a
+ * reloaded answer arrives as several of these in a row — steps of ONE answer,
+ * not separate replies. A streaming turn never counts: it is still becoming
+ * its final shape, and regrouping it mid-stream would remount it.
+ */
+function isBodylessStepTurn(
+  message: ChatbotEnhancedMessage,
+  questionsByMessage: ReadonlyMap<string, unknown>,
+): boolean {
+  if (message.role !== 'assistant' || message.streaming) return false;
+  const text = message.content.trim();
+  if (text.length > 0 && !isToolCallPlaceholder(message.content)) return false;
+  return (
+    !message.charts?.length &&
+    !questionsByMessage.has(message.id) &&
+    !message.recordCitations &&
+    !message.draftReview
+  );
+}
+
+type MessageSegment =
+  | { kind: 'message'; message: ChatbotEnhancedMessage }
+  | { kind: 'steps'; messages: ChatbotEnhancedMessage[] };
+
+/**
+ * objectstack#38457 — the conversation in render order, with every run of two
+ * or more ADJACENT step turns folded into one `steps` segment. Any other
+ * message — a user turn, or an assistant turn with a body — ends the run, so a
+ * step group never reaches across turns. A lone step turn stays a plain
+ * message.
+ */
+function segmentStepTurns(
+  messages: readonly ChatbotEnhancedMessage[],
+  isStep: (message: ChatbotEnhancedMessage) => boolean,
+): MessageSegment[] {
+  const segments: MessageSegment[] = [];
+  let run: ChatbotEnhancedMessage[] = [];
+  const flush = () => {
+    if (run.length > 1) segments.push({ kind: 'steps', messages: run });
+    else if (run.length === 1) segments.push({ kind: 'message', message: run[0] });
+    run = [];
+  };
+  for (const message of messages) {
+    if (isStep(message)) {
+      run.push(message);
+      continue;
+    }
+    flush();
+    segments.push({ kind: 'message', message });
+  }
+  flush();
+  return segments;
+}
+
+/** A message's lifted answer sources, one per tool that answered one, in call order. */
+function answerSourcesOf(message: ChatbotEnhancedMessage): AnswerSourceBlockProps['sources'] {
+  if (message.role === 'user') return [];
+  return (message.toolInvocations ?? []).flatMap((tool) =>
+    tool.answerSource ? [{ key: tool.toolCallId, source: tool.answerSource }] : [],
+  );
 }
 
 const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
@@ -653,89 +719,14 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
       recordHandoffOpenLabel,
     };
 
-    return (
-      <div
-        ref={ref}
-        className={cn(
-          // The plain surface is a size container: its gutters follow the
-          // width the chat is GIVEN (a ~420px dock or a full page), never the
-          // viewport — see PLAIN_SURFACE_GUTTER.
-          isPlainSurface
-            ? '@container flex min-h-0 flex-col overflow-hidden bg-background'
-            : 'flex min-h-0 flex-col overflow-hidden rounded-lg border bg-background',
-          className
-        )}
-        style={{ maxHeight }}
-        {...props}
-      >
-        {onClear && !hideClearBar && messages.length > 0 && (
-          <div
-            className={cn(
-              'flex items-center justify-end px-4 py-2',
-              isPlainSurface ? 'bg-background' : 'border-b bg-muted/30',
-            )}
-          >
-            <button
-              type="button"
-              onClick={onClear}
-              className="text-xs text-muted-foreground hover:text-foreground transition-colors"
-            >
-              {L.clear}
-            </button>
-          </div>
-        )}
-
-        {headerSlot ? (
-          <div className={cn('shrink-0', !isPlainSurface && 'border-b bg-background/50')}>
-            {headerSlot}
-          </div>
-        ) : null}
-
-        <Conversation className="flex-1 min-h-0" contextRef={stickToBottomRef}>
-          <ConversationContent
-            className={cn(
-              'space-y-4',
-              isPlainSurface
-                ? cn('mx-auto w-full max-w-2xl py-8', PLAIN_SURFACE_GUTTER)
-                : 'px-4 py-3',
-            )}
-          >
-            {messages.length === 0 && renderEmptyState ? (
-              <div data-testid="chat-empty-state-host">{renderEmptyState(emptyStateActions)}</div>
-            ) : messages.length === 0 ? (
-              <ConversationEmptyState className="gap-3 px-0 py-8">
-                <div className="flex size-9 items-center justify-center rounded-md bg-muted/70 text-muted-foreground">
-                  {assistantAvatarUrl ? (
-                    <img
-                      src={assistantAvatarUrl}
-                      alt=""
-                      className="size-full rounded-md object-cover"
-                    />
-                  ) : (
-                    <Bot className="size-4" />
-                  )}
-                </div>
-                <div className="w-full max-w-full space-y-1">
-                  <h3 className="text-sm font-medium text-foreground/90 break-words">{L.emptyTitle}</h3>
-                  <p className="text-sm text-muted-foreground break-words">
-                    {L.emptyDescription}
-                  </p>
-                </div>
-                {suggestions && suggestions.length > 0 ? (
-                  <div className="flex w-full max-w-full flex-wrap justify-center gap-2">
-                    {suggestions.map((s) => (
-                      <Suggestion
-                        key={s}
-                        className="h-auto min-h-8 min-w-0 max-w-full whitespace-normal break-words rounded-full border-border/60 bg-background/80 px-3 py-1 text-left text-xs font-medium text-foreground/90 shadow-none hover:bg-muted/60"
-                        suggestion={s}
-                        onClick={handleSuggestionClick}
-                      />
-                    ))}
-                  </div>
-                ) : null}
-              </ConversationEmptyState>
-            ) : (
-              messages.map((message) => {
+    // One message of the conversation. `answerSources` is what its
+    // 「计算方式」 block draws: its own sources, or — inside a step group
+    // (objectstack#38457) — none on the earlier steps and the whole group's on
+    // the last.
+    const renderMessage = (
+      message: ChatbotEnhancedMessage,
+      answerSources: AnswerSourceBlockProps['sources'],
+    ) => {
                 const isUser = message.role === 'user';
                 // objectstack#30223 — the follow-up turn `useHitlInChat` sends
                 // the model after 确认 / 取消 is not the person's words, so it
@@ -916,13 +907,7 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                         </RecordLinkContext.Provider>
                       ) : null}
                       {!isUser ? (
-                        <AnswerSourceBlock
-                          sources={tools.flatMap((tool) =>
-                            tool.answerSource
-                              ? [{ key: tool.toolCallId, source: tool.answerSource }]
-                              : [],
-                          )}
-                        />
+                        <AnswerSourceBlock sources={answerSources} />
                       ) : null}
                       {/* ADR-0160 D9 — the records the answer rests on. */}
                       {!isUser && message.recordCitations ? (
@@ -1000,7 +985,116 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                     </div>
                   </Message>
                 );
-              })
+    };
+    const isStepTurn = (message: ChatbotEnhancedMessage) =>
+      isBodylessStepTurn(message, questionsByMessage);
+
+    return (
+      <div
+        ref={ref}
+        className={cn(
+          // The plain surface is a size container: its gutters follow the
+          // width the chat is GIVEN (a ~420px dock or a full page), never the
+          // viewport — see PLAIN_SURFACE_GUTTER.
+          isPlainSurface
+            ? '@container flex min-h-0 flex-col overflow-hidden bg-background'
+            : 'flex min-h-0 flex-col overflow-hidden rounded-lg border bg-background',
+          className
+        )}
+        style={{ maxHeight }}
+        {...props}
+      >
+        {onClear && !hideClearBar && messages.length > 0 && (
+          <div
+            className={cn(
+              'flex items-center justify-end px-4 py-2',
+              isPlainSurface ? 'bg-background' : 'border-b bg-muted/30',
+            )}
+          >
+            <button
+              type="button"
+              onClick={onClear}
+              className="text-xs text-muted-foreground hover:text-foreground transition-colors"
+            >
+              {L.clear}
+            </button>
+          </div>
+        )}
+
+        {headerSlot ? (
+          <div className={cn('shrink-0', !isPlainSurface && 'border-b bg-background/50')}>
+            {headerSlot}
+          </div>
+        ) : null}
+
+        <Conversation className="flex-1 min-h-0" contextRef={stickToBottomRef}>
+          <ConversationContent
+            className={cn(
+              'space-y-4',
+              isPlainSurface
+                ? cn('mx-auto w-full max-w-2xl py-8', PLAIN_SURFACE_GUTTER)
+                : 'px-4 py-3',
+            )}
+          >
+            {messages.length === 0 && renderEmptyState ? (
+              <div data-testid="chat-empty-state-host">{renderEmptyState(emptyStateActions)}</div>
+            ) : messages.length === 0 ? (
+              <ConversationEmptyState className="gap-3 px-0 py-8">
+                <div className="flex size-9 items-center justify-center rounded-md bg-muted/70 text-muted-foreground">
+                  {assistantAvatarUrl ? (
+                    <img
+                      src={assistantAvatarUrl}
+                      alt=""
+                      className="size-full rounded-md object-cover"
+                    />
+                  ) : (
+                    <Bot className="size-4" />
+                  )}
+                </div>
+                <div className="w-full max-w-full space-y-1">
+                  <h3 className="text-sm font-medium text-foreground/90 break-words">{L.emptyTitle}</h3>
+                  <p className="text-sm text-muted-foreground break-words">
+                    {L.emptyDescription}
+                  </p>
+                </div>
+                {suggestions && suggestions.length > 0 ? (
+                  <div className="flex w-full max-w-full flex-wrap justify-center gap-2">
+                    {suggestions.map((s) => (
+                      <Suggestion
+                        key={s}
+                        className="h-auto min-h-8 min-w-0 max-w-full whitespace-normal break-words rounded-full border-border/60 bg-background/80 px-3 py-1 text-left text-xs font-medium text-foreground/90 shadow-none hover:bg-muted/60"
+                        suggestion={s}
+                        onClick={handleSuggestionClick}
+                      />
+                    ))}
+                  </div>
+                ) : null}
+              </ConversationEmptyState>
+            ) : (
+              segmentStepTurns(messages, isStepTurn).map((segment) =>
+                segment.kind === 'message' ? (
+                  renderMessage(segment.message, answerSourcesOf(segment.message))
+                ) : (
+                  // objectstack#38457 — one answer's body-less step turns, drawn
+                  // as ONE child of the conversation: the turn gap
+                  // (`ConversationContent`'s gap and spacing) separates turns,
+                  // and inside the group the steps sit at the in-message
+                  // spacing. The group's 「计算方式」 is drawn once, under its
+                  // last step, carrying every step's sources in call order.
+                  <div
+                    key={`step-group-${segment.messages[0].id}`}
+                    data-testid="assistant-step-group"
+                    className="flex flex-col gap-2"
+                  >
+                    {segment.messages.map((message, i, group) =>
+                      renderMessage(
+                        message,
+                        i === group.length - 1 ? group.flatMap(answerSourcesOf) : [],
+                      ),
+                    )}
+                  </div>
+                ),
+              )
             )}
             {isLoading && !messages.some((message) => message.streaming) ? (
               <AssistantThinkingMessage
