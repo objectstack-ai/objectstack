@@ -456,7 +456,8 @@ describe('authoring-rule registry wiring (#4409)', () => {
       expect(runtimeAuthoringRulesFor('flow').map((r) => r.name)).toContain('validateApprovalApprovers');
       expect(runtimeAuthoringRulesFor('flow').map((r) => r.name)).toContain('validateStackExpressions');
       // A type nobody gated returns nothing rather than everything.
-      expect(runtimeAuthoringRulesFor('translation')).toEqual([]);
+      // (`doc`: `translation` held this place until #38623 crossed it.)
+      expect(runtimeAuthoringRulesFor('doc')).toEqual([]);
     });
 
     // ── #7220: a rule FAMILY crosses this wall together, or not at all ──
