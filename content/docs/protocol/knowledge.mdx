@@ -188,6 +188,18 @@ the knowledge service and the deployment's store, exactly as
 in `PLATFORM_CAPABILITY_PROVIDERS`). A host that mounts
 `KnowledgeServicePlugin` itself keeps its own, and the runtime adds no store.
 
+**Mounted is not enabled** (ADR-0161 K8, the dated note on item 12). A service
+the runtime mounted (`runtimeComposed` on the plugin) reads once, at
+`kernel:bootstrapped`, whether an embedder is available and whether the
+deployment's store is mounted. Without both, every source is held, whichever
+store it names: loaded and listed, never built, synced, reconciled or searched;
+no `search_knowledge` definition is handed out; `search`, `rebuildSource` and
+`reindexSource` answer `503 SERVICE_UNAVAILABLE` naming the missing half; a
+removed source keeps its index, and no store is called. The boot logs one line,
+`info` when only a shipped source mounted the service and nothing was saved,
+`warn` otherwise, and never refuses to start. A change takes effect at the next
+restart. A host-mounted service is not read this way and serves from the start.
+
 #### How a source is loaded
 
 The knowledge service reads the published `knowledge_source` items when it
@@ -1270,7 +1282,9 @@ handled at the source rather than after the fact
 For every object a source projects, the plugin registers an ADR-0057
 **reap guard** with the lifecycle service. The sweep hands the guard the
 candidate rows before deleting them; the guard deletes each row's document and
-returns the ids it confirms. Rows it does not confirm stay put. The guarded
+returns the ids it confirms. Rows it does not confirm stay put. A service the runtime mounted registers
+no guard until the boot reads it as enabled (above): a held service guards
+nothing and calls no store, so the sweep deletes its rows on time. The guarded
 set follows the sources: a source added after boot for an object with no
 guard gets one when it is loaded, so a reaped row of that object is
 de-indexed too.
