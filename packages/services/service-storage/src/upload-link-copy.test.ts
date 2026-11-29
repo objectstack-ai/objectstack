@@ -127,6 +127,24 @@ describe('#32712 — the upload-link page\'s sentences', () => {
       .toBe('上传被拒绝：Amount must be positive.');
   });
 
+  /**
+   * [ADR-0162 D8] The door gains a closed-state sentence beside the approval
+   * one, in every language it carries. Choosing between the two by the lock
+   * read's reason lands with the one lock read (Execution item 2), so the code
+   * still answers the approval sentence: this pins the table, not a selection.
+   */
+  it('carries a closed-state sentence in every language, not the approval one, and RECORD_LOCKED still reads the approval one', () => {
+    for (const tag of PLATFORM_LOCALE_TAGS) {
+      const copy = UPLOAD_LINK_COPY[copyLocaleOf(tag)!];
+      expect(copy.recordClosed.trim(), tag).not.toBe('');
+      expect(copy.recordClosed, tag).not.toBe(copy.recordLocked);
+      expect(uploadLinkRefusalText(copy, 409, 'RECORD_LOCKED', 'producer text'), tag).toBe(copy.recordLocked);
+    }
+    expect(Object.keys(UPLOAD_LINK_COPY).sort()).toEqual(
+      [...new Set(PLATFORM_LOCALE_TAGS.map((tag) => copyLocaleOf(tag)!))].sort(),
+    );
+  });
+
   it('writes the expiry in the page\'s language, in UTC and saying so', () => {
     const at = '2026-11-12T21:54:00.000Z';
     expect(formatUploadLinkExpiry(UPLOAD_LINK_COPY['zh-CN'], at)).toBe('2026年11月12日 UTC 21:54');

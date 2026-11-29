@@ -699,6 +699,101 @@ describe('operation message catalog — the record-lock refusal', () => {
 });
 
 /**
+ * [ADR-0162 D8] The engine's closed-state lock (`409 RECORD_LOCKED`): one wire
+ * code with the pending lock, its own two sentence families. The emitter is
+ * pinned on a real engine in `packages/qa/dogfood/test/closed-state-refusal-sentence.test.ts`,
+ * and on the wire in `packages/qa/dogfood/test/closed-state-refusal-wire.dogfood.test.ts`.
+ */
+describe('operation message catalog — the closed-state refusal (ADR-0162 D8)', () => {
+  /** The four forms, the placeholder contract of `record_locked*`, key for key. */
+  const RECORD = {
+    record_closed: ['{{object}}', '{{title}}'],
+    record_closed_untitled: ['{{object}}'],
+    record_closed_unlabeled: ['{{title}}'],
+    record_closed_opaque: [],
+  } as const;
+  /** The delete refused for what it would also remove. */
+  const DELETE = {
+    record_closed_delete_blocked: ['{{object}}', '{{title}}', '{{blockingObject}}'],
+    record_closed_delete_blocked_untitled: ['{{object}}', '{{blockingObject}}'],
+    record_closed_delete_blocked_opaque: [],
+  } as const;
+  const ALL = { ...RECORD, ...DELETE };
+  const PENDING_TWIN: Record<keyof typeof RECORD, string> = {
+    record_closed: 'record_locked',
+    record_closed_untitled: 'record_locked_untitled',
+    record_closed_unlabeled: 'record_locked_unlabeled',
+    record_closed_opaque: 'record_locked_opaque',
+  };
+
+  it('every locale the catalog carries defines all seven, each with exactly its own placeholders', () => {
+    const locales = Object.keys(BUILTIN_OPERATION_MESSAGES);
+    expect(locales).toEqual(expect.arrayContaining(['en', 'zh-CN', 'ja-JP', 'es-ES']));
+    for (const [locale, catalog] of Object.entries(BUILTIN_OPERATION_MESSAGES)) {
+      for (const [key, placeholders] of Object.entries(ALL)) {
+        expect(catalog[key], `${locale} defines ${key}`).toBeTypeOf('string');
+        expect(catalog[key].match(/\{\{\w+\}\}/g) ?? [], `${locale}.${key}`).toEqual([...placeholders]);
+      }
+    }
+  });
+
+  it('is translated: no locale but en repeats the English sentence', () => {
+    for (const locale of Object.keys(BUILTIN_OPERATION_MESSAGES).filter((l) => l !== 'en')) {
+      for (const key of Object.keys(ALL)) {
+        expect(BUILTIN_OPERATION_MESSAGES[locale][key], `${locale}.${key}`).not.toBe(BUILTIN_OPERATION_MESSAGES.en[key]);
+      }
+    }
+  });
+
+  it('is not the pending lock\'s sentence in any form or locale: a closed document has no approval to wait for', () => {
+    for (const [locale, catalog] of Object.entries(BUILTIN_OPERATION_MESSAGES)) {
+      for (const [key, twin] of Object.entries(PENDING_TWIN)) {
+        expect(catalog[key], `${locale}.${key}`).not.toBe(catalog[twin]);
+      }
+      for (const key of Object.keys(ALL)) {
+        // The pending lock's own word for its cause, per locale.
+        expect(catalog[key], `${locale}.${key}`).not.toMatch(/approval|审批|承認|aprobación/i);
+      }
+    }
+  });
+
+  it('carries no wire code, metadata key or API vocabulary in any form or locale', () => {
+    for (const [locale, catalog] of Object.entries(BUILTIN_OPERATION_MESSAGES)) {
+      for (const key of Object.keys(ALL)) {
+        expect(catalog[key], `${locale}.${key}`).not.toMatch(/RECORD_LOCKED|closedStates|master_detail|_id\b|cascade/i);
+      }
+    }
+  });
+
+  it('says something different from every other key, in every locale', () => {
+    for (const [locale, catalog] of Object.entries(BUILTIN_OPERATION_MESSAGES)) {
+      for (const key of Object.keys(ALL)) {
+        const others = Object.entries(catalog).filter(([k]) => k !== key).map(([, v]) => v);
+        expect(others, `${locale}.${key}`).not.toContain(catalog[key]);
+      }
+    }
+  });
+
+  it('renders the caller locale with the labels and title it is given, and falls back to en for a locale the catalog lacks', () => {
+    const zh = renderOperationMessage({ messageKey: 'record_closed', params: { object: '发票', title: 'INV-0042' } }, { locale: 'zh-CN' });
+    expect(zh).toBe(BUILTIN_OPERATION_MESSAGES['zh-CN'].record_closed.replace('{{object}}', '发票').replace('{{title}}', 'INV-0042'));
+    const ja = renderOperationMessage(
+      { messageKey: 'record_closed_delete_blocked_untitled', params: { object: '取引先', blockingObject: '請求書' } },
+      { locale: 'ja' },
+    );
+    expect(ja).toBe(BUILTIN_OPERATION_MESSAGES['ja-JP'].record_closed_delete_blocked_untitled.replace('{{object}}', '取引先').replace('{{blockingObject}}', '請求書'));
+    expect(renderOperationMessage({ messageKey: 'record_closed_opaque' }, { locale: 'de-DE' })).toBe(BUILTIN_OPERATION_MESSAGES.en.record_closed_opaque);
+  });
+
+  it('a deployment translation override wins, under the shared `errors.` address, and a title is printed as written', () => {
+    const translate = (k: string) => (k === operationMessageTranslationKey('record_closed') ? '{{object}}《{{title}}》已归档' : k);
+    const title = 'Q{{object}}';
+    expect(renderOperationMessage({ messageKey: 'record_closed', params: { object: '发票', title } }, { locale: 'zh-CN', translate }))
+      .toBe(`发票《${title}》已归档`);
+  });
+});
+
+/**
  * #34699 — the user's half of three platform refusals whose `message` stays the
  * developer sentence: the by-id not-found, the filter-oracle guard and the
  * delegated-administration scope refusal.
