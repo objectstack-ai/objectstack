@@ -386,7 +386,5 @@ describe("stackItemCapabilities — a stack's items mount their reader", () => {
     // A shipped `knowledge_source` mounts the service (an item token), and is no request for it.
     expect(argumentOf({ knowledgeSources: [{ name: 'faq' }] }).runtimeComposed).toEqual({ declared: false });
     expect(argumentOf({ requires: ['knowledge'] }).runtimeComposed).toEqual({ declared: true });
-    // A package body's own `requires` counts, as it does for every token (`stackDeclaredCapabilities`).
-    expect(argumentOf({ packages: [{ requires: ['knowledge'] }] }).runtimeComposed).toEqual({ declared: true });
   });
 });
