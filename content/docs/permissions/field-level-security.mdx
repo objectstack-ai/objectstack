@@ -209,10 +209,12 @@ vote, with the sets that cast it.
   "read": { "channel": "other_set_row", "sets": ["finance"] } }
 ```
 
-View All and Modify All never appear: they cast no field vote. A field the
-caller cannot read or edit has no `read` or `edit` entry, whether a row hides
-it, a capability gate closes it, or it is served only through its masking
-rule. When a field one held set hides is readable through another set, the
+View All and Modify All never appear: they cast no field vote. `read` or
+`edit` is present only where the field merge kept that vote open. A field a
+row hides or locks, or a capability gate closes, has no entry on that axis,
+and a field served only through its masking rule has no `read` entry. Whether
+the object grant allows the operation at all is the `object_crud` layer's
+answer. When a field one held set hides is readable through another set, the
 layer's `detail` names the field and that set. To close it, remove the
 re-opening row or `viewAllFields` bit, or move a sensitive field behind its
 own `requiredPermissions`.

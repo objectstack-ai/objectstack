@@ -2360,6 +2360,20 @@ describe('explainAccess — fls names the channel that opened each field', () =>
     expect(byField.f).toEqual({ field: 'f' });
   });
 
+  it('a field served only through a gate-less masking rule gets no read channel (the detail calls it PARTIALLY masked)', async () => {
+    const opener = PermissionSetSchema.parse({
+      name: 'finance',
+      objects: { [OBJ]: { allowRead: true } },
+      fields: { [`${OBJ}.f`]: { readable: true, editable: true } },
+    });
+    const { fls, byField } = await channelsOf([opener], {
+      getPartialMaskRules: async () => ({ f: 'email' as any }),
+    });
+    expect(fls.detail).toContain('PARTIALLY masked');
+    expect(byField.f?.read).toBeUndefined();
+    expect(byField.f?.edit).toEqual({ channel: 'own_row', sets: ['finance'] });
+  });
+
   it('a field capability gate the principal lacks closes the field: the opening row is not reported', async () => {
     const opener = PermissionSetSchema.parse({
       name: 'finance',

@@ -15,6 +15,6 @@ The `fls` layer of the access explanation (`/api/v1/security/explain`, `ISecurit
 - `view_all_fields`: no row opens it and a set's `viewAllFields` bit casts the read vote (read only, never an edit channel);
 - `default`: no held set names the field, so it follows the object grant.
 
-View All and Modify All are not channels: they cast no field vote. A field the caller cannot read or edit carries no `read` or `edit` entry. When a field one held set hides is readable through another set, the layer's `detail` names the field and that set.
+View All and Modify All are not channels: they cast no field vote. `read` / `edit` is present only where the field merge kept that vote open: a field a row hides or locks, a capability gate closes, or the delegator closes carries no entry on that axis, and a field served only through its masking rule carries no `read` entry. Whether the object grant allows the operation is the `object_crud` layer's answer. When a field one held set hides is readable through another set, the layer's `detail` names the field and that set.
 
 The explanation is read-only: enforcement is unchanged. Existing consumers keep parsing, because the key is optional. `PermissionEvaluator.fieldVoteSources(object, sets)` (`@objectstack/plugin-security`) is the vote source the explanation reads: the sets behind each field vote, from the same vote functions the field merge uses.

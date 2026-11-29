@@ -1214,10 +1214,13 @@ type FieldChannelEntry = NonNullable<ExplainLayer['fieldChannels']>[number];
  * [Field-axis split, ruling of record 6912661484] The `fls` layer's
  * `fieldChannels`: per field, which channel cast the winning read and edit
  * vote. The DECISION is `mask` (the enforcement mask, field capability gates
- * folded in and, under ADR-0090 D10, intersected with the delegator's) and
- * `hidden` (what step 4 deletes); `sources` (the principal's own sets,
- * `PermissionEvaluator.fieldVoteSources`) only names who cast the vote the
- * mask kept. A field the mask closes gets no channel on that axis.
+ * folded in and, under ADR-0090 D10, intersected with the delegator's),
+ * `hidden` (what step 4 deletes) and `partial` (the fields served only through
+ * their masking rule, `deps.getPartialMaskRules`); `sources` (the principal's
+ * own sets, `PermissionEvaluator.fieldVoteSources`) only names who cast the
+ * vote the mask kept. A field the mask closes gets no channel on that axis,
+ * and a partially masked field gets no read channel: its value is not served
+ * whole, so no vote opened it.
  *
  * A row vote outranks the `viewAllFields` vote in the naming (the explicit
  * row is the more specific answer); `other_set_row` is a row vote while
@@ -1229,16 +1232,19 @@ function fieldChannelsOf(
   sources: Record<string, FieldVoteSources>,
   mask: Record<string, { readable?: boolean; editable?: boolean }>,
   hidden: ReadonlySet<string>,
+  partial: ReadonlySet<string>,
   schemaFields: readonly string[],
 ): FieldChannelEntry[] {
   const names = [
     ...schemaFields,
-    ...[...new Set([...Object.keys(mask), ...Object.keys(sources), ...hidden])].filter((f) => !schemaFields.includes(f)).sort(),
+    ...[...new Set([...Object.keys(mask), ...Object.keys(sources), ...hidden, ...partial])]
+      .filter((f) => !schemaFields.includes(f))
+      .sort(),
   ];
   return names.map((field) => {
     const src = sources[field];
     const entry: FieldChannelEntry = { field };
-    if (mask[field]?.readable !== false && !hidden.has(field)) {
+    if (mask[field]?.readable !== false && !hidden.has(field) && !partial.has(field)) {
       entry.read = !src
         ? { channel: 'default' }
         : src.readers.length > 0
@@ -3408,6 +3414,7 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
     deps.evaluator.fieldVoteSources(object, sets),
     mask,
     new Set(hidden),
+    new Set(partial),
     Object.keys(schema?.fields ?? {}),
   );
   const reopened = fieldChannels.filter(
