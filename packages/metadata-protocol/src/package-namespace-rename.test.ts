@@ -323,3 +323,102 @@ describe('planNamespaceRename — a copied capability, and every grant and requi
     });
 });
 
+
+describe('planNamespaceRename — a flow name follows the flow, at every site that calls it (#38595)', () => {
+    const subflow = (name: string, calls: string) => ({
+        name, label: name, type: 'autolaunched',
+        nodes: [
+            { id: 'start', type: 'start', label: 'Start' },
+            { id: 'call', type: 'subflow', label: 'Call', config: { flowName: calls } },
+        ],
+        edges: [{ id: 'e1', source: 'start', target: 'call' }],
+    });
+    const flowItems: NamespaceRenameItem[] = [
+        ...items,
+        { type: 'flow', name: 'crm_parent', body: subflow('crm_parent', 'crm_child') },
+        { type: 'flow', name: 'crm_child', body: { name: 'crm_child', label: 'Child', type: 'autolaunched', nodes: [], edges: [] } },
+        // The prefix swap keeps a flow without the source prefix, so nothing names it anew.
+        { type: 'flow', name: 'bare_child', body: { name: 'bare_child', label: 'Bare', type: 'autolaunched', nodes: [], edges: [] } },
+    ];
+    const plan = (targetNamespace = 'crm2', list = flowItems) => planNamespaceRename({
+        sourcePackageId: 'com.example.crm', sourceNamespace: 'crm', targetNamespace, items: list, retryVerb: 'install',
+    });
+    const itemOf = (out: unknown) => (out as { item: any }).item;
+
+    it('a subflow step\'s `config.flowName` naming a package flow takes that flow\'s copy name', () => {
+        const rename = plan();
+        expect(rename.copyName('flow', 'crm_child')).toBe('crm2_child');
+        const parent = itemOf(rename.rewrite('flow', 'crm_parent', flowItems[3]!.body));
+        expect(parent.name).toBe('crm2_parent');
+        expect(parent.nodes[1].config.flowName).toBe('crm2_child');
+        // The edge's `target` is a node id, not a flow: it is never a flow site.
+        expect(parent.edges[0]).toEqual({ id: 'e1', source: 'start', target: 'call' });
+    });
+
+    it('CONTROL: a flow the package does not hold keeps its name, and so does one the prefix swap keeps', () => {
+        const rename = plan();
+        expect(itemOf(rename.rewrite('flow', 'crm_parent', subflow('crm_parent', 'other_flow'))).nodes[1].config.flowName)
+            .toBe('other_flow');
+        expect(itemOf(rename.rewrite('flow', 'crm_parent', subflow('crm_parent', 'bare_child'))).nodes[1].config.flowName)
+            .toBe('bare_child');
+        // Never a substring: a name that merely contains a renamed flow's is another name.
+        expect(itemOf(rename.rewrite('flow', 'crm_parent', subflow('crm_parent', 'crm_child_v2'))).nodes[1].config.flowName)
+            .toBe('crm_child_v2');
+    });
+
+    it('a flow action\'s `target` follows the flow; a `target` beside any other executor does not (CONTROL)', () => {
+        const rename = plan();
+        const flowAction = itemOf(rename.rewrite('action', 'crm_run_child', {
+            name: 'crm_run_child', objectName: 'crm_lead', type: 'flow', target: 'crm_child',
+        }));
+        expect(flowAction).toMatchObject({ name: 'crm2_run_child', objectName: 'crm2_lead', type: 'flow', target: 'crm2_child' });
+        for (const type of ['modal', 'script', 'api']) {
+            const other = itemOf(rename.rewrite('action', 'crm_open_child', {
+                name: 'crm_open_child', objectName: 'crm_lead', type, target: 'crm_child',
+            }));
+            expect(other.target).toBe('crm_child');
+        }
+    });
+
+    it('the same `target` rule holds wherever an action sits: an object\'s actions, an API endpoint, a page action block', () => {
+        const rename = plan();
+        const object = itemOf(rename.rewrite('object', 'crm_lead', {
+            name: 'crm_lead', fields: {}, actions: [{ name: 'run', type: 'flow', target: 'crm_child' }, { name: 'open', type: 'modal', target: 'crm_child' }],
+        }));
+        expect(object.actions.map((a: any) => a.target)).toEqual(['crm2_child', 'crm_child']);
+        const api = itemOf(rename.rewrite('api', 'crm_run', { name: 'crm_run', path: '/api/v1/apps/crm/run', method: 'POST', type: 'flow', target: 'crm_child' }));
+        expect(api.target).toBe('crm2_child');
+        // On a page block `type` is the component, so the executor is `actionType`.
+        const page = itemOf(rename.rewrite('page', 'crm_home', {
+            name: 'crm_home',
+            regions: [{ components: [
+                { type: 'action:button', properties: { label: 'Run', actionType: 'flow', target: 'crm_child' } },
+                { type: 'action:button', properties: { label: 'Go', actionType: 'url', target: '/crm_child' } },
+            ] }],
+        }));
+        expect(page.regions[0].components.map((c: any) => c.properties.target)).toEqual(['crm2_child', '/crm_child']);
+    });
+
+    it('a translation\'s `flows` keys follow the flows — the index\'s second flow site', () => {
+        const rename = plan();
+        const bundle = itemOf(rename.rewrite('translation', 'crm_en', {
+            name: 'crm_en', locale: 'en', flows: { crm_child: { label: 'Child' }, other_flow: { label: 'Other' } },
+        }));
+        expect(bundle.flows).toEqual({ crm2_child: { label: 'Child' }, other_flow: { label: 'Other' } });
+    });
+
+    it('a renamed flow name meeting one the item already holds there is refused, never merged — as for an object', () => {
+        const out = plan().rewrite('translation', 'crm_en', {
+            name: 'crm_en', locale: 'en', flows: { crm_child: { label: 'Child' }, crm2_child: { label: 'Copy' } },
+        });
+        expect((out as { refusal: string }).refusal).toMatch(
+            /^Translation 'crm_en' is not copied: its `flows` key 'crm_child' follows the copied flow to 'crm2_child', a key it already holds there/,
+        );
+    });
+
+    it('CONTROL: a copy that keeps the source namespace renames no flow and rewrites no call', () => {
+        const rename = plan('crm');
+        expect(rename.copyName('flow', 'crm_child')).toBe('crm_child');
+        expect(itemOf(rename.rewrite('flow', 'crm_parent', flowItems[3]!.body)).nodes[1].config.flowName).toBe('crm_child');
+    });
+});
