@@ -11,8 +11,8 @@ import * as UI from '@objectstack/spec/ui';
 // below (a 'group' entry with children nests them) rather than a second app,
 // and give it a list view — `objectstack generate view OBJECT` writes one.
 //
-// The menu is the platform's Starter app's: this project's companies and
-// contacts, then the platform's tasks and notes. Tasks and notes are the
+// The menu is the platform's Starter app's: this project's companies,
+// contacts and help articles, then the platform's tasks and notes. Tasks and notes are the
 // platform objects `sys_task` and `sys_note`, which every environment carries;
 // this project declares no copy of them, so a task or a note can be about any
 // record without changing who may see that record. No entry carries a label:
@@ -23,6 +23,7 @@ const mainApp: UI.App = {
   navigation: [
     { id: 'nav_companies', type: 'object', objectName: 'blank_company', icon: 'building-2' },
     { id: 'nav_contacts', type: 'object', objectName: 'blank_contact', icon: 'contact' },
+    { id: 'nav_articles', type: 'object', objectName: 'blank_article', icon: 'book-open' },
     // `requiresObject` names the object again because `defineStack` refuses a
     // menu entry for an object the stack does not declare unless the entry
     // says the object comes from elsewhere — here, the platform.

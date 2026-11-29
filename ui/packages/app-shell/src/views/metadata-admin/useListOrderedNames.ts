@@ -34,6 +34,7 @@ import { holdersOfName, servedHolderOf } from './permission-set-holder.js';
 import { usePackageCustomizations } from '../studio-design/CustomizationMark.js';
 import { customizationMarkOf, customizationTotal } from '../studio-design/customizationMarks.js';
 import { classifyProvenance } from './ResourceListPage.js';
+import { isPackageLessItem } from '../studio-design/studioScope.js';
 import { useListChangedAt } from './listChangedAt.js';
 import { useInSetupApp } from '../../console/setupApp.js';
 import { studioListSource, studioSourceKind } from './studioListSource.js';
@@ -101,6 +102,8 @@ export function useListOrderedNames(type: string): ListOrderedNames {
   const locale = useMetadataLocale();
   const activePackage = envScope ? null : host ? host.packageId : urlPackage;
   const unscoped = envScope || activePackage === null;
+  // objectstack#38150 — the cross-package leg (`ResourceListPage`'s `allLeg`) offers "Loose".
+  const looseOffered = !!host && host.packageId === null && !envScope;
   const pairId = React.useMemo(() => {
     if (!host?.packageId || envScope) return null;
     const pair = customizationPackageId(host.packageId);
@@ -185,6 +188,8 @@ export function useListOrderedNames(type: string): ListOrderedNames {
       label: (row) => (typeof row.item.label === 'string' ? row.item.label : undefined),
       matches: (row, query) => matchesQuery(row.item, query, searchKey.split('\n')),
       source: (row) => (studioList ? studioListSource(studioSourceKind(row.source, markOf(row))) : row.source),
+      // objectstack#38150 — the list offers "Loose" on the area's cross-package leg alone.
+      ...(looseOffered ? { loose: (row: Row) => isPackageLessItem(row.item) } : {}),
       changedAt: (row) => changedAt?.[String(row.item[primaryKey] ?? '')],
       ...(customizedOffered && !studioList ? { customized: (row: Row) => markOf(row) !== null } : {}),
       ...(envScope && hasCatalogActivation(type)
@@ -201,5 +206,5 @@ export function useListOrderedNames(type: string): ListOrderedNames {
     };
     return { status: 'ready', names: orderedListNames(scoped, state, read, locale), fromList };
     // Keyed on the config members read, never on `config`, rebuilt every render.
-  }, [rows, changedAt, type, locale, state, fromList, customizations, needsLedger, ledger, envScope, unscoped, activePackage, pairId, primaryKey, listFilter, bundleMemberField, searchKey, studioList]);
+  }, [rows, changedAt, type, locale, state, fromList, customizations, needsLedger, ledger, envScope, unscoped, activePackage, pairId, primaryKey, listFilter, bundleMemberField, searchKey, studioList, looseOffered]);
 }

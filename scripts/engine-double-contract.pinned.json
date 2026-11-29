@@ -157,6 +157,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/mcp/src/mcp-knowledge-tools.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/mcp/src/mcp-stdio-tools.test.ts",
       "verb": "delete",
       "pinned": 1

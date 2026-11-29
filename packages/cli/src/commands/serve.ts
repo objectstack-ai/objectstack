@@ -4738,7 +4738,7 @@ export default class Serve extends Command {
             // plugin-auth's manifest into their own one-app packages. Register
             // each after AuthPlugin (best-effort; skipped if not installed).
             // NOTE: @objectstack/studio is intentionally NOT default-loaded — the
-            // console ships a dedicated Studio surface at /_console/studio/<pkg>/<pillar>,
+            // console ships a dedicated Studio surface at /_console/studio/<pkg>,
             // so Studio no longer needs to exist as a navigable app tile.
             for (const [appPkg, factory] of [
               ['@objectstack/setup', 'createSetupAppPlugin'],

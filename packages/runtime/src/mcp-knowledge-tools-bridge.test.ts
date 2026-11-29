@@ -19,6 +19,7 @@ import { describe, it, expect, vi } from 'vitest';
 // Paid during collection, not inside a clocked case: the dispatcher reaches
 // `standalone-stack.ts`, whose function body `import()`s it (`scripts/check-test-source-alias.mjs`).
 import '@objectstack/metadata';
+import { KnowledgeService } from '@objectstack/service-knowledge';
 import { HttpDispatcher } from './http-dispatcher.js';
 import { buildMcpBridge, resolveMcpKnowledgeToolsService, type McpKnowledgeToolsService } from './domains/mcp.js';
 
@@ -72,6 +73,23 @@ describe('[ADR-0149 D2] the MCP bridge\'s knowledge members', () => {
         const input = { query: 'refund window', sourceIds: ['policy_clauses'] };
         await bridge.searchKnowledge(input);
         expect(executor.searchKnowledge).toHaveBeenCalledWith(input, EC);
+    });
+
+    it('[ADR-0161 K8, note on item 12] over a runtime-composed service: no definition until it is read enabled, none while held', () => {
+        const { ctx, deps } = harness();
+        const serviceOf = () =>
+            new KnowledgeService({ enabledByConfiguration: true, logger: { warn: () => undefined, debug: () => undefined } });
+        const held = serviceOf();
+        const bridge = buildMcpBridge(deps, ctx, { knowledgeTools: held });
+        // Read at each listing: an unsettled service hands out none, a held one none either.
+        expect(bridge.knowledgeToolDefinitions()).toEqual([]);
+        held.settleEnablement({ store: 'turso' });
+        expect(bridge.knowledgeToolDefinitions()).toEqual([]);
+        const enabled = serviceOf();
+        enabled.settleEnablement(undefined);
+        expect(buildMcpBridge(deps, ctx, { knowledgeTools: enabled }).knowledgeToolDefinitions().map((d: { name: string }) => d.name)).toEqual([
+            'search_knowledge',
+        ]);
     });
 });
 
