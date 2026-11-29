@@ -95,18 +95,18 @@ describe('app-starter — installed as a starter, menu, uninstall', () => {
     // The copy is a writable package of its own, beside the package id.
     base = install.body?.data?.targetPackageId;
 
-    app = await call('GET', '/meta/app/starter_app');
-    companies = await call('GET', '/data/starter_company');
-    contacts = await call('GET', '/data/starter_contact');
+    app = await call('GET', '/meta/app/biz_app');
+    companies = await call('GET', '/data/biz_company');
+    contacts = await call('GET', '/data/biz_contact');
 
     task = await call('POST', '/data/sys_task', { title: 'Call Northwind about the renewal' });
     note = await call('POST', '/data/sys_note', { title: 'Northwind visit', body: 'Met the purchasing team.' });
 
     uninstall = await call('DELETE', `/packages/${base}`);
 
-    after.company = await call('GET', '/meta/object/starter_company');
-    after.contact = await call('GET', '/meta/object/starter_contact');
-    after.app = await call('GET', '/meta/app/starter_app');
+    after.company = await call('GET', '/meta/object/biz_company');
+    after.contact = await call('GET', '/meta/object/biz_contact');
+    after.app = await call('GET', '/meta/app/biz_app');
     after.task = await call('GET', `/data/sys_task/${unwrap(task)?.id}`);
     after.note = await call('GET', `/data/sys_note/${unwrap(note)?.id}`);
   }, 180_000);
@@ -132,8 +132,8 @@ describe('app-starter — installed as a starter, menu, uninstall', () => {
     const objectEntries = (unwrap(app)?.navigation ?? [])
       .filter((n: any) => n.type === 'object')
       .map((n: any) => n.objectName);
-    expect(objectEntries).toEqual(['starter_company', 'starter_contact', 'sys_task', 'sys_note']);
-    expect((stack.objects ?? []).map((o) => o.name).sort()).toEqual(['starter_company', 'starter_contact']);
+    expect(objectEntries).toEqual(['biz_company', 'biz_contact', 'sys_task', 'sys_note']);
+    expect((stack.objects ?? []).map((o) => o.name).sort()).toEqual(['biz_company', 'biz_contact']);
   });
 
   it('precondition: a task and a note were written before the uninstall', () => {

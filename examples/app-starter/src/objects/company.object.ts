@@ -6,7 +6,7 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * A company the organization works with — a customer, a prospect, a supplier
  * or a partner.
  *
- * The API names carry the package namespace (`starter_`), so a tenant that
+ * The API names carry the package namespace (`biz_`), so a tenant that
  * installs this starter beside a CRM package keeps both: the CRM's own account
  * and contact objects use other names.
  *
@@ -14,7 +14,7 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * `owner_id` column, set to the creator on insert.
  */
 export const Company = ObjectSchema.create({
-  name: 'starter_company',
+  name: 'biz_company',
   // Shared inside the organization: a starter workspace where everyone sees
   // every company. An organization that wants owner-only records changes this
   // after it installs the starter.
@@ -78,6 +78,6 @@ export const Company = ObjectSchema.create({
 
   // The company's record page lists its contacts.
   relatedLists: [
-    { list: 'starter_contact', columns: ['name', 'title', 'email', 'phone'] },
+    { list: 'biz_contact', columns: ['name', 'title', 'email', 'phone'] },
   ],
 });
