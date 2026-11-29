@@ -20,11 +20,11 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-11-29T05:46:36Z",
-  "updated_at": "2026-11-29T07:00:05Z",
+  "updated_at": "2026-11-29T10:24:58Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38489",
   "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5mzSTSPADAvwapnhxr\n\nFiling gate: ② seat split. Source: #38413 point 3 (\"The sync state record (#37736) shows the backlog while it drains, so 'search is behind' is visible to an administrator\"), split out by seat repo:objectstack#5 on the dev's report 7251433810 (out-of-scope finding 1). #38413 delivers points 1 and 2 (batch consume, ruling A record 7250307515; backlog reconcile) and a global waiting count that is now exact; the per-source display needs a stored counter, which is this card. Child of epic #37000.\nGrading: area:ai · Feature · p3 (#38413's points 1–2 carry the throughput; this is visibility) · reach: administrators of deployments that bulk-import into a record-sourced knowledge source · evidence: read in the dev report 7251433810 and in `packages/services/service-knowledge/src/knowledge-sync-state.ts` on main (PR #38460 merged as 4bc5a0cd).\n\n## 维护者速读\n\n- 做什么：知识源的同步状态里显示「这个来源还有多少条记录排队等同步」，管理员能看出检索落后了多少、还要多久追上。\n- 为什么单立：#38413 解决了大批量导入的同步速度（成批消费、积压时改做一次对账），但按来源显示积压需要在同步状态里存一个按来源的计数，是另一块改动。\n- 影响：只加状态显示，不改同步行为；约 1 个 PR。\n- 要你做的：无。\n\n## What\n\n1. The sync state (`knowledge-sync-state.ts`, #37736) carries, per source, the count of record syncs published and not yet settled (or an equivalent the dev proposes with its cost), updated by the record-sync worker as batches settle.\n2. Where the sync state is read (the state read and the status surfaces that show a source's last build and failed syncs), the backlog shows beside them while it is non-zero.\n3. A source with no backlog shows nothing new.\n\n## Acceptance\n\n- A test publishes N record syncs for one source and observes the backlog go N → 0 as the worker drains, and stay 0 for another source.\n- A reconcile that covers queued messages (#38413 point 2) brings the count to 0 without reading each message.\n- No change to what is synced or when.\n\nBlocked-by: #38413\nNot in scope: the batch consume and the backlog reconcile (#38413).\nDedupe: `knowledge sync backlog per source` 0 matching (hits are #38413 itself and unrelated) · `record-sync waiting count` 0 matching · `sync-state backlog field` 0 matching."

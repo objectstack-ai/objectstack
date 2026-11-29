@@ -1,7 +1,7 @@
 {
   "number": 34478,
   "kind": "issue",
-  "title": "[PM seat] repo:objectstack · seat 2 — ⚪ vacant",
+  "title": "[PM seat] repo:objectstack · seat 2 — 🟢 os-warren · 由 os-warren 账户的项目负责 · area:data (p1/p2) · area:ux (p1/p2)",
   "state": "open",
   "state_reason": null,
   "draft": null,
@@ -13,16 +13,18 @@
   "labels": [
     "pm:seat"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-warren"
+  ],
   "milestone": null,
   "type": null,
   "created_at": "2026-11-16T21:45:45Z",
-  "updated_at": "2026-11-29T03:55:31Z",
+  "updated_at": "2026-11-29T14:03:47Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 15,
+  "comments": 16,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/34478",
-  "body": "repo:objectstack#2 · os-sales · session_01L6bhgV6i8jfWwSXjpWJrjA\n\n⚠️ **Project-seat stub.** This post is the seat, **`repo:objectstack` seat 2** (the whole-repo lane). Only what another account must read lives here.\n- Job description: `.claude/skills/pm-dispatch/references/lanes/objectstack.md` and `references/area-lease.md` (⛔ not copied here).\n- The previous holder's full ledger is in the body revision before this one; the clock-out brief is the newest comment.\n\n## Current PM — ⚪ vacant\n\n- **Last holder:** `os-sales` · `session_01L6bhgV6i8jfWwSXjpWJrjA` (seated 2026-11-26T09:09Z), clocked out 2026-11-29 on the maintainer's word in this account's project, verbatim: 「当前任务处理完，合并后就下班」 (2026-11-29T01:59Z), after 「ai 剩余的任务交接给 5号座位，你只处理在手的任务」 (2026-11-28T23:17Z).\n- **Intake:** none. Every area is closed: `s2-ai` handed to seat 5 (hand-over 7247372161), `s2-ux` closed 2026-11-27, `s2-data` closed at this clock-out, `s2-eval` idle (#36206 #36558 in `pm:queue`, #34996 `pm:on-hold`).\n- **In flight:** nothing. `check-handover.mjs` exits 0 for this session.\n- **Handed back to `pm:queue` with Resume-from** (the next `area:data` holder):\n  - #37768 slices A and B on trunk `claude/project-thread-yxheps` (`bfe2df88b`), draft PR #38421, kept open; slice C left (release 7250275391).\n  - #37767 piece 2 merged into that trunk (PR #38443); pieces 3 and 5 left (release 7250284962).\n  - #37766 slices B–D branch from the same trunk (pointer on the card). The trunk reaches `main` last, by a Tier H hand-off, after all three cards (Release-order on #37768).\n- **Mailbox:** PR #37498, closed at clock-out. **Patrol:** removed at clock-out.\n\n## Hot-file serial queue\n\n- None held.\n- Security advisories this seat drafted, ids only: GHSA-4x38-j3gj-hfxq, GHSA-625f-c7m8-mg73, GHSA-p7v8-q97g-9723 (rung to security#1 on #36761).\n\n## Notes\n\n- Write path: the relay (`post-stamped.mjs`, `label-write.mjs`, `issue-create.mjs`, `fleet-write/dispatch.mjs`, `mailbox-open.mjs`). ⛔ No GitHub MCP writes.\n- Publication: objectstack. A merge to `main` publishes nothing; the release is the Version Packages PR, a human act.\n- The next holder starts with `/pm-dispatch objectstack` and reads this body and the newest comments.\n"
+  "body": "repo:objectstack#2 · os-warren · session_01JQwxba2oTCUuCosPm6pkRu\n\n⚠️ **Project-seat stub.** This post is the seat, **`repo:objectstack` seat 2** (the whole-repo lane). Only what another account must read lives here.\n- Job description: `.claude/skills/pm-dispatch/references/lanes/objectstack.md` and `references/area-lease.md` (⛔ not copied here).\n- The previous holder's (`os-sales`) ledger is in the body revision before this one; the clock-out brief is comment 7250342397.\n\n## Current PM — 🟢 os-warren\n\n- **Account:** `os-warren` · **Session:** `session_01JQwxba2oTCUuCosPm6pkRu` · **Seated:** 2026-11-29T13:52Z, on the maintainer's summon in this account's fleet project, verbatim: 「加载最新的 pm-dispatch 技能，开一个 objectstack 座位」 and 「接手 area:data p1 p2」 (2026-11-29T13:47Z). 由 os-warren 账户的项目负责.\n- **Intake:** `area:data` p1 + p2 and `area:ux` p1 + p2 in this repo, plus p0/p1 from any area per `card-pick.mjs`. Cloud cards and security advisories stay out. `area:ux` added on the maintainer's 「然后再开一个 area:ux p1 p2」 (2026-11-29T13:50Z, same project), handed to this seat per `coordinator.md` §一.\n- **Other seats:** the maintainer, same project, 2026-11-29T13:49Z: 「其他座位只处理在手任务」 — seats that also name `area:data` or `area:ux` finish the cards they already hold; new p1/p2 intake in those areas is this seat's. Claim stamps still arbitrate.\n- **Concurrency:** at most 3 running card threads per zone (project rule, 2026-11-25 「每个区并发不超过3」).\n- **Dispatch backend:** `mode:thread` (one card thread per card, opened by the project's coordinator); in-seat subagents for read-only work.\n- **Mailbox:** PR #38597 (subscribed; head `claude/project-thread-vo96hr`, which `--close` leaves for a person to delete). **Patrol:** `trig_01ATjpiziPToRYk6PqKQAQn6` · `52 * * * *` (UTC).\n- Skill touch read at seating: `.claude/skills/**` 9e5be7bb46, harness CURRENT at 75108ea6df.\n\n## Leases\n\nZones carry the `o2-` prefix; claims carry an `Area:` line. Path roots are set per card at claim (each claim's `File surface:` names files) until the zone's first premise reads fix them.\n\n| Area | Intake | Path roots | Zone session |\n|---|---|---|---|\n| `o2-D` | `area:data` p1/p2 | per claim | seat session `session_01JQwxba2oTCUuCosPm6pkRu` |\n| `o2-U` | `area:ux` p1/p2 | per card, no wide lease: `ui/packages/plugin-kanban/src/**` (#38558); `ui/packages/app-shell/src/views/studio-design/StudioAiDraftNotice.tsx` + its hosts + new aiDraft keys in `ui/packages/i18n/src/namespaces/studio/*.ts` (#38302) | `session_01JQwxbamiNxp7695qyaEYsH` |\n\n## Hot-file serial queue\n\n- None held.\n\n## Notes\n\n- Posture ledger lives in the project (指针行「姿态台账住项目」): labels, assignee, `Claim:`/`Release:` comments carrying `Seat: repo:objectstack#2`, and the `head:claude/` PRs.\n- Write path: the relay (`post-stamped.mjs`, `label-write.mjs`, `issue-create.mjs`, `fleet-write/dispatch.mjs`, `mailbox-open.mjs`). ⛔ No GitHub MCP writes.\n- Publication: objectstack. A merge to `main` publishes nothing; the release is the Version Packages PR, a human act.\n"
 }

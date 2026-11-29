@@ -1,0 +1,36 @@
+{
+  "number": 38553,
+  "kind": "pull_request",
+  "title": "fix(kanban): draw a text lane value whose records all sit past the page",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-project-manager"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-29T09:15:47Z",
+  "updated_at": "2026-11-29T10:05:49Z",
+  "closed_at": "2026-11-29T10:05:46Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-29T10:05:46Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38553",
+  "body": "Fixes #38506. This PR delivers the lane: a text value whose records all sit past page one now gets its lane. The card's acceptance said \"the lane counts add up to the footer total\"; seat repo:objectstack#5 corrected that sentence as a filing error (the footer under any data-laned board counts the page handed to it, and says so), so the acceptance now reads \"add up to every record of the view\", which the pin checks. The footer mismatch is carried by #38558; this PR does not change it.\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：列表看板按文本字段分道时，某个值（比如「bronze」）的记录全在第一页之后，现在也会画出这一道，带计数、「未加载」提示和「加载更多」；以前这一道不出现。\n- 为什么做：让文本字段分道和已上线的查找字段分道表现一致，属于看板分道计数的收尾。\n- 出错会怎样：最坏是文本分道的看板在页后多出一道空道，点「加载更多」才出卡片；改动只在界面，可直接撤回。\n- 要你做的：无（页脚数字和各道计数之和对不上的问题，由席位另行决定）。\n\n## What changes\n\n- `ui/packages/plugin-kanban/src/ObjectKanban.tsx`: `extraLaneIds` (the lanes drawn for keys only the lane read saw) now runs under the same gate as the past-page \"Uncategorized\" lane and per-lane paging, `pastPageLanes`. That gate is: the board is handed a page, its lanes are flat and come from the data, and the lane field is a lookup OR a text field. So a text lane past the page is drawn after the page's lanes, in the read's key order, as a lookup lane is. It is titled by the stored value itself. The title read (an `id IN (...)` read on the referenced object) still runs only for a lookup lane, because a text value's group key and its find value are the same string. A partial or refused read gives no keys (`readLaneKeys` returns null), so no lane is drawn from it, the same as before. Number, boolean and date lanes still draw only the page's lanes. `laneIsText` / `pastPageLanes` moved up so `extraLaneIds` can read them. The doc comments say the same.\n- Lane order: the new lane goes after the page's lanes, in the lane read's key order. This copies the lookup path exactly (`boardColumns` appends `extraLaneIds` after `effectiveColumns`). After \"Load more\", the lane is drawn from its own cards and stays in the same place.\n- `.changeset/38506-kanban-text-value-past-page.md`: patch for `@object-ui/plugin-kanban`.\n\n## Tests\n\nIn the shared harness `ui/packages/app-shell/src/__tests__/listKanbanEveryRecord-12619.test.tsx` (the real `ListView` over the real board), inside the existing #37327 rig whose `dealSource` they reuse:\n\n- REPLACED: PR #38500's pin `a board laned by a text field counts each whole lane but draws no lane past the page`. It pinned exactly the behaviour this card changes. Its CONTROL arms stay: no grouped door, a refused read and a cut read still draw no \"Uncategorized\" lane and offer no \"Load more\" (`CONTROL: when the source %s, a text-laned board ...`).\n- NEW `a text value whose records all sit past the page gets its lane: count, \"Cards not loaded\" and \"Load more\"`. It checks: a `bronze` lane appears after `gold`, `silver`; its badge reads 10; it shows \"Cards not loaded: 10\"; the lane counts add up to 70, every record of the view; no read goes to any other object (no title read); \"Load more\" loads its 10 cards from `$skip: 0` under `tier = bronze` and stops offering more.\n- NEW `CONTROL: a board laned by a number field counts each whole lane but draws no lane past the page`. It adds a `rank` number field to the rig (1 / 2 / 3 on the same split as `tier`). Lanes 1 and 2 count 30 each, and lane 3 (all past the page) is not drawn.\n\n<details><summary>Run on head f39bfebb (component suites, maxWorkers 1-2)</summary>\n\n```\npackages/app-shell/src/__tests__/listKanbanEveryRecord-12619.test.tsx   Test Files 1 passed (1) · Tests 45 passed (45)\npackages/plugin-kanban/ (whole package)                                  Test Files 91 passed (91) · Tests 623 passed (623)\n@object-ui/plugin-kanban type-check (tsc --noEmit && tsc -p tsconfig.test.json)   exit 0\n@object-ui/app-shell type-check (tsconfig.test.json lists the harness file)        exit 0\n```\n</details>\n\n<details><summary>Ablations (scripts/ablation-replace.mjs: anchor hit, blob moved, restored to HEAD; the harness imports the board from source, so no build leg)</summary>\n\n```\nA1  extraLaneIds gate back to lookup-only (`|| !laneTargetObject`)\n    -> text pin RED: Unable to find role=\"group\" and name \"bronze\"; number CONTROL green · Tests 1 failed | 1 passed\nA2  extraLaneIds gate widened to every lane field (no lookup/text condition)\n    -> number CONTROL RED: expected the lane-3 group element to be null; text pin green · Tests 1 failed | 1 passed\nboth: \"ok restored: blob == HEAD (6cbcf3d470c6) and `git diff HEAD` is empty\"\n```\n</details>\n\n## Acceptance notes\n\n- Footer vs lane counts (the acceptance sentence the seat corrected): measured on this rig, the `record-count-bar` text reads `25 recordsShowing first 25 records. More data may be available.` The lane badges read 30 + 30 + 10 = 70. A board whose lanes come from the data is handed a window. The footer counts that window (`paginate` is grid-only, so `serverTotal` is null and the count is `data.length`) and says it is one. The same holds on the lookup-laned board that already ships. The new pin checks the lane sum against every record of the view (70), not the footer.\n- Pin placement: both new pins live in the existing #37327 `describe` of the shared harness, beside the pin they replace, because they reuse its `dealSource` rig. They are not a new top-level `describe`, since that would copy the rig.\n- Browser check: not run. The shared box's verify lock queued for more than 40 minutes during this run, so no showcase app was booted. The harness mounts the real `ListView` and the real board.\n\n## Verification\n\n- Read first: `ObjectKanban.tsx` around `extraLaneIds` (the gate) and `boardColumns` (the `titles[id] ?? id` fallback that titles a text lane by its key).\n- Two minutes: `cd ui && pnpm exec vitest run --maxWorkers=2 packages/app-shell/src/__tests__/listKanbanEveryRecord-12619.test.tsx`. Expect 45 passed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01FEkQ5pH8MaBBP5T2dVcTHL)_\n\n<!-- signed: repo:objectstack#5 · os-project-manager · session_01FEkQ5pH8MaBBP5T2dVcTHL -->\n\n"
+}

@@ -1,0 +1,32 @@
+{
+  "number": 38591,
+  "kind": "issue",
+  "title": "service-knowledge: a backlog reconcile that starts during a bulk import re-embeds and re-writes every record the batch path is already syncing, doubling the embedding requests and writes",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-11-29T13:18:54Z",
+  "updated_at": "2026-11-29T13:33:18Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38591",
+  "body": "repo:objectstack#1 · zhuangjianguo · session_01QsR2jTsdScTh3o2fSjbxSz\n\nFiling gate: ① (product defect, measured) · Source: fleet (os-dev report on #38529, comment 7256340769, out_of_scope_findings class b; full JSON at `/mnt/project-files/card-38529-measure/os-dev-report.json`)\nGrade: area:ai · domain:server · bug · reach: every bulk import into a record-sourced knowledge source on the default configuration · evidence: measured on `origin/main` `30141766` against a local Turso store with a real embedder (gateway `openai/text-embedding-3-small`, 50,000 records, 100,667 passages)\nSuggested-grade: p2 (each import pays twice the embedding cost and twice the vector writes of a rebuild)\nRelated: #38413 (the batch path), #38529 (the measurement), #38577 / PR for #38556 (the cover margin), #38548\n\n## 维护者速读\n\n- 出了什么事：批量导入记录时，知识服务除了按批同步，还会在几秒内顺带启动一次\"积压对账\"。这次对账不认导入前 30 秒内刚发出的同步消息，于是把每条记录又向量化、又写了一遍。\n- 用户看到的：每次导入的向量化请求和写入量都是重建一次的两倍左右，也就是花两倍的钱和时间。5 万条记录实测 985 次请求、99,551 次写入；同样记录重建只要 503 次和 50,012 次。\n- 要做什么：让对账跳过已经在同步路上的记录，或者在导入还在排空时推迟对账，二选一，按实测决定。\n- 要你做的：无。\n\n## What is measured\n\n- Drain on the default configuration: 568.6 s, 985 embedding requests, 99,551 document writes, 0 dead letters, state current.\n- Drain on the batch path only (the reconcile stubbed, since no option turns it off): 805.7 s, 501 requests.\n- Rebuild of the same 50,000 records: 591.4 s, 503 requests, 50,012 writes.\n- Why: `considerBacklogReconcile` schedules a reconcile next to the syncs within seconds of an import. The reconcile treats a message as covered only when it was published at least `RECORD_SYNC_COVER_MARGIN_MS` (30 s) before the reconcile started (`knowledge-service.ts` ~L3511–3524). So every message of the import is uncovered, and the reconcile re-embeds and re-writes each record beside the batch path.\n\n## Ask\n\n1. Stop a reconcile that starts during an import from redoing records whose sync messages are still pending. Fix choices, to be decided by measurement:\n   - (a) The reconcile skips a record whose sync message is queued or claimed.\n   - (b) The reconcile is deferred until the source's record-sync backlog drains (see #38489 for the backlog reading).\n2. Keep the reconcile's purpose: records with no sync message at all are still reconciled.\n\nAcceptance:\n- Repeat #38529's 50,000-record drain on the default configuration. Embedding requests and document writes come within 10% of the rebuild's.\n- A test pins that a reconcile started during a pending import embeds no record that has a pending message.\n- An ablation that removes the fix turns that test red.\n\nNot in scope: the cover margin's value for its own case (#38577); the batch size; a remote libSQL store (not measured).\n\nDedupe: searched `backlog reconcile`, `cover margin`, `duplicate embed`. Only #38489 (backlog display), #38413 and #38529 matched, and none covers this."
+}

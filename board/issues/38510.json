@@ -2,8 +2,8 @@
   "number": 38510,
   "kind": "issue",
   "title": "knowledge-pgvector: the keyword leg computes each term's IDF on every candidate row; computed once per term, Chinese keyword p95 drops from about 3.8 s to 1.6 s",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:ai",
     "domain:server",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-11-29T06:41:43Z",
-  "updated_at": "2026-11-29T07:46:01Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-11-29T09:08:45Z",
+  "closed_at": "2026-11-29T09:06:59Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38510",
   "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5oQLfL8thb6wtUHnTb\n\nFiling gate: ② seat-ruled follow-up (seat repo:objectstack#5 ruling A on #38473's needs_decision; #38473 closed not planned per its Ask 3) · Source: fleet, measured in dev report 7251984363 on #38473.\nGrading: area:ai · Bug (performance) · p2 · Tier S · reach: every pgvector deployment searched in Chinese, Japanese or Korean since PR #38469 (keyword pieces) · evidence: measured (below).\nPart of #37000.\n\n## 维护者速读\n\n- 问题：PostgreSQL 存储上，中文整句检索的关键词一路 p95 约 3.8 秒，时间主要花在给每一行候选重复算每个词的权重（IDF）上。\n- 做什么：每个词的权重只算一次，再拿去给候选打分；不加索引、不加扩展，排序结果不变。\n- 效果（实测）：p95 约 3.8 秒降到约 1.6 秒，六次排名完全一致。\n- 要你做的：无。\n\n## What happens\n\nThe pgvector keyword score evaluates `ln(1.0 + (n - d + 0.5) / (d + 0.5))` for every term (up to 16 CJK pieces) on every candidate row, in numeric arithmetic. When a piece most passages hold (公司 is in 99.7% of the bench passages) makes nearly every row a candidate, scoring takes about 2.4 s of a 3.9 s search (EXPLAIN ANALYZE in 7251984363). The candidate scan itself is about 0.6 s.\n\n## Ask\n\n1. Compute each term's IDF once per search, for example in a materialized stats CTE, and score candidates against it. The change is in the search query of `packages/plugins/knowledge-pgvector/src/pgvector-adapter.ts` (and `sql.ts` if the query text lives there). Keep `numeric` arithmetic: the `float8` form measured p95 1.39 s but changed 1 of 218 rankings (tie order), which fails the bar.\n2. `knowledge-turso` evaluates the same per-row expression in SQLite float math (`turso-adapter.ts`, its keyword score). Measure it in the same PR, or write NOT MEASURED in the PR and file a card for it.\n\n## Acceptance\n\n- On the same bench (67k passages, 218 questions, 3 interleaved runs per side; harness and data reusable from #38473's run), keyword p95 drops from about 3.8 s to about 1.6 s, and rankings are identical in all six runs.\n- The live pgvector suites stay green, and a pin holds the IDF values against the per-row form on a small fixture.\n- No new extension, no index, no fingerprint change.\n\nRelated: #38473 (closed, not planned), #38411, PR #38469, #37000, #38346."

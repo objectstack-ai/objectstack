@@ -1,0 +1,37 @@
+{
+  "number": 38555,
+  "kind": "pull_request",
+  "title": "fix(plugin-approvals): a locked record's refusal names it only by a field the writer may read",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-29T09:20:37Z",
+  "updated_at": "2026-11-29T10:11:08Z",
+  "closed_at": "2026-11-29T10:11:06Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-29T10:11:06Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38555",
+  "body": "Clause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：审批锁定期间编辑记录被拒时，提示只会用编辑者能读到的字段称呼这条记录；若该字段是内部字段或凭据字段，提示改为只写对象名称，其余不变。\n- 为什么做：加固审批插件的记录锁提示，让拒绝提示与其它读取路径一样，不出现任何人都读不到的字段。\n- 出错会怎样：最坏情况是某条普通记录的拒绝提示少了记录标题、只剩对象名称，编辑仍照常被拒；改动可直接撤回。\n- 要你做什么：无\n\n## What changes\n\nA locked record's refusal names it only by a field the writer may read.\n\n- While an approval holds a record, the `RECORD_LOCKED` refusal names the record by its display field only when that field is one a caller can be served at all. A display field declared `internal: true`, or of a credential type (`secret`, `password`), never titles the refusal, whether it is the object's explicit `nameField` or the derived one.\n- When the field-visibility source cannot answer, the refusal names no title.\n- The refusal keeps its code (`RECORD_LOCKED`), its status (409) and its sentence. Without a title it names the object's label (\"This Vault Entry is locked while an approval is in progress, ...\"). An ordinary display field still names the record as before, with or without a field-visibility source wired.\n- Changeset: `@objectstack/plugin-approvals` patch.\n\nRead first, by risk:\n\n1. `packages/plugins/plugin-approvals/src/lifecycle-hooks.ts`: the new `isWithheldTitleField` and its one call in `recordTitleOf`, plus the `failClosedOnThrow` argument at the per-row refusal.\n2. `packages/plugins/plugin-approvals/src/payload-redaction.ts`: the opt-in `failClosedOnThrow` branch. Callers that do not pass it are unchanged.\n3. `packages/plugins/plugin-approvals/src/record-lock-refusal-writer-fls.integration.test.ts`: the new top-level `describe`.\n\n## Tests\n\nThe new pins sit in the existing harness file as a top-level `describe`. They run against a real `ObjectQL`, a real sqlite driver and the real lock hooks:\n\n- an internal display field named by the object: by-id update and predicate update;\n- an internal display field the object derives;\n- a credential-typed display field;\n- a line under a locked master, on update and on delete;\n- a field-visibility source that cannot answer;\n- with no source wired, a withheld display field still gives no title;\n- controls: an ordinary display field still names the record, with a source wired and with none.\n\nRed on base, green on head:\n\n<details><summary>Readings</summary>\n\n- Base (pins only, commit da50bf0e91): 6 failed, 8 passed (14).\n- Head 33765d47cf: 14/14 passed. With the neighbouring lock suites (`record-lock-user-facing-message`, `detail-row-lock`): 3 files, 54/54.\n- Ablation, each guard reverted on disk through `scripts/ablation-replace.mjs`, then restored (blob equals HEAD, `git diff HEAD` empty):\n  - withheld-field guard removed: 5 failed, 9 passed. These are the five withheld-field pins; the throw pin stays green.\n  - fail-closed argument flipped to `false`: 1 failed, 13 passed. That one is the throw pin.\n  - A first attempt at the second ablation ran nothing: the tool refused it because the replacement text already occurred in the file. It was re-run with a distinct replacement.\n- `pnpm --filter @objectstack/plugin-approvals test`: 131/131 files, 1997/1997 tests.\n- `pnpm --filter @objectstack/plugin-approvals typecheck`: exit 0. That covers tsc, the scripts project and `check:test-typecheck` OK.\n\n</details>\n\n## Acceptance notes\n\n- The line-under-master refusal (detail-row lock) already named only the master's label on base. Its new pin is green on base and guards it. Deleting the locked record itself is not refused, by design, so it has no refusal to pin.\n- `origin/main` moved 7 commits past the base. None of them touches `packages/plugins/plugin-approvals`, `packages/core/src` or `packages/spec/src/data`, so the branch was not merged.\n\n## Verification\n\n<details><summary>Gates</summary>\n\n- `node scripts/pm/dispatch-gates.mjs --commands` (head 33765d47cf) derived 71 families. Local results: 69 exit 0. 2 exit 3 (PREREQUISITE NOT MET, a whole-repo build is absent), so they are NOT MEASURED locally and CI carries them: `pnpm check:dual-build-cjs-loads`, `pnpm check:i18n`.\n- `--ran` reconciliation: 71 accounted, 69 run, 2 NOT-MEASURED, 0 UNRUN.\n- Dogfood battery on head 33765d47cf (`pnpm --filter @objectstack/dogfood test`, after building its closure): the lock VERDICT reads command-exit 0. Test Files: 495 passed, 3 skipped (498). Tests: 4183 passed, 68 skipped (4251). No failures. The lock was held 3602 s on a shared box, closure build included, and it flagged holder-side starvation for that length.\n\n</details>\n\nTwo-minute check:\n\n```\npnpm --filter @objectstack/plugin-approvals exec vitest run --maxWorkers=2 src/record-lock-refusal-writer-fls.integration.test.ts\n```\n\nExpect 14 passed. Revert the fix files to `origin/main` and expect 6 failed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcW9L8Noz9BxEwjwiov\n"
+}

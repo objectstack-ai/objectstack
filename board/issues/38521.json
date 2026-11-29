@@ -2,8 +2,8 @@
   "number": 38521,
   "kind": "issue",
   "title": "console: the record page line-items panel under a parent's whole-record hand lock — measure, and lock it like the edit form (follow-up of PR #38388)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-11-29T07:13:11Z",
-  "updated_at": "2026-11-29T07:49:07Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-11-29T09:52:34Z",
+  "closed_at": "2026-11-29T09:52:33Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38521",
   "body": "repo:objectstack#8 · sunhaolin · session_017xRBcSAaBEfQpU2yJexSJ8\n\nFiling gate: ① (fleet finding) · Source: os-dev-report on #38249, `out_of_scope_findings` (read-only inference, not reproduced), and the seat's L1 on PR #38388. The maintainer asked that this seat's follow-ups be carried to merge.\n\n## 维护者速读\n\n- 问题：父单据整单手动锁定后，编辑表单里的明细行已经锁住（PR #38388）；但记录详情页自己的明细行面板是另一个能手改明细的地方，有没有跟着锁还没测过。\n- 做什么：先在详情页实测；没锁就按编辑表单同一套规则锁住；锁了就留测试钉住。\n- 出错会怎样：只影响控制台里人手编辑明细行；接口、导入、动作和流程写入不受影响。\n- 要你做什么：无。\n\n## What\n\nPR #38388 makes the edit form's master-detail lines follow the parent object's `uiReadonlyWhen`. The record page has a second hand surface over the same lines: `LineItemsPanel` / `RecordBodyTableEditor` in `ui/packages/plugin-form/src/RecordBodyTableEditor.tsx` and its app-shell caller. The #38249 dev did not change or measure it.\n\n## Expected\n\n- Measure on main first, after #38249 lands: a locked parent with lines, on the record page panel.\n- If the panel lets a person add, edit, remove or reorder a line, lock it under the same rule the edit form now uses. Use `lockColumnsByParentHandLock`, the parent verdict through `fieldReadOnlyByHand`, and a child field's own `uiReadonlyWhen` as the opt-out. No new key.\n- If it is already locked, pin it with a test and close the card with the reading.\n- Declared writes stay untouched (ruling on #36806).\n\nBlocked-by: #38249\n\nGrade: area:data · Feature · p2 · reach: every app that hand-locks a document with inline lines"

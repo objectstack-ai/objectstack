@@ -1,0 +1,34 @@
+{
+  "number": 38542,
+  "kind": "issue",
+  "title": "rest: handleRouteError, the shared exit of 43 catches, answers a userMessage body without Vary: Accept-Language",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-11-29T08:24:57Z",
+  "updated_at": "2026-11-29T13:31:58Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 9,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38542",
+  "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5kgSTHJ7Z9KoRm3XCy\n\nFiling gate: ① (a) same-family finding named by the #38507 card thread in its os-dev-report (comment 7253059681 on #38507), filed at the seat's request. Source: fleet.\nGrading: area:ux · Bug · p2 (same family as #38316, #38507 and #37828, all area:ux p2 by the UX rule) · reach: a multi-locale deployment with a shared cache in front of these routes · evidence: read in the tree at main 0af813f3, not run on a live host.\nDedupe: \"handleRouteError Vary\" (open issues) → 1 hit, a seat post, no card; \"Accept-Language Vary\" (open issues) → #38507 (five named catches only, PR #38532) and the same seat post. No open card covers this exit.\nBlocked-by: #38507 (its PR #38532 changes `packages/types/src/localized-answer-vary.ts`, the helper this exit reuses; start from main after it merges).\n\n## 维护者速读\n\n- 问题：上两张同类卡修好了数据增删改查和另外四个接口出错时缺\"内容随语言不同\"响应头的问题，但 rest 包里还有一个公共出错出口（元数据、批量、审批等接口共用）同样不带这个头。多语言部署前面有共享缓存时，可能把一种语言的出错句子给另一种语言的请求。\n- 修法：在这个公共出口里复用同一条规则，一处改动覆盖所有调用它的接口。\n- 要你做的：无。\n\n## The exit\n\n`handleRouteError` (`packages/rest/src/error-response.ts`) answers `res.status(resolved.status).json(resolved.body)` with no `Vary`. Its body comes from `resolveErrorResponse`, whose arms return `mapDataError` or `withDeclaredUserMessage` bodies, so a producer-declared `userMessage` (a hook refusal's own sentence, `recordNotFoundError`'s localized `404 RECORD_NOT_FOUND`) reaches the body. `answerVariesByLanguage` (`@objectstack/types`) says such a body must carry `Vary: Accept-Language`, whatever its status.\n\nCallers at main 0af813f3 (43 calls in 14 files, `git grep -c \"handleRouteError(\"`, tests and `error-response.ts` excluded): `approvals-routes.ts` 3, `batch-routes.ts` 6, `change-owner-routes.ts` 1, `data-action-routes.ts` 9, `discovery-routes.ts` 2, `meta-app-bundle-routes.ts` 1, `meta-collection-routes.ts` 5, `meta-item-history-routes.ts` 6, `meta-item-read-routes.ts` 4, `meta-item-write-routes.ts` 2, `meta-object-state-routes.ts` 1, `meta-qualified-item-route.ts` 1, `ui-routes.ts` 1, `user-work-routes.ts` 1.\n\n## Ask\n\n0. Measure first: confirm on current main which `resolveErrorResponse` arms can carry a `userMessage`, and name in the PR any caller whose refusals never can (as #38507 did per site).\n1. `handleRouteError` adds `Vary: Accept-Language` when `answerVariesByLanguage(resolved.body)` is true, in the multi-value form the hosts append, as `crud-routes.ts`'s `sendRefusal` and the four catches of PR #38532 do. One change at the shared exit, not per caller.\n2. The \"who asks\" note in `packages/types/src/localized-answer-vary.ts` names this exit.\n3. Tests: at least one route per distinct caller family (a data action, a metadata read, a batch write) asserting the header on a refusal carrying a `userMessage`, a CONTROL with none getting no `Vary`, and an ablation.\n\n## Acceptance\n\n- A refusal carrying a `userMessage` from any `handleRouteError` caller says `Vary: Accept-Language`; one without it does not; status, code and body unchanged.\n\nSize: S\nRelated: #38507, PR #38532, #38316, #37828.\n\n"
+}

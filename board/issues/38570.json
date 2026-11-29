@@ -1,0 +1,35 @@
+{
+  "number": 38570,
+  "kind": "issue",
+  "title": "check-temporal-live-filter: build inputs of closure packages (package.json, tsup config) are on no temporal_live row, and a live step that resolves to no test is dropped silently",
+  "state": "closed",
+  "state_reason": "duplicate",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "bug",
+    "domain:devx",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-11-29T10:40:34Z",
+  "updated_at": "2026-11-29T11:30:22Z",
+  "closed_at": "2026-11-29T11:29:33Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38570",
+  "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5oPfjnm2yWHEwkiYrn\n\nFiling gate: ① (b) out-of-scope finding, nits N1 and N3 of contract review 7254558729 on PR #38560 (card #38528), N1 also L1 note N1 (7254172901). Filed by seat repo:objectstack#5's area o5-fleet at the seat's request (seat record 7254584087). No existing card covers it. Not claimed.\n\n## 维护者速读\n- 问题：#38560 让合并队列的实库测试按真实引用的源文件决定跑不跑，但两处还会漏：一是各包的构建配置（package.json、tsup 配置）改了，它不跑；二是 CI 里某个实库步骤如果写错到选不中任何测试，守卫不报红。\n- 做什么：把这些构建输入加进清单（由守卫推导），并让守卫在某个实库步骤选不中测试时报红。\n- 出错会怎样：极少见（近 298 次队列里 0 次）；漏了的话，实库用例坏了会在合并后才在 main 上发现。\n- 要你做什么：无。\n\n## What happens\n- **N1.** `temporal_live` rows use a `src/**` grain. Only `packages/spec/package.json` and `packages/metadata-protocol/package.json` are rows, because they are imported as JSON. `--match packages/objectql/package.json`, `packages/core/tsup.config.ts`, the root `tsup.config.ts` all print NO MATCH. The live job loads the `dist/` of about 15 packages, and `packages/spec/tsup.config.ts` swaps an import target at build time, a resolution no source walk sees: `packages/spec/src/data/driver/pg-url-grammar.browser.ts` is bundled into the spec `dist/` the analytics live test loads and is in no guard closure. It is matched today only because its row is a directory. In the 298 `merge_group` runs read, no entry changed such a file without also matching the list.\n- **N3.** In `scripts/check-temporal-live-filter.mjs` (around `if (!pkg) continue;`), a live step whose `--filter` resolves to no package under `packages/`, or whose positional selects zero tests, is dropped without a word. Probed: with the driver-sql step's package spelled `@objectstack/driver-sql...` or as an unknown name, the guard stayed green on 39 tests where it had 164.\n\n## Ask\n1. Rows for the closure packages' `package.json` and `tsup.config.ts` plus the root `tsup.config.ts`, derived in the guard from the packages it reaches through `dist/` rather than hand-listed. State the remaining bound (for example `pnpm-lock.yaml`) in the guard's header.\n2. The guard refuses (exit 1, named) when a live step names no package under `packages/` or selects zero tests. Add a self-test case for each.\n3. Re-measure the queue-entry match rate after 1 and say it in the PR.\n\n## Done when\n`--match packages/objectql/package.json` prints MATCH, and the guard reds on a live step that selects nothing, each pinned by a self-test.\n\nBlocked-by: #38560 (the guard lands there).\nDedupe: `is:issue is:open temporal_live` and `is:issue is:open check-temporal-live-filter` in objectstack-ai/objectstack return no card on this.\nSuggested-grade: p2 · the same skip-then-main-red shape as #38528 on a rarer path, plus a vacuous-pass gap in a CI guard."
+}

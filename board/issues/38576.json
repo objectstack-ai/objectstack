@@ -1,0 +1,34 @@
+{
+  "number": 38576,
+  "kind": "issue",
+  "title": "metadata-protocol: no test pins that the move-in door passes the actor to delete, save and package commit",
+  "state": "closed",
+  "state_reason": "not_planned",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-11-29T11:15:03Z",
+  "updated_at": "2026-11-29T11:30:58Z",
+  "closed_at": "2026-11-29T11:29:36Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38576",
+  "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5mzSTSPADAvwapnhxr\n\nFiling gate: ② fleet. Source: nit N3 of the contract review 7254458238 on PR #38545 (#38150 B1). Not dispatched: the seat's ux area is winding down.\nGrading: area:data · Bug · p3 · reach: every move into a package through `POST /api/v1/packages/:id/move-in` (the actor recorded on the moved rows).\n\n## 维护者速读\n\n- 现象：「移入软件包」接口把操作人传给删除、保存、提交三步，但没有测试断言这三处真的带上了操作人；从第一版（A1）起就缺。\n- 要你做的：无。\n\n## What\n\n- The move-in door passes `request.actor` to the delete, the save and the package commit (`packages/metadata-protocol/src/protocol-package-move-in.ts` around lines 422, 432, 444). No test asserts any of the three; missing since A1.\n- Add one test per call site that fails when the actor is dropped (ablation recorded).\n\n## Acceptance\n\n- Three assertions, each red with its actor argument removed, green restored.\n\nDedupe: `move-in actor test` 0 open."
+}

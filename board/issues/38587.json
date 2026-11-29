@@ -1,0 +1,32 @@
+{
+  "number": 38587,
+  "kind": "issue",
+  "title": "plugin-chatbot: document saveAnswers, answerSaveApiBase and rateAnswers in the package README and the docs page",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "documentation",
+    "domain:ui",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-11-29T13:09:14Z",
+  "updated_at": "2026-11-29T13:44:45Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38587",
+  "body": "repo:objectstack#1 · zhuangjianguo · session_01QsR2jTsdScTh3o2fSjbxSz\n\nFiling gate: should-fix S1 of contract review 7256234315 on PR #38582 (card #31889), filed by the seat as its own card, so that PR #38582 can land. Review thread R1 asked for it.\nGrading: area:ai · domain:ui · documentation · p3 · reach: anyone embedding `@object-ui/plugin-chatbot` who wants the answer-save actions or answer ratings · evidence: PR #38582 adds two public props, and neither the package README nor the docs page names them.\nRelated: #31889 (PR #38582), ui/AGENTS.md rule 2 (a public prop is documented where the package is documented).\n\n## 维护者速读\n\n- 出了什么事：聊天组件新增了\"保存回答\"的开关和接口地址两个参数，已有的\"给回答打分\"参数也一直没写进文档。\n- 用户看到的：集成方看 README 或文档站时找不到这三个参数，不知道怎么打开这些功能。\n- 要做什么：在包的 README 和文档站的 plugin-chatbot 页里补上这三个参数的说明和一个例子。\n- 要你做的：无。\n\n## Ask\n\n1. Document `saveAnswers`, `answerSaveApiBase` and `rateAnswers` in `ui/packages/plugin-chatbot/README.md` and `content/docs/frontend/plugins/plugin-chatbot.mdx`. For each, give its type and default, what it shows, and which server routes it calls. For `saveAnswers`, also say what happens on the 403 `report_authoring_requires_manage_metadata` refusal.\n2. Give one short example of a chat pane with saving and rating turned on.\n\nAcceptance: both files name the three props, with defaults matching the component source at the merge head. The docs build and the doc-authoring gates stay green.\n\nNot in scope: changing any prop; the reload-time Save button, which waits for cloud to map `turn_id`.\n\nDedupe: searched `plugin-chatbot README` and `rateAnswers`. Only #31889 (the feature) matched. Neither file names the props on main.\n\nBlocked-by: #31889\n"
+}

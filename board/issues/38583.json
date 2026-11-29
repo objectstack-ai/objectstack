@@ -1,0 +1,32 @@
+{
+  "number": 38583,
+  "kind": "pull_request",
+  "title": "docs(changelog): amend the released 19.0.0-next.2 stored-sets sentence to name os migrate meta --stored",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-29T12:48:08Z",
+  "updated_at": "2026-11-29T13:48:40Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38583",
+  "body": "Fixes #38519\n\nClause-②: no\nMetadata-protocol: none\n\n## What\n\nThe released `19.0.0-next.2` text said that no command lists the stored permission sets that protocol 19 changes. PR #38399 made that false: `os migrate meta --stored` now prints them under `viewAllFieldsReview`. Per the AGENTS.md RELEASE-OWNED row for `packages/*/CHANGELOG.md`, this PR amends the released entry **in place**, in a docs-only PR. It adds no erratum in a later entry and no new changeset.\n\nOnly this sentence changed, in all nine places that carry it (`git grep -n \"No command lists the affected stored sets\"` on main `d64541cf` reads exactly these files, and the same grep on this head reads none):\n\n- before: \"No command lists the affected stored sets yet; a review list is follow-up #37375.\"\n- after: \"To find them, run `os migrate meta --stored`: it lists each affected entry of a stored set under `viewAllFieldsReview` (read-only), and you fix each listed entry by adding `viewAllFields: true` to it through the metadata API.\"\n\nFiles: `.changeset/pre/36055-view-all-stops-voting-on-fields.md` and the `CHANGELOG.md` of `cli`, `core`, `lint`, `metadata-core`, `plugin-security`, `qa/scenarios`, `service-automation` and `spec`. Nothing else in those entries changed.\n\n## DELIBERATE CORRECTION\n\nThis PR edits a changeset that is already on the base: `.changeset/pre/36055-view-all-stops-voting-on-fields.md`, at line 30, the bullet that starts \"Sets saved in a running deployment\". `check-empty-changeset` reds on that edit, and that red is expected. The corrected sentence is the \"after\" text quoted above. The fix is the correction itself; it does not collide with any other PR. Restoring the base text would put back the sentence that #38399 made false. Per `pm-dispatch` `references/landing-operations.md`, the dispatching seat's own record confirms this.\n\n**No `skip-changeset` label, as a deliberate deviation from the dispatch.** Ruling D on #18375 (quoted in `pr-automation.yml`, route 0, and in `.claude/agents/os-dev.md`) says the label is never applied to a PR that edits an existing changeset. The label would also exempt the whole `changeset-check` job, which would hide the refusal above. `Check Changeset` is not a required context, so its red blocks no merge.\n\n## Verification\n\n- Premise: `packages/cli/src/commands/migrate/meta.stored-view-all-fields.test.ts` checks that the command prints the list and its fix, read-only (exit 0), and puts the list under `viewAllFieldsReview` on `--json`.\n- Gates (`dispatch-gates.mjs --commands`, 69 commands): every command is green except the following.\n  - `check-empty-changeset --base origin/main` exits 1. This is the DELIBERATE CORRECTION above.\n  - Six gates exit 3 because nothing was built in this container, so they measured nothing; that is neither a pass nor a finding: `check:docs-transcript-drift`, `check:dts-closure`, `check:dual-build-cjs-loads`, `check:i18n`, `check:lean-entry-closure` and `check:sourcemap-no-sources-content`. `check-plugin-teardown-shape --self-test` also exits 3, because the clone is shallow.\n- `overlap-check.mjs`: clean against main and against #38192, which shares the eight CHANGELOGs and merges cleanly.\n\nTwo-minute check: `git grep -n \"No command lists the affected stored sets\"` returns nothing on this head.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcTLU2EtbUPfS6oA3Bz\n"
+}

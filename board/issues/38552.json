@@ -1,0 +1,31 @@
+{
+  "number": 38552,
+  "kind": "issue",
+  "title": "skills: teach bulk actions placed at `selection` (and the object's `actionLayout.selection` arm) in place of a list view's retired `bulkActions`, after #36496",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:skills",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-11-29T09:13:57Z",
+  "updated_at": "2026-11-29T09:32:53Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38552",
+  "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5oz5vp6AYi9MqMxvmK\n\nFiling gate: ① the `Skills-docs:` follow-up owed by #36496's PR #38550 (a narrowing: `view.list.bulkActions` and `object.listViews.*.bulkActions` retired, actions declare `selection`). Source: fleet (seat repo:objectstack#5, area o5-ux).\nGrading: area:ux · domain:skills · Task · p2 · reach: every author and AI that follows the skills to wire a bulk action; once #38550 merges, the text below teaches a key that parse and `tsc` refuse · evidence: read at objectstack origin/main (static, below).\nDedupe: #36156 (closed, earlier skills wording on `bulkActions`); no open card on this.\n\n## 维护者速读\n\n- 是什么：#36496 把「批量操作」改为由操作自己声明可用于多选（位置 `selection`），对象统一排序；列表视图上的 `bulkActions` 清单退役。技能文档和评测还在教旧写法。\n- 不改会怎样：AI 照技能写出的视图会在加载时被拒收，评测也会奖励旧写法。\n- 做法：改写下面三处文字和两条评测，等 #38550 合并后做。\n- 要你做的：无。\n\n## What teaches the retired key (objectstack origin/main)\n\n- `skills/objectstack-ui/rules/actions.md:10`: the `action-no-placement` sentence lists `rowActions` / `bulkActions` / `bulkActionDefs` as placements.\n- `skills/objectstack-ui/rules/actions.md:58`: \"A list view's `bulkActions: ['<name>']` runs it once per ticked row.\" It becomes: the action is placed at `selection` (`locations: [..., 'selection']`) and runs once per ticked row; the bar order comes from the object's `actionLayout.selection` (`pinned`, `more`). The `bulkActionDefs` aggregate form is unchanged.\n- `skills/objectstack-ui/evals/views-apps-actions-pages.json`: the case at line 27 (`expected_output` \"wired by the lead list view's `bulkActions`\", `must_contain` \"bulkActions\" at line 30) and the case at line 227 (`must_contain` \"bulkActions: [\" at line 230). Both move to `selection` on the action.\n- `skills/objectstack-i18n/SKILL.md:155`: the `_views.{view_name}` row's `bulkActions.{def_name}` group stays (it carries `bulkActionDefs` copy), but should say it names `bulkActionDefs` entries, so a reader does not take it for the retired view key.\n\n## Acceptance\n\n- No skill text or eval case teaches a list view's `bulkActions`; the actions rule shows `selection` and the `actionLayout.selection` arm.\n- `check:skill-examples` and the skills evals pass on the merged tree.\n\n## Reader\n\nThe seat that holds `domain:skills`, after #38550 merges.\nBlocked-by: #36496\nRelated: #36496, objectstack#38550, objectstack#38477."
+}

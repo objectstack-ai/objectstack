@@ -2,8 +2,8 @@
   "number": 38363,
   "kind": "issue",
   "title": "mcp: tell the model who is signed in — the asker's user and business-unit chain reach the ask route (cloud#5099) but not an MCP client",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "os-project-manager",
@@ -13,7 +13,6 @@
   "labels": [
     "area:ai",
     "domain:server",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-11-28T15:44:36Z",
-  "updated_at": "2026-11-29T07:42:17Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-11-29T09:08:16Z",
+  "closed_at": "2026-11-29T09:06:59Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 6,
+  "comments": 9,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38363",
   "body": "### Edition\nObjectOS Community (self-hosted, this repository's code)\n\n### Version\n19.0.0-next.2 (BrightRule app, `pnpm dev`)\n\n### What happened / What you expected\n\nThe MCP server knows who is signed in: every tool call is authorized as that user, and sharing narrows what they read (a BrightRule employee of the group office reads the 126 policies of their own unit chain and none of a sibling company's). But nothing tells the **model** who that user is:\n\n- `initialize` answers the generic ObjectStack instructions, with no user, organization or business-unit line;\n- `tools/list` (21 tools on this connection: `list_objects`, `query_records`, `get_record`, `get_record_context`, `search_knowledge`, …) has no \"current user\" tool, and the model does not know its own user id, so it cannot look itself up in `sys_business_unit_member` either.\n\nThe ask chat route gets this from the platform: the signed-in session's 提问人 block (company, unit chain) is injected into the system prompt (cloud#5099). An MCP client gets nothing, so any answer that depends on who asks (which company's standard applies, rank tiers) has the model ask \"which company are you in?\" even though the server already knows. In the BrightRule 制度问询 evaluation this is the main reason the MCP route cannot be compared with the ask route on 单位口径 questions.\n\nExpected: an MCP connection can give its model the same asker facts the ask route gets, for example either\n\n1. an asker paragraph in the `initialize` instructions (user name, organization, primary business unit and its chain up to the root), or\n2. a read-only tool (e.g. `get_current_user`) answering the same facts,\n\nlimited to what the caller may read about themselves. Which shape fits the door's design (instructions are cached per connection; a tool costs tools/list weight, cf. #34689) is the maintainer's call.\n\n### Steps\n1. Run an app with business units (BrightRule), put a user in a unit (`sys_business_unit_member`, `is_primary`).\n2. Sign in as that user and connect to `/api/v1/mcp`.\n3. `initialize` and `tools/list`: no user or unit information, and no tool that returns it.\n4. Ask a question whose answer depends on the asker's unit: the model has to ask for the unit, while the ask route answers directly."

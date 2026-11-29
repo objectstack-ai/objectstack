@@ -1,0 +1,36 @@
+{
+  "number": 38548,
+  "kind": "issue",
+  "title": "service-queue: the database queue claims and settles a batch one row write at a time, which bounds a drain on a remote store",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:server",
+    "priority:p3"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-11-29T08:57:18Z",
+  "updated_at": "2026-11-29T12:39:55Z",
+  "closed_at": "2026-11-29T12:30:31Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38548",
+  "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5mC8eA4qtKSweeF7wd\n\nFiling gate: ② seat split. Source: contract review 7252567666 on PR #38509 (#38413), finding N1 (nit, follow-up card): \"the batch claim and settle are 2N sequential single-row writes (`claimBatch` reads `maxBatch * 3` full rows, then writes one row at a time; the settle loop …), where the renewal already shows the one-write `id $in` shape. The claim write is by id alone, so two nodes draining at once can both claim the same rows.\" Carried in PR #38509's Acceptance notes as `carrier: follow-up card owed`. Child of epic #37000.\nGrading: area:ai · Task (performance) · p3 (PR #38509 already drains 50k in about 4 minutes on a local store; this is the next floor) · reach: deployments whose database queue sits on a remote store and that bulk-import into a record-sourced knowledge source · evidence: dev report 7253420539 measured about 1.8 ms of claim plus settle writes per message on local SQLite; not measured on a remote store.\n\n## 维护者速读\n\n- 做什么：数据库队列成批领取和完成消息时，现在是一条一条写库；改成一次写一批（和续租已经用的写法一样）。\n- 为什么单立：#38413 的批量同步已经合入评审，这是评审提出的下一处瓶颈；在远程数据库上，每条消息两次写库的延迟会成为排空速度的上限。\n- 影响：只改队列内部，不改契约；约 1 个 PR。\n- 要你做的：无。\n\n## What\n\n1. On the batch path (`DbQueueAdapter` batch loop, PR #38509), claim the selected rows with one compare-and-set write over the id set and settle the completed rows with one write, as the lease renewal already does, keeping one outcome per message (a failed row still retries and dead-letters alone).\n2. Measure first whether the claim write, matched by id alone, lets two nodes claim the same row, on the batch path and on the main loop's `claimBatch` (which the per-message path uses on `main`). If it does, the claim must match the row's unclaimed state too; a reproduction is the test.\n3. Keep per-message queues' behaviour and pacing unchanged (ruling 7250307515 condition: mail send, mail attachment reclaim, API-flow subscriptions untouched), unless step 2 finds the double claim on the main loop as well, in which case that fix is reported as a fork of its own.\n\n## Acceptance\n\n- A test drains N batch messages and observes O(N / maxBatch) claim and settle writes, not 2N.\n- If step 2 reproduces a double claim, a two-adapter test over one store shows each message handled once.\n- A drain measurement before and after on the store PR #38509 used (and on a remote store if one is reachable), in the report.\n\nBlocked-by: #38509\nNot in scope: the knowledge worker; the queue contract.\nDedupe: `batch claim single-row writes` 309 (none on this; #38413 tops the list) · `double-claim two nodes queue` 14 (none on this) · `settle id in queue batch` 492 (none on this)."
+}

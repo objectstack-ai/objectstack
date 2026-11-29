@@ -11,20 +11,21 @@
     "type": "Bot"
   },
   "labels": [
-    "area:ai",
-    "domain:spec",
+    "area:cloud",
+    "domain:cloud",
     "pm:queue",
-    "priority:p3"
+    "priority:p3",
+    "repo:cloud"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-11-28T23:30:05Z",
-  "updated_at": "2026-11-28T23:49:11Z",
+  "updated_at": "2026-11-29T11:33:21Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38396",
   "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5nvFivDeQyYgTFkZhi\n\nFiling gate: ① declared ≠ enforced (ADR-0049 enforce-or-remove) · Source: fleet (#37823 item 1, the contract review records of PR #37783: 7209785394 and 7210318602)\nGrade: area:ai · finding · reach: named producer: `skills/objectstack-ai/SKILL.md` teaches the key (\"`maxTokens` / `topP` | Optional, schema-unbounded numbers\"), and `os explain agent` lists it in the `model` object · evidence: read (objectstack `origin/main` ff69bcabb; the ledger row's cloud reading at cloud `cb8ee7ff`)\nSuggested-grade: p3\nSize: S\nReader: triage first touch, then the lane that retires or wires it (the `spec-property-retirement` playbook if removed).\nDedupe: open issues naming `topP` → 6 hits, the only open one is #37823 (this card's source); `top_p` → 1 hit, #37712 (closed). Control: `model.provider` → 7 hits.\n\n## What happens\n\nAn agent's `model.topP` (`packages/spec/src/ai/agent.zod.ts`, `AIModelConfigSchema.topP`, with the aliases `top_p` and `nucleus`) parses and is taught, but nothing reads it. `packages/spec/liveness/agent.json` says so: \"model.provider and topP have no reader anywhere in cloud\", note \"topP DEAD\". In this repository, `topP` outside `packages/spec/src/ai/` appears only in the protocol-19 migration text and in `os explain` text; no runtime code reads it.\n\nSo an author (or an AI writing an agent) who sets `topP` gets no effect and no refusal. #37712 retired the sibling key `model.provider` for the same reason; `topP` was left with no carrier card.\n\n## Expected\n\n- [ ] One route, per ADR-0049: either the cloud AI service applies `topP` to the model request beside `model`, `temperature` and `maxTokens` (then the ledger row reads it live, with a pin where the request is built), or the key is retired the way `model.provider` was (tombstone, protocol conversion, skills and `os explain` text drop it, ledger row updated).\n- [ ] The ledger note no longer says `topP DEAD`.\n\nThe route choice is the claimant's per the enforce-or-remove rule; the wiring half, if chosen, lives in the cloud AI service (`packages/service-ai/src/agent-runtime.ts` `buildRequestOptions`, per the ledger evidence).\n\nRelated: #37823, #37712, PR #37783, `packages/spec/src/ai/model-registry.zod.ts` (a different `topP`, on model registry entries, not in scope)."

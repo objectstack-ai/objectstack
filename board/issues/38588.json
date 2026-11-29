@@ -1,0 +1,31 @@
+{
+  "number": 38588,
+  "kind": "issue",
+  "title": "review follow-ups of PR #38557: nine nits of the seat-by-account rule text and scripts",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:skills",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-11-29T13:11:09Z",
+  "updated_at": "2026-11-29T13:31:19Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38588",
+  "body": "repo:objectstack#1 · zhuangjianguo · session_01QsR2jTsdScTh3o2fSjbxSz\n\nFiling gate: ① (review follow-ups, one card per PR) · Source: fleet (delta contract review 7255901601 on PR #38557, nits; seat record 7256055999, \"Carried, not blocking\"; card #38415)\nGrade: area:fleet · Task · reach: named producer: the pm-dispatch rule text and `scripts/pm/**` readers PR #38557 lands, read by every seat · evidence: read (PR #38557 head `21f86ad256`)\nSuggested-grade: p3\nSize: S\nReader: the seat that next edits `.claude/skills/pm-dispatch/**` or `scripts/pm/check-half-states.mjs` for #38415's live switch, or the fleet lane's sweep. Governed: rule files and `scripts/pm/record-recognisers.mjs` are Tier H, so the maintainer merges.\nBlocked-by: PR #38557 (the lines below exist only on its branch until it merges)\nDedupe: `is:issue \"review follow-ups of PR #38557\"` → 0; `is:issue \"PR #38557\"` → 1 (#38415, the source card, open, which keeps the live switch, not these nits).\n\n## 维护者速读\n\n- 做什么：「座位按账号命名」规则改动（PR #38557）复审时记下的九条小问题，合并后一起收尾：几处注释和说明写得不准，一处写入工具对混写的认领不出声，两处打印说明还是旧写法。\n- 为什么：每条都要改受管文件，放在 PR 里改会移动 head、让复审作废，所以按规则单独立卡。\n- 影响：都不改现在谁读成哪个座位；改的是说明文字、注释，以及一处提示。\n- 要你做的：规则文件的改动仍需你合并；其余照常认领。\n\n## Items (each a nit the reviewer graded, accepted on PR #38557 as a deviation)\n\n- [ ] **N2.** `scripts/pm/seat-numbers.mjs:16` and `scripts/pm/check-half-states.mjs:1382` say the table has one reader (`seatMarkOf`). `seatNumbersOf` (`check-half-states.mjs:1445`, used at `fleet-roster.mjs:434`) is a second. Say two, or route the second through the first.\n- [ ] **N3.** `seat-numbers.mjs` (its \"Who writes it\" section, around line 30): nothing checks a row against the seat post it speaks for, and no way to correct a wrong row is stated (\"Rows are added, never changed or removed\"). State how a wrong row is corrected, or add the check.\n- [ ] **N4.** `references/project-forms.md:27`, `references/seat-lifecycle.md:26`, `references/coordinator.md:12`: the forced takeover order now takes cards only, and the sentence that said which instruction IS that order is gone. Say what makes an instruction the forced takeover order. This is rule text: it needs the maintainer's words or his merge.\n- [ ] **N6.** `references/lanes/cloud.md:9`: the order directory is still keyed `pm-orders/cloud/seatN/`. Key it by the account seat, or say how a numbered directory maps after the rename.\n- [ ] **N7.** `references/seat-post-protocol.md:7` (「座位名恒为 `LANE@ACCOUNT`,各车道同」) beside the director post's carve-out, and the reclaim wording at `:9`, `:13`, `:27`, `:28`, which still reads as a seat that changes hands. Reconcile.\n- [ ] **N9.** `scripts/pm/topic-board.mjs:279` prints a claim's `Seat:` text as written, so one seat shows under two names across its rename. Print the seat id the readers compute.\n- [ ] **N11.** `references/coordinator.md:9` 「车道没有本项目的席时照常开席」 beside `:7`, which now asks the maintainer once first. \"As usual\" has to mean that; say so or drop the clause.\n- [ ] **N12.** `SKILL.md:311`, `references/seat-post-protocol.md:32` and `.claude/agents/os-dev.md:273` show only the account form; a seat before its rename depends on four words in a parenthesis and on `seat-post-protocol.md:22`. The claim writer accepts the mixed claim without a word (the self-test row at `post-stamped.mjs:5946` pins that). A notice there, with no refusal, would make the clause enforce itself.\n- [ ] **N13.** Two printed descriptions still spell the numbered form as the one to write: `scripts/pm/check-owed-reviews.mjs:592` (`l2-review#N`) and `scripts/pm/fleet-roster.mjs:610` (`signed l2-review#N (old spelling review#N)`). Name `LANE@ACCOUNT` first and the number as a reading.\n\nFile surface: the files named above, their self-test rows, and the byte-ratchet rows they move (`scripts/pm/check-skill-line-ratchet.mjs`).\n\nRelated: #38415, PR #38557, PR #38472."
+}

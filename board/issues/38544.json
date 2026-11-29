@@ -1,0 +1,32 @@
+{
+  "number": 38544,
+  "kind": "issue",
+  "title": "4-hourly full run: red on main (CI)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "github-actions[bot]",
+    "id": 41898282,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "bug",
+    "domain:devx",
+    "pm:on-hold",
+    "priority:p0"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-29T08:27:53Z",
+  "updated_at": "2026-11-29T09:29:40Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38544",
+  "body": "os-4-hourly-full-run-ci — machine-findable marker for this generated card. ⛔ Do not delete this line: it is how the 4-hourly full run finds this card instead of filing a new one every 4 hours.\n# 4-hourly full run: red on main (CI)\n_Swept 2026-11-29T08:27:49.223Z · [run log](https://github.com/objectstack-ai/objectstack/actions/runs/46240826568) · commit `63acc6cde5fec499ea2077896b62fa9b3fdd2cdc` · conclusion `failure`._\n`CI` runs the FULL battery on `main` every 4 hours (#16467, #25771). A `push` run on\n`main` tests only the packages the merge touched, and a merge-queue build tests only what the group\ncontained — so this scheduled run is the only thing that says whether the WHOLE tree is green, and\nthis card is the only channel that reports it. Nothing is blocked by it.\n⛔ The remedy is never to narrow, skip or delete the failing check to make the 4-hourly run green.\nFix what it names and let the next 4-hourly run refresh this card; a card nobody reopens is closed by\nthe next green run being uneventful, not by editing this one.\n## What landed since the last green 4-hourly run\nRange: `4bc5a0cd8e` (run 46223117297, the last green `CI` schedule run) .. `63acc6cde5` — [compare](https://github.com/objectstack-ai/objectstack/compare/4bc5a0cd8e88282e9af53cc4b7fa41aaf1f9ec55...63acc6cde5fec499ea2077896b62fa9b3fdd2cdc)\n- `16f132fbe7` feat(adr-0087): refuse an added migration entry filed below PROTOCOL_MAJOR (#38436)\n- `a705be0d99` refactor(service-knowledge)!: retire SPLIT_ALGORITHM_VERSION (#38452)\n- `bc110e1de5` docs(pm-dispatch): a zone boundary change is the seat's routing call, not a maintainer decision (#38444)\n- `4d07ddbf5d` docs(skills): the objectstack-platform entry file becomes a router (#38434)\n- `24d808dc4b` fix(service-knowledge): the knowledge-source save door names an absent object or field as such (#38465)\n- `c5281d0ff6` docs(knowledge): one passage per unit recipe, and the settings page names chunk_target the longest passage (#38468)\n- `7e1b222963` docs(dogfood-verification): re-measure the boot steps against today's app (#38461)\n- `d89d3e2356` feat(mcp): a manual search with no hit lists the pages the caller may read, so the agent can pick one (#38462)\n- `70d2d48ace` docs(skills): objectstack-ai teaches that a markdown section that fits maxChars is one passage (#38466)\n- `430bbbf1b0` fix(knowledge): the keyword leg ranks unspaced Chinese, Japanese and Korean questions by 2- and 3-character pieces (#38469)\n- `91fc3980e4` feat(service-knowledge)!: a knowledge service the runtime mounts holds its sources without an embedder or its deployment store (#38470)\n- `65d961799e` feat(example-starter, create-objectstack): help articles in the Starter app and the blank template (#38435)\n- `b926d37fc9` docs(qa): checklist scratch bodies use the protocol-19 action location words (#38482)\n- `545a4fa278` docs: carried doc-truth lines name what main does today (#38476)\n- `f4d02e626f` fix(i18n): help text that names Studio reads App Studio, and 应用搭建 in Chinese (#38481)\n- `e32d173270` fix(plugin-form): a create wizard final-submit gate no longer judges the server lock readonlyWhen (#38487)\n- `2de276c844` chore(pm-dispatch): the hotcrm seat charter's objectstack copy becomes a pointer at hotcrm docs/PRIORITIES.md (#38488)\n- `ea82c96212` feat(app-shell): select loose items on Studio's cross-package list and move them into a package; the Packages page counts them (#38150 PR-A2) (#38389)\n- `dccf836a86` feat(pm): seat readers accept LANE@ACCOUNT beside LANE#N (readers first, no writer switches) (#38472)\n- `a2205a85a3` fix(rest): the cached by-name meta read revalidates across a translation change (#38495)\n- `1b516cf919` perf(plugin-view, app-shell): an object list loads the form package only when a form opens (#38486)\n- `6c5a317698` fix(rest): a /data write or query refusal carrying a userMessage says it varies by Accept-Language (#38491)\n- `ec087c2e34` fix(kanban): a list view board laned by a text field draws its Uncategorized lane past the first page and loads the rest of a lane's cards (#38500)\n- `fa345c4621` fix(console): a parent's whole-record hand lock locks its inline master-detail lines in the edit form (#38388)\n- `5684ee878e` fix(app-shell): every door into a package's Studio opens its overview (#38501)\n- `0af813f301` docs(qa): checklist prose names action locations in protocol 19's words (#38512)\n- `be1cc0617f` docs(adr): ADR-0161 dated note, a knowledge source declares how its hits are ordered for the caller and what a hit brings (#38511)\n- `63acc6cde5` docs(pm-dispatch): a decision analysis opens with its Served-tier line, read before presenting (#38480)\n_Filed by `.github/workflows/scheduled-full-run-card.yml`. Generated by [Claude Code](https://claude.ai/code)_"
+}

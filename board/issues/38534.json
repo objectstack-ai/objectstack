@@ -2,9 +2,9 @@
   "number": 38534,
   "kind": "pull_request",
   "title": "test(cli): nightly e2e fixtures open their object from app navigation",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -21,11 +21,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-11-29T07:56:44Z",
-  "updated_at": "2026-11-29T07:58:25Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 1,
+  "updated_at": "2026-11-29T08:57:50Z",
+  "closed_at": "2026-11-29T08:57:47Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-29T08:57:47Z",
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/38534",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-project-manager\"} -->\n_Requested by **Leehom** · [project thread](https://claude.ai/code/project/chan_01TenzsRopZj4jMbvjX8uz1X?thread=cmsg_01TenzsRopZj4jMbvjX8uz1XHogQ9ogKPxHhiFfT2UQgJi)_\n\nFixes #38493\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:只改了三个夜间测试里的示例配置,产品行为没有任何变化。\n- 为什么做:夜间测试自昨天起一直报红,原因是新加的「应用导航」发布检查让这些本该干净的示例配置多出了警告。\n- 出错会怎样:只影响测试,不影响用户;若有问题,直接撤回此改动即可。\n- 要你做什么:无。\n\n## What changes\n\nTest fixtures only, in the three nightly-tier CLI suites the card names. Each fixture that is meant to raise no advisory now declares an app whose `navigation` opens its object (`{ id: 'nav_ticket', type: 'object', label: 'Tickets', objectName: ... }`) and gives that object a list view (`listViews: { all: { type: 'grid', columns: ['title'] } }`). No rule, assertion, test name or skip changed.\n\n- `packages/cli/src/commands/validate-json-strict-exit.e2e.test.ts`: the clean control, the conversions minimal pair and the severity minimal pair (all three copy one object and app).\n- `packages/cli/test/validate-json-warning-parity.e2e.test.ts`: the clean control.\n- `packages/cli/test/jsx-gate-manifest-notice.e2e.test.ts`: the `stack()` and `packageCarried()` builders. The html-page members already had a navigation entry, but it opened only the page, and an html page names no object, so the object was unreachable. Every member now carries the object entry, with the page entry beside it where there is a page.\n\n## Why\n\nThe publish-time app-shell rules that d57895211e (#38107) added in `packages/lint/src/validate-app-shell-reach.ts` warn on an app with no navigation entry (`app-navigation-empty`), on an object no entry opens (`object-unreachable-from-navigation`), and on an object opened as a list with no list view (`object-without-view`). The rules are intended behaviour. The fixtures predate them, and these suites are `*.e2e.test.*` files, which run only in the nightly tier (`OS_TEST_TIERS=nightly`), so #38107's own PR checks never ran them. So the \"nothing to warn about\" controls, `--strict` exit 0 and `lint` `passed: true / failing: 0` went red.\n\nThe before log shows all three rules: 6 lines naming `app-navigation-empty`, 14 naming `object-unreachable-from-navigation` and 2 naming `object-without-view`. The third rule hit the `jsx-gate` member with no pages, whose navigation already opened the object but with no list view. That rule comes from the same commit and the same validator file. No failure had any other cause.\n\nPer test, nothing was out of scope: no failing test counts findings that these rules add on purpose. Every failing test asserts a zero-advisory baseline (exit 0 under `--strict`, an empty warning set, `failing: 0`, or exactly one finding of a named kind). In each one, the right fix was to make the baseline clean again, not to widen the count.\n\n## Tests\n\n<details><summary>Before / after, nightly tier, the three files (head 1af5b3eda0, origin/main merged)</summary>\n\nCommand (run under `scripts/pm/os-verify-lock.sh`, after `pnpm turbo run build --filter='@objectstack/cli^...'`):\n\n```\nOS_TEST_TIERS=nightly pnpm --filter @objectstack/cli exec vitest run --maxWorkers=2 src/commands/validate-json-strict-exit.e2e.test.ts test/jsx-gate-manifest-notice.e2e.test.ts test/validate-json-warning-parity.e2e.test.ts\n```\n\n- Before (the three files restored to merge base 545a4fa278, everything else at the head): `Test Files 3 failed (3)`, `Tests 15 failed | 41 passed (56)`. That matches the 15 failures in run 46229659209.\n- After: `Test Files 3 passed (3)`, `Tests 56 passed (56)`.\n- `pnpm --filter @objectstack/cli typecheck`: exit 0. Both legs compile these files (`src/**` through `tsconfig.json`, `test/**` through `tsconfig.test.json`).\n\n</details>\n\n## Acceptance notes\n\n- Other `*.e2e.test.*` / `*.live.test.*` files that declare apps with no navigation (8 under `packages/cli/test/`: `artifact-pinned-boot`, three `i18n-extract-*`, `serve-app-anchored-optional-import`, `serve-cluster-driver-diagnosis`, `serve-runtime-assets-branding-warning`, `start-signal-forwarding`) run `serve`, `start` or `i18n`, never `validate`, `lint` or `build`. The rules do not run there, and none of these files is in the nightly's failing list. No finding.\n\n## Verification\n\n<details><summary>Gates</summary>\n\n- `node scripts/pm/dispatch-gates.mjs --commands` on head 1af5b3eda0: 55 commands. 51 exit 0. 4 exit 3 (PREREQUISITE NOT MET, the workspace `dist/` is not built): `check:dual-build-cjs-loads`, `check:i18n`, `check:i18n-coverage`, `check:i18n-walk-parity`. These are NOT MEASURED locally and left to CI: they read built output, which no file in this diff feeds.\n- `dispatch-gates --ran`: `55 derived famil(ies) accounted for — 51 run, 4 NOT-MEASURED (4 DERIVED from a recorded exit 3)`.\n- `check-governed-merges --test` on the three-dot file list: NOT governed.\n- `overlap-check`: `VERDICT clean exit 0`.\n- No changeset. Test files only, and neither package build ships them (`tsconfig.build.json` excludes `src/**/*.test.ts`, and `test/` is outside `files[]`), so this takes `skip-changeset`.\n\n</details>\n\nTwo-minute check: run the command above. Expected: `Tests 56 passed (56)`.\n\nRead first: `packages/cli/test/jsx-gate-manifest-notice.e2e.test.ts` `stack()` (the one fixture whose navigation shape changed rather than grew).\n\n<!-- signed: repo:objectstack#5 · os-project-manager · session_01FEkQ5oPfjnm2yWHEwkiYrn -->\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01FEkQ5oPfjnm2yWHEwkiYrn)_\n"

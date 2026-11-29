@@ -2,7 +2,7 @@
   "number": 38386,
   "kind": "pull_request",
   "title": "fix(metadata-protocol): name authored forms on the destructive-change refusal, and copy a form's name with its object (form type follow-ups)",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -22,10 +22,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-11-28T21:48:35Z",
-  "updated_at": "2026-11-29T07:57:53Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-11-29T08:27:44Z",
+  "closed_at": "2026-11-29T08:27:41Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-29T08:27:41Z",
   "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/38386",

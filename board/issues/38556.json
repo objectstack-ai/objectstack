@@ -1,0 +1,36 @@
+{
+  "number": 38556,
+  "kind": "issue",
+  "title": "service-knowledge: a record sync still in flight when a build starts can be completed as covered, guarded only by a 5 s clock-skew margin",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:server",
+    "priority:p3"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-11-29T09:31:40Z",
+  "updated_at": "2026-11-29T12:17:11Z",
+  "closed_at": "2026-11-29T12:04:43Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 8,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38556",
+  "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5mC8eA4qtKSweeF7wd\n\nFiling gate: ② seat split. Source: contract review 7253810720 (round 2, PASS) on PR #38509 (#38413), finding N5 (nit, escalated in ③ for a follow-up card): \"`covered` has no guard against a sync still in flight, other than the 5 s margin, whose docblock names clock skew only (`knowledge-record-sync-queue.ts:217`).\" The finding was already in the round-1 head; the PR adds one way in, since a backlog reconcile queued behind another source's walk now starts while batches run. Child of epic #37000.\nGrading: area:ai · Bug (index correctness, self-healing) · p3 (needs one sync to stay in flight more than 5 s plus a coincident write and build; the next build that purges repairs it, which is where ADR-0161 K1 puts an index's correctness) · reach: deployments with a slow embedding provider that bulk-write into a record-sourced knowledge source while a build runs · evidence: reasoning in the review record; not reproduced.\n\n## 维护者速读\n\n- 做什么：知识库「这条消息已被重建覆盖」的判定，只靠 5 秒的时钟误差余量挡住「还在进行中的同步」；把余量放宽到队列租约（30 秒）或明确写进文档。\n- 为什么单立：#38413 的批量同步已过合约评审，这是评审标出的一个罕见竞态：慢的向量服务 + 同时有写入 + 恰好开始重建时，索引里可能留一条旧文档，直到下一次重建。\n- 影响：只改知识服务内部一个常量或注释，不改契约；约 1 个小 PR。\n- 要你做的：无。\n\n## What\n\n1. The case, from the review: a sync re-reads a record; the record is written again; a build of the source starts more than 5 s after that second write while the first sync is still waiting on its store write; that write lands after the walk wrote the record (or after the listing, for a record created and then deleted). The older document, or a deleted record's document, stays in the index, and the second write's message completes as `covered`.\n2. Pick one of the two answers the review names and say which in the report: widen `RECORD_SYNC_COVER_MARGIN_MS` to the queue lease (30 s; the only cost is a normal sync for the messages inside the margin), or keep 5 s and make the docblock say the margin is also this guard and what it does not cover. A guard tied to the sync's own completion is welcome if it is no larger.\n3. If widened, a test pins that a message published inside the margin of a build's start is synced, not covered.\n\n## Acceptance\n\n- The margin's docblock names both things it guards (clock skew, a sync in flight), and its value is the one the report argues for.\n- If the value changes, the test in step 3 fails on the old value.\n- No change to `IQueueService`, to the build's purge, or to the per-message path's behaviour outside `covered`.\n\nBlocked-by: #38509\nNot in scope: N6 to N8 of the same record (nits, no card); the batch claim writes (#38548); the stored source counter (#38489).\nDedupe: `covered margin knowledge sync` 6 (none on this) · `coveredByBuild` 1 (#38413 only) · `knowledge sync in flight build covered` 53 (none on this; #38413 tops the list)."
+}

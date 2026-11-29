@@ -1,0 +1,36 @@
+{
+  "number": 38547,
+  "kind": "pull_request",
+  "title": "fix(plugin-form): a parent's whole-record hand lock locks the record page's line panels",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-29T08:52:30Z",
+  "updated_at": "2026-11-29T09:52:34Z",
+  "closed_at": "2026-11-29T09:52:32Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-29T09:52:32Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38547",
+  "body": "Fixes #38521\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：控制台记录详情页上，父单据整单手动锁定时，明细行面板和详情页编辑状态里的明细表不能再手动增、删、改、排序明细行；之前这两处都能改。\n- 为什么做：上一次修复只锁住了编辑表单里的明细行，这次把详情页上另外两处能手改明细的地方按同一套规则锁住。\n- 出错会怎样：只影响控制台里人手编辑明细行；接口、导入、动作和流程写入不变；可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nMeasured first on `main` (`63acc6cd`): a parent whose object-level `uiReadonlyWhen` holds, with one stored line, on both record-page line surfaces. On both, the first line cell was an enabled input (`expected false to be true` on `disabled`). Add, Duplicate, Remove and reorder read only the child grants and `schema.readonly`, and the parent's lock never entered. So a person could add, edit, remove and reorder lines by hand on a locked document. The record page keeps Edit live on such a document whenever a header field or a child field owns a lock that can still open (the rule PR #38388 gave `editFormLockedByState`), so the edit state's body-table editor was reachable too.\n\nBoth surfaces now follow the rule PR #38388 gave the edit form, and add no new key:\n\n- **`parentHandLockHolds`** (new, in `deriveMasterDetail.ts`, not exported from `.` or `./core`) is the parent verdict through `fieldReadOnlyByHand`. It reads `fieldReadOnlyByHand({}, row, { object: { uiReadonlyWhen } })` over the parent row, with every parent field seeded `null` and `previous` set to the stored row, in the host's predicate scope. It answers `false` when the parent declares no `uiReadonlyWhen`. With no row yet, the predicate is judged over an empty record, which locks: the hand lock fails closed.\n- **`LineItemsPanel`** (`record:line_items`) judges the lock when the record context is the panel's parent (same object, same id): the record page it sits on, with its served definition (`objectSchema`) and row (`data`).\n- **`RecordBodyTableEditor`** (the edit state's body table) judges it over the record as the user has it in the open edit (`data` plus the inline draft), with the stored row as `previous`, as `MasterDetailForm` judges its header.\n- While the lock holds, both withhold `allowAdd` (Add, the entry row and Duplicate), `allowDelete` and reorder (`allowReorder: false`). Every column whose child field owns no hand lock goes through `lockColumnsByParentHandLock`. A child field's own `uiReadonlyWhen` or `uiReadonly: true` judges its cell instead, so `uiReadonlyWhen: 'false'` keeps that one cell editable.\n- Declared writes (REST, import, actions, flows) are untouched, per the ruling on #36806: nothing on the server reads either key.\n\nNo file under `ui/packages/app-shell/src/views/` is touched.\n\n## Tests\n\n`LineItemsPanel.parentHandLock-38521.test.tsx` (7) and `RecordBodyTableEditor.parentHandLock-38521.test.tsx` (5), through the real components and `GridField`:\n\n- a locked parent offers no add, duplicate, remove or reorder, and locks a cell whose child field owns no lock;\n- `uiReadonlyWhen: 'false'` on a child field keeps that cell editable while its sibling stays locked;\n- `uiReadonly: true` on a child field stays locked;\n- panel only: a parent row the record context has not loaded yet locks the lines (fails closed);\n- CONTROL: the predicate does not hold, so everything is offered and editable;\n- CONTROL: the parent declares no `uiReadonlyWhen`, so the lines are open;\n- CONTROL (panel): a panel bound to another parent id than the record context's is not judged by that record.\n\n<details><summary>Measurement on main, the fix, ablations, package suite (head 37ef5d5a)</summary>\n\n- On `main`'s source (fix set aside): `Tests 6 failed | 4 passed (10)`. Every lock pin failed on `expected false to be true` (the first line cell enabled), and every control passed.\n- With the fix: `Test Files 2 passed (2)`, `Tests 12 passed (12)`.\n- Ablations via `scripts/ablation-replace.mjs` (anchor hit 1 to 0, blob moved, then restored to HEAD with `git diff HEAD` empty each time):\n  - panel verdict `() => false`: 4 failed | 8 passed;\n  - panel column lock removed: 4 failed | 8 passed;\n  - panel reorder line deleted: 3 failed | 9 passed;\n  - editor verdict `() => false`: 3 failed | 9 passed;\n  - editor column lock removed: 3 failed | 9 passed;\n  - editor reorder line deleted: 2 failed | 10 passed.\n  - Controls stayed green in every run.\n- `pnpm --filter @object-ui/plugin-form test`: `Test Files 252 passed (252)`, `Tests 2830 passed | 1 skipped (2831)`.\n- `pnpm --filter @object-ui/plugin-form type-check`: exit 0. `tsc -p tsconfig.test.json --listFiles` lists both new test files.\n- eslint on the five changed files: 0 errors.\n\n</details>\n\n<details><summary>Derived gates (head 37ef5d5a)</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands`: 39 families, each run with its exit code captured before any pipe, all `exit 0`. `--ran` reconciliation: `39 derived famil(ies) accounted for — 39 run, 0 NOT-MEASURED (a DERIVED zero)`. `overlap-check.mjs` against `origin/main` `d1a06a3d`: `VERDICT clean exit 0`.\n\n</details>\n\n## Acceptance notes\n\n- File surface: the claim's two files and their co-located tests, plus `ui/packages/plugin-form/src/deriveMasterDetail.ts` for the shared verdict (`check-handover.mjs --inflight`: clear).\n- A `record:line_items` panel bound to a parent other than the record page's own record (an authored `parentId` on another record's page) has neither the parent's row nor its definition in context, so it is not judged, as before. That case is pinned as a control.\n- `MasterDetailForm` keeps its own inline judgement of the same verdict. Moving it onto `parentHandLockHolds` is a possible later tidy-up, left out of this card.\n- `main` moved to `d1a06a3d` after the branch point. The incoming commits touch only `ui/packages/plugin-chatbot` under `ui/` and merge cleanly, so they were not merged.\n\n## Verification\n\nFiles to read first, by risk:\n\n1. `ui/packages/plugin-form/src/deriveMasterDetail.ts`: `parentHandLockHolds` (seeding, and the empty record when there is no row).\n2. `ui/packages/plugin-form/src/LineItemsPanel.tsx`: the `recordIsParent` gate.\n3. `ui/packages/plugin-form/src/RecordBodyTableEditor.tsx`: live row versus `previous`.\n\nTwo-minute check: from `ui/`, `npx vitest run packages/plugin-form/src/LineItemsPanel.parentHandLock-38521.test.tsx packages/plugin-form/src/RecordBodyTableEditor.parentHandLock-38521.test.tsx`. Expected: 12 passed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_017xRBcSccr4AxYAvAhMKBw1)_\n"
+}

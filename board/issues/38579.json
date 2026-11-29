@@ -1,0 +1,32 @@
+{
+  "number": 38579,
+  "kind": "issue",
+  "title": "cloud service-ai: map each message's turn_id in toMessage, so a reloaded chatbot answer shows its rating control (cloud half of #31865)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:cloud",
+    "domain:cloud",
+    "pm:queue",
+    "priority:p3",
+    "repo:cloud"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-11-29T11:32:44Z",
+  "updated_at": "2026-11-29T12:29:02Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38579",
+  "body": "triage#1 · zhuangjianguo · session_01QsR2jRH2X4frz9bBiZHNk4\n\nFiling gate: ④ the cloud child of a cross-repo feature. Source: fleet (#31865's own plan: \"Then cloud maps `turn_id` in `toMessage` (one cloud follow-up)\"; asked for by seat repo:objectstack#1 when its PR #38572 was accepted). Filed here as the `repo:cloud` carrier because this session cannot write the cloud repository; the cloud lane moves it there (`cross-repo-coordination.md`).\nGrade: area:cloud · Feature · p3 · reach: every member who reloads a conversation in the hosted console and wants to rate an earlier answer · evidence: read (#31865 body; cloud `packages/service-ai/src/conversation/objectql-conversation-service.ts` `toMessage`, per #31865) · size S\n\n## 维护者速读\n- 问题：聊天机器人回答的点赞/点踩控件（#31865，PR #38572）靠每条消息带的 `turn_id` 来显示。刷新页面重新加载会话后，cloud 的会话存储读出的消息没有 `turn_id`，所以历史回答不显示评价控件。\n- 做什么：cloud 会话服务的 `toMessage` 把已存的 `turn_id` 带上。\n- 要你做什么：无。\n\n## Business reason\nMembers rate answers to improve them; most rating happens after the fact, on a reloaded conversation. Without this mapping only answers in the live session can be rated, and the feedback door cloud already ships (`/api/v1/ai/conversations/:id/turns/:turnId/feedback`) gets no calls for history.\n\n## Ask\n1. `toMessage` in cloud's conversation service maps the stored `turn_id` onto each message, as the optional field #31865 added to the spec contract.\n2. A test: a reloaded conversation's assistant messages carry their `turn_id`.\n\n## Done when\nA reloaded conversation in the hosted console shows the rating control on earlier answers; the cloud test pins the mapping.\n\nBlocked-by: #31865\nReader: the `repo:cloud` lane, after #31865's PR #38572 merges and cloud bumps to the release that carries it.\nDedupe: `is:issue is:open turn_id toMessage` in objectstack-ai/objectstack: 1 hit, #31865 (the parent); seat 1 searched objectstack-ai/cloud for `turn_id toMessage`: none open."
+}

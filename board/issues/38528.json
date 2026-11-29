@@ -2,8 +2,8 @@
   "number": 38528,
   "kind": "issue",
   "title": "ci: the temporal_live path filter misses the sources the live knowledge pins import, so a change to them skips the live job in the queue and turns main red",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,20 +13,23 @@
   "labels": [
     "area:fleet",
     "domain:devx",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
     "os-project-manager"
   ],
   "milestone": null,
-  "type": null,
+  "type": "Task",
   "created_at": "2026-11-29T07:37:09Z",
-  "updated_at": "2026-11-29T07:39:32Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-11-29T11:24:03Z",
+  "closed_at": "2026-11-29T11:18:11Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38528",
   "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5oQLfL8thb6wtUHnTb\n\nFiling gate: ③ a measured defect found while fixing a main red (#38514; dev report 7252561967 on it, out_of_scope_findings class a).\nGrading: area:fleet · domain:devx · p2 · reach: every queue entry that changes a source a live test imports but the filter does not list · evidence: measured from four `main` push runs and the filter text.\nRelated: #38514, #38470, #38087\n\n## 维护者速读\n\n- 出了什么事：#38470 改了 `packages/core/src/capability-composition.ts`，live PostgreSQL 的知识钉子读这个文件，但 `temporal_live` 过滤器没列它，所以合并队列没跑 live 作业，直接合进 main，之后每次 main push 都红（#38514）。\n- 要做什么：让过滤器覆盖 live 知识测试实际导入的源文件，或换成按导入关系判断，让这类改动在队列里就被拦下。\n- 影响：只影响 CI 什么时候跑 live 作业，不改代码行为。\n- 要你做的：无（ci.yml 由 fleet 道改；若改动必需检查集合，按 #38087 的流程走）。\n\n## What is measured\n\n- `.github/workflows/ci.yml`, filter `temporal_live`, lists `packages/plugins/knowledge-pgvector/**` and `packages/services/service-knowledge/src/testing.ts`. It does not list `packages/core/src/capability-composition.ts` or the rest of `packages/services/service-knowledge/src/**` (`KnowledgeServicePlugin`).\n- `packages/plugins/knowledge-pgvector/src/__tests__/capability-mount.live-postgres.test.ts` imports both from source through the vitest alias.\n- The Temporal Conformance job never runs on `pull_request` (its `if:`). It runs on the queue only when `temporal_live` matches. PR #38470 touched neither listed path, so its queue entry skipped the job and it landed. The main push runs 46230491128, 46231229309, 46231795630 and 46233316717 then failed with the #38514 signature.\n\n## Ask\n\nMake a queue entry that changes any source a live-postgres or live-mysql test imports run the live job. Two routes, the lane's to choose:\n1. Add the missing source paths to `temporal_live`, with a guard test or lint that fails when a `*.live-postgres*` or `*.live-mysql*` test imports a workspace source outside the filter.\n2. Derive the filter from the live tests' import closure at plan time.\n\nAcceptance: a dry run shows that a change to `packages/core/src/capability-composition.ts` alone matches `temporal_live`, and the guard (route 1) or the derivation (route 2) is pinned by a test.\n\nNot in scope: the #38514 pin itself (PR #38523); the required-set question (#38087).\n\nDedupe: `temporal_live filter`, `live-postgres skipped merge queue`, `Temporal Conformance path filter`: only #38514 and #38087, neither covers this."

@@ -2,8 +2,8 @@
   "number": 38506,
   "kind": "issue",
   "title": "看板按文本字段分道：某个值的记录全在第一页之后时，这一道不画出来，道计数之和与页脚总数对不上（接 #38120）",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:ux",
     "bug",
     "domain:ui",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -23,12 +22,16 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-11-29T06:13:45Z",
-  "updated_at": "2026-11-29T07:26:03Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-11-29T10:06:53Z",
+  "closed_at": "2026-11-29T10:05:48Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38506",
-  "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5pH8MaBBP5T2dVcTHL\n\nFiling gate: ① (a) user-visible defect, the out-of-scope `needs_decision` of the #38120 dev (os-dev-report 7251653116, `open_questions`), ruled by seat repo:objectstack#5 at 2026-11-29T06:12Z as option A (not a maintainer decision: it aligns text lanes with the shipped lookup-lane behaviour and adds no rule). Source: fleet.\nGrading: area:ux · Bug · p2 · reach: a list-view kanban laned by a text field, where every record of one lane value sits past the list's first page · evidence: measured in the #38120 test rig (value `bronze`, 10 records: counted by the lane read, no lane drawn).\nDedupe: \"kanban text lane past page\" → 4 hits, only #38120 relevant (open, this card's parent); \"kanban extraLaneIds text value lane\" → 3 hits: #38120, #37516 (closed, lookup lanes), #37327 (closed). No open card covers this.\nBlocked-by: #38120\n\n## 维护者速读\n\n- 问题：列表看板按文本字段分道时，如果某个值（比如「bronze」）的记录全都在第一页之后，这一道就不画出来。看板上各道计数加起来和页脚总数对不上，这些记录在看板上找不到。\n- 修法：照查找字段分道的现状，给这样的值也画一道：标题就是这个值，带计数、「未加载」和加载更多。只限文本字段；数字、布尔、日期分道仍只画本页的道。\n- 要你做的：无（席位已定，可撤）。\n\n## What happens (#38120 PR #38500, head 311312f6)\n\n- `ObjectKanban.tsx` `extraLaneIds` draws a lane for a value that only the lane read saw (no card on the loaded page) only when the lane field is a lookup (`laneTargetObject`). PR #38500 opens `pastPageLanes` (Uncategorized and per-lane paging) to text lanes, but leaves `extraLaneIds` lookup-only, so a text value whose records all sit past page one is counted and not drawn.\n\n## Ask\n\n1. Widen `extraLaneIds` to text lane fields under the same gate as PR #38500 (`pastPageLanes`, null counts on a partial or refused read), titled by the stored value itself: no title read, since the aggregate key and the find value are the same string.\n2. Number, boolean and date lanes stay page-only (their keys can be spelled differently between the aggregate and the find).\n3. Pins in the shared harness `ui/packages/app-shell/src/__tests__/listKanbanEveryRecord-12619.test.tsx`: a text value past page one gets its lane with count and Load more; a control for a number lane; each with an ablation.\n\n## Acceptance\n\n- On a text-laned list kanban whose `bronze` records all sit past page one, a `bronze` lane shows with its count, \"Cards not loaded\" and Load more, and the lane counts add up to the footer total.\n\nSize: XS\nRelated: #38120, PR #38500, #37516."
+  "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5pH8MaBBP5T2dVcTHL\n\nFiling gate: ① (a) user-visible defect, the out-of-scope `needs_decision` of the #38120 dev (os-dev-report 7251653116, `open_questions`), ruled by seat repo:objectstack#5 on 2026-11-29 at 06:12 UTC as option A (not a maintainer decision: it aligns text lanes with the shipped lookup-lane behaviour and adds no rule). Source: fleet.\nGrading: area:ux · Bug · p2 · reach: a list-view kanban laned by a text field, where every record of one lane value sits past the list's first page · evidence: measured in the #38120 test rig (value `bronze`, 10 records: counted by the lane read, no lane drawn).\nDedupe: \"kanban text lane past page\" → 4 hits, only #38120 relevant (open, this card's parent); \"kanban extraLaneIds text value lane\" → 3 hits: #38120, #37516 (closed, lookup lanes), #37327 (closed). No open card covers this.\nBlocked-by: #38120\n\n## 维护者速读\n\n- 问题：列表看板按文本字段分道时，如果某个值（比如「bronze」）的记录全都在第一页之后，这一道就不画出来。看板上各道计数加起来和页脚总数对不上，这些记录在看板上找不到。\n- 修法：照查找字段分道的现状，给这样的值也画一道：标题就是这个值，带计数、「未加载」和加载更多。只限文本字段；数字、布尔、日期分道仍只画本页的道。\n- 要你做的：无（席位已定，可撤）。\n\n## What happens (#38120 PR #38500, head 311312f6)\n\n- `ObjectKanban.tsx` `extraLaneIds` draws a lane for a value that only the lane read saw (no card on the loaded page) only when the lane field is a lookup (`laneTargetObject`). PR #38500 opens `pastPageLanes` (Uncategorized and per-lane paging) to text lanes, but leaves `extraLaneIds` lookup-only, so a text value whose records all sit past page one is counted and not drawn.\n\n## Ask\n\n1. Widen `extraLaneIds` to text lane fields under the same gate as PR #38500 (`pastPageLanes`, null counts on a partial or refused read), titled by the stored value itself: no title read, since the aggregate key and the find value are the same string.\n2. Number, boolean and date lanes stay page-only (their keys can be spelled differently between the aggregate and the find).\n3. Pins in the shared harness `ui/packages/app-shell/src/__tests__/listKanbanEveryRecord-12619.test.tsx`: a text value past page one gets its lane with count and Load more; a control for a number lane; each with an ablation.\n\n## Acceptance\n\n- On a text-laned list kanban whose `bronze` records all sit past page one, a `bronze` lane shows with its count, \"Cards not loaded\" and Load more, and the lane counts add up to every record of the view (corrected: see the acceptance note on this card).\n\nSize: XS\nRelated: #38120, PR #38500, #37516.\n"
 }

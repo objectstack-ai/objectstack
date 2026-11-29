@@ -2,7 +2,7 @@
   "number": 38530,
   "kind": "pull_request",
   "title": "fix(plugin-chatbot): one answer's body-less step turns render as one group with one source block",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -21,10 +21,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-11-29T07:39:24Z",
-  "updated_at": "2026-11-29T08:03:23Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-11-29T08:27:44Z",
+  "closed_at": "2026-11-29T08:27:41Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-29T08:27:41Z",
   "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/38530",

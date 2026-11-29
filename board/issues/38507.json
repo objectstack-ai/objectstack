@@ -2,8 +2,8 @@
   "number": 38507,
   "kind": "issue",
   "title": "rest: five /data-adjacent catches outside crud-routes.ts answer mapDataError without Vary: Accept-Language",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:ux",
     "bug",
     "domain:server",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-11-29T06:22:37Z",
-  "updated_at": "2026-11-29T07:43:07Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-11-29T08:58:58Z",
+  "closed_at": "2026-11-29T08:57:49Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38507",
   "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5pH8MaBBP5T2dVcTHL\n\nFiling gate: ① (a) same-family follow-up named by the L1-b review of PR #38491 (#38316), REWORK record 7251789446, item R2; sites read by the #38316 card thread at head 7c35f3ec. Source: fleet.\nGrading: area:ux · Bug · p2 (same family as #38316 and #37828, both area:ux p2 by the UX rule) · reach: a multi-locale deployment with a shared cache in front of these routes · evidence: read in the tree, not run on a live host.\nDedupe: \"Vary Accept-Language\" (open issues) → 2 hits: #38316 (this card's parent, its PR covers crud-routes.ts only) and a seat post. No open card covers these sites.\nBlocked-by: #38316\n\n## 维护者速读\n\n- 问题：#38316 修好了 `/data` 读写拒绝缺 `Vary: Accept-Language` 的问题，但 crud-routes.ts 之外还有五处出错回答走同一个 `mapDataError`，同样不带这个头。多语言部署前面有共享缓存时，可能把一种语言的出错句子给另一种语言的请求。\n- 修法：五处都复用同一条规则（`answerVariesByLanguage`），和 crud-routes.ts 现在的做法一样。\n- 要你做的：无。\n\n## Sites (head 7c35f3ec of PR #38491)\n\nEach is a bare `res.status(mapped.status).json(mapped.body)` after `mapDataError`:\n- `packages/rest/src/data-action-routes.ts` ~611 (`GET /data/:object/:id/field-access`)\n- `packages/rest/src/record-page-routes.ts` ~523 (`GET /data/:object/:id/page`)\n- `packages/rest/src/search-routes.ts` ~131 (`GET /search`)\n- `packages/rest/src/form-routes.ts` ~990 (`POST /forms/:slug/submit`)\n- `packages/rest/src/rest-server.ts` ~2865 (API-key credential refusal)\n\n`mapDataError` carries any producer-declared `userMessage` (`withDeclaredUserMessage`, `@objectstack/types`), so the two by-id GETs can answer a localised 404 `RECORD_NOT_FOUND` (cacheable by default) and the form submit can relay a hook refusal's `userMessage`. The credential refusal (`apiKeyManagementCredentialRefusal`, `@objectstack/core`) carries no `userMessage` in its source, so it likely never varies; `search` is unmeasured. Measure each before changing it.\n\n## Ask\n\n1. Each site whose answer can carry a localised `userMessage` sends `Vary: Accept-Language` through `answerVariesByLanguage`, as `crud-routes.ts` does after PR #38491.\n2. A site that cannot vary is named in the PR with its evidence and left unchanged.\n3. One test per changed site asserting the header on a localised refusal, each with an ablation.\n\n## Acceptance\n\n- Every listed site has a measured verdict in the PR (changed, or cannot vary with evidence), and the changed ones carry the header in a test.\n\nSize: S\nRelated: #38316, PR #38491, #37828, #38123."

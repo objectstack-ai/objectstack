@@ -1,0 +1,37 @@
+{
+  "number": 38577,
+  "kind": "pull_request",
+  "title": "fix(service-knowledge): widen the record-sync covered margin to the queue lease",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-project-manager"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-29T11:15:14Z",
+  "updated_at": "2026-11-29T12:04:43Z",
+  "closed_at": "2026-11-29T12:04:41Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-29T12:04:41Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38577",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-project-manager\"} -->\n_Requested by **Leehom** · [project thread](https://claude.ai/code/project/chan_01TenzsRopZj4jMbvjX8uz1X?thread=cmsg_01TenzsRopZj4jMbvjX8uz1XDXvJPPtrTGfdDYhWWpihq5)_\nFixes #38556\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：知识库在重建前 30 秒内收到的记录改动会照常同步，不再被当成“重建已覆盖”而跳过；普通使用者无感。\n- 为什么做：知识库检索大项里批量同步评审标出的罕见竞态——向量服务很慢时，一次还没写完的旧同步可能在重建之后落盘，把旧内容留在索引里。\n- 出错会怎样：最坏是这 30 秒窗口内的改动多做一次正常同步（多一点向量调用）；只改一个内部常量与注释，可直接撤回。\n- 要你做什么：无。\n\n## Premise check\n\nHolds at `main` (d08d2ae972). `coveredByBuild` (`knowledge-service.ts`) answers `covered` when `publishedAt < build.startedAt - RECORD_SYNC_COVER_MARGIN_MS`, and the constant was `5_000` with a docblock naming clock skew only. Nothing in `coveredByBuild` asks whether a sync of the record is still in flight (and a sync on another node is invisible to it), so a sync that re-read a record before a later write and whose store write lands after the walk leaves the older document, and the later write's message (published more than 5 s before the build began) completes as `covered`.\n\n## What changes\n\n- `RECORD_SYNC_COVER_MARGIN_MS`: `5_000` → `30_000`, the queue adapter's default message lease (`DbQueueAdapterOptions.leaseMs`).\n- Its docblock names both guards (clock skew, a sync in flight), the cost (a normal sync for messages inside the margin) and what stays uncovered (a sync in flight longer than the margin, since a live handler keeps renewing its lease; skew beyond what the sync's own time leaves of the margin), and where it is repaired (the next purging build, ADR-0161 K1).\n- No change to `IQueueService`, the build's purge, or the per-message / batch paths outside `covered`.\n\n## Choice and reasons\n\nWidened, not documented-only:\n\n- The only cost of a wider margin is a normal sync (one re-read, one embed, one write) for messages published in the 25 s that move from `covered` to synced; the backlog case `covered` exists for is messages published long before the walk, which stay covered.\n- 30 s moves the reach from \"one sync slower than 5 s\" (one slow provider answer; the in-repo embedder neither retries nor bounds a request) to \"one sync slower than the lease a batch is sized to settle well inside\" (`QueueBatchSubscribeOptions.maxBatch`).\n- A guard tied to the sync's own completion was considered: an in-process tracker cannot see a sync on another node, and `covered` is judged on the node that ran the build, so it would not be smaller and would not close the cross-node case.\n- The lease is not an exported constant (it is an inline default in `service-queue`, which `service-knowledge` depends on only for tests), so the value is written here and a test pins it equal to the adapter's real default; exporting one from `service-queue` sat outside this card's file surface.\n\n## Tests\n\nNew `src/knowledge-record-sync-cover-margin.test.ts` (beside the source, by the claim's file surface):\n\n- the margin equals `DbQueueAdapter`'s default `leaseMs`;\n- after a complete build that purged, a message published 10 s before the build's start is `synced` on both the per-message and the batch path, and repairs a document an in-flight sync wrote late;\n- a message published more than the margin before the start is `covered`, with no re-read.\n\n<details><summary>Readings at ee44d4985c</summary>\n\n- `pnpm --filter @objectstack/service-knowledge test`: Test Files 23 passed (23), Tests 784 passed (784).\n- `pnpm --filter @objectstack/service-knowledge typecheck`: exit 0 (tsc covers the new file, `--listFiles` 1 hit; `check:test-typecheck` OK).\n- `dispatch-gates --commands` (67 families): 66 exit 0; `check:dual-build-cjs-loads` exit 3, PREREQUISITE NOT MET (needs a whole-repo build), NOT MEASURED locally, CI runs it. `--ran` reconciliation: 67 accounted, 66 run, 1 NOT MEASURED.\n- `check-nul-bytes`: OK.\n\n</details>\n\n## Ablation\n\n`node scripts/ablation-replace.mjs` restoring `= 5_000;` on disk (anchor 1 → 0, blob changed), same test file: 2 failed / 1 passed — `expected 5000 to be 30000` (lease pin) and `expected 'covered' to be 'synced'` (the inside-the-margin message). Restore verified: blob == HEAD, `git diff HEAD` empty.\n\n## Acceptance notes\n\n- AGENTS.md asks a new pin for a component with a shared harness to go into that harness file; the claim placed the test beside the source because `src/__tests__/` is held by another in-flight claim. The harness is duplicated in small; folding it into `knowledge-build.test.ts` later is a follow-up for whoever holds that directory.\n\n## Verification (two minutes)\n\n`pnpm --filter @objectstack/service-knowledge exec vitest run --maxWorkers=2 src/knowledge-record-sync-cover-margin.test.ts` — expect 3 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01FEkQ5oQLfL8thb6wtUHnTb\n"
+}

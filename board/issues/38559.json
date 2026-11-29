@@ -1,0 +1,31 @@
+{
+  "number": 38559,
+  "kind": "issue",
+  "title": "core: a public, non-building way to ask whether a service is registered (follow-up of #37768 slice C)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-11-29T09:35:46Z",
+  "updated_at": "2026-11-29T10:30:21Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38559",
+  "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5mzSTSPADAvwapnhxr\n\nFiling gate: ② fleet. Source: nit N10 of the contract review 7253826796 on PR #38516 (#37768 slice C, approvals trunk). Reader: the core lease seat; not dispatched by seat 5.\nGrading: area:platform · Feature · p3 · reach: plugins that must behave differently when an optional service is absent.\n\n## 维护者速读\n\n- 做什么：内核提供一个公开、不触发构建的问法：「某个服务注册了吗」。\n- 为什么：#37768 第 C 片要知道安全服务在不在，内核没有这样的公开读法，只好在 objectql 的 plugin.ts 里探一个槽位。\n- 要你做的：无。\n\n## What\n\n- Core offers no public way to ask \"is service X registered\" without building (resolving) it. Slice C of #37768 therefore probes a slot in `packages/objectql/src/plugin.ts`.\n- Add a public, non-building read on the kernel/plugin context (e.g. `hasService(name)`), and move that probe onto it.\n\n## Acceptance\n\n- The read answers registered/absent without constructing the service; a test pins that no factory runs.\n- The probe in objectql's `plugin.ts` uses it; no behaviour change.\n\nDedupe: `hasService registered non-building` 0 open."
+}

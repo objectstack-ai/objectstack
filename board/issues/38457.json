@@ -2,8 +2,8 @@
   "number": 38457,
   "kind": "issue",
   "title": "AI 问询页：同一次回答拆成多条没有正文的助手消息，步骤之间空白过大",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "baozhoutao",
@@ -13,7 +13,6 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-11-29T02:47:35Z",
-  "updated_at": "2026-11-29T08:03:25Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-11-29T08:29:46Z",
+  "closed_at": "2026-11-29T08:27:43Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38457",
   "body": "## 现象\n\n在 AI 问询页（`ai:chat`）提一个需要多次调用工具的问题，比如「我有一个30万的数字化项目。立完项之后我要填什么表?」。回答里的步骤一段一段往下排，段与段之间空白很大，大约 55–60px，看起来像几轮不相干的问答，不像同一次回答里的几个步骤。\n\n当时屏幕上从上到下是这样：\n\n- 1 步　在知识库中查找 ×2\n- （大段空白）\n- 1 步　查找相关记录\n- 计算方式\n- （大段空白）\n- 2 步　读取这条记录 · 查找相关记录\n- 计算方式\n\n## 原因\n\n这三段不是一条消息，而是三条各自独立的助手消息，每条都没有正文，只有步骤行（有的还带「计算方式」）。消息之间的间距是给「一问一答」分隔用的，现在落到了同一次回答的步骤之间：\n\n- `ui/packages/plugin-chatbot/src/elements/conversation.tsx:43`：`ConversationContent` 自带 `gap-8`（32px）\n- `ui/packages/plugin-chatbot/src/ChatbotEnhanced.tsx:1998`：外层又加了 `space-y-4`（16px）\n- `ToolPhaseSummary` 自身还有 `mb-2`\n\n三项叠在一起，每段之间就差不多有 55–60px 的空白。\n\n另外，「计算方式」（`AnswerSourceBlock`）是按消息出的，所以每条消息都重复出了一次。\n\n## 建议\n\n- 同一次回答里、连着出现的几条没有正文的助手消息，显示时合成一组：组内的步骤行和「计算方式」按普通行距排，只有不同轮的问答之间才留大间距。\n- 合成一组后，「计算方式」在组内只出一处（可以把多个来源合到一起）。\n\n## 验收\n\n- 上面这个问题再问一次，几段步骤之间的距离和一条消息内部的行距一样，不再有大段空白。\n- 不同轮的问答之间，间距保持现在的样子。\n- 同一次回答里，「计算方式」不重复出现。\n"

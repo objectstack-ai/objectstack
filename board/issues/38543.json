@@ -1,0 +1,34 @@
+{
+  "number": 38543,
+  "kind": "issue",
+  "title": "rest: handleRouteError answers localised refusals without Vary: Accept-Language (43 calls across 14 route files)",
+  "state": "closed",
+  "state_reason": "duplicate",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-29T08:25:07Z",
+  "updated_at": "2026-11-29T08:27:02Z",
+  "closed_at": "2026-11-29T08:27:02Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38543",
+  "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5pH8MaBBP5T2dVcTHL\n\nFiling gate: ① (a) same-family follow-up named by the #38507 dev (os-dev-report 7253059681, out-of-scope class a), read in the tree at PR #38532 head b7398cda. Source: fleet.\nGrading: area:ux · Bug · p2 (same family as #38316, #38507 and #37828, all area:ux p2 by the UX rule) · reach: a multi-locale deployment with a shared cache in front of the REST routes that end in `handleRouteError` · evidence: read in the tree, not run on a live host.\nDedupe: \"handleRouteError\" (open issues) → #38507 only (its five sites are not `handleRouteError` calls); \"handleRouteError Vary\", \"resolveErrorResponse userMessage Vary\" → 0. No open card covers this exit.\nBlocked-by: #38507\n\n## 维护者速读\n\n- 问题：#38316、#38507 给 `/data` 及周边的出错回答补了 `Vary: Accept-Language`，但 REST 里还有一个公共出错出口 `handleRouteError`，回答体里同样可能带本地化的 `userMessage`，却不带这个头。多语言部署前面有共享缓存时，可能把一种语言的出错句子给另一种语言的请求。\n- 修法：在这个公共出口里按同一条规则（`answerVariesByLanguage`）补头，一处改动覆盖全部调用点。\n- 要你做的：无。\n\n## What happens (main 430a3119)\n\n- `packages/rest/src/error-response.ts:1183` `handleRouteError(res, error, object?, options?)` sends `resolveErrorResponse`'s body with no `Vary`. Its arms return `mapDataError` / `withDeclaredUserMessage` bodies, which can carry a producer-declared `userMessage`.\n- The #38507 dev counted 43 calls across 14 other `@objectstack/rest` route files (meta, batch, approvals, data actions and others); `git grep -c 'handleRouteError(' origin/main -- 'packages/rest/src/*.ts'` lists 15 files including its own.\n\n## Ask\n\n1. `handleRouteError` sends `Vary: Accept-Language` through `answerVariesByLanguage` whenever the answer it sends can carry a localised `userMessage`, the same rule `crud-routes.ts` (PR #38491) and the #38507 sites use. Fix it at the shared exit, not per call site.\n2. An arm whose answer cannot vary is named in the PR with its evidence.\n3. Tests at the exit (a localised refusal carries the header; a non-localised one does not change), each with an ablation; one route-level pin through a real caller.\n\n## Done when\n\n- Every answer `handleRouteError` sends that can carry a localised `userMessage` carries `Vary: Accept-Language`, pinned at the exit.\n\nSize: S\nRelated: #38316, #38507, PR #38491, PR #38532, #37828."
+}

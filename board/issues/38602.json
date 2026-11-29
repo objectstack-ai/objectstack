@@ -1,0 +1,30 @@
+{
+  "number": 38602,
+  "kind": "pull_request",
+  "title": "fix(app-shell): AI-draft discard says it deletes an item that was never published",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-29T14:12:09Z",
+  "updated_at": "2026-11-29T14:13:10Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38602",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ844kETyNGBBt9atKc1Snfzd)_\nFixes #38302\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：Studio 里 AI 草稿提示的「放弃 AI 的改动」按钮，对从未发布过的项改说「会删除它」，未保存时的确认框也同样写明删除；已发布的项文案不变。\n- 为什么做：AI 新建、从未发布的项没有线上版本，原文案说「回到线上版本」是误导。\n- 出错会怎样：只影响提示与确认文字，放弃本身的行为不变；判断不出是否发布过时沿用原文案，可直接撤回。\n- 要你做的：无。\n\n## What changes\n\n- `StudioAiDraftNotice` takes a `published` reading. `false` titles the discard with `engine.studio.aiDraft.discardTitleUnpublished`; `true` or `undefined` (host cannot tell) keeps `engine.studio.aiDraft.discardTitle`.\n- New exported `aiDraftDiscardConfirmUnsaved(locale, published)` picks the confirm asked over an unsaved edit: `engine.studio.aiDraft.discardConfirmUnsavedUnpublished` for a never-published item, the current `discardConfirmUnsaved` otherwise.\n- Two new keys, en and zh (the two locales the studio namespace carries).\n- Hosts, each passing its own reading (measured per host; six hosts, not five):\n  - Access permission set page: `read.published.has(name)` (already used by its person-draft discard).\n  - Automations flow designer: `publishedFlowNames` (the published `listResponse`, `undefined` while unread or failed).\n  - Pair actions: `row.published`, confirm in `pairObjectActions`.\n  - Hooks tab: new `aiDraftPublished` on the hooks buffer (the published `list()` names), confirm in `objectHooksBuffer`.\n  - Sharing overview (OWD): `row.saved`; a never-published object's unsaved-edit confirm uses the new aiDraft key instead of the OWD one.\n  - Generic item page: `!holdsNoLayer(layered)` (an item whose layers read holds no layer), for the title and the in-app confirm.\n- Behaviour is unchanged: the discard still asks only over an unsaved edit.\n\n## Tests\n\n`StudioAiDraftNotice.neverPublished-38302.test.tsx`: the line (title per `published`, the confirm helper, both keys present in en and zh), the Hooks tab (published-list reader) and the generic item page (layers reader), each with a never-published and a published item, on the title and the unsaved-edit confirm.\n\nNOT MEASURED: the new test file and `@object-ui/app-shell` typecheck, reason: the first run failed at collection with `Failed to resolve import \"@objectstack/spec/system\"` (no built dependency closure in the worktree), and the closure build was stopped when the run was told to hand off. CI's run is the reading.\n\n## Acceptance notes\n\n- Two reader mechanisms pinned (published-list membership on the Hooks tab, layers on the generic item page). The Access, Automations, pair-actions and OWD hosts read list membership through their own loads and are wired without a pin of their own.\n- A never-published item discarded with nothing unsaved still asks nothing (as before); only its title says it deletes. Adding a confirm there is a behaviour change the card did not ask for.\n- The object page's own AI line in the Data pillar (not a `StudioAiDraftNotice` host) still titles its discard with the live-version key for a never-published object. Outside this card's file surface; reported to the seat.\n- Hooks buffer and pairObjectActions are the hosts' own reading/confirm halves; edited as part of \"the hosts\".\n\n## Verification\n\nRead first: `StudioAiDraftNotice.tsx` (the choice), `objectHooksBuffer.ts` (new published-names state), `ResourceEditPage.tsx` (the `holdsNoLayer` reading).\n\nTwo-minute check: in Studio, have the AI assistant create a hook, then hover 「放弃 AI 的改动」: the tooltip says the item has never been published and discarding deletes it.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01JQwxbamiNxp7695qyaEYsH\n"
+}

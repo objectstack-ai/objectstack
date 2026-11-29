@@ -1,0 +1,37 @@
+{
+  "number": 38572,
+  "kind": "pull_request",
+  "title": "feat(plugin-chatbot): rate an assistant answer with thumbs and a note, and carry each message's turn on a reloaded conversation",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-29T10:52:40Z",
+  "updated_at": "2026-11-29T11:51:57Z",
+  "closed_at": "2026-11-29T11:51:55Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-29T11:51:55Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38572",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"zhuangjianguo\"} -->\n_Requested by **Jianguo** · [project thread](https://claude.ai/code/project/chan_018ETKaNwMZCNRYD7D8Q9Ubb?thread=cmsg_018ETKaNwMZCNRYD7D8Q9Ubb79CqoRnnhDivDxDPqRfgzQ)_\n\nFixes #31865\n\nClause-②: yes\nMetadata-protocol: none\n\n## 维护者速读\n\n- 成员在控制台 AI 对话里，可以对每条回答点赞或点踩并附一句备注；点踩前会先看到\"会分享给组织管理员\"的提示，之后还能改或撤回。\n- 属于 AI 问答改进（问数回答反馈），让管理员知道哪些回答答错了；接口和 SDK 两张前置卡已合并。\n- 只影响自己的对话：别人分享来的只读对话不出现按钮；评价发送失败时表单保留并提示重试，不影响聊天本身。\n- 无。\n\n## What changes\n\n- **Rating control** (`ui/packages/plugin-chatbot`): `ChatbotEnhanced` with `rateAnswers` and a `conversationId` draws a thumbs up / down pair in each finished assistant answer's action bar. A thumb opens a short form with an optional note (max 500, the route's limit). A thumbs-down shows the consent line \"A thumbs-down shares this question and your note with your organization's administrators\" first; nothing is sent until Send. The stored rating is read once per answer and drawn pressed; the member changes it, or removes it with \"Remove rating\". The bar stays visible once an answer is rated or the form is open.\n- **Routes**: `chat/answerFeedback.ts` calls `GET` / `POST` / `DELETE {base}/conversations/:id/turns/:turnId/feedback`, typed from the spec's `ai-answer.zod.ts` shapes (`@objectstack/spec/api`), through the host's authenticated `apiFetch` when a `SchemaRendererProvider` is mounted (the `usePendingActions` precedent: pure fetch, no new package dependency).\n- **Where it is drawn**: off unless the host passes `rateAnswers`; never on a `readOnly` transcript (the shared-conversation page), without a `conversationId`, while an answer streams, or on an answer with no turn. A turn stored as several assistant messages draws one control, on its last message.\n- **Turn ids**: `ChatbotEnhancedMessage.turnId` is new. `assignTurnIds` (in `mapMessages.ts`) stamps it in API mode: a live answer takes the id of the user message that started its turn (the `turnId` `withTurnId` already sends); a restored message takes the `turnId` its history carried, `null` when none, never its own row id.\n- **Reload path** (`ui/packages/app-shell`, widened on the claim and approved by the maintainer on the thread's decision card): `toUIMessages` carries each server row's `turnId` (`AiConversationMessageSchema.turnId`), and `hydratedMessagesToChatMessages` hands it to the chat. `ChatPane` switches rating on with the AI service base the conversation is read from.\n- **i18n**: `chatbot.answerFeedback.*` (10 keys) in every pack; zh-Hant generated.\n\n## Tests\n\n- `plugin-chatbot/src/__tests__/ChatbotEnhanced.answerRating-31865.test.tsx` (16 tests): `assignTurnIds` rules (live, restored, null, none); a live answer rated (GET then POST under its turn); the consent line on screen before any write on thumbs-down, with the trimmed note; Cancel sends nothing; the stored rating pressed, its note prefilled, removed with DELETE; up to down goes through the consent line; a refused send keeps the form and says so; a restored answer (through `useObjectChat` with `initialMessages`) rated under its history's turn, not its row id; no control (and no request) on a restored answer without a turn, on a `readOnly` transcript, with rating off, without a conversation, while streaming; one control per turn; the host's API base.\n- `app-shell/src/hooks/useChatConversation.test.ts`: `toUIMessages` carries `turnId`, `null` included, and adds none to a row without one.\n- `app-shell/src/console/ai/__tests__/AiChatPage.hydration.test.ts`: `hydratedMessagesToChatMessages` hands each message's `turnId` on.\n- Ablations (each restored from the committed state): ignoring the restored turn map and dropping `turnId` in `toUIMessages` reds 4 tests; removing the consent line and the `readOnly` gate reds 4 tests.\n\n## Acceptance notes\n\n- Messages restored from the local cache (not a server reload) carry no `turnId`, so they show no control until the conversation is read from the server again. `sanitizeChatMessagesForCache` rebuilds each message without it; carrying it there is outside this claim's surface.\n- The cloud store's `toMessage` must map `turn_id` for reloaded answers to carry a turn: cloud's half, named on the card. Until it does, a reloaded answer shows no control (live answers work).\n- Each rated answer reads its stored rating once (one `GET` per answer drawn); there is no list route for a conversation's ratings.\n- `ui/AGENTS.md` #2 asks for README / `content/docs/frontend/` updates; both are outside the claim's surface and are left for the seat to route.\n\n## Verification\n\n- Files to read first: `ui/packages/plugin-chatbot/src/chat/AnswerRating.tsx` (the form and the consent-before-send order), `ui/packages/plugin-chatbot/src/mapMessages.ts` `assignTurnIds` (the turn rule), `ui/packages/plugin-chatbot/src/ChatbotEnhanced.tsx` `renderActionBar` and `ratedAnswerOfTurn` (where the control is drawn).\n- Two-minute check: `pnpm --dir ui exec vitest run packages/plugin-chatbot/src/__tests__/ChatbotEnhanced.answerRating-31865.test.tsx`; expect 16 passed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01QsR2jSymFaYDuyMR7bQJ1R)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01QsR2jSymFaYDuyMR7bQJ1R\n"
+}
