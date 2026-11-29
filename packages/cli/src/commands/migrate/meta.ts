@@ -1606,6 +1606,7 @@ export default class MigrateMeta extends Command {
         failed: 0,
         rows: [],
         decisionModeReview: [],
+        viewAllFieldsReview: [],
       };
       const report: StoredMigrationReport = reads.absent('sys_metadata')
         ? noStoredRows
