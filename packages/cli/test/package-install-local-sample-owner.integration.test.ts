@@ -242,6 +242,8 @@ const byName = (rows: OwnedRow[]) => [...rows].sort((x, y) => x.name.localeCompa
 /** What both boots recorded, phase by phase; the `it`s read it. */
 interface Recorded {
   install?: Answer;
+  /** The administrator's Setup listing of the package's pending suggestions, read right after the install. */
+  pendingListed?: Answer;
   admin?: Session;
   installedDeals?: OwnedRow[];
   installedNotes?: OwnedRow[];
@@ -279,6 +281,7 @@ beforeAll(async () => {
   const admin = await signIn(a, ADMIN);
   rec.admin = admin;
   rec.install = await http(a, 'POST', ROUTE, admin.token, { manifest: ARTIFACT });
+  rec.pendingListed = await http(a, 'GET', `/api/v1/security/suggested-bindings?status=pending&packageId=${APP_ID}`, admin.token);
   rec.installedDeals = byName(owned(await http(a, 'GET', `/api/v1/data/${DEAL}`, admin.token)));
   rec.installedNotes = owned(await http(a, 'GET', `/api/v1/data/${NOTE}`, admin.token));
 
@@ -399,5 +402,25 @@ describe('#30324: an installed package\'s sample rows are owned by the person wh
     for (const row of [...rec.healedDeals!, ...rec.healedNotes!]) {
       expect(row).toMatchObject({ owner_id: rec.admin!.userId, created_by: rec.admin!.userId });
     }
+  });
+});
+
+describe('ADR-0090 D5: the install answer names the pending Everyone suggestion its isDefault set leaves', () => {
+  it('`pendingSuggestions` names the set and the very row Setup lists as pending, with its accept route', () => {
+    expect(rec.install?.status, JSON.stringify(rec.install?.body)).toBe(200);
+    expect(rec.pendingListed?.status, JSON.stringify(rec.pendingListed?.body)).toBe(200);
+    const listed: any[] = rec.pendingListed?.body?.data?.suggestions ?? [];
+    const row = listed.find((r) => r.permission_set_name === SET && r.anchor === 'everyone');
+    expect(row, JSON.stringify(listed)).toMatchObject({ package_id: APP_ID, status: 'pending' });
+    const named: any[] = rec.install?.body?.data?.pendingSuggestions ?? [];
+    expect(named, JSON.stringify(rec.install?.body?.data)).toHaveLength(1);
+    expect(named[0]).toMatchObject({
+      rule: 'audience-binding-suggestion-pending',
+      suggestionId: row.id,
+      packageId: APP_ID,
+      permissionSet: SET,
+      anchor: 'everyone',
+    });
+    expect(named[0].hint).toContain(`/api/v1/security/suggested-bindings/${row.id}/confirm`);
   });
 });

@@ -1,0 +1,109 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [ADR-0090 D5] `os package install` prints the pending Everyone suggestions
+ * the managed install-local answer names (`pendingSuggestions`).
+ *
+ * A package declaring an `isDefault: true` permission set only SUGGESTS it for
+ * every signed-in member; installing never accepts it, so until a
+ * `manage_metadata` holder does, a member without a grant of the set is
+ * refused on what it grants. Before this change the command printed
+ * "Package installed into the running kernel" and nothing else about it.
+ *
+ * Pinned, for a managed install (hot-loaded and not):
+ *   - an answer carrying the list prints one warning, one line per set with
+ *     its suggesting package, and each element's `hint` (where to accept it);
+ *   - an answer without the list (absent or empty) prints none of those lines;
+ *   - the install still succeeds — the warning changes no exit code.
+ */
+
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import PackageInstall from '../src/commands/package/install.js';
+
+/** Stub the runtime's install POST with the given `data` block. */
+function stubRuntime(data: Record<string, unknown>): void {
+  vi.stubGlobal('fetch', vi.fn(async () => ({
+    ok: true,
+    status: 200,
+    statusText: 'OK',
+    headers: { get: () => null },
+    json: async () => ({ success: true, data }),
+  }) as any));
+}
+
+/** Run the command; return everything it printed and how it exited. */
+async function runInstall(args: string[]): Promise<{ out: string; exit: number | undefined }> {
+  const lines: string[] = [];
+  const capture = (...a: unknown[]) => { lines.push(a.map(String).join(' ')); };
+  vi.spyOn(console, 'log').mockImplementation(capture);
+  vi.spyOn(console, 'error').mockImplementation(capture);
+  let exit: number | undefined;
+  try {
+    await PackageInstall.run([...args, '--url', 'http://runtime.test']);
+  } catch (err: any) {
+    exit = err?.oclif?.exit ?? err?.code ?? 1;
+  }
+  return { out: lines.join('\n'), exit };
+}
+
+const HINT = 'A manage_metadata holder accepts it once for the whole deployment: '
+  + 'POST /api/v1/security/suggested-bindings/sug_01pending/confirm.';
+
+/** The list as install-local answers it. */
+const PENDING = [{
+  rule: 'audience-binding-suggestion-pending',
+  severity: 'warning',
+  where: 'permission set "helpdesk_agent" · position "everyone"',
+  path: 'permissions.helpdesk_agent',
+  message: "The package 'com.example.helpdesk' suggests granting the permission set 'helpdesk_agent' …",
+  hint: HINT,
+  suggestionId: 'sug_01pending',
+  packageId: 'com.example.helpdesk',
+  permissionSet: 'helpdesk_agent',
+  anchor: 'everyone',
+}];
+
+const MANAGED = {
+  manifestId: 'com.example.helpdesk', version: '1.0.0', versionId: 'ver_1', installedAt: '2026-11-29T00:00:00.000Z',
+  hotLoaded: true, storageDir: '/srv/runtime/.objectstack/installed-packages',
+};
+const MANAGED_NOT_HOT = { ...MANAGED, hotLoaded: false, hotLoadError: 'register threw' };
+
+const WARNING = /1 permission set\(s\) are suggested for every signed-in member \(the Everyone position\) and NOT accepted/;
+
+describe('os package install — prints the pending Everyone suggestions the install left', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  describe.each([
+    ['managed, hot-loaded', MANAGED],
+    ['managed, not hot-loaded', MANAGED_NOT_HOT],
+  ] as const)('%s', (_label, data) => {
+    it('names each pending set with its package, then where to accept it', async () => {
+      stubRuntime({ ...data, pendingSuggestions: PENDING });
+
+      const { out, exit } = await runInstall(['com.example.helpdesk']);
+
+      expect(exit).toBeUndefined();
+      expect(out).toMatch(WARNING);
+      const lines = out.split('\n').map((line) => line.trim());
+      expect(lines).toContain('helpdesk_agent (suggested by com.example.helpdesk)');
+      expect(lines).toContain(HINT);
+    });
+
+    it.each([
+      ['absent', undefined],
+      ['empty', []],
+    ])('prints no suggestion line when the answer\'s list is %s', async (_which, list) => {
+      stubRuntime({ ...data, ...(list === undefined ? {} : { pendingSuggestions: list }) });
+
+      const { out, exit } = await runInstall(['com.example.helpdesk']);
+
+      expect(exit).toBeUndefined();
+      expect(out).not.toContain('suggested for every signed-in member');
+      expect(out).not.toContain('suggested-bindings');
+    });
+  });
+});
