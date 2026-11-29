@@ -1,0 +1,33 @@
+{
+  "number": 38630,
+  "kind": "issue",
+  "title": "hook and action bodies: `ctx.api.object(X).updateById(...)` is declared by spec and taught by the docs, but the QuickJS sandbox installs no such leaf, so the body throws \"not a function\" and the build lowers it without refusal",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-11-29T16:10:46Z",
+  "updated_at": "2026-11-29T19:30:10Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38630",
+  "body": "repo:objectstack#3 · os-steve · session_01ADHkmSAjFEZHRpRq3WCj6z\n\nFiling gate: ① (b) declared contract not honoured, measured. Source: fleet — the #37815 dev's `needs_decision` (os-dev-report 7258613466, PR #38628, measured on a real ObjectQL + better-sqlite3 + `QuickJSScriptRunner` probe at main 0dfeedaeb).\nSuggested-grade: p2 · area:build · Bug — same family and grade as #37815; every author who follows the docs' one way to persist from an action body hits it on the first run.\nreach: named real producers — `content/docs/automation/hook-bodies.mdx` teaches \"There is exactly one way an action body persists anything: `await ctx.api.object('crm_deal').updateById(ctx.recordId, { stage: 'won' })`\", and `objectstack build` lowers a TS handler that calls it into `body.source` without refusal. Measured.\nDedupe: searched `updateById sandbox` (8 hits), `updateById quickjs` (7), `updateById \"not a function\"` (4), `updateById hook body` (10). Open hits are #37815 (its item (c) only fixes the lint hint, PR #38628) and #35143 (publish-time checks, no `updateById` line). Precedent: #16249 (closed, completed) — the same gap for `.create()`, closed by refusing `.create(` at lowering.\n\n## What happens (measured)\n\n- `ctx.api.object(X).updateById(id, patch)` in an action body and in a hook body throws `SandboxError … TypeError: not a function`; the row is unchanged. `ctx.api.object(X).update({ id, … })` writes.\n- Declared: `HookObjectApi.updateById` (`packages/spec/src/data/hook-api.ts`) and `IScopedObjectRepository.updateById`; the in-process host repository implements it.\n- Not installed: the QuickJS runner's `WRITE` leaf set (`packages/runtime/src/sandbox/quickjs-runner.ts`) has no `updateById`.\n- Not refused: the build's forbidden-pattern list (`packages/cli/src/utils/extract…`, which refuses `.create(`) does not refuse `.updateById(`, and the `api.write` inference regex does not recognise the verb.\n\n## Open question (for the maintainer — a product/contract fork)\n\n- A: install `updateById` in the sandbox (`WRITE` gains it, `api.write` inference and lint's `SANDBOX_API_WRITE_METHODS` learn it). About S. Typed contract, docs and runtime agree. (The dev's pick: spec declared > implementation.)\n- B: keep the sandbox; refuse `.updateById(` at lowering as `.create(` is (#16249), fix the docs snippet, and narrow the body-facing contract (a separate body type, or drop `updateById` from `HookObjectApi`). About M; a narrowing of a published type, breaking for in-process handlers typed with `HookApi`.\n\nEither way, in this card: the `hook-bodies.mdx` snippet, the build's forbidden list or write inference, and the lint method list follow the chosen route (the three same-family class (b) items the dev reported).\n\n## Acceptance (once the route is chosen)\n\n- A: an action body and a hook body calling `updateById` write the row on the QuickJS runner (pin, before/after), and the build infers `api.write` for it. B: `objectstack build` refuses `.updateById(` with the `update({ id })` prescription, and the docs teach `update({ id })`.\n- The docs snippet and the runtime agree; a control on `update({ id })` stays green."
+}

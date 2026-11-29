@@ -2,8 +2,8 @@
   "number": 38590,
   "kind": "issue",
   "title": "docs: the Build with Claude Code tutorial adds a second app (src/apps/support.app.ts), so its own files fail `os validate` with \"at most one app\"",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,23 @@
     "area:build",
     "bug",
     "domain:docs",
-    "pm:queue",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-11-29T13:12:35Z",
-  "updated_at": "2026-11-29T13:32:50Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-11-29T18:50:00Z",
+  "closed_at": "2026-11-29T18:48:56Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38590",
   "body": "repo:objectstack#1 · zhuangjianguo · session_01QsR2jTsdScTh3o2fSjbxSz\n\nFiling gate: ① (product defect, public door reproduced) · Source: fleet (os-dev report 7256092343 on #38483, out-of-scope finding; re-measured by seat 1 on `origin/main` `696d02f5`)\nGrade: area:build · domain:docs · bug · reach: public door: `os validate` on a fresh `blank` scaffold plus the page's own four files, measured once, exit 1 · evidence: reproduced (`origin/main` `696d02f5`)\nSuggested-grade: p2 (the getting-started tutorial's main path fails at the step that says it passes; every reader who follows it verbatim stops there)\nSize: S\nReader: the docs lane (`domain:docs`), or the lane that next edits `content/docs/getting-started/build-with-claude-code.mdx`. Not #38483's PR #38584: that PR fixes the page's counts and the scaffold summary, and this defect is older than its help-articles work.\nDedupe: `is:issue is:open \"at most one app\"` → 1 (#38483, about the scaffold summary, not this); `is:issue is:open support_desk_support` → 1 (#38483, same); `is:issue is:open build-with-claude-code` → 105 (full-text hits; none in the first page names the second app or `support.app.ts`); `is:issue is:open tutorial \"os validate\" app` → 3 (#37088, #38483, #6015, none this).\n\n## 维护者速读\n\n- 问题：入门教程「用 Claude Code 搭一个应用」里，Claude 写出的文件多了一个应用 `src/apps/support.app.ts`，可空白模板本来就带一个主应用。照页面原样做，`os validate` 直接报错「一个应用包最多只能有一个应用」，而页面写着「本页每个示例都能原样通过校验」。\n- 做什么：把教程改成在模板现有的主应用里加一个「Support」导航分组，而不是新建第二个应用；再加一个测试，让页面的示例真的在新脚手架里跑一遍校验。\n- 出错会怎样：只改文档和测试，不碰产品代码。\n- 要你做的：无需决定，车道照常认领；修法选项见下文，推荐 A。\n\n## What happens\n\n`content/docs/getting-started/build-with-claude-code.mdx` on `main`:\n\n- Step 2's prompt asks for \"an app with a Support nav group\". Step 3 shows what the agent writes, including `src/apps/support.app.ts`, a `defineApp` named `support_desk_support`, and says the agent exports each new file from its directory's barrel, the app from `src/apps/index.ts`.\n- The `blank` template already ships `src/apps/main.app.ts` (`blank_main_app`, which the scaffold renames `support_desk_main_app`) and exports it from `src/apps/index.ts`. Both files say why: \"A package whose manifest type is 'app' holds at most one app … add a navigation entry for it below … rather than a second app\".\n- The page's callout (line 294): \"Every example on this page passes `os validate` verbatim in a freshly scaffolded project.\" The validate block that follows reads `UI: 1 Apps`.\n\nWith both apps exported, `os validate` refuses the stack (ADR-0019 D3).\n\n## Reproduce (measured on `origin/main` `696d02f5`)\n\n1. Build `create-objectstack` and `@objectstack/cli` (`turbo run build --filter=create-objectstack... --filter=@objectstack/cli...`).\n2. `node packages/create-objectstack/dist/index.js support-desk --skip-install --skip-skills`, then link `@objectstack/spec`, `runtime` and `plugin-hono-server` from the workspace into its `node_modules`.\n3. Control: `objectstack validate` on the fresh scaffold: `✓ Validation passed`, `Data: 3 Objects  18 Fields`, `UI: 1 Apps  3 Views`.\n4. Write the page's four `title=` blocks verbatim (`src/objects/ticket.object.ts`, `src/actions/ticket.actions.ts`, `src/views/ticket.view.ts`, `src/apps/support.app.ts`) and add the four barrel export lines the page describes.\n5. `objectstack validate` exits 1:\n\n```\n  ✗ defineStack single-app validation failed (1 issue):\n\n  ✗ An 'app' package must define at most one app, but package 'com.example.support-desk' defines 2 ('support_desk_support', 'support_desk_main_app'). Keep one app per package: move each other app into a 'module' package of its own and compose the packages into one artifact with composeStacks(stacks, { manifest: 'preserve' }), … or fold them into one app with multiple tabs — ADR-0019 (app-as-consumer-unit) D3 as amended (a suite may surface several apps, one per package).\n```\n\nThe report measured the same at `08bb2af8` (PR #38584's head). The help-articles work did not cause it: the refusal names only the two apps.\n\n## Fix choices\n\n- **A (recommended): the agent adds the Support group to the existing app.** Step 3 shows an edit to `src/apps/main.app.ts` (the `grp_support` group with its `nav_open_tickets` child at the top of `navigation`) instead of a new `support.app.ts`, and the prose says why, in the template's own words. Step 2's prompt can stay, or read \"a Support nav group in the app\". Measured: the page's other three files plus that edit validate with exit 0, `Data: 4 Objects  22 Fields`, `UI: 1 Apps  4 Views  1 Actions`. It is also what `AGENTS.md` and the template comments teach an agent, so the page then shows what the agent actually writes.\n- **B: the Support app replaces the template's app.** Keep `support.app.ts` and have the agent drop `main` from `src/apps/index.ts`. Measured: exit 0 with the same counts, but two warnings that the template's `support_desk_article` and `support_desk_company` objects are now unreachable from navigation (`object-unreachable-from-navigation`), and the page says it keeps those objects. The page would have to add them to the new app or say why they go.\n- **C: two apps in two packages** (`composeStacks`, the refusal's first remedy). Correct but far beyond a getting-started page; not recommended.\n\nEither A or B also owes:\n\n- The validate block and counts on the page matching the measured run (PR #38584 already moves the counts to `4 Objects  22 Fields`, `4 Views`, `1 Actions`; land this after it or rebase onto it).\n- A guard so the callout stays true: a test that scaffolds `blank`, writes the page's `title=` blocks and barrel lines, and runs `validate` (or the page loses the \"verbatim\" claim). Nothing checks it today; `scripts/docs-audit/check-docs-transcript-drift.mjs` reads the page's `transcript=` block only.\n\n## Seen, not this card\n\nIn the same measured run, the page's `src/views/ticket.view.ts` draws `⚠ … form: this internal create/edit form is no longer loaded` (`form-view-internal-not-loaded`) on every variant above, while the page says the view's form \"is where the long-text `description` is entered\". That is a second falsehood on the page with its own fix; the seat files it separately or the claimant takes it with this card by the seat's word. The report's note that `Runtime: 3 plugins` reads `0 plugins` in an uninstalled scaffold is not measured with an install and is not claimed here.\n\n## Done when\n\n- [ ] Following the page verbatim in a fresh `blank` scaffold, `os validate` exits 0, and the page's validate block matches that run.\n- [ ] The page shows one app, with the Support group, and says why a second app is not added (or shows the replacement and the objects it keeps).\n- [ ] A test holds the page's examples to a validate run, or the \"verbatim\" callout is removed.\n\nRelated: #38483, PR #38584, ADR-0019."

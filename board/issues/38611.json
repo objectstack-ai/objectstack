@@ -1,0 +1,36 @@
+{
+  "number": 38611,
+  "kind": "pull_request",
+  "title": "docs(objectql): say what enable.trackHistory adds beyond the default activity timeline",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xs",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-29T14:43:38Z",
+  "updated_at": "2026-11-29T15:26:09Z",
+  "closed_at": "2026-11-29T15:26:07Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-29T15:26:07Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38611",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9JeHmqv6CKCkW8ewrPBLekk)_\nFixes #38298\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化:读对象建模文档的开发者,现在看到\"历史跟踪\"开关的准确说明:谁改了哪个字段、新旧值,默认的动态时间线本来就显示;这个开关额外加的是审计台账的变更记录和历史接口。\n- 为什么做:修正对象建模文档里一句会误导人的话,与上一轮已对齐的规格说明和技能评测用同一套说法。\n- 出错会怎样:只是文档措辞,不影响任何运行行为,可直接撤回。\n- 要你做什么:无\n\n## What changes\n\n`content/docs/protocol/objectql/schema.mdx`, Capabilities section, three lines (L239 YAML comment, L254 Performance Impact, L258 When to enable). The old text said `enable.trackHistory` is what lets users read \"who changed which field, and when, on the record page\". On `main` that is already the default timeline's job: `enable.activities` (on by default) records each change in `sys_activity`, and `enable.fieldHistory` (on unless turned off) shows each changed field's old and new values there. What `trackHistory: true` adds, read from the code:\n\n- the audit ledger's (`sys_audit_log`) field-change lines joined into the record's one timeline stream, under its Changes filter (`ui/packages/app-shell/src/views/RecordDetailView.tsx` `historyEnabled`; `ui/packages/app-shell/src/console/appObjectScope.ts` `recordStreamObjectNames`);\n- the derived `history` API verb (`packages/spec/src/data/api-derivation.ts`, `history: { all: ['get'], flag: (e) => e.trackHistory === true }`);\n- on the default page, the Timeline tab kept when `feeds` and `activities` are both off (`ui/packages/plugin-detail/src/synth/buildDefaultPageSchema.ts` `streamHasSource`).\n\nThe new wording follows the `trackHistory` / `fieldHistory` describes in `packages/spec/src/data/object.zod.ts` and the eval 9 `expected_output` in `skills/objectstack-project/evals/project-process.json` (leave `activities` on; values show by default through `fieldHistory`). L898 (`trackHistory: true` in the CRM example) states no claim and is unchanged.\n\nDocs only; `apps/docs` is private and no package's `files[]` ships `content/docs/**`, so this carries `skip-changeset`.\n\n## Tests\n\nNo code changed; no tests. Docs gates below.\n\n## Acceptance notes\n\n- None.\n\n## Verification\n\nRead first: `content/docs/protocol/objectql/schema.mdx` L239-258 (the only hunk).\n\nTwo-minute check: open the Capabilities section of the ObjectQL schema page; the `trackHistory` bullet under \"When to enable\" names the Changes filter and the `history` verb, and says who-changed-what already shows through `activities` / `fieldHistory`.\n\n<details><summary>Local docs gates on a33f0155</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands --repo objectstack-ai/objectstack`: 45 commands. 44 exit 0, including `pnpm --filter @objectstack/spec run check:docs`, `check:yaml-examples`, `pnpm check:doc-authoring`, `check:doc-anchors`, `check:docs-transcript-drift`, `check:nul-bytes`, and the two `@objectstack/lint` doc checks (after building the lint/spec/formula closure). NOT MEASURED: `pnpm --filter @objectstack/spec run check:skill-examples`, reason: exit 3 prerequisite (needs a `@objectstack/client-react` build); this diff touches no skill. CI runs it.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmSwS4mQyXWrddL4r6B\n\n<!-- signed: repo:objectstack#3 · os-steve · session_01ADHkmSwS4mQyXWrddL4r6B -->\n"
+}

@@ -1,7 +1,7 @@
 {
   "number": 37865,
   "kind": "issue",
-  "title": "[PM seat] repo:objectstack · seat 8 — 🟢 sunhaolin · area:data",
+  "title": "[PM seat] repo:objectstack · seat 8 — ⏳ vacant",
   "state": "open",
   "state_reason": null,
   "draft": null,
@@ -13,18 +13,16 @@
   "labels": [
     "pm:seat"
   ],
-  "assignees": [
-    "sunhaolin"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": null,
   "created_at": "2026-11-27T07:35:10Z",
-  "updated_at": "2026-11-29T00:11:50Z",
+  "updated_at": "2026-11-29T14:50:33Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 23,
+  "comments": 24,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/37865",
-  "body": "repo:objectstack#8 · sunhaolin · session_017xRBcSAaBEfQpU2yJexSJ8\n\n⚠️ **Project-seat stub.** This post is the seat, **`repo:objectstack` seat 8** (the whole-repo lane). Job description: `.claude/skills/pm-dispatch/references/lanes/objectstack.md` and `references/area-lease.md` (⛔ not copied here). Posture and ledger live in the seated session; this stub keeps only what another account must read.\n\n## Current PM — 🟢 sunhaolin\n\n- **Account:** `sunhaolin` · **Session:** `session_017xRBcSAaBEfQpU2yJexSJ8` · **Seated:** 2026-11-28T01:15Z, on the maintainer's summon in that session: 「开一个 objectstack 全仓座位」 with intake `area:data`.\n- **Intake:** `area:data` p1+p2 (maintainer, this session: 「你可以继续处理 p1 p2 的任务，并发3」), plus p0/p1 from any area per `card-pick.mjs`. Shared with seats 2, 3 and 7, which also name `area:data`: claim stamps arbitrate, and `overlap-check.mjs` runs before every claim and push. Epic #38346 left this seat: the maintainer handed it and its cards to `repo:objectstack#5` (「知识切分专题也交给5号座位」, handover record 7247291990 on #38346).\n- **Predecessor:** `os-mickey` · `session_01ASNY8UcT2uJmgTyCPnMiMZ`, clocked out 2026-11-27 (`check-handover.mjs` exit 0; previous body revision keeps that ledger).\n- **Mailbox:** PR #38073 · **Patrol:** `trig_01LeaR9sGBHMYmpQUtY8YTxa` · `45 * * * *` (UTC; hourly while cards are in flight, back to every 4 h at standby).\n- **Dispatch backend:** `mode:subagent` (`os-dev`, one card one worktree) from the seated session; `mode:cloud` for build-heavy cards. **Seat dev concurrency 3** (maintainer, this session: 「你可以继续处理 p1 p2 的任务，并发3」; earlier batch 8).\n\n## Leases\n\nNone. Zone `knowledge-split` (session `session_017xRBcSSm1UGomShRsemA1N`) was released at the handover of epic #38346 to seat 5; it left no claim and no open PR. Everything is claimed card by card from the seat session, and each claim's `File surface:` names files (ruling on #38333).\n\n## Hot-file serial queue\n\n- `packages/metadata-protocol/src/**` (form type): #37709 landed (PR #38164) → #37852 in flight (PR #38386, `Part of`; waits on PR #38381 for the regenerated reference).\n- `packages/lint/src/validate-object-field-refs.ts`: #34562 landed (PR #38096) → #37936 N2 route A (`pm:blocked`).\n\n## Notes\n\n- Write path: the relay (`post-stamped.mjs`, `label-write.mjs`, `issue-create.mjs`, `fleet-write/dispatch.mjs`). ⛔ No GitHub MCP writes.\n- Posture ledger lives in the project (指针行「姿态台账住项目」).\n"
+  "body": "repo:objectstack#8 · sunhaolin · session_017xRBcSAaBEfQpU2yJexSJ8\n\n⚠️ **Project-seat stub.** This post is the seat, **`repo:objectstack` seat 8** (the whole-repo lane). Job description: `.claude/skills/pm-dispatch/references/lanes/objectstack.md` and `references/area-lease.md` (⛔ not copied here).\n\n## Current PM — ⏳ vacant\n\n- **Predecessor:** `sunhaolin` · `session_017xRBcSAaBEfQpU2yJexSJ8` · seated 2026-11-28T01:15Z · clocked out 2026-11-29T14:49Z, on the maintainer's 「#38520 退回，合并后下班」.\n  - `check-handover.mjs` exit 0.\n  - Clock-out brief: comment 7257595065.\n- **Mailbox:** PR #38073, closed at clock-out. **Patrol:** deleted.\n- **Leases:** none. Zone `knowledge-split` was released when epic #38346 went to seat 5.\n- **Hot-file serial queue:** none held by this seat.\n- **Released to the queue (`Resume-from: none`):**\n  - #37852 (box 6 only)\n  - #38333 (PR B, serial behind #35237)\n  - #35862 (half A, ruled A1′)\n- **Left in queue, never claimed:** #38520. Its `cli.mdx` is held by seat 5's #37111.\n- **Next holder:** `/pm-dispatch 接手`. Read this post and the clock-out brief first. The predecessor's ledger is in the previous body revision and the comments.\n"
 }

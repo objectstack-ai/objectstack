@@ -1,0 +1,36 @@
+{
+  "number": 38617,
+  "kind": "pull_request",
+  "title": "fix(app-shell): object picker refusal says the current object is kept when it is",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-29T15:12:28Z",
+  "updated_at": "2026-11-29T16:03:24Z",
+  "closed_at": "2026-11-29T16:03:21Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-29T16:03:21Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38617",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9JeHmqv6CKCkW8ewrPBLekk)_\nFixes #37926\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：Studio 字段设置里，查找字段的“关联对象”或汇总字段的“子对象”已选好时，输错对象名，提示从“未选择对象”改为“不是对象，已保留当前对象”；空字段时提示不变。\n- 为什么做：这是上一轮“输错不再清掉已选对象”修复的收尾，替搭建应用的人消除提示与实际结果相矛盾的情况。\n- 出错会怎样：只影响一行提示文字，保存下来的元数据不受影响，可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n- `ObjectPicker` (objects-only mode): when typed text names no object and the field already has a stored target, the refusal line now renders the new studio key `engine.inspector.objectPicker.notAnObjectKept` instead of `notChosen`. The choice is made at render time from `value` (non-empty = the target `commitTyped` just restored), so the line can never claim a kept target when there is none.\n- `@object-ui/i18n` studio namespace: one new key in `en.ts` and `zh.ts`, next to `notChosen` (whose text is unchanged):\n  - en: \"“{text}” is not an object; the current object is kept.\"\n  - zh: 「“{text}”不是对象，已保留当前对象。」\n- Patch changeset for `@object-ui/app-shell` and `@object-ui/i18n`.\n\n**Read first (by risk):**\n1. `ui/packages/app-shell/src/views/metadata-admin/inspectors/ObjectPicker.tsx`, the refusal notice hunk (the key choice).\n2. `ui/packages/app-shell/src/views/metadata-admin/inspectors/ObjectPicker.test.tsx`, the objectsOnly describe block (pins per case and locale).\n\n**Two-minute check:** from `ui/`, `pnpm exec vitest run packages/app-shell/src/views/metadata-admin/inspectors/ObjectPicker.test.tsx`. You should see 18 tests pass, four of them named `[en-US]` / `[zh-CN]`.\n\n## Tests\n\nThe two existing objectsOnly refusal cases now run once per locale (`en-US`, `zh-CN`) and assert the rendered line:\n- empty field + refused prefix: the `notChosen` line;\n- stored target + refused name (Enter and blur): the `notAnObjectKept` line, and not the `notChosen` line.\n\nFor zh, each pin also asserts the line is not the en text, so an en fallback cannot pass for zh. That assertion caught a real ordering issue: the studio zh table loads lazily, so the file now awaits `loadStudioCatalogue('zh')` at the top, as sibling tests do.\n\n<details><summary>Run on HEAD (5 picker-related files + studio namespace parity)</summary>\n\n```\nTest Files  5 passed (5)\n     Tests  54 passed (54)\nos-verify-lock: VERDICT command-exit 0\n```\n</details>\n\n<details><summary>Ablation: kept-case branch reverted to notChosen on disk</summary>\n\n```\n× [en-US] a typed name that is no object keeps the chosen one and says it is kept, on Enter and on blur alike\n× [zh-CN] a typed name that is no object keeps the chosen one and says it is kept, on Enter and on blur alike\nTests  2 failed | 16 passed (18)\nos-verify-lock: VERDICT command-exit 1\n```\nRestored with `git checkout HEAD --`; `git status --porcelain` empty afterwards.\n</details>\n\n## Acceptance notes\n\n- The line does not name the kept object; the box already shows it, as the card allows.\n- Not checked in a browser; the reach is the component test with the real studio catalogue.\n\n## Verification\n\nAll readings at head `afaa2ba2`.\n\n- `node scripts/pm/dispatch-gates.mjs --commands` derived 38 local commands; each ran with its exit code captured before any pipe; all 38 exit 0 (plus `pnpm check:changeset-fixed`, exit 0, for the roster under `.changeset`). `--ran` reconciliation: \"38 derived, 38 run, 0 NOT-MEASURED, 0 UNRUN\" (a derived zero, every line carrying its exit code).\n- `pnpm --dir ui exec vitest run scripts/`: 172 files passed, 2 skipped; 5159 tests passed.\n- `pnpm --filter @object-ui/i18n run type-check` and `pnpm --filter @object-ui/app-shell run type-check` (both `tsc --noEmit` and the `tsconfig.test.json` program): exit 0.\n- `node scripts/pm/overlap-check.mjs --branch=HEAD`: merges cleanly with `origin/main` and the four open PRs sharing the studio `en.ts` / `zh.ts`.\n- Not run locally, left to CI: the type-check lanes, the repo-wide `pnpm lint` and the full UI test run.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmSwS4mQyXWrddL4r6B)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmSwS4mQyXWrddL4r6B\n\n<!-- signed: repo:objectstack#3 · os-steve · session_01ADHkmSwS4mQyXWrddL4r6B -->\n"
+}

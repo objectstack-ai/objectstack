@@ -2,8 +2,8 @@
   "number": 38519,
   "kind": "issue",
   "title": "Released 19.0.0-next.2 entries still say \"No command lists the affected stored sets yet\" — amend them once os migrate meta --stored lists them (follow-up of PR #38399)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -22,9 +22,13 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-11-29T07:11:57Z",
-  "updated_at": "2026-11-29T13:48:41Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-11-29T14:20:55Z",
+  "closed_at": "2026-11-29T14:20:55Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
   "comments": 3,
   "locked": false,

@@ -2,8 +2,8 @@
   "number": 38411,
   "kind": "issue",
   "title": "knowledge-turso / knowledge-pgvector: the keyword leg takes an unspaced Chinese question as one term, so it ranks nothing and hybrid search is vector-only for CJK questions",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "os-project-manager",
@@ -13,7 +13,6 @@
   "labels": [
     "area:ai",
     "domain:server",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-11-29T00:31:03Z",
-  "updated_at": "2026-11-29T12:57:11Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-11-29T14:59:14Z",
+  "closed_at": "2026-11-29T14:58:15Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 18,
+  "comments": 20,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38411",
   "body": "maintainer · os-project-manager · session_01FEkQ5oW6SeQkzCccNxEc83\n\nFiling gate: ③ maintainer-directed (topic child). Source: topic #38346. Key words (maintainer, 2026-11-29, this session): 「相关任务都加入知识专题」; on scope, earlier in the same session: 「哪些是平台的通用功能值得修改的」「你的评估不能只考虑当前的规章制度，要考虑客户可能开发的各种元数据应用」.\nGrading: area:ai · Bug · Impeded (workaround: the vector leg still answers; a caller can put spaces between the words of the question) · reach: end users, daily, on every source searched in Chinese, Japanese or Korean, on both shipped stores · evidence: read from the code on main 35114325; the effect on answers is inferred from an evaluation, not measured (see below).\n\n## 维护者速读\n\n- 问题：用中文整句提问时（中间没有空格），检索的「关键词」那一路把整句当成一个词去匹配，基本匹配不到任何段落，混合检索实际只剩向量一路。带具体数字、金额、例外条款的问题最吃亏。\n- 做什么：把连续的中日韩文字切成重叠的二字、三字片段再去匹配（常见片段权重自动变低），两个存储（本地 libSQL、PostgreSQL）一起改；不改索引，不需要重建。\n- 谁受益：所有用中文提问的知识检索，不限制度库：合同、工单、客户纪要、手册都一样。\n- 证据强度：机制是读代码确认的；对答题正确率的影响是推断，验收里要求用评测集实测前后对比。\n\n## What happens\n\nHybrid search exists (#37974): a vector leg and a keyword leg merged by reciprocal rank fusion. The keyword leg's terms come from `keywordTerms`, which splits the query only at white space and punctuation:\n\n- `packages/plugins/knowledge-turso/src/sql.ts:395` (`keywordTerms`; `MAX_KEYWORD_TERMS = 16` at line 383)\n- `packages/plugins/knowledge-pgvector/src/sql.ts:146` (the same function; the split is at line 149)\n\nA question written without spaces, which is how Chinese, Japanese and Korean are written, is therefore ONE term holding the whole sentence:\n\n- turso: a term of three characters or more is matched as one FTS5 phrase in the trigram index (`turso-adapter.ts`, the Search section at lines 315-341). A passage matches only when it contains the whole question as a contiguous string.\n- pgvector: a term holding a Han, kana or Hangul character is matched by `ILIKE` over the rows in scope (`pgvector-adapter.ts:187-194`). Same condition: the whole question, contiguous.\n\nSo for 「出差住宿费2000元以下需要审批吗」 the keyword leg ranks no passage, and the answer is the vector leg alone. Short keyword-style queries with spaces (「出差 住宿标准」) work as designed, which is what #37974's acceptance exercised.\n\n## Why it matters (inferred, not measured)\n\nIn a policy Q&A evaluation over this stack (1,923 documents / 67,379 passages on the libSQL store; 132 questions plus 31 deliberately tricky ones; a small model answering over MCP, a separate model grading blind; one run), the misses clustered on exception clauses and exact figures, for example a clause of the form 「2000元以下除外」. Those are the passages a keyword match finds and an embedding ranks low. The evaluation did not isolate the keyword leg, so this is a reading of the failures, not an ablation. Tooling: objectstack-ai/brightrule#88.\n\nThe defect is independent of the content: any source searched with unsegmented CJK questions (contract terms, ticket text, visit notes, manuals) has the same vector-only behaviour.\n\n## Ask\n\n1. In `keywordTerms` (both adapters, kept identical): a run of Han, kana or Hangul characters inside a term is split into overlapping 2- and 3-character pieces; Latin and digit runs inside the same term (`2000`, `X-200`) stay whole terms as today. The existing matching already fits: a 3-character piece goes to the trigram index or `ILIKE`, a 2-character piece to `LIKE` / `ILIKE`, and the per-term inverse document frequency already damps pieces most passages hold.\n2. The term cap (`MAX_KEYWORD_TERMS = 16`) is re-decided for pieces: a 20-character question yields about 37 of them. The dev proposes the selection rule (for example: all digit and Latin terms first, then pieces by position, up to a measured cap) with the query cost on the 67,379-passage table in the report.\n3. Optional, only if the measurement in the acceptance shows it helps: each leg ranks at most `topK` passages before fusion (adapter Search sections), and `search_knowledge` asks for `topK` 5 by default (`knowledge-tools.ts:75-78`), so fusion sees at most 5 + 5 candidates. Ranking a larger per-leg pool than the returned `topK` is a separate change to the same files; report the measurement, and split it off if it changes the adapter contract.\n\nNo index change and no fingerprint change: this is query-side only.\n\n## Acceptance\n\n- Unit pins in both adapters: an unspaced Chinese question produces pieces; a mixed term keeps its digits and codes whole; a query of spaced terms produces exactly today's terms (no change for Latin-script text).\n- Contract-suite case on both stores: a passage holding 「2000元以下除外」 is ranked by the keyword leg for an unspaced full-sentence question that contains those words among others.\n- A before/after run on an evaluation set with unsegmented questions (the BrightRule set is available; at least 3 runs per side), reported with intervals. If the gain is inside the noise, say so in the report: the fix is still correct, the grade of the follow-ups changes.\n- p95 search latency on the measured table before and after, in the report.\n\n## Reader\n\n`repo:objectstack#5` (the seat holding #38346), after triage's first touch for `domain:*` and queue state.\nRelated, not children: #37974 (hybrid search, closed), #37000 (knowledge platform topic).\nDedupe (open and closed): `keywordTerms` 0 · `knowledge keyword leg CJK` 4 (none on this) · `knowledge hybrid Chinese trigram` 2 (#37974 closed, the feature this defect sits in; #37000 the topic)."

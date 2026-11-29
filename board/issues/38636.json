@@ -1,0 +1,37 @@
+{
+  "number": 38636,
+  "kind": "pull_request",
+  "title": "docs(getting-started): the Build with Claude Code tutorial adds its Support group to the starter's one app",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-29T17:17:36Z",
+  "updated_at": "2026-11-29T18:48:56Z",
+  "closed_at": "2026-11-29T18:48:54Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-29T18:48:54Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38636",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9JeHmqv6CKCkW8ewrPBLekk)_\nFixes #38590\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：照入门教程「用 Claude Code 搭一个应用」原样做的读者，第三步不再新建第二个应用，而是在模板自带的主应用里加一个「Support」导航分组，`os validate` 从失败变为通过。\n- 为什么做：入门教程的主线在它声称会通过的那一步失败，每个照做的读者都会卡住；这次让页面与模板注释讲的「一个应用包只放一个应用」一致。\n- 出错会怎样：只改文档页和一个夜间测试，不碰产品代码，可以直接撤回。\n- 要你做的：无。\n\n## What changes\n\n- `content/docs/getting-started/build-with-claude-code.mdx`, step 3: the `src/apps/support.app.ts` block (a second `defineApp`) is replaced by the edited `src/apps/main.app.ts`, the starter's one app with the `grp_support` group and its `nav_open_tickets` child at the top of `navigation`. The prose before it quotes the template's own comment on why (\"A package whose manifest type is 'app' holds at most one app, so this is the one: ... rather than a second app\"), and one sentence after it says `os validate` refuses a second app file. Route A of the card, ADR-0019 D3 as amended.\n- The barrel prose now shows the three export lines as a block (objects, actions, views) and says the app needs none: `src/apps/index.ts` already exports `main.app.ts`. Step 2's prompt reads \"a Support nav group in the app\". The \"does not touch\" paragraph now says \"apart from that one edit to the app\".\n- New `packages/cli/test/getting-started-build-with-claude-code.e2e.test.ts`: scaffolds the project the page names through the on-ramp's real `bin/`, writes every `title=` block of the page to its path, appends the page's barrel lines, runs `os validate`, and asserts exit 0 plus every `Data:` / `UI:` / `Logic:` / `Security:` line of the page's validate block. It also asserts each new file has a barrel line on the page in its own directory. The page is the only source; nothing the project receives is written in the test.\n\n- `scripts/cross-package-test-inputs.mjs` and `turbo.json`: one declaration line each for the page, beside `getting-started/index.mdx`. `scripts/check-ci-filter-parity.mjs`: the self-test's pre-#10015 rollback pin goes from 24 to 25, with a `Plus, since #38590, …` note modelled on #29972's.\n\n## Tests\n\n- New test, green on this head: `Test Files 1 passed (1)`, `Tests 5 passed (5)`, 9.26 s (shared box), `OS_TEST_TIERS=nightly` because the file is named `.e2e`.\n- Red against the unfixed page, on disk then restored: with the `main.app.ts` block swapped back to the old `support.app.ts` block plus its barrel line, `Tests 2 failed | 3 passed (5)`, and the failure is the refusal itself: \"An 'app' package must define at most one app, but package 'com.example.support-desk' defines 2 ('support_desk_support', 'support_desk_main_app')\".\n- `pnpm --filter @objectstack/cli typecheck`: exit 0 (test layer under `tsconfig.test.json`).\n- `pnpm check:cross-package-test-inputs`: exit 1 before the declarations and exit 0 after. `pnpm check:ci-filter-parity`: exit 1 (`got 25`) before the pin bump and exit 0 after. Head `dc8869a994`.\n\n## Acceptance notes\n\n- The new test reads `content/docs/getting-started/build-with-claude-code.mdx`, so the page is declared as a cross-package test input of `@objectstack/cli` (`scripts/cross-package-test-inputs.mjs`, mirrored in `turbo.json`'s `@objectstack/cli#test` inputs), beside `content/docs/getting-started/index.mdx`. The new glob is covered only through `crosspkg`'s `content/**` root, so `check-ci-filter-parity.mjs`'s pre-#10015 rollback pin moves from 24 to 25, the same bump #29972 made for one cli doc page. These three files were added to the claim's file surface by seat amendments 7259618072 and 7259760891 on #38590. No workflow change is needed.\n- Where the test runs: the `.e2e` name puts it in the nightly tier, not the per-PR run. Renaming it without `.e2e` would put it in the per-PR `integration` project (about 9 s: one scaffold, one cold start).\n- The `Runtime:` line of the validate block is not compared. The test project is not installed and reads `Runtime: 0 plugins`; the page says 3. The card names this reading as not claimed.\n- Seen, not this card (as ruled): the page's `ticket.view.ts` form still draws the advisory `form-view-internal-not-loaded` warning; validate exits 0 with it.\n- The page's `main.app.ts` block is the whole file the agent leaves, the template comment included. If the template's menu changes, the block goes stale but still validates; the test cannot see that drift.\n\n## Verification\n\nTwo-minute check, after `pnpm turbo run build --filter='@objectstack/cli^...' --filter=create-objectstack`:\n\n```bash\ncd packages/cli && OS_TEST_TIERS=nightly pnpm exec vitest run --maxWorkers=2 test/getting-started-build-with-claude-code.e2e.test.ts\n```\n\nExpect `Tests 5 passed (5)`.\n\nRead first, by risk: the `main.app.ts` block in step 3 of the page (the block a reader copies over a scaffolded file), then the page-parsing half of the test (the `FENCE`, barrel-block and validate-block readers).\n\n<details><summary>Measured validate run (page followed by hand, fresh scaffold)</summary>\n\n```text\n  ✓ Validation passed (209ms)\n  Support Desk v0.1.0\n  Data: 4 Objects  22 Fields\n  UI: 1 Apps  4 Views  1 Actions\n  Logic: 0 Flows\n  Security: 0 Positions  0 Permissions\n  Runtime: 0 plugins\n```\n\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmSwS4mQyXWrddL4r6B)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmSwS4mQyXWrddL4r6B\n\n<!-- signed: repo:objectstack#3 · os-steve · session_01ADHkmSwS4mQyXWrddL4r6B -->\n\n"
+}

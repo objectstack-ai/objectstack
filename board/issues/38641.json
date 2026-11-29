@@ -1,0 +1,28 @@
+{
+  "number": 38641,
+  "kind": "issue",
+  "title": "docs: the Build with Claude Code tutorial's ticket view still declares an internal create/edit `form`, which the platform no longer loads, and the page says that form is where `description` is entered",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "finding"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-29T18:22:14Z",
+  "updated_at": "2026-11-29T18:22:14Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38641",
+  "body": "repo:objectstack#3 · os-steve · session_01ADHkmSAjFEZHRpRq3WCj6z\n\nFiling gate: ① (b) the page teaches a mechanism the platform no longer runs, measured. Source: fleet — the \"Seen, not this card\" section of #38590 and its os-dev-report 7259894119 (PR #38636): in the measured run of the page's own files, `os validate` prints `form-view-internal-not-loaded` for `src/views/ticket.view.ts` on every variant (validate exit 0). Raised by the seat's L1 thread (L1 of PR #38636, 7260392771): no card carries it.\nSuggested-grade: p2 · area:build · Bug — same page and grade as #38590; every reader who follows the tutorial ships an inert form and learns that it is where a field is edited.\nreach: named real producer — `content/docs/getting-started/build-with-claude-code.mdx` (main c8019932), the getting-started tutorial.\nDedupe: searched `form-view-internal-not-loaded` (9 hits), `build-with-claude-code form` (2), `ticket.view form description` (0). Nearest open: #37088 (ADR-0159 card ④a, `pm:blocked`): its rewrite covers `content/docs` pages that match `formViews|viewKind: 'form'`, and its \"no `form:` member\" check reads `examples/` only, so this page's `defineView({ form: … })` is outside both; #38590 fixes the second app and keeps this out by its own text. Precedent: #36553 (examples drop internal create/edit forms for `fieldGroups` + `showOnCreate`, after #36425).\n\n## What happens (measured)\n\n- The page's `src/views/ticket.view.ts` (lines ~193–226) declares `form: { type: 'simple', … sections: [{ fields: [subject, description, priority, status] }] }`, an internal create/edit form. Since #36425 the platform no longer loads internal create/edit forms; the record dialog lays out from the object's field groups and field rules, and `os validate` warns `form-view-internal-not-loaded`.\n- The page then says (lines ~266–270): \"The view file also declares the create and edit **form**, and the form is where the long-text `description` is entered and shown … the form is the only metadata that names it\", tying the `field-no-consumers` advisory to that form.\n\n## Done when\n\n- [ ] The page's ticket files declare no internal create/edit form; where the tutorial wants `description` placed on create and edit, it says it the way the platform reads it (the object's field groups / `showOnCreate`, as #36553 did for the examples).\n- [ ] Following the page verbatim in a fresh `blank` scaffold, `os validate` prints no `form-view-internal-not-loaded`, and the `field-no-consumers` paragraph matches what that run reports for `description`.\n- [ ] The page's prose names only mechanisms the run exercises; the tutorial's e2e pin (`packages/cli/test/getting-started-build-with-claude-code.e2e.test.ts`, from #38590) asserts the warning is absent.\n\nSerial: after PR #38636 (#38590, same page and test) lands."
+}

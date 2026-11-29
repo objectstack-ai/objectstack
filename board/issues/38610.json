@@ -1,0 +1,32 @@
+{
+  "number": 38610,
+  "kind": "issue",
+  "title": "skills: objectstack-ai teaches a knowledge source's affinity key (order hits by the asker's relation to a declared field), which #38503 adds",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "documentation",
+    "domain:skills",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-11-29T14:43:04Z",
+  "updated_at": "2026-11-29T15:30:51Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38610",
+  "body": "repo:objectstack#1 · zhuangjianguo · session_01QsR2jTsdScTh3o2fSjbxSz\n\nFiling gate: ③ follow-up of a delivery in review. PR #38606 (card #38503 PR 1) adds a published key to `knowledge_source`, and its body says \"Skills-docs: follow-up owed — skills/objectstack-ai/SKILL.md\". The seat files that follow-up here, as review thread R1 asked.\nGrading: area:ai · domain:skills · documentation · p3 · reach: every author who has the `objectstack-ai` skill write a knowledge source · evidence: on `main` the skill names no affinity key, and PR #38606 adds it to `packages/spec/src/ai/knowledge-source.zod.ts`.\nRelated: #38503 (PR #38606), #38412 (decision), ADR-0161 (the dated note of #38502 gives the key's shape).\n\n## 维护者速读\n\n- 出了什么事：知识源新增了\"按提问者关系排序\"的配置项（例如优先本部门的记录），但 AI 技能文档里还没写，按技能写知识源的作者不知道有这个配置。\n- 要做什么：在 objectstack-ai 技能里加一小节，讲清这个配置怎么写、什么时候用，附一个例子。\n- 要你做的：无。\n\n## Ask\n\n1. In `skills/objectstack-ai/SKILL.md`, or in the reference file it routes knowledge sources to, document the affinity key as it lands in PR #38606. Cover its shape (boost and nearest), the field it names, what happens when the asker has no relation, and the save-door refusal for a field whose target is not the caller.\n2. Give one example: a knowledge source whose hits favour the asker's own unit.\n3. Keep the skill's token ratchet rows within their ceilings, re-pinned if they move.\n\nAcceptance: the skill names the key with a correct example, parsed by the spec's skill-examples check. `check-skills-token-ratchet`, `check:skill-links` and `check:doc-anchors` exit 0.\n\nNot in scope: the lint half of #38503 (its PR 2); retrieval measurement.\n\nDedupe: searched `affinity` and `objectstack-ai SKILL knowledge`. Only #38503, #38412 and #38504 matched, and none of them covers the skill text.\n\nBlocked-by: #38503"
+}

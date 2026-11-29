@@ -1,0 +1,37 @@
+{
+  "number": 38635,
+  "kind": "pull_request",
+  "title": "fix(lint): kanban group-field hint offers a grid grouping only where the engine accepts it",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-29T17:12:59Z",
+  "updated_at": "2026-11-29T18:12:04Z",
+  "closed_at": "2026-11-29T18:12:02Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-29T18:12:02Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38635",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9JeHmqv6CKCkW8ewrPBLekk)_\nRefs #38433 (items 1, 2)\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 作者与智能体在校验或保存看板视图时看到的修复建议变了:分组字段是多值、JSON 存储或公式字段时,不再建议改用表格分组,而是建议改用表格列;普通文本、数字、日期字段的建议不变。\n- 属于看板分组字段校验规则的复核跟进:原建议会把作者引到一个打开即报错的表格分组。\n- 只是提示文字和规则说明变了,不改任何校验结论或严重级别;出错时作者只会读到不准确的建议,可直接撤回。\n- 无。\n\n## What changes\n\n`list-view-kanban-group-field-uncategorical` now offers the grid-grouping remedy only on the branch where it holds.\n\n- **Hint** (`checkKanbanGroupField`, `packages/lint/src/validate-list-view-field-refs.ts`): the tail is keyed on the engine's own refusal set, read from the same spec predicates the two `engine.aggregate` doors use:\n  - multi-valued (`isMultiValueField`, the multi branch) and structured-JSON (`STRUCTURED_JSON_TYPES`) are refused by `assertGroupByNamesNoJsonStoredField`;\n  - virtual `formula` (`isVirtualSearchField`) is refused by `assertGroupByTargetsAreStored`;\n  - both answer `400 INVALID_FIELD`. A list view `grouping` compiles to that group-header query (`compileListViewGroupQuery`), which the grid sends.\n  - For those three classes the hint now ends `or show \"FIELD\" as a grid column (a list cannot be grouped by REASON)`; every other warned field (text, number, date and the rest of the stored single-valued scalars) keeps `or show \"FIELD\" as a grid grouping`.\n- **Explanation** (`rule-explanations.ts`, this rule's entry only): the fix paragraph now says the same, branch by branch: stored single-valued field gives grid grouping; multi-valued, JSON-stored or `formula` gives grid column only, with the reason.\n- Measured from the rule's code: before this PR a JSON-stored or `formula` group field already warned, on the **single-valued** branch (it is not in `KANBAN_CATEGORICAL_TYPES`), and got the grid-grouping tail. No finding, severity or accept set changes.\n- **N2 (item 4), decided: keep the short list deliberately.** `select`, boolean and lookup are the heads of the three families the rule accepts (`select`/`radio`, `BOOLEAN_VALUE_TYPES`, `REFERENCE_VALUE_TYPES`). Naming each member would hand-copy `KANBAN_CATEGORICAL_TYPES` into prose that drifts from it, and would lengthen a hint held to 200 characters.\n\nRead first, by risk:\n1. `packages/lint/src/validate-list-view-field-refs.ts`, the `ungroupable` / `gridRemedy` hunk in `checkKanbanGroupField`: this is where the set is keyed.\n2. `packages/lint/src/validate-list-view-kanban-lanes.test.ts`, the new per-field `it.each`.\n\nTwo-minute check: `pnpm --filter @objectstack/lint exec vitest run --maxWorkers=2 src/validate-list-view-kanban-lanes.test.ts`. Expect 34 passed. The `tags`, `watchers`, `meta`, `address` and `score` rows assert a grid column; `amount`, `due_date` and `subject` assert a grid grouping.\n\n## Tests\n\nAt head `e0e643722a`:\n\n<details><summary>@objectstack/lint: full suite and typecheck</summary>\n\n- `pnpm --filter @objectstack/lint exec vitest run --maxWorkers=2`: Test Files 246 passed (246), Tests 9962 passed, 5 skipped (9967).\n- `pnpm --filter @objectstack/lint typecheck`: exit 0; check:test-typecheck OK.\n- `src/validate-list-view-kanban-lanes.test.ts`: 34 passed.\n\n</details>\n\n<details><summary>Ablation</summary>\n\nForced `gridRemedy` to always take the grid-grouping arm, on disk, then ran the target file: 5 failed / 29 passed. The failures were exactly the five ungroupable rows (`tags`, `watchers`, `meta`, `address`, `score`). Restored with `git checkout HEAD --`, tree clean.\n\n</details>\n\n## Acceptance notes\n\n- Item 3 of the card (a finding of its own for a `grouping.fields[].field` naming a multi-value, JSON-stored or non-stored field) is not in this PR. It is a narrowing and stays on the card.\n- `engine.aggregate` also refuses a `groupBy` on a credential or `internal`-flagged column (`rejectCredentialEvaluation`, `rejectInternalFieldEvaluation`). The hint is not keyed on those, because the refusal comes from a flag and not from the storage class. A kanban board grouped by a password field is not a realistic producer. Noted only.\n\n## Verification\n\n<details><summary>Derived local gates (dispatch-gates --commands, 70 families)</summary>\n\n- `dispatch-gates --ran`: 70 derived, 67 run with exit 0, 3 NOT MEASURED (exit 3, prerequisite), 0 unrun.\n- NOT MEASURED: `check-plugin-teardown-shape --self-test` (shallow clone cannot reach its pinned fixture commit), `check:dual-build-cjs-loads` and `check:lean-entry-closure` (need dist of packages outside this diff's closure). Left to CI.\n- `check:docs-transcript-drift` was re-run after building `@objectstack/lint`: exit 0. `check:type-check-debt` and `check:query-options-erasure`: exit 0.\n- `overlap-check --branch=HEAD`: clean against origin/main and #38628, #38605, #38594, #38550.\n\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmSwS4mQyXWrddL4r6B)_\n\n<!-- signed: repo:objectstack#3 · os-steve · session_01ADHkmSwS4mQyXWrddL4r6B -->\n"
+}

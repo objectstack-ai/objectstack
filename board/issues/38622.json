@@ -1,0 +1,37 @@
+{
+  "number": 38622,
+  "kind": "pull_request",
+  "title": "fix(objectql): withhold a disabled extender's rules from the packaged object base",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-29T15:20:03Z",
+  "updated_at": "2026-11-29T16:22:34Z",
+  "closed_at": "2026-11-29T16:22:32Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-29T16:22:32Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38622",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9St4eUWHFcCKuRUrCZPperJ)_\nFixes #34217\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：启用的扩展包里的校验规则提示，在中文等非默认语言下重新显示译文；停用包的同名规则不再顶替它。\n- 为什么做：「停用就该全部消失」的延续——此前字段已修，这次补上校验规则这一半。\n- 出错会怎样：最坏是某条规则提示退回源语言显示，不影响数据与校验本身；直接回滚这次改动即可。\n- 要你做什么：无。\n\n## What changes\n\n- `getPackagedObjectBase` (`packages/objectql/src/registry-platform-global.ts`) now drops a disabled package's `extend` contributors ONCE, before every widening read: the `extended` test, `packagedRules`, the added fields and the placed tabs. Before, only the added fields and the tabs filtered `isPackageDisabled`, so the rule half still merged a disabled later extender's same-name rule over the enabled one, while the served fold withholds it. The added-fields and tabs reads are byte-for-byte the same filter as before, now applied at one place.\n- The `getPackagedObjectBase` docblock in `packages/objectql/src/registry.ts` said the rule half \"still reads every code extender, disabled ones included\"; that sentence became false with this change and is rewritten (same line count, the facade's).\n- `packagedRules` itself is untouched: it stays a pure function of the caller's list, as `packagedAddedFields` is.\n- Pin: a new top-level `describe` in `packages/rest/src/meta-object-field-patch-i18n.test.ts`, beside the disabled added-field case it mirrors (same real `SchemaRegistry` harness). The rule-side file the card names (`meta-object-validation-message-i18n.test.ts`) mocks the protocol and has no registry, so it cannot hold this pin.\n\n## Tests\n\n- New case: an enabled extender (priority 200) and a later disabled one (priority 300) ship a rule `needs_title`. Asserts the served rule message, the packaged base's rule message (both the enabled one's), and that the zh-CN item read translates it.\n- Red before the fix, on the built dist at `5e8988fc` (pin committed, fix not): `AssertionError: expected [ 'Disabled says.' ] to deeply equal [ 'A task needs a title.' ]`, `Tests 1 failed | 18 passed (19)`. Green after the fix plus a rebuild of objectql: `Test Files 2 passed (2)`, `Tests 22 passed (22)` (with the validation-message file alongside).\n- `@objectstack/objectql`: `typecheck` exit 0, full `vitest run` `Test Files 641 passed (641)`, `Tests 14544 passed (14544)`. `@objectstack/rest`: `typecheck` exit 0.\n\n## Acceptance notes\n\n- `tenantRuleCopyRefusal` (`registry-object-registration.ts`) reads `packagedRules` over the raw contributor list too, and shares the defect: measured on the built dist (same shape as the pin, rule `r1`), a tenant copy of the SERVED rule changing only its `message` is refused (`INVALID_METADATA`, \"this copy changes `condition`\"), and a copy carrying the disabled rule's condition is accepted. Not fixed here: the same filter would also stop reserving a rule name only the disabled package ships, so a tenant could save a rule of that name with its own condition while the package is off. That is a behaviour change the card does not rule on; it is reported to the seat as a separate finding.\n- `reportChangedRuleCopies` is called with the contributors of the fold it runs in. The served folds pass `withholdDisabledExtensions(...).kept`; the storage fold (`resolveStorageObject`) folds every contributor, disabled ones included, and its rule judgment matches the rules that fold merges. Not touched.\n- The refused-write side (`engine-validation-messages`' `packagedRuleLookup`) reads the same base, so it follows the fix. Read in the code, not measured with its own test.\n\n## Verification\n\nRead first: `packages/objectql/src/registry-platform-global.ts` (the `contributors` filter at the top of `getPackagedObjectBase`), then the new `describe` at the end of the test file.\n\nTwo-minute check: `pnpm --filter @objectstack/rest exec vitest run --maxWorkers=2 src/meta-object-field-patch-i18n.test.ts` after building objectql. Expected: `Tests 19 passed (19)`.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmRar3Kkg6SpwVgaaVE)_\n<!-- signed: repo:objectstack#3 · os-steve · session_01ADHkmRar3Kkg6SpwVgaaVE -->\n"
+}

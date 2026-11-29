@@ -1,0 +1,37 @@
+{
+  "number": 38629,
+  "kind": "pull_request",
+  "title": "fix(organizations): warn when a per-org seed replay refuses rows",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-29T16:09:47Z",
+  "updated_at": "2026-11-29T17:24:43Z",
+  "closed_at": "2026-11-29T17:24:41Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-29T17:24:41Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38629",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9St4eUWHFcCKuRUrCZPperJ)_\n\nFixes #35086\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户可见变化:新建组织时若种子数据被拒收,服务器日志会以警告(而非普通信息)提示,运维能看到组织为何是空的。\n- 为什么做:修复\"新组织缺少标准价目表却无任何告警\"的静默不完整问题。\n- 出错会怎样:只改日志级别,可直接撤回,不影响数据。\n- 要你做什么:无。\n\n## What changes\n`replayOrganizationSeed` in the organizations plugin now logs a per-org seed replay with `N > 0` errors at **warn** instead of info. The warn line keeps the stable `[org-scoping] per-org seed replay for ORG_ID: ...` prefix and appends the first error's object and message; the context carries `organizationId` and the first five errors. A replay with zero errors still logs the unchanged info line. Decision: an error replay logs warn INSTEAD of info (one line per event, no duplicate); every existing pin asserts the info line only on error-free replays, so all stay true.\n\n## Tests\n- New pin in `organizations-plugin.test.ts`: a replay returning one refused row raises exactly one warn naming the org, `1 error(s)`, the object and the message, and no info line.\n- `vitest run` on organizations-plugin.test.ts, first-organization-orphan-rows.pin.test.ts, org-creation-no-cross-org-copy.test.ts: 3 files / 34 tests passed; `@objectstack/organizations` typecheck green (lock VERDICT command-exit 0, after building the `^...` closure).\n\n## Acceptance notes\n- Changeset: `.changeset/35086-seed-replay-warn.md` (patch).\n- Local gates: only the package tests and typecheck above; the farm of `check:*` gates is left to CI.\n\n## Verification\nRun the new test: `pnpm --filter @objectstack/organizations exec vitest run src/organizations-plugin.test.ts` and expect it green.\n\n🤖 Generated with [Claude Code](https://claude.ai/code)\n\nhttps://claude.ai/code/session_01ADHkmRar3Kkg6SpwVgaaVE\n\n<!-- signed: repo:objectstack#3 · os-steve · session_01ADHkmRar3Kkg6SpwVgaaVE -->"
+}

@@ -2,8 +2,8 @@
   "number": 38542,
   "kind": "issue",
   "title": "rest: handleRouteError, the shared exit of 43 catches, answers a userMessage body without Vary: Accept-Language",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:ux",
     "bug",
     "domain:server",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -23,9 +22,13 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-11-29T08:24:57Z",
-  "updated_at": "2026-11-29T13:31:58Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-11-29T14:49:30Z",
+  "closed_at": "2026-11-29T14:29:58Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
   "comments": 9,
   "locked": false,
