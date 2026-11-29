@@ -612,6 +612,10 @@ jobs:
               - 'scripts/ci/assert-turbo-remote-cache.mjs'
               - 'scripts/ci/prune-turbo-cache.mjs'
               - 'scripts/population-floor.mjs'
+              # [#38528] The temporal_live coverage gate Build Core runs before
+              # the build (its step says why there): a change to the gate runs
+              # the gate.
+              - 'scripts/check-temporal-live-filter.mjs'
             # Test inputs that live OUTSIDE every package (#9829, #10015). Packages
             # whose suites read across their own boundary declare that radius in
             # scripts/check-cross-package-test-inputs.mjs, and turbo.json mirrors each
@@ -847,7 +851,7 @@ jobs:
             # package link; a row for the test alone left the source under test
             # unscheduled, so a queue entry changing only that source skipped
             # this job, landed, and went red first on `main`.
-            # `pnpm check:temporal-live-filter` (scripts/check-temporal-live-filter.mjs)
+            # `node scripts/check-temporal-live-filter.mjs` (`--self-test` beside it)
             # walks each live test's run-time import closure the way vitest
             # resolves it and reds on a closure file no row below matches;
             # `--list` prints each closure and the row covering each file. A row
@@ -3481,6 +3485,18 @@ jobs:
       # every event, so a PR that breaks it reds before the push that uses it.
       - name: prune-turbo-cache self-test
         run: node scripts/ci/prune-turbo-cache.mjs --self-test
+
+      # [#38528] The `temporal_live` filter above must hold every workspace
+      # source the live-server tests of `temporal-conformance` load, or a queue
+      # entry changing only that source skips the live job and goes red first on
+      # `main`. This gate walks those tests' import closures and reds on a file
+      # no row matches (its header is the authority). Here because Build Core
+      # starts on every diff that can move a closure or the list (`packages/**`,
+      # this file, the gate itself are `core` rows) and installs the workspace
+      # the gate reads vitest configs with; it reads no `dist/`, so it runs
+      # before the build, like the self-tests above.
+      - name: temporal_live covers every source a live test loads
+        run: node scripts/check-temporal-live-filter.mjs --self-test && node scripts/check-temporal-live-filter.mjs
 
       # ── Turbo remote cache (#21186) ─────────────────────────────────────
       # Vercel's managed Turborepo remote cache. objectstack-ai/cloud's

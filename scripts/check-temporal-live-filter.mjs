@@ -11,6 +11,10 @@
  *   node scripts/check-temporal-live-filter.mjs --match P..  # which `temporal_live` rows match these paths
  *   node scripts/check-temporal-live-filter.mjs --self-test  # prove the battery can go red
  *
+ * Wired in ci.yml's Build Core (one step, self-test then gate), which starts on
+ * every diff that can move a closure or the list; the step's comment says why
+ * there.
+ *
  * ## The gap this closes
  *
  * `Temporal Conformance (live PG + MySQL)` never runs on `pull_request` (its
@@ -959,14 +963,22 @@ async function selfTest() {
   );
 
   battery('(7) WIRING: the gate and its self-test run in CI');
-  const manifest = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8'));
+  const wired = parse(realSource);
+  const buildSteps = Array.isArray(wired?.jobs?.['build-core']?.steps) ? wired.jobs['build-core'].steps : [];
   assert(
-    manifest.scripts?.['check:temporal-live-filter'] === 'node scripts/check-temporal-live-filter.mjs --self-test && node scripts/check-temporal-live-filter.mjs',
-    'the root alias runs the self-test, then the gate',
+    buildSteps.some((s) => s?.run === 'node scripts/check-temporal-live-filter.mjs --self-test && node scripts/check-temporal-live-filter.mjs'),
+    'Build Core runs the self-test, then the gate, in one step',
   );
-  const lint = readFileSync(join(REPO_ROOT, '.github/workflows/lint.yml'), 'utf8');
-  assert(/run: pnpm check:temporal-live-filter\s*$/m.test(lint), 'lint.yml runs `pnpm check:temporal-live-filter`');
-  assert(/temporal_live/.test(realSource) && /check-temporal-live-filter/.test(realSource), `${CI_WORKFLOW} names this gate beside the list it holds`);
+  const coreRows = (() => {
+    try {
+      return parse(wired.jobs.filter.steps.find((s) => String(s?.uses ?? '').startsWith('dorny/paths-filter')).with.filters).core ?? [];
+    } catch {
+      return [];
+    }
+  })();
+  assert(coreRows.includes('scripts/check-temporal-live-filter.mjs'), 'a `core` row starts Build Core on a change to the gate itself');
+  const listAt = realSource.search(new RegExp(`\\n {12}${LIVE_FILTER}:\\n`));
+  assert(listAt > 0 && /check-temporal-live-filter\.mjs/.test(realSource.slice(Math.max(0, listAt - 3000), listAt)), `${CI_WORKFLOW} names this gate in the comment above the list it holds`);
 
   // ── The floor: every declared battery ran, at or above its count ──────
   const declared = Object.keys(SELF_TEST_BATTERIES);
