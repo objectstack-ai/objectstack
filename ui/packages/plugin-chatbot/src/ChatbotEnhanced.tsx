@@ -790,7 +790,12 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
         return drawBar(null, false);
       }
       return (
-        <AnswerRating conversationId={conversationId} turnId={turnId} apiBase={answerFeedbackApiBase}>
+        <AnswerRating
+          key={`${conversationId}:${turnId}`}
+          conversationId={conversationId}
+          turnId={turnId}
+          apiBase={answerFeedbackApiBase}
+        >
           {({ thumbs, form, keepVisible }) => (
             <>
               {drawBar(thumbs, keepVisible)}

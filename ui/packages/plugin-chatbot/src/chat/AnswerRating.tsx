@@ -13,6 +13,9 @@
  * rating leaves only from the form's Send button. The form reads the stored
  * rating once, shows it pressed, and lets the member change or remove it.
  *
+ * Mount it keyed by conversation and turn: the stored rating is read once per
+ * mount.
+ *
  * Render-prop shaped because the thumbs sit inside the answer's hover bar
  * while the form sits under it, and the bar stays visible once the answer is
  * rated or the form is open.
@@ -63,8 +66,12 @@ export function AnswerRating({
   const tt = useSafeTranslate();
   const apiFetch = React.useContext(SchemaRendererContext)?.apiFetch;
   const doFetch: ApiFetch = apiFetch ?? fetch;
+  // The latest transport, read by the requests below without re-running the
+  // stored-rating read when a host hands a new function each render.
   const fetchRef = React.useRef(doFetch);
-  fetchRef.current = doFetch;
+  React.useEffect(() => {
+    fetchRef.current = doFetch;
+  }, [doFetch]);
 
   const [stored, setStored] = React.useState<AiAnswerFeedback | null>(null);
   const [draft, setDraft] = React.useState<Rating | null>(null);
@@ -75,7 +82,6 @@ export function AnswerRating({
 
   React.useEffect(() => {
     let live = true;
-    setStored(null);
     getAnswerFeedback(fetchRef.current, apiBase, conversationId, turnId)
       .then((feedback) => {
         if (live) setStored(feedback);

@@ -44,6 +44,12 @@ export interface HydratedUIMessage {
   id: string;
   role: 'user' | 'assistant' | 'system';
   parts: HydratedUIMessagePart[];
+  /**
+   * The turn the server stamped on the message (`AiConversationMessageSchema.turnId`,
+   * `@objectstack/spec/api`), carried from a server reload only; the answer's
+   * rating routes address it. Absent on a cache restore.
+   */
+  turnId?: string | null;
 }
 
 export interface UseChatConversationOptions {
@@ -506,6 +512,8 @@ interface ServerMessage {
   id?: string;
   role: string;
   content: unknown;
+  /** `AiConversationMessageSchema.turnId`: absent or null on a message stored with no turn. */
+  turnId?: string | null;
 }
 
 export interface ServerConversation {
@@ -644,6 +652,7 @@ export function toUIMessages(rows: ServerMessage[] | undefined): HydratedUIMessa
       id: row.id ?? `msg-${idx}`,
       role,
       parts,
+      ...(row.turnId !== undefined ? { turnId: row.turnId } : {}),
     });
   });
   return out;
