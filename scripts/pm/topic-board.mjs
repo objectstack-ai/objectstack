@@ -809,7 +809,7 @@ export function selfTest() {
   eq('pm:awaiting-maintainer waits on the maintainer', T.p2_decide, 1);
   eq('no state label is no state', T.p2_none, 1);
   eq('pm:awaiting-merge keeps its own cell', T.p2_merge, 1);
-  eq('pm:triage is queued, never dispatchable', [T.p3_queued, T.p3_ready], [1, 1]);
+  eq('pm:triage is queued, never dispatchable (#717 alone in p3_queued; p3_ready is #711)', [classifyCard(gIssues.find((i) => i.number === 717), { ownerRepo: 'objectstack-ai/objectstack' }).state, T.p3_queued, T.p3_ready], ['queued', 1, 1]);
   eq('an ungraded card lands in un', T.un_ready, 1);
   eq('every open card is in exactly one cell', GRADES.flatMap((gr) => CELL_STATES.map((st) => T[cellKey(gr, st)] ?? 0)).reduce((a, b) => a + b, 0), 18);
 

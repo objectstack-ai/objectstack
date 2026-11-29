@@ -47,7 +47,7 @@
   .eb-tabs button { all: unset; cursor: pointer; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--color-border-line); font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
   .eb-tabs button[aria-selected="true"] { color: var(--color-fg); border-color: currentColor; font-weight: var(--cds-font-weight-medium); }
   .eb-tabs button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
-  .eb[data-repo="objectstack"] [data-repo-only="cloud"], .eb[data-repo="cloud"] [data-repo-only="objectstack"] { display: none; }
+  .eb:not(.eb-on-cloud) [data-repo-only="cloud"], .eb.eb-on-cloud [data-repo-only="objectstack"] { display: none; }
   .eb-tabs button[aria-pressed="true"] { color: var(--color-fg); border-color: currentColor; font-weight: var(--cds-font-weight-medium); }
   .eb.eb-graded .eb-gcol { display: none; }
   .eb-cbtn { all: unset; cursor: pointer; display: inline-block; margin-top: 4px; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); border: 1px solid var(--color-border-line); border-radius: 999px; padding: 0 8px; white-space: nowrap; }
@@ -66,7 +66,7 @@
   [data-dash-source-state=refreshing] { opacity: .5; }
 </style>
 
-<div class="eb" data-repo="objectstack">
+<div class="eb">
   <header id="eb-head" class="eb-sticky" style="display:grid;gap:var(--cds-gap-sm)">
     <h1 class="eb-title">ObjectStack 专题与任务看板</h1>
     <div class="eb-tabs" role="tablist" aria-label="仓库">
@@ -91,7 +91,7 @@
     </p>
     <p class="eb-lead" data-read lang="zh-CN" data-repo-only="cloud">
       <b data-draw="activeC" data-source="activeCountC">—</b> 个专题在推进。共有
-      <b data-draw="openC" data-source="totOpenC">—</b> 张未完成的<span data-draw="gradeWord">—</span>卡<span class="eb-allonly">，其中 p1
+      <b data-draw="openC" data-source="totOpenC">—</b> 张未完成的<span data-draw="gradeWordC">—</span>卡<span class="eb-allonly">，其中 p1
       <b data-draw="p1C" data-source="totP1C">—</b> 张</span>；可派
       <b data-draw="readyC" data-source="totReadyC">—</b> 张，在做
       <b data-draw="doingC" data-source="totDoingC">—</b> 张，阻塞
@@ -246,7 +246,7 @@
     single('ready' + sfx, 'totReady' + sfx); single('doing' + sfx, 'totDoing' + sfx); single('blocked' + sfx, 'totBlocked' + sfx);
     single('decide' + sfx, 'totDecide' + sfx); single('hold' + sfx, 'totHold' + sfx);
   }
-  dash.draw('gradeWord', (el) => { const pick = pickOf(dash.params()); el.textContent = pick ? ` ${pick} ` : ''; });
+  for (const name of ['gradeWord', 'gradeWordC']) dash.draw(name, (el) => { const pick = pickOf(dash.params()); el.textContent = pick ? ` ${pick} ` : ''; });
   dash.draw('asofCloud', (el) => { const s = dash.data('areas_cloud'); el.textContent = s.status === 'ok' && s.data.length ? s.data[0].asof : '—'; });
   dash.draw('asof', (el) => { const s = dash.data('areas'); el.textContent = s.status === 'ok' && s.data.length ? s.data[0].asof : '—'; });
   dash.draw('legend', (el) => {
@@ -254,6 +254,9 @@
   });
 
   // The grade switch: a page filter no query names, so a pick redraws at once and fetches nothing.
+  // One-writer: outside a drawing this page only listens and sets `class`, `style`, `hidden` and `aria-*` —
+  // the attributes the Data type's one-writer guide lists as a script's own outside a drawing; `onData` is
+  // where its guide puts the `hidden` that shows or hides a drawing's container (`.eb-allonly` wraps `p1`).
   dash.onData(() => {
     const pick = pickOf(dash.params());
     for (const b of document.querySelectorAll('.eb-grades [data-grade]')) b.setAttribute('aria-pressed', String((b.dataset.grade === 'all' ? null : b.dataset.grade) === pick));
@@ -450,9 +453,8 @@
   dash.draw('boardRows', makeBoard('epics', 'areas', AREA_ORDER, AREA_NAME, 'objectstack'));
   dash.draw('boardRowsCloud', makeBoard('epics_cloud', 'areas_cloud', AREA_ORDER_C, AREA_NAME_C, 'cloud'));
 
-  const root = document.querySelector('.eb');
   const pick = (repo) => {
-    root.dataset.repo = repo;
+    for (const el of document.querySelectorAll('.eb')) el.classList.toggle('eb-on-cloud', repo === 'cloud');
     for (const b of document.querySelectorAll('.eb-tabs [data-tab]')) b.setAttribute('aria-selected', String(b.dataset.tab === repo));
     try { localStorage.setItem('eb-repo', repo); } catch (e) {}
     setHH();
