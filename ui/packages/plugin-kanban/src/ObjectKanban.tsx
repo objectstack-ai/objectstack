@@ -50,6 +50,7 @@ import {
   resolveNameField,
   resolveAffordance,
   isDeadlineSettled,
+  mergeFilterNodes,
   referencedRecordTitle,
   stateMachineNextValues,
   type SchemaLike,
@@ -1980,8 +1981,9 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
    * record (one read of those records on the lane field's target object) and
    * by its key until then. The empty group is not one of them: it is the
    * trailing "Uncategorized" lane, drawn by the cards it holds and, over the
-   * same lane fields, by the read's count of it when none of those cards is
-   * on the page (`keepUncolumned` below, objectstack#37516).
+   * same lane fields and text ones, by the read's count of it when none of
+   * those cards is on the page (`keepUncolumned` below, objectstack#37516,
+   * objectstack#38120).
    *
    * Only over a lane field that names the object it references
    * (`laneTargetObject`): a reference's group key is its foreign key, the
@@ -2005,8 +2007,16 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
    * draws the lane, so the board draws it from that count, under the gate the
    * lanes past the page take. A partial or refused read answers no counts
    * (`hostLaneCounts` null), and no lane is drawn from it.
+   *
+   * objectstack#38120 — the same over a text lane field (`laneIsText`), with
+   * "Load more" below: a text value is its own lane key, so `field = key`
+   * reads a lane's records as a find row spells them. A lane whose records all
+   * sit past the page is still not drawn there (`extraLaneIds`). A board laned
+   * by a field's options pages each lane itself under a list view
+   * (`lanePaging`), its "Uncategorized" lane included.
    */
-  const pastPageLanes = hostLaneRead && flatLanes && lanesFromData && !!laneTargetObject;
+  const laneIsText = laneFieldDef?.type === 'text';
+  const pastPageLanes = hostLaneRead && flatLanes && lanesFromData && (!!laneTargetObject || laneIsText);
   const keepUncolumned = pastPageLanes && (hostLaneCounts?.[KANBAN_UNCOLUMNED_ID] ?? 0) > 0;
   /**
    * objectstack#37517 — "Load more" on a lane of the board handed one page:
@@ -2044,6 +2054,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
     pages: Record<string, KanbanLanePage> | null;
     objectName: string;
     groupBy: string;
+    emptyIsBlank: boolean;
     filter: unknown;
     params: Record<string, unknown>;
   } | null>(null);
@@ -2061,6 +2072,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
           pages: hostLanePages,
           objectName: schema.objectName,
           groupBy: schema.groupBy,
+          emptyIsBlank: laneIsText,
           filter: queryFilter,
           params: {
             $orderby: convertSortToQueryParams(schema.sort),
@@ -2087,9 +2099,13 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
       return loading;
     };
     mark((prev) => ({ ...prev, loading: { ...prev.loading, [laneId]: true } }));
-    const filter = laneId === KANBAN_UNCOLUMNED_ID
-      ? emptyLaneQueryFilter(held.filter, held.groupBy)
-      : laneQueryFilter(held.filter, held.groupBy, laneId);
+    // A text lane's empty value is `''` as well as none: both draw the
+    // trailing lane (`laneKeyOf`) and the lane read counts both under it.
+    const filter = laneId !== KANBAN_UNCOLUMNED_ID
+      ? laneQueryFilter(held.filter, held.groupBy, laneId)
+      : held.emptyIsBlank
+        ? mergeFilterNodes(held.filter, ['or', [held.groupBy, 'is_null'], [held.groupBy, '=', '']])
+        : emptyLaneQueryFilter(held.filter, held.groupBy);
     dataSource
       .find(held.objectName, { ...held.params, $filter: filter, $skip: page.loaded, $top: KANBAN_LANE_PAGE_SIZE } as any)
       .then((result) => {

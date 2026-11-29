@@ -36,7 +36,6 @@ import type {
   TreeViewConfig,
 } from '@object-ui/types';
 import { ObjectGrid } from '@object-ui/plugin-grid';
-import { ObjectForm } from '@object-ui/plugin-form';
 import {
   cn,
   Dialog,
@@ -98,6 +97,17 @@ import type { HandleClickModifiers } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import { ViewSwitcher } from './ViewSwitcher';
 import { useStableIdentity, isStructurallyEqual } from './stableIdentity';
+
+/**
+ * The create / edit form, loaded the first time one opens (objectstack#37444).
+ *
+ * A static import put the whole of `@object-ui/plugin-form` on every list's
+ * first screen, though the form is drawn only inside the drawer or modal below,
+ * whose content mounts when it opens. Its chunk now loads on that first open.
+ */
+const ObjectForm = React.lazy(() =>
+  import('@object-ui/plugin-form').then((m) => ({ default: m.ObjectForm })),
+);
 
 /**
  * SchemaRenderer from @object-ui/react, used to render sub-view schemas.
@@ -2934,7 +2944,9 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
   const renderDrawerForm = () => {
     const form = (
       <div className="flex-1 overflow-y-auto px-4 pb-4">
-        <ObjectForm schema={buildFormSchema()} dataSource={dataSource} />
+        <React.Suspense fallback={null}>
+          <ObjectForm schema={buildFormSchema()} dataSource={dataSource} />
+        </React.Suspense>
       </div>
     );
     if (isMobile) {
@@ -2981,7 +2993,9 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
             <DialogDescription>{formDescriptionText}</DialogDescription>
           )}
         </DialogHeader>
-        <ObjectForm schema={buildFormSchema()} dataSource={dataSource} />
+        <React.Suspense fallback={null}>
+          <ObjectForm schema={buildFormSchema()} dataSource={dataSource} />
+        </React.Suspense>
       </DialogContent>
     </Dialog>
   );

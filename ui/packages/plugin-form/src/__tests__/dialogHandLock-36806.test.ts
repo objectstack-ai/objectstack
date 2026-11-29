@@ -17,7 +17,13 @@ import { describe, it, expect } from 'vitest';
 import { filterCreateModeFields, filterSystemFields } from '../autoLayout';
 import { sanitizeFormData } from '../sanitize';
 import { fromObjectSchema, type SectionFieldsContext } from '../sectionFields';
-import { deriveColumns, hydrateColumns } from '../deriveMasterDetail';
+import {
+  childFieldOwnsHandLock,
+  childLinesOpenUnderParentHandLock,
+  deriveColumns,
+  hydrateColumns,
+  lockColumnsByParentHandLock,
+} from '../deriveMasterDetail';
 import type { FormField } from '@object-ui/types';
 
 const objectSchema = {
@@ -86,5 +92,71 @@ describe('the dialog and line-item fields carry the object-level hand lock (#374
     expect(byName(derived, 'notes')?.uiReadonlyWhen).toBe('false');
     const authored = hydrateColumns([{ name: 'amount', type: 'number' } as never], order, { booleanLabel: (v: boolean) => String(v) } as never);
     expect((authored[0] as any).uiReadonlyWhen).toBe(LOCK);
+  });
+});
+
+/**
+ * #38249 — a parent's whole-record hand lock reaches its inline lines: every
+ * line column whose child field owns no hand lock is locked; a child field
+ * that declares one (`uiReadonly: true` or a `uiReadonlyWhen`) keeps its own
+ * verdict, the same override the object level reads. `uiReadonly: false` is
+ * not such a declaration.
+ */
+describe("a parent's whole-record hand lock over its line columns (#38249)", () => {
+  const line = {
+    name: 'order_line',
+    fields: {
+      parent: { type: 'master_detail', reference: 'order' },
+      qty: { type: 'number' },
+      notes: { type: 'text', uiReadonlyWhen: 'false' },
+      sku: { type: 'text', uiReadonly: false },
+      tag: { type: 'text', uiReadonlyWhen: "record.qty > 5" },
+    },
+  };
+  const label = { booleanLabel: (v: boolean) => String(v) } as never;
+  const byName = (cols: any[], n: string) => cols.find((c) => c.name === n);
+
+  it('childFieldOwnsHandLock reads the one override rule', () => {
+    expect(childFieldOwnsHandLock({ uiReadonlyWhen: 'false' })).toBe(true);
+    expect(childFieldOwnsHandLock({ uiReadonlyWhen: "record.qty > 5" })).toBe(true);
+    expect(childFieldOwnsHandLock({ uiReadonly: true })).toBe(true);
+    expect(childFieldOwnsHandLock({ uiReadonly: false })).toBe(false);
+    expect(childFieldOwnsHandLock({ readonly: true, readonlyWhen: 'true' })).toBe(false);
+    expect(childFieldOwnsHandLock({})).toBe(false);
+    expect(childFieldOwnsHandLock(undefined)).toBe(false);
+  });
+
+  it('derived columns: a field that owns no hand lock is locked; one that owns one keeps its own verdict', () => {
+    const locked = lockColumnsByParentHandLock(deriveColumns(line, { ...(label as object), relationshipField: 'parent' } as never));
+    expect(byName(locked, 'qty')?.uiReadonly).toBe(true);
+    expect(byName(locked, 'sku')?.uiReadonly).toBe(true);
+    expect(byName(locked, 'notes')?.uiReadonly).toBeUndefined();
+    expect(byName(locked, 'notes')?.uiReadonlyWhen).toBe('false');
+    expect(byName(locked, 'tag')?.uiReadonly).toBeUndefined();
+  });
+
+  it('authored columns: typed and untyped alike carry the mark from the child field', () => {
+    const cols = hydrateColumns(
+      [{ name: 'qty', type: 'number' }, { name: 'notes', type: 'text' }, { name: 'tag' }] as never,
+      line,
+      label,
+    );
+    const locked = lockColumnsByParentHandLock(cols);
+    expect(byName(locked, 'qty')?.uiReadonly).toBe(true);
+    expect(byName(locked, 'notes')?.uiReadonly).toBeUndefined();
+    expect(byName(locked, 'tag')?.uiReadonly).toBeUndefined();
+  });
+
+  it('a column no child schema was read for carries no mark and is locked (fails closed)', () => {
+    const locked = lockColumnsByParentHandLock([{ name: 'notes', type: 'text' }] as never);
+    expect((locked[0] as any).uiReadonly).toBe(true);
+  });
+
+  it('childLinesOpenUnderParentHandLock: true only when some child field owns a lock that is not static', () => {
+    expect(childLinesOpenUnderParentHandLock(line)).toBe(true);
+    expect(childLinesOpenUnderParentHandLock({ fields: { qty: { type: 'number' }, sku: { type: 'text', uiReadonly: false } } })).toBe(false);
+    expect(childLinesOpenUnderParentHandLock({ fields: { qty: { type: 'number', uiReadonly: true } } })).toBe(false);
+    expect(childLinesOpenUnderParentHandLock({ fields: { qty: { type: 'number', readonly: true, uiReadonlyWhen: 'false' } } })).toBe(false);
+    expect(childLinesOpenUnderParentHandLock(undefined)).toBe(false);
   });
 });
