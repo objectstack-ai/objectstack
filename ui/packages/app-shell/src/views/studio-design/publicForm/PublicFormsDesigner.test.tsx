@@ -18,7 +18,10 @@
  *  - a new form's name may be no other form's;
  *  - the editor has no switch: a save and a publish carry the form's sharing as
  *    stored at that time (a form Setup switched off stays off), and write
- *    nothing when it cannot be read.
+ *    nothing when it cannot be read;
+ *  - the server's address refusal its own check missed (`409
+ *    FORM_ADDRESS_TAKEN`) is shown as the address clash, and any other `409`
+ *    as a pending draft.
  *
  * The runtime form renderer is stubbed: it renders the sections it is given.
  */
@@ -482,5 +485,43 @@ describe('Studio form editor (objectstack#36444, objectstack#37087)', () => {
     const [, , body] = client.save.mock.calls[0] as unknown as [string, string, any];
     expect(body.sharing).toBeUndefined();
     expect(body.title).toBe('Quick add');
+  });
+
+  /** A refusal as the metadata client throws it: the envelope's status and code on the error. */
+  const refusal = (status: number, code: string, message: string) => Object.assign(new Error(message), { status, code });
+
+  it('shows the server\'s address refusal its own check missed (409 FORM_ADDRESS_TAKEN) as the address clash, at save and at publish', async () => {
+    const user = userEvent.setup();
+    const client = clientDouble({ owner: 'com.acme.sales' });
+    renderEditor(client, OWN);
+    await user.type(await screen.findByTestId('public-form-title'), '!');
+    // Another form took the address after this one was read: the editor's own check saw it free.
+    client.save.mockRejectedValueOnce(
+      refusal(409, 'FORM_ADDRESS_TAKEN', "The form 'crm_lead.web_to_lead' cannot open the public address '/forms/contact-us': the form 'crm_lead.other' holds it."),
+    );
+    await user.click(screen.getByTestId('public-form-save'));
+    const notice = await screen.findByTestId('public-form-notice');
+    expect(notice).toHaveTextContent('Another form already uses this address. Choose a different one.');
+    expect(notice).not.toHaveTextContent('draft of this form pending');
+
+    // The same refusal at publish (a draft whose address another form took after it was saved).
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+    await user.click(screen.getByTestId('public-form-save'));
+    await waitFor(() => expect(client.save).toHaveBeenCalledTimes(2));
+    client.publish.mockRejectedValueOnce(refusal(409, 'FORM_ADDRESS_TAKEN', 'taken'));
+    await user.click(await screen.findByTestId('public-form-publish'));
+    expect(await screen.findByTestId('public-form-notice')).toHaveTextContent('Another form already uses this address. Choose a different one.');
+  });
+
+  it('CONTROL: shows any other 409 as a pending draft', async () => {
+    const user = userEvent.setup();
+    const client = clientDouble({ owner: 'com.acme.sales' });
+    renderEditor(client, OWN);
+    await user.type(await screen.findByTestId('public-form-title'), '!');
+    client.save.mockRejectedValueOnce(refusal(409, 'METADATA_CONFLICT', 'A draft exists.'));
+    await user.click(screen.getByTestId('public-form-save'));
+    const notice = await screen.findByTestId('public-form-notice');
+    expect(notice).toHaveTextContent('Someone else has a draft of this form pending. Reopen the form to see it.');
+    expect(notice).not.toHaveTextContent('already uses this address');
   });
 });

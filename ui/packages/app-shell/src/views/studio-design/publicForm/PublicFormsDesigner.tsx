@@ -126,6 +126,16 @@ function addressPrefix(formRoute: string | undefined): string {
 /** The status of a refusal the client threw, if it carries one. */
 const statusOf = (err: unknown): unknown => (err as { status?: unknown })?.status;
 
+/** The code of a refusal the client threw, if it carries one. */
+const codeOf = (err: unknown): unknown => (err as { code?: unknown })?.code;
+
+/**
+ * The server's code for a form left open on an address another form holds
+ * (ADR-0159 ruled question 3, `409`). Its envelope names the holding form only
+ * in the message's prose, so the editor shows its own address sentence.
+ */
+const FORM_ADDRESS_TAKEN = 'FORM_ADDRESS_TAKEN';
+
 export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
   const { name, client, packageId, readOnly, customization, publishNonce = 0, onDraftSaved, locale } = props;
   const [taken, setTaken] = React.useState<Map<string, string>>(new Map());
@@ -316,6 +326,8 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
 
   /** A refusal of the server, in the editor's words where it has some (a clash, a pending draft). */
   const refusalText = (err: unknown): string => {
+    // The address clash the editor's own check missed (another form took the address after it was read).
+    if (statusOf(err) === 409 && codeOf(err) === FORM_ADDRESS_TAKEN) return t('engine.studio.publicForms.addressTaken', locale);
     if (statusOf(err) === 409) return t('engine.studio.publicForms.draftConflict', locale);
     return err instanceof Error ? err.message : String(err);
   };
