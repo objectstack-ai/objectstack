@@ -57,9 +57,9 @@ an approval is a flow with Approval nodes, and record
 state machines are a `state_machine` validation rule on each object.
 A phantom key (`roles:`, `policies:`) is no silent no-op:
 the top level refuses it and the stack fails to load.
-Each `objects[]` entry and field refuses an undeclared key too (TypeScript:
-`TS2353`). A surface not closed yet (`connectors` is one) only warns that the
-key's `value is dropped at load`: an error-in-waiting.
+Each `objects[]` entry and field refuses an undeclared key too (`TS2353`). A surface not
+closed yet (`connectors` is one) only warns that the key's
+`value is dropped at load`: an error-in-waiting.
 
 `queues` (`defineQueue`, `@objectstack/spec/security`; objectstack-data) and
 `assignmentRules` (`defineAssignmentRule`, `@objectstack/spec/automation`;
@@ -69,7 +69,7 @@ refused at boot.
 
 ### `requires:` — which service plugins boot
 
-Tokens marked ° are always-on: every boot mounts them, listed or not, and only `--preset minimal` drops them. Every other service plugin is opt-in (`requires: [...]` on the stack root turns it on), except the host defaults `mcp` and `pinyin-search`. Providers (`CAPABILITY_PROVIDERS`, `@objectstack/core`):
+Tokens marked ° are always-on: every boot mounts them, and only `--preset minimal` drops them. Every other service plugin is opt-in (`requires: [...]` on the stack root turns it on), except the host defaults `mcp` and `pinyin-search`. Providers (`CAPABILITY_PROVIDERS`, `@objectstack/core`):
 
 | Token | Provider package |
 |:--|:--|
@@ -77,22 +77,21 @@ Tokens marked ° are always-on: every boot mounts them, listed or not, and only 
 | `analytics`° `cache`° `storage`° `queue`° `job`° `messaging`° `realtime` `settings`° `sms`° `push` `record-context` `knowledge` | `@objectstack/service-` + the token ([the `push` block](./references/operations.md#mobile-push)) |
 | `mailbox` | `@objectstack/service-mailbox` — inbound mail |
 | `marketplace` `package-registry`° | `@objectstack/service-package` |
-| `audit` `email`° `sharing`° `approvals` `webhooks` | `@objectstack/plugin-` + the token |
-| `pinyin-search` | `@objectstack/plugin-pinyin-search` |
+| `audit` `email`° `sharing`° `approvals` `webhooks` `pinyin-search` | `@objectstack/plugin-` + the token |
 | `mcp` | `@objectstack/mcp` |
 | `triggers` | `@objectstack/trigger-record-change`, plus `trigger-schedule` and `trigger-api` |
 
-- **Declaring is a demand.** A table token or `ai`/`ai-studio` YOU declared whose provider package is absent is a hard boot error.
+- **Declaring is a demand.** A table token or `ai`/`ai-studio` YOU declared whose provider package is absent is a hard boot error; `hierarchy-security` only warns, and its scopes fall back to owner-only.
 - **Under `--preset minimal`, pair `triggers` with `job`:** `triggers` alone arms record-change triggers; schedule and time-relative ones run on the job service, so scheduled flows stay silent.
 - **AI-door confirmation is a service you register**: an `IActionConfirmationService` under `'ai.actionConfirmation'` gives the person the hand-off (`status: 'pending_confirmation'`, a `pendingId`); with none, `mcp`'s `run_action` is refused 428 `no_confirmation_service`.
 
-The other tokens and rules: [`requires:` in detail](./references/bootstrap.md#requires-in-detail).
+The rest: [`requires:` in detail](./references/bootstrap.md#requires-in-detail).
 
 ## Seed Data
 
 `data:` is authored with `defineSeed()`, which **objectstack-data** owns; `mode` (`ignore` default · `upsert` · `update`) decides what a replay does to existing rows: [Import modes](../objectstack-data/references/seeds.md#import-modes).
 
-**A seed cannot create a person.** A `sys_user` row written through `data` is a directory row with no account. Declare the people in `demoStaff` (`name`, `email`, `manager` = another entry's `email`, a `position` / `permissionSets` this stack declares); `os dev` creates each account and writes `manager_id` itself. `devLogins` creates and grants nothing ([Demo accounts](./references/bootstrap.md#demo-accounts--demostaff-vs-devlogins)).
+**A seed cannot create a person.** A `sys_user` row written through `data` is a directory row with no account. Declare the people in `demoStaff` (`name`, `email`, `manager` = another entry's `email`, a `position` / `permissionSets` this stack declares); `os dev`, and no other boot, creates each account and writes `manager_id` itself. `devLogins` creates and grants nothing ([Demo accounts](./references/bootstrap.md#demo-accounts--demostaff-vs-devlogins)).
 
 ## Where to go
 

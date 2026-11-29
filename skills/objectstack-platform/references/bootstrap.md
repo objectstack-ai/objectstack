@@ -216,7 +216,7 @@ The authoritative list is `PLATFORM_CAPABILITY_TOKENS`
 - **Declaring is a demand** covers a provider-table token or `ai`/`ai-studio`
   YOU declared; one the platform auto-injects for you stays best-effort (warn
   and continue). An enterprise / cloud token with no provider only warns at
-  boot; `hierarchy-security`'s scopes then fall back to owner-only.
+  boot.
 - **`auth` implies `email`**, even under `--preset minimal`: auth callbacks
   need the mail service.
 - **Keep `automation` whenever `plugins:` lists a connector** — connector
