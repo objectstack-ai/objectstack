@@ -441,8 +441,8 @@ export function collectViewAllFieldsReview(
   // a path the conversion legitimately emitted, throwing for a stored row
   // rather than for registry drift. Each key's path is spelled exactly as the
   // conversion spells it, and only a path no key produces is an unknown shape.
-  const objectByPath = new Map(
-    Object.keys(objects).map((name) => [`permissions[0].objects.${name}.viewAllFields`, name] as const),
+  const objectByPath = new Map<string, string>(
+    Object.keys(objects).map((name): [string, string] => [`permissions[0].objects.${name}.viewAllFields`, name]),
   );
   return paths.map((path) => {
     const object = objectByPath.get(path);
