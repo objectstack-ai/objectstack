@@ -941,7 +941,7 @@ function trailerWhy(body) {
   if (read === null) return { line: '(the body is empty)', why: 'there is no last line to carry the trailer' };
   const line = read.line.length > 160 ? `${read.line.slice(0, 160)}…` : read.line;
   return read.shaped
-    ? { line, why: "the last non-empty line is the trailer's comment, but its inside is not a signature — check the lane, the `#N` seat number, the login, the full session id, and that each separator is exactly ` · `" }
+    ? { line, why: "the last non-empty line is the trailer's comment, but its inside is not a signature — check the lane, the `#N` seat number (or an `@ACCOUNT` seat, which only that same account signs), the login, the full session id, and that each separator is exactly ` · `" }
     : { line, why: 'the last non-empty line is not the trailer' };
 }
 
@@ -1718,7 +1718,7 @@ const strictNoteUtf8 = new TextDecoder('utf-8', { fatal: true });
 
 /**
  * Why `section` is not a note's section, or null when it is (`ops.mjs`, "The one row that APPENDS"): line 1 the seat's
- * signature line (`SEAT_SIGNATURE_LINE`, exactly), line 2 a stamp in `ADVISORY_NOTE_STAMP_SHAPE`, line 3 blank, then
+ * signature line (`SEAT_SIGNATURE_LINE`, exactly, and a signature to `readSignatureLine`: either seat mark), line 2 a stamp in `ADVISORY_NOTE_STAMP_SHAPE`, line 3 blank, then
  * a note that is not blank and ends in no whitespace; no control character but the tab and the newline; at most
  * `MAX_ADVISORY_NOTE_BYTES`. This door judges it before the seal and the executor again after the open — so ⛔ no
  * sentence carries a byte of it: the executor's lines reach a public log. Pure.
@@ -1729,7 +1729,7 @@ export function advisoryNoteSectionFailure(section) {
   if (bytes > MAX_ADVISORY_NOTE_BYTES) return `the section is ${bytes} bytes, over its cap of ${MAX_ADVISORY_NOTE_BYTES}`;
   if (NOTE_CONTROL_SHAPE.test(section)) return 'the section carries a control character other than a tab or a newline (a carriage return among them)';
   const lines = section.split('\n');
-  if (!SEAT_SIGNATURE_LINE.test(lines[0])) return `its first line is not a seat signature line — ${SEAT_SIGNATURE_SHAPE}`;
+  if (!SEAT_SIGNATURE_LINE.test(lines[0]) || readSignatureLine(lines[0]) === null) return `its first line is not a seat signature line — ${SEAT_SIGNATURE_SHAPE}`;
   if (lines.length < 4 || !ADVISORY_NOTE_STAMP_SHAPE.test(lines[1])) return 'its second line is not the UTC stamp the door writes, YYYY-MM-DDThh:mm:ssZ';
   if (lines[2] !== '') return 'its third line is not blank';
   const note = lines.slice(3).join('\n');
@@ -1748,7 +1748,7 @@ export function advisoryNoteSection(text, stamp) {
   if (text.includes('\r')) return { refusal: 'it carries a carriage return — save it with LF line endings' };
   const lines = text.split('\n');
   const signature = lines[0].trim();
-  if (!SEAT_SIGNATURE_LINE.test(signature)) return { refusal: `its first line is not your signature line — write ${SEAT_SIGNATURE_SHAPE} as the FIRST line, alone` };
+  if (readSignatureLine(signature) === null) return { refusal: `its first line is not your signature line — write ${SEAT_SIGNATURE_SHAPE} as the FIRST line, alone` };
   const rest = lines.slice(1);
   while (rest.length && rest[0].trim() === '') rest.shift();
   if (rest.length && TYPED_STAMP_SHAPE.test(rest[0].trim())) return { refusal: 'the line after the signature is a typed stamp — delete it: this door writes the stamp from its own clock' };
@@ -2783,8 +2783,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
   "the started run: an action naming a workflow is read back as the newest workflow_dispatch run of that file created since the dispatch — the target repo's run list, read after the relay run completed and re-read within a bounded window; found is success naming id, url and actor; none in the window or an unreadable list is UNCONFIRMED (6) after ONE dispatch; a stroke naming no workflow reads none": 13,
   "the release.yml refresh at the seat: the stroke packs with inputs refresh_version_pr true and travels in ONE dispatch; its started run is read back from release.yml's own run list; force, false, absent or any other input is refused before anything is sent, exit 2": 6,
   "the batch gap at the seat: content creation read off the op table; a stroke at or above write-pace's threshold is batched through its last content-creating write and waited for exactly that much longer; a stroke whose pacing the relay job cannot hold is refused before anything is sent, naming the per-op doors; the job's timeout mirrors the workflow's": 13,
-  "the signature at the seat's door: a comment_edit or issue_patch body opens with the seat's signature line or the file is usage (2), nothing packed; generated, body-less and the other doors' ops are left alone": 13,
-  "the pull request body at the seat's door: an issue_patch body signed only by its LAST-line trailer passes when the platform answers its target is a pull request, before the dry-run exit; an issue, an unread target and a trailer-less body are refused; comment_edit takes no trailer": 19,
+  "the signature at the seat's door: a comment_edit or issue_patch body opens with the seat's signature line or the file is usage (2), nothing packed; generated, body-less and the other doors' ops are left alone": 15,
+  "the pull request body at the seat's door: an issue_patch body signed only by its LAST-line trailer passes when the platform answers its target is a pull request, before the dry-run exit; an issue, an unread target and a trailer-less body are refused; comment_edit takes no trailer": 20,
   "the kind rule at the relay's adding doors: a pm state on pr_create or on a labels_add whose target READS as a pull request, and pm:awaiting-merge on issue_create or on a labels_add whose target reads as an issue, are refused before the dry-run exit with label-write's own sentence, case-insensitively and for the whole file; an unread kind is never a pass; labels_remove and an ungoverned labels_add read nothing": 18,
   "the run_rerun_failed stroke at the seat: it packs as ONE action carrying run_id alone and travels in ONE dispatch; beside any other action, or with a key that widens it, it is refused before anything is sent; it creates no content, carries no body and names no workflow, so nothing is read back here — a success run is the executor's confirmation; a run that failed at the relay's fence is exit 5 after ONE dispatch, never re-sent": 6,
   "the hierarchy link at the seat: an epic's children pack as sub_issue_add actions carrying the parent and the child by number alone, beside other issue ops in ONE dispatch; a self-link, an id or a replace_parent is refused before anything is sent; neither row creates content, carries a body or names a workflow, so the stroke is paced at rule ①'s gap and nothing is read back here — a success run is the executor's confirmation; a run that failed at the relay's fence is exit 5 after ONE dispatch, never re-sent": 5,
@@ -2792,7 +2792,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   "retired lane aliases at the seat's door: a domain:engine / services / cli / rest label on labels_add, issue_create or pr_create is written as domain:server and said on stderr, a dry run included; a live domain:* label, a non-lane label and labels_remove pass untouched; the rewrite never refuses": 13,
   "advisory_read at the seat: the key pair made in this process per read — its public half in the action, its private half a KeyObject never exported, written or printed, and a key from the file refused; no byte read-back, said where the read-back is decided; the run's notice parts read back exactly, reassembled 1..n once each and opened with that key byte for byte, end to end through the real executor; what does not open is UNVERIFIED (6) with nothing printed; the text reaches this process's stdout on --reveal alone, never stderr or --json": 17,
   "advisory_list at the seat: derived from the table into the sealed-read path, so its key pair is made here and a key from the file refused, with no byte read-back, said where the read-back is decided; the real executor's ten notice parts read back, reassembled and opened under the listing's own associated data — never a read's — byte for byte on the padded plaintext; what does not open is UNVERIFIED (6) with nothing printed; --reveal alone prints it, its pad trimmed for that op's display alone, never on stderr or --json": 9,
-  "advisory_note at the seat: the note read from the file note_file names, composed under the seat's signature line and this door's own stamp, judged, then sealed HERE with a one-time digest key to the relay's committed half under the stroke's request id — the payload carrying the seal alone; a seal from the file, a file inside any git repository, and a missing, unreadable or unjudged one refused and a null committed half a prerequisite, all before anything is sent; the run's ONE notice confirmed against the byte count and keyed digest only this process holds, anything else UNVERIFIED, exit 6 — and no byte of the note on any line the seat prints": 22,
+  "advisory_note at the seat: the note read from the file note_file names, composed under the seat's signature line and this door's own stamp, judged, then sealed HERE with a one-time digest key to the relay's committed half under the stroke's request id — the payload carrying the seal alone; a seal from the file, a file inside any git repository, and a missing, unreadable or unjudged one refused and a null committed half a prerequisite, all before anything is sent; the run's ONE notice confirmed against the byte count and keyed digest only this process holds, anything else UNVERIFIED, exit 6 — and no byte of the note on any line the seat prints": 23,
   "advisory_rewrite at the seat: the summary and/or description read from the files summary_file and description_file name, each placed outside every git repository by the note's own check, spelled as one JSON object with no signature or stamp and judged — an empty description refused — then sealed HERE through the note's path with a one-time digest key under the rewrite's own associated data, the payload carrying the seal alone; the real executor's ONE notice confirmed against that digest, a mismatch UNVERIFIED, exit 6 — and no byte of either text on any line the seat prints": 12,
 });
 // Raised 21 → 22 with the run_rerun_failed seat battery, 22 → 23 with the signature battery, 23 → 24 with the
@@ -3990,6 +3990,7 @@ export async function selfTest() {
       // The section.
       t("the stamp is this door's clock read to the second in UTC, in the one spelling the section's check reads", [advisoryNoteStamp(NOW), ADVISORY_NOTE_STAMP_SHAPE.test(advisoryNoteStamp(NOW))], [STAMP, true]);
       t("⭐ the section: the file's first line — the seat's signature line, trimmed — then this door's stamp, a blank line and the rest of the file, its leading blank lines and trailing whitespace dropped; the check passes it", [advisoryNoteSection(FILE_TEXT, STAMP), advisoryNoteSectionFailure(SECTION)], [{ section: SECTION }, null]);
+      t("⭐ both seat marks sign a note: a file opening `LANE@ACCOUNT` composes and passes the check as the `LANE#N` one does; ⛔ that seat under another account is no signature line, at the door and at the check", (() => { const ACC = `security@os-dev-a · os-dev-a · ${SESSION}`; const OTHER = `security@os-dev-a · os-dev-b · ${SESSION}`; const made = advisoryNoteSection(`${ACC}\n${MARKER}`, STAMP); return [made.section === `${ACC}\n${STAMP}\n\n${MARKER}`, advisoryNoteSectionFailure(made.section ?? ''), advisoryNoteSection(`${OTHER}\n${MARKER}`, STAMP).refusal?.includes('not your signature line'), advisoryNoteSectionFailure(`${OTHER}\n${STAMP}\n\n${MARKER}`)?.includes('not a seat signature line')]; })(), [true, null, true, true]);
       const sectionRefusals = [
         `${SIG}\r\n${MARKER}`,
         `${MARKER}\n${SIG}`,
@@ -4513,6 +4514,9 @@ export async function selfTest() {
       t('…each row carries the line it read and why', unsignedEditBodies([{ op: 'comment_edit', comment_id: 7, body: '\n\nEdited.' }])[0]?.line, 'Edited.');
       t('signed bodies pass, blank lines above the signature included', ROWS([{ op: 'comment_edit', comment_id: 7, body: `${SIG}\nEdited.` }, { op: 'issue_patch', issue: 3, body: `\n${SIG}\n\nSeat post` }]), []);
       t('⛔ a signature on a LATER line is not one: the first non-empty line decides', ROWS([{ op: 'issue_patch', issue: 3, body: `Seat post\n${SIG}` }]), ['1:issue_patch']);
+      // The second seat mark (ruling record 7249169754): `LANE@ACCOUNT` is read beside `LANE#N`; the shape the refusal prints is still `#N`.
+      t('⭐ both seat marks open an edit body: one signed `LANE@ACCOUNT` passes as the `LANE#N` one does', ROWS([{ op: 'comment_edit', comment_id: 7, body: `repo:objectstack@os-justin · os-justin · ${SESSION}\nEdited.` }, { op: 'issue_patch', issue: 3, body: `repo:objectstack#5 · os-justin · ${SESSION}\nSeat post` }]), []);
+      t('⛔ account X signing account Y\'s seat is refused, named a near miss — the body is never packed as Y\'s seat', (() => { const rows = unsignedEditBodies([{ op: 'issue_patch', issue: 3, body: `repo:objectstack@os-justin · os-elon · ${SESSION}\nSeat post` }]); return [rows.map((r) => `${r.action}:${r.op}`), rows[0]?.why.includes('only that same account signs')]; })(), [['1:issue_patch'], true]);
       t('an issue_patch that carries no body (a close) is not judged', ROWS([{ op: 'issue_patch', issue: 3, state: 'closed', state_reason: 'completed' }]), []);
       t("the other doors' ops are not judged here — comment and issue_create refuse at post-stamped and issue-create, pr_create's first line is `Fixes #n`", ROWS([{ op: 'comment', issue: 1, body: 'x' }, { op: 'issue_create', title: 't', body: 'x' }, { op: 'pr_create', title: 't', head: 'h', base: 'main', body: 'Fixes #1' }]), []);
       t('the roster body is generated, and exempt by the marker its generator writes — imported, never restated', [GENERATED_BODY_MARKERS.includes(ROSTER_MARKER), ROWS([{ op: 'issue_patch', issue: 9, body: `${ROSTER_MARKER}\n\n| seat | holder |` }])], [true, []]);
@@ -4616,6 +4620,7 @@ export async function selfTest() {
       const CANDS = (actions) => pullRequestBodyCandidates(actions).map((r) => `${r.action}:${r.issue}`);
       t('the trailer parses with the existing signature reader: the same four parts as the bare line', [readPrBodyTrailer(PR_BODY)?.shaped, readPrBodyTrailer(PR_BODY)?.signature], [true, readSignatureLine(SIG)]);
       t('…trailing blank lines are not the last line, and spaces inside the comment are trimmed', readPrBodyTrailer(`x\n<!--signed:   ${SIG}   -->\n\n\n`)?.signature?.session, SESSION);
+      t('⭐ the trailer reads both seat marks: `LANE@ACCOUNT` names the landing seat by its account (`@account`), and under another account it is shaped but no signature', [readPrBodyTrailer(`x\n<!-- signed: repo:objectstack@marchtian · marchtian · ${SESSION} -->`)?.signature?.seat, readPrBodyTrailer(`x\n<!-- signed: repo:objectstack#5 · marchtian · ${SESSION} -->`)?.signature?.seat, readPrBodyTrailer(`x\n<!-- signed: repo:objectstack@marchtian · os-elon · ${SESSION} -->`)?.shaped, readPrBodyTrailer(`x\n<!-- signed: repo:objectstack@marchtian · os-elon · ${SESSION} -->`)?.signature], ['@marchtian', 5, true, null]);
       t('⛔ the trailer on an EARLIER line is not one: the last non-empty line decides', readPrBodyTrailer(`${TRAILER}\nMore prose`)?.signature ?? null, null);
       t('⛔ a bare signature on the last line, or the comment around a near miss, is no trailer — the near miss still reads as shaped', [readPrBodyTrailer(`x\n${SIG}`)?.shaped, readPrBodyTrailer(`x\n<!-- signed: domain:devx#2 · marchtian -->`)?.shaped, readPrBodyTrailer(`x\n<!-- signed: domain:devx#2 · marchtian -->`)?.signature], [false, true, null]);
       t('a trailer-only issue_patch body is a candidate for the platform read, and not a first-line refusal', [CANDS([{ op: 'issue_patch', issue: 29200, body: PR_BODY }]), ROWS([{ op: 'issue_patch', issue: 29200, body: PR_BODY }])], [['1:29200'], []]);
