@@ -14,7 +14,6 @@
  */
 
 export {
-  allNodes,
   closedValuesOf,
   judgeApprovalOpening,
   type BetweenNode,

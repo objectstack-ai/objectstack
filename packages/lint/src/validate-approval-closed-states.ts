@@ -15,11 +15,15 @@
  * (`@objectstack/metadata-core`, `approval-opening.ts`), so the author and the
  * first request read the same verdict and the same sentences.
  *
- * Each flow of the stack is judged as the root of an approval, on each object
- * it can start on a record of (its `start` node's `objectName`, or a start
- * input that is a record, #29425), with the flows it calls read from the same
- * stack. A flow another one calls is judged through its caller as well, so a
- * gap that only shows from the caller is reported there.
+ * Each flow of the stack is judged as the root of an approval, on the object
+ * of the record its run is started on, with the flows it calls read from the
+ * same stack. A run's object is a fact of how it was started, which the first
+ * request reads off the run; at authoring it is read off the definition: the
+ * `start` node's `objectName` where the flow declares one, and only where it
+ * declares none, the object of each start input that is a record
+ * (`variables[].objectName` with `isInput`, #29425), each read as a record the
+ * flow can be started on. A flow another one calls is judged through its caller
+ * as well, so a gap that only shows from the caller is reported there.
  *
  * What a door does not have in view is not refused here, each a reading
  * pinned by a test:
@@ -37,6 +41,10 @@
  *    request reads the engine's descriptors and judges it.
  *  - **The host.** Whether the host runs a `job` service is a fact of the
  *    deployment, not of what is authored (`no_job_service` is not judged).
+ *  - **A flow that declares no object** (no `start` object and no record
+ *    input), started by an action or by name on a record: it is judged with no
+ *    object for the run's record here (an object a `map` names for its items
+ *    is still read), and the first request judges it on the run's record.
  *  - **An object the stack does not hold**, or one that declares no
  *    `closedStates`: nothing is read for it.
  *
@@ -100,12 +108,15 @@ const MESSAGE: Readonly<Record<Exclude<OpeningGap['kind'], 'unreadable_flow' | '
 const HINT =
   'An approval on an object that declares closedStates must be able to show itself in progress on the field the '
   + 'object closes on (ADR-0162 D5): fix the flow or the object as the sentence says. The approval\'s first request '
-  + 'refuses the same approval.';
+  + 'judges the same conditions on the record its run is started on.';
 
 /**
- * The objects a flow can start on a record of: its `start` node's
- * `objectName`, and the object of each start input that is a record
- * (`variables[].objectName` with `isInput`, #29425).
+ * The objects a flow's run can be started on a record of, read off its
+ * definition: its `start` node's `objectName` where it declares one; only
+ * where it declares none, the object of each start input that is a record
+ * (`variables[].objectName` with `isInput`, #29425). A record input beside a
+ * declared start object is a record the run reads, not the run's own: the
+ * first request judges on the run's object alone.
  */
 export function approvalRootObjectsOf(flow: AnyRec): string[] {
   const out = new Set<string>();
@@ -114,6 +125,7 @@ export function approvalRootObjectsOf(flow: AnyRec): string[] {
     const object = (node.config as AnyRec | undefined)?.objectName;
     if (typeof object === 'string' && object) out.add(object);
   }
+  if (out.size > 0) return [...out].sort();
   for (const v of recordsOf(flow.variables)) {
     if (v.isInput === true && typeof v.objectName === 'string' && v.objectName) out.add(v.objectName);
   }

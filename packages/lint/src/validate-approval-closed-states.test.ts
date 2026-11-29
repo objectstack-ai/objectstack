@@ -11,7 +11,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { findingUserMessage } from './finding-user-text.js';
-import { APPROVAL_CLOSED_STATE_GAP, validateApprovalClosedStates } from './validate-approval-closed-states.js';
+import { APPROVAL_CLOSED_STATE_GAP, approvalRootObjectsOf, validateApprovalClosedStates } from './validate-approval-closed-states.js';
 
 const STATUSES = ['draft', 'pending', 'returned', 'approved', 'rejected', 'recalled'];
 const statusField = (values: string[] = STATUSES) => ({ type: 'select', options: values.map((value) => ({ value, label: value })) });
@@ -70,6 +70,19 @@ describe('validateApprovalClosedStates: what it refuses', () => {
   it('judges a flow whose start input is a record of a closing object (#29425)', () => {
     const f = { ...flow('f', null, step('a1'), node('w', 'wait'), step('a2')), variables: [{ name: 'rec', isInput: true, objectName: 'deal' }] };
     expect(kinds({ objects: [deal()], flows: [f] })).toEqual(['pause_between_steps']);
+  });
+
+  it('reads a record input as a root only where the flow declares no start object', () => {
+    // A run's object is a fact of how it was started; the first request judges on it alone.
+    const beside = { ...flow('f', 'invoice', step('a1'), node('w', 'wait'), step('a2')), variables: [{ name: 'po', isInput: true, objectName: 'deal' }] };
+    expect(validateApprovalClosedStates({ objects: [deal(), { name: 'invoice', fields: {} }], flows: [beside] })).toEqual([]);
+    expect(approvalRootObjectsOf(beside)).toEqual(['invoice']);
+  });
+
+  it('judges a flow that declares no object on no object, leaving it to the first request', () => {
+    const bare = flow('f', null, step('a1'), node('w', 'wait'), step('a2'));
+    expect(approvalRootObjectsOf(bare)).toEqual([]);
+    expect(validateApprovalClosedStates({ objects: [deal()], flows: [bare] })).toEqual([]);
   });
 
   it('reports a gap once, however many roots reach it', () => {
