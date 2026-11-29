@@ -117,6 +117,10 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         label: "تشغيل السجل",
         help: "تشغيل الأتمتة الذي يحمل سجل هذا الطلب."
       },
+      between_steps_json: {
+        label: "بين الخطوات",
+        help: "عُقد التدفق التي تقع بين خطوتين من الموافقة التي ينتمي إليها هذا الطلب."
+      },
       node_config_json: {
         label: "إعداد العقدة",
         help: "لقطة من إعداد عقدة الموافقة (الموافِقون/السلوك) للطلبات التي تقودها العُقد."

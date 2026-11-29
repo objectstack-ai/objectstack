@@ -117,6 +117,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Record Run",
         help: "Automation run that carries the record this request is on."
       },
+      between_steps_json: {
+        label: "Between Steps",
+        help: "Flow nodes that stand between two steps of the approval this request belongs to."
+      },
       node_config_json: {
         label: "Node Config",
         help: "Snapshot of the Approval node config (approvers/behavior) for node-driven requests."
