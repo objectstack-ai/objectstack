@@ -783,8 +783,19 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
                         // before the projection below has judged it. The
                         // validator is judged after it, unchanged.
                         const actionProjects = metaType === 'action';
+                        // [#38288 · ADR-0156 D3] …and for EVERY type, the
+                        // translation: the body is translated below
+                        // (`translateMetaEnvelope`), and the protocol's
+                        // validator hashes the stored document and the locale,
+                        // not what the translation step contributes. A `304`
+                        // decided there pinned a client to its old labels
+                        // after a translation edit, and to a
+                        // `translationWarning` after the fault cleared. So the
+                        // protocol never judges the conditional request on
+                        // this door: the comparison is made below, after the
+                        // translation is folded into the validator.
                         const cacheRequest = {
-                            ifNoneMatch: (maskApplies || intakeFolds || audienceFolds || actionProjects) ? undefined : (req.headers['if-none-match'] as string),
+                            ifNoneMatch: undefined,
                             ifModifiedSince: req.headers['if-modified-since'] as string,
                         };
 
@@ -863,10 +874,6 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
                             cachedCascadeDeleteObjects.cascadeDeleteObjects,
                         );
 
-                        if (result.notModified) {
-                            res.status(304).send();
-                            return;
-                        }
 
                         // [ADR-0106 D1/D3] fetch → mask → send. The shared
                         // cache still stores ONE full schema per (type,
@@ -912,7 +919,8 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
                         // withheld action is answered {@link sendMetaItemAbsent},
                         // the answer this arm gives a name with nothing behind
                         // it; a served one keeps the protocol's validator, and
-                        // its `304` is judged here as the protocol judges it.
+                        // its `304` is judged below with every other type's,
+                        // after the translation (#38288).
                         let actionUndetermined = false;
                         if (actionProjects) {
                             const projected = await metaReadGate.projectMetaActionItem(
@@ -928,11 +936,6 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
                                 return;
                             }
                             actionUndetermined = projected.cacheControl !== undefined;
-                            if (!actionUndetermined && result.etag
-                                && normalizeIfNoneMatch(req.headers['if-none-match']) === result.etag.value) {
-                                res.status(304).send();
-                                return;
-                            }
                         }
                         // [#21476] The administrator's read names why an open
                         // public form is not offered on this posture.
@@ -965,6 +968,49 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
                             return;
                         }
 
+                        // [#5563] `getMetaItemCached` hands back the metadata
+                        // document with the envelope already stripped
+                        // (`result.data`; it does `const item = result?.item`
+                        // internally). This branch is the DEFAULT — `enableCache`
+                        // defaults to `true` — so leaving it unwrapped made the
+                        // one shape `packages/spec` declares for this route the
+                        // one a default deployment could never obtain. Rebuild
+                        // the declared envelope here, in the REST layer that
+                        // owns the response contract.
+                        //
+                        // `type` is folded to the canonical singular exactly as
+                        // `metadata-protocol` folds it (#4432), so `/meta/objects/x`
+                        // and `/meta/object/x` cannot answer two different `type`
+                        // values across a configuration switch. The cached read
+                        // carries no `lock` — it is the fast published-value path
+                        // and never consulted the lock resolver; a caller that
+                        // needs the ADR-0008 OCC carriers reads the uncached path.
+                        // [#22114] That includes `version`, the read's token. Its
+                        // ETag below stays the CACHE validator and is not the token:
+                        // the validator varies by locale (#1319), by the caller's
+                        // field visibility (ADR-0106 D3), by the translation
+                        // (#38288) and by the served bytes
+                        // (`getMetaItemCached`, #16525), none of which moves the
+                        // stored row's version, and an item with no stored row has
+                        // a validator but no version at all.
+                        const cachedEnvelope = {
+                            type: metaType,
+                            name: req.params.name,
+                            ...cachedBeside,
+                        };
+                        // [#38288 · ADR-0156 D3] Translated BEFORE the validator is
+                        // judged, on every request, over the cached part: what the
+                        // translation contributed (the translated item, the
+                        // `translationWarning` of a fault) is folded into the
+                        // validator below, so a translation edit, a fault that
+                        // begins and a fault that clears each move the ETag. The
+                        // translated answer itself is never cached.
+                        const cachedBody = await this.translateMetaEnvelope(
+                            req, req.params.type, environmentId, cachedEnvelope, cachedDocument, cacheI18n,
+                            runtimeView.document,
+                        );
+                        const translationFingerprint = cachedTranslationFingerprint(cachedDocument, cachedBody);
+
                         // Set cache headers
                         if (result.etag) {
                             // [ADR-0106 D3] Fold the caller's field-visibility
@@ -986,28 +1032,32 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
                             // answered a `304` for the list it replaced.
                             // [#28001] …and so does the cascade list served
                             // beside an object: a cascading object registered
-                            // or removed is never answered a `304`.
-                            const value = foldVisibilityFingerprintIntoEtag(
-                                foldVisibilityFingerprintIntoEtag(
-                                    foldVisibilityFingerprintIntoEtag(
-                                        foldVisibilityFingerprintIntoEtag(
-                                            foldVisibilityFingerprintIntoEtag(
-                                                foldVisibilityFingerprintIntoEtag(result.etag.value, visibilityFingerprint),
-                                                runtimeView.fingerprint,
-                                            ),
-                                            intakeFingerprint,
-                                        ),
-                                        audienceFingerprint,
-                                    ),
-                                    disabledActionsFingerprint,
-                                ),
+                            // or removed is never answered a `304`. [#38288]
+                            // …and so does what the translation contributed:
+                            // a client is never answered a `304` for labels a
+                            // translation edit replaced, nor for a fault's
+                            // `translationWarning` once the fault cleared. A
+                            // translation that changes nothing folds nothing.
+                            // Folded in this order, each empty one a no-op.
+                            const value = [
+                                visibilityFingerprint,
+                                runtimeView.fingerprint,
+                                intakeFingerprint,
+                                audienceFingerprint,
+                                disabledActionsFingerprint,
                                 cascadeDeleteObjectsFingerprint,
+                                translationFingerprint,
+                            ].reduce(
+                                (folded: string, fingerprint: string) => foldVisibilityFingerprintIntoEtag(folded, fingerprint),
+                                result.etag.value,
                             );
                             const etagValue = result.etag.weak
                                 ? `W/"${value}"`
                                 : `"${value}"`;
                             res.header('ETag', etagValue);
-                            if ((maskApplies || intakeFolds || audienceFolds) && !besideJudged
+                            // [#38288] Judged here for every type, never by
+                            // the protocol (`cacheRequest` above says why).
+                            if (!besideJudged
                                 && normalizeIfNoneMatch(req.headers['if-none-match']) === value) {
                                 res.status(304).send();
                                 return;
@@ -1031,39 +1081,7 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
                         }
 
                         res.header('Vary', 'Accept-Language');
-                        // [#5563] `getMetaItemCached` hands back the metadata
-                        // document with the envelope already stripped
-                        // (`result.data`; it does `const item = result?.item`
-                        // internally). This branch is the DEFAULT — `enableCache`
-                        // defaults to `true` — so leaving it unwrapped made the
-                        // one shape `packages/spec` declares for this route the
-                        // one a default deployment could never obtain. Rebuild
-                        // the declared envelope here, in the REST layer that
-                        // owns the response contract.
-                        //
-                        // `type` is folded to the canonical singular exactly as
-                        // `metadata-protocol` folds it (#4432), so `/meta/objects/x`
-                        // and `/meta/object/x` cannot answer two different `type`
-                        // values across a configuration switch. The cached read
-                        // carries no `lock` — it is the fast published-value path
-                        // and never consulted the lock resolver; a caller that
-                        // needs the ADR-0008 OCC carriers reads the uncached path.
-                        // [#22114] That includes `version`, the read's token. Its
-                        // ETag above stays the CACHE validator and is not the token:
-                        // the validator varies by locale (#1319), by the caller's
-                        // field visibility (ADR-0106 D3) and by the served bytes
-                        // (`getMetaItemCached`, #16525), none of which moves the
-                        // stored row's version, and an item with no stored row has
-                        // a validator but no version at all.
-                        const cachedEnvelope = {
-                            type: metaType,
-                            name: req.params.name,
-                            ...cachedBeside,
-                        };
-                        res.json(await this.translateMetaEnvelope(
-                            req, req.params.type, environmentId, cachedEnvelope, cachedDocument, cacheI18n,
-                            runtimeView.document,
-                        ));
+                        res.json(cachedBody);
                     } else {
                         // Non-cached version
                         // [#22128] The save door's reading of `?package=`
@@ -1403,4 +1421,34 @@ function anonymousFormIntakeFingerprint(warnings: ReadonlyArray<{ path: string; 
  */
 function cachedDisabledActionsFingerprint(disabledActions: readonly string[] | undefined): string {
     return disabledActions === undefined ? '' : objectFieldVisibilityFingerprint([JSON.stringify(disabledActions)]);
+}
+
+/**
+ * [#38288 · ADR-0156 D3] What the translation step contributed to a cached
+ * by-name answer, as a fingerprint the door folds into the protocol's
+ * validator: the protocol hashes the stored document and the locale, and the
+ * body is translated after it, so without this fold a translation edit (or a
+ * translation fault beginning or clearing) moved no byte of the validator and
+ * a revalidating client was answered `304` for the labels, or the
+ * `translationWarning`, it was served before.
+ *
+ * `document` is what the door handed the translation, `served` the envelope it
+ * answered. Empty when the translation changed nothing and reported no fault —
+ * an untranslatable type, a locale that is the authored one, a bundle with no
+ * entry for the item — so such a read keeps the validator it had before the
+ * fold. Otherwise the served item itself is hashed (⛔ never a version marker
+ * of the bundle: the translation reads the bundle, the packaged base, the
+ * pair's and the patching packages' translations, and only its output says
+ * what all of them produced), together with the warning a fault reported.
+ */
+function cachedTranslationFingerprint(document: unknown, served: Readonly<Record<string, unknown>>): string {
+    const item = served.item;
+    const warning = typeof served.translationWarning === 'string' ? served.translationWarning : undefined;
+    if (warning === undefined && item === document) return '';
+    const translated = item === document ? undefined : JSON.stringify(item);
+    if (warning === undefined && translated === JSON.stringify(document)) return '';
+    return objectFieldVisibilityFingerprint([
+        `item\u0000${translated ?? ''}`,
+        `warning\u0000${warning ?? ''}`,
+    ]);
 }
