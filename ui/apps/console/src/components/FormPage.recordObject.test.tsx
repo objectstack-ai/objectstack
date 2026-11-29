@@ -56,6 +56,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { createI18n } from '@object-ui/i18n';
+import { ActionRunner } from '@object-ui/core';
 import { FormPage } from './FormPage';
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -330,5 +331,43 @@ describe('control: the PUBLIC /f/:slug path ignores recordObject too', () => {
     expect(await screen.findByLabelText(/Title/)).toHaveValue('');
     expect(calls.filter((c) => c.url.includes('/data/'))).toHaveLength(0);
     expect(screen.queryByText(/Refusing to open it/)).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * objectstack#37087 (ADR-0159 D9) — an action of type `form` opens its form,
+ * read as a `form` item. The real `ActionRunner` produces the URL a record's
+ * Log Time button navigates to; this route, mounted where the console mounts
+ * it, reads the form at `GET /api/v1/meta/form/NAME` (never `/meta/view`),
+ * renders it with the record's values, and submits.
+ */
+describe('an action of type `form` opens its form through the `form` read (#37087)', () => {
+  it('Log Time on a task: /meta/form/NAME is read, the form renders the record, and the submit writes it', async () => {
+    const runner = new ActionRunner({ record: { id: '42' }, objectName: 'showcase_task' });
+    let to = '';
+    runner.setNavigationHandler((url) => {
+      to = url;
+    });
+    await runner.execute({ type: 'form', target: 'showcase_task.edit' });
+    expect(to).toBe('/forms/showcase_task.edit?recordId=42&recordObject=showcase_task');
+
+    vi.stubGlobal('fetch', editRoutes());
+    render(
+      <MemoryRouter initialEntries={[to]}>
+        <Routes>
+          <Route path="/forms/:name" element={<FormPage mode="internal" recordPath={recordPath} />} />
+          <Route path="/apps/:appName/:objectName/record/:recordId" element={<div data-testid="record-page">record page</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByLabelText(/Title/)).toHaveValue('Write the report');
+    const metaReads = calls.filter((c) => c.method === 'GET' && c.url.includes('/meta/')).map((c) => c.url);
+    expect(metaReads.filter((u) => u.endsWith('/api/v1/meta/form/showcase_task.edit'))).toHaveLength(1);
+    expect(metaReads.filter((u) => u.includes('/meta/view'))).toHaveLength(0);
+
+    await userEvent.click(screen.getByRole('button', { name: /Submit/ }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true));
+    expect(calls.find((c) => c.method === 'PATCH')!.url).toContain('/data/showcase_task/42');
   });
 });
