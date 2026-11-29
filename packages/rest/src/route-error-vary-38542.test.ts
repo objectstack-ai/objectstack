@@ -22,11 +22,19 @@
  *  - a batch write, `POST /data/:object/batch`: a hook refusal with its own
  *    `userMessage`, relayed by the protocol's batch.
  * Each CONTROL is the same refusal with no `userMessage`, which gets no `Vary`.
+ *
+ * Two callers read the exit's answer through a sink rather than a response, to
+ * word a refused row of a bulk hand-over: the assigned-work transfer
+ * (`user-work-routes.ts`) and the bulk Change Owner (`change-owner-routes.ts`).
+ * The exit stays strict to the response contract, so each sink answers
+ * `header()`; the last two cases pin that a row refusal carrying a
+ * `userMessage` is still listed as a failed row, not turned into a 500.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { LOCALIZED_ANSWER_VARY } from '@objectstack/types';
 import { recordNotFoundError } from '@objectstack/core';
+import { OWNER_FIELD_DEF } from '@objectstack/spec/data';
 import { RestServer } from './rest-server';
 
 const OBJECT = 'ticket_38542';
@@ -161,5 +169,66 @@ describe('[#38542] a batch write: POST /data/:object/batch', () => {
     expect(res._status, JSON.stringify(res._json)).toBe(409);
     expect(res._json.userMessage).toBeUndefined();
     expect(varyHeaders(res)).toEqual([]);
+  });
+});
+
+/** A server over a stub data engine, for the two hand-over doors. */
+function engineServer(engine: unknown, caller: unknown) {
+  const rest = new RestServer(
+    createMockServer() as any,
+    { getDiscovery: async () => ({ version: 'v0', routes: { data: '', metadata: '' } }), getMetaTypes: async () => [], getMetaItems: async () => [] } as any,
+    { api: { requireAuth: false } } as any,
+    undefined, undefined, undefined, undefined,
+    async () => engine,
+  );
+  (rest as any).resolveExecCtx = async () => caller;
+  (rest as any).kernelServiceProvider = async () => undefined;
+  rest.registerRoutes();
+  return rest;
+}
+
+describe('[#38542] the sinks that word a refused row through the exit', () => {
+  it('assigned-work transfer: a row refusal with its own userMessage is listed as a failed row, not a 500', async () => {
+    const rows = [{ id: 't1', owner_id: 'u_gone' }];
+    const users = [{ id: 'u_gone', banned: true }, { id: 'u_next', banned: false }];
+    const engine = {
+      getConfigs: () => ({ ticket: { name: 'ticket', fields: { owner_id: { type: 'lookup', reference: 'sys_user' } } } }),
+      count: async () => rows.length,
+      find: async (o: string, q: any) => (o === 'sys_user' ? users : rows)
+        .filter((r: any) => Object.entries(q.where).every(([k, v]) => r[k] === v)),
+      update: vi.fn(async () => { throw refusalWithSentence(); }),
+    };
+    const rest = engineServer(engine, { userId: 'u_admin', tenantId: 'org_1' });
+    const res = makeHeaderRes();
+    await routeOf(rest, 'POST', '/api/v1/security/users/:id/assigned-work/transfer')
+      .handler({ method: 'POST', params: { id: 'u_gone' }, headers: {}, query: {}, body: { toUserId: 'u_next' } } as any, res);
+    expect(engine.update).toHaveBeenCalledTimes(1);
+    expect(res._status ?? 200, JSON.stringify(res._json)).toBe(200);
+    expect(res._json.data).toMatchObject({ updated: 0, failed: 1 });
+    expect(res._json.data.objects[0].failures).toEqual([{ id: 't1', code: 'RESOURCE_CONFLICT', message: 'The slot is already booked.' }]);
+  });
+
+  it('bulk Change Owner: a row refusal with its own userMessage is listed as a failed row, not a 500', async () => {
+    const schemas = { lead: { name: 'lead', label: 'Lead', sharingModel: 'private', fields: { owner_id: OWNER_FIELD_DEF } } };
+    const rows = [{ id: 'l1', owner_id: 'u_a' }];
+    const users = [{ id: 'u_next', banned: false }];
+    const tableOf = (o: string) => (o === 'sys_user' ? users : rows);
+    const engine = {
+      getSchema: (name: string) => (schemas as any)[name],
+      registry: { isObjectPackageDisabled: () => false },
+      getConfigs: () => schemas,
+      count: async (o: string) => tableOf(o).length,
+      find: async (o: string, q: any) => tableOf(o).filter((r: any) => Object.entries(q.where ?? {}).every(([k, v]) =>
+        v !== null && typeof v === 'object' && Array.isArray((v as any).$in) ? (v as any).$in.includes(r[k]) : r[k] === v)),
+      update: vi.fn(async () => { throw refusalWithSentence(); }),
+    };
+    const rest = engineServer(engine, { userId: 'u_manager', tenantId: 'org_1' });
+    const res = makeHeaderRes();
+    await routeOf(rest, 'POST', '/api/v1/data/:object/change-owner')
+      .handler({ method: 'POST', params: { object: 'lead' }, headers: {}, query: {}, body: { ids: ['l1'], ownerId: 'u_next' } } as any, res);
+    expect(engine.update).toHaveBeenCalledTimes(1);
+    expect(res._status ?? 200, JSON.stringify(res._json)).toBe(200);
+    expect(res._json.data).toMatchObject({ updated: 0, failed: 1 });
+    expect(res._json.data.failures.map((f: any) => [f.id, f.code])).toEqual([['l1', 'RESOURCE_CONFLICT']]);
   });
 });
