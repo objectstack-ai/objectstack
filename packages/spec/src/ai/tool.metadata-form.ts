@@ -25,7 +25,7 @@ export const toolForm = defineMetadataForm({
       columns: 2,
       fields: [
         { field: 'name', required: true, colSpan: 1, helpText: 'Unique identifier (snake_case)' },
-        { field: 'label', required: true, colSpan: 1, helpText: 'Display name for Studio UI' },
+        { field: 'label', required: true, colSpan: 1, helpText: 'Display name shown in App Studio' },
         { field: 'description', required: true, widget: 'textarea', colSpan: 2, helpText: 'Tell AI when to use this tool — be specific!' },
         { field: 'objectName', widget: 'ref:object', colSpan: 1, helpText: 'Related object (if this tool operates on a specific object)' },
       ],

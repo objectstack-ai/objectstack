@@ -74,7 +74,7 @@ import { CreatePackageDialog } from './PackagesPage';
 import { useMetadataClient } from './useMetadata';
 import { t, useMetadataLocale } from './i18n';
 import { newAppStep } from '../studio-design/newAppDoor';
-import { studioHomePath } from '../studio-design/studioAddress';
+import { studioPackageOverviewPath } from '../studio-design/studioOverviewAddress';
 import { StudioDesignSurface } from '../studio-design/StudioDesignSurface';
 import { StudioPillarRedirect } from '../studio-design/StudioPillarRedirect';
 
@@ -189,7 +189,7 @@ function NewAppHost() {
         open={open}
         onOpenChange={setOpen}
         newApp={step}
-        onSaved={(r) => navigate(studioHomePath(r.id))}
+        onSaved={(r) => navigate(studioPackageOverviewPath(r.id))}
       />
     </>
   );
@@ -306,7 +306,7 @@ describe('PackageFormDialog with a new-app step: one confirm creates the package
 // (`CreatePackageDialog`) offers 「同时创建应用」, ticked by default.
 // ---------------------------------------------------------------------------
 
-/** `CreatePackageDialog` as Setup → Packages mounts it: Studio on the new package after create. */
+/** `CreatePackageDialog` as Setup → Packages mounts it: Studio on the new package's 概览 Overview after create (objectstack#38392). */
 function CreatePackageHost() {
   const navigate = useNavigate();
   const [open, setOpen] = React.useState(false);
@@ -315,7 +315,7 @@ function CreatePackageHost() {
       <button type="button" data-testid="open-new-app" onClick={() => setOpen(true)}>
         new package
       </button>
-      <CreatePackageDialog open={open} onOpenChange={setOpen} onCreated={(id) => navigate(studioHomePath(id))} />
+      <CreatePackageDialog open={open} onOpenChange={setOpen} onCreated={(id) => navigate(studioPackageOverviewPath(id))} />
     </>
   );
 }

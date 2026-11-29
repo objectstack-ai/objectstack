@@ -138,7 +138,8 @@ import { useProtocolCheckSkippedText } from '../../console/marketplace/protocolC
 import { ProtocolCheckSkippedNote } from '../../console/marketplace/ProtocolCheckSkippedNote.js';
 import type { InstalledPackageAtEitherStage } from '@objectstack/spec/api-assembled';
 import type { PackagePublishResult } from '@objectstack/spec/system';
-import { studioHomePath } from '../studio-design/studioAddress.js';
+import { studioPackageOverviewPath } from '../studio-design/studioOverviewAddress.js';
+import { LooseItemsBanner } from './LooseItemsBanner.js';
 import { PackageCustomizationsPanel } from '../studio-design/PackageCustomizationsPanel.js';
 import { isCustomizationPackage } from '@objectstack/spec/kernel';
 import {
@@ -589,13 +590,6 @@ function InstalledAppUpdateCell({ rowId, read }: { rowId: string; read: UpdateRe
     </Link>
   );
 }
-
-/**
- * A package's Studio address: the builder on the package's Data pillar. The
- * administration face's create lands here, and its "Open in Studio" link
- * points here (objectstack#36834).
- */
-const studioPackagePath = (packageId: string) => studioHomePath(packageId);
 
 /* -------------------------------------------------------------------------- */
 /* Create-package dialog                                                       */
@@ -1174,7 +1168,7 @@ export function PackageDetailSheet({
           <>
             <Separator className="my-4" />
             <Link
-              to={studioPackagePath(id)}
+              to={studioPackageOverviewPath(id)}
               className="inline-flex items-center gap-1.5 text-sm text-primary hover:underline"
               onClick={() => onOpenChange(false)}
               data-testid="pkg-detail-open-in-studio"
@@ -2054,6 +2048,10 @@ export function PackagesPage() {
         </p>
       )}
 
+      {/* objectstack#38150 — the items of this environment that belong to no
+          package, counted per type, each a link to its "Loose" list. */}
+      <LooseItemsBanner locale={locale} />
+
       {importMsg && (
         <div
           className={`mt-4 whitespace-pre-wrap rounded-md border p-2 text-sm ${
@@ -2367,12 +2365,13 @@ export function PackagesPage() {
         onOpenChange={setCreateOpen}
         onCreated={async (id) => {
           // objectstack#36834 — created from Setup, the empty package is
-          // designed next: straight into Studio on it, on its Data pillar.
+          // designed next: straight into Studio on it, on its 概览 Overview,
+          // where every door into a package lands (objectstack#38392).
           // The development surface stays
           // where it is and shows the new row.
           if (adminFace) {
             forgetPackageListReads();
-            navigate(studioPackagePath(id));
+            navigate(studioPackageOverviewPath(id));
             return;
           }
           await load();

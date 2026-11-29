@@ -1,0 +1,151 @@
+/**
+ * ObjectUI
+ * Copyright (c) 2024-present ObjectStack Inc.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+/**
+ * objectstack#38249 — a parent's whole-record hand lock (object-level
+ * `uiReadonlyWhen`) covers its inline master-detail lines in the edit form.
+ *
+ * While the predicate holds over the parent record, a person adds,
+ * duplicates, removes, reorders and edits no line by hand. A child field that
+ * declares a hand lock of its own (`uiReadonly: true` or a `uiReadonlyWhen`)
+ * is judged by that declaration instead, the same override the object level
+ * reads (`effectiveUiReadonlyWhen`): `uiReadonlyWhen: 'false'` keeps that one
+ * cell editable on a locked document. A create is not judged.
+ *
+ * Measured through the REAL `MasterDetailForm` and `GridField`.
+ */
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { render, screen, waitFor, cleanup } from '@testing-library/react';
+import React from 'react';
+
+import { registerAllFields } from '@object-ui/fields';
+import { MasterDetailForm } from './MasterDetailForm';
+
+registerAllFields();
+afterEach(cleanup);
+
+const PARENT = 'sales_order';
+const CHILD = 'sales_order_line';
+const LINE = { id: 'L1', order: 'SO1', qty: 3, note: 'gift wrap' };
+
+const PARENT_SCHEMA = {
+  name: PARENT,
+  uiReadonlyWhen: "record.status == 'confirmed'",
+  fields: { ref: { type: 'text', label: 'Ref' }, status: { type: 'text', label: 'Status' } },
+};
+
+const childSchema = (note: Record<string, unknown>) => ({
+  name: CHILD,
+  fields: {
+    order: { type: 'master_detail', reference: PARENT, label: 'Order' },
+    qty: { type: 'number', label: 'Qty' },
+    note: { type: 'text', label: 'Note', ...note },
+  },
+});
+
+function makeDS(status: string, note: Record<string, unknown> = {}) {
+  return {
+    getObjectSchema: vi.fn(async (obj: string) =>
+      obj === PARENT ? PARENT_SCHEMA : obj === CHILD ? childSchema(note) : null,
+    ),
+    findOne: vi.fn().mockResolvedValue({ id: 'SO1', ref: 'SO-1', status }),
+    find: vi.fn().mockResolvedValue({ data: [LINE] }),
+    create: vi.fn(),
+    update: vi.fn(),
+    delete: vi.fn(),
+    batchTransaction: vi.fn().mockResolvedValue({ results: [] }),
+  };
+}
+
+/** Untyped authored columns: the child schema is read and each column hydrated from its field. */
+const DERIVED = [{ childObject: CHILD, relationshipField: 'order', columns: [{ name: 'qty', label: 'Qty' }, { name: 'note', label: 'Note' }] }];
+/** A fully configured entry: typed columns and the FK, so no child schema is read. */
+const CONFIGURED = [{ childObject: CHILD, relationshipField: 'order', columns: [{ name: 'qty', label: 'Qty', type: 'number' }] }];
+
+function mount(ds: ReturnType<typeof makeDS>, details = DERIVED, mode: 'edit' | 'create' = 'edit') {
+  return render(
+    <MasterDetailForm
+      schema={{
+        objectName: PARENT,
+        mode,
+        ...(mode === 'edit' ? { recordId: 'SO1' } : {}),
+        fields: ['ref', 'status'],
+        details,
+      } as any}
+      dataSource={ds as any}
+    />,
+  );
+}
+
+const offered = () => ({
+  add: screen.queryByTestId('line-items-add') !== null,
+  duplicate: screen.queryAllByRole('button', { name: 'Duplicate row' }).length > 0,
+  remove: screen.queryAllByRole('button', { name: 'Remove row' }).length > 0,
+  reorder: screen.queryByTestId('line-items-drag-0') !== null,
+});
+
+/** Wait until the stored line is drawn and the header record has landed. */
+async function lineLoaded(ds: ReturnType<typeof makeDS>) {
+  await waitFor(() => expect(screen.getByDisplayValue('3')).toBeTruthy());
+  await waitFor(() => expect(ds.findOne).toHaveBeenCalled());
+  // A locked header field draws its read face, an open one its input.
+  await waitFor(() => expect(screen.queryByDisplayValue('SO-1') ?? screen.queryByText('SO-1')).toBeTruthy());
+}
+
+const qtyCell = () => screen.getByDisplayValue('3') as HTMLInputElement;
+const noteCell = () => screen.getByDisplayValue('gift wrap') as HTMLInputElement;
+
+describe('MasterDetailForm: the parent object\'s uiReadonlyWhen hand-locks its inline lines (objectstack#38249)', () => {
+  it('a locked parent offers no add, duplicate, remove or reorder of a line, and locks a line cell that declares no hand lock of its own', async () => {
+    const ds = makeDS('confirmed');
+    mount(ds);
+    await lineLoaded(ds);
+    await waitFor(() => expect(qtyCell().disabled).toBe(true));
+    expect(offered()).toEqual({ add: false, duplicate: false, remove: false, reorder: false });
+  });
+
+  it("a child field whose own uiReadonlyWhen is 'false' stays editable on a locked parent; its siblings stay locked", async () => {
+    const ds = makeDS('confirmed', { uiReadonlyWhen: 'false' });
+    mount(ds);
+    await lineLoaded(ds);
+    await waitFor(() => expect(qtyCell().disabled).toBe(true));
+    expect(noteCell().disabled).toBe(false);
+    expect(offered().add).toBe(false);
+  });
+
+  it('a child field with uiReadonly: true stays locked on a locked parent (its own declaration locks it)', async () => {
+    const ds = makeDS('confirmed', { uiReadonly: true });
+    mount(ds);
+    await lineLoaded(ds);
+    await waitFor(() => expect(qtyCell().disabled).toBe(true));
+    expect(noteCell().disabled).toBe(true);
+  });
+
+  it('a fully configured entry (no child schema read) locks every line cell on a locked parent', async () => {
+    const ds = makeDS('confirmed');
+    mount(ds, CONFIGURED);
+    await lineLoaded(ds);
+    await waitFor(() => expect(qtyCell().disabled).toBe(true));
+    expect(offered()).toEqual({ add: false, duplicate: false, remove: false, reorder: false });
+  });
+
+  it('CONTROL: while the parent predicate does not hold, the lines are edited as before', async () => {
+    const ds = makeDS('draft');
+    mount(ds);
+    await lineLoaded(ds);
+    expect(qtyCell().disabled).toBe(false);
+    expect(noteCell().disabled).toBe(false);
+    expect(offered()).toEqual({ add: true, duplicate: true, remove: true, reorder: true });
+  });
+
+  it('CONTROL: a create form is not judged — lines are added on an object that carries the lock', async () => {
+    const ds = makeDS('confirmed');
+    mount(ds, DERIVED, 'create');
+    await waitFor(() => expect(screen.getByTestId('line-items-add')).toBeTruthy());
+  });
+});
