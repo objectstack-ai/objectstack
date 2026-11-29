@@ -5,9 +5,10 @@
 // editor on double-click, Enter, F2 or typing, so `object-grid`'s
 // `singleClickEdit` has no single-click entry left to switch.
 //
-// Registered under 19: the removal first shipped in `@objectstack/spec`
-// 19.0.0-next.0 and in no 18.x release, so its tombstone ages from major 19,
-// the major whose upgrade first carries it. Tombstoned with `retiredKey()` in
+// Registered under 18 for the reason `ui/ObjectGridProps:resizableColumns` is:
+// the removal ships on the 18.x line (launch-window convention: accept-set
+// narrowings ride minor releases) and the prescription lives at the major
+// boundary where `migrate meta` users look. Tombstoned with `retiredKey()` in
 // `ObjectGridPropsSchema` (the surface baseline line carries `[RETIRED]`);
 // sources are rewritten by the D2 conversion
 // `object-grid-single-click-edit-removed` (a delete, whatever the value).
