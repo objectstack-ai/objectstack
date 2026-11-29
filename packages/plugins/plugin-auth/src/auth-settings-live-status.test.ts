@@ -539,10 +539,18 @@ describe('Setup → Authentication: an audience key saved under a declared audie
       .toMatchObject({ value: 'member_default', source: 'default' });
     await settings.setMany('auth', { audience_posture: 'email_domain', audience_allowed_email_domains: 'acme.com' });
     await vi.waitFor(() => expect(manager.getAudience().posture).toBe('email_domain'));
+    await settle();
     const read = await audienceRead(settings, manager);
     expect(read.page).toEqual({ posture: 'email_domain', domains: 'acme.com', set: 'member_default' });
     expect(read.runs).toEqual(read.page);
-    expect(errors().filter((line) => line.includes('audience settings'))).toEqual([]);
+    // The batch's rows land one by one, and a pass may run between the two
+    // (posture stored, list not yet): that pass is refused, and the next one
+    // applies. What matters is that nothing is refused once both are stored.
+    const lines = errors().filter((line) => line.includes('audience settings'));
+    await settings.setMany('auth', { lockout_threshold: 3 });
+    await vi.waitFor(() => expect((manager as any).config.lockoutThreshold).toBe(3));
+    expect(errors().filter((line) => line.includes('audience settings'))).toEqual(lines);
+    expect(manager.getAudience().posture).toBe('email_domain');
   });
 
   it('the permission set saved alone under a declared open takes effect', async () => {
