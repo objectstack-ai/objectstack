@@ -98,13 +98,17 @@ describe('[#37766 N45] the opening conditions at the runtime publish door', () =
     expect(gaps([...result.errors, ...result.advisories])).toEqual([]);
   });
 
-  it('judges a package publish as it will be live: the batch\'s repaired flow in the snapshot lets the closing object through', () => {
-    // The door's pending declarations for a package publish are the batch's
-    // drafts (`RuntimePendingDeclarations`, `collectBatchPendingDeclarations`):
-    // the repaired flow stands in the snapshot in place of the live one.
-    const result = runRuntimeAuthoringRules({
-      type: 'object', item: closingDeal(), context: { objects: [deal()], flows: [approvalFlow('deal_wait', false)] },
-    });
-    expect(gaps([...result.errors, ...result.advisories])).toEqual([]);
+  it('judges a package publish in two halves: the object write without the flow the batch redrafts, and that flow at its own write against the batch\'s object', () => {
+    // In a package publish the door leaves a live flow the batch redrafts out
+    // of an object write's subjects (`objectWriteFlowSubjects`) and judges the
+    // draft at its own write, against the batch's objects. The real batch is
+    // pinned on the kernel in plugin-approvals'
+    // `approval-closed-states-37766.integration.test.ts`.
+    const objectHalf = runRuntimeAuthoringRules({ type: 'object', item: closingDeal(), context: { objects: [deal()], flows: [] } });
+    expect(gaps([...objectHalf.errors, ...objectHalf.advisories])).toEqual([]);
+    const repaired = runRuntimeAuthoringRules({ type: 'flow', item: approvalFlow('deal_wait', false), context: { objects: [closingDeal()] } });
+    expect(gaps([...repaired.errors, ...repaired.advisories])).toEqual([]);
+    const unrepaired = runRuntimeAuthoringRules({ type: 'flow', item: approvalFlow('deal_wait', true), context: { objects: [closingDeal()] } });
+    expect(gaps(unrepaired.errors)).toHaveLength(1);
   });
 });

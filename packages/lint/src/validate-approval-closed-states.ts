@@ -26,10 +26,11 @@
  *
  *  - **A flow not in the stack.** A `subflow` or a `map` that names a flow the
  *    stack does not hold is not refused (`unreadable_flow` is dropped). At the
- *    runtime door a `flow` write's snapshot holds the written flow alone, so
- *    its callees and its callers are judged at their own writes and at the
- *    first request; #35143's gate owns a call to a flow the deployment does
- *    not hold.
+ *    runtime door a `flow` write's snapshot holds the written flow alone, so a
+ *    gap that shows only across the written flow and a flow it calls, or one
+ *    that calls it, is refused by the CLI over the whole stack and at the
+ *    first request, not at that write; #35143's gate owns a call to a flow the
+ *    deployment does not hold.
  *  - **A node type the spec does not ship.** The pause condition is judged for
  *    the spec's pausing types (`FLOW_PAUSE_CAPABLE_NODE_TYPES`); any other
  *    type, a plugin's included, counts as one that does not pause. The first
@@ -43,9 +44,11 @@
  * flows as judged subjects (`subjects: ['flows']`), as it does for
  * `validateReadonlyFlowWrites`, and its differential charges the write only
  * with what it adds: a gap the stored universe already holds is not this
- * write's. On a package publish the door's snapshot already holds the batch's
- * pending objects and flows, so a package that declares `closedStates` and
- * repairs its flow in one publish is judged as it will be live.
+ * write's. In a package publish each draft is judged against the batch's
+ * objects, and a live flow the batch redrafts is judged as its draft, at its
+ * own write (`objectWriteFlowSubjects` leaves it out of an object write's
+ * subjects), so a package that declares `closedStates` and repairs its flow in
+ * one publish passes, and one that leaves the live flow as it is is refused.
  */
 
 import {
