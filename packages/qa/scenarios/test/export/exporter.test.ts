@@ -21,13 +21,15 @@ import { listingManifest, SAMPLE_DATA_BINDING, SAMPLE_DATA_FILE, sampleDataOf, t
 import { declaredInstallModes } from '../../src/export/stack-config.js';
 import { GALLERY_GUARD, type GalleryGuard } from '../../src/export/generic.js';
 import { GalleryIndexSchema, parseIndex } from '../../src/export/manifest.js';
-import { ASK_MODE_NOT_EXPORTED, judgeRecord } from '../../src/export/pass.js';
+import { ASK_MODE_NOT_EXPORTED, judgeRecord, TEMPLATE_MODE_OWED } from '../../src/export/pass.js';
+import { refreshPrBody } from '../../src/export/refresh.js';
 import { readRunRecords, redactWorkDir, ScenarioRunRecordSchema, type ScenarioRunRecord } from '../../src/export/record.js';
 import { buildTranscript, mergeRecordings, renderTranscript } from '../../src/export/transcript.js';
 import type { CaptureScreenshots } from '../../src/export/screenshots.js';
 import { main, parseExportArgs, renderSummary } from '../../src/export/cli.js';
 import { stepKey, type AgentDriver, type Recording } from '../../src/runner/driver.js';
 import type { LoadedScenario } from '../../src/loader.js';
+import type { HttpAnswer } from '../../src/runner/app.js';
 import type { ScenarioOrigin, ScenarioTier } from '../../src/schema.js';
 import { CARD_ID, loadAllCards, loadCrm, runCrm, tempDir, writeRecord, type FixtureRun } from './fixture.js';
 
@@ -914,5 +916,76 @@ describe('buildTranscript — a masking-off round re-grades each reply under the
     expect(() => buildTranscript(fx.scenario, unstamped, mergeRecordings([fx.recording]))).toThrow(
       `the recorded reply for \`${key}\` grades differently from the run record: the recording is not this run's`,
     );
+  });
+});
+
+describe('[#35266] the gallery owes the template half: installed unmanaged, the card\'s sample data copied', () => {
+  const REFUSED: HttpAnswer = { ok: false, status: 422, body: {}, code: 'UNMANAGED_INSTALL_UNCOPYABLE', message: "the package carries 1 'capability' item(s), which an unmanaged copy cannot hold" };
+
+  it('⛔ a refused template install keeps the card out, the door\'s words its reason, and the refresh PR body lists it under Refused', async () => {
+    const fx = await runCrm({ unmanagedAnswers: [REFUSED] });
+    const j = judgeRecord(asRecord(fx.record));
+    expect(j.passed).toBe(false);
+    expect(j.reasons).toEqual([
+      `${CARD_ID}.template: the unmanaged install was refused, 422 UNMANAGED_INSTALL_UNCOPYABLE: ${REFUSED.message}`,
+      `${CARD_ID}.template.iterate-build: not-run`,
+      `${CARD_ID}.template.iterate-run-ask: not-run`,
+      `${CARD_ID}.template.iterate-run-operations: not-run`,
+    ]);
+    const { out, opts } = await setup(fx);
+    const summary = await exportGallery(opts());
+    expect(summary.exported).toEqual([]);
+    expect(summary.refused.map((r) => r.id)).toEqual([CARD_ID]);
+    expect(summary.refused[0]!.reasons).toContain(j.reasons[0]);
+    expect(existsSync(join(out, 'apps', CARD_ID))).toBe(false);
+    const body = refreshPrBody({ version: '18.3.0', branch: 'export/18.3.0', commit: 'abcdef1234567', previous: { index: undefined, versions: [] }, cards: [CARD_ID], debut: false, summary });
+    const refused = body.slice(body.indexOf('## Refused (1)'));
+    expect(refused).toContain(`- \`${CARD_ID}\`: `);
+    expect(refused).toContain(j.reasons[0]);
+  });
+
+  it('⛔ a failed template half keeps the card out though every scratch half passed', async () => {
+    const { record } = await runCrm();
+    const results = (record.results as Array<{ id: string; verdict: string }>).map((r) => (r.id.endsWith('template.iterate-run-ask') ? { ...r, verdict: 'partial' } : r));
+    expect(judgeRecord(asRecord({ ...record, results })).reasons).toEqual([`${CARD_ID}.template.iterate-run-ask: partial`]);
+  });
+
+  it('⛔ a record with no template mode, or a template mode run without the sample data copied, does not pass', async () => {
+    const scratchOnly = await runCrm({ modes: ['scratch'] });
+    expect(judgeRecord(asRecord(scratchOnly.record)).reasons).toEqual([`${TEMPLATE_MODE_OWED}: the record holds no template mode`]);
+    const seeded = await runCrm({ templateSampleData: false });
+    expect(judgeRecord(asRecord(seeded.record)).reasons).toEqual([`${TEMPLATE_MODE_OWED}: the record's template mode did not install with the card's sample data copied`]);
+  });
+});
+
+describe('[#35266] the trial package installs unmanaged: `installModes` in the config, `solutionType` in the listing', () => {
+  it("a scaffold-shaped config's `manifest` gains `installModes: ['unmanaged']` as its first property; the rest of the file is byte for byte", () => {
+    const edited = withInstallModes(ts, SCAFFOLD_SHAPED_CONFIG);
+    expect(declaredInstallModes(ts, SCAFFOLD_SHAPED_CONFIG)).toEqual({ modes: [], declared: false });
+    expect(declaredInstallModes(ts, edited)).toEqual({ modes: ['unmanaged'], declared: true });
+    expect(edited.replace(/\n    \/\/ A trial package installs[^\n]*\n    installModes: \['unmanaged'\],/, '')).toBe(SCAFFOLD_SHAPED_CONFIG);
+    // Install modes the AI already wrote with 'unmanaged' are left as they are.
+    const both = "export default defineStack({ manifest: { id: 'x', installModes: ['managed', 'unmanaged'] } });\n";
+    expect(withInstallModes(ts, both)).toBe(both);
+  });
+
+  it.each([
+    ['declares no `manifest:`', 'export default defineStack({ objects: [] });\n', /declares no `manifest:`/],
+    ['hands a `manifest:` that is not an object literal', "import manifest from './m';\nexport default defineStack({ manifest });\n", /is not an object literal/],
+    ['spreads a value into its manifest', "const base = {};\nexport default defineStack({ manifest: { ...base, id: 'x' } });\n", /spreads a value, which may declare `installModes`/],
+    ["declares install modes without 'unmanaged'", "export default defineStack({ manifest: { id: 'x', installModes: ['managed'] } });\n", /is \['managed'\], without 'unmanaged'/],
+  ])('⛔ refused, never guessed: a config that %s', (_, text, why) => {
+    expect(() => withInstallModes(ts, text)).toThrow(TrialPackageRefusal);
+    expect(() => withInstallModes(ts, text)).toThrow(why);
+  });
+
+  it('⛔ a build that carries code `plugins` is refused: `defineStack` refuses the unmanaged install mode beside them', async () => {
+    const card = loadCrm().card;
+    const files = new Map([['objectstack.config.ts', Buffer.from("export default defineStack({ manifest: {} });\n")]]);
+    const both = new Set(['democrm_account', 'democrm_contact']);
+    await expect(trialPackageSource(files, card, both, { plugins: 1 })).rejects.toThrow(/carries 1 code `plugins` item\(s\)/);
+    const ok = await trialPackageSource(files, card, both, { plugins: 0 });
+    expect(declaredInstallModes(ts, ok.files.get('objectstack.config.ts')!.toString('utf8'))).toEqual({ modes: ['unmanaged'], declared: true });
+    expect(JSON.parse(ok.files.get('objectstack.manifest.json')!.toString('utf8')).solutionType).toBe('template');
   });
 });

@@ -31,7 +31,8 @@ import { reseedDoorAnswer, seedDoorAnswer, type SeedDoorRecord } from './seed-do
 import { RecordedDriver, RecordingDriver, ReplayNotFaithfulError, stepKey, type AgentDriver, type AskTask, type AuthorResult, type AuthorTask, type DriverInfo, type Recording } from '../../src/runner/driver.js';
 import { ExternalDriver } from '../../src/runner/drivers/external.js';
 import { exportGallery } from '../../src/export/exporter.js';
-import { writeRecord as writeGalleryRecord } from '../export/fixture.js';
+import { runCrm, writeRecord as writeGalleryRecord, type FakeApp as GalleryApp } from '../export/fixture.js';
+import { sampleDataOf } from '../../src/export/trial-package.js';
 import { loadedCardStamp, main as runScenarios, makeDriver, parseArgs, promptChoiceOf } from '../../src/runner/cli.js';
 import { citationLabels, namespacedScenario } from '../../src/runner/namespace.js';
 import { askModeRefusal, askPhaseNotRun, buildPassed, NO_VERIFIED_BUILD, NOTHING_MEASURED_EXIT, doorHarnessGap, confirmationAmbiguous, confirmationNotRecorded, hiddenValues, readRollupSourceFinding, restoreObjects, restoreSeededRows, rollupSourceCharges, runCard, runHalf, seededRows, seedApp, type CardRun, type OperationResult, type ProjectOps, type QuestionResult } from '../../src/runner/orchestrate.js';
@@ -4919,5 +4920,77 @@ describe('runCard — a masking-off round grades every question turn under its m
       ['smallest_headcount', false, ['did not decline a question the persona may not see']],
     ]);
     expect(grades(off).filter((g) => g.persona !== 'partner_user')).toEqual(grades(plain).filter((g) => g.persona !== 'partner_user'));
+  });
+});
+
+describe('runCard — `--template-sample-data`: the template half asks over the rows the unmanaged install copied, never rows the runner seeds itself (#35266)', () => {
+  const templateOf = (run: CardRun) => run.modes.find((m) => m.mode === 'template')!;
+  const scratchOf = (run: CardRun) => run.modes.find((m) => m.mode === 'scratch')!;
+
+  it("installs the build with the card's sample data and the door's seed copy on, seeds nothing itself, and binds the copied rows to the persona users", async () => {
+    const apps: GalleryApp[] = [];
+    const fx = await runCrm({ onApp: (a) => apps.push(a) });
+    const template = templateOf(fx.cardRun);
+    expect(template.template).toMatchObject({ installMode: 'unmanaged', seedSampleData: true, install: { ok: true, status: 200 } });
+    // Every template-mode app (the run's host and each fresh copy) took the rows from its install, exactly the rows the gallery exports.
+    const hosts = apps.filter((a) => Array.isArray(a.installed?.data));
+    expect(hosts.length).toBeGreaterThan(0);
+    for (const h of hosts) {
+      expect(h.installed!.data).toEqual(sampleDataOf(fx.scenario.card).datasets);
+      expect(h.seedLoads).toBe(0);
+    }
+    const seed = template.iterate!.run!.seed;
+    expect(seed).toMatchObject({ inserted: 8, refused: [], copied: { mode: 'inline', inserted: 8, errors: 0 } });
+    // The copy owns every row as the installer and carries no user handle: the runner binds Sam's accounts to the sdr's user.
+    expect(seed.bound).toEqual(['democrm_account.owner', 'democrm_account.owner_id']);
+    const sams = fx.scenario.card.run.seed.account!.filter((r) => r.owner === 'u_sam').map((r) => r.id);
+    const host = hosts[0]!;
+    for (const row of host.rows.democrm_account!) {
+      expect(row.owner_id, String(row.id)).toBe(sams.includes(row.id as string) ? 'u-sdr' : 'u-admin');
+      if (sams.includes(row.id as string)) expect(row.owner).toBe('u-sdr');
+    }
+    // Every question turn of the half was measured over the copied rows, and the scratch mode seeds as before.
+    expect(template.iterate!.run!.questions.length).toBeGreaterThan(0);
+    expect(template.iterate!.run!.questions.filter((q) => q.notMeasured)).toEqual([]);
+    expect(scratchOf(fx.cardRun).run!.seed.copied).toBeUndefined();
+  });
+
+  it('⛔ a row the copy does not hold makes what reads it not measured in the template half, while the scratch half, the runner\'s own seed, measures it', async () => {
+    const fx = await runCrm({ onApp: (a) => a.copyRefuse.add('democrm_contact/ct4') });
+    const half = templateOf(fx.cardRun).iterate!.run!;
+    expect(half.seed.refused).toEqual([{ object: 'democrm_contact', id: 'ct4', message: expect.stringMatching(/^not in the copy: the install's seed copy did not write it; the door's first error: democrm_contact ct4/) }]);
+    expect(half.seed.copied).toMatchObject({ mode: 'inline', inserted: 7, errors: 1 });
+    const unmeasured = half.questions.filter((q) => q.notMeasured).map((q) => q.question);
+    expect(unmeasured.length).toBeGreaterThan(0);
+    expect(scratchOf(fx.cardRun).run!.seed.refused).toEqual([]);
+    expect(scratchOf(fx.cardRun).run!.questions.filter((q) => unmeasured.includes(q.question) && q.notMeasured)).toEqual([]);
+  });
+
+  it('a copy that did not load refuses every card row with the door\'s reason; without the flag the template half seeds as before', async () => {
+    const skipped: HttpAnswer = { ok: true, status: 200, body: { success: true, data: { seeded: { mode: 'skipped', reason: 'seed-error: boom' } } } };
+    const fx = await runCrm({ unmanagedAnswers: [skipped] });
+    const half = templateOf(fx.cardRun).iterate!.run!;
+    expect(half.seed.inserted).toBe(0);
+    expect(half.seed.refused).toHaveLength(8);
+    expect(new Set(half.seed.refused.map((r) => r.message))).toEqual(new Set(["the install's seed copy did not load: skipped (seed-error: boom)"]));
+
+    const plain = await runCrm({ templateSampleData: false });
+    const t = templateOf(plain.cardRun);
+    expect(t.template!.seedSampleData).toBeUndefined();
+    expect(t.iterate!.run!.seed.copied).toBeUndefined();
+    expect(t.iterate!.run!.seed.inserted).toBe(8);
+  });
+
+  it('the scorecard\'s template column says the rows were copied by the install', async () => {
+    const fx = await runCrm();
+    const md = renderScorecard(cardScorecard(fx.cardRun));
+    const seedRow = md.split('\n').find((l) => l.startsWith('| Iterate · Seed |'))!;
+    expect(seedRow).toBe('| Iterate · Seed | 8/8 | 8/8 copied by the install |');
+  });
+
+  it('`--template-sample-data` is refused without template in --modes, and read with it', () => {
+    expect(() => parseArgs(['--modes', 'scratch', '--template-sample-data'])).toThrow('--template-sample-data sets how template mode seeds its Run half, and --modes does not include template');
+    expect(parseArgs(['--template-sample-data']).templateSampleData).toBe(true);
+    expect(parseArgs([]).templateSampleData).toBeUndefined();
   });
 });

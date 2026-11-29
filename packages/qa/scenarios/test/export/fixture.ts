@@ -185,6 +185,10 @@ export class FakeApp implements AppHarness {
   }
   /** The unmanaged install's answers to come, in order, before the door's own (a refused install). */
   unmanagedAnswers: HttpAnswer[] = [];
+  /** Rows the unmanaged install's seed copy does not write, `object/id` (the runner's own seed still would). */
+  copyRefuse = new Set<string>();
+  /** How many data-only packages the managed door loaded: the runner's own seed loads. */
+  seedLoads = 0;
   /**
    * The unmanaged door. With `seedSampleData` it copies the manifest's `data[]`
    * as the real door does (`install-local-unmanaged-seed-copy`): every row
@@ -192,9 +196,9 @@ export class FakeApp implements AppHarness {
    * the answer's `data.seeded` reporting the load in counts, no per-row list.
    */
   async installUnmanaged(manifest: Record<string, unknown>, options: { seedSampleData?: boolean } = {}): Promise<HttpAnswer> {
+    this.installed = manifest;
     const queued = this.unmanagedAnswers.shift();
     if (queued) return queued;
-    this.installed = manifest;
     if (!options.seedSampleData) return { ok: true, status: 200, body: {} };
     const datasets = (Array.isArray(manifest.data) ? manifest.data : []) as Array<{ object: string; records: Array<Record<string, unknown>> }>;
     if (datasets.length === 0) return { ok: true, status: 200, body: { success: true, data: { seeded: { mode: 'skipped', reason: 'no-datasets' } } } };
@@ -203,7 +207,9 @@ export class FakeApp implements AppHarness {
     let errorSample: string | undefined;
     for (const d of datasets) {
       for (const record of d.records) {
-        const r = await this.insertRow(d.object, { ...record, owner_id: this.adminUserId() });
+        const r = this.copyRefuse.has(`${d.object}/${String(record.id)}`)
+          ? { ok: false, status: 400, body: {}, message: 'refused by the double\'s seed copy' }
+          : await this.insertRow(d.object, { ...record, owner_id: this.adminUserId() });
         if (r.ok) inserted++;
         else {
           errors++;
@@ -219,6 +225,7 @@ export class FakeApp implements AppHarness {
       this.installed = manifest;
       return { ok: true, status: 200, body: {} };
     }
+    this.seedLoads++;
     return seedDoorAnswer((object, row) => this.insertRow(object, row), manifest);
   }
   async metadataAsArtifact(collections: readonly string[]) {
@@ -318,6 +325,7 @@ export async function runCrm(
     /** A masking-off round (`--schema-masking off`): graded under it, and the record stamps it as `env.schemaMasking`. */ schemaMasking?: 'off';
     /** Template mode's Run half over the rows the install copied (`--template-sample-data`); default on, the gallery's run. */ templateSampleData?: boolean;
     /** Each booted app's unmanaged install answers these first, in order (a refused install). */ unmanagedAnswers?: HttpAnswer[];
+    /** Called with every app booted, in boot order: a test reads or arms each one. */ onApp?: (app: FakeApp) => void;
   } = {},
 ): Promise<FixtureRun> {
   const scenario = loadCrm();
@@ -327,6 +335,7 @@ export async function runCrm(
     for (const r of opts.refuse ?? []) app.refuse.add(r);
     if (opts.keyPrefix !== undefined) app.keyPrefix = opts.keyPrefix;
     app.unmanagedAnswers = [...(opts.unmanagedAnswers ?? [])];
+    opts.onApp?.(app);
     return app;
   };
   let current = fresh();

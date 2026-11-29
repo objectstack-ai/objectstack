@@ -198,6 +198,52 @@ describe('checkGallery — sample data: a gallery app arrives with it', () => {
   });
 });
 
+describe('checkGallery — install modes: a gallery app installs as an editable copy', () => {
+  const CONFIG = `${APP}/${APP_LAYOUT.source}/objectstack.config.ts`;
+  const UNMANAGED = "installModes: ['unmanaged'],";
+  const edit = (dir: string, from: string, to: string) => {
+    const file = join(dir, CONFIG);
+    const text = readFileSync(file, 'utf8');
+    expect(text).toContain(from);
+    writeFileSync(file, text.replace(from, to));
+  };
+
+  it("the exporter's config declares `installModes: ['unmanaged']`, which the clean tree passes on", () => {
+    expect(readFileSync(join(clean, CONFIG), 'utf8')).toContain(UNMANAGED);
+  });
+
+  it("⛔ a manifest with no `installModes` — the tree an exporter before the trial install mode wrote — is one finding: it installs managed only", () => {
+    const dir = tree();
+    edit(dir, UNMANAGED, '');
+    expect(check(dir).findings).toEqual([
+      {
+        kind: 'app-install-modes',
+        path: CONFIG,
+        message: "a gallery app is a package a customer installs to try, as an editable copy, so its `manifest.installModes` contains 'unmanaged', and this one declares none, which installs managed only",
+      },
+    ]);
+  });
+
+  it("⛔ `installModes` without 'unmanaged', and one that is not a list of string literals, are each a finding; with it beside 'managed' is clean", () => {
+    const managed = tree();
+    edit(managed, UNMANAGED, "installModes: ['managed'],");
+    expect(only(check(managed).findings, 'app-install-modes')[0]!.message).toMatch(/this one declares \['managed'\]$/);
+    const computed = tree();
+    edit(computed, UNMANAGED, 'installModes: MODES,');
+    expect(only(check(computed).findings, 'app-install-modes')[0]!.message).toMatch(/is not a list of string literals/);
+    const both = tree();
+    edit(both, UNMANAGED, "installModes: ['managed', 'unmanaged'],");
+    expect(check(both).findings).toEqual([]);
+  });
+
+  it('a manifest that is not an object literal cannot be read as written: a finding, never a guess', () => {
+    const dir = tree();
+    const file = join(dir, CONFIG);
+    writeFileSync(file, readFileSync(file, 'utf8').replace(/manifest: \{[^}]*\}/s, 'manifest: MANIFEST'));
+    expect(only(check(dir).findings, 'app-install-modes')[0]!.message).toMatch(/is not an object literal/);
+  });
+});
+
 describe('checkGallery — screenshots', () => {
   it('⛔ an entry with no screenshot fails, and the file it no longer lists is named too', () => {
     const dir = tree();
