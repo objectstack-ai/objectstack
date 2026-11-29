@@ -1092,7 +1092,9 @@ const ownerOf = (repo) => String(repo).split('/')[0].toLowerCase();
 
 /**
  * Every issue or PR a card's body and thread name, in order, deduplicated, the card itself left out. A bare `#N`
- * must not touch a word character on its left, so a seat signature's `LANE#N` and a `repo:x#5` name nothing. Each
+ * must not touch a word character on its left, so a seat signature's `LANE#N` and a `repo:x#5` name nothing; a
+ * seat named by its account, `LANE@ACCOUNT`, carries no `#N` and names nothing either (an epic seat's
+ * `epic:#N@ACCOUNT` names its epic, as `epic:#N#k` does). Each
  * ref carries its scope against the swept repository: `local` (that repository), `sameOwner` (another repository of
  * its owner), `foreign` (any other owner) or `rejected` (an `owner/repo` that is not two plain names). Pure.
  */
@@ -2144,6 +2146,7 @@ export async function selfTest() {
     t('--paths: readRefRow refuses a name that is not plain without a request', J([refused.ok, calls.length]), J([false, 0]));
     t('--paths: ⭐ the unread faces are named under the run, URL refs and refs on ruling-hit lines by number', J([UNREAD_FACES.every((f) => text.includes(f)), text.includes('URL refs: #77'), text.includes('refs on ruling-hit lines: #31491')]), J([true, true, true]));
     t('--paths: card refs — a signature\'s LANE#N names nothing, dedup, scope per ref, the card itself out', J(cardRefs(['repo:objectstack#5 · os-bill · session_01ABCDEF\nsee #12 and #12, epic:#35205#1, objectstack-ai/cloud#7, PR #99 and #500 itself'], 'objectstack-ai/objectstack', 500).map((r) => [r.key, r.scope])), J([['objectstack-ai/objectstack#12', 'local'], ['objectstack-ai/objectstack#35205', 'local'], ['objectstack-ai/cloud#7', 'sameOwner'], ['objectstack-ai/objectstack#99', 'local']]));
+    t('--paths: card refs — both seat marks name nothing: a signature\'s `LANE@ACCOUNT` like its `LANE#N`, an account with digits included; an epic seat names its epic once under either mark', J(cardRefs(['repo:objectstack@os-bill · os-bill · session_01ABCDEF\nrepo:objectstack#5 · os-bill · session_01ABCDEF\nTo: repo:cloud@user-42, by review@os-9 — see #12, epic:#35205@os-bill and epic:#35205#1'], 'objectstack-ai/objectstack', 500).map((r) => r.key)), J(['objectstack-ai/objectstack#12', 'objectstack-ai/objectstack#35205']));
     t('--paths: a PR is read as merged, closed unmerged or open; an issue names its assignees', J([refStateOf({ state: 'closed', pull_request: { merged_at: 'x' } }).state, refStateOf({ state: 'closed', pull_request: { merged_at: null } }).state, refStateOf({ state: 'open', assignees: [{ login: 'os-bill' }] }).assignees]), J(['merged', 'closed unmerged', ['os-bill']]));
     const cap = Array.from({ length: SURFACE_HIT_NAME_CAP + 3 }, (_, k) => h(k + 1, 'a ruling'));
     const capText = renderPremise({ paths: ['a/**'], rev: 'origin/main', todayUtc: '2000-01-01', byPattern: { ruling: cap, 'Ruling-ref': [], maintainer: [], '⛔': [] }, unmatchedPaths: [], verdict: surfaceVerdict({ ruling: cap }), log: { commits: [], sameDay: [] }, refs: null });

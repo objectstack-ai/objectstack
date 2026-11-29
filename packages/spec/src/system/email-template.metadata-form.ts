@@ -57,7 +57,7 @@ export const emailTemplateForm = defineMetadataForm({
     },
     {
       label: 'Variables',
-      description: 'Declared variables. Rendered as hints in Studio and validated by sendTemplate() when required.',
+      description: 'Declared variables. Rendered as hints in App Studio and validated by sendTemplate() when required.',
       columns: 1,
       fields: [
         { field: 'variables', widget: 'json', helpText: '[{ "name": "user.name", "type": "string", "required": true, "description": "..." }]' },

@@ -108,9 +108,12 @@ async function clickCell(named: Record<string, unknown>, userActions?: Record<st
   // One tick lets React flush the editor, so `false` means "never opened",
   // not "not opened yet".
   await new Promise((r) => setTimeout(r, 50));
+  // objectstack#37444: the record form loads on its first opening, so its
+  // presence is waited for rather than read on this tick.
+  const recordForm = await screen.findByTestId('object-form', {}, { timeout: 500 }).then(() => true, () => false);
   return {
     editor: document.querySelector('td[data-editing-cell] input') != null,
-    recordForm: screen.queryByTestId('object-form') != null,
+    recordForm,
   };
 }
 
