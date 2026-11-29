@@ -702,4 +702,44 @@ describe('DbQueueAdapter — batch consumption (subscribeBatch)', () => {
     expect(await adapter.getQueueSize('kb')).toBe(12_000);
     expect(counted[0]).toMatchObject({ table: 'sys_job_queue', query: { where: { queue: 'kb', status: 'pending' } }, opts: { context: { isSystem: true } } });
   });
+
+  it('a sole writer keeps the lease entry of every batch row claimed while a main-loop reclaim reads', async () => {
+    const engine = makeFakeEngine();
+    const adapter = new DbQueueAdapter({ engine, options: { pollIntervalMs: 60_000, autoStart: false, soleWriter: true } });
+    for (let i = 0; i < 3; i++) await adapter.publish('kb', { i });
+    const internals = adapter as unknown as { reclaimExpired(): Promise<number>; unsettledLeases: Map<string, number> };
+    const inner = engine.update.bind(engine);
+    let claims = 0;
+    engine.update = async (table: string, patch: any, opts?: any) => {
+      // The second claim write: a main-loop reclaim runs its read meanwhile.
+      if (!opts?.multi && patch?.status === 'running' && ++claims === 2) await internals.reclaimExpired();
+      return inner(table, patch);
+    };
+    const heldDuringBatch: boolean[] = [];
+    await adapter.subscribeBatch('kb', async (messages) => {
+      for (const m of messages) heldDuringBatch.push(internals.unsettledLeases.has(m.id));
+      return messages.map(() => ({ ok: true as const }));
+    }, { maxBatch: 10 });
+
+    expect(await adapter.pollBatchOnce('kb')).toBe(3);
+    expect(claims).toBe(3);
+    expect(heldDuringBatch).toEqual([true, true, true]);
+    expect(internals.unsettledLeases.size).toBe(0);
+  });
+
+  it('one settling write that throws does not stop the rest of the batch from settling', async () => {
+    const engine = makeFakeEngine();
+    const adapter = new DbQueueAdapter({ engine, options: { pollIntervalMs: 60_000, autoStart: false } });
+    for (let i = 0; i < 3; i++) await adapter.publish('kb', { i });
+    const second = rowsOf(engine, 'kb')[1]!.id;
+    const inner = engine.update.bind(engine);
+    engine.update = async (table: string, patch: any, opts?: any) => {
+      if (patch?.status === 'completed' && patch.id === second) throw new Error('write refused');
+      return inner(table, patch);
+    };
+    await adapter.subscribeBatch('kb', async (messages) => messages.map(() => ({ ok: true as const })), { maxBatch: 10 });
+
+    await adapter.pollBatchOnce('kb');
+    expect(rowsOf(engine, 'kb').map((r) => r.status)).toEqual(['completed', 'running', 'completed']);
+  });
 });

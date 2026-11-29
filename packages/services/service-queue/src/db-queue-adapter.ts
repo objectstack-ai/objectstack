@@ -704,7 +704,9 @@ export class DbQueueAdapter implements IQueueService {
   async pollBatchOnce(queue: string): Promise<number> {
     const batch = this.batchHandlers.get(queue);
     if (!batch) return 0;
-    const claimed = await this.claimBatch(queue, batch.maxBatch);
+    // Each row is in flight from its claim on, so a main-loop reclaim whose
+    // read was in flight during this claim keeps its lease entry.
+    const claimed = await this.claimBatch(queue, batch.maxBatch, this.batchInFlight);
     if (claimed.length === 0) return 0;
     await this.dispatchBatch(batch, claimed);
     return claimed.length;
@@ -834,7 +836,7 @@ export class DbQueueAdapter implements IQueueService {
     const rows = await this.engine.find(QUEUE_TABLE, {
       where: { status: 'running' },
       fields: [
-        'id', 'locked_by', 'locked_until', 'attempts', 'max_attempts',
+        'id', 'queue', 'locked_by', 'locked_until', 'attempts', 'max_attempts',
         'backoff_type', 'backoff_delay_ms', 'backoff_max_delay_ms',
       ],
       orderBy: [{ field: 'locked_until', order: 'asc' }],
@@ -854,7 +856,13 @@ export class DbQueueAdapter implements IQueueService {
         earliestLive = earliestLive === null ? leaseMs : Math.min(earliestLive, leaseMs);
         continue;
       }
-      if (await this.reclaimRow(row, now)) reclaimed++;
+      if (await this.reclaimRow(row, now)) {
+        reclaimed++;
+        // [#38413] A reclaimed row of a batch-consumed queue is due again on
+        // that queue's own loop: wake it rather than leave the row to its
+        // idle backoff.
+        this.batchHandlers.get(row.queue)?.loop?.wake();
+      }
     }
     this.earliestLiveLeaseMs = earliestLive;
     // The read is the truth about every `running` row, this process's own
@@ -976,7 +984,15 @@ export class DbQueueAdapter implements IQueueService {
     return () => clearInterval(timer);
   }
 
-  private async claimBatch(queue: string, max: number): Promise<any[]> {
+  /**
+   * Claim up to `max` due rows of `queue`. `inFlight`, when given (the batch
+   * path, {@link pollBatchOnce}), receives each row's id as it is claimed,
+   * before its sole-writer lease entry is recorded, so
+   * {@link reclaimExpired} never drops the entry of a row claimed while its
+   * read was in flight; {@link dispatchBatch} takes the ids out once the
+   * batch is settled.
+   */
+  private async claimBatch(queue: string, max: number, inFlight?: Set<string>): Promise<any[]> {
     const now = this.now();
     const candidates = await this.engine.find(QUEUE_TABLE, {
       where: {
@@ -1036,6 +1052,7 @@ export class DbQueueAdapter implements IQueueService {
           updated_at: now.toISOString(),
         }, { context: SYSTEM_CTX });
         out.push({ ...row, status: 'running' });
+        inFlight?.add(String(row.id));
         if (this.opts.soleWriter) this.unsettledLeases.set(String(row.id), now.getTime() + this.opts.leaseMs);
       } catch (err) {
         this.logger?.warn?.('DbQueueAdapter: claim CAS failed', err as any);
@@ -1170,7 +1187,13 @@ export class DbQueueAdapter implements IQueueService {
         const lastError = success
           ? undefined
           : error instanceof Error ? error.message : error === undefined ? 'batch handler answered no outcome' : String(error);
-        await this.settleRow(rows[i], messages[i]!.attempts, success, lastError);
+        // One settling write that throws does not leave the rest of an
+        // already-handled batch to the lease reclaim: each row is settled.
+        try {
+          await this.settleRow(rows[i], messages[i]!.attempts, success, lastError);
+        } catch (err) {
+          this.logger?.warn?.(`DbQueueAdapter: settling message ${messages[i]!.id} of ${batch.queue} failed`, err as any);
+        }
       }
     } finally {
       for (const id of ids) this.batchInFlight.delete(id);

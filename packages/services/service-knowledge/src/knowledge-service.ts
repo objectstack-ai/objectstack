@@ -97,9 +97,13 @@ import {
 import {
   KNOWLEDGE_RECORD_SYNC_QUEUE,
   readRecordSyncMessage,
-  RECORD_SYNC_BACKLOG_MIN_RUN,
   RECORD_SYNC_BACKLOG_READ_INTERVAL_MS,
+  RECORD_SYNC_BACKLOG_RETRY_MAX_MS,
+  RECORD_SYNC_BACKLOG_RETRY_MS,
+  RECORD_SYNC_BACKLOG_REWALK_MS,
+  RECORD_SYNC_BACKLOG_ROW_SHARE,
   RECORD_SYNC_BACKLOG_THRESHOLD,
+  RECORD_SYNC_SOURCE_ROWS_TTL_MS,
   RECORD_SYNC_COVER_MARGIN_MS,
   type KnowledgeRecordSyncBatchItem,
   type KnowledgeRecordSyncBatchResult,
@@ -267,10 +271,15 @@ export class KnowledgeService implements IKnowledgeService {
    * lives only while a sync for it is pending.
    */
   private readonly recordSyncTails = new Map<string, Promise<void>>();
-  /** [#38413] The last backlog reading of the record-sync queue ({@link recordSyncBacklogOver}). */
-  private recordSyncBacklog: { at: number; over: boolean } | undefined;
-  /** [#38413] The reconcile a record-sync backlog asked for, per source, until it ends ({@link awaitBacklogReconcile}). */
-  private readonly backlogReconciles = new Map<string, Promise<void>>();
+  /** [#38413] The last waiting-count reading of the record-sync queue ({@link recordSyncWaiting}). */
+  private recordSyncBacklog: { at: number; waiting: number | undefined } | undefined;
+  /**
+   * [#38413] Per source (index key): the backlog reconcile running for it, and
+   * when the next may be scheduled ({@link considerBacklogReconcile}).
+   */
+  private readonly backlogReconciles = new Map<string, { running: boolean; notBefore: number; failures: number }>();
+  /** [#38413] Per source (index key): its counted rows and when they were counted ({@link sourceRowCount}). */
+  private readonly sourceRows = new Map<string, { at: number; rows: number | undefined }>();
   /**
    * The tail of each source's reindex chain, keyed by its index key — see
    * {@link reindexSource}. A key lives only while a walk of it is pending.
@@ -3411,8 +3420,9 @@ export class KnowledgeService implements IKnowledgeService {
    * message on its backoff and, once its attempts are spent, keeps it as a
    * dead letter. Every other outcome completes the message and is answered
    * ({@link KnowledgeRecordSyncOutcome}). `publishedAt` is when the queue
-   * says the message was published (epoch ms): a message a finished complete
-   * build began after is answered `covered` without a read.
+   * says the message was published (epoch ms): a message that a finished
+   * complete build which purged began after is answered `covered` without a
+   * read ({@link coveredByBuild}).
    */
   async processRecordSync(data: unknown, publishedAt?: number): Promise<KnowledgeRecordSyncOutcome> {
     const resolved = this.resolveRecordSync(data, publishedAt);
@@ -3439,7 +3449,8 @@ export class KnowledgeService implements IKnowledgeService {
    * {@link processRecordSyncBatch}): an outcome that completes it without a
    * sync — not a record-sync message, the service held, its source gone, its object no longer
    * synced on record change, no data engine to re-read the row, or covered
-   * by a complete build that began after it was published — or the source,
+   * by a complete build that purged and began after it was published
+   * ({@link coveredByBuild}) — or the source,
    * the message and the engine to sync it with.
    */
   private resolveRecordSync(
@@ -3479,18 +3490,32 @@ export class KnowledgeService implements IKnowledgeService {
   }
 
   /**
-   * [#38413] Whether a complete build of the source under `key` that
-   * finished on this node (`done`) began at least
-   * {@link RECORD_SYNC_COVER_MARGIN_MS} after `publishedAt`. A message is
-   * published once its write committed, and the build's walk reads every row
-   * after its start, so that walk already wrote the document the message
-   * asks for. A build running now, or one that did not finish, covers
-   * nothing.
+   * [#38413] Whether a complete build of the source under `key` already did
+   * what a message published at `publishedAt` asks for, so the message can
+   * complete without a read. All of these must hold:
+   *
+   * - the source's last build on this node finished `done` and its PURGE RAN
+   *   (`result.purged` is a number). The walk writes the document of every
+   *   row it reads and the purge deletes the document of every row it did
+   *   not, so a message for a deleted row, or for a row that left `where`, is
+   *   covered only by a build that purged. A build that ends `done` with
+   *   `purged: null` (an adapter without `listDocuments`, or a listing that
+   *   failed and the walk went on) deleted nothing, and covers nothing;
+   * - the reconcile walks the source ({@link reconcileExclusion}): a source
+   *   whose index an external indexer owns, or whose store lists nothing, is
+   *   never covered;
+   * - the build began at least {@link RECORD_SYNC_COVER_MARGIN_MS} after
+   *   `publishedAt`. A message is published once its write committed, and
+   *   the walk reads every row after it starts.
+   *
+   * A build running now, or one that did not finish, covers nothing.
    */
   private coveredByBuild(key: string, publishedAt: number | undefined): boolean {
     if (publishedAt === undefined || !Number.isFinite(publishedAt)) return false;
     const build = this.builds.get(key);
-    if (build?.status !== 'done') return false;
+    if (build?.status !== 'done' || typeof build.result?.purged !== 'number' || build.result.ok === false) return false;
+    const entry = this.registry.byIndexKey(key);
+    if (!entry || this.reconcileExclusion(entry) !== undefined) return false;
     const startedAt = Date.parse(build.startedAt);
     return Number.isFinite(startedAt) && publishedAt < startedAt - RECORD_SYNC_COVER_MARGIN_MS;
   }
@@ -3513,11 +3538,10 @@ export class KnowledgeService implements IKnowledgeService {
    * message answers its own error, and the queue retries it and keeps it as a
    * dead letter once its attempts are spent.
    *
-   * Above {@link RECORD_SYNC_BACKLOG_THRESHOLD} waiting messages, a source
-   * whose not-covered messages fill at least
-   * {@link RECORD_SYNC_BACKLOG_MIN_RUN} of this batch is not chased: one
-   * reconcile of it is asked for and waited on, and the messages it covers
-   * complete as `covered`. Never rejects.
+   * A source whose estimated backlog is large against its rows gets one
+   * reconcile scheduled next to its syncs ({@link considerBacklogReconcile});
+   * the batch never waits for it, and once it ends `done` the messages it
+   * covers complete without a read. Never rejects.
    */
   async processRecordSyncBatch(
     batch: readonly KnowledgeRecordSyncBatchItem[],
@@ -3538,17 +3562,12 @@ export class KnowledgeService implements IKnowledgeService {
       }
       group.items.push({ index, recordId: resolved.message.recordId, publishedAt: item.publishedAt });
     });
-    // A source asked to wait for its backlog reconcile goes last, so the
-    // other sources of the batch are not held behind it.
-    const ordered = [...groups.values()];
-    const backlogged = new Set<RecordSyncGroup>();
-    if (ordered.some((g) => g.items.length >= RECORD_SYNC_BACKLOG_MIN_RUN) && (await this.recordSyncBacklogOver())) {
-      for (const g of ordered) if (g.items.length >= RECORD_SYNC_BACKLOG_MIN_RUN) backlogged.add(g);
+    for (const group of groups.values()) {
+      await this.considerBacklogReconcile(group, batch.length);
     }
-    ordered.sort((a, b) => Number(backlogged.has(a)) - Number(backlogged.has(b)));
-    for (const group of ordered) {
+    for (const group of groups.values()) {
       try {
-        await this.syncRecordGroup(group, backlogged.has(group), results);
+        await this.syncRecordGroup(group, results);
       } catch (err) {
         for (const item of group.items) results[item.index] ??= { ok: false, error: err };
       }
@@ -3557,11 +3576,7 @@ export class KnowledgeService implements IKnowledgeService {
   }
 
   /** One group of {@link processRecordSyncBatch}: writes each of its items' result. */
-  private async syncRecordGroup(
-    group: RecordSyncGroup,
-    backlogged: boolean,
-    results: KnowledgeRecordSyncBatchResult[],
-  ): Promise<void> {
+  private async syncRecordGroup(group: RecordSyncGroup, results: KnowledgeRecordSyncBatchResult[]): Promise<void> {
     const { source, object, engine } = group;
     let adapter: IKnowledgeAdapter;
     try {
@@ -3570,7 +3585,6 @@ export class KnowledgeService implements IKnowledgeService {
       for (const item of group.items) results[item.index] = { ok: false, error: err };
       return;
     }
-    if (backlogged) await this.awaitBacklogReconcile(source.name);
     const open: RecordSyncGroup['items'] = [];
     for (const item of group.items) {
       if (this.coveredByBuild(source.name, item.publishedAt)) results[item.index] = { ok: true, outcome: 'covered' };
@@ -3607,58 +3621,107 @@ export class KnowledgeService implements IKnowledgeService {
   }
 
   /**
-   * [#38413] Whether the record-sync queue holds at least
-   * {@link RECORD_SYNC_BACKLOG_THRESHOLD} waiting messages, read at most once
-   * per {@link RECORD_SYNC_BACKLOG_READ_INTERVAL_MS}. A queue that cannot
-   * count, or a count that fails, reads as no backlog: the messages are
-   * synced.
+   * [#38413] The record-sync queue's waiting count (`getQueueSize`), read at
+   * most once per {@link RECORD_SYNC_BACKLOG_READ_INTERVAL_MS}. `undefined`
+   * when the queue cannot count or the count failed.
    */
-  private async recordSyncBacklogOver(): Promise<boolean> {
+  private async recordSyncWaiting(): Promise<number | undefined> {
     const now = Date.now();
     const last = this.recordSyncBacklog;
-    if (last && now - last.at < RECORD_SYNC_BACKLOG_READ_INTERVAL_MS) return last.over;
-    let pending: number | undefined;
+    if (last && now - last.at < RECORD_SYNC_BACKLOG_READ_INTERVAL_MS) return last.waiting;
+    let waiting: number | undefined;
     try {
-      pending = await this.pendingRecordSyncs();
+      waiting = await this.pendingRecordSyncs();
     } catch {
-      pending = undefined;
+      waiting = undefined;
     }
-    const over = pending !== undefined && pending >= RECORD_SYNC_BACKLOG_THRESHOLD;
-    this.recordSyncBacklog = { at: now, over };
-    return over;
+    this.recordSyncBacklog = { at: now, waiting };
+    return waiting;
   }
 
   /**
-   * [#38413] Ask one reconcile of the source under `key` for a record-sync
-   * backlog, unless one asked for is still running, and wait until it ends.
-   * A source the reconcile does not walk (no `listDocuments`, no data
-   * engine, an external indexer) is not waited for: its messages are synced.
-   * The reconcile is the complete build (trigger `reconcile`): it reads every
-   * row of the source, embeds only documents whose hash changed and purges
-   * stale ones, so once it is `done` the messages published before it began
-   * complete as `covered` ({@link coveredByBuild}).
+   * [#38413] The rows of the source under `key` (its `where`, counted as the
+   * system identity), kept for {@link RECORD_SYNC_SOURCE_ROWS_TTL_MS}.
+   * `undefined` when the count failed.
    */
-  private async awaitBacklogReconcile(key: string): Promise<void> {
-    const entry = this.registry.byIndexKey(key);
-    if (!entry || this.buildsStopped || this.reconcileExclusion(entry) !== undefined) return;
-    let pass = this.backlogReconciles.get(key);
-    if (!pass) {
-      this.options.logger?.info?.(
-        `[knowledge] source '${entry.face}': ${RECORD_SYNC_BACKLOG_THRESHOLD} or more record syncs are waiting, so one ` +
-          'reconcile of the source replaces chasing them; the syncs it covers complete without a read.',
-      );
-      const asked: Promise<void> = this.enqueueReconcile(() => {
-        const current = this.registry.byIndexKey(key);
-        return current === undefined ? [] : [current];
-      })
-        .then(() => undefined, () => undefined)
-        .finally(() => {
-          if (this.backlogReconciles.get(key) === asked) this.backlogReconciles.delete(key);
-        });
-      pass = asked;
-      this.backlogReconciles.set(key, pass);
+  private async sourceRowCount(key: string, objSource: ObjectKnowledgeSource, engine: IDataEngine): Promise<number | undefined> {
+    const now = Date.now();
+    const last = this.sourceRows.get(key);
+    if (last && now - last.at < RECORD_SYNC_SOURCE_ROWS_TTL_MS) return last.rows;
+    let rows: number | undefined;
+    try {
+      const counted = await engine.count(objSource.object, { where: objSource.where }, { context: systemContext() });
+      rows = typeof counted === 'number' && Number.isFinite(counted) ? counted : undefined;
+    } catch {
+      rows = undefined;
     }
-    await pass;
+    this.sourceRows.set(key, { at: now, rows });
+    return rows;
+  }
+
+  /**
+   * [#38413] Ask 2 of the batch path: schedule one reconcile of the group's
+   * source when its backlog is large enough that a walk beside the drain
+   * pays. The source's backlog is estimated as the queue's waiting count
+   * times the group's share of the batch in hand (the batch is the head of
+   * the queue). A reconcile is scheduled when that estimate reaches both
+   * {@link RECORD_SYNC_BACKLOG_THRESHOLD} and
+   * {@link RECORD_SYNC_BACKLOG_ROW_SHARE} of the source's rows, no backlog
+   * reconcile of the source is running, and the source is past its wait:
+   * {@link RECORD_SYNC_BACKLOG_REWALK_MS} after one that ended `done`, or a
+   * backoff from {@link RECORD_SYNC_BACKLOG_RETRY_MS} doubling to
+   * {@link RECORD_SYNC_BACKLOG_RETRY_MAX_MS} after one that did not.
+   *
+   * It is scheduled, never awaited: the batch, and every other source's
+   * syncs, go on while it walks, and the messages its build covers
+   * ({@link coveredByBuild}) complete without a read once it ends. A source
+   * the reconcile does not walk ({@link reconcileExclusion}) is never
+   * scheduled. Never rejects.
+   */
+  private async considerBacklogReconcile(group: RecordSyncGroup, batchLength: number): Promise<void> {
+    const key = group.source.name;
+    const objSource = group.source.source;
+    if (objSource.kind !== 'object' || batchLength <= 0) return;
+    const entry = this.registry.byIndexKey(key);
+    if (!entry || this.buildsStopped || this.held || this.reconcileExclusion(entry) !== undefined) return;
+    const state = this.backlogReconciles.get(key);
+    if (state && (state.running || Date.now() < state.notBefore)) return;
+    const waiting = await this.recordSyncWaiting();
+    if (waiting === undefined) return;
+    const estimate = Math.round((waiting * group.items.length) / batchLength);
+    if (estimate < RECORD_SYNC_BACKLOG_THRESHOLD) return;
+    const rows = await this.sourceRowCount(key, objSource, group.engine);
+    if (rows === undefined || estimate < rows * RECORD_SYNC_BACKLOG_ROW_SHARE) return;
+
+    const next = { running: true, notBefore: Number.POSITIVE_INFINITY, failures: state?.failures ?? 0 };
+    this.backlogReconciles.set(key, next);
+    this.options.logger?.info?.(
+      `[knowledge] source '${entry.face}': about ${estimate} record syncs are waiting for its ${rows} row(s), so one ` +
+        'reconcile of the source is scheduled; record syncs go on meanwhile, and those it covers complete without a ' +
+        'read once it ends.',
+    );
+    void this.enqueueReconcile(() => {
+      const current = this.registry.byIndexKey(key);
+      return current === undefined ? [] : [current];
+    })
+      .then(() => undefined, () => undefined)
+      .then(() => {
+        next.running = false;
+        const build = this.builds.get(key);
+        if (build?.status === 'done' && typeof build.result?.purged === 'number') {
+          next.failures = 0;
+          next.notBefore = Date.now() + RECORD_SYNC_BACKLOG_REWALK_MS;
+          return;
+        }
+        next.failures++;
+        const wait = Math.min(RECORD_SYNC_BACKLOG_RETRY_MS * 2 ** (next.failures - 1), RECORD_SYNC_BACKLOG_RETRY_MAX_MS);
+        next.notBefore = Date.now() + wait;
+        this.options.logger?.warn?.(
+          `[knowledge] source '${entry.face}': the reconcile scheduled for its record-sync backlog ended ` +
+            `${build?.status ?? 'without a build'}${build?.status === 'done' ? ' with no purge' : ''}, so its record syncs are ` +
+            `drained one by one; another is not scheduled for ${Math.round(wait / 60_000)} min.`,
+        );
+      });
   }
 
   /**

@@ -139,9 +139,10 @@ export function resolveRecordSyncQueue(getService: (name: string) => unknown): I
  *   no data engine is bound to re-read the row;
  * - `malformed` — the message is not a record-sync message;
  * - `covered` — a complete build of the source that finished on this node
- *   began after the message was published, so it already read the row as
- *   the message asks: nothing is read, embedded or written
- *   ({@link RECORD_SYNC_COVER_MARGIN_MS}).
+ *   (`done`, with its purge run) began at least
+ *   {@link RECORD_SYNC_COVER_MARGIN_MS} after the message was published, so
+ *   its walk wrote the record's document or its purge deleted it: nothing is
+ *   read, embedded or written. A build that purged nothing covers nothing.
  */
 export type KnowledgeRecordSyncOutcome = 'synced' | 'source-gone' | 'not-synced' | 'malformed' | 'covered';
 
@@ -158,18 +159,50 @@ export type KnowledgeRecordSyncOutcome = 'synced' | 'source-gone' | 'not-synced'
 export const RECORD_SYNC_BATCH_SIZE = 100;
 
 /**
- * The record-sync backlog (`IQueueService.getQueueSize`, every source's
- * together) at and above which the worker stops chasing a source's messages
- * and asks one reconcile of it instead (the complete build, trigger
- * `reconcile`): the messages that build covers then complete without a read
- * (`covered`). Asked only for a source whose not-covered messages fill at
- * least {@link RECORD_SYNC_BACKLOG_MIN_RUN} of one batch, so a source with a
- * few messages in another source's backlog is synced, not walked.
+ * The smallest estimated backlog of one source, in waiting record-sync
+ * messages, for which the worker schedules one reconcile of that source (the
+ * complete build, trigger `reconcile`) beside its syncs. The estimate is the
+ * queue's waiting count (`IQueueService.getQueueSize`) times the source's
+ * share of the batch in hand. Measured (#38413, a local model: SQLite, a
+ * 50,000-row source, an embedder at 200 ms per request + 0.5 ms per input),
+ * the batch worker drains 214 changed records per second, so 5,000 messages
+ * are about 23 s of draining; a smaller backlog is gone about as soon as a
+ * walk could start.
  */
 export const RECORD_SYNC_BACKLOG_THRESHOLD = 5_000;
 
-/** The not-covered messages of one source in one batch that make the backlog its own ({@link RECORD_SYNC_BACKLOG_THRESHOLD}). */
-export const RECORD_SYNC_BACKLOG_MIN_RUN = RECORD_SYNC_BATCH_SIZE / 2;
+/**
+ * The share of a source's rows (its `where`, counted) that its estimated
+ * backlog must also reach ({@link RECORD_SYNC_BACKLOG_THRESHOLD}), so a small
+ * write to a large source is drained, not walked. In the same local model a
+ * reconcile walk reads 50,000 unchanged rows in 1.4 s (no embedding), and
+ * draining costs 2.1 ms per message for an unchanged record and 4.7 ms for a
+ * changed one; at 5 % of the rows the walk's own reading is about a quarter
+ * of the drain it runs beside, or less. Measured on a 50,000-message backlog
+ * of a 50,000-row source: 217 s against 233 s draining alone with every
+ * record changed, 91 s against 106 s with none changed.
+ */
+export const RECORD_SYNC_BACKLOG_ROW_SHARE = 0.05;
+
+/**
+ * After a backlog reconcile of a source ended `done`, the next one for that
+ * source waits at least this long: a source under sustained writes is
+ * drained between walks, not walked back to back.
+ */
+export const RECORD_SYNC_BACKLOG_REWALK_MS = 10 * 60_000;
+
+/**
+ * After a backlog reconcile of a source did not end `done` (failed, lease
+ * lost, timed out, purge not run), the next one waits this long, doubling
+ * per failure up to {@link RECORD_SYNC_BACKLOG_RETRY_MAX_MS}.
+ */
+export const RECORD_SYNC_BACKLOG_RETRY_MS = 5 * 60_000;
+
+/** The ceiling of {@link RECORD_SYNC_BACKLOG_RETRY_MS}'s doubling. */
+export const RECORD_SYNC_BACKLOG_RETRY_MAX_MS = 60 * 60_000;
+
+/** How long the worker keeps a source's counted rows ({@link RECORD_SYNC_BACKLOG_ROW_SHARE}) before it counts again. */
+export const RECORD_SYNC_SOURCE_ROWS_TTL_MS = 10 * 60_000;
 
 /** How often the worker reads the queue's backlog at most: one count per interval, not one per batch. */
 export const RECORD_SYNC_BACKLOG_READ_INTERVAL_MS = 30_000;
