@@ -204,37 +204,51 @@ describe('ObjectPicker — objectsOnly: a door that takes no expression (objects
     expect(refusal()).toBeNull();
   });
 
-  it('Enter on a prefix that leaves several matches commits no object and says none is chosen', async () => {
-    const { input, onCommit } = renderPicker({ objectsOnly: true });
-    await openList(input);
-    await userEvent.type(input, 'repairs');
-    expect(offered()).toHaveLength(2);
-    await userEvent.keyboard('{Enter}');
-    // The value was empty and stays empty: nothing to commit.
-    expect(onCommit).not.toHaveBeenCalled();
-    expect(refusal()).toHaveTextContent(
-      t('engine.inspector.objectPicker.notChosen', 'en-US').replace('{text}', 'repairs'),
-    );
-  });
+  /** The refusal line `key` renders for `text` in `locale`. */
+  const line = (key: string, locale: 'en-US' | 'zh-CN', text: string) =>
+    t(`engine.inspector.objectPicker.${key}`, locale).replace('{text}', text);
 
-  it('a typed name that is no object keeps the chosen one and says it was refused, on Enter and on blur alike', async () => {
-    const enter = renderPicker({ objectsOnly: true, value: 'showcase_account' });
-    await openList(enter.input);
-    await userEvent.clear(enter.input);
-    await userEvent.type(enter.input, 'crm_custom_eval');
-    await userEvent.keyboard('{Enter}');
-    expect(enter.onCommit).not.toHaveBeenCalled();
-    expect(enter.input).toHaveValue('showcase_account');
-    expect(refusal()).not.toBeNull();
-    cleanup();
+  for (const locale of ['en-US', 'zh-CN'] as const) {
+    it(`[${locale}] Enter on a prefix that leaves several matches commits no object and says none is chosen`, async () => {
+      const { input, onCommit } = renderPicker({ objectsOnly: true, locale });
+      await openList(input);
+      await userEvent.type(input, 'repairs');
+      expect(offered()).toHaveLength(2);
+      await userEvent.keyboard('{Enter}');
+      // The value was empty and stays empty: nothing to commit.
+      expect(onCommit).not.toHaveBeenCalled();
+      expect(refusal()).toHaveTextContent(line('notChosen', locale, 'repairs'));
+    });
 
-    const blur = renderPicker({ objectsOnly: true, value: 'showcase_account' });
-    await openList(blur.input);
-    await userEvent.clear(blur.input);
-    await userEvent.type(blur.input, 'crm_custom_eval');
-    await userEvent.tab();
-    expect(blur.onCommit).not.toHaveBeenCalled();
-    expect(refusal()).not.toBeNull();
+    it(`[${locale}] a typed name that is no object keeps the chosen one and says it is kept, on Enter and on blur alike`, async () => {
+      const kept = line('notAnObjectKept', locale, 'crm_custom_eval');
+      const enter = renderPicker({ objectsOnly: true, value: 'showcase_account', locale });
+      await openList(enter.input);
+      await userEvent.clear(enter.input);
+      await userEvent.type(enter.input, 'crm_custom_eval');
+      await userEvent.keyboard('{Enter}');
+      expect(enter.onCommit).not.toHaveBeenCalled();
+      expect(enter.input).toHaveValue('showcase_account');
+      // The stored target stays, so the line says so -- never "no object chosen".
+      expect(refusal()).toHaveTextContent(kept);
+      expect(refusal()).not.toHaveTextContent(line('notChosen', locale, 'crm_custom_eval'));
+      cleanup();
+
+      const blur = renderPicker({ objectsOnly: true, value: 'showcase_account', locale });
+      await openList(blur.input);
+      await userEvent.clear(blur.input);
+      await userEvent.type(blur.input, 'crm_custom_eval');
+      await userEvent.tab();
+      expect(blur.onCommit).not.toHaveBeenCalled();
+      expect(refusal()).toHaveTextContent(kept);
+    });
+  }
+
+  it('the two refusal lines have their own zh text, not the en fallback', () => {
+    for (const key of ['notChosen', 'notAnObjectKept']) {
+      expect(line(key, 'zh-CN', 'x')).not.toBe(line(key, 'en-US', 'x'));
+      expect(line(key, 'en-US', 'x')).not.toContain('engine.inspector');
+    }
   });
 
   it('an input cleared on purpose still commits no object', async () => {
