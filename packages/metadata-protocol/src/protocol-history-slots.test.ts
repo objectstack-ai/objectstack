@@ -219,12 +219,12 @@ describe('[#37915, ADR-0150 D3] historySlotOf: the bare history read of a name o
     }
     const refusalOf = (pending: Promise<unknown>): Promise<any> => pending.then(() => undefined, (error: unknown) => error);
 
-    it.each([
+    it.each<[string, FakeOptions]>([
         ['the package-less row', { unbound: true }],
         ['the package\'s own row', { candidates: ['com.a'] }],
         ['both rows (BASE: the two-holder 409 naming the disabled package)', { candidates: ['com.a'], unbound: true }],
         ['no row', {}],
-    ] as const)('%s: the read is the missing name, 404 RESOURCE_NOT_FOUND', async (_cell, options) => {
+    ])('%s: the read is the missing name, 404 RESOURCE_NOT_FOUND', async (_cell, options) => {
         const absent = await refusalOf(historySlotOf(hostWith(true, options), { type: 'flow', name: 'n', read: true }));
         expect([absent?.status, absent?.code]).toEqual([404, 'RESOURCE_NOT_FOUND']);
     });
