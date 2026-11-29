@@ -433,13 +433,15 @@
 // entry directories a file's key is its name minus the `<major>.` prefix -- the
 // generator's `shardNameFor` makes the name a pure function of the id -- and an
 // entry is added when its key is absent from the merge base's listing of the same
-// directory. A `semantic/` entry must also be in `ledgerAdded`, the id set the
-// `registered` disposition reads, so the two never disagree about what a PR
-// registered. A move between majors (`18.x.ts` -> `19.x.ts`, `R100` or edited) keeps
-// its key and is not added. `retired-keys/` and `retired-defs/` declare no `id:`
-// line, so `ledgerAdded` cannot see them; the key alone decides there, and a merge
-// base from before the per-entry split (#22554) would read all of theirs as added --
-// a loud red on a branch nobody still has, never a silent pass.
+// directory. A move between majors (`18.x.ts` -> `19.x.ts`, `R100` or edited) keeps
+// its key and is not added. Only on a merge base from before the per-entry split
+// (#22554), which has no entry files to list, must a `semantic/` entry also be in
+// `ledgerAdded` (an id carried over from the committed registry is not new). Never
+// on a split-era base: the template carries `id:` lines with no entry file, and
+// that conjunct would take a new file for one of those ids out of judgment.
+// `retired-keys/` and `retired-defs/` declare no `id:` line, so the key alone
+// decides there, and a pre-split base would read all of theirs as added -- a loud
+// red on a branch nobody still has, never a silent pass.
 //
 // `PROTOCOL_MAJOR` is read at HEAD, from the module `os init` reads it from
 // (`PROTOCOL_SOURCE`), through `loadProtocolMajor` in
@@ -449,12 +451,19 @@
 // entry. A major that cannot be read is a red, never a pass (#4690).
 //
 // Equal or ABOVE passes: 717 entries were filed under 18 ahead of the 17 -> 18 bump,
-// correctly. The one case that may sit lower is a BACKFILL -- a note for a change
+// correctly. The cost of a low prefix differs by directory: a `semantic/` note is
+// never replayed for `--from` its major; a `retired-keys/` or `retired-defs/` row
+// dates the retirement `build-schemas.ts` ages tombstones from, so its clock starts
+// a major early. The one case that may sit lower is a BACKFILL -- a note for a change
 // that already shipped in a released lower major, filed late. It is declared, not
 // inferred, in a changeset the diff adds or edits, one line per entry, printed as an
 // exemption on every run:
 //
-//   <!-- adr-0087-backfill: <entry path> <which release shipped it, 40+ characters> -->
+//   <!-- adr-0087-backfill: <entry path> <reason naming the release, 40+ characters> -->
+//
+// The reason must name a release of the entry's own major in digits (`18.4.0`).
+// The example the refusal prints carries placeholders (`MINOR`, `PATCH`, `WHY`) that
+// `backfillReasonFaults` refuses, so a line pasted from the red unedited stays red.
 //
 // A separate marker rather than a disposition: a backfill is not a breaking change
 // and owes no `adr-0087:` marker, and a changeset carries exactly one of those.
@@ -569,7 +578,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'V3: the real repository is the case that matters -- this gate\'s own vocabulary': 10,
   'W1-W6 (#22485): the parser-rot witness is GENERATED at head, never read from a committed copy': 9,
   'GR1-GR7 (#22554): the migration ledger is GENERATED at build, read from its template and entry files': 13,
-  'EM (#38240): an entry this PR adds is filed at or above PROTOCOL_MAJOR': 31,
+  'EM (#38240): an entry this PR adds is filed at or above PROTOCOL_MAJOR': 53,
   'CR1-CR3 (#29987): the conversions ledger is split per entry, read from registry.ts and its modules': 3,
   'Unit pins on the two pattern-shaped judgements': 29,
   'the floors: what the new vocabulary must refuse': 9,
@@ -2582,8 +2591,13 @@ export function protocolMajorAt(rev, cwd) {
 /**
  * The migration entries a diff ADDS, by identity: a `.ts` file in one of
  * `MIGRATION_LEDGER_ENTRY_DIRS` at `head` whose key (the filename minus its
- * `<major>.` prefix) the same directory does not hold at `from`. A `semantic/`
- * entry must also be in `ledgerAdded`, the id set `registered` reads. A file whose
+ * `<major>.` prefix) the same directory does not hold at `from`. Only when `from`
+ * predates the per-entry split (it tracks no `MIGRATION_LEDGER_TEMPLATE`, so it
+ * has no entry files to list) must a `semantic/` entry also be in `ledgerAdded`:
+ * there an id carried over from the committed registry is not new. Never on a
+ * split-era base -- the template carries `id:` lines with no entry file (step
+ * rationale fragments among them), so `ledgerAdded` would drop a new file for one
+ * of those ids out of judgment, toward green. A file whose
  * name carries no numeric prefix is the generator's refusal, not this rule's, and
  * is reported with `major: null`.
  *
@@ -2598,13 +2612,14 @@ export function addedMigrationEntries({ cwd, from, head, ledgerAdded }) {
     return out.split('\n').map((s) => s.trim()).filter((s) => s.endsWith('.ts'));
   };
   const registeredKeys = new Set(ledgerAdded.map((id) => `${id.replaceAll('/', '__').replaceAll(':', '__')}.ts`));
+  const basePredatesSplit = showOrNull(from, MIGRATION_LEDGER_TEMPLATE, cwd) === null;
   const added = [];
   for (const dir of MIGRATION_LEDGER_ENTRY_DIRS) {
     const baseKeys = new Set(listAt(from, dir).map(keyOf));
     for (const name of listAt(head, dir)) {
       const key = keyOf(name);
       if (baseKeys.has(key)) continue;
-      if (dir === MIGRATION_LEDGER_ENTRY_DIRS[0] && !registeredKeys.has(key)) continue;
+      if (basePredatesSplit && dir === MIGRATION_LEDGER_ENTRY_DIRS[0] && !registeredKeys.has(key)) continue;
       const m = ENTRY_MAJOR_RE.exec(name);
       added.push({ path: `${dir}/${name}`, dir, key, major: m ? Number(m[1]) : null });
     }
@@ -2623,6 +2638,42 @@ export function addedMigrationEntries({ cwd, from, head, ledgerAdded }) {
 export function readBackfillDeclarations(body) {
   return [...body.matchAll(/<!--\s*adr-0087-backfill\s*:\s*(\S+)\s*([\s\S]*?)-->/g)]
     .map((m) => ({ path: m[1].replace(/^[`'"]|[`'"]$/g, ''), why: m[2].replace(/\s+/g, ' ').trim() }));
+}
+
+/** The minimum length of a backfill line's reason: the floor a `not-required` reason has. */
+const BACKFILL_REASON_MIN = 40;
+
+/**
+ * The reason the refusal PRINTS in its example backfill line. It carries a
+ * placeholder release (`MAJOR.MINOR.PATCH` with letters) and a `WHY` slot, so
+ * `backfillReasonFaults` refuses it exactly as printed: a line pasted from the
+ * red, unedited, stays red (EM-R6). Only a reason that names a real release of
+ * the entry's own major gives the next reader something to re-check.
+ */
+export function backfillExampleReason(major) {
+  return `first shipped in @objectstack/spec ${major}.MINOR.PATCH, filed late because WHY`;
+}
+
+/**
+ * What is wrong with a backfill line's reason for an entry under `major`, as
+ * clauses for the refusal; empty when it holds. It must reach the length floor,
+ * name a release of the entry's own major in digits (`18.4.0`, a prerelease
+ * suffix allowed), and carry no placeholder left from the printed example.
+ *
+ * @returns {string[]}
+ */
+export function backfillReasonFaults(why, major) {
+  const faults = [];
+  if (why.length < BACKFILL_REASON_MIN) {
+    faults.push(`is ${why.length} characters (${BACKFILL_REASON_MIN} characters minimum)`);
+  }
+  if (!new RegExp(`(?:^|[^0-9.])${major}\\.\\d+\\.\\d+(?:-[0-9A-Za-z.]+)?(?![0-9])`).test(why)) {
+    faults.push(`names no released version of major ${major} in digits (${major}.MINOR.PATCH)`);
+  }
+  if (/\bMINOR\b|\bPATCH\b|\bWHY\b/.test(why)) {
+    faults.push('still carries a placeholder from the printed example (MINOR, PATCH or WHY)');
+  }
+  return faults;
 }
 
 // ---------------------------------------------------------------------------
@@ -7023,31 +7074,41 @@ export function scan({ cwd, base, head = 'HEAD' }) {
     for (const e of addedEntries) {
       if (e.major === null || e.major >= protocolMajor) continue;
       const declared = backfillDeclarations.find((d) => d.path === e.path);
-      if (declared && declared.why.length >= 40) {
+      const declarationFaults = declared ? backfillReasonFaults(declared.why, e.major) : [];
+      if (declared && declarationFaults.length === 0) {
         backfilled.push({ ...e, why: declared.why, declaredIn: declared.file });
         continue;
       }
       const renamed = `${e.dir}/${protocolMajor}.${e.key}`;
+      const isSemantic = e.dir === MIGRATION_LEDGER_ENTRY_DIRS[0];
       problems.push({
         file: e.path,
         message:
           `adds a migration entry under protocol major ${e.major}, below the current PROTOCOL_MAJOR ${protocolMajor}\n` +
           `      (evaluated from ${PROTOCOL_SOURCE} at ${head}).\n` +
-          '      The filename prefix alone decides which upgrade step lists an entry, and\n' +
-          '      `os migrate meta --from N` replays only the steps above N. An entry filed below the current\n' +
-          `      major is never shown to a project upgrading from ${e.major}, the readers it was written for.\n` +
+          (isSemantic
+            ? '      The filename prefix alone decides which upgrade step lists an entry, and\n' +
+              '      `os migrate meta --from N` replays only the steps above N. An entry filed below the current\n' +
+              `      major is never shown to a project upgrading from ${e.major}, the readers it was written for.\n`
+            : '      The filename prefix dates the retirement: `packages/spec/scripts/build-schemas.ts` reads the\n' +
+              '      major of this row as the one the key or def was retired in, and lets its tombstone be deleted\n' +
+              '      once it is one major old. Filed below the current major, that clock starts a major early, so\n' +
+              '      the tombstone -- and the prescription it shows an upgrading author -- can go a major too soon.\n') +
           (declared
-            ? `      A backfill line names this entry in ${declared.file}, but its reason is ${declared.why.length} characters;\n` +
-              '      say which released version shipped the change (40 characters minimum).\n'
+            ? `      A backfill line names this entry in ${declared.file}, but its reason ${declarationFaults.join(' and ')}.\n`
             : '') +
           '      fix: file it under the current major --\n' +
           `        git mv ${e.path} ${renamed}\n` +
           `      The one case that may sit lower is a BACKFILL: a note for a change that already shipped in a\n` +
-          `      released ${e.major}.x, filed late. Declare it in a changeset this PR adds, naming the release:\n` +
-          `        <!-- adr-0087-backfill: ${e.path} first shipped in @objectstack/spec ${e.major}.x.y, filed late -->`,
+          `      released ${e.major}.x, filed late. Declare it in a changeset this PR adds, naming the exact\n` +
+          `      release (${e.major}.MINOR.PATCH, in digits) -- the line below is refused until you replace the placeholders:\n` +
+          `        <!-- adr-0087-backfill: ${e.path} ${backfillExampleReason(e.major)} -->`,
         annotation:
           `${e.path} is filed under protocol major ${e.major}, below PROTOCOL_MAJOR ${protocolMajor}: ` +
-          `\`os migrate meta --from ${e.major}\` never shows it. Rename it to ${renamed}, or declare a backfill (see this step's log).`,
+          (isSemantic
+            ? `\`os migrate meta --from ${e.major}\` never shows it.`
+            : 'its tombstone starts aging a major early and can be deleted a major too soon.') +
+          ` Rename it to ${renamed}, or declare a backfill (see this step's log).`,
       });
     }
   }
@@ -11273,6 +11334,77 @@ function selfTest() {
     red('EM-R5 an added retired-keys/18.* under PROTOCOL_MAJOR 19 is refused', em({
       head: { [`${KEYS}/18.ui__Thing__gone.ts`]: "export const entry = 'ui/Thing:gone';\n" },
     }), [new RegExp(`${KEYS}/18\\.ui__Thing__gone\\.ts`), new RegExp(`git mv \\S+ ${KEYS}/19\\.ui__Thing__gone\\.ts`)]);
+    // ...and gives ITS cost, the tombstone aging clock, not the `--from` replay a
+    // `semantic/` note misses (round 2, L2 N1).
+    const r5 = em({ head: { [`${KEYS}/18.ui__Thing__gone.ts`]: "export const entry = 'ui/Thing:gone';\n" } });
+    const r5text = r5.problems.map((p) => `${p.message}\n${p.annotation}`).join('\n');
+    assert(
+      /build-schemas\.ts/.test(r5text) && /a major too soon/.test(r5text) && !/os migrate meta --from/.test(r5text),
+      `EM-R5b: a retired-keys refusal names the tombstone aging cost, not the semantic one -- got:\n${r5text}`,
+    );
+
+    // EM-R6 (round 2, L2 S1): the backfill line the refusal PRINTS, pasted as
+    // printed, stays red -- its placeholders are what the reader refuses.
+    const printed = r1.problems.map((p) => p.message).join('\n').match(/<!-- adr-0087-backfill: [^\n]*-->/)?.[0] ?? null;
+    assert(printed !== null, `EM-R6 control: the refusal prints a backfill line -- got:\n${r1.problems.map((p) => p.message).join('\n')}`);
+    red('EM-R6 the refusal\'s own printed backfill line, pasted unedited, stays red', em({
+      head: { [`${SEM}/18.late-note.ts`]: ENTRY('late-note'), '.changeset/backfill.md': backfillCs(printed ?? '') },
+    }), [/names no released version of major 18 in digits/, /still carries a placeholder/]);
+    // ...and the same line with the placeholders filled in passes.
+    green('EM-G8 the printed line with its placeholders replaced passes', em({
+      head: {
+        [`${SEM}/18.late-note.ts`]: ENTRY('late-note'),
+        '.changeset/backfill.md': backfillCs((printed ?? '').replace('MINOR.PATCH', '4.0').replace('WHY', 'the note was missed at the time')),
+      },
+    }));
+
+    // EM-R7 (round 2, L2 S2): a base whose TEMPLATE already carries the id (no entry
+    // file for it). The id is not in `ledgerAdded`, and the new file is judged anyway.
+    const r7 = emRepo({
+      base: { [MIGRATION_LEDGER_TEMPLATE]: "export const X = {\n  semantic: [\n    {\n      id: 'template-only-id',\n      surface: 's',\n    },\n  ],\n};\n" },
+      head: { [`${SEM}/18.template-only-id.ts`]: ENTRY('template-only-id') },
+    });
+    const r7res = run(r7);
+    red('EM-R7 a new semantic/18.* for an id the base template already carries is refused', r7res, [
+      new RegExp(`${SEM}/18\\.template-only-id\\.ts`), /below the current PROTOCOL_MAJOR 19/,
+    ]);
+    assert(
+      !r7res.ledgerAdded.includes('template-only-id'),
+      `EM-R7 control: the id is NOT in ledgerAdded, so only the key can have found the file -- got ${JSON.stringify(r7res.ledgerAdded)}`,
+    );
+
+    // EM-G7 (L1-a nit): the `ledgerAdded` conjunct on the ONE base it exists for, a
+    // merge base from before the split. An id carried over from the committed
+    // registry is not new; an id first registered here is, and is judged.
+    const g7 = run(mk({
+      baseIds: ['old-entry-one', 'old-entry-two', 'carried-id'],
+      baseFiles: { [PROTOCOL_SOURCE]: PROTOCOL(19) },
+      files: {
+        [LEDGER_SOURCES[0]]: null,
+        [MIGRATION_LEDGER_TEMPLATE]: 'export const X = {\n  semantic: [\n  ],\n};\n',
+        [`${SEM}/18.carried-id.ts`]: ENTRY('carried-id'),
+        [`${SEM}/19.fresh-id.ts`]: ENTRY('fresh-id'),
+      },
+    }));
+    green('EM-G7 pre-split base: a carried-over id is not added, a new one at the major passes', g7);
+    assert(
+      JSON.stringify(g7.addedEntries.map((e) => e.key)) === JSON.stringify(['fresh-id.ts']),
+      `EM-G7: only the id first registered here is added -- got ${JSON.stringify(g7.addedEntries)}`,
+    );
+
+    // EM-R8 (L2 N4): the major is READ, not 19 by habit -- at 20, a new 19.* is red.
+    red('EM-R8 at PROTOCOL_MAJOR 20 an added semantic/19.* is refused', em({
+      major: 20,
+      head: { [`${SEM}/19.one-behind.ts`]: ENTRY('one-behind') },
+    }), [/under protocol major 19, below the current PROTOCOL_MAJOR 20/]);
+
+    // EM-U2: the reason reader, unit-pinned.
+    const faults = (why, major = 18) => backfillReasonFaults(why, major).length;
+    assert(faults(backfillExampleReason(18)) > 0, 'EM-U2: the printed example reason is refused as printed');
+    assert(faults('first shipped in @objectstack/spec 18.4.0, filed late') === 0, 'EM-U2: a reason naming 18.4.0 holds');
+    assert(faults('first shipped in @objectstack/spec 18.0.0-next.2, filed late') === 0, 'EM-U2: a prerelease of the major holds');
+    assert(faults('first shipped in @objectstack/spec 19.0.0, filed late here') > 0, 'EM-U2: a release of ANOTHER major is refused');
+    assert(faults('first shipped in @objectstack/spec 118.4.0, filed late here') > 0, 'EM-U2: 118.4.0 is not a release of 18');
 
     // EM-G6: the same for `retired-keys/`, where the key is the ONLY guard (no
     // `id:` line, so no `ledgerAdded` to fall back on).
