@@ -110,6 +110,7 @@ import {
 } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { ObjectKnowledgeSource } from '@objectstack/spec/ai';
+import type { DocumentUnitVerdict } from './knowledge-search-scope.js';
 import {
   collectCredentialWriteResponseFields,
   collectInternalWriteResponseFields,
@@ -380,4 +381,44 @@ export function admitSourceFields(
     if (!queryable(field)) return { admitted: false, reason: 'field-not-queryable', object, field, use: 'where' };
   }
   return { admitted: true };
+}
+
+/**
+ * [`source.documentBy`] The save-time refusal of a document unit that is not a
+ * single-valued parent link of the source's object: what the field is, why it
+ * cannot group a record under a parent, and the fix. `verdict` is the
+ * parent-link rule's answer (`documentUnitOf`, `knowledge-search-scope.ts`), so
+ * the save door and the search scope judge a parent link by one rule. Decided
+ * from the object's definition alone, as the "does not exist" arm of the save
+ * door is: the sentence tells a `manage_metadata` holder nothing the metadata
+ * plane does not already serve them. It ends without its full stop, so the
+ * door can add its own remedy before it.
+ */
+export function documentUnitRefusalText(
+  object: string,
+  field: string,
+  verdict: Extract<DocumentUnitVerdict, { unit: false }>,
+): string {
+  const fix = `Name the lookup or master_detail field of '${object}' that points at each record's parent record, or remove \`documentBy\``;
+  const named = `\`source.documentBy\` names '${field}'`;
+  const typed = verdict.type === undefined ? 'a field' : `a \`${verdict.type}\` field`;
+  switch (verdict.reason) {
+    case 'undeclared':
+      return `${named}, which object '${object}' does not declare (a system column the platform adds is no parent link), ` +
+        `so it links no record to a parent. ${fix}`;
+    case 'withheld':
+      return `${named}, a credential or internal field of object '${object}': the index never stores such a field, so no ` +
+        `passage would carry the parent to group by. ${fix}; it must be neither credential-class nor internal`;
+    case 'not-a-link':
+      return `${named}, ${typed} of object '${object}': the document unit is a parent record, so the field must be a ` +
+        'lookup or master_detail field that points at it' +
+        (verdict.type === 'user' ? ' (a user field names a person, not the document a record is part of)' : '') +
+        `. ${fix}`;
+    case 'no-target':
+      return `${named}, ${typed} of object '${object}' whose target object cannot be read (it declares no \`reference\`), ` +
+        `so the parent it holds is not known. Declare the field's \`reference\`, or ${fix.charAt(0).toLowerCase()}${fix.slice(1)}`;
+    case 'multiple':
+      return `${named}, ${typed} of object '${object}' declared \`multiple: true\`: a record that names several parents ` +
+        `belongs to no one document. ${fix}; it must hold one parent (not \`multiple\`)`;
+  }
 }
