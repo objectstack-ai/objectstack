@@ -5692,11 +5692,16 @@ export function selfTest({ tier = 'full' } = {}) {
     'explain-door-value-set': 'pnpm --filter @objectstack/plugin-security exec vitest run src/explain-read-absent-every-write-verb.test.ts',
     'registry-inputs-key-set': 'pnpm --dir ui exec vitest run apps/console/src/__tests__/registry-inputs-spec-parity.test.ts',
     'nav-doc-arm-key-set': 'pnpm --dir ui exec vitest run packages/types/src/__tests__/navigation-spec-parity.test.ts',
+    'nav-target-key-set': 'pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/inspectors/nav-target.navEntryTypes-11790.test.ts',
     'bulk-operation-value-set': 'pnpm --dir ui exec vitest run packages/types/src/__tests__/bulk-action-spec-parity.test.ts',
     'column-summary-value-set': 'pnpm --dir ui exec vitest run packages/plugin-grid/src/__tests__/summary-spec-parity.test.ts',
+    'column-summary-symbol-value-set': 'pnpm --dir ui exec vitest run packages/plugin-grid/src/__tests__/spec-symbol-batch7.test.ts',
     'field-type-value-set': 'pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/previews/field-types.spec-parity-11909.test.ts',
+    'field-type-measure-value-set': 'pnpm --filter @objectstack/service-analytics exec vitest run src/__tests__/measure-result-type.test.ts',
+    'field-type-vocabulary-value-set': 'pnpm --filter @objectstack/cli exec vitest run src/commands/generate-field-type-vocabulary.pin.test.ts',
     'chart-type-dispatch-value-set': 'pnpm --dir ui exec vitest run packages/plugin-dashboard/src/__tests__/widget-dispatch-spec-parity.test.ts',
     'chart-type-renderer-value-set': 'pnpm --dir ui exec vitest run packages/plugin-charts/src/__tests__/chart-type-spec-parity.test.tsx',
+    'chart-type-families-value-set': 'pnpm --dir ui exec vitest run packages/types/src/__tests__/object-chart-families-11513.test.ts',
     'report-chart-value-set': 'pnpm --dir ui exec vitest run packages/plugin-report/src/__tests__/report-spec-parity.test.tsx',
     'chart-aggregate-value-set': 'pnpm --dir ui exec vitest run packages/plugin-dashboard/src/__tests__/pivot-aggregation-spec-parity.test.tsx',
     'notification-position-value-set': 'pnpm --dir ui exec vitest run packages/components/src/__tests__/toaster-position-spec-parity.test.tsx',
@@ -5706,9 +5711,11 @@ export function selfTest({ tier = 'full' } = {}) {
   const KS_CORE_PKG = Object.freeze({
     'template-manifest-key-set': 'cli', 'email-config-key-set': 'plugin-email', 'clone-flow-request-key-set': 'runtime', 'engine-option-key-set': 'objectql',
     'explain-verb-rows-value-set': 'plugin-security', 'explain-verb-class-value-set': 'plugin-security', 'explain-door-value-set': 'plugin-security',
+    'field-type-measure-value-set': 'service-analytics', 'field-type-vocabulary-value-set': 'cli',
   });
-  const KS_NEW_UI = Object.freeze(['registry-inputs-key-set', 'nav-doc-arm-key-set', 'bulk-operation-value-set', 'column-summary-value-set', 'field-type-value-set',
-    'chart-type-dispatch-value-set', 'chart-type-renderer-value-set', 'report-chart-value-set', 'chart-aggregate-value-set', 'notification-position-value-set', 'notification-hook-value-set']);
+  const KS_NEW_UI = Object.freeze(['registry-inputs-key-set', 'nav-doc-arm-key-set', 'nav-target-key-set', 'bulk-operation-value-set', 'column-summary-value-set',
+    'column-summary-symbol-value-set', 'field-type-value-set', 'chart-type-dispatch-value-set', 'chart-type-renderer-value-set', 'chart-type-families-value-set',
+    'report-chart-value-set', 'chart-aggregate-value-set', 'notification-position-value-set', 'notification-hook-value-set']);
   const KS_JOB = Object.freeze({
     'field-schema-key-set': 'Test Core', 'object-reference-key-set': 'Test Core', 'served-type-key-set': 'Test Core', 'report-inspector-key-set': 'Test UI',
     'served-row-key-set': 'Test Core', 'dashboard-widget-options-key-set': 'Test UI', 'datasource-pool-key-set': 'Test Core',
@@ -5721,7 +5728,7 @@ export function selfTest({ tier = 'full' } = {}) {
   const ksRows = CHANGE_KIND_ROWS.filter((r) => r.gates.some((g) => KS_NAMES.includes(g.name)));
   t('⭐ the pins table and the rows agree: one row per pin, named by the pin\'s key, each carrying exactly its one test, bound to its CI job',
     JSON.stringify(Object.keys(SERVED_KEY_SET_PINS)) === JSON.stringify(Object.keys(KS_GATES))
-      && ksRows.length === 28 && ksEntry.length === 28
+      && ksRows.length === 33 && ksEntry.length === 33
       && ksRows.every((r) => r.gates.length === 1 && KS_GATES[r.matches] === r.gates[0].name && KS_JOB[r.matches] === r.gates[0].ciJob));
   t('…and no pin names a type or a nested schema the reader has no row for (the load-time refusal\'s input is empty)', servedKeySetPinGaps().length === 0);
   t('CONTROL: a pin naming an undeclared type IS a gap, by pin and type',
@@ -5749,9 +5756,13 @@ export function selfTest({ tier = 'full' } = {}) {
       && SERVED_KEY_SET_PINS['clone-flow-request-key-set'].schemas.join() === 'CloneFlowRequestSchema'
       && SERVED_KEY_SET_PINS['engine-option-key-set'].schemas.join() === 'BaseEngineOptionsSchema,EngineQueryOptionsSchema,EngineUpdateOptionsSchema,EngineDeleteOptionsSchema,EngineCountOptionsSchema,EngineAggregateOptionsSchema'
       && ['explain-verb-rows-value-set', 'explain-verb-class-value-set', 'explain-door-value-set'].every((k) => SERVED_KEY_SET_PINS[k].schemas.join() === 'ExplainOperationSchema'));
-  t('…and the ui spec-parity pins: three registry props schemas, the doc nav arm, and the eight enum value sets on their nine tests',
+  t('…and the ui spec-parity pins: three registry props schemas, the doc nav arm and the union\'s arm list on two pins, and the eight enum value sets on their tests',
     SERVED_KEY_SET_PINS['registry-inputs-key-set'].schemas.join() === 'ListViewShapeSchema,ElementRecordPickerPropsSchema,ElementTextInputPropsSchema'
-      && SERVED_KEY_SET_PINS['nav-doc-arm-key-set'].schemas.join() === 'DocNavItemSchema'
+      && SERVED_KEY_SET_PINS['nav-doc-arm-key-set'].schemas.join() === 'DocNavItemSchema,NavigationItemSchema'
+      && SERVED_KEY_SET_PINS['nav-target-key-set'].schemas.join() === 'DocNavItemSchema,NavigationItemSchema'
+      && ['column-summary-symbol-value-set'].every((k) => SERVED_KEY_SET_PINS[k].schemas.join() === 'ColumnSummarySchema')
+      && ['field-type-measure-value-set', 'field-type-vocabulary-value-set'].every((k) => SERVED_KEY_SET_PINS[k].schemas.join() === 'FieldType')
+      && ['chart-type-families-value-set'].every((k) => SERVED_KEY_SET_PINS[k].schemas.join() === 'ChartTypeSchema')
       && SERVED_KEY_SET_PINS['bulk-operation-value-set'].schemas.join() === 'BulkActionOperationSchema'
       && SERVED_KEY_SET_PINS['column-summary-value-set'].schemas.join() === 'ColumnSummarySchema'
       && SERVED_KEY_SET_PINS['field-type-value-set'].schemas.join() === 'FieldType'
@@ -5894,8 +5905,12 @@ export function selfTest({ tier = 'full' } = {}) {
   // call carrying its own row's shape: `shapes` maps a row's key to the shape it takes, every other row the default.
   const ksChained = (rows, shapes = {}) => `export const ${rows[0].declares} = lazySchema(() => Base${rows.map((r) => `.${r.call}({\n${shapes[r.schema] ?? '  a: z.string(),'}\n})`).join('')});\n`;
   const ksChainRows = (row) => SERVED_KEY_SET_DECLARATIONS.filter((d) => d.schema !== undefined && d.path === row.path && d.declares === row.declares && (d.call === 'omit' || d.call === 'extend'));
+  // A union's arm list renders each `  name: …,` line as an arm named `name` (a describe() on a line moves no arm).
+  const ksArmShape = (shape) => shape.split('\n').map((line) => line.replace(/^(\s*)([A-Za-z_$][\w$]*)\s*:.*$/, '$1$2,')).join('\n');
   const ksSchemaSrc = (row, shape = '  a: z.string(),') => (row.call === 'z.enum'
     ? `export const ${row.declares} = lazySchema(() => z.enum([\n${ksEnumShape(shape)}\n]));\n`
+    : row.call === 'z.discriminatedUnion'
+    ? `export const ${row.declares} = z.lazy(() => z.discriminatedUnion('type', [\n${ksArmShape(shape)}\n] as unknown as readonly [z.ZodObject]));\n`
     : (row.call === 'omit' || row.call === 'extend') && row.schema !== undefined && ksChainRows(row).length > 1
       ? ksChained(ksChainRows(row), { [row.schema]: shape })
       : row.call === 'extend' || row.call === 'omit'
@@ -6062,7 +6077,7 @@ export function selfTest({ tier = 'full' } = {}) {
     ksNestedEdit('PageComponentSchema'), ksNestedEdit('DashboardWidgetOptionsSchema'), ksNestedEdit('DatasourceSchema.pool'),
     ksBumped(['ChartAxisSchema', 'ChartTypeSchema', 'ChartAggregateFunctionSchema']), ksNestedEdit('IndexSchema'),
     ksBumped(['TemplateManifestSchema']), ksBumped(['EmailServiceConfigSchema']), ksBumped(['CloneFlowRequestSchema']), ksBumped(['BaseEngineOptionsSchema']),
-    ksBumped(['ExplainOperationSchema']), ksBumped(['ListViewShapeSchema', 'ColumnSummarySchema']), ksBumped(['DocNavItemSchema']),
+    ksBumped(['ExplainOperationSchema']), ksBumped(['ListViewShapeSchema', 'ColumnSummarySchema']), ksBumped(['DocNavItemSchema', 'NavigationItemSchema']),
     ksBumped(['BulkActionOperationSchema']), ksBumped(['NotificationPositionSchema', 'NotificationTypeSchema']),
   ]));
   const ksBound = ksEntry.map((k) => ({ ...k, matches: (p) => changesServedKeySet(p, PIN[ksRows.find((r) => r.kind === k.kind).matches], ksBothIo) }));
@@ -6070,7 +6085,7 @@ export function selfTest({ tier = 'full' } = {}) {
     'TemplateManifestSchema', 'EmailServiceConfigSchema', 'CloneFlowRequestSchema', 'BaseEngineOptionsSchema', 'ExplainOperationSchema', 'ListViewShapeSchema',
     'DocNavItemSchema', 'BulkActionOperationSchema', 'NotificationPositionSchema'].map((n) => ksRow(n).path)];
   const ksLines = changeKindLines(ksPaths, ksResolved, ksBound);
-  t('a key or value added in each declaring file renders all twenty-eight pins runnably, anchored on the delimiter', KS_NAMES.every((n) => ksLines.some((l) => l.includes(`- ${n}   —`))));
+  t('a key or value added in each declaring file renders all thirty-three pins runnably, anchored on the delimiter', KS_NAMES.every((n) => ksLines.some((l) => l.includes(`- ${n}   —`))));
   t('…each line states its build prerequisite as measured: none for driver-sql, the closure build for the four that read the spec dist, the job\'s seven-package build for the five ui tests',
     ksLines.some((l) => l.includes(KS_GATES['field-schema-key-set']) && /needs NO build/.test(l))
       && ksLines.some((l) => l.includes(KS_GATES['object-reference-key-set']) && l.includes("pnpm --filter '@objectstack/metadata-core^...' build"))
@@ -6078,19 +6093,19 @@ export function selfTest({ tier = 'full' } = {}) {
       && ksLines.some((l) => l.includes(KS_GATES['served-row-key-set']) && l.includes("pnpm --filter '@objectstack/metadata-protocol^...' build"))
       && ksLines.some((l) => l.includes(KS_GATES['datasource-pool-key-set']) && l.includes("pnpm --filter '@objectstack/service-datasource^...' build"))
       && ['report-inspector-key-set', 'dashboard-widget-options-key-set', 'chart-axis-key-set', 'chart-axis-presentation-key-set', 'index-console-key-set'].every((k) => ksLines.some((l) => l.includes(KS_GATES[k]) && /seven @objectstack packages/.test(l) && l.includes('--filter=@objectstack/sdui-parser...'))));
-  t('…and the new pins state theirs: the package closure build for the seven package tests, the job\'s seven-package build for the eleven ui tests',
+  t('…and the new pins state theirs: the package closure build for the nine package tests, the job\'s seven-package build for the fourteen ui tests',
     Object.entries(KS_CORE_PKG).every(([k, pkg]) => ksLines.some((l) => l.includes(KS_GATES[k]) && l.includes(`pnpm --filter '@objectstack/${pkg}^...' build`)))
       && KS_NEW_UI.every((k) => ksLines.some((l) => l.includes(KS_GATES[k]) && /seven @objectstack packages/.test(l) && l.includes('--filter=@objectstack/sdui-parser...'))));
-  t('…and carries no tracker number in the text a dev is shown', ksLines.length === 56 && ksLines.every((l) => !/#\d{4,5}\b/.test(l)));
+  t('…and carries no tracker number in the text a dev is shown', ksLines.length === 66 && ksLines.every((l) => !/#\d{4,5}\b/.test(l)));
   const ksDerived = commandsFor({ kindGroups: changeKindGates(ksPaths, ksResolved, ksBound) });
-  t('the runnable union carries all twenty-eight', KS_NAMES.every((n) => ksDerived.includes(n)));
+  t('the runnable union carries all thirty-three', KS_NAMES.every((n) => ksDerived.includes(n)));
   t('CONTROL: a describe-only edit renders none of them',
     changeKindLines([FK_PATH], ksResolved, ksEntry.map((k) => ({ ...k, matches: (p) => changesServedKeySet(p, PIN[ksRows.find((r) => r.kind === k.kind).matches], fkIo(FK_EDITS['a describe() reworded'][0], FK_BASE)) }))).length === 0);
   for (const gate of KS_NAMES) {
     const without = runReconciliation({ derived: ksDerived, record: parseRunRecord(ksDerived.filter((c) => c !== gate).map((c) => `${c} :: exit 0`).join('\n')) });
     t(`⭐ a run record carrying every derived command BUT ${gate.split(' ')[2]}'s pin is NOT ok, and names it unrun`, !without.ok && without.unrun.some((u) => u.command === gate));
   }
-  t('CONTROL: the same record WITH all twenty-eight is ok', runReconciliation({ derived: ksDerived, record: parseRunRecord(ksDerived.map((c) => `${c} :: exit 0`).join('\n')) }).ok);
+  t('CONTROL: the same record WITH all thirty-three is ok', runReconciliation({ derived: ksDerived, record: parseRunRecord(ksDerived.map((c) => `${c} :: exit 0`).join('\n')) }).ok);
   const ksStale = changeKindLines(ksPaths, () => null, ksBound);
   t('an unresolvable binding renders each pin STALE, naming the job and what it lost (the file for a Test Core subset, the runner for the ui one)',
     ksEntry.every((k) => k.gates.every((g) => ksStale.filter((l) => l.includes(`⚠ ${g.name}: STALE`) && l.includes(`job named '${g.ciJob}…'`)
@@ -6233,18 +6248,23 @@ export function selfTest({ tier = 'full' } = {}) {
     'explain-verb-class-value-set': /\[\.\.\.ExplainOperationSchema\.options\]\.sort\(\)\)\.toEqual\(Object\.keys\(VERB_CLASS\)/,
     'explain-door-value-set': /\[\.\.\.ExplainOperationSchema\.options\]\.sort\(\)\)\.toEqual\(Object\.keys\(DOORS\)/,
     'registry-inputs-key-set': /Object\.keys\(ComponentPropsMap\)/,
-    'nav-doc-arm-key-set': /Object\.keys\(SpecDocNavItemSchema\.shape\)/,
+    'nav-doc-arm-key-set': /Object\.keys\(SpecDocNavItemSchema\.shape\)[\s\S]*expect\(specDiscriminator\(\)\)\.toEqual\(TRIAGED_NAV_TYPES\)|expect\(specDiscriminator\(\)\)\.toEqual\(TRIAGED_NAV_TYPES\)[\s\S]*Object\.keys\(SpecDocNavItemSchema\.shape\)/,
+    'nav-target-key-set': /expect\(\[\.\.\.NAV_ENTRY_TYPES\]\.sort\(\)\)\.toEqual\(\[\.\.\.SPEC_TYPES\]\.sort\(\)\)[\s\S]*for \(const key of SPEC_BASE_KEYS\) \{[\s\S]*expect\(BASE_VALUES\)\.toHaveProperty\(key\)/,
     'bulk-operation-value-set': /BulkActionOperationSchema/,
     'column-summary-value-set': /ColumnSummarySchema/,
+    'column-summary-symbol-value-set': /enumOptions\(ColumnSummarySchema\)[\s\S]*SUPPORTED_SUMMARY_TYPES\.has\(name\)[\s\S]*expect\(specSummaryOptions\)\.toContain\(name\)/,
     'field-type-value-set': /FieldType/,
+    'field-type-measure-value-set': /\.toEqual\(\[\.\.\.FieldType\.options\]\.sort\(\)\)/,
+    'field-type-vocabulary-value-set': /new Set\(FieldType\.options\)[\s\S]*\[\.\.\.REAL_FIELD_TYPES\]\.filter\(\(t\) => !covered\.has\(t\)\)/,
     'chart-type-dispatch-value-set': /ChartTypeSchema/,
     'chart-type-renderer-value-set': /ChartTypeSchema/,
+    'chart-type-families-value-set': /enumOptions\(SpecChartTypeSchema\)[\s\S]*\.toEqual\(\[\.\.\.UNDECLARED_SPEC_FAMILIES\]\.sort\(\)\)/,
     'report-chart-value-set': /ChartTypeSchema[\s\S]*ReportType|ReportType[\s\S]*ChartTypeSchema/,
     'chart-aggregate-value-set': /ChartAggregateFunctionSchema/,
     'notification-position-value-set': /NotificationPositionSchema/,
     'notification-hook-value-set': /NotificationTypeSchema[\s\S]*NotificationPositionSchema|NotificationPositionSchema[\s\S]*NotificationTypeSchema/,
   });
-  t('the live-spelling table covers exactly the eighteen pins outside the metadata types\' nesting', JSON.stringify(Object.keys(KS_LIVE_SPELLINGS).sort()) === JSON.stringify([...Object.keys(KS_CORE_PKG), ...KS_NEW_UI].sort()));
+  t('the live-spelling table covers exactly the twenty-three pins outside the metadata types\' nesting', JSON.stringify(Object.keys(KS_LIVE_SPELLINGS).sort()) === JSON.stringify([...Object.keys(KS_CORE_PKG), ...KS_NEW_UI].sort()));
   for (const [k, spelling] of Object.entries(KS_LIVE_SPELLINGS)) {
     t(`⭐ LIVE: ${k}'s test still reads its schema from the spec, and every schema the pin holds reads a non-empty set`, spelling.test(ksPinText(k)) && PIN[k].schemas.every((n) => liveSet(n).length > 0));
   }
@@ -6260,21 +6280,38 @@ export function selfTest({ tier = 'full' } = {}) {
   // The doc arm spreads the base item; a key added to the base derives the doc pin through it.
   const DOC_NAV = ksRow('DocNavItemSchema');
   const BASE_NAV = ksRow('BaseNavItemSchema.shape');
-  const navWorld = (docSpreads) => {
-    const app = (base) => ksTypeSrc(ksRow('app'), '  name: z.string(),')
+  const NAV_UNION = ksRow('NavigationItemSchema');
+  const NAV_ARMS = '  ObjectNavItemSchema: x,\n  DocNavItemSchema: x,\n  SeparatorNavItemSchema: x,';
+  // The head's base and arms default to a key added to the base and the arms unchanged.
+  const navWorld = (docSpreads, { baseHead = '  id: z.string(),\n  label: z.string(),', armsHead = NAV_ARMS } = {}) => {
+    const app = (base, arms) => ksTypeSrc(ksRow('app'), '  name: z.string(),')
       + ksSchemaSrc(DOC_NAV, docSpreads ? '  type: z.string(),\n  ...BaseNavItemSchema.shape,' : '  type: z.string(),')
-      + ksSchemaSrc(BASE_NAV, base);
+      + ksSchemaSrc(BASE_NAV, base) + ksSchemaSrc(NAV_UNION, arms);
     // Every other declaring file as `ksWorld` renders it, so a pin reading a spreader elsewhere reads that file.
     const w = ksWorld(SPREADS_NOW);
     return {
-      readHead: (p) => (p === DOC_NAV.path ? app('  id: z.string(),\n  label: z.string(),') : w.readHead(p)),
-      readBase: (p) => (p === DOC_NAV.path ? app('  id: z.string(),') : w.readBase(p)),
+      readHead: (p) => (p === DOC_NAV.path ? app(baseHead, armsHead) : w.readHead(p)),
+      readBase: (p) => (p === DOC_NAV.path ? app('  id: z.string(),', NAV_ARMS) : w.readBase(p)),
     };
   };
-  t('⭐ a key added to BaseNavItemSchema derives the doc nav pin once the doc arm spreads it, read from the arm\'s own members',
-    ksFired(DOC_NAV.path, navWorld(true)).join() === 'nav-doc-arm-key-set');
+  t('⭐ a key added to BaseNavItemSchema derives the doc nav pin AND the nav target editor\'s once the doc arm spreads it, read from the arm\'s own members',
+    ksFired(DOC_NAV.path, navWorld(true)).join() === 'nav-doc-arm-key-set,nav-target-key-set');
   t('CONTROL: …and nothing while the arm does not spread it', ksFired(DOC_NAV.path, navWorld(false)).length === 0);
+  // The union's arm list: the base untouched, only the arms move.
+  const navArms = (armsHead) => navWorld(true, { baseHead: '  id: z.string(),', armsHead });
+  t('⭐ an arm added to the navigation union derives both nav pins (the triaged list and the editor\'s entry types), and no other',
+    ksFired(DOC_NAV.path, navArms(`${NAV_ARMS}\n  ProbeNavItemSchema: x,`)).join() === 'nav-doc-arm-key-set,nav-target-key-set');
+  t('…an arm removed, likewise', ksFired(DOC_NAV.path, navArms('  ObjectNavItemSchema: x,\n  DocNavItemSchema: x,')).join() === 'nav-doc-arm-key-set,nav-target-key-set');
+  t('CONTROL: the arms reordered derive nothing (the row reads a set)',
+    ksFired(DOC_NAV.path, navArms('  SeparatorNavItemSchema: x,\n  ObjectNavItemSchema: x,\n  DocNavItemSchema: x,')).length === 0);
+  t('the union row reads each arm whole, a chained arm as its own text, and null where no union is',
+    JSON.stringify(declaredKeySet("export const NavigationItemSchema = z.lazy(() => z.discriminatedUnion('type', [\n  A.extend({ c: z.array(N) }).strict(),\n  B,\n  // a comment\n] as unknown as readonly [z.ZodObject]));", NAV_UNION))
+      === JSON.stringify(['A.extend({ c: z.array(N) }).strict()', 'B'])
+      && declaredKeySet('export const NavigationItemSchema = z.lazy(() => Other);', NAV_UNION) === null);
   t('⭐ LIVE: the doc arm spreads the base item on this tree, through the row the census holds', liveSet('DocNavItemSchema').includes('...BaseNavItemSchema.shape') && (liveKs.get(BASE_NAV) ?? []).length > 3);
+  const navTriaged = quoted(ksPinText('nav-doc-arm-key-set'), 'TRIAGED_NAV_TYPES');
+  t(`⭐ LIVE census: the navigation union's arm list (${liveSet('NavigationItemSchema').length}) is as long as the triaged type list the doc arm's test holds the discriminators to (${navTriaged.length}), and the doc arm is one of its arms`,
+    navTriaged.length > 5 && liveSet('NavigationItemSchema').length === navTriaged.length && liveSet('NavigationItemSchema').includes('DocNavItemSchema'));
   // The generated-artifact merge routing: `os-regen-merge.sh --self-test`, which no family carries.
   const OSR_ROW = CHANGE_KIND_ROWS.find((r) => r.matches === 'os-regen-merge-input');
   const OSR_GATE = OSR_ROW?.gates[0];
