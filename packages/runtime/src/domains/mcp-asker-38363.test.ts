@@ -125,6 +125,19 @@ describe('[#38363] resolveCallerIdentity — the caller\'s own facts', () => {
         expect(ada.businessUnitNote).toContain('not readable');
     });
 
+    it('a throw that is not a refusal (a driver fault) is not read as a permission limit: it fails the answer', async () => {
+        for (const fault of [
+            Object.assign(new Error('connection reset'), { code: 'INTERNAL_ERROR', status: 500 }),
+            new Error('socket hang up'),
+        ]) {
+            const read: CallerRecordReader = async (object, id) => {
+                if (object === 'sys_business_unit' && id === 'bu_ops') throw fault;
+                return TREE[object]?.[id];
+            };
+            await expect(resolveCallerIdentity({ userId: 'u_ada', tenantId: 'org_1' }, read)).rejects.toBe(fault);
+        }
+    });
+
     it('a deployment with no business units answers the user and the organization', async () => {
         const noUnits: Rows = {
             sys_user: { u1: { id: 'u1', name: 'Solo', primary_business_unit_id: null } },

@@ -1060,8 +1060,9 @@ export interface CallerIdentity {
 /**
  * [#38363] Read one record by id AS the caller: the row with the fields the
  * caller may read, or `undefined` when there is none they may read. A refusal
- * may also arrive as a throw; {@link resolveCallerIdentity} treats any throw
- * as "not readable" for the fact it was reading.
+ * may also arrive as a throw: {@link resolveCallerIdentity} reads a `401`,
+ * `403` or `404` throw as "not readable" for the fact it was reading, and
+ * lets every other throw through.
  */
 export type CallerRecordReader = (
     object: string,
@@ -1075,7 +1076,16 @@ function textOf(row: Record<string, unknown> | undefined, key: string): string |
     return typeof v === 'string' && v.trim() !== '' ? v : undefined;
 }
 
-/** {@link CallerRecordReader}, with a throw read as "not readable". */
+/** The statuses a read refuses with when the caller may not read the row or the object. */
+const CALLER_READ_REFUSAL_STATUSES: ReadonlySet<number> = new Set([401, 403, 404]);
+
+/**
+ * {@link CallerRecordReader}, with a refusal read as "not readable". Only a
+ * refusal: a throw carrying any other status, or none (a driver fault, an
+ * outage), is rethrown, so the tool answers the coded failure instead of
+ * telling the model that its caller's permissions hide a unit they may well
+ * read.
+ */
 async function readOrUndefined(
     read: CallerRecordReader,
     object: string,
@@ -1084,8 +1094,11 @@ async function readOrUndefined(
 ): Promise<Record<string, unknown> | undefined> {
     try {
         return await read(object, id, fields);
-    } catch {
-        return undefined;
+    } catch (err) {
+        const e = err as { status?: unknown; statusCode?: unknown } | null;
+        const status = typeof e?.status === 'number' ? e.status : e?.statusCode;
+        if (typeof status === 'number' && CALLER_READ_REFUSAL_STATUSES.has(status)) return undefined;
+        throw err;
     }
 }
 
