@@ -281,7 +281,8 @@ export function combineAuthLiveStatus(
   if (present.length <= 1) return present[0];
   return {
     label: present[0].label,
-    bannerText: present.map((statement) => `**${statement.label}.** ${statement.bannerText}`).join('\n\n'),
+    // The title on a line of its own: no stop to write after it, in any language.
+    bannerText: present.map((statement) => `**${statement.label}**\n\n${statement.bannerText}`).join('\n\n'),
     bannerSeverity: present.some((statement) => statement.bannerSeverity === 'warning') ? 'warning' : 'info',
   };
 }

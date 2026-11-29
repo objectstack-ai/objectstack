@@ -33,7 +33,7 @@ import {
 // same question. [#14157] The dev-admin seed no longer GATES on it (a
 // directory row is not a login); it still reads it to find the seed account
 // among existing users when re-arming the credential hint.
-import { isHumanUserRow, OPEN_POSTURE_VERIFICATION_OFF_WARNING } from './audience-posture.js';
+import { isHumanUserRow, OPEN_POSTURE_VERIFICATION_OFF_WARNING, resolveAudience } from './audience-posture.js';
 // [#14157] The dev-admin seed's own precondition — "does a login exist?".
 import { decideDevAdminSeedGate } from './dev-admin-seed-gate.js';
 import { localizationMailCurrencyResolver, withMailTenantCurrency } from './mail-tenant-currency.js';
@@ -2544,6 +2544,7 @@ export class AuthPlugin implements Plugin {
       declared: () => this.declaredAuthOptions,
       resolveDisableSignUp: (declared) => declaringManager.resolveDisableSignUp(declared),
       audiencePosture: () => declaringManager.getAudience().posture,
+      apiKeyMaxExpiryDays: () => declaringManager.resolveApiKeyLifecyclePolicy().maxExpiryDays,
     }, ctx.logger);
 
     const applySettings = async (): Promise<void> => {
@@ -3062,19 +3063,22 @@ export class AuthPlugin implements Plugin {
         //     ride whatever posture the coercion picked).
         //
         // Composition rule: the declaration carries only the keys the
-        // explicitly selected posture READS (the spec marks the siblings
+        // selected posture (stored, else declared) READS (the spec marks the siblings
         // "only read under" their postures). In particular, switching BACK to
         // `invite_only` sends `{ posture: 'invite_only' }` alone — leftover
         // text in the (hidden) domain-list field must never make CLOSING the
         // wall refusable, because that refusal would leave the previous, more
         // open posture ruling: the one direction that must not fail.
-        // Missing required siblings are NOT guessed: the patch goes out
-        // without them and `applyConfigPatch` refuses the merged result
-        // (standing config keeps ruling — refusing to OPEN fails closed).
+        // A required sibling neither stored nor declared is NOT guessed: the
+        // patch goes out without it and `applyConfigPatch` refuses the merged
+        // result (standing config keeps ruling — refusing to OPEN fails
+        // closed). One the deployment declares is what the page shows for it,
+        // so it rides the patch (below).
         // [#30312] No posture stored any more (cleared, or the namespace
         // restored) while an audience key had been: the declared audience comes
         // back whole, judged by the same merged-result validation. A sibling
-        // still stored without a posture is then IGNORED as below.
+        // still stored without a posture is then composed under the declared
+        // posture as below, or IGNORED where the deployment declares none.
         if (!isExplicit('audience_posture')) {
           const audienceRestoring = audienceKeys.filter(restoring);
           if (audienceRestoring.length > 0) {
@@ -3089,11 +3093,23 @@ export class AuthPlugin implements Plugin {
             }
           }
         }
+        // Composed as the page reads the trio: each key as stored, else as the
+        // deployment declares it (the declared defaults of
+        // auth-settings-declared-defaults.ts, through the same
+        // `resolveAudience`). Once one key is stored, the patch carries the
+        // other two as the page shows them, so a sibling saved under a
+        // declared posture, or a posture saved beside a declared sibling the
+        // console did not resend (it posts only the keys edited), runs as
+        // shown, or is refused by the merged-result validation, never stored
+        // without effect. A sibling stored where the deployment declares no
+        // audience has no posture to read it under and is IGNORED, as before:
+        // the manifest's `invite_only` is a console default, never guessed.
         if (audienceKeys.some((key) => isExplicit(key))) {
-          const rawPosture = values.audience_posture;
-          if (!isExplicit('audience_posture')) {
+          const declaredAudience = declared.audience === undefined ? undefined : resolveAudience(declared.audience);
+          const rawPosture = isExplicit('audience_posture') ? values.audience_posture : declaredAudience?.posture;
+          if (rawPosture === undefined) {
             ctx.logger.error(
-              '[auth] audience settings IGNORED — a domain list or permission set is declared without a posture. ' +
+              '[auth] audience settings IGNORED — a domain list or permission set is stored without a posture, and the deployment declares no audience. ' +
                 `The standing posture ('${this.authManager.getAudience().posture}') keeps ruling. ` +
                 `Set auth.audience_posture (or OS_AUTH_AUDIENCE_POSTURE) to one of: ${AUDIENCE_POSTURES.join(', ')}.`,
             );
@@ -3105,24 +3121,27 @@ export class AuthPlugin implements Plugin {
             );
           } else {
             const audience: AudienceConfig = { posture: rawPosture };
-            if (rawPosture === 'email_domain' && isExplicit('audience_allowed_email_domains')) {
-              const rawDomains = typeof values.audience_allowed_email_domains === 'string'
-                ? values.audience_allowed_email_domains
-                : '';
-              // Same textarea convention as `allowed_ip_ranges`: newline- or
-              // comma-separated. Entries are NOT filtered for shape here —
-              // a malformed domain must be refused loudly by the validator,
-              // never silently dropped from the allowlist it was typed into.
-              audience.allowedEmailDomains = rawDomains
-                .split(/[\n,]+/)
-                .map((d) => d.trim())
-                .filter(Boolean);
+            if (rawPosture === 'email_domain') {
+              if (isExplicit('audience_allowed_email_domains')) {
+                const rawDomains = typeof values.audience_allowed_email_domains === 'string'
+                  ? values.audience_allowed_email_domains
+                  : '';
+                // Same textarea convention as `allowed_ip_ranges`: newline- or
+                // comma-separated. Entries are NOT filtered for shape here —
+                // a malformed domain must be refused loudly by the validator,
+                // never silently dropped from the allowlist it was typed into.
+                audience.allowedEmailDomains = rawDomains
+                  .split(/[\n,]+/)
+                  .map((d) => d.trim())
+                  .filter(Boolean);
+              } else if (declaredAudience && declaredAudience.allowedEmailDomains.length > 0) {
+                audience.allowedEmailDomains = [...declaredAudience.allowedEmailDomains];
+              }
             }
-            if (
-              audiencePermitsSelfRegistration(rawPosture) &&
-              isExplicit('audience_self_registration_permission_set')
-            ) {
-              const set = asTrimmedString(values.audience_self_registration_permission_set);
+            if (audiencePermitsSelfRegistration(rawPosture)) {
+              const set = isExplicit('audience_self_registration_permission_set')
+                ? asTrimmedString(values.audience_self_registration_permission_set)
+                : declaredAudience?.selfRegistrationPermissionSet;
               if (set !== undefined) audience.selfRegistrationPermissionSet = set;
             }
             try {

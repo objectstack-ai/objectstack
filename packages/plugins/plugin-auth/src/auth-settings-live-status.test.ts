@@ -45,6 +45,7 @@ import {
   describeSignUpLiveStatus,
 } from './auth-settings-live-status.js';
 import { AUTH_SETTING_RESTORE } from './auth-settings-declared.js';
+import { AUTH_DECLARED_DEFAULTS, AUTH_KEYS_NOT_DECLARED } from './auth-settings-declared-defaults.js';
 
 const SECRET = 'test-secret-at-least-32-chars-long';
 const ADMIN = { enforced: true, permissions: ['manage_platform_settings'], userId: 'usr_admin' };
@@ -98,7 +99,9 @@ const boot = async (opts: {
   const manager = (ctx.registerService as any).mock.calls.find(([name]: [string]) => name === 'auth')?.[1] as AuthManager;
   await plugin.start(ctx);
   for (const handler of hooks.get('kernel:ready') ?? []) await handler();
-  return { settings, manager };
+  /** The `error` lines the plugin logged so far. */
+  const errors = () => ((ctx.logger as any).error.mock.calls as unknown[][]).map((call) => String(call[0]));
+  return { settings, manager, errors };
 };
 
 /** `GET /api/settings/auth` through the real settings route: the page's own read. */
@@ -461,6 +464,22 @@ describe('Setup → Authentication reads every declared auth key as it runs', ()
     expect(await settings.get('auth', 'lockout_threshold')).toMatchObject({ value: 5, source: 'default' });
   });
 
+  it('every auth key the settings pass restores is either stated or named as not stated, never both', () => {
+    const stated = Object.keys(AUTH_DECLARED_DEFAULTS);
+    const notStated = Object.keys(AUTH_KEYS_NOT_DECLARED);
+    expect(stated.filter((key) => notStated.includes(key))).toEqual([]);
+    expect([...stated, ...notStated].sort()).toEqual(Object.keys(AUTH_SETTING_RESTORE).sort());
+  });
+
+  it('the API-key default reads under the ceiling in force, a stored ceiling included', async () => {
+    const { settings, manager } = await boot({ declare: { apiKeyDefaultExpiryDays: 30 } });
+    expect(await settings.get('auth', 'api_key_default_expiry_days')).toMatchObject({ value: 30, source: 'default' });
+    await settings.setMany('auth', { api_key_max_expiry_days: 10 });
+    await vi.waitFor(() => expect(manager.resolveApiKeyLifecyclePolicy().maxExpiryDays).toBe(10));
+    expect(manager.resolveApiKeyLifecyclePolicy().defaultExpiryDays).toBe(10);
+    expect(await settings.get('auth', 'api_key_default_expiry_days')).toMatchObject({ value: 10, source: 'default' });
+  });
+
   it('a key a declaration makes visible is judged on save; CONTROL undeclared, it is hidden and not judged', async () => {
     // lockout_duration_minutes (1..1440) is visible only while lockout_threshold > 0.
     const declared = await boot({ declare: { lockoutThreshold: 5 } });
@@ -473,6 +492,84 @@ describe('Setup → Authentication reads every declared auth key as it runs', ()
     const control = await boot();
     await expect(control.settings.setMany('auth', { lockout_duration_minutes: 5000 })).resolves.toBeDefined();
     expect(await control.settings.get('auth', 'lockout_duration_minutes')).toMatchObject({ value: 5000, source: 'global' });
+  });
+});
+
+/**
+ * The audience trio is one declaration the manager replaces whole. The page
+ * reads each key as stored, else as declared, and the console posts only the
+ * keys an admin edited; the settings pass composes the audience from the
+ * three as the page reads them, so what the page then reads is what runs.
+ */
+describe('Setup → Authentication: an audience key saved under a declared audience runs as the page reads it', () => {
+  /** The trio as the page reads it, beside what the manager runs. */
+  const audienceRead = async (settings: SettingsService, manager: AuthManager) => {
+    const { page } = await readPage(settings);
+    const runs = manager.getAudience();
+    return {
+      page: {
+        posture: page.values.audience_posture?.value,
+        domains: page.values.audience_allowed_email_domains?.value ?? '',
+        set: page.values.audience_self_registration_permission_set?.value,
+      },
+      runs: { posture: runs.posture, domains: runs.allowedEmailDomains.join('\n'), set: runs.selfRegistrationPermissionSet },
+    };
+  };
+
+  it('(a) a shortened domain list saved alone under a declared email_domain takes effect', async () => {
+    const { settings, manager, errors } = await boot({
+      declare: {
+        audience: { posture: 'email_domain', allowedEmailDomains: ['acme.com', 'b.io'], selfRegistrationPermissionSet: 'member_default' },
+      },
+    });
+    // The console's patch: only the field edited.
+    await settings.setMany('auth', { audience_allowed_email_domains: 'acme.com' });
+    await vi.waitFor(() => expect(manager.getAudience().allowedEmailDomains).toEqual(['acme.com']));
+    const read = await audienceRead(settings, manager);
+    expect(read.page).toEqual({ posture: 'email_domain', domains: 'acme.com', set: 'member_default' });
+    expect(read.runs).toEqual(read.page);
+    expect(errors().filter((line) => line.includes('audience settings'))).toEqual([]);
+  });
+
+  it('(b) a switch to email_domain under a declared open, with the shown permission set unsent, takes effect', async () => {
+    const { settings, manager, errors } = await boot({
+      declare: { audience: { posture: 'open', selfRegistrationPermissionSet: 'member_default' } },
+    });
+    expect((await readPage(settings)).page.values.audience_self_registration_permission_set)
+      .toMatchObject({ value: 'member_default', source: 'default' });
+    await settings.setMany('auth', { audience_posture: 'email_domain', audience_allowed_email_domains: 'acme.com' });
+    await vi.waitFor(() => expect(manager.getAudience().posture).toBe('email_domain'));
+    const read = await audienceRead(settings, manager);
+    expect(read.page).toEqual({ posture: 'email_domain', domains: 'acme.com', set: 'member_default' });
+    expect(read.runs).toEqual(read.page);
+    expect(errors().filter((line) => line.includes('audience settings'))).toEqual([]);
+  });
+
+  it('the permission set saved alone under a declared open takes effect', async () => {
+    const { settings, manager } = await boot({
+      declare: { audience: { posture: 'open', selfRegistrationPermissionSet: 'member_default' } },
+    });
+    await settings.setMany('auth', { audience_self_registration_permission_set: 'member_extended' });
+    await vi.waitFor(() => expect(manager.getAudience().selfRegistrationPermissionSet).toBe('member_extended'));
+    const read = await audienceRead(settings, manager);
+    expect(read.runs).toEqual({ ...read.page, domains: '' });
+  });
+
+  it('CONTROL: nothing declared, a domain list saved alone is still ignored with no posture to read it under', async () => {
+    const { settings, manager, errors } = await boot();
+    await settings.setMany('auth', { audience_allowed_email_domains: 'acme.com' });
+    await vi.waitFor(() => expect(errors().some((line) => line.includes('without a posture'))).toBe(true));
+    expect(manager.getAudience().posture).toBe('invite_only');
+    expect((await readPage(settings)).page.values.audience_posture).toMatchObject({ value: 'invite_only', source: 'default' });
+  });
+
+  it('CONTROL: a posture saved under a declared open, with no domain list stored or declared, is refused and open keeps ruling', async () => {
+    const { settings, manager, errors } = await boot({
+      declare: { audience: { posture: 'open', selfRegistrationPermissionSet: 'member_default' } },
+    });
+    await settings.setMany('auth', { audience_posture: 'email_domain' });
+    await vi.waitFor(() => expect(errors().some((line) => line.includes('audience settings REFUSED'))).toBe(true));
+    expect(manager.getAudience().posture).toBe('open');
   });
 });
 
@@ -597,7 +694,7 @@ describe('combineAuthLiveStatus', () => {
     expect(combineAuthLiveStatus([undefined, undefined])).toBeUndefined();
     expect(combineAuthLiveStatus([undefined, b])).toBe(b);
     expect(combineAuthLiveStatus([a, b])).toEqual({
-      label: 'A', bannerText: '**A.** a.\n\n**B.** b.', bannerSeverity: 'warning',
+      label: 'A', bannerText: '**A**\n\na.\n\n**B**\n\nb.', bannerSeverity: 'warning',
     });
   });
 });

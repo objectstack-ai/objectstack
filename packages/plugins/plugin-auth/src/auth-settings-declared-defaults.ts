@@ -18,7 +18,13 @@
  *
  * Every key whose running value is taken from a value the deployment itself
  * states, each computed through the formula the running config answers with,
- * so the two cannot disagree. Measured key by key on a real `AuthPlugin`:
+ * so the two cannot disagree. The audience trio is one declaration the
+ * manager replaces whole: once any of the three is stored, the settings pass
+ * composes the patch from the three as the page reads them (stored, else
+ * this declared default, through the same `resolveAudience`), so a sibling
+ * saved alone under a declared posture, or a posture saved beside a declared
+ * sibling the console did not resend, runs as the page shows it or is
+ * refused (`auth-plugin.ts`, the audience block of the settings pass). Measured key by key on a real `AuthPlugin`:
  * with nothing declared each formula answers the manifest default (or nothing,
  * for a key with no manifest default), so a deployment that declares nothing
  * reads as before; with a declaration, the switch reads it.
@@ -33,6 +39,9 @@
  *    `emailAndPassword.requireEmailVerification` under the audience posture in
  *    force (`resolveEmailVerificationRequirement`) — on under `email_domain`,
  *    on under `open` unless declared `false`.
+ *  - `api_key_default_expiry_days`: the declared default under the ceiling in
+ *    force (a stored `api_key_max_expiry_days` included), as the signing door
+ *    clamps it (`AuthManager#resolveApiKeyLifecyclePolicy`).
  *  - The password, MFA, API-key, session, network and lockout keys, the
  *    membership policy and the audience trio: the declared option the manager
  *    reads, through the manager's own default and clamp where it has one
@@ -84,6 +93,8 @@ export interface AuthDeclaredDefaultFacts {
   resolveDisableSignUp(declared: boolean | undefined): boolean;
   /** The audience posture in force (`AuthManager.getAudience().posture`). */
   audiencePosture(): AudiencePosture;
+  /** The API-key ceiling in force (`AuthManager#resolveApiKeyLifecyclePolicy().maxExpiryDays`). */
+  apiKeyMaxExpiryDays(): number;
 }
 
 /** A non-empty list as the console's textarea holds it (one entry per line), else nothing declared. */
@@ -134,12 +145,12 @@ export const AUTH_DECLARED_DEFAULTS: Readonly<Record<string, (facts: AuthDeclare
     return isMfaRequirementLevel(declared) ? declared : undefined;
   },
   mfa_grace_period_days: (facts) => resolveMfaGracePeriodDays(facts.declared()),
-  // `AuthManager#resolveApiKeyLifecyclePolicy` (the ceiling rules the default too).
-  api_key_default_expiry_days: (facts) => {
-    const declared = facts.declared();
-    const max = apiKeyDays(declared.apiKeyMaxExpiryDays, API_KEY_MAX_EXPIRY_DAYS, 1);
-    return Math.min(max, apiKeyDays(declared.apiKeyDefaultExpiryDays, API_KEY_DEFAULT_EXPIRY_DAYS, 1));
-  },
+  // `AuthManager#resolveApiKeyLifecyclePolicy`: the ceiling in force rules the default too.
+  api_key_default_expiry_days: (facts) =>
+    Math.min(
+      facts.apiKeyMaxExpiryDays(),
+      apiKeyDays(facts.declared().apiKeyDefaultExpiryDays, API_KEY_DEFAULT_EXPIRY_DAYS, 1),
+    ),
   api_key_max_expiry_days: (facts) => apiKeyDays(facts.declared().apiKeyMaxExpiryDays, API_KEY_MAX_EXPIRY_DAYS, 1),
   api_key_inactivity_days: (facts) => apiKeyDays(facts.declared().apiKeyInactivityDays, API_KEY_INACTIVITY_DAYS, 0),
   // The auth instance's `session` block, seconds as days.
@@ -158,6 +169,22 @@ export const AUTH_DECLARED_DEFAULTS: Readonly<Record<string, (facts: AuthDeclare
   audience_allowed_email_domains: (facts) => asLines(resolveAudience(facts.declared().audience).allowedEmailDomains),
   audience_self_registration_permission_set: (facts) =>
     resolveAudience(facts.declared().audience).selfRegistrationPermissionSet,
+};
+
+/**
+ * The `AUTH_SETTING_RESTORE` keys deliberately left on the manifest default,
+ * each with the reason the module header gives. Together with
+ * {@link AUTH_DECLARED_DEFAULTS} they are every auth key the settings pass
+ * restores (pinned in `auth-settings-live-status.test.ts`), so a new auth
+ * setting is either stated or named here, never left out in silence.
+ */
+export const AUTH_KEYS_NOT_DECLARED: Readonly<Record<string, string>> = {
+  rate_limit_max: 'the auth library\'s per-path rules run, not one number',
+  rate_limit_window_seconds: 'the auth library\'s per-path rules run, not one number',
+  api_key_policy_started_at: 'recorded into the store by the first boot',
+  google_enabled: 'an intent toggle whose runtime default is the manifest default',
+  google_client_id: 'a declared credential outranks a saved one',
+  google_client_secret: 'a declared credential outranks a saved one, and a secret is never served',
 };
 
 function numberOrUndefined(value: unknown): number | undefined {
