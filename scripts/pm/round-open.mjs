@@ -86,6 +86,7 @@ import {
   seatTitleAccount,
   seatIntakeKeys,
   signedSeatId,
+  withSeatNumbers,
 } from './check-half-states.mjs';
 import { ghApi, readAllPages } from './gh-pages.mjs';
 
@@ -602,8 +603,8 @@ export function main(argv, deps = {}) {
 const SELF_TEST_BATTERIES = Object.freeze({
   // 3 → 4 (#35237 item 21c): the exported ROUND_RULE is stateless — no `g`, so repeated `.test()` answers the same.
   'the rule text: every phrase this file is built from is in the file that writes it': 4,
-  'readings 1 and 2: the newest stand-down brief, the newest seat-signed comment after it': 10,
-  'reading 3: the newest claim of this seat by another session, and a push on a lane branch': 12,
+  'readings 1 and 2: the newest stand-down brief, the newest seat-signed comment after it': 12,
+  'reading 3: the newest claim of this seat by another session, and a push on a lane branch': 15,
   'reading 4: the first closed lane card with a claim of this seat, timed by its session': 4,
   'the verdict: foreign, un-clocked-out and under a round yields; own, clocked-out or older does not; a gap is never clear': 8,
   'the CLI: usage, exits and the footer': 8,
@@ -695,6 +696,11 @@ export function selfTest() {
     const amark = c(`${sig(OTHER, ASEAT)}\n\n## Seated`, 30);
     t('⭐ reading 2 by lane AND account: the account seat reads its own signed comment; ⛔ account X\'s seat does not read account Y\'s, and seat 8 does not read either', [postReadings([BRIEF, amark], ASEAT).marker?.id, postReadings([BRIEF, amark], 'repo:objectstack@os-other').marker, postReadings([BRIEF, amark], 'repo:objectstack#8').marker, postReadings([BRIEF, c(`${sig(OTHER, ASEAT, 'os-other')}\n\n## Seated`, 20)], ASEAT).marker], [amark.id, null, null, null]);
     t('⭐ CONTROL — a `#8` comment keeps reading as seat 8\'s: ⛔ not as the account seat of the login that signed it', [postReadings([BRIEF, late], 'repo:objectstack#8').marker?.id, postReadings([BRIEF, late], ASEAT).marker], [late.id, null]);
+    // A retired number and the account seat it became (`seat-numbers.mjs`, read through `seatMarkOf`): seat 8's post is
+    // renamed in place, and what it signed as `#8` is still its own. An earlier holder's `#8` and a vacant `#3` are not.
+    const T8 = [{ lane: 'repo:objectstack', number: 8, account: 'os-mickey' }];
+    t('⭐ a renamed seat is ONE seat under both spellings: `--seat LANE#8` and the numbered post title name the account seat once the table carries the number — ⛔ a number with no row stays numbered', withSeatNumbers(T8, () => [parseSeat('repo:objectstack#8')?.name, parseSeat(ASEAT)?.name, seatOfPostTitle(POST.title), parseSeat('repo:objectstack#3')?.name, seatOfPostTitle('[PM seat] repo:objectstack · seat 3 — 🟢 os-mickey')]), [ASEAT, ASEAT, ASEAT, 'repo:objectstack#3', 'repo:objectstack#3']);
+    t('⭐ reading 2 after a rename: the account seat reads the comment it signed as `#8`; ⛔ an EARLIER holder\'s `#8` comment and a vacant `#3` comment by the same account are not its own — and with no row the old comment is not read at all', [withSeatNumbers(T8, () => postReadings([BRIEF, late], ASEAT).marker?.id), withSeatNumbers(T8, () => postReadings([BRIEF, c(`${sig(OTHER, 'repo:objectstack#8', 'os-old')}\n\n## Seated`, 20)], ASEAT).marker), withSeatNumbers(T8, () => postReadings([BRIEF, c(`${sig(OTHER, 'repo:objectstack#3')}\n\n## Seated`, 20)], ASEAT).marker), withSeatNumbers([], () => postReadings([BRIEF, late], ASEAT).marker)], [late.id, null, null, null]);
   }
 
   battery('reading 3: the newest claim of this seat by another session, and a push on a lane branch');
@@ -705,6 +711,17 @@ export function selfTest() {
     t('⭐ CONTROL — reading 3 by lane AND mark: a `#8` claim by another session is seat 8\'s activity and ⛔ not the account seat\'s; the account seat\'s claim is its own and ⛔ not seat 8\'s nor another account\'s', [claimReadings([claim(OTHER, 30)], 'repo:objectstack#8', own).foreign?.created_at, claimReadings([claim(OTHER, 30)], 'repo:objectstack@os-mickey', own).foreign ?? null, claimReadings([claim(OTHER, 20, 'repo:objectstack@os-mickey')], 'repo:objectstack@os-mickey', own).foreign?.created_at, claimReadings([claim(OTHER, 20, 'repo:objectstack@os-mickey')], 'repo:objectstack#8', own).foreign ?? null, claimReadings([claim(OTHER, 20, 'repo:objectstack@os-mickey')], 'repo:objectstack@os-other', own).foreign ?? null], [ago(30), null, ago(20), null, null]);
     const cr = claimReadings([claim(OTHER, 30), claim(ME, 10), claim(OTHER, 5, 'repo:objectstack#3')], 'repo:objectstack#8', own);
     t('⭐ the newest claim of THIS seat by ANOTHER session — the own session\'s and another seat\'s are not it', cr.foreign?.created_at, ago(30));
+    // The mutex after a rename: a second session of the renamed seat still claims as `#8`, and the seat must see it.
+    const T8 = [{ lane: 'repo:objectstack', number: 8, account: 'os-mickey' }];
+    const ASEAT = 'repo:objectstack@os-mickey';
+    const oldHolder = c(`${sig(OTHER, 'repo:objectstack#8', 'os-old')}\n\nClaim: PM loop round 1\nSession: \`${OTHER}\`\nSeat: \`repo:objectstack#8\``, 30);
+    t('⭐ a claim\'s seat after a rename: `Seat: LANE#8` signed by the renamed account is the account seat\'s, from the line or the signature; ⛔ signed by an earlier holder, or by nobody, it stays seat 8\'s', withSeatNumbers(T8, () => [claimSeat(claim(OTHER, 5).body), claimSeat(`${sig(OTHER)}\n\nClaim: x`), claimSeat(oldHolder.body), claimSeat('Claim: x\nSeat: `repo:objectstack#8`')]), [ASEAT, ASEAT, 'repo:objectstack#8', 'repo:objectstack#8']);
+    t('⭐ reading 3 after a rename: another session\'s `#8` claim signed by the renamed account is the account seat\'s activity; ⛔ an earlier holder\'s `#8` claim and a vacant `#3` claim are not', withSeatNumbers(T8, () => [claimReadings([claim(OTHER, 30)], ASEAT, own).foreign?.created_at, claimReadings([oldHolder], ASEAT, own).foreign ?? null, claimReadings([claim(OTHER, 30, 'repo:objectstack#3')], ASEAT, own).foreign ?? null]), [ago(30), null, null]);
+    const RENAMED = { ...POST, title: '[PM seat] repo:objectstack@os-mickey — 🟢 os-mickey · area:fleet (p1/p2)' };
+    const second = card(['pm:dispatched', 'area:fleet'], 20);
+    const fxr = { issues: [RENAMED, second], comments: { 37865: [], [second.number]: [claim(OTHER, 20)] } };
+    const asRenamed = () => { const r = readMutex({ repo: REPO, seat: parseSeat(ASEAT), session: ME, own: [], post: null, intake: null, nowMs: NOW, get: fixtureGet(fxr, REPO), lsRemote: () => ({ ok: true, value: [] }) }); return r.prerequisite ? 'prerequisite' : mutexVerdict({ activities: r.activities, own: r.own, briefAt: r.briefAt, nowMs: NOW, gaps: r.gaps }).exit; };
+    t('⭐ THE MUTEX AFTER A RENAME — a second session of the renamed seat, still claiming as `#8`: YIELD with the row; with no row the same board reads CLEAR, which is the defect the table closes', [withSeatNumbers(T8, asRenamed), withSeatNumbers([], asRenamed)], [EXIT_YIELD, EXIT_CLEAR]);
     const live = card(['pm:dispatched', 'area:fleet'], 20);
     const off = card(['pm:dispatched', 'area:ui'], 20);
     const fx = { issues: [POST, live, off], comments: { 37865: [], [live.number]: [claim(OTHER, 20)], [off.number]: [claim(OTHER, 15)] } };

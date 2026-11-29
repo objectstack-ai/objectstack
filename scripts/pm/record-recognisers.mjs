@@ -153,7 +153,7 @@ import { quoteLine, readClause2Line } from './clause2-line.mjs';
 // A mailbox message's `To:` line names a SEAT, spelled as the mailbox opener spells a seat — its
 // `seatKey`, imported, ⛔ never a second seat shape. That file imports nothing of this graph's
 // top-level-await half (only the relay validator and `gh-pages.mjs`), so the edge adds no cycle.
-import { MAILBOX_LABEL, isL2ReviewLane, L2_REVIEW_LANE_WORDS, mailboxBody, mailboxOwner, seatKey } from './mailbox-open.mjs';
+import { MAILBOX_LABEL, isL2ReviewLane, L2_REVIEW_LANE_WORDS, mailboxBody, mailboxOwner, SEAT_ACCOUNT_SOURCE, seatKey } from './mailbox-open.mjs';
 // Who may ring a mailbox: the relay's identity (`RELAY_COMMENT_AUTHOR`, the op table's — that file is already
 // in this graph through `mailbox-open.mjs`) and the maintainers (`GOVERNED_APPROVERS`), judged by the queue
 // guard's own author predicate, ⛔ never a second list of logins. The guard imports nothing of this graph at
@@ -2929,7 +2929,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '⭐ the card-thread delegate: the session an open claim names on its `Thread session:` line joins the roster of the seat that signed it — one spelling, dropped when released, superseded or closed': 17,
   '⭐ the signature line: the reader reads LANE#N · ACCOUNT · SESSION exactly, and one leading signature changes no first-line reading': 22,
   // Readers first: every writer's default is still `#N`.
-  '⭐ the seat mark: `LANE@ACCOUNT` reads beside `LANE#N` (ruling record 7249169754) — a seat is its lane AND its mark, and neither mark reads as the other': 16,
+  '⭐ the seat mark: `LANE@ACCOUNT` reads beside `LANE#N` (ruling record 7249169754) — a seat is its lane AND its mark, and neither mark reads as the other': 21,
   '⭐ the `Contract-review-claim:` line — session, FULL head, time; lapses on a moved head or after two hours; the earliest live claim holds': 24,
   '⭐ the `Contract-review-hold:` line — session, head, reason, until; a new head clears it; at 24 hours it reads overdue and still holds': 23,
   // The tie relation: the cards a fold's equal closing keywords deliver, for the `--land` dogfood gate, which reads
@@ -3872,6 +3872,18 @@ export async function selfTest() {
     t('⭐ the roster keys each post by the seat its signature names: the account seat lists its session under `LANE@account`, the numbered seat under `LANE#1`', J([...roster.seats.keys()].sort()) === J(['repo:objectstack#1', 'repo:objectstack@os-bill']) && knock('repo:objectstack@os-bill', 'os-bill', S_NEW).state === 'listed' && knock('repo:objectstack@os-bill', 'os-bill', S_NEW).seat === 'repo:objectstack@os-bill');
     t('⭐ CONTROL — seat 1\'s `#1` record still reads as seat 1\'s: its session is listed by `repo:objectstack#1` alone, and ⛔ not by the account seat of the same lane', knock('repo:objectstack#1', 'os-elon', S_OLD).state === 'listed' && knock('repo:objectstack#1', 'os-elon', S_OLD).seat === 'repo:objectstack#1' && roster.seats.get('repo:objectstack@os-bill').has(S_OLD) === false);
     t('⛔ account X\'s knock is never read as account Y\'s seat: os-elon signing `@os-bill` is no signature at all, and os-elon\'s OWN account seat — a different seat of the same lane — lists nothing', knock('repo:objectstack@os-bill', 'os-elon', S_NEW).reason?.includes('opens with no seat signature line') === true && knock('repo:objectstack@os-elon', 'os-elon', S_NEW).reason?.includes('repo:objectstack@os-elon lists no session') === true);
+    // A retired number and the account seat it became (`seat-numbers.mjs`): os-bill's post was seat 5 before its rename.
+    const T5 = [{ lane: 'repo:objectstack', number: 5, account: 'os-bill' }];
+    const S_MB = 'session_01MailboxOpenedAsFiveCc';
+    const S_EARLIER = 'session_01EarlierHolderOfFiveDd';
+    const BOX = (number, seat, login, session) => ({ number, state: 'open', labels: [{ name: MAILBOX_LABEL }], head: { ref: 'claude/project-thread-x' }, body: mailboxBody({ seat, login, session }) });
+    const renamed = () => seatSessionRoster({ posts: [POST(35217, '[PM seat] repo:objectstack@os-bill — 🟢 os-bill', `${SIGN('repo:objectstack@os-bill', 'os-bill', S_NEW)}\n`)], mailboxes: [BOX(35300, 'repo:objectstack#5', 'os-bill', S_MB), BOX(35301, 'repo:objectstack#5', 'os-old', S_EARLIER)] });
+    const knockOn = (r, seat, account, session) => readMailboxComment(DB_ROW(`${SIGN(seat, account, session)}\n${MSG('Notify: landed · #28562', 'repo:objectstack#1')}`), r).signature;
+    t('⭐ after a rename ONE key lists the seat\'s sessions: its post, signed by account, and the mailbox it opened as seat 5 — so a knock it still signs `#5` reads listed, as the account seat\'s', hs.withSeatNumbers(T5, () => { const r = renamed(); const k = knockOn(r, 'repo:objectstack#5', 'os-bill', S_MB); return J([...r.seats.get('repo:objectstack@os-bill').keys()].sort()) === J([S_NEW, S_MB].sort()) && k.state === 'listed' && k.seat === 'repo:objectstack@os-bill' && k.via === 'mailbox opening #35300'; }));
+    t('⛔ …an EARLIER holder\'s seat-5 mailbox lists under the numbered seat, never the account\'s: its session is no session of the renamed seat, and its knock is seat 5\'s', hs.withSeatNumbers(T5, () => { const r = renamed(); const k = knockOn(r, 'repo:objectstack#5', 'os-old', S_EARLIER); return r.seats.get('repo:objectstack@os-bill').has(S_EARLIER) === false && J([...r.seats.get('repo:objectstack#5').keys()]) === J([S_EARLIER]) && k.state === 'listed' && k.seat === 'repo:objectstack#5'; }));
+    t('⭐ CONTROL — with no row the two spellings are two seats, as before the table: the mailbox opened as seat 5 lists under `#5`, and the account seat does not list its session', hs.withSeatNumbers([], () => { const r = renamed(); return J([...r.seats.get('repo:objectstack@os-bill').keys()]) === J([S_NEW]) && r.seats.get('repo:objectstack#5').has(S_MB); }));
+    t('a hand-off naming a retired number names the account seat it became — the name alone decides, and a number with no row is named as written', J([hs.withSeatNumbers(T5, () => HO('repo:objectstack#5').to), hs.withSeatNumbers(T5, () => HO('repo:objectstack#1').to), hs.withSeatNumbers([], () => HO('repo:objectstack#5').to)]) === J(['repo:objectstack@os-bill', 'repo:objectstack#1', 'repo:objectstack#5']));
+    t('N3 — one account pattern: the opener\'s `SEAT_ACCOUNT_SOURCE` (a literal there: that file cannot import the grammar\'s home) is the signature\'s account pattern in lower case, and the hand-off mark is built from the grammar\'s own', SEAT_ACCOUNT_SOURCE === hs.SIGNATURE_ACCOUNT_SOURCE.replaceAll('A-Za-z0-9', 'a-z0-9') && hs.SIGNATURE_ACCOUNT_SOURCE.includes('A-Za-z0-9') && HANDOFF_SEAT_MARK.includes(hs.SIGNATURE_ACCOUNT_SOURCE));
   }
 
   // -- #18042: the copyable record TEMPLATE ----------------------------------

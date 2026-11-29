@@ -610,7 +610,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the close plan: comment then close, then the delete of a claude/mailbox-* head, judged by the validator': 7,
   'whose mailbox a pull is: the seat on the body line or the head, a legacy login, neither': 8,
   "finding a seat's open mailbox: by seat, never by login": 10,
-  'a seat named by its account: `LANE@ACCOUNT` is its own key and slug beside `LANE#N` (ruling record 7249169754)': 9,
+  'a seat named by its account: `LANE@ACCOUNT` is its own key and slug beside `LANE#N` (ruling record 7249169754)': 11,
   'refusing to close what is not an open mailbox': 4,
   'the ledger exclusion and the footer': 4,
   'the CLI: dry run prints the actions file and sends nothing': 8,
@@ -749,6 +749,8 @@ async function selfTest() {
   const BOXES = [opened('repo:objectstack@os-bill', 'os-bill', 21), opened('repo:objectstack#1', 'os-elon', 22)];
   t('⭐ found by lane AND account: os-bill\'s seat finds its own mailbox, and neither another account\'s seat of the lane nor a numbered seat finds it', [openMailboxesOf(BOXES, seatKey('repo:objectstack@os-bill')).map((x) => x.number), openMailboxesOf(BOXES, seatKey('repo:objectstack@os-elon')).length, openMailboxesOf(BOXES, seatKey('repo:objectstack#5')).length, openMailboxesOf([pr({ head: { ref: ACC.branch } })], seatKey('repo:objectstack@os-bill')).length], [[21], 0, 0, 1]);
   t('⭐ CONTROL — vacant seat 1\'s `#1` mailbox still reads as seat 1\'s, whoever opened it: found by `repo:objectstack#1` (and the bare lane), ⛔ not by the account seat of the login on it', [openMailboxesOf(BOXES, seatKey('repo:objectstack#1')).map((x) => x.number), openMailboxesOf(BOXES, seatKey('repo:objectstack')).map((x) => x.number), openMailboxesOf(BOXES, seatKey('repo:objectstack@os-elon')).length, mailboxOwner(BOXES[1]).seat], [[22], [22], 0, 'repo:objectstack#1']);
+  t('N4 — `review` and `l2-review` are ONE lane: an account seat written under either word is the one key `l2-review@account`, with one slug, and finds one mailbox; a NUMBERED seat keeps the word it was written with', [seatKey('Review@OS-Bill'), seatKey('l2-review@os-bill'), openMailboxesOf([opened('l2-review@os-bill', 'os-bill', 31)], seatKey('review@os-bill')).map((x) => x.number), seatKey('review#2')?.key, seatKey('l2-review#2')?.key], [{ key: 'l2-review@os-bill', slug: 'l2-review_os-bill-0', account: 'os-bill' }, { key: 'l2-review@os-bill', slug: 'l2-review_os-bill-0', account: 'os-bill' }, [31], 'review#2', 'l2-review#2']);
+  t('⛔ N5 — a head-only mailbox whose slug is account Y\'s seat under login X names login X and NO seat, as the body line does; under its own login (any case), and for a numbered slug under any login, the head reads as before', [mailboxOwner(pr({ body: '', head: { ref: 'mailbox/os-elon/repo-objectstack_os-bill-0' } })), mailboxOwner(pr({ body: '', head: { ref: 'mailbox/OS-Bill/repo-objectstack_os-bill-0' } })), mailboxOwner(pr({ body: '', head: { ref: 'mailbox/os-elon/repo-objectstack-5' } }))], [{ seat: null, slug: null, login: 'os-elon' }, { seat: null, slug: 'repo-objectstack_os-bill-0', login: 'OS-Bill' }, { seat: null, slug: 'repo-objectstack-5', login: 'os-elon' }]);
 
   battery('refusing to close what is not an open mailbox');
   t('an open pm:mailbox PR may be closed', closeRefusal(pr({}), 1), null);

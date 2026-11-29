@@ -110,6 +110,7 @@ import {
   seatNameId,
   signedSeatId,
   subIssueParentPath,
+  withSeatNumbers,
 } from './check-half-states.mjs';
 import { ghApi, readAllPages } from './gh-pages.mjs';
 
@@ -689,7 +690,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   "p3: an area's close-out after every p2 of that item; an epic's children keep their child order": 7,
   'Blocked-by: an open target holds, a closed-unmerged PR holds, a merged PR and a closed issue release, cross-repo is read': 7,
   'the same-grade order and the epic child order': 5,
-  'the candidate definition: label reasons, claims and the triage audit': 12,
+  'the candidate definition: label reasons, claims and the triage audit': 14,
   'the walk: every page, the count checked, the limit and --why': 11,
   'the CLI: usage, exits and the footer': 14,
 });
@@ -871,6 +872,11 @@ export async function selfTest() {
     t('⭐ a claim signed `LANE@ACCOUNT` reads as that account\'s seat: already yours for it, another seat\'s for everyone else', [claimReason([claim(ACC)], parseSeat('repo:objectstack@os-bill')), claimReason([claim(ACC)], parseSeat('repo:objectstack@OS-Bill')), claimReason([claim(ACC)], parseSeat('repo:objectstack#5'))], ['Claim: by this seat (repo:objectstack@os-bill) — already yours, not a new pick', 'Claim: by this seat (repo:objectstack@os-bill) — already yours, not a new pick', 'Claim: by repo:objectstack@os-bill']);
     t('⛔ account X\'s claim is not read as account Y\'s seat of the same lane — and X signing Y\'s seat is no signature at all', [claimReason([claim(ACC)], parseSeat('repo:objectstack@os-warren')), claimReason([claim('repo:objectstack@os-bill · os-warren · session_01ABCDEFGH')], parseSeat('repo:objectstack@os-bill'))], ['Claim: by repo:objectstack@os-bill', 'Claim: (unsigned) — another session holds it unless the claim names you']);
     t('⭐ CONTROL — a `#1` claim by a vacant seat still reads as seat 1\'s: ⛔ not as the account seat of the login on it, nor of any other account', [claimReason([claim(SIG)], parseSeat('repo:objectstack@os-warren')), claimReason([claim(SIG)], parseSeat('repo:objectstack@os-bill')), claimReason([claim(SIG)], parseSeat('repo:objectstack#1'))], ['Claim: by repo:objectstack#1', 'Claim: by repo:objectstack#1', 'Claim: by this seat (repo:objectstack#1) — already yours, not a new pick']);
+    // A retired number and the account seat it became (`seat-numbers.mjs`): seat 5's post is renamed to os-bill's.
+    const T5 = [{ lane: 'repo:objectstack', number: 5, account: 'os-bill' }];
+    const OLD5 = 'repo:objectstack#5 · os-bill · session_01ABCDEFGH';
+    t('⭐ after a rename the seat\'s old `#5` claim, signed by its account, is already its own — under `--seat LANE@ACCOUNT` and under the old `--seat LANE#5` alike', withSeatNumbers(T5, () => [claimReason([claim(OLD5)], parseSeat('repo:objectstack@os-bill')), claimReason([claim(ACC)], parseSeat('repo:objectstack#5'))]), ['Claim: by this seat (repo:objectstack@os-bill) — already yours, not a new pick', 'Claim: by this seat (repo:objectstack@os-bill) — already yours, not a new pick']);
+    t('⛔ …an EARLIER holder\'s `#5` claim is not the renamed account\'s, a vacant seat\'s `#1` claim is no account\'s, and with no row the old claim is the numbered seat\'s', [withSeatNumbers(T5, () => claimReason([claim('repo:objectstack#5 · os-old · session_01ABCDEFGH')], parseSeat('repo:objectstack@os-bill'))), withSeatNumbers(T5, () => claimReason([claim('repo:objectstack#1 · os-bill · session_01ABCDEFGH')], parseSeat('repo:objectstack@os-bill'))), withSeatNumbers([], () => claimReason([claim(OLD5)], parseSeat('repo:objectstack@os-bill')))], ['Claim: by repo:objectstack#5', 'Claim: by repo:objectstack#1', 'Claim: by repo:objectstack#5']);
     const fleetCard = card(['area:ux', 'priority:p2'], { user: APP });
     const r = await run({ issues: [fleetCard], comments: { [fleetCard.number]: [{ body: 'just a note' }] } });
     t('⭐ a fleet card with no triage audit record is not a candidate', r.others[0]?.reasons, ['no triage audit — knock triage']);
