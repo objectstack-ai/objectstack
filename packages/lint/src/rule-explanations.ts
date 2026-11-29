@@ -1566,9 +1566,8 @@ const HOOK_BODY_CAPABILITY_UNDECLARED_EXPLANATION: RuleExplanation = {
     BODY_GATES_READING,
     'To fix it, add the token the message names to the hook\'s `body.capabilities`, or remove the call. A hook ' +
       'body is never granted `email.send`, because a message cannot be taken back if the write that runs the ' +
-      'hook rolls back: remove the `ctx.email.send` call and send the mail from an action, a job or a flow. A ' +
-      'hook the build lowered from an inline `handler` is reported at `handler`: the build grants it only the ' +
-      'tokens it infers from the handler\'s calls, so write the hook\'s `body` with the grant instead.',
+      'hook rolls back: remove the `ctx.email.send` call and send the mail from an action, a job or a flow. ' +
+      'Only a body the author wrote is judged: a hook body the build lowered from an inline `handler` is not.',
   ],
 };
 

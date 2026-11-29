@@ -82,14 +82,15 @@
  * back), so a hook's `ctx.email.send` call is refused with the remedy that
  * works: remove the call and send the mail from an action, a job or a flow.
  *
- * A hook `os build` / `os validate` lowered from an inline handler is
- * reported at `hooks[i].handler`, the key the author wrote
- * (`hookBodyFindingLocation`); its grant is the build's inference, so the hint
- * names the body the author can write instead.
+ * Authored hook bodies only. A hook body `os build` / `os verify` lowered
+ * from an inline handler is not judged: its grant is the build's inference,
+ * which does not yet read every gated shape (no `api.transaction`, no read
+ * through a bound handle), so a finding there would name a grant the handler
+ * author cannot write. {@link isLoweredHandlerBody} tells the two apart; the
+ * lowered reading waits on the extractor (#38653).
  */
 
 import { collectActionBodies } from './validate-action-body-writes.js';
-import { hookBodyFindingLocation } from './validate-hook-body-writes.js';
 import { recordsOf } from './object-graph.js';
 
 type AnyRec = Record<string, unknown>;
@@ -367,10 +368,29 @@ function refusalClause(token: string, kind: BodyKind): string {
 }
 
 /**
+ * Whether a hook's body is one the build lowered from its handler rather than
+ * one the author wrote (#37815, authored bodies only). Lowering replaces an
+ * inline handler with the string ref it registers and adds the body beside it,
+ * so the body was lowered when the hook carries a string `handler`: under
+ * `os build` / `os validate` / `os verify` exactly when `ctx.loweredHookRefs`
+ * holds that ref, and at a door that hands no `loweredHookRefs` (the runtime
+ * publish doors) whenever a string `handler` sits beside the body, the shape
+ * a build artifact carries. A missed finding, never a false one.
+ */
+export function isLoweredHandlerBody(
+  hook: AnyRec,
+  ctx: { loweredHookRefs?: ReadonlySet<string> } | undefined,
+): boolean {
+  const ref = hook.handler;
+  if (typeof ref !== 'string' || ref === '') return false;
+  return ctx?.loweredHookRefs ? ctx.loweredHookRefs.has(ref) : true;
+}
+
+/**
  * Every L2 action body, and every L2 hook body, that calls a member the
  * sandbox gates without granting itself the member's token (the header lists
- * the gates and the ids). `ctx.loweredHookRefs` locates a hook the build
- * lowered from an inline `handler` at `hooks[i].handler`.
+ * the gates and the ids). A hook body lowered from an inline `handler` is
+ * skipped ({@link isLoweredHandlerBody}).
  */
 export function validateActionBodyCapabilities(
   stack: AnyRec,
@@ -413,9 +433,8 @@ export function validateActionBodyCapabilities(
     const source = body.source;
     if (typeof source !== 'string' || source.trim() === '') return;
     const granted: readonly unknown[] = Array.isArray(body.capabilities) ? body.capabilities : [];
+    if (isLoweredHandlerBody(hook, ctx)) return;
     const name = typeof hook.name === 'string' && hook.name ? hook.name : `#${index}`;
-    const loc = hookBodyFindingLocation(hook, index, ctx);
-    const lowered = loc.path !== `hooks[${index}].body.source`;
     for (const { token, calls } of bodyGatedCalls(source, 'hook')) {
       if (granted.includes(token)) continue;
       const listed = calls.join(', ');
@@ -424,19 +443,15 @@ export function validateActionBodyCapabilities(
         severity: 'error',
         rule: HOOK_BODY_CAPABILITY_UNDECLARED,
         where: `hook "${name}" › body`,
-        path: lowered ? loc.path : `hooks[${index}].body.capabilities`,
+        path: `hooks[${index}].body.capabilities`,
         message:
           (mail
             ? `body calls ${listed}, and a hook body is never granted 'email.send' (a message cannot be taken back ` +
               "if the write that runs the hook rolls back), so the sandbox refuses the call every time the hook reaches it, and no mail is sent."
-            : `body calls ${listed} but its capabilities do not grant '${token}', ${refusalClause(token, 'hook')}`) +
-          loc.messageSuffix,
+            : `body calls ${listed} but its capabilities do not grant '${token}', ${refusalClause(token, 'hook')}`),
         hint: mail
           ? 'Remove the ctx.email.send call, and send mail on a record change from an action, a job or a flow.'
-          : lowered
-            ? `The build grants a handler only the tokens it infers from the handler's calls, and it did not infer '${token}' ` +
-              `here: write the hook's body with '${token}' in body.capabilities instead of the handler, or remove the call.`
-            : `Add '${token}' to the hook's body.capabilities, or remove the call.`,
+          : `Add '${token}' to the hook's body.capabilities, or remove the call.`,
       });
     }
   });

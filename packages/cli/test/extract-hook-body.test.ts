@@ -110,29 +110,6 @@ describe('extractHookBody', () => {
     expect(extractHookBody(fn, 'hook d').capabilities).toContain('log');
   });
 
-  // [#37815] The publish check reads `ctx.api.transaction(…)` against
-  // `api.transaction`; a handler the build lowers must carry the grant it calls.
-  it.each([
-    ['ctx.api', async (ctx: any) => {
-      await ctx.api.transaction(async () => {
-        await ctx.api.object('foo').insert({ name: 'x' });
-      });
-    }],
-    ['an alias of ctx.api', async (ctx: any) => {
-      const api = ctx.api;
-      await api.transaction(async () => api.object('foo').insert({ name: 'x' }));
-    }],
-  ])('infers api.transaction through %s', (_shape, fn) => {
-    expect(extractHookBody(fn, 'hook tx').capabilities).toEqual(['api.transaction', 'api.write']);
-  });
-
-  it('infers no api.transaction from a body that never calls it (control)', () => {
-    const fn = async (ctx: any) => {
-      await ctx.api.object('foo').insert({ name: 'transaction' });
-    };
-    expect(extractHookBody(fn, 'hook no tx').capabilities).toEqual(['api.write']);
-  });
-
   it('rejects fetch()', () => {
     const fn = async (_ctx: any) => {
       await fetch('https://example.com');

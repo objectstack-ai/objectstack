@@ -17,6 +17,7 @@ import {
   SANDBOX_CAPABILITY_GATES,
   SANDBOX_LOG_LEVELS,
   bodyGatedCalls,
+  isLoweredHandlerBody,
   validateActionBodyCapabilities,
 } from './validate-action-body-capabilities.js';
 import { runAuthoringRules } from './authoring-rules.js';
@@ -146,14 +147,40 @@ describe('arm (a): a hook body is judged like an action body (#37815)', () => {
     }
   });
 
-  it('a hook the build lowered from a handler is reported at handler, with the remedy the author can write', () => {
-    // A read through a bound handle: a shape the build's inference does not read.
-    const source = "const repo = ctx.api.object('cb_ticket');\nreturn repo.findOne({});";
-    const lowered = { ...hook(source, []), handler: 'cb_stamp_fn' };
-    const fs = validateActionBodyCapabilities({ hooks: [lowered] }, { loweredHookRefs: new Set(['cb_stamp_fn']) });
-    expect(fs.map((f) => [f.rule, f.path])).toEqual([[HOOK_BODY_CAPABILITY_UNDECLARED, 'hooks[0].handler']]);
-    expect(fs[0].message).toContain('lowered from the inline handler');
-    expect(fs[0].hint).toContain("write the hook's body with 'api.read'");
+  describe('authored hook bodies only: a body lowered from a handler is not judged (#37815 route C)', () => {
+    // A read through a bound handle: a shape the build's inference does not read (#38653).
+    const READ = "const repo = ctx.api.object('cb_ticket');\nreturn repo.findOne({});";
+    const lowered = { ...hook(READ, []), handler: 'cb_stamp_fn' };
+
+    it('an authored body with the call is refused', () => {
+      const fs = validateActionBodyCapabilities({ hooks: [hook(READ, [])] }, { loweredHookRefs: new Set(['cb_stamp_fn']) });
+      expect(fs.map((f) => [f.rule, f.path])).toEqual([[HOOK_BODY_CAPABILITY_UNDECLARED, 'hooks[0].body.capabilities']]);
+      expect(fs[0].message).toContain("'api.read'");
+    });
+
+    it('the same body lowered by os build / os validate / os verify is not judged', () => {
+      expect(isLoweredHandlerBody(lowered, { loweredHookRefs: new Set(['cb_stamp_fn']) })).toBe(true);
+      expect(validateActionBodyCapabilities({ hooks: [lowered] }, { loweredHookRefs: new Set(['cb_stamp_fn']) })).toEqual([]);
+      const stack = { objects: [TICKET], hooks: [lowered] };
+      for (const command of ['validate', 'build', 'lint'] as const) {
+        const run = { normalized: stack, parsed: stack, loweredHookRefs: new Set(['cb_stamp_fn']) };
+        expect(ofRule(runAuthoringRules(command, run), HOOK_BODY_CAPABILITY_UNDECLARED), command).toEqual([]);
+      }
+    });
+
+    it('a string handler the build did not lower leaves the authored body judged', () => {
+      const fs = validateActionBodyCapabilities({ hooks: [lowered] }, { loweredHookRefs: new Set(['other_fn']) });
+      expect(fs.map((f) => f.path)).toEqual(['hooks[0].body.capabilities']);
+    });
+
+    it('the save door, which hands no lowered refs, does not judge a build artifact’s lowered body', () => {
+      const artifact = runRuntimeAuthoringRules({ type: 'hook', item: lowered, context: { objects: [TICKET] } });
+      expect(ofRule(artifact.errors, HOOK_BODY_CAPABILITY_UNDECLARED)).toEqual([]);
+      const authored = runRuntimeAuthoringRules({ type: 'hook', item: hook(READ, []), context: { objects: [TICKET] } });
+      expect(ofRule(authored.errors, HOOK_BODY_CAPABILITY_UNDECLARED).map((e) => e.path)).toEqual([
+        'hooks[0].body.capabilities',
+      ]);
+    });
   });
 
   it('a hook body’s ctx.email.send is refused with the remedy that works: no grant can fix it', () => {
