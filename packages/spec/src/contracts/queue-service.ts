@@ -92,6 +92,33 @@ export interface QueueMessage<T = unknown> {
  */
 export type QueueHandler<T = unknown> = (message: QueueMessage<T>) => Promise<void>;
 
+/**
+ * What a batch handler answers for ONE message of its batch: `ok: true`
+ * settles it as delivered; `ok: false` takes it down the path a throwing
+ * {@link QueueHandler} takes — another attempt on its backoff, or the
+ * dead-letter state once its attempts are spent — with `error` as its
+ * recorded failure. Each message is settled by its own outcome, so one that
+ * fails never fails its neighbours.
+ */
+export type QueueBatchOutcome = { ok: true } | { ok: false; error: unknown };
+
+/**
+ * Handler function for a batch of messages from one queue
+ * ({@link IQueueService.subscribeBatch}). It answers exactly one outcome per
+ * message, in the order the messages were handed. A handler that throws, or
+ * answers a different number of outcomes, fails every message of the batch.
+ */
+export type QueueBatchHandler<T = unknown> = (messages: QueueMessage<T>[]) => Promise<QueueBatchOutcome[]>;
+
+/** Options for {@link IQueueService.subscribeBatch}. */
+export interface QueueBatchSubscribeOptions {
+    /**
+     * The most messages one handler call receives (a positive integer). Size
+     * it so a full batch settles well inside the adapter's message lease.
+     */
+    maxBatch: number;
+}
+
 export interface IQueueService {
     /**
      * Publish a message to a named queue
@@ -108,6 +135,25 @@ export interface IQueueService {
      * @param handler - Message handler function
      */
     subscribe<T = unknown>(queue: string, handler: QueueHandler<T>): Promise<void>;
+
+    /**
+     * Subscribe ONE batch handler to a named queue: each call hands it up to
+     * `options.maxBatch` messages of that queue, and each message is settled
+     * by its own {@link QueueBatchOutcome}. An adapter implementing it may
+     * deliver a backlog faster than per-message delivery; a queue consumed
+     * this way does not change how any other queue is delivered.
+     *
+     * Optional. A consumer that finds it absent subscribes per message with
+     * {@link subscribe}, which stays correct, only slower. A queue has either
+     * per-message handlers or one batch handler: an adapter refuses a
+     * subscription of the other kind on a queue that already has one.
+     * {@link unsubscribe} removes a batch handler too.
+     */
+    subscribeBatch?<T = unknown>(
+        queue: string,
+        handler: QueueBatchHandler<T>,
+        options: QueueBatchSubscribeOptions,
+    ): Promise<void>;
 
     /**
      * Unsubscribe from a named queue

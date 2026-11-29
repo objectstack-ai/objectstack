@@ -40,10 +40,20 @@ describe('knowledge-pgvector keywordTerms', () => {
     expect(keywordTerms('휴가는')).toEqual(['휴가는', '휴가', '가는']);
   });
 
+  it('keeps 々, 〆 and 〇 inside a run, and still splits at 、 and 。', () => {
+    // The three marks sit in the CJK symbols block, whose other characters are punctuation.
+    expect(keywordTerms('人々')).toEqual(['人々']);
+    expect(keywordTerms('二〇二四年')).toEqual(['二〇二', '〇二四', '二四年', '二〇', '〇二', '二四', '四年']);
+    expect(keywordTerms('〆切日')).toEqual(['〆切日', '〆切', '切日']);
+    expect(keywordTerms('出差、住宿。审批')).toEqual(['出差', '住宿', '审批']);
+  });
+
   it('matches a piece as a substring and a figure or a code of three characters or more on the tsvector', () => {
     expect(keywordTerms('住宿费2000元以下').map((t) => [t, isWordTerm(t)])).toEqual([
       ['2000', true], ['住宿费', false], ['元以下', false], ['住宿', false], ['宿费', false], ['元以', false], ['以下', false],
     ]);
+    // A piece holding only 〆, which belongs to no script, is still a substring term, never a tsvector word.
+    expect(isWordTerm('〆〆〆')).toBe(false);
   });
 
   it('matches a substring term without a cased letter by LIKE, and one holding a cased letter by ILIKE', () => {

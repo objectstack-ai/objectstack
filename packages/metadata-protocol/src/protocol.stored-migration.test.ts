@@ -36,7 +36,9 @@ import { applyMetaMigrations } from '@objectstack/spec/migrations';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 import {
     DECISION_MODE_REVIEW_CONVERSION_ID,
+    VIEW_ALL_FIELDS_REVIEW_CONVERSION_ID,
     collectDecisionModeReview,
+    collectViewAllFieldsReview,
     formatStoredMigrationReport,
     storedMigrationClean,
 } from './stored-migration.js';
@@ -1089,6 +1091,142 @@ describe('migrateStoredMetadata — the decision review list: stored rows take f
 
         expect(report.decisionModeReview).toEqual([]);
         expect(formatStoredMigrationReport(report).join('\n')).not.toMatch(/FIRST matching branch/);
+    });
+});
+
+describe('migrateStoredMetadata — the View All Fields review list: stored permission sets take the 19 meaning, and are LISTED, never rewritten (ruling A on #36055)', () => {
+    // Maintainer ruling option A on #36055: a stored permission set whose
+    // `objects` entry carries View All or Modify All and no `viewAllFields`
+    // takes the protocol-19 meaning on upgrade (the bits widen records only and
+    // cast no field vote) — no stored-row rewrite — and the upgrade text gives
+    // operators a one-step check of which stored sets are affected. This is it.
+    const setBody = (name: string, objects: Record<string, Record<string, unknown>>) => ({
+        name,
+        label: 'Ops Auditor',
+        objects,
+        fields: { 'ops_ticket.cost': { readable: false } },
+    });
+    /** View All alone, Modify All alone and the wildcard entry with both: all three listed. */
+    const affected = () => setBody('ops_auditor', {
+        ops_ticket: { allowRead: true, viewAllRecords: true },
+        ops_asset: { allowRead: true, allowEdit: true, allowDelete: true, modifyAllRecords: true },
+        '*': { allowRead: true, allowEdit: true, allowDelete: true, viewAllRecords: true, modifyAllRecords: true },
+        ops_note: { allowRead: true, allowEdit: true },
+    });
+    const permissionRow = (name: string, body: unknown, extra: Record<string, unknown> = {}) =>
+        ({ type: 'permission', name, metadata: body, ...extra });
+
+    it('a stored set with View All / Modify All and no `viewAllFields` is LISTED — row, set, entry and bits — and the row is canonical', async () => {
+        const { engine, tables } = makeStubEngine([permissionRow('ops_auditor', affected())]);
+        const before = JSON.stringify(metaRows(tables));
+        const protocol = new ObjectStackProtocolImplementation(engine);
+
+        const report = await protocol.migrateStoredMetadata();
+
+        const scope = { id: metaRows(tables)[0]!.id, name: 'ops_auditor', organizationId: null, packageId: null, state: 'active' };
+        expect(report.viewAllFieldsReview).toEqual([
+            { ...scope, object: 'ops_ticket', bits: ['viewAllRecords'] },
+            { ...scope, object: 'ops_asset', bits: ['modifyAllRecords'] },
+            { ...scope, object: '*', bits: ['viewAllRecords', 'modifyAllRecords'] },
+        ]);
+        // ON protocol: listed, not pending — the list moves no count and no verdict.
+        expect(report).toMatchObject({ scanned: 1, canonical: 1, pending: 0, skipped: 0, failed: 0, rows: [] });
+        expect(storedMigrationClean(report)).toBe(true);
+        expect(JSON.stringify(metaRows(tables))).toBe(before);
+    });
+
+    it('`--apply` changes nothing for it: no rewrite, no history row, no `viewAllFields` written — and the list is the same', async () => {
+        const { engine, tables } = makeStubEngine([permissionRow('ops_auditor', affected())]);
+        const before = JSON.stringify(metaRows(tables));
+        const protocol = new ObjectStackProtocolImplementation(engine);
+
+        const report = await protocol.migrateStoredMetadata({ apply: true });
+
+        expect(report.viewAllFieldsReview.map((r) => `${r.name}:${r.object}`))
+            .toEqual(['ops_auditor:ops_ticket', 'ops_auditor:ops_asset', 'ops_auditor:*']);
+        expect(report).toMatchObject({ canonical: 1, rewritten: 0, failed: 0 });
+        expect(historyRows(tables)).toHaveLength(0);
+        expect(JSON.stringify(metaRows(tables))).toBe(before);
+        expect(JSON.parse(metaRows(tables)[0]!.metadata).objects.ops_ticket).not.toHaveProperty('viewAllFields');
+    });
+
+    it('CONTROLS — `viewAllFields` declared either way, no record bypass, and a non-permission row are NOT listed', async () => {
+        expect(collectViewAllFieldsReview(setBody('s', {
+            ops_secret: { allowRead: true, viewAllRecords: true, viewAllFields: false },
+            ops_report: { allowRead: true, modifyAllRecords: true, allowEdit: true, allowDelete: true, viewAllFields: true },
+            ops_note: { allowRead: true, allowEdit: true, viewAllRecords: false },
+        }))).toEqual([]);
+        // A flow that happens to carry an `objects` map is not a permission set.
+        const { engine } = makeStubEngine([{ type: 'flow', name: 'f', metadata: affected() }]);
+        const report = await new ObjectStackProtocolImplementation(engine).migrateStoredMetadata();
+        expect(report.viewAllFieldsReview).toEqual([]);
+        // …and the POSITIVE for the same builder, so the controls cannot pass vacuously.
+        expect(collectViewAllFieldsReview(affected()).map((r) => r.object)).toEqual(['ops_ticket', 'ops_asset', '*']);
+    });
+
+    it('an `objects` key holding a line terminator or a dot is still named, and the pass still answers a report', async () => {
+        // `objects` is a record of arbitrary strings, so a stored key may hold any
+        // of these. Each entry below carries a bypass bit and no `viewAllFields`,
+        // so the conversion emits a path for every one of them.
+        const keys = ['crm\nlead', 'crm\rlead', 'crm lead', 'crm lead', 'crm.lead'];
+        const body = setBody('odd_keys', Object.fromEntries(keys.map((k) => [k, { allowRead: true, viewAllRecords: true }])));
+        const { engine } = makeStubEngine([permissionRow('odd_keys', body)]);
+        const protocol = new ObjectStackProtocolImplementation(engine);
+
+        const report = await protocol.migrateStoredMetadata();
+
+        expect(report.viewAllFieldsReview.map((r) => r.object)).toEqual(keys);
+        expect(report.viewAllFieldsReview.every((r) => r.bits.join() === 'viewAllRecords')).toBe(true);
+        expect(report).toMatchObject({ scanned: 1, canonical: 1, failed: 0 });
+    });
+
+    it('`--type` narrows it like every other part of the report: a run over flows alone lists no permission set', async () => {
+        const { engine } = makeStubEngine([permissionRow('ops_auditor', affected())]);
+        const protocol = new ObjectStackProtocolImplementation(engine);
+
+        expect((await protocol.migrateStoredMetadata({ types: ['flow'] })).viewAllFieldsReview).toEqual([]);
+        expect((await protocol.migrateStoredMetadata({ types: ['permission'] })).viewAllFieldsReview).toHaveLength(3);
+    });
+
+    it('ONE PREDICATE — the list is exactly what the `--from 18` chain writes `viewAllFields` at, through the same registry entry', () => {
+        const body = affected();
+        const bodyBytes = JSON.stringify(body);
+
+        const listed = collectViewAllFieldsReview(body).map((r) => `permissions[0].objects.${r.object}.viewAllFields`);
+        const chain = applyMetaMigrations({ permissions: [body] }, 18, 19);
+        const written = chain.applied
+            .filter((a) => a.conversionId === VIEW_ALL_FIELDS_REVIEW_CONVERSION_ID)
+            .map((a) => a.path);
+
+        expect(written).toHaveLength(3);
+        expect(listed).toEqual(written);
+        // The listing ran the entry and discarded its output: the body is untouched.
+        expect(JSON.stringify(body)).toBe(bodyBytes);
+    });
+
+    it('the renderer prints the list with the one-line fix, beside — not instead of — the on-protocol verdict', async () => {
+        const { engine } = makeStubEngine([permissionRow('ops_auditor', affected(), { state: 'draft' })]);
+        const protocol = new ObjectStackProtocolImplementation(engine);
+
+        const text = formatStoredMigrationReport(await protocol.migrateStoredMetadata()).join('\n');
+
+        expect(text).toMatch(/3 object entry\(ies\) in 1 stored permission set row\(s\) hold View All or Modify All and no `viewAllFields`/);
+        expect(text).toContain("permission/ops_auditor [env-wide, draft] — objects entry 'ops_ticket' (viewAllRecords)");
+        expect(text).toContain("permission/ops_auditor [env-wide, draft] — objects entry '*' (viewAllRecords, modifyAllRecords)");
+        expect(text).toContain('add `viewAllFields: true` to the entry through the metadata API');
+        expect(text).toMatch(/already on protocol/);
+    });
+
+    it('CONTROL — a run with nothing to review prints no review section', async () => {
+        const { engine } = makeStubEngine([permissionRow('ops_auditor', setBody('ops_auditor', {
+            ops_ticket: { allowRead: true, viewAllRecords: true, viewAllFields: true },
+        }))]);
+        const protocol = new ObjectStackProtocolImplementation(engine);
+
+        const report = await protocol.migrateStoredMetadata();
+
+        expect(report.viewAllFieldsReview).toEqual([]);
+        expect(formatStoredMigrationReport(report).join('\n')).not.toMatch(/stored permission set row\(s\) hold View All/);
     });
 });
 

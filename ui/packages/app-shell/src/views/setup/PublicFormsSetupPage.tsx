@@ -129,7 +129,7 @@ function PublicFormsSetupBody() {
     (async () => {
       try {
         if (!client?.meta?.getItems) throw new Error('meta.getItems is not available on this client');
-        const answer = await client.meta.getItems('view');
+        const answer = await client.meta.getItems('form');
         const rows = await markShippedOff(publicFormRowsOf(answer), metadataClient as any);
         if (live) setRead({ kind: 'ready', rows });
       } catch (err) {
@@ -277,7 +277,7 @@ function PublicFormsSetupBody() {
                       <div className="inline-flex items-center gap-2">
                         <Switch
                           checked={row.on}
-                          disabled={busy !== null || !canSwitch || !!row.shippedOff}
+                          disabled={busy !== null || !canSwitch || !!row.shippedOff || !!row.unknown}
                           onCheckedChange={(next) => void flip(row, next)}
                           aria-label={t(row.on ? 'publicFormsSetup.switchOffLabel' : 'publicFormsSetup.switchOnLabel', {
                             name: row.title,

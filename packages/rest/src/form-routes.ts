@@ -86,7 +86,7 @@ import {
     type FormIntakeLayer,
     type UnreadableFormBody,
 } from '@objectstack/spec/ui';
-import { validationFailure } from '@objectstack/types';
+import { answerVariesByLanguage, LOCALIZED_ANSWER_VARY, validationFailure } from '@objectstack/types';
 import { FILE_REFERENCE_TYPES, RUNTIME_OWNED_FIELD_TYPES } from '@objectstack/spec/data';
 import type { ServerScopedDataRequest } from './data-action-routes.js';
 import { isExpectedRouteError, mapDataError } from './error-response.js';
@@ -987,6 +987,10 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
                 if (!isExpectedRouteError(mapped.status, mapped.body)) {
                     logError('[REST] Public form submit error:', error);
                 }
+                // [#38507] A hook refusal's own `userMessage` reaches the visitor
+                // in their language, so the answer says it varies by
+                // `Accept-Language` (`answerVariesByLanguage`, `@objectstack/types`).
+                if (answerVariesByLanguage(mapped.body)) res.header('Vary', [LOCALIZED_ANSWER_VARY]);
                 res.status(mapped.status).json(mapped.body);
             }
         },

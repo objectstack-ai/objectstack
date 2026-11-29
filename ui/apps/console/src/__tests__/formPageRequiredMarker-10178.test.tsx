@@ -59,12 +59,11 @@ const OBJECT_SCHEMA = {
   },
 };
 
-const VIEW_ENVELOPE = {
+const FORM_ITEM = {
   name: 'showcase_task.intake',
   object: 'showcase_task',
-  viewKind: 'form',
   label: 'Task intake',
-  config: {
+  ...{
     type: 'simple',
     sections: [{ label: 'Task', fields: ['title', 'freeform', 'agree', 'optin'] }],
   },
@@ -89,7 +88,7 @@ async function renderForm() {
   vi.stubGlobal(
     'fetch',
     stubFetch([
-      { match: '/meta/view/', body: VIEW_ENVELOPE },
+      { match: '/meta/form/', body: FORM_ITEM },
       { match: '/meta/object/', body: OBJECT_SCHEMA },
     ]),
   );

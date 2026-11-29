@@ -67,6 +67,9 @@ export type {
   McpActionUnavailable,
   RegisterActionToolsOptions,
   McpFederationBridge,
+  // [#38363] What `McpDataBridge.currentUser` answers, for an outside bridge implementer.
+  McpCurrentUser,
+  McpBusinessUnitFact,
 } from './mcp-http-tools.js';
 // [#33712] Step 1 of the amended confirmation contract: the person asked in their client.
 export {

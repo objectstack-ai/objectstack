@@ -170,7 +170,15 @@ export default defineStack({
 }, { strict: false });
 `;
 
-/** The zero-warning control — pins the other end of the matrix. */
+/**
+ * The zero-warning control — pins the other end of the matrix.
+ *
+ * The app opens its object from navigation and the object declares a list
+ * view: without the entry the app-shell rules raise `app-navigation-empty` and
+ * `object-unreachable-from-navigation`, and with the entry but no view they
+ * raise `object-without-view`, each a warning `--strict` promotes. The fixtures
+ * below copy this object and app, for the same reason.
+ */
 const CLEAN_SOURCE = `
 import { defineStack } from '@objectstack/spec';
 
@@ -181,8 +189,13 @@ export default defineStack({
     label: 'Ticket',
     sharingModel: 'private',
     fields: { title: { type: 'text', label: 'Title' } },
+    listViews: { all: { type: 'grid', columns: ['title'] } },
   }],
-  apps: [{ name: 'strictexit_app', label: 'Strict Exit App' }],
+  apps: [{
+    name: 'strictexit_app',
+    label: 'Strict Exit App',
+    navigation: [{ id: 'nav_ticket', type: 'object', label: 'Tickets', objectName: 'strictexit_ticket' }],
+  }],
 }, { strict: false });
 `;
 
@@ -210,8 +223,13 @@ export default defineStack({
     label: 'Ticket',
     sharingModel: 'private',
     fields: { title: { type: 'text', label: 'Title' } },
+    listViews: { all: { type: 'grid', columns: ['title'] } },
   }],
-  apps: [{ name: 'strictexit_app', label: 'Strict Exit App' }],
+  apps: [{
+    name: 'strictexit_app',
+    label: 'Strict Exit App',
+    navigation: [{ id: 'nav_ticket', type: 'object', label: 'Tickets', objectName: 'strictexit_ticket' }],
+  }],
   flows: [{
     name: 'strictexit_notify',
     label: 'Notify',
@@ -249,8 +267,13 @@ export default defineStack({
     label: 'Ticket',
     sharingModel: 'private',
     fields: { title: { type: 'text', label: 'Title' } },
+    listViews: { all: { type: 'grid', columns: ['title'] } },
   }],
-  apps: [{ name: 'strictexit_app', label: 'Strict Exit App' }],
+  apps: [{
+    name: 'strictexit_app',
+    label: 'Strict Exit App',
+    navigation: [{ id: 'nav_ticket', type: 'object', label: 'Tickets', objectName: 'strictexit_ticket' }],
+  }],
 ${finding === 'info'
     ? `  permissions: [{ name: 'strictexit_reader', label: 'Reader', objects: { strictexit_ticket: { allowRead: true } } }],`
     : `  tools: [{
