@@ -59,6 +59,8 @@ import {
   type OpenAuthoringReadGateSources,
 } from './mcp-authoring.js';
 import { createInProcessAuthoringRegistry } from '../in-process-authoring.js';
+// [ADR-0161 K8, note on item 12] The platform's service, read as not enabled, for the draft save's held refusal.
+import { KnowledgeService } from '@objectstack/service-knowledge';
 import { resolveExecutionContext } from '../security/resolve-execution-context.js';
 import { bindCatalogFromTables } from '../security/security-catalog.testkit.js';
 
@@ -1083,6 +1085,26 @@ describe('[ADR-0161 K4] save_metadata_draft asks the knowledge service to admit 
     expect(none.served.protocolCalls.filter((c: any) => c[0] === 'saveMetaItem')).toEqual([]);
     // Another type saves as before on the same deployment.
     expect((await call(none.authoring, 'save_metadata_draft', { type: 'flow', name: 'lead_intake', item: FLOW_DRAFT, package: 'com.acme.crm' })).isError).toBe(false);
+  });
+
+  /**
+   * [ADR-0161 K8, the dated note on item 12: ◆ an author's save, point 4] A
+   * service the runtime composed and this boot read as not enabled holds its
+   * sources: the draft save is refused with the service's own sentence,
+   * naming the missing half and its remedy, and nothing is written.
+   */
+  it('a knowledge service held for want of an embedder: the draft save is refused 503 SERVICE_UNAVAILABLE naming the remedy, and nothing is written', async () => {
+    const knowledge = new KnowledgeService({ enabledByConfiguration: true });
+    knowledge.settleEnablement({ embedder: 'no embedder provider is saved' });
+    const { authoring, served } = await authorThroughDomain({ systemPermissions: BOTH, knowledge });
+    const refused = await save(authoring);
+    expect(refused.isError).toBe(true);
+    expect(refused.body.error).toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
+    expect(refused.body.error.message).toMatch(
+      /^The knowledge source "faq" was not saved: the knowledge service is not enabled on this deployment: no embedder is configured \(no embedder provider is saved\)\./,
+    );
+    expect(refused.body.error.message).toContain('To have it served, save an embedder provider, restart, then save the source. Nothing was written.');
+    expect(served.protocolCalls.filter((c: any) => c[0] === 'saveMetaItem')).toEqual([]);
   });
 
   it('CONTROL: an admitted source is saved; another type is never asked about; a registered knowledge service that is not the platform\'s judges nothing', async () => {

@@ -738,6 +738,26 @@ describe('ADR-0161 K4 — the save door asks the knowledge service to admit the 
         }
     });
 
+    /**
+     * [ADR-0161 K8, the dated note on item 12: ◆ an author's save] The service's
+     * verdict while it is not enabled (composed in `@objectstack/service-knowledge`,
+     * which this package does not depend on; its sentence is pinned there and at the
+     * runtime's doors): this transport answers its status, code and sentence as sent.
+     */
+    it('a knowledge service read as not enabled: its 503 SERVICE_UNAVAILABLE verdict is answered as sent, and nothing is saved', async () => {
+        const HELD = {
+            admitted: false, status: 503, code: 'SERVICE_UNAVAILABLE',
+            message: 'The knowledge source "faq" was not saved: the knowledge service is not enabled on this deployment: no embedder is '
+                + 'configured (no embedder provider is saved). A source saved now would be held, never built, synced or searched. '
+                + 'To have it served, save an embedder provider, restart, then save the source. Nothing was written.',
+        };
+        const stack = bootWith(AUTHOR, () => HELD);
+        const out = await stack.knock(asSource(SAVE));
+        expect(out.status).toBe(503);
+        expect(out.body).toMatchObject({ error: { code: 'SERVICE_UNAVAILABLE', message: HELD.message } });
+        expect(stack.calls.saveMetaItem).toBe(0);
+    });
+
     it('CONTROL: an admitted source is saved; a registered knowledge service that is not the platform\'s (no admitAuthoredSource) lets the save go on', async () => {
         const admitted = bootWith(AUTHOR, () => ({ admitted: true }));
         expect((await admitted.knock(asSource(SAVE))).status).not.toBe(403);

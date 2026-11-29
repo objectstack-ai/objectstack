@@ -42,6 +42,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { ObjectKernel, ServiceLifecycle } from '@objectstack/core';
 import { HttpDispatcher } from '../http-dispatcher.js';
+// [ADR-0161 K8, note on item 12] The platform's service, read as not enabled, for the save's held refusal.
+import { KnowledgeService } from '@objectstack/service-knowledge';
 
 // Paid at collection, not inside a case's clock (check:test-source-alias).
 import '@objectstack/metadata';
@@ -362,6 +364,30 @@ describe('ADR-0161 K4 — dispatcher PUT asks the knowledge service to admit the
         const none = bootWith();
         expect((await put(none, AUTHOR)).response?.status).toBe(503);
         expect(none.saveMetaItem).not.toHaveBeenCalled();
+    });
+
+    /**
+     * [ADR-0161 K8, the dated note on item 12: ◆ an author's save, point 4] The
+     * platform's service, read as not enabled at this boot, answers the save's
+     * verdict itself: refused 503, naming the half that is missing, and nothing
+     * is saved. Here the deployment's store is the missing half.
+     */
+    it('a knowledge service held because the deployment\'s store is not mounted: refused 503 naming the store and its remedy, and nothing is saved', async () => {
+        const saveMetaItem = vi.fn(async ({ name }: any) => ({ success: true, name }));
+        const knowledge = new KnowledgeService({ enabledByConfiguration: true, deploymentAdapter: 'turso' });
+        knowledge.settleEnablement({ store: 'turso' });
+        const kernel = new ObjectKernel({ gracefulShutdown: false, skipSystemValidation: true });
+        kernel.registerService('protocol', { saveMetaItem });
+        kernel.registerService('knowledge', knowledge);
+        const res = await new HttpDispatcher(kernel as any).handleMetadata('/knowledge_source/faq', ctx(AUTHOR), 'PUT', copy(SOURCE));
+        expect(res.response?.status).toBe(503);
+        expect(res.response?.body?.error?.code).toBe('SERVICE_UNAVAILABLE');
+        const message: string = res.response?.body?.error?.message;
+        expect(message).toMatch(/^The knowledge source "faq" was not saved: the knowledge service is not enabled on this deployment: /);
+        expect(message).toContain("the deployment's knowledge store 'turso' is not mounted, for the reason the boot's log names");
+        expect(message).toContain("To have it served, mount the deployment's knowledge store, restart, then save the source. Nothing was written.");
+        expect(message).not.toContain('embedder');
+        expect(saveMetaItem).not.toHaveBeenCalled();
     });
 
     it('CONTROL: an admitted source is saved; a registered knowledge service that is not the platform\'s (no admitAuthoredSource) lets the save go on', async () => {
