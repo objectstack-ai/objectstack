@@ -6,7 +6,7 @@
 
 feat(service-knowledge)!: an author's knowledge source save is refused while the knowledge service is not enabled
 
-Clause-②: no (narrowing)
+Clause-②: no (narrowing) — a save door that answered 200 while the service was held now refuses with 503 naming each missing half; no key added
 Metadata-protocol: narrowed
 
 <!-- adr-0087: registered knowledge-source-save-refused-while-knowledge-service-not-enabled -->
