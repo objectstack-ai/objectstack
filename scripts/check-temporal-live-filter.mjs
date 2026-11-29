@@ -29,12 +29,19 @@
  *   For every test in the POPULATION, every workspace file in its run-time
  *   import closure is matched by some `temporal_live` row.
  *
- * POPULATION: the test files under `packages/` that a `temporal_live` row
- * matches (the list's own statement of which tests this job runs live), plus
- * every test file whose path carries `live-postgres` or `live-mysql` -- the
- * substrings the job's filtered `vitest run` steps select by -- whether or not
- * a row names it yet. A test file is `*.test.*` / `*.spec.*` in a JS or TS
- * extension.
+ * POPULATION, read out of the `temporal-conformance` job rather than kept
+ * here: every step that hands a test run a live URL (`OS_TEST_POSTGRES_URL` /
+ * `OS_TEST_MYSQL_URL` in its `env:`) and runs `pnpm --filter <pkg>...` either
+ * as `exec vitest run <positional>...` -- each positional a SUBSTRING of the
+ * test path, as vitest reads it, so every test it selects is live -- or as a
+ * whole `test` run, where a test is live only when its own closure reads one
+ * of those URLs (driver-sql's live matrix cells, service-analytics' live
+ * PostgreSQL cells; a server-free test in the same suite is judged by Test
+ * Core on the PR already). Plus every test under `packages/` whose path
+ * carries `live-postgres` or `live-mysql`, whichever step runs it. A test file
+ * is `*.test.*` / `*.spec.*` in a JS or TS extension. Measured when this
+ * landed, the derivation reproduces the 22 service-analytics files the list
+ * used to name by hand, exactly.
  *
  * CLOSURE: the files a test loads when vitest runs it, walked the way vitest
  * resolves them, transitively from the test itself:
@@ -79,7 +86,8 @@
  * `filter` job, no `temporal_live` filter, the `temporal-conformance` job gone
  * or no longer reading `needs.filter.outputs.temporal_live` in its `if:` (a
  * list nothing reads schedules nothing), a row in syntax the matcher does not
- * read, an empty population, a vitest config that does not load or whose
+ * read, no live step in the job or one whose `run:` this gate cannot read, an
+ * empty population, a vitest config that does not load or whose
  * `projects` carry a `resolve` of their own, a relative import that resolves
  * to no file, and a workspace import whose `dist/` target maps to no source.
  *
@@ -94,6 +102,9 @@
  *   - It never says a row is too wide. A row covering no closure file is not
  *     reported: that error over-schedules a job, it never skips one.
  *   - Third-party code (the lockfile) is not followed.
+ *   - The vitest config, what it imports, and the `setupFiles` /
+ *     `globalSetup` it names are closure files of every test in the package;
+ *     a file the config only READS (`vitest.repo-tests.json`) is not.
  */
 
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -218,7 +229,59 @@ export function readLiveRows(source) {
         'globToRegExp the syntax with a --self-test case.',
     };
   }
-  return { rows };
+  const live = liveStepsOf(job);
+  if (live.refusal) return { refusal: live.refusal };
+  return { rows, steps: live.steps };
+}
+
+/** The env keys that hand a step a live server. */
+export const LIVE_URL_KEYS = Object.freeze(['OS_TEST_POSTGRES_URL', 'OS_TEST_MYSQL_URL']);
+/** A file that reads one of them: the mark of a live cell. */
+const LIVE_URL_READ = /\bOS_TEST_(?:POSTGRES|MYSQL)_URL\b/;
+/** `vitest run` options that take a value, so the value is not read as a positional. */
+const VALUE_OPTIONS = new Set(['--project', '--config', '-c', '--root', '-r', '--dir', '--shard', '--reporter', '--maxWorkers', '--pool']);
+
+/**
+ * The job's steps that hand a test run a live server, read out of the job:
+ * each `run:` whose `env:` carries a live URL, parsed for its `pnpm --filter
+ * <pkg>...` and either a whole `test` run or `exec vitest run <positional>...`
+ * (vitest reads each positional as a SUBSTRING of the test path). Returns
+ * `{ steps: [{ name, packages, positionals }] }` -- `positionals` null for a
+ * whole-suite run -- or `{ refusal }`.
+ */
+export function liveStepsOf(job) {
+  const out = [];
+  for (const step of Array.isArray(job?.steps) ? job.steps : []) {
+    const env = step?.env && typeof step.env === 'object' ? Object.keys(step.env) : [];
+    if (typeof step?.run !== 'string' || !env.some((k) => LIVE_URL_KEYS.includes(k))) continue;
+    const text = step.run.replace(/\\\n/g, ' ');
+    const at = text.search(/(?:^|\s)pnpm\s+(?:\\\s*)?--filter\b/);
+    if (at === -1) return { refusal: `${CI_WORKFLOW}: the \`${LIVE_JOB}\` step ${JSON.stringify(step.name ?? '')} hands a live URL to no \`pnpm --filter\` run this gate can read.` };
+    const tokens = text.slice(at).trim().split(/\s+/).filter((t) => t !== '\\');
+    const packages = [];
+    let i = 1;
+    while (tokens[i] === '--filter' && tokens[i + 1]) {
+      packages.push(tokens[i + 1]);
+      i += 2;
+    }
+    let positionals = null;
+    if (tokens[i] === 'test') positionals = null;
+    else if (tokens[i] === 'exec' && tokens[i + 1] === 'vitest' && tokens[i + 2] === 'run') {
+      positionals = [];
+      for (let j = i + 3; j < tokens.length; j++) {
+        const t = tokens[j];
+        if (/^[;&|]/.test(t)) break;
+        if (VALUE_OPTIONS.has(t)) j += 1;
+        else if (!t.startsWith('-')) positionals.push(t);
+      }
+    } else {
+      return { refusal: `${CI_WORKFLOW}: the \`${LIVE_JOB}\` step ${JSON.stringify(step.name ?? '')} runs \`pnpm --filter ... ${tokens[i] ?? ''}\`, neither \`test\` nor \`exec vitest run\`.` };
+    }
+    if (packages.length === 0) return { refusal: `${CI_WORKFLOW}: the \`${LIVE_JOB}\` step ${JSON.stringify(step.name ?? '')} names no package.` };
+    out.push({ name: String(step.name ?? ''), packages, positionals });
+  }
+  if (out.length === 0) return { refusal: `${CI_WORKFLOW}'s \`${LIVE_JOB}\` job has no step handing a live URL to a test run: nothing is live to judge.` };
+  return { steps: out };
 }
 
 // ── The workspace ───────────────────────────────────────────────────────────
@@ -273,18 +336,41 @@ function packageDirOf(root, rel) {
 }
 
 /**
- * The POPULATION: test files a row matches, plus test files carrying a live
- * substring. Each comes back with why it is in.
+ * The CANDIDATES: per live step, the test files of its packages (filtered by
+ * its positionals when it has them), plus every test under `packages/` whose
+ * path carries a live substring. A whole-suite candidate joins the population
+ * only if its closure reads a live URL (`judge` decides that, once it has the
+ * closure); a positional-selected one is live because the step selects it.
  */
-export function populationOf(root, rows) {
-  const out = [];
-  for (const rel of walkFiles(root, POPULATION_ROOT)) {
-    if (!TEST_FILE.test(rel)) continue;
-    const row = coveringRow(rel, rows);
-    const substring = LIVE_SUBSTRINGS.find((s) => rel.includes(s)) ?? null;
-    if (row || substring) out.push({ test: rel, row, substring });
+export function candidatesOf(root, steps, packages) {
+  const out = new Map();
+  for (const step of steps) {
+    for (const name of step.packages) {
+      const pkg = packages.get(name);
+      if (!pkg) continue;
+      for (const rel of walkFiles(root, pkg.dir)) {
+        if (!TEST_FILE.test(rel)) continue;
+        if (step.positionals && !step.positionals.some((p) => rel.includes(p))) continue;
+        const mode = step.positionals ? 'selected' : 'suite';
+        const prior = out.get(rel);
+        if (!prior || (prior.mode === 'suite' && mode === 'selected')) out.set(rel, { test: rel, mode, step: step.name });
+      }
+    }
   }
-  return out;
+  for (const rel of walkFiles(root, POPULATION_ROOT)) {
+    if (!TEST_FILE.test(rel) || out.get(rel)?.mode === 'selected') continue;
+    const substring = LIVE_SUBSTRINGS.find((sub) => rel.includes(sub));
+    if (substring) out.set(rel, { test: rel, mode: 'substring', step: null });
+  }
+  return [...out.values()].sort((a, b) => a.test.localeCompare(b.test));
+}
+
+/** Does any file of this closure read a live URL? */
+function readsLiveUrl(root, files, cache) {
+  return files.some((f) => {
+    if (!cache.has(f)) cache.set(f, MODULE_FILE.test(f) && LIVE_URL_READ.test(readFileSync(join(root, f), 'utf8')));
+    return cache.get(f);
+  });
 }
 
 // ── Resolution ──────────────────────────────────────────────────────────────
@@ -561,16 +647,14 @@ function chainTo(parent, file) {
 export async function judge(root, source) {
   const read = readLiveRows(source);
   if (read.refusal) return { refusal: read.refusal };
-  const { rows } = read;
-  const population = populationOf(root, rows);
-  if (population.length === 0) {
-    return { refusal: `no test under ${POPULATION_ROOT}/ is matched by a \`${LIVE_FILTER}\` row or carries ${LIVE_SUBSTRINGS.join(' / ')}: the gate would judge nothing.` };
-  }
+  const { rows, steps } = read;
   const packages = workspacePackages(root);
+  const candidates = candidatesOf(root, steps, packages);
   const aliasCache = new Map();
+  const urlCache = new Map();
   const tests = [];
   const uncovered = new Map();
-  for (const member of population) {
+  for (const member of candidates) {
     const pkgDir = packageDirOf(root, member.test);
     if (!aliasCache.has(pkgDir)) {
       const loaded = pkgDir ? await loadAliases(root, pkgDir) : { aliases: [], config: null };
@@ -581,6 +665,10 @@ export async function judge(root, source) {
     let parent;
     try {
       parent = closureOf(root, member.test, loaded.aliases, packages, loaded.edges);
+      // A whole-suite candidate is live only if the test itself loads a live
+      // cell; the harness (driver-sql's globalSetup reads the URL for every
+      // file) does not make a server-free test live.
+      if (member.mode === 'suite' && !readsLiveUrl(root, [...parent.keys()], urlCache)) continue;
       // The config and what it imports decide how every specifier resolves, so
       // they are inputs of the test's verdict too: walked once per package,
       // WITHOUT the alias table (Vite loads its own config unaliased); the
@@ -606,7 +694,10 @@ export async function judge(root, source) {
       uncovered.get(file).tests.push(member.test);
     }
   }
-  return { rows, tests, uncovered: [...uncovered.values()].sort((a, b) => a.file.localeCompare(b.file)) };
+  if (tests.length === 0) {
+    return { refusal: `the \`${LIVE_JOB}\` job's live steps select no test that loads a live cell, and no test carries ${LIVE_SUBSTRINGS.join(' / ')}: the gate would judge nothing.` };
+  }
+  return { rows, steps, tests, uncovered: [...uncovered.values()].sort((a, b) => a.file.localeCompare(b.file)) };
 }
 
 // ── Reporting ───────────────────────────────────────────────────────────────
@@ -646,7 +737,7 @@ function list(verdict) {
   if (verdict.refusal) return report(verdict);
   const byRow = new Map();
   for (const t of verdict.tests) {
-    console.log(`${t.test}  [${t.row ? `row ${t.row}` : `substring ${t.substring}`}; config ${t.config ?? '(none)'}]`);
+    console.log(`${t.test}  [${t.mode}${t.step ? ` by step "${t.step}"` : ''}; config ${t.config ?? '(none)'}]`);
     const counts = new Map();
     for (const f of t.files) {
       const row = coveringRow(f, verdict.rows) ?? 'UNCOVERED';
@@ -685,10 +776,10 @@ let selfTestReachedVerdict = false;
 // the declared set, each at or above its count. ⛔ Not one pinned total.
 const SELF_TEST_BATTERIES = Object.freeze({
   '(1) the matcher: literal, `*`, `**`, and the refused syntax': 12,
-  '(2) reading ci.yml: the rows, and every refusal over a subject not read': 8,
+  '(2) reading ci.yml: the rows, the live steps, and every refusal over a subject not read': 12,
   '(3) edges: the parser, not a regex': 8,
   '(4) resolution: relative, alias, workspace dist -> src, third-party': 9,
-  '(5) the verdict, end to end over a fixture tree': 9,
+  '(5) the verdict, end to end over a fixture tree': 10,
   '(6) the real tree': 4,
   '(7) WIRING: the gate and its self-test run in CI': 3,
 });
@@ -729,8 +820,10 @@ async function selfTest() {
   assert(['a/{b,c}/**', 'a/!(b)/**', 'a/?.ts', 'a/[ab].ts', 'a/@(b)/c', 'a/+(b)'].every((g) => globToRegExp(g) === null), 'every picomatch syntax outside the subset is REFUSED, never guessed');
   assert(globToRegExp('') === null && globToRegExp(7) === null, 'an empty or non-string row is refused');
 
-  battery('(2) reading ci.yml: the rows, and every refusal over a subject not read');
-  const ci = ({ rows = ["- 'packages/a/**'"], uses = 'dorny/paths-filter@v4', ifLine = "${{ needs.filter.outputs.temporal_live != 'false' }}", job = true, filterName = 'temporal_live' } = {}) =>
+  battery('(2) reading ci.yml: the rows, the live steps, and every refusal over a subject not read');
+  const SUITE_STEP = ['      - name: suite', '        env:', '          OS_TEST_POSTGRES_URL: postgres://x', '        run: |', '          pnpm \\', '            --filter @objectstack/suite \\', '            test'];
+  const SELECT_STEP = ['      - name: selected', '        env:', '          OS_TEST_MYSQL_URL: mysql://x', '        run: pnpm --filter @objectstack/live exec vitest run --project local live-postgres live-mysql'];
+  const ci = ({ rows = ["- 'packages/a/**'"], uses = 'dorny/paths-filter@v4', ifLine = "${{ needs.filter.outputs.temporal_live != 'false' }}", job = true, filterName = 'temporal_live', steps = [...SUITE_STEP, ...SELECT_STEP] } = {}) =>
     [
       'jobs:',
       '  filter:',
@@ -740,11 +833,19 @@ async function selfTest() {
       '          filters: |',
       `            ${filterName}:`,
       ...rows.map((r) => `              ${r}`),
-      ...(job ? ['  temporal-conformance:', `    if: ${ifLine}`] : []),
+      ...(job ? ['  temporal-conformance:', `    if: ${ifLine}`, '    steps:', '      - name: no url', '        run: pnpm --filter @objectstack/other test', ...steps] : []),
       '',
     ].join('\n');
   const okRead = readLiveRows(ci());
   assert(!okRead.refusal && okRead.rows.length === 1 && okRead.rows[0].glob === 'packages/a/**', 'a well-formed ci.yml yields its rows');
+  assert(
+    okRead.steps?.length === 2 && okRead.steps[0].packages.join() === '@objectstack/suite' && okRead.steps[0].positionals === null,
+    'a step handing a live URL to `pnpm --filter X test` (continued lines) is a whole-suite live step; a step with no URL is not one',
+  );
+  assert(
+    okRead.steps?.[1]?.packages.join() === '@objectstack/live' && okRead.steps[1].positionals?.join() === 'live-postgres,live-mysql',
+    '`exec vitest run` positionals are read as the selectors, an option value (`--project local`) is not',
+  );
   assert(/YAML/.test(readLiveRows('jobs: [unclosed').refusal ?? ''), 'unparseable YAML ⇒ REFUSAL');
   assert(/paths-filter/.test(readLiveRows(ci({ uses: 'actions/checkout@v7' })).refusal ?? ''), 'no paths-filter step ⇒ REFUSAL');
   assert(/temporal_live/.test(readLiveRows(ci({ filterName: 'other' })).refusal ?? ''), 'no `temporal_live` list ⇒ REFUSAL');
@@ -752,6 +853,11 @@ async function selfTest() {
   assert(/no longer reads/.test(readLiveRows(ci({ ifLine: "${{ needs.filter.outputs.core != 'false' }}" })).refusal ?? ''), 'the job no longer reading the output ⇒ REFUSAL');
   assert(/outside the literal/.test(readLiveRows(ci({ rows: ["- 'packages/{a,b}/**'"] })).refusal ?? ''), 'a row in unread syntax ⇒ REFUSAL naming it');
   assert(/declares no/.test(readLiveRows(ci({ rows: ['- 7'] })).refusal ?? ''), 'a non-string row ⇒ REFUSAL');
+  assert(/nothing is live/.test(readLiveRows(ci({ steps: [] })).refusal ?? ''), 'a job with no step handing a test run a live URL ⇒ REFUSAL');
+  assert(
+    /neither/.test(readLiveRows(ci({ steps: ['      - name: odd', '        env:', '          OS_TEST_POSTGRES_URL: x', '        run: pnpm --filter @objectstack/x lint'] })).refusal ?? ''),
+    'a live step whose run this gate cannot read ⇒ REFUSAL, never skipped',
+  );
 
   battery('(3) edges: the parser, not a regex');
   const edges = (src, name) => runtimeSpecifiers(src, name);
@@ -792,6 +898,7 @@ async function selfTest() {
     assert(walked.has('packages/lib/src/index.ts') && walked.size === 2, 'a `.js` relative specifier resolves to its `.ts` source; a third-party one ends the walk');
 
     battery('(5) the verdict, end to end over a fixture tree');
+    // `live`: selected by the step's positionals; its config aliases `lib` to source.
     put('packages/live/package.json', JSON.stringify({ name: '@objectstack/live' }));
     put(
       'packages/live/vitest.config.mjs',
@@ -800,21 +907,31 @@ async function selfTest() {
     put('packages/live/src/a.live-postgres.test.ts', "import { lib } from '@objectstack/lib';\nimport { sub } from '@objectstack/lib/sub';\nimport { h } from './helper.js';\n");
     put('packages/live/src/helper.ts', 'export const h = 1;\n');
     put('packages/live/src/unit.test.ts', "import { h } from './helper.js';\n");
+    // `suite`: run whole; only the test whose closure reads a live URL is live.
+    put('packages/suite/package.json', JSON.stringify({ name: '@objectstack/suite' }));
+    put('packages/suite/src/kit.ts', "import { sub } from '@objectstack/lib/sub';\nexport const url = process.env.OS_TEST_POSTGRES_URL;\n");
+    put('packages/suite/src/cell.test.ts', "import { url } from './kit.js';\n");
+    put('packages/suite/src/pure.test.ts', "import { lib } from '@objectstack/lib';\n");
     const tree = (rows) => judge(fx, ci({ rows: rows.map((r) => `- '${r}'`) }));
-    const full = await tree(['packages/live/**', 'packages/lib/src/**']);
+    const full = await tree(['packages/live/**', 'packages/suite/**', 'packages/lib/src/**']);
     assert(!full.refusal && full.uncovered.length === 0, 'every closure file on a row ⇒ GREEN');
     const aliased = full.tests.find((t) => t.test.endsWith('a.live-postgres.test.ts'));
     assert(aliased?.files.includes('packages/lib/src/index.ts'), 'the vitest alias is LOADED from the config and followed into the dependency source');
     assert(aliased?.files.includes('packages/lib/src/sub/index.ts'), 'an unaliased workspace subpath is followed through `dist/` to its source');
-    const gap = await tree(['packages/live/**', 'packages/lib/src/sub/**']);
+    assert(aliased?.files.includes('packages/live/vitest.config.mjs'), 'the vitest config is part of every closure of its package');
+    const names = (full.tests ?? []).map((t) => t.test).sort().join();
+    assert(
+      names === 'packages/live/src/a.live-postgres.test.ts,packages/suite/src/cell.test.ts',
+      'the population: the positional-selected file and the whole-suite file reading a live URL -- not the unselected unit test, not the server-free suite test',
+    );
+    const gap = await tree(['packages/live/**', 'packages/suite/**', 'packages/lib/src/sub/**']);
     assert(gap.uncovered.map((u) => u.file).join() === 'packages/lib/src/index.ts', 'the source a live test loads from ANOTHER package, on no row ⇒ RED naming exactly that file');
     assert(gap.uncovered[0]?.chain.join(' -> ') === 'packages/live/src/a.live-postgres.test.ts -> packages/lib/src/index.ts', 'the finding carries the import chain that reaches it');
-    const unlisted = await tree(['packages/lib/src/**']);
-    assert(
-      unlisted.uncovered.some((u) => u.file === 'packages/live/src/a.live-postgres.test.ts') && !unlisted.tests.some((t) => t.test.endsWith('unit.test.ts')),
-      'a live-substring test on no row is in the population and reds; a unit test on no row is not judged',
-    );
-    assert(full.tests.some((t) => t.test.endsWith('unit.test.ts')), 'a unit test a row matches IS judged (the row says the job runs it)');
+    put('packages/stray/package.json', JSON.stringify({ name: '@objectstack/stray' }));
+    put('packages/stray/src/b.live-mysql.test.ts', 'export {};\n');
+    const stray = await tree(['packages/live/**', 'packages/suite/**', 'packages/lib/src/**']);
+    assert(stray.uncovered.map((u) => u.file).join() === 'packages/stray/src/b.live-mysql.test.ts', 'a live-substring test outside every step is still judged, and reds when no row lists it');
+    rmSync(join(fx, 'packages/stray'), { recursive: true, force: true });
     put('packages/live/src/broken.live-mysql.test.ts', "import './missing.js';\n");
     assert(/resolves to no file/.test((await tree(['packages/**'])).refusal ?? ''), 'a relative import resolving to nothing ⇒ REFUSAL, never a short closure');
     rmSync(join(fx, 'packages/live/src/broken.live-mysql.test.ts'));

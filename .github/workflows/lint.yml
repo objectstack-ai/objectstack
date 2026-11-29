@@ -3562,6 +3562,12 @@ jobs:
         continue-on-error: true
         run: pnpm check:ci-filter-parity
 
+      # Rationale: `scripts/check-temporal-live-filter.mjs` header (#38528).
+      - name: Temporal live filter covers every source a live test loads
+        id: temporal-live-filter-covers-every-source
+        continue-on-error: true
+        run: pnpm check:temporal-live-filter
+
       # The READING half of the gate above (#10046). `--union-into` appends the
       # cross-package scans to the `turbo ls` document ci.yml is about to shard,
       # and `scripts/partition-test-shards.mjs` is the only thing that reads it.
