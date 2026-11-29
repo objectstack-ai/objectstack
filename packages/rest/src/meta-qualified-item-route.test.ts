@@ -82,8 +82,12 @@ const storedRowsMatching = (where: Record<string, unknown> | undefined) => store
         return (row[key] ?? null) === value;
     }));
 
+/** [#34261] Whether the double's `findOne` reads {@link storedRows} — the read a stored draft is served through. */
+let findOneReadsStoredRows = false;
+
 beforeEach(() => {
     storedRows = [];
+    findOneReadsStoredRows = false;
     registry = new SchemaRegistry({ multiTenant: false });
     for (const id of [A, B, C]) {
         registry.installPackage({ id, name: id, version: '1.0.0', type: 'app', namespace: id.split('.').pop()! } as never, 'code');
@@ -92,7 +96,9 @@ beforeEach(() => {
         registry,
         // [#33385] Stored `sys_metadata` rows for `find`: equality on each `where` key, nothing else.
         find: vi.fn(async (_object: string, opts?: { where?: Record<string, unknown> }) => storedRowsMatching(opts?.where)),
-        findOne: vi.fn().mockResolvedValue(null),
+        // [#34261] …and for `findOne`, the first such row, only where a pin opts in.
+        findOne: vi.fn(async (_object: string, opts?: { where?: Record<string, unknown> }) =>
+            (findOneReadsStoredRows ? storedRowsMatching(opts?.where)[0] : undefined) ?? null),
         insert: vi.fn(),
         update: vi.fn(),
         delete: vi.fn(),
@@ -432,41 +438,86 @@ describe('#32183 — a disabled package holds no name: the by-name read judges t
             }
         });
 
-        // [#33385, review S1] CONTROL — the door judges the read it admits. A
-        // draft read (`?state=draft`, `?preview=draft`) and the deprecated
-        // layered view (`?layers=`) are not the read naming no package that
-        // judged the name, so a marked refusal stands for them: `main`'s 409,
-        // never an enabled package's draft or stored row at `_env`.
-        it(`${type}: only a disabled holder in the registry — \`_env\` with an admitted draft switch or the layered view refuses 409, as on main, a caller not admitted to drafts is answered the plain read's 404, never an enabled package's draft or row`, async () => {
-            const refusedAtEnv = async (query: Record<string, string>) => {
-                const env = await drive(QUALIFIED, { type, ns: '_env', name: 'solo' }, query);
-                expect([env.status, codeOf(env), query], JSON.stringify(env.body)).toEqual([409, 'RESOURCE_CONFLICT', query]);
-                // [review#2 S4] Its candidate is the disabled registry holder, as on main;
-                // the enabled package holding the name through its row is not named.
-                expect(env.body?.details?.candidates, JSON.stringify(env.body)).toEqual([{ kind: 'package', packageId: B }]);
-                for (const label of [`gamma draft ${type}`, `gamma row ${type}`]) expect(JSON.stringify(env.body ?? null)).not.toContain(label);
-            };
+        // [#34261, ADR-0150 2026-11-26 note] FROM `_env` 409 naming the disabled
+        // holder (#33385 left an admitted draft switch and the layered view
+        // there) TO each read's own 404, naming no package: `?state=draft` the
+        // by-name draft read's `404 NO_DRAFT`, `?preview=draft` and `?layers=`
+        // the plain read's `404 RESOURCE_NOT_FOUND`.
+        it(`${type}: only a disabled holder — \`_env\` with an admitted draft switch or the layered view answers its own 404, naming no package; re-enabled, each refuses naming it`, async () => {
+            const answers: Array<[Record<string, string>, number, string]> = [
+                [{ state: 'draft' }, 404, 'NO_DRAFT'],
+                [{ state: 'DRAFT' }, 404, 'NO_DRAFT'],
+                [{ preview: 'draft' }, 404, 'RESOURCE_NOT_FOUND'],
+                [{ layers: 'true' }, 404, 'RESOURCE_NOT_FOUND'],
+            ];
+            findOneReadsStoredRows = true;
             ship(type, 'solo', B);
             registry.disablePackage(B);
-            // An enabled package's draft row, and no active row of the name.
-            storedRows.push({ id: 'draft_gamma', type, name: 'solo', state: 'draft', package_id: C,
-                metadata: JSON.stringify({ name: 'solo', label: `gamma draft ${type}` }) });
-            const draftReads: Record<string, string>[] = [{ state: 'draft' }, { state: 'DRAFT' }, { preview: 'draft' }];
-            for (const query of draftReads) await refusedAtEnv(query);
+            // Its package-less draft is the holder's customization, withheld with it.
+            const customDraft = { id: 'draft_env', type, name: 'solo', state: 'draft', package_id: null,
+                metadata: JSON.stringify({ name: 'solo', label: `custom draft ${type}` }) };
+            for (const rows of [[], [customDraft]]) {
+                storedRows = rows;
+                for (const [query, status, code] of answers) {
+                    const env = await drive(QUALIFIED, { type, ns: '_env', name: 'solo' }, query);
+                    expect([env.status, codeOf(env), query, rows.length], JSON.stringify(env.body)).toEqual([status, code, query, rows.length]);
+                    for (const text of [B, `custom draft ${type}`, `beta ${type}`]) expect(JSON.stringify(env.body ?? null)).not.toContain(text);
+                }
+            }
             // A caller `mayReadPendingDrafts` does not admit is answered the plain
-            // read whatever it sends, so `_env` answers it as the plain read does:
-            // 404, never the draft, and never a 409 naming the disabled holder.
+            // read whatever it sends: 404, as before.
             (rest as any).resolveExecCtx = async () => ({ userId: 'u_member' });
-            for (const query of draftReads) {
+            for (const query of [{ state: 'draft' }, { preview: 'draft' }]) {
                 const env = await drive(QUALIFIED, { type, ns: '_env', name: 'solo' }, query);
                 expect([env.status, codeOf(env), query], JSON.stringify(env.body)).toEqual([404, 'RESOURCE_NOT_FOUND', query]);
-                for (const text of [`gamma draft ${type}`, B]) expect(JSON.stringify(env.body ?? null)).not.toContain(text);
+                expect(JSON.stringify(env.body ?? null)).not.toContain(B);
             }
             (rest as any).resolveExecCtx = async () => ({ isSystem: true, userId: 'u1' });
-            // An enabled package's unhydrated active row: the layered view.
+            // CONTROL — the holder enabled: every one of these reads refuses naming it, unchanged.
+            registry.enablePackage(B);
+            for (const [query] of answers) refusedNaming(await drive(QUALIFIED, { type, ns: '_env', name: 'solo' }, query), [B], [A]);
+        });
+
+        // [#34261] CONTROL — the guard the draft arms carry: an enabled package's
+        // stored draft that the plain read does not see. The bare draft reads
+        // serve it to an admitted builder, so `_env` keeps the refusal for them
+        // (judged by the draft read itself) and never serves it; the layered
+        // view withholds it, as the bare layered view does.
+        it(`${type}: only a disabled holder in the registry, and an enabled package's stored draft — the bare draft reads serve it, \`_env\` draft reads refuse 409 and the layered view answers 404, never that draft`, async () => {
+            findOneReadsStoredRows = true;
+            ship(type, 'solo', B);
+            registry.disablePackage(B);
+            storedRows = [{ id: 'draft_gamma', type, name: 'solo', state: 'draft', package_id: C,
+                metadata: JSON.stringify({ name: 'solo', label: `gamma draft ${type}` }) }];
+            for (const query of [{ state: 'draft' }, { preview: 'draft' }, { package: C, state: 'draft' }]) {
+                const bare = await drive(ITEM, { type, name: 'solo' }, query);
+                expect([bare.status, labelOf(bare), query], JSON.stringify(bare.body)).toEqual([200, `gamma draft ${type}`, query]);
+            }
+            for (const query of [{ state: 'draft' }, { preview: 'draft' }]) {
+                const env = await drive(QUALIFIED, { type, ns: '_env', name: 'solo' }, query);
+                expect([env.status, codeOf(env), query], JSON.stringify(env.body)).toEqual([409, 'RESOURCE_CONFLICT', query]);
+                expect(JSON.stringify(env.body ?? null)).not.toContain(`gamma draft ${type}`);
+            }
+            for (const [path, params] of [[ITEM, { type, name: 'solo' }], [QUALIFIED, { type, ns: '_env', name: 'solo' }]] as const) {
+                const layered = await drive(path, params, { layers: 'true' });
+                expect([layered.status, codeOf(layered), path], JSON.stringify(layered.body)).toEqual([404, 'RESOURCE_NOT_FOUND', path]);
+                expect(JSON.stringify(layered.body ?? null)).not.toContain(`gamma draft ${type}`);
+            }
+            // An enabled package's unhydrated active row: the layered view refuses
+            // where the plain read serves the row, as plain `_env` does, else 404.
             storedRows = [{ id: 'row_gamma', type, name: 'solo', state: 'active', package_id: C,
                 metadata: JSON.stringify({ name: 'solo', label: `gamma row ${type}` }) }];
-            await refusedAtEnv({ layers: 'true' });
+            const env = await drive(QUALIFIED, { type, ns: '_env', name: 'solo' }, { layers: 'true' });
+            expect([env.status, codeOf(env)], JSON.stringify(env.body))
+                .toEqual(ROW_SERVED_TYPES.includes(type) ? [409, 'RESOURCE_CONFLICT'] : [404, 'RESOURCE_NOT_FOUND']);
+            expect(JSON.stringify(env.body ?? null)).not.toContain(`gamma row ${type}`);
+            // CONTROL — an enabled registry holder's own draft is still served to
+            // an admitted builder at the bare read, and `_env` refuses naming it.
+            ship(type, 'own', A);
+            storedRows = [{ id: 'draft_alpha', type, name: 'own', state: 'draft', package_id: A,
+                metadata: JSON.stringify({ name: 'own', label: `alpha draft ${type}` }) }];
+            expect(labelOf(await drive(ITEM, { type, name: 'own' }, { state: 'draft' }))).toBe(`alpha draft ${type}`);
+            refusedNaming(await drive(QUALIFIED, { type, ns: '_env', name: 'own' }, { state: 'draft' }), [A], [B]);
         });
 
         it(`${type}: only disabled holders — the layered view serves none of their layers, at any address`, async () => {
