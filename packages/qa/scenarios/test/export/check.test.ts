@@ -295,7 +295,7 @@ describe('checkGallery — stray files, anywhere in the tree', () => {
 
 describe('every finding code has a case above', () => {
   it('the codes are the ones the header lists', () => {
-    expect([...FINDING_CODES]).toEqual(['index-json', 'app-missing', 'app-incomplete', 'app-sample-data', 'app-screenshots', 'app-unlisted', 'framework-version', 'env-file', 'node-modules', 'symbolic-link', 'local-path']);
+    expect([...FINDING_CODES]).toEqual(['index-json', 'app-missing', 'app-incomplete', 'app-sample-data', 'app-install-modes', 'app-screenshots', 'app-unlisted', 'framework-version', 'env-file', 'node-modules', 'symbolic-link', 'local-path']);
   });
 });
 

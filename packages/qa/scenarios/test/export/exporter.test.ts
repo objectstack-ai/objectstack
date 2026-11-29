@@ -17,7 +17,8 @@ import { describe, expect, it } from 'vitest';
 import ts from 'typescript';
 
 import { exportGallery, scratchProjectDir, type ExportOptions } from '../../src/export/exporter.js';
-import { listingManifest, SAMPLE_DATA_BINDING, SAMPLE_DATA_FILE, sampleDataOf, trialPackageSource, TrialPackageRefusal, withSampleData } from '../../src/export/trial-package.js';
+import { listingManifest, SAMPLE_DATA_BINDING, SAMPLE_DATA_FILE, sampleDataOf, trialPackageSource, TrialPackageRefusal, withInstallModes, withSampleData } from '../../src/export/trial-package.js';
+import { declaredInstallModes } from '../../src/export/stack-config.js';
 import { GALLERY_GUARD, type GalleryGuard } from '../../src/export/generic.js';
 import { GalleryIndexSchema, parseIndex } from '../../src/export/manifest.js';
 import { ASK_MODE_NOT_EXPORTED, judgeRecord } from '../../src/export/pass.js';
@@ -99,7 +100,7 @@ describe('judgeRecord — "passed every half", read from the record', () => {
   });
 
   it('a not-run half is not a pass: a run without the iterate re-run fails', async () => {
-    const { record } = await runCrm({ iterateRun: false, modes: ['scratch'] });
+    const { record } = await runCrm({ iterateRun: false });
     const j = judgeRecord(asRecord(record));
     expect(j.passed).toBe(false);
     expect(j.reasons).toEqual([`${CARD_ID}.scratch.iterate-run-ask: not-run`, `${CARD_ID}.scratch.iterate-run-operations: not-run`]);
@@ -536,12 +537,13 @@ describe('exportGallery — the trial package: listing text, facet and sample da
     const source = join(out, 'apps', CARD_ID, 'source');
     const card = fx.scenario.card;
 
-    // objectstack.manifest.json: the build's own keys kept, the four listing keys written.
+    // objectstack.manifest.json: the build's own keys kept, the four listing keys and the solution type written.
     expect(JSON.parse(readFileSync(join(source, 'objectstack.manifest.json'), 'utf8'))).toEqual({
       id: 'com.example.democrm',
       displayName: card.title.en,
       description: card.prompt.short.en,
       businessFunctions: ['sales'],
+      solutionType: 'template',
       translations: { zh: { displayName: card.title.zh, description: card.prompt.short.zh } },
     });
 
@@ -559,7 +561,13 @@ describe('exportGallery — the trial package: listing text, facet and sample da
     const config = readFileSync(join(source, 'objectstack.config.ts'), 'utf8');
     expect(stackShape(config)).toEqual({ keys: ['data', 'manifest'], imports: ['@objectstack/spec', `./${SAMPLE_DATA_FILE}`], data: SAMPLE_DATA_BINDING });
     const authored = readFileSync(join(scratchProjectDir(fx.work, card), 'objectstack.config.ts'), 'utf8');
-    expect(config.replace(`\nimport ${SAMPLE_DATA_BINDING} from './${SAMPLE_DATA_FILE}';`, '').replace(/\n  \/\/ The card's seed rows[^\n]*\n  data: gallerySampleData,/, '')).toBe(authored);
+    expect(declaredInstallModes(ts, config)).toEqual({ modes: ['unmanaged'], declared: true });
+    expect(
+      config
+        .replace(`\nimport ${SAMPLE_DATA_BINDING} from './${SAMPLE_DATA_FILE}';`, '')
+        .replace(/\n  \/\/ The card's seed rows[^\n]*\n  data: gallerySampleData,/, '')
+        .replace(/\n    \/\/ A trial package installs[^\n]*\n    installModes: \['unmanaged'\],/, ''),
+    ).toBe(authored);
     // ⛔ After scoring, into the export only: the run's own project is as the AI left it.
     expect(authored).not.toContain(SAMPLE_DATA_BINDING);
     expect(existsSync(join(scratchProjectDir(fx.work, card), SAMPLE_DATA_FILE))).toBe(false);
@@ -631,6 +639,7 @@ describe('exportGallery — the trial package: listing text, facet and sample da
       displayName: card.title.en,
       description: card.prompt.short.en,
       businessFunctions: ['sales'],
+      solutionType: 'template',
       translations: { ja: { displayName: 'CRM' }, zh: { displayName: card.title.zh, description: card.prompt.short.zh } },
     });
     expect(() => listingManifest('{ not json', card)).toThrow(/is not JSON/);
@@ -869,7 +878,7 @@ describe('exportGallery — a record that holds an ask mode (`--modes ask`, #337
   });
 
   it('an ask mode’s failing half or not-measured turn does not fail the record: it says nothing about the build the gallery ships', async () => {
-    const fx = await runCrm({ modes: ['scratch', 'ask'] });
+    const fx = await runCrm({ modes: ['scratch', 'template', 'ask'] });
     const edited = JSON.parse(JSON.stringify(fx.record)) as { results: Array<{ id: string; verdict: string }>; cardRun: { modes: Array<{ mode: string; run: { questions: Array<{ notMeasured?: string }> } }> } };
     edited.results.find((r) => r.id === `${CARD_ID}.ask.run-ask`)!.verdict = 'fail';
     edited.cardRun.modes.find((m) => m.mode === 'ask')!.run.questions[0]!.notMeasured = 'seed: its expected answer changes without democrm_contact ct4, which the app refused';
