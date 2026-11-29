@@ -5908,6 +5908,8 @@ const de = {
     refusalShippedOff: "die App liefert es ausgeschaltet aus, daher kann es hier nicht eingeschaltet werden.",
     refusalForbidden: "Sie haben keine Berechtigung, die App-Konfiguration zu ändern.",
     refusalServer: "der Server hat die Änderung abgelehnt. Versuchen Sie es erneut oder wenden Sie sich an einen Administrator.",
+    refusalAddressTaken: "{{holder}} verwendet bereits dieselbe Adresse. Geben Sie einem der beiden Formulare in App Studio eine andere Adresse.",
+    refusalAddressTakenUnknown: "ein anderes Formular verwendet bereits dieselbe Adresse. Geben Sie einem der beiden Formulare in App Studio eine andere Adresse.",
     switchedOnEarlierVersion: "{{name}} ist eingeschaltet. Es bleibt bei der früheren App-Version {{version}}, die diese Umgebung angepasst hat; um das aktuelle Formular der App zu verwenden, stellen Sie das Original in App Studio wieder her.",
     noSwitchPermission: "Zum Ein- oder Ausschalten von Formularen ist die Berechtigung zum Ändern der App-Konfiguration nötig, die Sie nicht haben.",
     shippedOff: "Aus (von der App ausgeschaltet)",

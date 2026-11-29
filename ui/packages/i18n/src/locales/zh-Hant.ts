@@ -5954,6 +5954,8 @@ const zhHant = {
     refusalShippedOff: "所屬應用釋出時就關閉了這個表單，無法在這裡開啟。",
     refusalForbidden: "你沒有修改應用配置的權限。",
     refusalServer: "伺服器拒絕了這次修改。請重試，或聯絡管理員。",
+    refusalAddressTaken: "表單「{{holder}}」已經用了同一個地址。請在應用搭建裡給其中一個表單換個地址。",
+    refusalAddressTakenUnknown: "另一個表單已經用了同一個地址。請在應用搭建裡給其中一個表單換個地址。",
     switchedOnEarlierVersion: "{{name}} 已開啟。它仍沿用本環境定製時的應用舊版本 {{version}}；如需使用應用當前版本的表單，請在應用搭建中恢復原樣。",
     noSwitchPermission: "開啟或關閉表單需要修改應用配置的權限，你目前沒有。",
     shippedOff: "關閉（應用自帶關閉）",
