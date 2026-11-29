@@ -5826,7 +5826,7 @@ export class ObjectQL implements IObjectQLEngine {
       refuseRestrictsInsideOwnCascade: (...a) => engine.refuseRestrictsInsideOwnCascade(...a),
       resolveObjectName: (...a) => engine.resolveObjectName(...a),
       update: (...a) => engine.update(...a),
-      walkReferencingRelations: (...a) => engine.walkReferencingRelations(...a),
+      walkReferencingRelations: (...a) => engine.walkReferencingRelations(...a), buildDriverOptions: (...a) => engine.buildDriverOptions(...a), // [ADR-0162 D6]
     }));
     compatibilitySectionHost.install((engine) => ({
       get _registry() { return engine._registry; },
@@ -5899,7 +5899,7 @@ export class ObjectQL implements IObjectQLEngine {
       transaction: (...a) => engine.transaction(...a),
       triggerHooks: (...a) => engine.triggerHooks(...a),
       warnCascadeNotAtomic: (...a) => engine.warnCascadeNotAtomic(...a),
-      withResolvedWhere: (...a) => engine.withResolvedWhere(...a),
+      withResolvedWhere: (...a) => engine.withResolvedWhere(...a), masterDetailHeadersCallerReads: (...a) => engine.masterDetailHeadersCallerReads(...a), resolveEnginePosture: () => engine.resolveEnginePosture(), // [ADR-0162 D10]
     }));
     findHost.install((engine) => ({
       get _registry() { return engine._registry; },
@@ -6018,7 +6018,7 @@ export class ObjectQL implements IObjectQLEngine {
       update: (...a) => engine.update(...a),
       validationMessageContext: (...a) => engine.validationMessageContext(...a),
       valueShapeStrictFor: (...a) => engine.valueShapeStrictFor(...a),
-      warnAutonumberReadersUnserved: (...a) => engine.warnAutonumberReadersUnserved(...a),
+      warnAutonumberReadersUnserved: (...a) => engine.warnAutonumberReadersUnserved(...a), masterDetailHeadersCallerReads: (...a) => engine.masterDetailHeadersCallerReads(...a), resolveEnginePosture: () => engine.resolveEnginePosture(), // [ADR-0162 D10]
     }));
     middlewareAndContextHost.install((engine) => ({
       get _registry() { return engine._registry; },
@@ -6256,7 +6256,7 @@ export class ObjectQL implements IObjectQLEngine {
       updateByIdExpecting: (...a) => engine.updateByIdExpecting(...a),
       validationMessageContext: (...a) => engine.validationMessageContext(...a),
       valueShapeStrictFor: (...a) => engine.valueShapeStrictFor(...a),
-      withResolvedWhere: (...a) => engine.withResolvedWhere(...a),
+      withResolvedWhere: (...a) => engine.withResolvedWhere(...a), masterDetailHeadersCallerReads: (...a) => engine.masterDetailHeadersCallerReads(...a), resolveEnginePosture: () => engine.resolveEnginePosture(), // [ADR-0162 D10]
     }));
   }
 }
