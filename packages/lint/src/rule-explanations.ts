@@ -1422,8 +1422,8 @@ const ACTION_BODY_WRITE_UNKNOWN_FIELD_EXPLANATION: RuleExplanation = {
   rule: 'action-body-write-unknown-field',
   covers: 'why an undeclared field write is refused',
   paragraphs: [
-    'An action body persists records only through ' +
-      '`ctx.api.object(NAME).insert / create / update / updateById(…)`. `ctx.api` is a scoped handle on ' +
+    'An action body persists records only through `ctx.api`: ' +
+      '`ctx.api.object(NAME).insert({ … })`, or `.update({ id, … })` for one record. `ctx.api` is a scoped handle on ' +
       'the running engine, so the payload arrives as an ordinary CALLER write. An action\'s `ctx.input` ' +
       'is its params bag, validated against the action\'s own `params`, so it is never resolved against ' +
       'fields.',

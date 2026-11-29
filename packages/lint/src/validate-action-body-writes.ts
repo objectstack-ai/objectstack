@@ -118,6 +118,18 @@ export const ACTION_BODY_WRITE_UNKNOWN_FIELD = 'action-body-write-unknown-field'
 export const ACTION_RECORD_WRITE_DISCARDED = 'action-record-write-discarded';
 
 /**
+ * The `ctx.api.object(…)` member the `action-record-write-discarded` hint
+ * prescribes. It must be a write leaf the sandbox installs on a body's
+ * `ctx.api.object(…)` (`WRITE` in packages/runtime/src/sandbox/quickjs-runner.ts):
+ * the hint once named `updateById`, which the host repository has and the
+ * sandbox does not, so following it traded a silent no-op for a
+ * `TypeError: not a function`. Its test pins it to `SANDBOX_API_WRITE_METHODS`
+ * (validate-action-body-capabilities.ts), which is itself pinned to the
+ * runner's list. Not re-exported from the package index.
+ */
+export const ACTION_RECORD_WRITE_REMEDY_METHOD = 'update';
+
+/**
  * [#10653] The action-surface twin of `hook-body-source-unparseable`. Same
  * extractor, same synthesised wrapper, same parse — so the body that came back
  * silently unread on the hook surface came back silently unread here too.
@@ -382,9 +394,15 @@ export function validateActionBodyWrites(stack: AnyRec): ActionBodyWriteFinding[
           message:
             `body assigns ctx.record.${w.field}, but an action's ctx.record is a snapshot the runtime never ` +
             `writes back, so the assignment is discarded while the action returns success`,
+          // The remedy names `update({ id, … })`, the single-record write the
+          // sandbox installs (`WRITE` in packages/runtime/src/sandbox/
+          // quickjs-runner.ts) and the shape `HookObjectApi.update` documents:
+          // the id travels inside the payload. ⛔ Not `updateById`: a body's
+          // `ctx.api.object(…)` has no such member, so that call throws
+          // `TypeError: not a function` on its first run.
           hint:
-            `To persist it, write through the API: ctx.api.object('<object>').updateById(ctx.recordId, ` +
-            `{ ${w.field}: … })`,
+            `To persist it, write through the API: ctx.api.object('<object>').${ACTION_RECORD_WRITE_REMEDY_METHOD}(` +
+            `{ id: ctx.recordId, ${w.field}: … })`,
         });
       }
     }
