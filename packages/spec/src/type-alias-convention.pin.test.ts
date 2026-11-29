@@ -1588,6 +1588,7 @@ export type Iso_ui_action__ActionLocationSchema = Assert<Eq< z.input< typeof M15
 export type Iso_ui_action__ActionRefusalSchema = Assert<Eq< z.input< typeof M155.ActionRefusalSchema >, z.infer< typeof M155.ActionRefusalSchema > >>;
 export type Iso_ui_action__ActionTextSchema = Assert<Eq< z.input< typeof M155.ActionTextSchema >, z.infer< typeof M155.ActionTextSchema > >>;
 export type Iso_ui_action__ActionType = Assert<Eq< z.input< typeof M155.ActionType >, z.infer< typeof M155.ActionType > >>;
+export type Iso_ui_action__RecordQuickActionsLocationSchema = Assert<Eq< z.input< typeof M155.RecordQuickActionsLocationSchema >, z.infer< typeof M155.RecordQuickActionsLocationSchema > >>;
 
 // ui/app.zod.ts
 export type Iso_ui_app__AppBrandingSchema = Assert<Eq< z.input< typeof M156.AppBrandingSchema >, z.infer< typeof M156.AppBrandingSchema > >>;
