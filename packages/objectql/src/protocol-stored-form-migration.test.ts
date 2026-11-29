@@ -4,7 +4,7 @@
  * [ADR-0159 D7, card ⑤a] The stored-form ceremony's census over the real
  * protocol and the real `ObjectQL` engine (the harness of
  * `protocol-packageless-overlay-migration.test.ts`): `listStoredForms`, the
- * read-only half `os migrate stored-forms` prints.
+ * read-only half `os migrate stored-forms` prints (`listStoredFormsOf`).
  *
  *  - a package-less old-shape row over a base's linked form is listed as
  *    moving into the base's pair as a declared override, `basedOn` the base's
@@ -24,7 +24,7 @@
 import './__fixtures__/lint-root-preload.testkit.js';
 import { describe, expect, it } from 'vitest';
 import type { ServiceObject } from '@objectstack/spec/data';
-import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
+import { ObjectStackProtocolImplementation, listStoredFormsOf } from '@objectstack/metadata-protocol';
 import { SysMetadataAuditObject, SysMetadataCommitObject, SysMetadataHistoryObject } from '@objectstack/metadata-core';
 import { ObjectQL } from './engine.js';
 
@@ -177,7 +177,7 @@ const viewItem = (name: string, object: string, extra: Record<string, unknown> =
     name, object, viewKind: 'form', label: 'Contact us', config: formBody(object, extra),
 });
 
-const census = (protocol: ObjectStackProtocolImplementation): Promise<any> => (protocol as any).listStoredForms();
+const census = (protocol: ObjectStackProtocolImplementation): Promise<any> => listStoredFormsOf(protocol);
 
 describe('[ADR-0159 D7] listStoredForms over the real protocol', () => {
     it('lists a package-less old-shape row over the base\'s linked form as moving into the pair, and writes nothing', async () => {

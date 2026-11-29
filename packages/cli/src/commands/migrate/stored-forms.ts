@@ -28,9 +28,6 @@ import { absentTableReads } from '../../utils/absent-table-reads.js';
 import { probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import { describeOccupancy, JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
 
-interface StoredFormsProtocol {
-  listStoredForms?: () => Promise<StoredFormCensus>;
-}
 
 const EMPTY: StoredFormCensus = {
   forms: [],
@@ -118,7 +115,7 @@ function holdText(hold: StoredFormHold): string {
  *
  * ## What it says
  *
- * Per form name and package address (the census of `listStoredForms`,
+ * Per form name and package address (the census of `listStoredFormsOf`,
  * `@objectstack/metadata-protocol`, whose module header holds the rules):
  * kept, moved (and where), removed (an internal record form), left in place,
  * or holding the upgrade — a row whose base's pair cannot be ensured, or a
@@ -222,15 +219,18 @@ export default class MigrateStoredForms extends Command {
       else printError(unloadable);
       return 1;
     }
-    const protocol = stack.kernel.getService('protocol') as StoredFormsProtocol | undefined;
-    if (typeof protocol?.listStoredForms !== 'function') {
+    const protocol = stack.kernel.getService('protocol') as object | undefined;
+    // The census reads the protocol instance through its host (`listStoredFormsOf`,
+    // `@objectstack/metadata-protocol`): a function beside the facade, not a method on it.
+    const { listStoredFormsOf } = await import('@objectstack/metadata-protocol');
+    if (typeof (protocol as { getMetaItems?: unknown } | undefined)?.getMetaItems !== 'function') {
       throw new Error(
         'No metadata protocol on this stack, so sys_metadata cannot be read. '
         + 'Run this from the project root whose stack registers the ObjectQL engine.',
       );
     }
     const reads = absentTableReads(stack);
-    const census = reads.absent('sys_metadata') ? EMPTY : await protocol.listStoredForms();
+    const census = reads.absent('sys_metadata') ? EMPTY : await listStoredFormsOf(protocol as Parameters<typeof listStoredFormsOf>[0]);
     const { precheck } = census;
 
     if (json) {

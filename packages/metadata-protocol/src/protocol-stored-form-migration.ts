@@ -97,7 +97,8 @@ import {
     type OrderedFormRow,
     type StoredFormPlace,
 } from './protocol-form-reads.js';
-import type { ProtocolHost } from './protocol-host.js';
+import { protocolHost, type ProtocolHost } from './protocol-host.js';
+import type { ObjectStackProtocolImplementation } from './protocol.js';
 
 // ── The report's shapes ─────────────────────────────────────────────────────
 
@@ -797,4 +798,18 @@ export async function listStoredForms(host: StoredFormCensusHost): Promise<Store
         unreadable,
         drafts,
     });
+}
+
+/**
+ * [ADR-0159 D7, card ⑤a] The census `os migrate stored-forms` prints, over a
+ * live protocol instance: {@link listStoredForms} through the instance's
+ * host. A function beside the facade rather than a facade method, so the
+ * facade file does not grow (`check:facade-delegation-only`). Writes nothing.
+ *
+ * @throws the `sys_metadata` read failure, classified by the protocol's
+ *         `rethrowUnlessMetadataStoreUnprovisioned`; an unprovisioned table
+ *         answers an empty census.
+ */
+export function listStoredFormsOf(protocol: ObjectStackProtocolImplementation): Promise<StoredFormCensus> {
+    return listStoredForms(protocolHost(protocol));
 }
