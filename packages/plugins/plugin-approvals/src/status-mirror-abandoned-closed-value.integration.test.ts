@@ -212,12 +212,12 @@ describe('ADR-0162 D5 — an abandoned approval never writes a closed value on i
    * trigger record the flow starts from (the request's value at submit);
    * by default the record as seeded.
    */
-  async function submit(object: string, opts: { atSubmit?: unknown; flow?: string; snapshot?: Record<string, unknown> } = {}) {
+  async function submit(object: string, opts: { atSubmit?: unknown; flow?: string; snapshot?: Record<string, unknown>; name?: string | null } = {}) {
     const id = `${object}_${++seq}`;
-    const seedRow: Record<string, unknown> = { id, name: id, organization_id: ORG };
+    const seedRow: Record<string, unknown> = { id, name: opts.name === undefined ? id : opts.name, organization_id: ORG };
     if (opts.atSubmit !== undefined) seedRow.approval_status = opts.atSubmit;
     await engine.insert(object, seedRow, { context: SYSTEM } as any);
-    const record = opts.snapshot ? { id, name: id, organization_id: ORG, ...opts.snapshot } : await read(object, id);
+    const record = opts.snapshot ? { id, name: seedRow.name, organization_id: ORG, ...opts.snapshot } : await read(object, id);
     const run = await automation.execute(opts.flow ?? 'one', { object, record, userId: SUBMITTER } as any);
     expect(run.status, JSON.stringify(run)).toBe('paused');
     return { id, request: await pendingOn(id) };
@@ -491,6 +491,14 @@ describe('ADR-0162 D5 — an abandoned approval never writes a closed value on i
       expect(await statusOf('doc_main', id)).toBe('draft');
     });
 
+    it('a closed value that is no status of a request, on a request with no root run: left alone, since no request can have held it', async () => {
+      const { id, request } = await submit('doc_paid', { atSubmit: 'draft' });
+      await engine.update('sys_approval_request', { id: request.id, root_run_id: null, root_run_started_at: null }, { context: SYSTEM } as any);
+      await writeAsSystem('doc_paid', id, 'paid');
+      await abandon({ ...request, root_run_id: null });
+      expect(await statusOf('doc_paid', id)).toBe('paid');
+    });
+
     it('CONTROL — the same request opened before the approval started does not count: left alone', async () => {
       const { id, request } = await submit('doc_main', { atSubmit: 'draft' });
       await engine.insert('sys_approval_request', {
@@ -527,6 +535,12 @@ describe('ADR-0162 D5 — an abandoned approval never writes a closed value on i
       const { id, request } = await submit('doc_req_when_shown', { atSubmit: 'approved' });
       await abandon(request);
       expect(await statusOf('doc_req_when_shown', id)).toBe('pending');
+    });
+
+    it('a field required only when shown, and hidden: the requirement is waived and the empty write lands', async () => {
+      const { id, request } = await submit('doc_req_when_shown', { atSubmit: 'approved', name: null });
+      await abandon(request);
+      expect(await statusOf('doc_req_when_shown', id)).toBeNull();
     });
 
     it('empty at submit on a required field with no default: empty is all that is left, and the refusal is the same', async () => {
