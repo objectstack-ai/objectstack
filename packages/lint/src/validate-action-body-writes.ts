@@ -125,9 +125,12 @@ export const ACTION_RECORD_WRITE_DISCARDED = 'action-record-write-discarded';
  * sandbox does not, so following it traded a silent no-op for a
  * `TypeError: not a function`. Its test pins it to `SANDBOX_API_WRITE_METHODS`
  * (validate-action-body-capabilities.ts), which is itself pinned to the
- * runner's list. Not re-exported from the package index.
+ * runner's list. Not re-exported from the package index. Annotated `string`
+ * because it is a method name, not a rule id: the rule-id barrel census
+ * (`rule-id-barrel-exports.test.ts`) reads an unannotated exported string
+ * constant as one.
  */
-export const ACTION_RECORD_WRITE_REMEDY_METHOD = 'update';
+export const ACTION_RECORD_WRITE_REMEDY_METHOD: string = 'update';
 
 /**
  * [#10653] The action-surface twin of `hook-body-source-unparseable`. Same
