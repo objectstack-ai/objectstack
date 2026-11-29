@@ -18,6 +18,9 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest';
 import { INTERNAL_ERROR_MESSAGE } from '@objectstack/types';
+// The first load of the engine is paid at collection, not inside a test's clock:
+// the server under test reaches it through dynamic imports.
+import '@objectstack/objectql';
 import { mapDataError, RestServer } from './rest-server.js';
 import { handleRouteError } from './error-response.js';
 
