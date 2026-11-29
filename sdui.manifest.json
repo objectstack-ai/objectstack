@@ -387,12 +387,6 @@
           "description": "Names of the actions offered on each row's menu."
         },
         {
-          "name": "bulkActions",
-          "type": "array",
-          "of": "string",
-          "description": "Names of the actions offered once rows are selected. Needs a multi-row `selection`."
-        },
-        {
           "name": "bulkActionDefs",
           "type": "array",
           "of": "object",
@@ -2052,7 +2046,8 @@
             "record_page",
             "record_row",
             "record_related",
-            "record_section"
+            "record_section",
+            "selection"
           ],
           "description": "Which declared action location this bar renders"
         },
@@ -2713,7 +2708,8 @@
             "record_page",
             "record_row",
             "record_related",
-            "record_section"
+            "record_section",
+            "selection"
           ],
           "description": "Render only the members whose `locations` include this location. Omit to render every member"
         },

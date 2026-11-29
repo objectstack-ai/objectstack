@@ -102,6 +102,8 @@ export const ptBRGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "metadataForms.knowledge_source.sections.records.label": "9e5814dbd123f1c1",
   "metadataForms.knowledge_source.sections.refresh.description": "79311cb3f9e55b89",
   "metadataForms.knowledge_source.sections.refresh.label": "1b63ae2e002930a6",
+  "metadataForms.object.fields.actionLayout.selection.helpText": "3647854e40367b07",
+  "metadataForms.object.fields.actionLayout.selection.label": "68d28c84b59e72b3",
   "metadataForms.object.fields.enable.feeds.label": "669c64671f632139",
   "metadataForms.object.fields.lifecycle.storage.shards.label": "739988affb36b2e0",
   "metadataForms.page.sections.layout.label": "7f508ea1bb2c3a6b",
