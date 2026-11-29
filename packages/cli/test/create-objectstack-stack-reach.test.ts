@@ -168,8 +168,9 @@ describe('[#20333] `npm create objectstack` → `os g flow` → `os validate`', 
 
   it('`os validate` exits 0 and counts the generated flow beside the control', () => {
     expect(validate.code, out(validate)).toBe(0);
-    // The starter's two objects (company, contact) plus the generated one.
-    expect(validate.stdout).toMatch(/\bData: 3 Objects\b/);
+    // The starter's three objects (article, company, contact) plus the
+    // generated one.
+    expect(validate.stdout).toMatch(/\bData: 4 Objects\b/);
     expect(validate.stdout).toMatch(/\bLogic: 1 Flows\b/);
   });
 });

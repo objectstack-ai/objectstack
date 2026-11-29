@@ -61,7 +61,7 @@ import { PLATFORM_ALWAYS_ON_CAPABILITIES, PLATFORM_CAPABILITY_PROVIDERS } from '
 import { readEnvWithDeprecation } from '@objectstack/types';
 import { CAPABILITY_PROVIDERS, KNOWLEDGE_STORE_PROVIDERS } from './capability-providers.js';
 import type { CapabilityIdentities, KnowledgeStoreSpec } from './capability-providers.js';
-import { resolveStackCollection } from './stack-collections.js';
+import { resolveStackCollection, stackDeclaredCapabilities } from './stack-collections.js';
 
 type Bag = Record<string, unknown>;
 
@@ -256,13 +256,21 @@ function providerReader<A extends unknown[]>(
  *    and on a configuration the schema refuses, an inline secret included.
  *  - `storage`: the local adapter at {@link resolveStorageLocalRootEnv}'s root,
  *    else `.objectstack/data/uploads` ({@link resolveStorageCapabilityArg}).
- *  - `knowledge`: `{ deploymentAdapter }`, the adapter id of the store
+ *  - `knowledge`: `{ deploymentAdapter, runtimeComposed }` — the adapter id of the store
  *    {@link resolveKnowledgeStore} chooses and {@link resolveCapabilityExtras}
  *    mounts beside the service — the deployment's-store mark (ADR-0161 K4): a
  *    source that names no adapter binds to it. A service option, not an
  *    adapter-contract member; the store itself is told nothing. Read from the
  *    same {@link CapabilityArgumentInput.database} as the store's choice, so
- *    the two agree.
+ *    the two agree. Beside it, `runtimeComposed: { declared }`: the service
+ *    was composed by this rule, not mounted by a host, so it is enabled by
+ *    configuration (ADR-0161 K8, the dated note on item 12): at
+ *    `kernel:bootstrapped` it serves only with an embedder and the
+ *    deployment's store, and holds its sources otherwise. `declared` is
+ *    whether the stack lists `requires: ['knowledge']`
+ *    (`stackDeclaredCapabilities`), which raises the not-enabled boot line from
+ *    `info` to `warn`; a stack that mounts the service only by shipping a
+ *    `knowledge_source` leaves it `false`.
  *  - any other token: no argument.
  *
  * A throw is the boot's to report: whether it fails the boot or is logged is
@@ -295,7 +303,12 @@ export function resolveCapabilityArgument(token: string, input: CapabilityArgume
     return { argument: storage.options, localStorageRoot: storage.localRoot };
   }
   if (token === 'knowledge') {
-    return { argument: { deploymentAdapter: resolveKnowledgeStore(input).store.adapterId } };
+    return {
+      argument: {
+        deploymentAdapter: resolveKnowledgeStore(input).store.adapterId,
+        runtimeComposed: { declared: stackDeclaredCapabilities(input.stack).includes('knowledge') },
+      },
+    };
   }
   return { argument: undefined };
 }

@@ -3430,7 +3430,8 @@ export const FieldSchema = lazySchema(() => {
       });
     }
   }
-  // The hand lock beside the server lock (ruling record 7180466652): a
+  // The hand lock beside the server lock (ruling record 7180466652, recorded
+  // as ADR-0163 D6, which the message names so the reader can find the model): a
   // `readonly: true` field already keeps every client out, so `uiReadonly`
   // beside it says two things at once — refused at every door that parses a
   // field (`defineStack`, `os validate`, the metadata save). The conditional
@@ -3444,7 +3445,8 @@ export const FieldSchema = lazySchema(() => {
         '`uiReadonly: true` locks the field against editing by hand at the console while API, import, action and '
         + 'flow writes keep it, and this field is also `readonly: true`, which keeps every client write out. Keep '
         + 'one: `readonly` when no client may write the field, `uiReadonly` when people at the console may not but '
-        + 'actions, imports and the API may (each write judged by the object\'s validations).',
+        + 'actions, imports and the API may (each write judged by the object\'s validations). The two locks and '
+        + 'which one to choose: ADR-0163 (D1, D6).',
     });
   }
 

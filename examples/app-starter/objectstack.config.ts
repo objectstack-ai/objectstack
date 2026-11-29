@@ -11,19 +11,20 @@ import * as translations from './src/translations/index.js';
 import { StarterSeedData } from './src/data/index.js';
 
 /**
- * Starter app — companies and the people at them, with the platform's tasks
- * and notes in the same menu.
+ * Starter app — companies and the people at them, and help articles, with the
+ * platform's tasks and notes in the same menu.
  *
- * A small, complete app an organization installs and then makes its own: two
- * objects (`starter_company`, `starter_contact`), a grid and a board for each,
- * the company's contacts on its record page, sample rows, and one dashboard.
+ * A small, complete app an organization installs and then makes its own:
+ * companies and contacts (`biz_company`, `biz_contact`) with a grid and a
+ * board for each and the company's contacts on its record page, help articles
+ * (`biz_article`) with a grid, sample rows, and one dashboard.
  * Tasks and notes are not part of the package: the menu points at the
  * platform's `sys_task` and `sys_note`, so they stay when the package goes.
  */
 export default defineStack({
   manifest: {
     id: 'com.example.starter',
-    namespace: 'starter',
+    namespace: 'biz',
     version: '0.1.0',
     type: 'app',
     name: 'Starter',

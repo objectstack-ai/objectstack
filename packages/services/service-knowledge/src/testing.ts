@@ -69,6 +69,11 @@
  * source indexes and by a parent object reached through a listed lookup, and
  * over the adapter with the member stripped from its search: no out-of-scope
  * hit is answered, and the service logs once.
+ *
+ * An adapter that declares `keywordLeg` is asked an unspaced Chinese question
+ * whose figure and exception words one passage holds, among passages that
+ * hold the question's characters one by one and none of its words: the
+ * passage is ranked.
  */
 
 import { describe, expect, it, vi } from 'vitest';
@@ -135,6 +140,14 @@ export interface KnowledgeAdapterContractOptions {
      * recorded about the index.
      */
     dropSource: boolean;
+    /**
+     * The adapter's search has a keyword leg beside its vector leg, and that
+     * leg cuts a run of Han, kana or Hangul in the query into pieces, so a
+     * question written without spaces ranks the passage that holds some of its
+     * words, which the vector leg alone ranks below `topK`. Asserted by
+     * behaviour. Absent: `false`.
+     */
+    keywordLeg?: boolean;
   };
 }
 
@@ -537,6 +550,23 @@ export function runKnowledgeAdapterContract(opts: KnowledgeAdapterContractOption
         expect(hits.map((h) => h.documentId)).toEqual([`${a.name}:2`]);
       });
     });
+
+    if (opts.implements.keywordLeg) {
+      describe('the keyword leg', () => {
+        it('an unspaced question ranks the passage holding its figure and words, which the vector leg alone ranks below topK', async () => {
+          const adapter: IKnowledgeAdapter = await make();
+          const a = objectSource('kw_unspaced');
+          // The other passages hold the question's characters one by one, so a
+          // bag-of-words embedder ranks them first, and none of its words.
+          const spread = ['a', 'b', 'c', 'd', 'e'].map((n) =>
+            doc(a, `spread_${n}`, `出 差 住 宿 费 超 标 部 门 经 理 审 批 情 况 ${n}`),
+          );
+          await adapter.upsert([...spread, doc(a, 'clause', '采购单笔金额2000元以下除外，其余一律公开招标')], ctxOf(a));
+          const hits = await adapter.search('出差住宿费超标的话2000元以下除外的情况还要部门经理审批吗', { source: a, topK: 3 });
+          expect(hits.map((h) => h.documentId)).toContain(`${a.name}:clause`);
+        });
+      });
+    }
 
     if (opts.implements.organizationIds) {
       describe('organizationIds (ADR-0161 K8, item 9)', () => {

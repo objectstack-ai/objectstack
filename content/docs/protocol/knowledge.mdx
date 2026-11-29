@@ -188,6 +188,18 @@ the knowledge service and the deployment's store, exactly as
 in `PLATFORM_CAPABILITY_PROVIDERS`). A host that mounts
 `KnowledgeServicePlugin` itself keeps its own, and the runtime adds no store.
 
+**Mounted is not enabled** (ADR-0161 K8, the dated note on item 12). A service
+the runtime mounted (`runtimeComposed` on the plugin) reads once, at
+`kernel:bootstrapped`, whether an embedder is available and whether the
+deployment's store is mounted. Without both, every source is held, whichever
+store it names: loaded and listed, never built, synced, reconciled or searched;
+no `search_knowledge` definition is handed out; `search`, `rebuildSource` and
+`reindexSource` answer `503 SERVICE_UNAVAILABLE` naming the missing half; a
+removed source keeps its index, and no store is called. The boot logs one line,
+`info` when only a shipped source mounted the service and nothing was saved,
+`warn` otherwise, and never refuses to start. A change takes effect at the next
+restart. A host-mounted service is not read this way and serves from the start.
+
 #### How a source is loaded
 
 The knowledge service reads the published `knowledge_source` items when it
@@ -546,7 +558,8 @@ one that does not keeps receiving whole documents, and a `whole` document over
 the embedder's budget is removed and reported; and the index fingerprint of
 §3.6 — that every call carries one, that a write or a search under another
 is refused by code, a complete reindex as one build, and, for an adapter that
-keeps generations, the switch at the end of a build. `implements` declares the optional members, and the suite
+keeps generations, the switch at the end of a build; and, for an adapter that declares the optional
+`keywordLeg`, an unspaced Chinese question that ranks the passage holding its figure and words. `implements` declares the optional members, and the suite
 checks the declaration against the adapter. `./testing` is a test-only,
 ESM-only entry that imports `vitest`; nothing in the runtime entry reaches it.
 `knowledge-memory` runs it as the reference implementation; `knowledge-pgvector`
@@ -564,7 +577,8 @@ them. The object source's `split` key chooses how:
 split: {
   strategy: 'recursive', // 'whole' | 'recursive' | 'markdown'
   maxChars: 600,         // optional: longest passage, in characters
-  minChars: 200,         // optional: merge adjacent pieces shorter than this (default 200)
+  minChars: 200,         // optional: merge adjacent pieces shorter than this (default 200);
+                         // under 'markdown', only in a section that does not fit
 }
 ```
 
@@ -572,7 +586,7 @@ split: {
 |----------|-------------|
 | `whole` | One passage per document. |
 | `recursive` (the default) | At blank lines, then line breaks, then sentence ends, then semicolons, then characters — each next level only for a piece still too long. A Markdown table or list item is one unit while it fits; a table that does not fit is cut between rows, each piece repeating the header row. Adjacent pieces are merged while the merged piece is shorter than `minChars`; a short title block leads the text after it. |
-| `markdown` | One section per heading (a `#` inside a code fence is no heading), each cut as `recursive` cuts. Every passage begins with its heading path (`Policy > Transport > Air`), which counts toward its length and is embedded with it, and carries it as `headingPath`. A heading with no text of its own joins the next passage. |
+| `markdown` | One section per heading (a `#` inside a code fence is no heading); the text before the first heading, and a heading's text before its first sub-heading, are sections too. Every passage begins with its heading path (`Policy > Transport > Air`), which counts toward its length and is embedded with it, and carries it as `headingPath`. A section that fits — its text together with the heading path it is given (the whole path, or the innermost heading when the whole path is too long), within the effective `maxChars` and the token budget — is **one passage, whatever `minChars` is**; only a section that does not fit is cut as `recursive` cuts, its pieces merged up to `minChars`. A heading with no text of its own is named by the path of the section after it when it is that section's ancestor, and is a passage of its own otherwise. |
 
 **Sentence ends, for Chinese and English text.** `。？！` end a sentence
 wherever they stand. `. ? !` end one only before whitespace or the end of the
@@ -582,14 +596,24 @@ closing quote or bracket: 「他说：“好。”然后」 stays one sentence. 
 clause wherever it stands, `;` only before whitespace.
 
 **How long a passage may be.** `maxChars` is the source's `split.maxChars`,
-else the settings page's **Knowledge → Target chunk size**
+else the settings page's **Knowledge → Longest passage**
 (`knowledge.chunk_target`), else 800. And when the adapter reports its
 embedder's `maxInputTokens`, every passage's token estimate (the shared
 `estimateTokens` from `@objectstack/spec/shared`) also stays within **80%** of
 that limit. A passage keeps both bounds, so the effective length is the
 smaller one; with no limit known, only `maxChars` applies. A `minChars` above
-the effective `maxChars` reads as `maxChars`. The splitter never overlaps
+the effective `maxChars` reads as `maxChars`; under `markdown` it merges only
+the pieces of a section that does not fit, so `minChars: 0` still leaves a
+fitting section whole. The splitter never overlaps
 passages.
+
+**One passage per unit.** Under `markdown`, text written with one heading
+per unit (an article, a numbered section, a question with its answer) gives
+one passage per unit that fits, and no passage ever holds two units; it
+needs no `minChars` setting. Text stored in another shape is indexed through a
+derived field on the same record that carries that rewrite, optionally under
+one top heading that names the document; the recipe is in
+[the knowledge guide](/docs/ai/knowledge-rag#one-passage-per-unit).
 
 **`whole` over the limit.** A `whole` document whose estimate is over the 80%
 budget is **removed from the index and reported, never truncated**:
@@ -727,7 +751,9 @@ an exact scan.
   scan by cosine distance, so any width works — including a 3072-wide model —
   and a keyword leg on `to_tsvector('simple', content)` (a GIN expression
   index), a word of three characters or more as a phrase, a shorter term or
-  one in Han, kana or Hangul script by `ILIKE`. The organization filter, the
+  one in Han, kana or Hangul script as a substring (`LIKE` for a term without
+  a cased letter, `ILIKE` otherwise); a run of Han, kana or Hangul in the
+  query is cut into overlapping pieces of three characters and of two. The organization filter, the
   [record scope](#record-scope) and the metadata `filter` (equality per key)
   are one `WHERE`, run in both legs before either ranks.
   `queryPrefix` is put before every query before it is embedded, for a model
@@ -794,7 +820,9 @@ large source of one organization, through an approximate index.
   at most `topK`) before the service's re-check: a vector leg by cosine
   distance (an exact scan, or the approximate index below), and a keyword leg in a contentless FTS5 trigram index beside each
   passage table (kept in step by triggers), a term of three characters or
-  more as a quoted phrase, a shorter one by `LIKE`. The organization filter,
+  more as a quoted phrase, a shorter one by `LIKE`; a run of Han, kana or
+  Hangul in the query is cut into overlapping pieces of three characters and
+  of two. The organization filter,
   the [record scope](#record-scope) and the metadata `filter` (JSON equality
   per key) are one `WHERE`, run in both legs. Without the approximate index
   the vector leg reads every row in scope: 1,000 passages of 1,536 dimensions take 8.3 MB and a search about
@@ -1267,7 +1295,9 @@ handled at the source rather than after the fact
 For every object a source projects, the plugin registers an ADR-0057
 **reap guard** with the lifecycle service. The sweep hands the guard the
 candidate rows before deleting them; the guard deletes each row's document and
-returns the ids it confirms. Rows it does not confirm stay put. The guarded
+returns the ids it confirms. Rows it does not confirm stay put. A service the runtime mounted registers
+no guard until the boot reads it as enabled (above): a held service guards
+nothing and calls no store, so the sweep deletes its rows on time. The guarded
 set follows the sources: a source added after boot for an object with no
 guard gets one when it is loaded, so a reaped row of that object is
 de-indexed too.

@@ -34,7 +34,7 @@ import {
 } from './protocol-authoring-refusals.js';
 import { shippingPackageIds } from './protocol-environment-rows.js';
 import type { ProtocolHost } from './protocol-host.js';
-import { formRequestScope, inFormRequestScope, readEffectiveFormList, type FormReadHost } from './protocol-form-reads.js';
+import { formRequestScope, inFormRequestScope, readEffectiveFormList, withProjectedPerPackageForms, type FormReadHost } from './protocol-form-reads.js';
 import { canonicalizeMetaRequestType } from './protocol-meta-type-schema.js';
 import { mergePackageAwareOverlay, servedViewExpansion, withoutServedRowName } from './protocol-overlay-merge.js';
 import {
@@ -110,7 +110,16 @@ export async function getMetaItemsForExecution(host: FormReadHost, request: { ty
 export async function getMetaItemsPerPackage(host: Pick<ProtocolHost, 'readActiveOverlayRows' | 'readFlattenedMetaItems'>, request: { type: string; packageId?: string; previewDrafts?: boolean }) {
     // The same #4432 fold {@link getMetaItems} applies, for the same reason.
     // Inside a form request's reading (`readInFormRequest`), through its scope.
-    return inFormRequestScope(host).readFlattenedMetaItems(canonicalizeMetaRequestType(request), 'served', 'per-package');
+    const scoped = inFormRequestScope(host);
+    const canonical = canonicalizeMetaRequestType(request);
+    const answer = await scoped.readFlattenedMetaItems(canonical, 'served', 'per-package');
+    if (canonical.type !== 'form') return answer;
+    // [ADR-0159 D5, #38437] …and a `form` layer over both types: a package
+    // that still authors the name as an old shape in its `views:` holds it
+    // here as the projection of its per-package `view` item
+    // ({@link withProjectedPerPackageForms}).
+    const views = await scoped.readFlattenedMetaItems({ ...canonical, type: 'view' }, 'served', 'per-package');
+    return { ...answer, items: withProjectedPerPackageForms(answer.items, views.items) };
 }
 
 /**

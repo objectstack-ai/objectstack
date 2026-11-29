@@ -59,7 +59,7 @@ import {
   type StdioProtocolObjectReads,
   type StoredHashDigest,
 } from './stdio-data-bridge.js';
-import type { McpDataBridge } from './mcp-http-tools.js';
+import { SEARCH_KNOWLEDGE_TOOL_NAME, knowledgeToolDefinition, registerKnowledgeTools, type McpDataBridge } from './mcp-http-tools.js';
 import { CONNECT_AGENT_UI_BUNDLE } from './connect-ui.js';
 import { configureReadFileExtraction } from './file-content.js';
 
@@ -968,7 +968,8 @@ export class MCPServerPlugin implements Plugin {
     // record argument only where this server registers `get_record_context`,
     // which it reads from the tools registered by then.
     if (dataBridge) {
-      this.runtime.bridgeDataTools(dataBridge);
+      const bridged = this.runtime.bridgeDataTools(dataBridge);
+      this.registerKnowledgeToolOnceSettled(ctx, dataBridge, bridged);
     }
 
     if (metadataService) {
@@ -1036,6 +1037,45 @@ export class MCPServerPlugin implements Plugin {
 
     // Trigger hook for other plugins to extend MCP
     await ctx.trigger('mcp:ready', this.runtime);
+  }
+
+  /**
+   * [ADR-0161 K8, the dated note on item 12] `search_knowledge` on the stdio
+   * transport, for a knowledge service the runtime composed. Such a service is
+   * enabled by configuration, read once at `kernel:bootstrapped`, and until
+   * then hands out no definition, so {@link MCPServerRuntime.bridgeDataTools},
+   * which runs in this `start()`, registered none. The tool registers here,
+   * at `kernel:listening` — after every `kernel:bootstrapped` handler, the
+   * reading's among them — only when the service now hands out its
+   * definition (enabled). Not enabled, it stays absent: an unknown state reads
+   * as absent, never listed and then withdrawn. The server already declares
+   * the `tools` capability (the object tools registered it before the
+   * transport attached), so the SDK takes a tool after the transport has
+   * attached and tells a connected client with `notifications/tools/list_changed`.
+   * The skill prompts read the served tools at each listing, so a skill that
+   * binds the tool is listed from then on.
+   *
+   * A service a host mounted hands out its definition from the start, so its
+   * tool registered with the others and nothing is done here.
+   */
+  private registerKnowledgeToolOnceSettled(ctx: PluginContext, bridge: McpDataBridge, bridged: readonly string[]): void {
+    if (bridged.includes(SEARCH_KNOWLEDGE_TOOL_NAME)) return;
+    if (typeof bridge.searchKnowledge !== 'function' || typeof bridge.knowledgeToolDefinitions !== 'function') return;
+    ctx.hook('kernel:listening', async () => {
+      const runtime = this.runtime;
+      if (!runtime || !knowledgeToolDefinition(bridge)) return;
+      try {
+        const registered = registerKnowledgeTools(runtime.server, bridge, { logger: ctx.logger });
+        if (registered.length > 0) {
+          ctx.logger.info(`[MCP] stdio transport: ${registered.join(', ')} registered once the knowledge service was read as enabled`);
+        }
+      } catch (err) {
+        // A tool of that name the AI registry bridged keeps it (the SDK refuses a second registration).
+        ctx.logger.warn(
+          `[MCP] stdio transport: ${SEARCH_KNOWLEDGE_TOOL_NAME} was not registered (${err instanceof Error ? err.message : String(err)}).`,
+        );
+      }
+    });
   }
 
   async destroy(): Promise<void> {

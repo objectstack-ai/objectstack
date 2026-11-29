@@ -618,7 +618,7 @@ export const zhCN: PlatformTranslationData = {
         indexing: { title: '索引默认值', description: '在知识源上单独设定的值优先于这些默认值。' },
       },
       keys: {
-        chunk_target: { label: '目标 chunk 大小(字符)', help: '知识服务切分文档时每个片段的最大字符数。知识源自身设置的大小优先；嵌入模型的输入上限可能将其调低。' },
+        chunk_target: { label: '片段最大长度(字符)', help: '知识服务切分文档时每个片段的最大字符数，片段可以更短。知识源自身设置的大小优先；嵌入模型的输入上限可能将其调低。' },
       },
     },
 
