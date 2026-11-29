@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
 import config from './objectstack.config';
-import { Company, Contact } from './src/objects';
+import { Article, Company, Contact } from './src/objects';
 import * as apps from './src/apps';
 
 // Boots THIS app (its objects, its plugins, the services it requires) on the
@@ -19,7 +19,7 @@ import * as apps from './src/apps';
 // Objects and the app are addressed by the definitions they are imported as
 // (`Company.name`), never by a typed-out string: scaffolding renamed them to
 // carry this project's namespace, and adding your own works the same way.
-describe('the starter: companies and contacts, with tasks and notes in the menu', () => {
+describe('the starter: companies, contacts and help articles, with tasks and notes in the menu', () => {
   let stack: VerifyStack;
   let admin: string;
 
@@ -65,7 +65,21 @@ describe('the starter: companies and contacts, with tasks and notes in the menu'
     expect(contact.company).toBe(company.id);
   });
 
-  it('the menu lists companies, contacts, tasks and notes', async () => {
+  it('the sample help articles are loaded, one of them a draft', async () => {
+    // src/data/articles.ts seeds them on boot; read them the way the Console
+    // does, through the data route.
+    const res = await stack.apiAs(admin, 'GET', `/data/${Article.name}`);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    const envelope = body?.data ?? body;
+    const rows: { title: string; status: string }[] = Array.isArray(envelope)
+      ? envelope
+      : (envelope?.records ?? envelope?.items ?? []);
+    expect(rows.map((r) => r.title)).toContain('Set up your new laptop');
+    expect(rows.filter((r) => r.status === 'draft')).toHaveLength(1);
+  });
+
+  it('the menu lists companies, contacts, articles, tasks and notes', async () => {
     // Read the app the way the Console does, from the booted stack. Tasks and
     // notes are the platform's own objects, not this project's.
     const app = Object.values(apps)[0];
@@ -76,6 +90,6 @@ describe('the starter: companies and contacts, with tasks and notes in the menu'
     const envelope = body?.data ?? body;
     const served = envelope?.item ?? envelope;
     const entries = (served?.navigation ?? []).map((n: { objectName?: string }) => n.objectName);
-    expect(entries).toEqual([Company.name, Contact.name, 'sys_task', 'sys_note']);
+    expect(entries).toEqual([Company.name, Contact.name, Article.name, 'sys_task', 'sys_note']);
   });
 });

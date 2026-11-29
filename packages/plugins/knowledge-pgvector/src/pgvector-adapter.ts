@@ -19,6 +19,7 @@ import {
   PASSAGE_TSVECTOR,
   SAFE_IDENTIFIER,
   TS_CONFIG,
+  containsOperator,
   containsPattern,
   isWordTerm,
   keywordIndexDdl,
@@ -189,7 +190,8 @@ interface Readiness {
  *   passage's `simple` `tsvector`, which a GIN expression index serves; a
  *   shorter term (「出差」), or one holding a Han, kana or Hangul character —
  *   which the parser never splits, so a `tsvector` holds the whole run as one
- *   word — by `ILIKE` over the rows in scope. A passage's keyword score sums,
+ *   word — as a substring over the rows in scope: by `LIKE` for a term
+ *   without a cased letter, by `ILIKE` otherwise. A passage's keyword score sums,
  *   over the terms it holds, the term's BM25 inverse document frequency among
  *   the rows in scope, so a term most passages hold weighs little.
  *
@@ -668,8 +670,9 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
           onCandidate.push(`v.tsv @@ ${query}`);
         } else {
           params.push(containsPattern(term));
-          onRow.push(`content ILIKE $${params.length}::text`);
-          onCandidate.push(`c.content ILIKE $${params.length}::text`);
+          const op = containsOperator(term);
+          onRow.push(`content ${op} $${params.length}::text`);
+          onCandidate.push(`c.content ${op} $${params.length}::text`);
         }
       }
       const idf = onCandidate

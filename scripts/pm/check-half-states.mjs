@@ -1295,6 +1295,11 @@ export const RELEASE_COMMENT_MARKER = /^\s*>?\s*Release\s*:/mi;
 //            name (`domain:engine-core` carries a hyphen, measured on the label set),
 //            `epic:#` plus the parent card, `triage`, `director`, `coordinator`, `security`, `l2-review` (old spelling `review`), `qa`, `eval` or `queue`
 //   N        the seat number, from 1
+//   @ACCOUNT in place of `#N` is the SECOND accepted seat mark (ruling record 7249169754): a seat named by
+//            the account that holds it, `repo:objectstack@os-justin · os-justin · session_01…`. Its account is
+//            the signing ACCOUNT, compared lower-cased; under another account the line is a near miss. Readers
+//            accept both marks; every writer's default is still `#N`. A seat is its lane AND its mark: `#N`
+//            reads as that numbered seat, `@ACCOUNT` as that account's, and neither is read as the other.
 //   ACCOUNT  the login a claim's `Account:` line carries — GitHub's own login rule
 //   SESSION  the full id, in the relay envelope's shape (`SESSION_SHAPE`, fleet-write/ops.mjs,
 //            mirrored here because this module may not import that one; the record-recognisers
@@ -1319,6 +1324,8 @@ export const RELEASE_COMMENT_MARKER = /^\s*>?\s*Release\s*:/mi;
 /** The four parts' patterns, unanchored, in order — the ONE spelling every reader and writer composes from. */
 const SIGNATURE_LANE_SOURCE = '(?:domain:[a-z][a-z0-9-]*|repo:[a-z][a-z0-9-]*|epic:#[1-9][0-9]*|triage|director|coordinator|security|l2-review|review|qa|eval|queue)';
 const SIGNATURE_ACCOUNT_SOURCE = '[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}';
+/** The seat mark after the lane, capture-free: `#N`, or `@ACCOUNT` (the banner's second accepted mark). */
+export const SEAT_MARK_SOURCE = `(?:#[1-9][0-9]*|@${SIGNATURE_ACCOUNT_SOURCE})`;
 /** The relay envelope's session shape without its anchors — `SESSION_SHAPE` in `fleet-write/ops.mjs`. */
 export const SEAT_SIGNATURE_SESSION_SOURCE = 'session_[A-Za-z0-9]{6,}';
 /** The separator, exactly. */
@@ -1326,16 +1333,35 @@ export const SEAT_SIGNATURE_SEPARATOR = ' · ';
 
 /** The signature line's pattern, unanchored and capture-free — what a marker composes when it admits one leading signature. */
 export const SEAT_SIGNATURE_SOURCE =
-  `${SIGNATURE_LANE_SOURCE}#[1-9][0-9]*${SEAT_SIGNATURE_SEPARATOR}${SIGNATURE_ACCOUNT_SOURCE}${SEAT_SIGNATURE_SEPARATOR}${SEAT_SIGNATURE_SESSION_SOURCE}`;
+  `${SIGNATURE_LANE_SOURCE}${SEAT_MARK_SOURCE}${SEAT_SIGNATURE_SEPARATOR}${SIGNATURE_ACCOUNT_SOURCE}${SEAT_SIGNATURE_SEPARATOR}${SEAT_SIGNATURE_SESSION_SOURCE}`;
 
-/** ONE line, whitespace around it trimmed, is a signature — with the four parts captured. ⛔ No `g` or `m` flag. */
+/**
+ * ONE line, whitespace around it trimmed, is a signature — with the four parts captured; the second is the seat mark
+ * as written, `#N` or `@ACCOUNT` (`seatMark` reads it). ⛔ No `g` or `m` flag. The pattern alone does not hold an
+ * `@ACCOUNT` mark to the signing account: `readSignatureLine` does, so a writer's gate asks that reader.
+ */
 export const SEAT_SIGNATURE_LINE = new RegExp(
-  `^(${SIGNATURE_LANE_SOURCE})#([1-9][0-9]*)${SEAT_SIGNATURE_SEPARATOR}(${SIGNATURE_ACCOUNT_SOURCE})${SEAT_SIGNATURE_SEPARATOR}(${SEAT_SIGNATURE_SESSION_SOURCE})$`,
+  `^(${SIGNATURE_LANE_SOURCE})(${SEAT_MARK_SOURCE})${SEAT_SIGNATURE_SEPARATOR}(${SIGNATURE_ACCOUNT_SOURCE})${SEAT_SIGNATURE_SEPARATOR}(${SEAT_SIGNATURE_SESSION_SOURCE})$`,
   'u',
 );
 
 /** The shape, as a refusal prints it — placeholders only, so it survives a GitHub body unchanged. */
 export const SEAT_SIGNATURE_SHAPE = 'LANE#N · ACCOUNT · SESSION — e.g. `domain:skills#2 · os-justin · session_01…`';
+
+/**
+ * A seat mark as every reader carries it: the NUMBER for `#N`, the string `@account` (lower-cased, GitHub logins
+ * fold case) for `@ACCOUNT`, null for anything else. Two marks name one seat exactly when they are `===`. Pure.
+ *
+ * @returns {number | string | null}
+ */
+export function seatMark(text) {
+  const m = new RegExp(`^${SEAT_MARK_SOURCE}$`, 'u').exec(String(text ?? '').trim());
+  if (!m) return null;
+  return m[0].startsWith('#') ? Number(m[0].slice(1)) : m[0].toLowerCase();
+}
+
+/** A seat's id from its lane and its mark (`seatMark`'s reading): `LANE#N` or `LANE@account`. Pure. */
+export const seatIdOf = (lane, mark) => (typeof mark === 'string' ? `${lane}${mark}` : `${lane}#${mark}`);
 
 /** The index of a line list's first non-blank line, or -1. */
 function firstNonBlankIndex(lines) {
@@ -1347,7 +1373,10 @@ function firstNonBlankIndex(lines) {
  * not one (an empty body included). Pure.
  *
  * @param {string} body
- * @returns {{ lane: string, seat: number, account: string, session: string, line: string } | null}
+ * `seat` is the seat mark (`seatMark`): the number for `#N`, `@account` for a seat named by its account — and such
+ * a line is a signature only under that same account.
+ *
+ * @returns {{ lane: string, seat: number | string, account: string, session: string, line: string } | null}
  */
 export function readSignatureLine(body) {
   const lines = String(body ?? '').split(/\r?\n/);
@@ -1355,7 +1384,10 @@ export function readSignatureLine(body) {
   if (at < 0) return null;
   const line = lines[at].trim();
   const m = SEAT_SIGNATURE_LINE.exec(line);
-  return m ? { lane: m[1], seat: Number(m[2]), account: m[3], session: m[4], line } : null;
+  if (!m) return null;
+  const seat = seatMark(m[2]);
+  if (typeof seat === 'string' && seat !== `@${m[3].toLowerCase()}`) return null;
+  return { lane: m[1], seat, account: m[3], session: m[4], line };
 }
 
 /**
@@ -1385,11 +1417,11 @@ export function signatureRefusal(body) {
   const at = firstNonBlankIndex(lines);
   const line = at < 0 ? '(the body is empty)' : lines[at].trim();
   // A line naming a seat number AND a session id is a signature typed wrong — named as such, so the fix is the spelling.
-  const near = at >= 0 && /#[1-9]/u.test(line) && /\bsession_/u.test(line);
+  const near = at >= 0 && /#[1-9]|\S@[A-Za-z0-9]/u.test(line) && /\bsession_/u.test(line);
   return {
     line: line.length > 160 ? `${line.slice(0, 160)}…` : line,
     why: near
-      ? 'the first non-empty line reads like a signature and is not one — check the lane, the `#N` seat number, the login, the full session id, and that each separator is exactly ` · `'
+      ? 'the first non-empty line reads like a signature and is not one — check the lane, the `#N` seat number (or an `@ACCOUNT` seat, which only that same account signs), the login, the full session id, and that each separator is exactly ` · `'
       : 'the first non-empty line is not a signature — the reader cannot tell which lane, seat, account or session wrote this',
   };
 }
@@ -8101,6 +8133,20 @@ export function seatDeclaresWait(markerBody) {
   return SEAT_WAIT_MARKERS.some((term) => text.includes(term));
 }
 
+/** A seat title's lane half that opens `LANE@ACCOUNT`, the account attached with no space on either side. */
+const SEAT_TITLE_ACCOUNT = new RegExp(`^([^\\s@]+)@(${SIGNATURE_ACCOUNT_SOURCE})(?=\\s|$)`, 'u');
+
+/**
+ * The account a seat title's lane half names its seat by, or null: `{ lane, mark, rest }`, `mark` the seat mark
+ * `@account` and `rest` the half with the account taken off, so every reader below sees the text a bare post
+ * carries. `domain:ui @ objectui` (a space before the `@`) names a board, not an account, and reads null. Pure.
+ */
+export function seatTitleAccount(half) {
+  const text = String(half ?? '').trim();
+  const m = SEAT_TITLE_ACCOUNT.exec(text);
+  return m ? { lane: m[1], mark: `@${m[2].toLowerCase()}`, rest: `${m[1]}${text.slice(m[0].length)}` } : null;
+}
+
 /**
  * The lane a seat post speaks for, parsed from its title, plus whether that
  * lane is READABLE FROM THIS BOARD.
@@ -8122,6 +8168,11 @@ export function seatDeclaresWait(markerBody) {
  * bare post does, and seat 1 keeps the bare title (an absent suffix reads as
  * seat 1 — every seat post written before the suffix existed is seat 1).
  *
+ * A seat named by its account opens `LANE@ACCOUNT`, the account attached to
+ * the lane with no space (`seatTitleAccount`): that is its seat mark
+ * (`@account`, `seatMark`'s spelling), never seat 1 and never a board. The
+ * board suffix above is written after a space on every measured post.
+ *
  * The `foreign` flag is the load-bearing half and it exists for the same reason
  * H19 refuses to guess at a cross-repo 404: this sweep reads ONE repo. A seat
  * whose lane lives in a sibling repo has an inventory this patrol cannot see at
@@ -8131,19 +8182,22 @@ export function seatDeclaresWait(markerBody) {
  * changes. `repo:*`-scoped and lane-less seats (`triage`) are foreign for the
  * same reason: there is no `domain:*` label to count a lane inventory against.
  *
- * @returns {{ lane: string|null, foreign: boolean, seat: number|null }} —
- *   `seat` is the seat number (1 when the title carries no `· seat N`), or
- *   null when the title does not parse as a seat post at all.
+ * @returns {{ lane: string|null, foreign: boolean, seat: number|string|null }} —
+ *   `seat` is the seat mark: the number (1 when the title carries no
+ *   `· seat N`), `@account` for a `LANE@ACCOUNT` title, or null when the title
+ *   does not parse as a seat post at all.
  */
 export function seatLane(issue) {
   const m = /^\[PM seat\]\s*(.*?)\s*—\s*(.*)$/u.exec(issue?.title ?? '');
   if (!m) return { lane: null, foreign: true, seat: null };
   let raw = m[1].trim();
+  const named = seatTitleAccount(raw);
+  if (named) raw = named.rest;
   // The `· seat N` suffix (free-claim multi-seat) is a seat NUMBER, wherever
   // it sits in the lane half; taken out first so the lane test below sees the
   // same text a bare post would. Absent ⇒ seat 1.
   const seatM = /\s*·\s*seat\s+(\d+)\b/iu.exec(raw);
-  const seat = seatM ? Number(seatM[1]) : 1;
+  const seat = named ? named.mark : seatM ? Number(seatM[1]) : 1;
   if (seatM) raw = (raw.slice(0, seatM.index) + raw.slice(seatM.index + seatM[0].length)).trim();
   // An `@ <repo>` suffix names the board the lane lives on. Present ⇒ the lane
   // is only READABLE there, whatever its `domain:*` spelling says here.
@@ -8164,7 +8218,7 @@ export function seatLane(issue) {
  * for each `epic #N` / `epic:#N` (`· epic #34571`).
  *
  * Only a seat on THIS board's repo lane has an intake here: `repo:NAME`
- * (`#N` or `· seat N` beside it) whose NAME is the swept repo's, with no
+ * (`#N`, `@ACCOUNT` or `· seat N` beside it) whose NAME is the swept repo's, with no
  * `@ elsewhere`. A `repo:cloud` seat's cards live on another board, and a
  * `domain:*` seat post takes no card by label any more, so both answer `[]`
  * — never guessed. Pure.
@@ -8177,7 +8231,7 @@ export function seatIntakeKeys(issue, repo = SWEEP_REPO.repo) {
   const title = String(issue?.title ?? '');
   const m = /^\[PM seat\]\s*(.*?)\s*—\s*(.*)$/u.exec(title);
   if (!m) return [];
-  const name = m[1].trim();
+  const name = seatTitleAccount(m[1])?.rest ?? m[1].trim();
   const lane = /^repo:([A-Za-z0-9._-]+)/u.exec(name);
   const own = String(repo).split('/')[1] ?? '';
   const at = /@\s*(\S+)/u.exec(name);
@@ -9556,6 +9610,11 @@ export function seatPostLastEventMs(seat, commentRows) {
  * · Otherwise the number the line names: the FIRST `#<n>` of the payload, so a
  *   trailing note (`… (#35205)`) never moves it — except the epic shape
  *   `epic:#<N>#<k>`, whose first `#<N>` is the epic and whose seat is `k`.
+ * · A seat named by its account (`Seat: repo:<name>@<account>`, the lane and
+ *   the account attached) answers the seat mark `@account` (`seatMark`'s
+ *   spelling), never a number: it is no numbered seat's claim, seat 1's least
+ *   of all. Read before the number, so an epic seat's `epic:#<N>@<account>`
+ *   is not seat N.
  *
  * ⚠️ The second spelling of the second answer is the repair, and the cost it
  * removes is measured: a wrong answer that is a REAL seat does not surface as
@@ -9581,14 +9640,18 @@ const CLAIM_SEAT_KEY_LINE = /^[ \t]*(?:[-*+][ \t]+)?>?[ \t]*(?:\*\*)?`?Seat`?(?:
  * Pinned to the measured shapes; an unmeasured variant it misses falls back to
  * 1, which is the defect, so widen it on evidence rather than narrowing it.
  */
-const CLAIM_SEAT_DECLARATION_ANYWHERE = /(?:\*\*)?`?Seat`?(?:\*\*)?[ \t]*:[ \t]*`?(?:domain:[a-z0-9_-]+|repo:[A-Za-z0-9._-]+|epic:#[1-9][0-9]*)[ \t]*#\d/;
+const CLAIM_SEAT_DECLARATION_ANYWHERE = /(?:\*\*)?`?Seat`?(?:\*\*)?[ \t]*:[ \t]*`?(?:domain:[a-z0-9_-]+|repo:[A-Za-z0-9._-]+|epic:#[1-9][0-9]*)(?:[ \t]*#\d|@[A-Za-z0-9])/;
+/** A `Seat:` payload naming its seat by account: the lane, then `@ACCOUNT` attached. */
+const CLAIM_SEAT_ACCOUNT = new RegExp(`^\`?(?:epic:#[1-9][0-9]*|[A-Za-z][A-Za-z0-9:._-]*)@(${SIGNATURE_ACCOUNT_SOURCE})(?![A-Za-z0-9@-])`, 'u');
 
-/** @returns {number|null} the seat number, 1 when NO declaration is present at all, null when one is present but unreadable. */
+/** @returns {number|string|null} the seat mark — the seat number, or `@account` for a seat named by its account; 1 when NO declaration is present at all, null when one is present but unreadable. */
 export function claimSeatNumber(body) {
   const text = String(body ?? '');
   const m = CLAIM_SEAT_KEY_LINE.exec(text);
   if (!m) return CLAIM_SEAT_DECLARATION_ANYWHERE.test(text) ? null : 1;
   const payload = String(m[1] ?? '');
+  const named = CLAIM_SEAT_ACCOUNT.exec(payload);
+  if (named) return `@${named[1].toLowerCase()}`;
   // An epic seat names its epic first: `epic:#<N>#<k>` is seat k, never seat N.
   const epic = /^`?epic:#[1-9][0-9]*#(\d+)\b/.exec(payload);
   if (epic) return Number(epic[1]);
@@ -9631,7 +9694,7 @@ export function claimSeatNumber(body) {
  *   a lone key may be passed bare.
  * @param {Iterable<any>} issues — open cards this sweep already listed.
  * @param {Map<number, any[]>} commentsByNumber — threads already in the cache.
- * @param {number} [seat=1] — the seat number whose claims count (`seatLane(post).seat`).
+ * @param {number|string} [seat=1] — the seat mark whose claims count (`seatLane(post).seat`): a number, or `@account`.
  * @returns {{ number: number, at: number }|null} the newest claim, or null.
  */
 export function newestLaneClaim(intake, issues, commentsByNumber, seat = 1) {
@@ -9682,8 +9745,11 @@ export function h38SeatPostStale(seat, seatAt, claim) {
   if (claim.at <= seatAt) return null;
 
   const behindHours = (claim.at - seatAt) / 3_600_000;
+  // An account mark is printed in a code span: this row is written into the patrol's anchor issue, where a loose
+  // `@login` is a mention. A seat number is printed bare, as it always was.
+  const seatWord = typeof seatNo === 'string' ? `\`${seatNo}\`` : seatNo;
   return (
-    `\`pm:seat\` post is STALE — its intake ${lane} (seat ${seatNo}) carries a \`Claim:\` on #${claim.number} written ` +
+    `\`pm:seat\` post is STALE — its intake ${lane} (seat ${seatWord}) carries a \`Claim:\` on #${claim.number} written ` +
     `${behindHours.toFixed(1)}h AFTER this post's last event (claim ${new Date(claim.at).toISOString()}, ` +
     `post ${new Date(seatAt).toISOString()}). A shift dispatched work and did not record it, so every ` +
     'number the post states — 在飞 / 队列 / 决策箱 / the round number — describes a round that has since ' +
@@ -33467,6 +33533,30 @@ async function selfTest() {
   t('H38 seat: a seat-2 post behind a same-seat claim -> finding', typeof h38SeatPostStale(seat38(seat2Area), SEAT_AT_38, claim38(13398, '2026-08-30T07:30:00Z')), 'string');
   t('H38 seat: …and the finding names the seat', h38row(seat38(seat2Area), SEAT_AT_38, claim38(13398, '2026-08-30T07:30:00Z')).includes('seat 2'), true);
   t('H38 seat: …while the bare post names seat 1', h38row(seat38(), SEAT_AT_38, claim38(13398, '2026-08-30T07:30:00Z')).includes('seat 1'), true);
+  // The second seat mark (ruling record 7249169754): `LANE@ACCOUNT` names a seat by its account. Readers take both
+  // marks; a seat is its lane AND its mark, so `#N` keeps reading as that numbered seat and `@ACCOUNT` as that
+  // account's — neither as the other. Every writer's default is still `#N`.
+  const J38 = (v) => JSON.stringify(v);
+  const acctArea = `[PM seat] repo:${OWN_BOARD}@os-b — 🟢 os-b (session_y) · area:data`;
+  t('H38 seat (account mark): a `LANE@ACCOUNT` title carries the mark `@account`, lower-cased — ⛔ never seat 1', J38([seatLane(seat38(acctArea)).seat, seatLane(seat38(`[PM seat] repo:${OWN_BOARD}@OS-B — 🟢 os-b`)).seat]), J38(['@os-b', '@os-b']));
+  t('H38 seat (account mark): …a `domain:` lane named by account reads as its lane, on this board', J38([seatLane(seat38('[PM seat] domain:services@os-b — 🟢 os-b')).lane, seatLane(seat38('[PM seat] domain:services@os-b — 🟢 os-b')).foreign, seatLane(seat38('[PM seat] domain:services@os-b — 🟢 os-b')).seat]), J38(['domain:server', false, '@os-b']));
+  t('H38 seat (account mark): …while the board suffix, written after a space, is still a board and still seat 1', J38([seatLane(seat38('[PM seat] domain:ui @ objectui — 🟢 os-b')).foreign, seatLane(seat38('[PM seat] domain:ui @ objectui — 🟢 os-b')).seat, seatTitleAccount('domain:ui @ objectui')]), J38([true, 1, null]));
+  t('H38 seat (account mark): `seatTitleAccount` takes the account off the lane and leaves the rest as a bare post carries it', J38([seatTitleAccount('repo:objectstack@OS-B · area:data'), seatTitleAccount('repo:objectstack · seat 2'), seatTitleAccount('repo:objectstack@os-b.x')]), J38([{ lane: 'repo:objectstack', mark: '@os-b', rest: 'repo:objectstack · area:data' }, null, null]));
+  t('H38 seat (account mark): the intake of an account seat reads as the numbered post\'s does — its account is no board', J38(seatIntakeKeys(seat38(acctArea), `objectstack-ai/${OWN_BOARD}`)), J38(['area:data']));
+  t('H38 seat (account mark): `Seat: repo:NAME@ACCOUNT` reads the mark `@account`', J38([claimSeatNumber('Claim: x\nSeat: `repo:objectstack@os-b`'), claimSeatNumber('- > **Seat**: repo:objectstack@OS-B (was seat 2, #35205)')]), J38(['@os-b', '@os-b']));
+  t('H38 seat (account mark): an epic seat named by account is ⛔ not seat N of its epic', claimSeatNumber('Claim: x\nSeat: epic:#31527@os-b'), '@os-b');
+  t('H38 seat (account mark): a mid-line account declaration is unreadable, ⛔ not seat 1', claimSeatNumber('**Claim:** by the seat. `Seat: repo:objectstack@os-b` · claimed'), null);
+  const acctClaim = new Map([[1, seatRow('Seat: `repo:objectstack@os-b`', '2026-08-30T00:00:00Z')]]);
+  t('H38 seat (account mark): the account seat\'s post sees its own account\'s claim', newestLaneClaim('area:data', oneCard, acctClaim, seatLane(seat38(acctArea)).seat).number, 1);
+  t('H38 seat (account mark): ⛔ account X\'s claim is not read as account Y\'s seat of the same lane', newestLaneClaim('area:data', oneCard, acctClaim, '@os-c'), null);
+  t('H38 seat (account mark): ⛔ …nor as any numbered seat\'s, seat 1 included', J38([newestLaneClaim('area:data', oneCard, acctClaim, 1), newestLaneClaim('area:data', oneCard, acctClaim, 2)]), J38([null, null]));
+  // CONTROL: vacant seat 1's standing `#1` claim (declared, or with no `Seat:` line at all) is seat 1's and stays so.
+  const vacantSeat1 = new Map([[1, seatRow('Seat: `repo:objectstack#1`', '2026-08-30T00:00:00Z')]]);
+  t('H38 seat (account mark): CONTROL — a `#1` claim by a vacant seat still reads as seat 1\'s', J38([newestLaneClaim('area:data', oneCard, vacantSeat1, 1).number, newestLaneClaim('area:data', oneCard, seat1Claim, 1).number]), J38([1, 1]));
+  t('H38 seat (account mark): CONTROL — …and ⛔ never as the account seat\'s, so the new account\'s post is not rowed over it', J38([newestLaneClaim('area:data', oneCard, vacantSeat1, '@os-b'), newestLaneClaim('area:data', oneCard, seat1Claim, '@os-b'), newestLaneClaim('area:data', oneCard, seat2Claim, '@os-b')]), J38([null, null, null]));
+  t('H38 seat (account mark): the finding on an account seat\'s post names its mark in a code span — ⛔ never a loose `@login`, which the anchor issue turns into a mention', J38([h38row(seat38(acctArea), SEAT_AT_38, claim38(13398, '2026-08-30T07:30:00Z')).includes('(seat `@os-b`)'), /(?<![`\w])@os-b/u.test(h38row(seat38(acctArea), SEAT_AT_38, claim38(13398, '2026-08-30T07:30:00Z')))]), J38([true, false]));
+  t('H38 seat (account mark): CONTROL — a numbered seat\'s finding prints its number bare, as before', h38row(seat38(seat2Area), SEAT_AT_38, claim38(13398, '2026-08-30T07:30:00Z')).includes('(seat 2)'), true);
+  t('H38 seat (account mark): ⛔ account X signing account Y\'s seat is no signature — `readSignatureLine` reads nothing, not Y\'s seat and not X\'s; the same line under its own account, any case, reads', J38([readSignatureLine('repo:objectstack@os-b · os-c · session_01QSeKYmhU5KEj1nukYhp1Tg'), readSignatureLine('repo:objectstack@OS-B · os-b · session_01QSeKYmhU5KEj1nukYhp1Tg')?.seat, readSignatureLine('repo:objectstack#1 · os-c · session_01QSeKYmhU5KEj1nukYhp1Tg')?.seat]), J38([null, '@os-b', 1]));
   t('H38 seat: a seat-2 post with no same-seat claim -> clean', h38SeatPostStale(seat38(seat2Area), SEAT_AT_38, newestLaneClaim('area:data', oneCard, seat1Claim, 2)), null);
 
   // -- Lane label aliases — the domain:server merge (maintainer ruling 2026-10-22, letter 乙) --
