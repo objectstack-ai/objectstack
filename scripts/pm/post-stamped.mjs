@@ -4362,7 +4362,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the relay transport: the same act as one op, the comment found on the board, the exit register kept apart': 13,
   "the size route: over the relay's body cap under auto THIS write goes direct with one line naming bytes, cap and identity; at or under it the relay; explicit dispatch refuses naming the bytes; nothing else re-routes": 13,
   'the signature: every body opens with LANE#N · ACCOUNT · SESSION or is refused, beside the stamp contract; one leading signature changes no reading': 11,
-  'the one judge: every body refusal on ONE path — `main` and `label-write.mjs --comment-file` call `judgeBody`, never a copy': 8,
+  'the one judge: every body refusal on ONE path — `main` and `label-write.mjs --comment-file` call `judgeBody`, never a copy': 11,
   'the review route: a `Request: contract-review` knock addressed to triage is refused; to a review or sibling seat, and every other key to triage, it passes': 10,
   'the record tier: a record naming `CONTRACT_REVIEW_TIER` is written only on a transcript `verify-review-tier.mjs` passes; another tier and a non-record comment are untouched': 16,
   'the claim stroke: a comment opening `Claim:` is refused on every route but `direct`, pointing at the `label-write` fold; the same body through that fold passes': 21,
@@ -5913,6 +5913,13 @@ export function selfTest() {
     const SIG = 'domain:skills#2 · os-justin · session_01QSeKYmhU5KEj1nukYhp1Tg';
     const ok = judgeBody(`${SIG}\nClaim: PM loop round 1 · {{NOW}}\nSeat: \`domain:skills#2\`\nContainer & model: \`S\`, \`mode:subagent\`, \`model: ${TIER_DEFAULT}\`, \`effort: medium\``, { mode: 'comment' }, NOW_MS);
     t('⭐ a signed, stamped claim passes and comes back RENDERED — the clock this act read is in it', ok.ok && ok.rendered.substituted === 1 && ok.rendered.body.includes(ok.rendered.stamp) && !ok.rendered.body.includes(STAMP_TOKEN));
+    // The second seat mark (ruling record 7249169754): readers take `LANE@ACCOUNT` beside `LANE#N`; the writers' printed shape is still `#N`.
+    const ACC = 'repo:objectstack@os-justin · os-justin · session_01QSeKYmhU5KEj1nukYhp1Tg';
+    const claimOf = (sig, seat) => `${sig}\nClaim: PM loop round 1 · {{NOW}}\nSeat: \`${seat}\`\nContainer & model: \`S\`, \`mode:subagent\`, \`model: ${TIER_DEFAULT}\`, \`effort: medium\``;
+    t('⭐ both seat marks pass the one judge: a claim signed `LANE@ACCOUNT` whose `Seat:` line names that seat is accepted exactly as the `LANE#N` one is — signature and keyed line both read', [judgeBody(claimOf(ACC, 'repo:objectstack@os-justin'), { mode: 'comment' }, NOW_MS).ok, judgeBody(claimOf(ACC, 'repo:objectstack@os-justin'), { mode: 'body' }, NOW_MS).ok, claimKeyedLineRefusals(claimOf(ACC, 'repo:objectstack@os-justin')).length, claimSeatNumber(claimOf(ACC, 'repo:objectstack@os-justin')), claimSeatNumber(claimOf(SIG, 'domain:skills#2'))].join() === [true, true, 0, '@os-justin', 2].join());
+    const other = judgeBody(claimOf('repo:objectstack@os-justin · os-elon · session_01QSeKYmhU5KEj1nukYhp1Tg', 'repo:objectstack@os-justin'), { mode: 'comment' }, NOW_MS);
+    t('⛔ account X signing account Y\'s seat is REFUSED before the write, as a near miss — it is never posted as Y\'s seat', !other.ok && other.text.includes('reads like a signature and is not one') && other.text.includes('only that same account signs'));
+    t('⛔ a `Seat:` line naming an account seat off the line start is still refused by its owner — present, unreadable, ⛔ never seat 1', claimKeyedLineRefusals(`${ACC}\nClaim: PM loop round 1 — dispatched. Seat: repo:objectstack@os-justin — R1.`).some((r) => r.key === 'Seat') && !claimKeyedLineRefusals(claimOf(ACC, 'repo:objectstack@os-justin')).some((r) => r.key === 'Seat'));
     const unsigned = judgeBody('Claim: PM loop round 1 · {{NOW}}', { mode: 'comment' }, NOW_MS, 'label-write');
     t('⭐ an unsigned comment is refused, and the refusal names the SENDER it was handed', !unsigned.ok && unsigned.text.startsWith('label-write: REFUSED') && unsigned.text.includes('opens with no signature line'));
     const typed = judgeBody(`${SIG}\nClaim: PM loop round 1 · 2026-09-10T06:37Z`, { mode: 'comment' }, NOW_MS);
