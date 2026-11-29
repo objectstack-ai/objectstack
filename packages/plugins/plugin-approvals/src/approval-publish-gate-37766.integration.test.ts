@@ -5,7 +5,7 @@
  * conditions, reported at the real metadata door: the approvals plugin adds
  * its gates beside each type's owner gate (`addAuthoringGate`) on
  * kernel:ready, and a flow or an object that goes `active` where an approval
- * could not open is refused with a 422 `VALIDATION_FAILED` that names what is
+ * could not open is refused with a 400 `VALIDATION_FAILED` that names what is
  * missing. A draft is not refused; its promotion is. The read itself, arm by
  * arm, is pinned over fixtures in `approval-publish-check.test.ts`.
  *
@@ -105,7 +105,7 @@ describe('[ADR-0162 item 7, N45] the opening check reported at publish', () => {
       type: 'flow', name: 'invoice_wait', item: approvalFlow('invoice_wait', 'crm_invoice', true),
     }).catch((e: any) => e);
     expect(err).toBeInstanceOf(Error);
-    expect(err.status).toBe(422);
+    expect(err.status).toBe(400);
     expect(err.code).toBe('VALIDATION_FAILED');
     expect(err.message).toContain('flow invoice_wait was not published');
     expect(err.message).toContain('Node hold (wait) of flow invoice_wait can pause the run between two approval steps of crm_invoice');
@@ -117,7 +117,7 @@ describe('[ADR-0162 item 7, N45] the opening check reported at publish', () => {
     const err = await protocol.saveMetaItem({
       type: 'flow', name: 'invoice_wait', item: approvalFlow('invoice_wait', 'crm_invoice', true), userTextLocales: ['zh-CN'],
     }).catch((e: any) => e);
-    expect(err.status).toBe(422);
+    expect(err.status).toBe(400);
     expect(err.userMessage).toMatch(/^flow invoice_wait 没有发布：/);
   });
 
@@ -140,7 +140,7 @@ describe('[ADR-0162 item 7, N45] the opening check reported at publish', () => {
     });
     expect(saved.success).toBe(true);
     const err = await protocol.publishMetaItem({ type: 'flow', name: 'invoice_wait' }).catch((e: any) => e);
-    expect(err.status).toBe(422);
+    expect(err.status).toBe(400);
     expect(err.code).toBe('VALIDATION_FAILED');
     expect((await flowRows('invoice_wait')).filter((r) => r.state === 'active')).toEqual([]);
   });
@@ -156,7 +156,7 @@ describe('[ADR-0162 item 7, N45] the opening check reported at publish', () => {
       type: 'object', name: 'crm_note', item: { ...authored, closedStates: { approval_status: ['approved', 'rejected'] } },
     }).catch((e: any) => e);
     expect(err).toBeInstanceOf(Error);
-    expect(err.status).toBe(422);
+    expect(err.status).toBe(400);
     expect(err.code).toBe('VALIDATION_FAILED');
     expect(err.message).toContain('object crm_note was not published');
     expect(err.message).toContain('Node hold (wait) of flow note_wait can pause the run between two approval steps of crm_note');

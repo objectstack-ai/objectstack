@@ -11,7 +11,7 @@
  * save and restore the owner gate runs on, and on the promotion of a draft,
  * which the owner gate does not run on. It judges an `active` write only.
  *
- * The refusal is a 422 `VALIDATION_FAILED`: `message` in `en`, the
+ * The refusal is a 400 `VALIDATION_FAILED`: `message` in `en`, the
  * diagnostic, and `userMessage` in the first locale the write door states
  * (`userTextLocales`), from the plugin's own catalog. A judge that fails is
  * logged and refuses nothing: the report is early notice, and the first
@@ -35,8 +35,8 @@ export interface ApprovalPublishGateContext {
 /** The publish of a flow or an object that an approval could not open on is refused. */
 export class ApprovalPublishRefusedError extends Error {
   readonly code = 'VALIDATION_FAILED';
-  readonly status = 422;
-  readonly statusCode = 422;
+  readonly status = 400;
+  readonly statusCode = 400;
   /** The refusal addressed to the author, in the first locale the write door states; `message` stays in `en`. */
   readonly userMessage: string;
   readonly gaps: readonly OpeningGap[];

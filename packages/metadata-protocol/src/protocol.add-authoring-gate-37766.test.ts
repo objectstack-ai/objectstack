@@ -13,6 +13,8 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
+// Pay the lazy `@objectstack/lint` load during collection, not inside a clocked case.
+import '@objectstack/lint';
 import {
     assertEngineDeleteDispatch,
     assertEngineUpdateDispatch,
@@ -103,15 +105,11 @@ function makeStubEngine() {
             assertEngineFindOnePredicate(table, opts);
             return findRow(table, opts.where)?.row ?? null;
         },
-        async find(table: string, opts: { where: Record<string, unknown> }) {
-            return Array.from(tableOf(table).values()).filter((r) => {
-                if (opts.where.type && !whereValueMatches(r.type, opts.where.type)) return false;
-                if (opts.where.name !== undefined && r.name !== opts.where.name) return false;
-                if (opts.where.organization_id !== undefined
-                    && r.organization_id !== opts.where.organization_id) return false;
-                if (opts.where.state && r.state !== opts.where.state) return false;
-                return true;
-            });
+        async find(table: string, opts: { where: Record<string, unknown>; limit?: number }) {
+            // Every stated key of the `where` is matched (`$in` or equality), then the bound.
+            const matched = Array.from(tableOf(table).values()).filter((r) =>
+                Object.entries(opts.where).every(([k, v]) => v === undefined || whereValueMatches(r[k], v)));
+            return typeof opts?.limit === 'number' ? matched.slice(0, opts.limit) : matched;
         },
         async insert(table: string, data: Record<string, unknown>) {
             nextId += 1;
@@ -225,10 +223,10 @@ describe('addAuthoringGate: a gate beside the owner gate (#37766)', () => {
         const { protocol } = makeProtocolOn();
         protocol.addAuthoringGate('object', () => {
             const err: any = new Error('refused');
-            err.code = 'VALIDATION_FAILED'; err.status = 422;
+            err.code = 'VALIDATION_FAILED'; err.status = 400;
             throw err;
         });
-        await expect(protocol.runAuthoringGate(gateEvent())).rejects.toMatchObject({ code: 'VALIDATION_FAILED', status: 422 });
+        await expect(protocol.runAuthoringGate(gateEvent())).rejects.toMatchObject({ code: 'VALIDATION_FAILED', status: 400 });
     });
 
     it('a throw of the owner gate stops the write before any added gate runs', async () => {
@@ -268,11 +266,11 @@ describe('addAuthoringGate through the save and publish doors (#37766)', () => {
         const { protocol, rows } = makeProtocolOn();
         protocol.addAuthoringGate('flow', (ctx: any) => {
             if (ctx.state !== 'active') return;
-            throw Object.assign(new Error('VALIDATION_FAILED: refused'), { code: 'VALIDATION_FAILED', status: 422 });
+            throw Object.assign(new Error('VALIDATION_FAILED: refused'), { code: 'VALIDATION_FAILED', status: 400 });
         });
         await protocol.saveMetaItem({ type: 'flow', name: 'leave_approval', item: validApprovalFlow(), mode: 'draft' });
         const err = await protocol.publishMetaItem({ type: 'flow', name: 'leave_approval' }).catch((e: any) => e);
-        expect(err).toMatchObject({ code: 'VALIDATION_FAILED', status: 422 });
+        expect(err).toMatchObject({ code: 'VALIDATION_FAILED', status: 400 });
         expect(flowRows(rows).map((r) => r.state), 'no active row').not.toContain('active');
     });
 

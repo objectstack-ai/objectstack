@@ -245,12 +245,12 @@ describe('the publish gates', () => {
     expect(registerApprovalPublishGates(undefined, refusing)).toBe(false);
   });
 
-  it('refuses an active write with a 422 VALIDATION_FAILED, in en and in the first locale the door states', async () => {
+  it('refuses an active write with a 400 VALIDATION_FAILED, in en and in the first locale the door states', async () => {
     const p = protocolDouble();
     registerApprovalPublishGates(p, refusing);
     const err = await p.gates.get('flow')![0]!(ctx({ userTextLocales: ['zh-CN', 'en'] })).catch((e) => e);
     expect(err).toBeInstanceOf(ApprovalPublishRefusedError);
-    expect(err).toMatchObject({ code: 'VALIDATION_FAILED', status: 422, statusCode: 422 });
+    expect(err).toMatchObject({ code: 'VALIDATION_FAILED', status: 400, statusCode: 400 });
     expect(err.message).toMatch(/^flow F was not published: /);
     expect(err.message).toContain('Field status of invoice (step a1 of flow F) does not declare the value pending');
     expect(err.userMessage).toMatch(/^flow F 没有发布：/);
