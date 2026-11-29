@@ -95,9 +95,10 @@ export const KnowledgeSplitStrategySchema = lazySchema(() => z.enum(['whole', 'r
  *   while it fits; adjacent short pieces are merged up to `minChars`.
  * - `markdown` — one section per heading; each passage carries its heading
  *   path, which counts toward its length and is embedded with it. A section
- *   that fits — its text with its heading path, within the effective
- *   `maxChars` — is one passage, whatever `minChars` is; a section that does
- *   not fit is cut as `recursive` cuts. The text before the first heading,
+ *   that fits — its text together with the heading path it is given (the
+ *   whole path, or the innermost heading when the whole path is too long),
+ *   within the effective `maxChars` — is one passage, whatever `minChars` is;
+ *   a section that does not fit is cut as `recursive` cuts. The text before the first heading,
  *   and a heading's text before its first sub-heading, are sections too.
  *
  * The effective `maxChars` is the smaller of this value (or the settings
