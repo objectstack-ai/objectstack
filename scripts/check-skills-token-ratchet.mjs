@@ -1349,7 +1349,16 @@ export const CEILINGS = new Map([
   // `references/examples-upgrade.md` (row below), one pointer line each.
   // 6193 -> 6188: A2′ — the release-stamp line left the count (see
   // STAMP_LINE_REPIN); the file's count fell by the same 5, headroom unchanged.
-  ['skills/objectstack-upgrade/SKILL.md', 6170], // -18 to the measurement (was 6188)
+  // 6170 -> 2244 (#34770): the entry becomes a router. It keeps the boundary, four first
+  // checks, the Quickstart, seven traps (each looks finished and is not) and the decide-alone-
+  // or-ask rule, then a routing table into `references/examples-upgrade.md` (row below), which
+  // RECEIVES the rest as the complement of what stays, so nothing is stated twice. The file is
+  // 24707 bytes (24680 priced) -> 9000 (8973 priced) -> 2244 tokens, pinned AT the measurement.
+  // The two objectstack-upgrade rows sum 7363 -> 7288 (-75), so the sum of all ceilings falls.
+  // Authority: the ruling of record that orders the entry file down to router size, decision
+  // record #34691 S3 = A, and ruling 7128031203 fork 4 = A on #34770 for the row that rises.
+  //   ceil(($(wc -c < skills/objectstack-upgrade/SKILL.md) - 27) / 4) == ceil(8973 / 4)
+  ['skills/objectstack-upgrade/SKILL.md', 2244],
 
   // ── the #12392 extension: the rest of the AUTHORED bundle ────────────────
   // Every row below is an INITIAL measurement, taken on
@@ -2562,7 +2571,21 @@ export const CEILINGS = new Map([
   // silent failure and links the rest. 12505 -> 11360 bytes (-1145) -> 2840 tokens.
   //   ceil($(wc -c < skills/objectstack-platform/references/plugin-development.md) / 4) == ceil(11360 / 4)
   ['skills/objectstack-platform/references/plugin-development.md', 2840],
-  ['skills/objectstack-upgrade/references/examples-upgrade.md', 1193], // -4 to the measurement (was 1197)
+  // 1193 -> 5044 (#34770): RECEIVES from SKILL.md, no new teaching: `## 0 · Preflight`,
+  // `## 1 · Mechanical layer`, `## 2 · Semantic residue` (2.1, 2.2, 2.4 to 2.6 around the worked
+  // R1 already here), `## 3 · Acceptance` (3.1 to 3.3, 3.5, 3.6 around the report template
+  // already here) and `## Failure modes`. PAID DOWN FIRST: each section was cut to the complement
+  // of what the entry still says, the `os migrate meta` form list is one pointer at
+  // `os migrate meta --help` (the CLI prints the same forms and every flag), and two Failure
+  // modes rows are gone: one whose symptom is entry trap 1 and whose fix is that trap's last
+  // sentence, and one that restated the control. The three blocks that were
+  // here are byte-identical. The file is 4772 -> 20174 bytes (+15402) -> 5044 tokens, zero
+  // headroom before, ceiling +3851, pinned AT the measurement; the entry row above falls 3926,
+  // so both conditions of ruling 7128031203 fork 4 = A hold (moved text at the measurement, and
+  // the sum of ceilings does not rise). The skill's two authored files are 305 bytes smaller
+  // together (29479 -> 29174).
+  //   ceil($(wc -c < skills/objectstack-upgrade/references/examples-upgrade.md) / 4) == ceil(20174 / 4)
+  ['skills/objectstack-upgrade/references/examples-upgrade.md', 5044],
   // NEW FILE, pinned AT the measurement: the context pack (`ai_context`, ADR-0160)
   // is a metadata kind no published skill taught beyond its key name. Card #37177
   // (the `Skills-docs: follow-up` of the PR that admitted the kind) asks for the

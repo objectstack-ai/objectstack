@@ -1667,6 +1667,7 @@ const STUDIO_EN: Record<string, string> = {
   // A picker that takes objects only (the new-automation trigger object).
   'engine.inspector.objectPicker.noMatchObjectsOnly': 'No object matches. Choose one from the list.',
   'engine.inspector.objectPicker.notChosen': 'No object chosen: \u201c{text}\u201d is not an object. Choose one from the list.',
+  'engine.inspector.objectPicker.notAnObjectKept': '\u201c{text}\u201d is not an object; the current object is kept.',
   // objectstack#28240 — objects outside the edited package's closure.
   'engine.inspector.objectPicker.groupOutside': 'Outside this package\u2019s dependencies',
   'engine.inspector.objectPicker.showOutside': 'Show objects outside this package\u2019s dependencies ({count})',

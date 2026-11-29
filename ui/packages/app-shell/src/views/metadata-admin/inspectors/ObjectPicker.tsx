@@ -324,7 +324,8 @@ export function ObjectPicker({
   const [systemOpen, setSystemOpen] = React.useState(false);
   const [outsideOpen, setOutsideOpen] = React.useState(false);
   const [declaring, setDeclaring] = React.useState(false);
-  // objectsOnly — the text last refused, so the picker can say no object is chosen.
+  // objectsOnly — the text last refused, so the picker can say it is no object:
+  // either no object is chosen, or the stored one is kept.
   const [refused, setRefused] = React.useState<string | null>(null);
 
   const entries = catalog.status === 'loaded' ? catalog.data : NO_ENTRIES;
@@ -718,7 +719,15 @@ export function ObjectPicker({
       )}
       {refused !== null && (
         <p role="alert" data-object-refused="" className="text-[11px] leading-snug text-amber-600 dark:text-amber-300">
-          {tFormat('engine.inspector.objectPicker.notChosen', locale, { text: refused })}
+          {tFormat(
+            // A stored target is kept (`commitTyped` restores it), so the line
+            // must not say none is chosen; only an empty field has none.
+            value
+              ? 'engine.inspector.objectPicker.notAnObjectKept'
+              : 'engine.inspector.objectPicker.notChosen',
+            locale,
+            { text: refused },
+          )}
         </p>
       )}
       {declaring && closure && (
