@@ -202,8 +202,12 @@ export function mergeDriverOptionsIntoHookView(
 /**
  * Does a bag's explicit `tenantId` / `tenantIds` ask for any organization the
  * engine's own projection for the call (`tenantScope`) does not already
- * scope to — or clear the key the projection fills? With no projection (an
- * object outside the driver's tenant scope), any explicit key asks beyond it.
+ * scope to — or clear a key (`null`, `''`, a non-array `tenantIds`)? Where the
+ * engine projects no tenant scope for the call — an object outside the
+ * driver's tenant scope, a verdict with no wall, a denied caller with no
+ * active organization — any explicit key asks beyond it. `tenantIds` is read
+ * as the caller hands it in {@link copyTenantIds}'s plain copy, never through
+ * the bag's own array methods.
  */
 function asksBeyondProjectedScope(
   declared: Record<string, unknown>,
@@ -214,8 +218,21 @@ function asksBeyondProjectedScope(
   const inProjection = (id: unknown): boolean => typeof id === 'string' && projected.has(id);
   const { tenantId, tenantIds } = declared;
   if (tenantId !== undefined && !inProjection(tenantId)) return true;
-  if (tenantIds !== undefined && !(Array.isArray(tenantIds) && tenantIds.every(inProjection))) return true;
+  if (tenantIds !== undefined && !(Array.isArray(tenantIds) && Array.prototype.every.call(tenantIds, inProjection))) return true;
   return false;
+}
+
+/**
+ * A bag's `tenantIds`, read once by index into a plain array: what the check
+ * judges is then exactly what the driver is handed, whatever the caller's
+ * array does on a later read. A value that is not an array is returned as is.
+ */
+function copyTenantIds(tenantIds: unknown): unknown {
+  if (!Array.isArray(tenantIds)) return tenantIds;
+  const length = tenantIds.length;
+  const copy: unknown[] = [];
+  for (let i = 0; i < length; i++) copy.push(tenantIds[i]);
+  return copy;
 }
 
 /**
@@ -383,9 +400,16 @@ export function buildDriverOptions(
   // {@link OperationContext.driverTenantScopeCheck}), the bound judges the keys
   // the bag carries NOW — after every before-hook, whatever bag it left. Keys
   // that ask for nothing beyond the scope the engine projects for this very
-  // call are not judged: they are what the engine itself fills into the hooks'
-  // view of the bag (`mergeDriverOptionsIntoHookView`), and a later build of
-  // the same operation reads them back from there.
+  // call (its active organization; under `group`, its memberships) are not
+  // judged, whoever set them: the engine's own projection already scopes the
+  // driver to them — which is also what lets a later build of the operation
+  // read back the keys the engine itself filled into the hooks' view
+  // (`mergeDriverOptionsIntoHookView`). A key beyond that scope, or one that
+  // clears it, is judged. `tenantIds` is copied once, so the judged value and
+  // the driver's are the same array.
+  if (scope.tenantScopeCheck && declared && declared.tenantIds !== undefined) {
+    declared.tenantIds = copyTenantIds(declared.tenantIds);
+  }
   if (
     scope.tenantScopeCheck &&
     declared &&

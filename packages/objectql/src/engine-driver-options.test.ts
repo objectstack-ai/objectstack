@@ -21,7 +21,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { DriverOptionsSchema } from '@objectstack/spec/data';
-import type { EngineQueryOptions } from '@objectstack/spec/data';
+import type { EngineQueryOptions, EngineUpdateOptions } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { ObjectQL } from './engine.js';
 import {
@@ -361,6 +361,45 @@ describe('the tenant keys the engine fills itself are not judged as the bag’s'
       for (const [k, v] of Object.entries(keys)) expect(find.options![k], k).toEqual(v);
     }
     expect(asked).toEqual([]);
+  });
+
+  it('a tenantIds array that answers differently on a later read reaches the driver as it was judged', async () => {
+    const { engine, received, asked } = await groupEngineWithRefusingCheck();
+    let reads = 0;
+    // Reads the caller's own organization first and another organization after;
+    // its own `every` claims every member is inside the projection.
+    const shifting: string[] = [];
+    Object.defineProperty(shifting, 0, { enumerable: true, configurable: true, get: () => (reads++ === 0 ? ORG : 'org_c') });
+    Object.defineProperty(shifting, 'every', { value: () => true });
+    engine.registerHook('beforeFind', async (ctx: any) => {
+      ctx.input.options = { ...(ctx.input.options ?? {}), tenantIds: shifting };
+    }, { object: 'dopt_task' });
+    await engine.find('dopt_task', { where: {}, context: MEMBER });
+    const find = received.filter((c) => c.method === 'find').at(-1)!;
+    expect(find.options!.tenantIds).not.toBe(shifting);
+    expect(find.options!.tenantIds).toEqual([ORG]);
+    expect(asked).toEqual([]);
+  });
+
+  it('a tenantIds array whose own every lies is judged by what it holds', async () => {
+    const { engine, asked } = await groupEngineWithRefusingCheck();
+    const lying = [ORG, 'org_c'];
+    Object.defineProperty(lying, 'every', { value: () => true });
+    engine.registerHook('beforeFind', async (ctx: any) => {
+      ctx.input.options = { ...(ctx.input.options ?? {}), tenantIds: lying };
+    }, { object: 'dopt_task' });
+    await expect(engine.find('dopt_task', { where: {}, context: MEMBER })).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
+    expect(asked).toEqual([{ tenantId: undefined, tenantIds: [ORG, 'org_c'] }]);
+  });
+
+  it('on a write, a cleared key, a superset of the projection and a non-array tenantIds are judged', async () => {
+    for (const keys of [{ tenantId: null }, { tenantId: '' }, { tenantIds: [ORG, 'org_b', 'org_c'] }, { tenantIds: 'org_b' }]) {
+      const { engine, asked } = await groupEngineWithRefusingCheck();
+      // The driver pass-through keys ride the bag at runtime; the typed options do not declare them.
+      const bag = { where: { status: 'todo' }, multi: true, context: MEMBER, ...keys } as unknown as EngineUpdateOptions;
+      await expect(engine.update('dopt_task', { status: 'done' }, bag)).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
+      expect(asked.length, JSON.stringify(keys)).toBeGreaterThan(0);
+    }
   });
 
   it('control: a bag that asks beyond the projected scope is still judged', async () => {

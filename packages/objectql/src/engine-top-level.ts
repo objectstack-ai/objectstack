@@ -4178,9 +4178,12 @@ export interface OperationContext {
    * `tenantId` / `tenantIds` in this operation's option bag may ask for. An
    * explicit key wins the driver's scope under every verdict (see
    * `buildDriverOptions`), and a before-hook can set, replace or hand back
-   * the bag after every middleware has run; so the engine applies this check
-   * itself, at every driver bag it builds for the operation, to the keys the
-   * bag carries at that moment.
+   * the bag after every middleware has run; so the engine asks this check
+   * itself, at each driver bag it builds for the operation, about the keys
+   * the bag carries at that moment that ask beyond the scope the engine
+   * projects for the call (its active organization; under `group`, its
+   * memberships) or clear it. Keys inside that scope are handed to the
+   * driver unjudged.
    *
    * Set by an enforcement layer's middleware, and only by it: the security
    * plugin sets it for an app-authored elevation that runs for a caller, so
@@ -4251,8 +4254,9 @@ export interface OperationContext {
 /**
  * [ADR-0095 D1] The judgement {@link OperationContext.driverTenantScopeCheck}
  * carries. `judge` receives the tenant keys the option bag carries when the
- * engine builds a driver bag for the operation (called only when the bag
- * carries at least one of them), and answers the keys the driver is to be
+ * engine builds a driver bag for the operation — called only when one of
+ * them asks beyond the scope the engine projects for the call, or clears
+ * it — and answers the keys the driver is to be
  * handed in their place: the same, narrowed, or `undefined` for a key the
  * operation's own scope is to fill. It refuses by throwing.
  */
