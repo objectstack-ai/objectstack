@@ -689,9 +689,11 @@ async function refuseDuplicatedKnowledgeSources(
  * package door that stamps history or a commit reads it: `publish-drafts`
  * (and its app re-save), `discard-drafts`, `commits/:commitId/revert`,
  * `rollback`, `move-in` and `duplicate`, and [#31023] the package
- * `DELETE`, whose verb credits each metadata delete. A body `actor` is ignored, not
- * refused, so a client still sending one keeps working and is recorded as
- * itself. No caller acts on behalf of another identity through these doors
+ * `DELETE`, whose verb credits each metadata delete. On every door but
+ * `move-in` a body `actor` is ignored, not refused, so a client still sending
+ * one keeps working and is recorded as itself; `move-in`'s body is strict
+ * (`MoveIntoPackageRequestSchema`), so a body `actor` there answers 400 and
+ * nothing moves. No caller acts on behalf of another identity through these doors
  * (measured: the console and the SDK send none, the CLI calls none); one that
  * must is served server-side by calling the protocol with its own `actor`.
  */
