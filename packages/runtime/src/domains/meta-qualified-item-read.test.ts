@@ -26,7 +26,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import '@objectstack/metadata';
 import { ObjectStackProtocolImplementation, publishedItemReader, runBuildProbes } from '@objectstack/metadata-protocol';
-import { PACKAGE_SCOPED_READ_TYPES, SchemaRegistry } from '@objectstack/objectql';
+import { PACKAGE_SCOPED_READ_TYPES, SchemaRegistry, assertEngineFindOnePredicate } from '@objectstack/objectql';
 import { defineStack } from '@objectstack/spec';
 import { HttpDispatcher } from '../http-dispatcher.js';
 
@@ -82,8 +82,10 @@ beforeEach(() => {
         // [#33385] Stored `sys_metadata` rows for `find`: equality on each `where` key, nothing else.
         find: vi.fn(async (_object: string, opts?: { where?: Record<string, unknown> }) => storedRowsMatching(opts?.where)),
         // [#34261] …and for `findOne`, the first such row, only where a pin opts in.
-        findOne: vi.fn(async (_object: string, opts?: { where?: Record<string, unknown> }) =>
-            (findOneReadsStoredRows ? storedRowsMatching(opts?.where)[0] : undefined) ?? null),
+        findOne: vi.fn(async (object: string, opts?: { where?: Record<string, unknown> }) => {
+            assertEngineFindOnePredicate(object, opts);
+            return (findOneReadsStoredRows ? storedRowsMatching(opts?.where)[0] : undefined) ?? null;
+        }),
         insert: vi.fn(),
         update: vi.fn(),
         delete: vi.fn(),

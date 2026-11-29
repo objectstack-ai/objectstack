@@ -5222,6 +5222,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/rest/src/meta-qualified-item-route.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/rest/src/meta-save-translation-fault-35707.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -5529,6 +5534,11 @@
     {
       "file": "packages/runtime/src/domains/meta-published-runtime-publish.test.ts",
       "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/runtime/src/domains/meta-qualified-item-read.test.ts",
+      "verb": "findOne",
       "pinned": 1
     },
     {
