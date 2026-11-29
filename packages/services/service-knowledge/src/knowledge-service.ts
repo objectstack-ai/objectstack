@@ -123,6 +123,23 @@ export interface KnowledgeLogger {
 /**
  * Constructor options for `KnowledgeService`.
  */
+/**
+ * [ADR-0161 K8, the dated note on item 12] Why a knowledge service the
+ * runtime composed is not enabled at this boot: each half that is missing.
+ * At least one member is set. Read once per boot, at `kernel:bootstrapped`,
+ * by `KnowledgeServicePlugin`, and handed to {@link KnowledgeService.settleEnablement}.
+ */
+export interface KnowledgeHeldReading {
+  /**
+   * Set when no embedder is available — none registered by a plugin, and the
+   * saved `ai.embedder_*` settings build none: why, as operator text (the
+   * settings that are missing or do not build one). Never a key.
+   */
+  readonly embedder?: string;
+  /** Set when the deployment's store is not mounted: the id of its adapter, which nothing registered. */
+  readonly store?: string;
+}
+
 export interface KnowledgeServiceOptions {
   /** Data engine used for RLS re-checks and bulk reindex walks. Optional in tests. */
   dataEngine?: IDataEngine;
@@ -142,6 +159,16 @@ export interface KnowledgeServiceOptions {
    * no adapter binds to the only adapter registered.
    */
   deploymentAdapter?: string;
+  /**
+   * [ADR-0161 K8, the dated note on item 12] The runtime composed this
+   * service, so it is enabled by configuration: until the boot's reading
+   * settles it ({@link KnowledgeService.settleEnablement}), the service hands
+   * out no tool definition, and once settled it either serves or holds its
+   * sources. `KnowledgeServicePlugin` sets it from its `runtimeComposed`
+   * option. Omitted (a host that mounts the service itself), the service
+   * serves from the start, as it always has.
+   */
+  enabledByConfiguration?: boolean;
   /**
    * The `security` service, resolved at search time, for the field gate
    * (`knowledge-source-admission.ts`). Answers `undefined` when the host
@@ -276,8 +303,54 @@ export class KnowledgeService implements IKnowledgeService {
    */
   private recordSyncPublisher: ((message: KnowledgeRecordSyncMessage) => Promise<unknown>) | undefined;
 
+  /**
+   * [ADR-0161 K8, the dated note on item 12] Set when the service the runtime
+   * composed is not enabled at this boot ({@link settleEnablement}); `undefined`
+   * while it serves, and always on a service a host mounted itself.
+   */
+  private held: KnowledgeHeldReading | undefined;
+  /**
+   * `true` from construction until the boot's reading settles a service the
+   * runtime composed ({@link KnowledgeServiceOptions.enabledByConfiguration});
+   * always `false` on a service a host mounted itself.
+   */
+  private enablementPending: boolean;
+
   constructor(private readonly options: KnowledgeServiceOptions = {}) {
     this.defaultTopK = options.defaultTopK ?? 10;
+    this.enablementPending = options.enabledByConfiguration === true;
+  }
+
+  // ── Enablement (ADR-0161 K8, the dated note on item 12) ──────────
+
+  /**
+   * Settle a service the runtime composed, once per boot, at
+   * `kernel:bootstrapped` (`KnowledgeServicePlugin`): `undefined` when the
+   * boot found an embedder and the deployment's store, so the service serves
+   * from now on, as a service a host mounts always does; else the reading of
+   * what is missing, and every source is held for the rest of this process.
+   *
+   * Held — mounted is not enabled. The sources stay
+   * registered and are listed to administrators ({@link describeSources}),
+   * and no member calls a store for them: no build (boot, reload, reconcile or
+   * an operator's), no record sync, no index drop. {@link knowledgeTools}
+   * hands out no definition, so no transport registers `search_knowledge`;
+   * {@link search} and {@link searchWithRefusals} answer the coded refusal
+   * that names the remedy ({@link heldSourcesError}), never an empty answer.
+   * The state is the whole service's, whichever store a source names (the
+   * note's point 2). Called once, by `KnowledgeServicePlugin`; a later boot
+   * reads the state again.
+   */
+  settleEnablement(held: KnowledgeHeldReading | undefined): void {
+    this.enablementPending = false;
+    this.held = held;
+    if (!held) return;
+    for (const key of [...this.pendingReconciles.keys()]) this.cancelPendingReconcile(key);
+  }
+
+  /** {@link settleEnablement}'s reading while the sources are held, else `undefined`. */
+  heldReading(): KnowledgeHeldReading | undefined {
+    return this.held;
   }
 
   // ── Adapter registry ──────────────────────────────────────────────
@@ -526,6 +599,10 @@ export class KnowledgeService implements IKnowledgeService {
           `What adapter '${adapterId ?? this.adapterLabel(entry.authored)}' holds under the key '${entry.key}' stays until it is removed there.`,
       );
     };
+    if (this.held) {
+      kept('the knowledge service is not enabled at this boot, so no store is called.');
+      return entry;
+    }
     const adapter = adapterId === undefined ? undefined : this.adapters.get(adapterId);
     if (!adapter) {
       kept(
@@ -782,7 +859,9 @@ export class KnowledgeService implements IKnowledgeService {
     sourceId: string,
     opts: KnowledgeReindexOptions = {},
   ): Promise<KnowledgeReindexResult> {
-    return this.reindexWith(this.requireEntry(sourceId).handed, opts);
+    const entry = this.requireEntry(sourceId);
+    if (this.held) throw heldSourcesError(this.held);
+    return this.reindexWith(entry.handed, opts);
   }
 
   /**
@@ -1369,7 +1448,9 @@ export class KnowledgeService implements IKnowledgeService {
     sourceId: string,
     opts: { trigger: KnowledgeBuildTrigger; onStarted?: (record: KnowledgeBuildRecord) => void },
   ): Promise<KnowledgeBuildRecord> {
-    return this.rebuildOf(this.requireEntry(sourceId), opts);
+    const entry = this.requireEntry(sourceId);
+    if (this.held) throw heldSourcesError(this.held);
+    return this.rebuildOf(entry, opts);
   }
 
   /**
@@ -1969,6 +2050,7 @@ export class KnowledgeService implements IKnowledgeService {
    * background by `KnowledgeServicePlugin`, so the boot never waits for it.
    */
   async buildSourcesAtBoot(): Promise<void> {
+    if (this.held) return;
     let entries: KnowledgeSourceEntry[];
     try {
       entries = this.registry.entries();
@@ -1991,7 +2073,7 @@ export class KnowledgeService implements IKnowledgeService {
    */
   async buildReloadedSource(key: string): Promise<void> {
     const entry = this.registry.byIndexKey(key);
-    if (entry && !this.buildsStopped) await this.buildIfDue(entry, 'reload');
+    if (entry && !this.buildsStopped && !this.held) await this.buildIfDue(entry, 'reload');
   }
 
   /** One source of {@link buildSourcesAtBoot}. Never rejects. */
@@ -2083,8 +2165,11 @@ export class KnowledgeService implements IKnowledgeService {
    */
   reconcileSources(opts: { sources?: string[] } = {}): Promise<KnowledgeReconcileReport> {
     const names = opts.sources;
+    // Held, the pass walks nothing: no store is called while not enabled.
     return this.enqueueReconcile(() =>
-      names === undefined
+      this.held
+        ? []
+        : names === undefined
         ? this.registry.entries()
         : names.map((name) => this.registry.resolve(name)).filter((e): e is KnowledgeSourceEntry => e !== undefined),
     );
@@ -2208,7 +2293,7 @@ export class KnowledgeService implements IKnowledgeService {
    */
   requestReconcile(object: string): KnowledgeReconcileRequest {
     const request: KnowledgeReconcileRequest = { scheduled: [], unreconcilable: [] };
-    if (this.buildsStopped) return request;
+    if (this.buildsStopped || this.held) return request;
     for (const entry of this.registry.entries()) {
       if (entry.handed.source.object !== object) continue;
       const why = this.reconcileExclusion(entry);
@@ -2232,7 +2317,7 @@ export class KnowledgeService implements IKnowledgeService {
     const timer = setTimeout(() => {
       this.pendingReconciles.delete(key);
       const entry = this.registry.byIndexKey(key);
-      if (!entry || this.buildsStopped) return;
+      if (!entry || this.buildsStopped || this.held) return;
       // A build of the source running now may have read past the rows the
       // write changed: wait for it, then walk again.
       if (this.builds.get(key)?.status === 'running') {
@@ -2265,7 +2350,15 @@ export class KnowledgeService implements IKnowledgeService {
    * tool only where a service carries it.
    */
   knowledgeTools(): KnowledgeTools {
-    return createKnowledgeTools(this);
+    const tools = createKnowledgeTools(this);
+    // [ADR-0161 K8, the dated note on item 12] Held, or not yet settled, the
+    // service hands out no definition, so no transport registers one (K9
+    // rule 1): an unknown state reads as absent. A transport that registers
+    // its tools before the boot settles registers this one once it has
+    // (`@objectstack/mcp`'s stdio host, at `kernel:listening`). The executor
+    // stays: a call that reaches it while held is refused by
+    // {@link searchWithRefusals}.
+    return this.held || this.enablementPending ? { ...tools, definitions: [] } : tools;
   }
 
   // ── Permission-aware search ───────────────────────────────────────
@@ -2370,6 +2463,9 @@ export class KnowledgeService implements IKnowledgeService {
    * `refused` lists them all.
    */
   async searchWithRefusals(query: string, opts: KnowledgeSearchOptions = {}): Promise<KnowledgeSearchReport> {
+    // [ADR-0161 K8, the dated note on item 12] Held: refused, never answered
+    // empty (K7 rule 5), naming the half that is missing.
+    if (this.held) throw heldSourcesError(this.held);
     const report = await this.searchByKey(query, opts);
     return {
       hits: report.hits.map((hit) => ({ ...hit, sourceId: this.faceOfKey(hit.sourceId) })),
@@ -3251,7 +3347,7 @@ export class KnowledgeService implements IKnowledgeService {
    * {@link handleRecordUpsert} / {@link handleRecordDelete} instead.
    */
   enqueueRecordSync(object: string, recordId: string | number, reason: KnowledgeRecordSyncReason = 'event'): void {
-    if (!isRecordId(recordId)) return;
+    if (!isRecordId(recordId) || this.held) return;
     const sources = this.sourcesForObject(object);
     if (sources.length === 0) return;
     this.publishRecordSyncs(sources, object, String(recordId), reason);
@@ -3314,6 +3410,8 @@ export class KnowledgeService implements IKnowledgeService {
       );
       return 'malformed';
     }
+    // Held: completed without a sync, and no store is called.
+    if (this.held) return 'not-synced';
     const source = this.handed(message.source);
     if (!source) {
       this.options.logger?.debug?.(
@@ -3411,6 +3509,7 @@ export class KnowledgeService implements IKnowledgeService {
    * of the same document; the index still ends consistent.
    */
   async handleRecordUpsert(object: string, record: Record<string, unknown>): Promise<void> {
+    if (this.held) return;
     const recordId = record.id;
     for (const source of this.sourcesForObject(object)) {
       const sync = (): Promise<void> => this.syncRecord(source, object, recordId, record);
@@ -3559,6 +3658,7 @@ export class KnowledgeService implements IKnowledgeService {
    * sync's re-read and its write.
    */
   async handleRecordDelete(object: string, recordId: string): Promise<void> {
+    if (this.held) return;
     const targets = this.sourcesForObject(object);
     for (const source of targets) {
       const docId = documentIdFor(source.name, recordId);
@@ -4291,6 +4391,34 @@ function noAdapterMountedError(source: string, deployment: string | undefined): 
         "Mount a knowledge store — `requires: ['knowledge']` mounts the deployment's — or name the source's adapter.",
     ),
     { code: UNMOUNTED_ADAPTER_CODE, status: 503 },
+  );
+}
+
+/**
+ * [ADR-0161 K8, the dated note on item 12] The refusal of a search, a build or
+ * a reindex while the service is not enabled: ADR-0112 `SERVICE_UNAVAILABLE`
+ * (503), naming each half that is missing and its remedy, as the refusal of
+ * an author's save names them.
+ */
+export function heldSourcesError(reading: KnowledgeHeldReading): Error {
+  return Object.assign(new Error(heldSourcesText(reading)), { code: UNMOUNTED_ADAPTER_CODE, status: 503 });
+}
+
+/** The sentence {@link heldSourcesError} answers, and the boot line names the same halves with. */
+export function heldSourcesText(reading: KnowledgeHeldReading): string {
+  const missing: string[] = [];
+  const remedy: string[] = [];
+  if (reading.embedder !== undefined) {
+    missing.push(`no embedder is configured (${reading.embedder})`);
+    remedy.push('save an embedder provider');
+  }
+  if (reading.store !== undefined) {
+    missing.push(`the deployment's knowledge store '${reading.store}' is not mounted, for the reason the boot's log names`);
+    remedy.push("mount the deployment's knowledge store");
+  }
+  return (
+    `[knowledge] the knowledge service is not enabled on this deployment: ${missing.join(', and ')}. ` +
+    `Its sources are held: none is built, synced or searched. To enable it, ${remedy.join(' and ')}, then restart.`
   );
 }
 

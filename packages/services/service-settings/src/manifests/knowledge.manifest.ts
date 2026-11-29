@@ -70,9 +70,9 @@ const manifest = {
     // ── Indexing defaults ─────────────────────────────────────────
     { type: 'group', id: 'indexing', label: 'Indexing defaults', required: false,
       description: 'A value set on a knowledge source itself wins over these defaults.' },
-    { type: 'number', key: 'chunk_target', label: 'Target chunk size (chars)',
+    { type: 'number', key: 'chunk_target', label: 'Longest passage (characters)',
       required: false, default: 800, min: 64, max: 8192,
-      description: "Longest passage, in characters, when the knowledge service splits a document. A size set on a knowledge source itself wins; the embedding model's input limit can lower it." },
+      description: "The longest a passage can be, in characters, when the knowledge service splits a document; passages can be shorter. A size set on a knowledge source itself wins; the embedding model's input limit can lower it." },
   ],
 };
 

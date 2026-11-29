@@ -731,8 +731,8 @@ export const fr: PlatformTranslationData = {
       },
       keys: {
         chunk_target: {
-          label: 'Taille cible des morceaux (caractères)',
-          help: 'Longueur maximale d’un passage, en caractères, lorsque le service de connaissances découpe un document. Une taille fixée sur la source elle-même l’emporte ; la limite d’entrée du modèle d’embedding peut l’abaisser.',
+          label: 'Passage le plus long (caractères)',
+          help: 'Longueur maximale d’un passage, en caractères, lorsque le service de connaissances découpe un document ; un passage peut être plus court. Une taille fixée sur la source elle-même l’emporte ; la limite d’entrée du modèle d’embedding peut l’abaisser.',
         },
       },
     },

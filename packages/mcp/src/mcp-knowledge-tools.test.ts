@@ -24,15 +24,17 @@
  * value, and only the scoped records' hits.
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
+import { ToolListChangedNotificationSchema, type JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
 import { MCP_OAUTH_SCOPE_DATA_READ, MCP_OAUTH_SCOPE_DATA_WRITE } from '@objectstack/spec/ai';
 import type { KnowledgeHit, KnowledgeSource, ObjectKnowledgeSource } from '@objectstack/spec/ai';
 import type { IDataEngine, IKnowledgeAdapter } from '@objectstack/spec/contracts';
+import { assertEngineFindOnePredicate, type EngineFindOneQueryInput } from '@objectstack/metadata-core';
 import { KnowledgeService, getKnowledgeToolDefinitions, recordToDocument } from '@objectstack/service-knowledge';
 import { MCPServerRuntime } from './mcp-server-runtime.js';
+import { MCPServerPlugin } from './plugin.js';
 import { SEARCH_KNOWLEDGE_TOOL_NAME, type McpDataBridge } from './mcp-http-tools.js';
 import type { McpSkillBridge } from './skill-prompts.js';
 import { createStdioDataBridge, type StdioKnowledgeToolsService } from './stdio-data-bridge.js';
@@ -419,5 +421,165 @@ describe('[ADR-0161 K9] search_knowledge over the real definition — every tran
     expect(http.content[0].text).toContain('`scope`');
     expect(stdio.isError).toBe(true);
     expect(stdio.content[0].text).toBe(http.content[0].text);
+  });
+});
+
+/**
+ * [ADR-0161 K8, the dated note on item 12] A knowledge service the runtime
+ * composed is enabled by configuration, read at `kernel:bootstrapped`. Until
+ * that reading, and while it says not enabled, the service hands out no
+ * definition, so neither transport lists `search_knowledge`; enabled, both
+ * do. The stdio transport registers its tools in the MCP plugin's `start()`,
+ * before the reading, so it registers this one at `kernel:listening`, once
+ * the reading said enabled — never listed and then withdrawn. A service a
+ * host mounts serves its definition from the start, as before.
+ */
+describe('[ADR-0161 K8, note on item 12] search_knowledge follows the enabled reading on both transports', () => {
+  const originalEnv = { ...process.env };
+  afterEach(() => {
+    process.env = { ...originalEnv };
+    vi.restoreAllMocks();
+  });
+
+  const SOURCE: KnowledgeSource = {
+    name: 'faq',
+    label: 'FAQ',
+    source: { kind: 'object', object: 'faq', content: ['body'] } as ObjectKnowledgeSource,
+  };
+
+  function service(opts: { runtimeComposed: boolean }): KnowledgeService {
+    const svc = new KnowledgeService({
+      logger: { warn: () => undefined, debug: () => undefined },
+      deploymentAdapter: 'memory',
+      ...(opts.runtimeComposed ? { enabledByConfiguration: true } : {}),
+    });
+    svc.registerAdapter('memory', { id: 'memory', upsert: async () => undefined, delete: async () => undefined, search: async () => [] });
+    svc.registerSource(SOURCE);
+    return svc;
+  }
+
+  const bridgeOver = (svc: KnowledgeService) =>
+    createStdioDataBridge({
+      engine: {} as never,
+      metadataService: { list: async () => [], getObject: async () => undefined } as never,
+      resolvePrincipal: async () => ({ userId: 'u_key_owner', isSystem: false }) as never,
+      knowledgeTools: svc,
+    });
+
+  it('over HTTP: absent until the reading, absent when held, listed when enabled', async () => {
+    const held = service({ runtimeComposed: true });
+    expect(knowledgeTool(await listTools(bridgeOver(held)))).toBeUndefined();
+    held.settleEnablement({ embedder: 'no provider is saved' });
+    expect(knowledgeTool(await listTools(bridgeOver(held)))).toBeUndefined();
+
+    const enabled = service({ runtimeComposed: true });
+    enabled.settleEnablement(undefined);
+    expect(knowledgeTool(await listTools(bridgeOver(enabled)))).toBeDefined();
+
+    // A service a host mounts: listed from the start.
+    expect(knowledgeTool(await listTools(bridgeOver(service({ runtimeComposed: false }))))).toBeDefined();
+  });
+
+  /** The MCP plugin's stdio wiring over a context holding `knowledge`; the boot hooks are fired by hand. */
+  async function stdioPlugin(knowledge: KnowledgeService) {
+    process.env.OS_MCP_STDIO_API_KEY = 'osk_stdio_pin';
+    delete process.env.OS_MCP_SERVER_TRANSPORT;
+    delete process.env.OS_MCP_STDIO_ENABLED;
+    const hooks = new Map<string, Array<() => Promise<void> | void>>();
+    const services = new Map<string, unknown>([
+      ['knowledge', knowledge],
+      ['metadata', {
+        listObjects: async () => [], getObject: async () => null, get: async () => null, list: async () => [],
+        exists: async () => false, getRegisteredTypes: async () => ['object'], register: () => undefined, unregister: () => undefined,
+      }],
+      ['objectql', {
+        find: async (object: string, query?: { where?: { id?: string } }) => {
+          if (object === 'sys_api_key') return [{ id: 'k1', user_id: 'usr_stdio', revoked: false }];
+          if (object === 'sys_user') return query?.where?.id === 'usr_stdio' ? [{ id: 'usr_stdio' }] : [];
+          return [];
+        },
+        findOne: async (object: string, query?: EngineFindOneQueryInput) => { assertEngineFindOnePredicate(object, query); return null; },
+        count: async () => 0,
+        aggregate: async () => [],
+      }],
+    ]);
+    const ctx = {
+      registerService: (name: string, svc: unknown) => services.set(name, svc),
+      getService: (name: string) => {
+        if (!services.has(name)) throw new Error(`Service "${name}" not found`);
+        return services.get(name);
+      },
+      replaceService: () => undefined,
+      getServices: () => services,
+      hook: (name: string, fn: () => Promise<void> | void) => hooks.set(name, [...(hooks.get(name) ?? []), fn]),
+      trigger: async () => undefined,
+      logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+      getKernel: () => ({}),
+    };
+    const plugin = new MCPServerPlugin({ autoStart: true });
+    await plugin.init(ctx as never);
+    const runtime = services.get('mcp') as MCPServerRuntime;
+    // Only the transport attach is stubbed: it would claim this process's stdin/stdout.
+    vi.spyOn(runtime, 'start').mockResolvedValue(undefined);
+    await plugin.start(ctx as never);
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await runtime.server.connect(serverSide);
+    const client = new Client({ name: 't', version: '1.0.0' });
+    let listChanged = 0;
+    client.setNotificationHandler(ToolListChangedNotificationSchema, () => {
+      listChanged += 1;
+    });
+    await client.connect(clientSide);
+    const fire = async (name: string) => {
+      for (const fn of hooks.get(name) ?? []) await fn();
+    };
+    const names = async () => (await client.listTools()).tools.map((t) => t.name);
+    return { client, fire, names, listChanged: () => listChanged, ctx };
+  }
+
+  it('over stdio, held: never listed — not before the reading, not after it', async () => {
+    const knowledge = service({ runtimeComposed: true });
+    const { client, fire, names, listChanged } = await stdioPlugin(knowledge);
+    try {
+      expect(await names()).toContain('query_records');
+      expect(await names()).not.toContain(SEARCH_KNOWLEDGE_TOOL_NAME);
+      knowledge.settleEnablement({ embedder: 'no provider is saved' });
+      await fire('kernel:bootstrapped');
+      await fire('kernel:listening');
+      expect(await names()).not.toContain(SEARCH_KNOWLEDGE_TOOL_NAME);
+      expect(listChanged()).toBe(0);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('over stdio, enabled: registered at kernel:listening, and a connected client is told the list changed', async () => {
+    const knowledge = service({ runtimeComposed: true });
+    const { client, fire, names, listChanged } = await stdioPlugin(knowledge);
+    try {
+      expect(await names()).not.toContain(SEARCH_KNOWLEDGE_TOOL_NAME);
+      knowledge.settleEnablement(undefined);
+      await fire('kernel:bootstrapped');
+      await fire('kernel:listening');
+      expect(await names()).toContain(SEARCH_KNOWLEDGE_TOOL_NAME);
+      await vi.waitFor(() => expect(listChanged()).toBeGreaterThan(0));
+      // The one definition the service hands out, as HTTP lists it.
+      const listed = (await client.listTools()).tools.find((t) => t.name === SEARCH_KNOWLEDGE_TOOL_NAME);
+      expect(listed?.description).toBe(getKnowledgeToolDefinitions()[0]!.description);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('over stdio, a service a host mounts: registered with the other tools in start(), as before', async () => {
+    const { client, fire, names, listChanged } = await stdioPlugin(service({ runtimeComposed: false }));
+    try {
+      expect(await names()).toContain(SEARCH_KNOWLEDGE_TOOL_NAME);
+      await fire('kernel:listening');
+      expect((await names()).filter((n) => n === SEARCH_KNOWLEDGE_TOOL_NAME)).toHaveLength(1);
+      expect(listChanged()).toBe(0);
+    } finally {
+      await client.close();
+    }
   });
 });
