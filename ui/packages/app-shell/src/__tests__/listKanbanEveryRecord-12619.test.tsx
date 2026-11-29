@@ -89,8 +89,8 @@ const ROWS: Row[] = STAGES.flatMap(([stage, , count]) =>
   })),
 );
 
-function makeDataSource() {
-  const store = new ValueDataSource<Row>({ items: ROWS });
+function makeDataSource(rows: Row[] = ROWS) {
+  const store = new ValueDataSource<Row>({ items: rows });
   return {
     find: vi.fn(async (object: string, params: any) => store.find(object, params)),
     findOne: vi.fn(),
@@ -164,6 +164,37 @@ describe('a kanban under a list view draws every record of the view in its colum
     // The third non-stage column is not a card line.
     expect(within(card).queryByText('Probability')).not.toBeInTheDocument();
     expect(within(card).queryByText('Close Date')).not.toBeInTheDocument();
+  });
+
+  /**
+   * objectstack#38120 — a board laned by the options of a select field draws
+   * its "Uncategorized" lane with its count when every record with no stage, or
+   * a stage no option names, sits past the list's first page: that lane is a
+   * query of its own on this board, as each option's lane is.
+   */
+  it('records with no stage or an unknown one, all past the first page, draw "Uncategorized" with their 10 cards and count', async () => {
+    const strays: Row[] = Array.from({ length: 10 }, (_, i) => ({
+      id: `stray-${i}`,
+      name: `stray deal ${i}`,
+      account: `Account stray ${i}`,
+      stage: i < 6 ? null : 'archived',
+      amount: 1,
+      probability: 40,
+      close_date: '2026-11-01',
+    }));
+    const ds = makeDataSource([...ROWS, ...strays]);
+    mountBoard(ds);
+
+    await waitFor(() => expect(cards()).toHaveLength(55));
+    expect(within(lane('Uncategorized')).getAllByRole('listitem')).toHaveLength(10);
+    expect((within(lane('Uncategorized')).getByRole('heading').parentElement!.querySelector('span')!.textContent ?? '').trim()).toBe('10');
+    // RIG SELF-CHECK: the list's own window, its first 25 rows, holds none of them.
+    const at = ds.find.mock.calls.findIndex((call: any[]) => call[1]?.$top === 25);
+    expect(at).toBeGreaterThanOrEqual(0);
+    const answer = (await ds.find.mock.results[at].value) as any;
+    const page: Row[] = Array.isArray(answer) ? answer : answer.data ?? answer.records ?? [];
+    expect(page).toHaveLength(25);
+    expect(page.some((row) => String(row.id).startsWith('stray'))).toBe(false);
   });
 });
 
@@ -413,6 +444,9 @@ describe('a lookup-laned board under a list view counts and totals each whole la
     account: i >= 60 ? 'acc-c' : i % 2 === 0 ? 'acc-a' : 'acc-b',
     // The same split on a text field, for a board laned by a field that is no reference.
     tier: i >= 60 ? 'bronze' : i % 2 === 0 ? 'gold' : 'silver',
+    // And on a number field, for a board laned by a field whose aggregate key
+    // need not be spelled as a `find` row spells the value.
+    rank: i >= 60 ? 3 : i % 2 === 0 ? 1 : 2,
     amount: i,
   }));
   const ACCOUNTS: Row[] = [
@@ -428,6 +462,7 @@ describe('a lookup-laned board under a list view counts and totals each whole la
         name: { type: 'text', label: 'Deal Name' },
         account: { type: 'lookup', label: 'Account', reference: ACCOUNT },
         tier: { type: 'text', label: 'Tier' },
+        rank: { type: 'number', label: 'Rank' },
         amount: { type: 'number', label: 'Amount' },
       },
     },
@@ -847,24 +882,127 @@ describe('a lookup-laned board under a list view counts and totals each whole la
     expect(laneReads(ds)).toHaveLength(0);
   });
 
-  it('CONTROL: a board laned by a text field offers no "Load more"', async () => {
-    mountBoard(dealSource(), { ...BOARD_VIEW, kanban: { ...BOARD_VIEW.kanban, groupByField: 'tier' } });
-
+  /**
+   * objectstack#38120 — a board laned by a text field draws its "Uncategorized"
+   * lane from the lane read's count, and offers "Load more" on a lane that
+   * draws fewer cards than it counts, as a lookup-laned board does. Deals
+   * 60–64 have no tier and 65–69 an empty one, all past the first page.
+   */
+  const TIER_VIEW = { ...BOARD_VIEW, kanban: { ...BOARD_VIEW.kanban, groupByField: 'tier' } };
+  const NO_TIER_PAST_PAGE: Row[] = DEALS.map((d, i) => (i >= 65 ? { ...d, tier: '' } : i >= 60 ? { ...d, tier: null } : d));
+  async function tierPageDrawn() {
     await waitFor(() => expect(cards()).toHaveLength(25));
-    await waitFor(() => expect(laneBadge('gold')).toBe('30'));
-    expect(screen.queryAllByRole('button', { name: 'Load more' })).toHaveLength(0);
+    expect(within(lane('gold')).getAllByRole('listitem')).toHaveLength(13);
+    expect(within(lane('silver')).getAllByRole('listitem')).toHaveLength(12);
+  }
+
+  it('a text-laned board draws "Uncategorized" last, counting its 10 records with no tier, all past the page', async () => {
+    mountBoard(dealSource(true, NO_TIER_PAST_PAGE), TIER_VIEW);
+
+    await tierPageDrawn();
+    await waitFor(() => expect(screen.getByRole('group', { name: 'Uncategorized' })).toBeInTheDocument());
+    expect(laneBadge('Uncategorized')).toBe('10');
+    expect(within(lane('Uncategorized')).queryAllByRole('listitem')).toHaveLength(0);
+    expect(within(lane('Uncategorized')).getByText('Cards not loaded: 10')).toBeInTheDocument();
+    expect(laneNames().slice(-3)).toEqual(['gold', 'silver', 'Uncategorized']);
   });
 
-  it('a board laned by a text field counts each whole lane but draws no lane past the page', async () => {
+  it('the text-laned "Uncategorized" lane loads its 10 records, those with no tier and those with an empty one', async () => {
+    const ds = dealSource(true, NO_TIER_PAST_PAGE);
+    mountBoard(ds, TIER_VIEW);
+
+    await tierPageDrawn();
+    await waitFor(() => expect(loadMore('Uncategorized')).not.toBeNull());
+    fireEvent.click(loadMore('Uncategorized')!);
+
+    await waitFor(() => expect(within(lane('Uncategorized')).getAllByRole('listitem')).toHaveLength(10));
+    expect(loadMore('Uncategorized')).toBeNull();
+    expect(laneBadge('Uncategorized')).toBe('10');
+    const read = laneReads(ds)[0];
+    expect(read).toMatchObject({ $skip: 0, $top: 50, $count: true });
+    expect(JSON.stringify(read.$filter)).toContain('["or",["tier","is_null"],["tier","=",""]]');
+  });
+
+  it('a text lane on the page with 13 of its 30 cards loads the other 17 from its 14th record', async () => {
     const ds = dealSource();
-    mountBoard(ds, { ...BOARD_VIEW, kanban: { ...BOARD_VIEW.kanban, groupByField: 'tier' } });
+    mountBoard(ds, TIER_VIEW);
+
+    await tierPageDrawn();
+    await waitFor(() => expect(loadMore('gold')).not.toBeNull());
+    expect(loadMore('silver')).not.toBeNull();
+    fireEvent.click(loadMore('gold')!);
+
+    await waitFor(() => expect(within(lane('gold')).getAllByRole('listitem')).toHaveLength(30));
+    expect(new Set(cardNames('gold')).size).toBe(30);
+    expect(loadMore('gold')).toBeNull();
+    expect(laneBadge('gold')).toBe('30');
+    const reads = laneReads(ds);
+    expect(reads).toHaveLength(1);
+    expect(reads[0]).toMatchObject({ $skip: 13, $top: 50 });
+    expect(JSON.stringify(reads[0].$filter)).toContain('"tier","=","gold"');
+  });
+
+  it.each([
+    ['has no grouped door', false],
+    ['refuses the read', 'refuse'],
+    ['cuts the read (hasMore)', 'cut'],
+  ] as const)('CONTROL: when the source %s, a text-laned board draws no "Uncategorized" lane and offers no "Load more"', async (_, door) => {
+    const ds = dealSource(door, NO_TIER_PAST_PAGE);
+    mountBoard(ds, TIER_VIEW);
+
+    await tierPageDrawn();
+    if (door !== false) await waitFor(() => expect(ds.queryGroupHeaders).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(laneBadge('gold')).toBe('13+'));
+    expect(screen.queryByRole('group', { name: 'Uncategorized' })).toBeNull();
+    expect(screen.queryAllByRole('button', { name: 'Load more' })).toHaveLength(0);
+    expect(laneReads(ds)).toHaveLength(0);
+  });
+
+  /**
+   * objectstack#38506 — a text value whose records all sit past the page gets
+   * its lane, as a lookup value does: deals 60–69 are `bronze`, none of them on
+   * the first page. The lane is titled by the value itself, drawn after the
+   * page's lanes, and offers its records with "Load more".
+   */
+  it('a text value whose records all sit past the page gets its lane: count, "Cards not loaded" and "Load more"', async () => {
+    const ds = dealSource();
+    mountBoard(ds, TIER_VIEW);
+
+    await tierPageDrawn();
+    await waitFor(() => expect(screen.getByRole('group', { name: 'bronze' })).toBeInTheDocument());
+    expect(laneNames().slice(-3)).toEqual(['gold', 'silver', 'bronze']);
+    expect(within(lane('bronze')).queryAllByRole('listitem')).toHaveLength(0);
+    await waitFor(() => expect(laneBadge('bronze')).toBe('10'));
+    expect(within(lane('bronze')).getByText('Cards not loaded: 10')).toBeInTheDocument();
+    // The lane counts add up to every record of the view: 30 + 30 + 10 = 70.
+    expect(Number(laneBadge('gold')) + Number(laneBadge('silver')) + Number(laneBadge('bronze'))).toBe(DEALS.length);
+    // Titled by the stored value: no title read on any other object.
+    expect(ds.find.mock.calls.filter((call: any[]) => call[0] !== DEAL)).toHaveLength(0);
+
+    await waitFor(() => expect(loadMore('bronze')).not.toBeNull());
+    fireEvent.click(loadMore('bronze')!);
+
+    await waitFor(() => expect(within(lane('bronze')).getAllByRole('listitem')).toHaveLength(10));
+    expect(laneNames().slice(-3)).toEqual(['gold', 'silver', 'bronze']);
+    expect(loadMore('bronze')).toBeNull();
+    expect(laneBadge('bronze')).toBe('10');
+    const reads = laneReads(ds);
+    expect(reads).toHaveLength(1);
+    expect(reads[0]).toMatchObject({ $skip: 0, $top: 50, $count: true });
+    expect(JSON.stringify(reads[0].$filter)).toContain('"tier","=","bronze"');
+  });
+
+  it('CONTROL: a board laned by a number field counts each whole lane but draws no lane past the page', async () => {
+    const ds = dealSource();
+    mountBoard(ds, { ...BOARD_VIEW, kanban: { ...BOARD_VIEW.kanban, groupByField: 'rank' } });
 
     await waitFor(() => expect(cards()).toHaveLength(25));
-    await waitFor(() => expect(laneBadge('gold')).toBe('30'));
-    expect(laneBadge('silver')).toBe('30');
-    // The read names `bronze`, which sits past the page: a key the aggregate
-    // spells for a field that is no reference draws no lane.
-    expect(screen.queryByRole('group', { name: 'bronze' })).toBeNull();
+    await waitFor(() => expect(laneBadge('1')).toBe('30'));
+    expect(laneBadge('2')).toBe('30');
+    // The read names 3, which sits past the page: a number's aggregate key
+    // need not be spelled as a `find` row spells it, so it draws no lane.
+    expect(ds.queryGroupHeaders).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('group', { name: '3' })).toBeNull();
   });
 
   it('a float total reads as the page path prints it, without binary residue', async () => {

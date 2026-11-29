@@ -3367,7 +3367,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       label: {
         label: "Label",
-        help: "Human-readable name shown in Studio"
+        help: "Human-readable name shown in App Studio"
       },
       category: {
         label: "Category",
@@ -3420,7 +3420,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       managed_by: {
         label: "Managed By",
-        help: "Record provenance: platform = framework built-in / package = app/package-declared (boot-seeded from declared email_template metadata) / admin = created in Studio.",
+        help: "Record provenance: platform = framework built-in / package = app/package-declared (boot-seeded from declared email_template metadata) / admin = created in App Studio.",
         options: {
           platform: "platform",
           package: "package",

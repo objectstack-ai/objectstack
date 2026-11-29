@@ -689,121 +689,56 @@ describe('readLoadedRecord', () => {
 });
 
 /**
- * objectui#2208 — the server's `/meta/view/:name` returns the flattened
- * ExpandedViewItem envelope `{ name, object, viewKind, label, config }`;
- * the form spec lives under `config`. Pre-fix the loader read sections off
- * the envelope itself → every internal form rendered zero fields + a bare
- * Submit that "succeeded". List views reaching the forms route (the
- * framework#2554 collision fallout) rendered the same false positive
- * instead of an actionable error.
+ * objectstack#37087 (ADR-0159) — the internal route reads `/meta/form/:name`,
+ * which serves a `form` item: identity and form body at the top level (no
+ * `config` wrapper, ruled question 5), an old-shape form included (the
+ * server's projection, D5). objectui#2208's false positive (zero fields and a
+ * bare Submit) cannot come back through a `config` hop, because there is none;
+ * a list name answers `404` on the `form` read (`FormPage.notFound-27446`).
  */
 describe('resolveInternalForm', () => {
-  const envelope = {
+  const formItem = {
     name: 'showcase_task.tabbed',
     object: 'showcase_task',
-    viewKind: 'form',
     label: 'Tabbed',
-    scope: 'package',
-    config: {
-      type: 'tabbed',
-      data: { provider: 'object', object: 'showcase_task' },
-      sections: [{ name: 'overview', label: 'Overview', fields: ['title', 'status'] }],
-    },
+    type: 'tabbed',
+    sections: [{ name: 'overview', label: 'Overview', fields: ['title', 'status'] }],
   };
 
-  it('unwraps the ExpandedViewItem envelope: form spec comes from config', () => {
-    const out = resolveInternalForm('showcase_task.tabbed', envelope);
+  it('reads the form body, the object and the label off the `form` item itself', () => {
+    const out = resolveInternalForm('showcase_task.tabbed', formItem);
     expect(out.form.type).toBe('tabbed');
     expect(out.form.sections).toHaveLength(1);
     expect(out.label).toBe('Tabbed');
     expect(out.object).toBe('showcase_task');
   });
 
-  it('accepts the { item: envelope } wrapper', () => {
-    const out = resolveInternalForm('showcase_task.tabbed', { item: envelope });
+  it('accepts the { item } wrapper', () => {
+    const out = resolveInternalForm('showcase_task.tabbed', { item: formItem });
     expect(out.form.sections).toHaveLength(1);
     expect(out.object).toBe('showcase_task');
   });
 
-  // objectui#13433 — no fallback to the view NAME: a form that names itself
+  // objectui#13433 — no fallback to the form NAME: a form that names itself
   // nowhere is headed by its object's label, resolved by `FormPage` at render
-  // (`FormPage.inAppShell-13433.test.tsx`). The raw qualified name was what
-  // the showcase's Log Time page was headed by.
-  it('answers no label when neither envelope nor config carry one, rather than the view name', () => {
-    const { label: _l, ...noLabel } = envelope;
-    const out = resolveInternalForm('showcase_task.tabbed', noLabel);
-    expect(out.label).toBeUndefined();
+  // (`FormPage.inAppShell-13433.test.tsx`).
+  it('answers no label when the item carries neither label nor title, rather than the name', () => {
+    const { label: _l, ...noLabel } = formItem;
+    expect(resolveInternalForm('showcase_task.tabbed', noLabel).label).toBeUndefined();
   });
 
-  it('reads the form config’s `title` when the envelope carries no label', () => {
-    const { label: _l, ...noLabel } = envelope;
-    const out = resolveInternalForm('showcase_task.tabbed', {
-      ...noLabel,
-      config: { ...noLabel.config, title: 'Tabbed edit' },
-    });
-    expect(out.label).toBe('Tabbed edit');
+  it('reads the form’s `title` when the item carries no label, and the label before the title', () => {
+    const { label: _l, ...noLabel } = formItem;
+    expect(resolveInternalForm('showcase_task.tabbed', { ...noLabel, title: 'Tabbed edit' }).label).toBe('Tabbed edit');
+    expect(resolveInternalForm('showcase_task.tabbed', { ...formItem, title: 'Tabbed edit' }).label).toBe('Tabbed');
   });
 
-  it('throws an actionable error for a non-form view instead of rendering an empty form', () => {
-    const listView = {
-      name: 'showcase_task.default',
-      object: 'showcase_task',
-      viewKind: 'list',
-      label: 'All Tasks',
-      config: { type: 'grid', data: { provider: 'object', object: 'showcase_task' }, columns: ['title'] },
-    };
-    expect(() => resolveInternalForm('showcase_task.default', listView)).toThrow(/list view, not a form view/);
-  });
-
-  it('throws for a flattened runtime-overlay list row that lost its viewKind (framework#2555 fallout)', () => {
-    // A personalization PUT persisted the raw config at the top level; the
-    // pre-heal server returns it with name/object/label but NO viewKind and
-    // NO config envelope. It must not pass for a legacy bare form spec.
-    const pollutedOverlay = {
-      name: 'showcase_task.default',
-      object: 'showcase_task',
-      label: 'All Tasks',
-      type: 'grid',
-      data: { provider: 'object', object: 'showcase_task' },
-      columns: [{ field: 'title' }],
-      sort: [{ id: '29200fa8-c416-471e-9ca3-913f9308ad89', field: 'estimate_hours', order: 'desc' }],
-    };
-    expect(() => resolveInternalForm('showcase_task.default', pollutedOverlay)).toThrow(/grid view, not a form view/);
-  });
-
-  it('throws for a flattened list body whose viewKind sits at the top level (healed overlay row)', () => {
-    const healedOverlay = {
-      name: 'showcase_task.default',
-      object: 'showcase_task',
-      viewKind: 'list',
-      label: 'All Tasks',
-      type: 'grid',
-      data: { provider: 'object', object: 'showcase_task' },
-      columns: [{ field: 'title' }],
-    };
-    expect(() => resolveInternalForm('showcase_task.default', healedOverlay)).toThrow(/list view, not a form view/);
-  });
-
-  it('still accepts a bare legacy form spec (no envelope)', () => {
-    const bare = {
-      type: 'simple',
-      label: 'Quick Edit',
-      data: { provider: 'object', object: 'task' },
-      sections: [{ label: 'Main', fields: ['title'] }],
-    };
-    const out = resolveInternalForm('task.quick', bare);
-    expect(out.form).toBe(bare as any);
-    expect(out.label).toBe('Quick Edit');
-    // object resolved from the spec's data binding
-    expect(out.object).toBe('task');
-  });
-
-  it('accepts the legacy { item: { spec } } wrapper', () => {
-    const out = resolveInternalForm('task.quick', {
-      item: { spec: { type: 'simple', object: 'task', sections: [] } },
-    });
-    expect(out.object).toBe('task');
-    expect(out.form.type).toBe('simple');
+  it('reads the object from the item’s `object` binding only — a `config` wrapper is not unwrapped', () => {
+    // The old `view` envelope: nothing is read from under `config`.
+    const old = { name: 'showcase_task.tabbed', viewKind: 'form', config: { type: 'tabbed', data: { provider: 'object', object: 'showcase_task' }, sections: [] } };
+    const out = resolveInternalForm('showcase_task.tabbed', old);
+    expect(out.object).toBeUndefined();
+    expect(out.form.sections).toBeUndefined();
   });
 });
 

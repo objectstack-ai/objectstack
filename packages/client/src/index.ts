@@ -74,6 +74,17 @@ import {
   ListAiPendingActionsResponse,
   ApproveAiPendingActionResponse,
   RejectAiPendingActionResponse,
+  // The AI answer follow-up routes (`ai-answer.zod.ts`): saved questions, an
+  // answer turned into an artifact, an answer's rating.
+  ListAiSavedQuestionsResponse,
+  CreateAiSavedQuestionRequest,
+  CreateAiSavedQuestionResponse,
+  RunAiSavedQuestionResponse,
+  CreateAiAnswerArtifactRequest,
+  CreateAiAnswerArtifactResponse,
+  GetAiAnswerFeedbackResponse,
+  SetAiAnswerFeedbackRequest,
+  SetAiAnswerFeedbackResponse,
   GetLocalesResponse,
   GetTranslationsResponse,
   GetFieldLabelsResponse,
@@ -135,7 +146,6 @@ import {
   RollbackToPackageCommitResponse,
   PackageExportManifest,
   PackageExportBundle,
-  ReassignOrphanedMetadataResponse,
   MoveIntoPackageRequest,
   MoveIntoPackageResponse,
   DuplicatePackageResponse,
@@ -3437,8 +3447,8 @@ export class ObjectStackClient {
 
     /**
      * [#12038] The eight methods from here down — `publish`, `discardDrafts`,
-     * `listCommits`, `revertCommit`, `rollback`, `export`, `adoptOrphans`,
-     * `duplicate` — are BOUND under the recorded five-part ruling. The
+     * `listCommits`, `revertCommit`, `rollback`, `export`, `adoptOrphans`
+     * (retired since, #38150; `moveIn` replaced it), `duplicate` — were BOUND under the recorded five-part ruling. The
      * handlers' `(protocol as any)` casts erase types their producers declare
      * completely a few files away, so every one of these annotations is a
      * describe-only transcription of that producer shape, published in
@@ -3617,16 +3627,6 @@ export class ObjectStackClient {
         const route = this.getRoute('packages');
         const res = await this.fetch(`${this.baseUrl}${route}/${encodeURIComponent(id)}/customizations`);
         return this.unwrapResponse<GetPackageCustomizationsResponse>(res);
-    },
-
-    /** ADR-0070 D5: bulk-rebind package-less (orphaned) metadata into this base. */
-    adoptOrphans: async (id: string, opts?: { /** @deprecated Ignored: the server records the signed-in caller, never a name the request supplies. */ actor?: string }): Promise<ReassignOrphanedMetadataResponse> => {
-        const route = this.getRoute('packages');
-        const res = await this.fetch(`${this.baseUrl}${route}/${encodeURIComponent(id)}/adopt-orphans`, {
-            method: 'POST',
-            body: JSON.stringify(opts ?? {}),
-        });
-        return this.unwrapResponse<ReassignOrphanedMetadataResponse>(res);
     },
 
     /**
@@ -8023,6 +8023,125 @@ export class ObjectStackClient {
         return this.unwrapResponse<RejectAiPendingActionResponse>(res);
       },
     },
+
+    /**
+     * Saved questions: a question the caller keeps to run again later, typed
+     * in or saved from one of their answers.
+     *
+     * Every type here is a `@objectstack/spec/api` shape from `ai-answer.zod.ts`,
+     * and each method resolves to the route's `data` payload once
+     * `unwrapResponse` strips the `{ success: true, data }` envelope. A failure
+     * throws the shared transport error: `err.code` is the route's
+     * `AiSavedQuestionErrorCode`, `err.httpStatus` the status.
+     *
+     * Every route is the caller's own: a saved question that is not the
+     * caller's answers 404 RESOURCE_NOT_FOUND.
+     */
+    savedQuestions: {
+      /** The caller's saved questions in the session's organization, newest first, at most 200. */
+      list: async (): Promise<ListAiSavedQuestionsResponse> => {
+        const route = this.getRoute('ai');
+        const res = await this.fetch(`${this.baseUrl}${route}/saved-questions`);
+        return this.unwrapResponse<ListAiSavedQuestionsResponse>(res);
+      },
+
+      /**
+       * Save a typed question (`question`), or one of the caller's answers
+       * (`conversationId` with `turnId`, and optionally `toolCallId`). Saved
+       * from an answer, the server reads the query off the stored turn.
+       */
+      create: async (request: CreateAiSavedQuestionRequest): Promise<CreateAiSavedQuestionResponse> => {
+        const route = this.getRoute('ai');
+        const res = await this.fetch(`${this.baseUrl}${route}/saved-questions`, {
+          method: 'POST',
+          body: JSON.stringify(request),
+        });
+        return this.unwrapResponse<CreateAiSavedQuestionResponse>(res);
+      },
+
+      /** Delete a saved question. The route answers 204 with no body. */
+      delete: async (id: string): Promise<void> => {
+        const route = this.getRoute('ai');
+        await this.fetch(`${this.baseUrl}${route}/saved-questions/${encodeURIComponent(id)}`, {
+          method: 'DELETE',
+        });
+      },
+
+      /**
+       * Run a saved question's stored query again, as the caller and under
+       * their current permissions. Nothing is stored. A question saved without
+       * a query answers 409 RESOURCE_CONFLICT (`saved_question_has_no_query`).
+       */
+      run: async (id: string): Promise<RunAiSavedQuestionResponse> => {
+        const route = this.getRoute('ai');
+        const res = await this.fetch(`${this.baseUrl}${route}/saved-questions/${encodeURIComponent(id)}/run`, {
+          method: 'POST',
+        });
+        return this.unwrapResponse<RunAiSavedQuestionResponse>(res);
+      },
+    },
+
+    /**
+     * One answer of a conversation, addressed by the conversation id and the
+     * turn id: turn it into an artifact, or rate it.
+     *
+     * Typed from the same `ai-answer.zod.ts` shapes as {@link savedQuestions},
+     * and resolving to the `data` payload the same way. A conversation that is
+     * not the caller's answers 403 PERMISSION_DENIED.
+     */
+    answers: {
+      /**
+       * Turn an answer into a list view, a report draft or a one-widget
+       * dashboard draft. The server builds it from the stored turn's query,
+       * never from the request body; `report` and `widget` need the
+       * manage_metadata capability and publish nothing. Narrow the answer on
+       * its `kind`.
+       */
+      createArtifact: async (
+        conversationId: string,
+        turnId: string,
+        request: CreateAiAnswerArtifactRequest,
+      ): Promise<CreateAiAnswerArtifactResponse> => {
+        const route = this.getRoute('ai');
+        const res = await this.fetch(
+          `${this.baseUrl}${route}/conversations/${encodeURIComponent(conversationId)}/turns/${encodeURIComponent(turnId)}/artifact`,
+          { method: 'POST', body: JSON.stringify(request) },
+        );
+        return this.unwrapResponse<CreateAiAnswerArtifactResponse>(res);
+      },
+
+      /** The caller's rating of an answer; `feedback` is null when unrated. */
+      getFeedback: async (conversationId: string, turnId: string): Promise<GetAiAnswerFeedbackResponse> => {
+        const route = this.getRoute('ai');
+        const res = await this.fetch(
+          `${this.baseUrl}${route}/conversations/${encodeURIComponent(conversationId)}/turns/${encodeURIComponent(turnId)}/feedback`,
+        );
+        return this.unwrapResponse<GetAiAnswerFeedbackResponse>(res);
+      },
+
+      /** Rate an answer, or change its rating. */
+      setFeedback: async (
+        conversationId: string,
+        turnId: string,
+        request: SetAiAnswerFeedbackRequest,
+      ): Promise<SetAiAnswerFeedbackResponse> => {
+        const route = this.getRoute('ai');
+        const res = await this.fetch(
+          `${this.baseUrl}${route}/conversations/${encodeURIComponent(conversationId)}/turns/${encodeURIComponent(turnId)}/feedback`,
+          { method: 'POST', body: JSON.stringify(request) },
+        );
+        return this.unwrapResponse<SetAiAnswerFeedbackResponse>(res);
+      },
+
+      /** Clear the caller's rating. The route answers 204 with no body, also when there was no rating. */
+      deleteFeedback: async (conversationId: string, turnId: string): Promise<void> => {
+        const route = this.getRoute('ai');
+        await this.fetch(
+          `${this.baseUrl}${route}/conversations/${encodeURIComponent(conversationId)}/turns/${encodeURIComponent(turnId)}/feedback`,
+          { method: 'DELETE' },
+        );
+      },
+    },
   };
 
   /**
@@ -9569,6 +9688,22 @@ export type {
   ListAiPendingActionsResponse,
   ApproveAiPendingActionResponse,
   RejectAiPendingActionResponse,
+  // The AI answer follow-up routes (`ai-answer.zod.ts`): saved questions, an
+  // answer turned into an artifact, an answer's rating.
+  AiSavedQuestion,
+  ListAiSavedQuestionsResponse,
+  CreateAiSavedQuestionRequest,
+  CreateAiSavedQuestionResponse,
+  RunAiSavedQuestionResponse,
+  AiSavedQuestionErrorCode,
+  AiAnswerArtifactKind,
+  CreateAiAnswerArtifactRequest,
+  CreateAiAnswerArtifactResponse,
+  AiAnswerRating,
+  AiAnswerFeedback,
+  GetAiAnswerFeedbackResponse,
+  SetAiAnswerFeedbackRequest,
+  SetAiAnswerFeedbackResponse,
   GetLocalesResponse,
   GetTranslationsResponse,
   GetFieldLabelsResponse,

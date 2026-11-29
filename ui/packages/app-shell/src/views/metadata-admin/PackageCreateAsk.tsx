@@ -58,6 +58,12 @@ export interface PackageAskRequest {
   preselect?: string | null;
   /** The type being created, as the reader reads it; names the question. */
   typeLabel?: string;
+  /**
+   * The question and its explanation, for an ask that is not a create
+   * (objectstack#38150: where loose items move to). Absent, the create's own.
+   */
+  title?: string;
+  description?: string;
 }
 
 /** The packages the ask offers: the server's writable verdict, kernel packages out, by name. */
@@ -73,6 +79,8 @@ export function PackageCreateAskDialog({
   open,
   preselect,
   typeLabel,
+  title: askTitle,
+  description: askDescription,
   onAnswer,
   readPackages = fetchPackages,
 }: PackageAskRequest & {
@@ -117,7 +125,9 @@ export function PackageCreateAskDialog({
   };
 
   const options = list.status === 'read' ? list.options : [];
-  const title = typeLabel
+  const title = askTitle
+    ? askTitle
+    : typeLabel
     ? tFormat('engine.packageAsk.titleNamed', locale, { type: typeLabel })
     : t('engine.packageAsk.title', locale);
 
@@ -132,7 +142,7 @@ export function PackageCreateAskDialog({
         <DialogContent className="sm:max-w-md" data-testid="package-create-ask">
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
-            <DialogDescription>{t('engine.packageAsk.description', locale)}</DialogDescription>
+            <DialogDescription>{askDescription ?? t('engine.packageAsk.description', locale)}</DialogDescription>
           </DialogHeader>
           {list.status === 'loading' && (
             <p className="text-sm text-muted-foreground" data-testid="package-create-ask-loading">
@@ -244,6 +254,8 @@ export function usePackageCreateAsk(): {
       open={!!pending}
       preselect={pending?.preselect ?? null}
       typeLabel={pending?.typeLabel}
+      title={pending?.title}
+      description={pending?.description}
       onAnswer={onAnswer}
     />
   );

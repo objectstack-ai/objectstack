@@ -73,7 +73,7 @@ export const SysEmailTemplate = ObjectSchema.create({
       label: 'Label',
       required: true,
       maxLength: 200,
-      description: 'Human-readable name shown in Studio',
+      description: 'Human-readable name shown in App Studio',
       group: 'Identity',
     }),
     category: Field.select(
@@ -188,7 +188,7 @@ export const SysEmailTemplate = ObjectSchema.create({
         defaultValue: 'admin',
         description:
           'Record provenance: platform = framework built-in / package = app/package-declared ' +
-          '(boot-seeded from declared email_template metadata) / admin = created in Studio.',
+          '(boot-seeded from declared email_template metadata) / admin = created in App Studio.',
         group: 'System',
       },
     ),

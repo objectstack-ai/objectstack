@@ -5360,7 +5360,7 @@
       "title": "The action save door refuses a contradictory `preflight` at its located path: no params, beside execution 'aggregate', a hole outside the closed set (its own sentence for `${result.*}`), an undeclared param, an unclosed hole, a URL off this origin, a non-GET method, and each seed contradiction",
       "since": "v18.4",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -5370,7 +5370,7 @@
         "app": "showcase",
         "requires": [
           "a fresh boot of the showcase: `pnpm dev -- --fresh -p PORT --seed-admin` (ephemeral DB; the seeded admin is printed)",
-          "the base body every variant edits: { name: 'qa_pf_base', label: 'QA preflight base', objectName: 'showcase_task', operation: 'update', execution: 'perRecord', locations: ['record_header'], params: [{ name: 'estimate_hours', label: 'Estimate (h)', type: 'number', required: true }, { name: 'notes', label: 'Notes', type: 'textarea', required: true }], preflight: { read: { url: '/api/v1/data/showcase_task/${ctx.recordId}' }, path: 'record', fields: [{ path: 'title', label: 'Title' }, { path: 'status', label: 'Status' }], seed: [{ param: 'notes', path: 'title' }] } }. Scratch names only (qa_pf_*), so nothing shipped is touched"
+          "the base body every variant edits: { name: 'qa_pf_base', label: 'QA preflight base', objectName: 'showcase_task', operation: 'update', execution: 'perRecord', locations: ['record_page'], params: [{ name: 'estimate_hours', label: 'Estimate (h)', type: 'number', required: true }, { name: 'notes', label: 'Notes', type: 'textarea', required: true }], preflight: { read: { url: '/api/v1/data/showcase_task/${ctx.recordId}' }, path: 'record', fields: [{ path: 'title', label: 'Title' }, { path: 'status', label: 'Status' }], seed: [{ param: 'notes', path: 'title' }] } }. Scratch names only (qa_pf_*), so nothing shipped is touched"
         ]
       },
       "steps": [
@@ -5432,6 +5432,12 @@
           "date": "2026-11-10",
           "change": "initial — the spec half of an action's `preflight` read, refused at the save door (#31840). Scoped sweep #32269 (epic #32022 M3, theme 6: action preflight and page bindings), read from source at 9091955b; no live run made",
           "ref": "#32269"
+        },
+        {
+          "revision": 2,
+          "date": "2026-11-29",
+          "change": "fixtures.requires[1]'s base body qa_pf_base declares locations ['record_page'] where it said record_header. Protocol 19 retired the page-part location words (record_header or record_more became record_page, the 19 conversion action-locations-acted-on), and a body sent to the save door is not converted, so every variant built on the old base body would read a location refusal instead of its own preflight refusal. No clause or threshold changed",
+          "ref": "#38046"
         }
       ]
     },

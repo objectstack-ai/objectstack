@@ -1,6 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   ENGINE_DELETE_DISPATCH_CASES,
   ENGINE_DELETE_REJECT_MESSAGE,
@@ -541,5 +541,205 @@ describe('DbQueueAdapter — the claim query and the declared index are held tog
     // ⛔ And the tie-breaker stays OUT of the declaration — on purpose, and not
     // by oversight. Appending it is what `check:keyed-text-bounds` refuses.
     expect(declared.some((index) => index.includes(PAGING_TIE_BREAKER))).toBe(false);
+  });
+});
+
+/**
+ * [#38413] `IQueueService.subscribeBatch` on the database adapter: a
+ * batch-consumed queue is claimed up to its `maxBatch`, handed over in one
+ * call, settled message by message, and drained on a loop of its own — while
+ * every per-message queue keeps one message per handler call and its
+ * `batchSize`-per-`pollIntervalMs` pace.
+ */
+describe('DbQueueAdapter — batch consumption (subscribeBatch)', () => {
+  const rowsOf = (engine: ReturnType<typeof makeFakeEngine>, queue: string) =>
+    (engine.tables.get('sys_job_queue') ?? []).filter((r) => r.queue === queue);
+
+  it('hands up to maxBatch claimed messages to ONE call and settles each by its own outcome', async () => {
+    const engine = makeFakeEngine();
+    const adapter = new DbQueueAdapter({ engine, options: { pollIntervalMs: 60_000, autoStart: false, defaultMaxAttempts: 2 } });
+    for (let i = 0; i < 7; i++) await adapter.publish('kb', { i });
+    const calls: number[][] = [];
+    await adapter.subscribeBatch('kb', async (messages) => {
+      calls.push(messages.map((m) => (m.data as { i: number }).i));
+      return messages.map((m) => ((m.data as { i: number }).i === 3 ? { ok: false as const, error: new Error('poisoned') } : { ok: true as const }));
+    }, { maxBatch: 5 });
+
+    expect(await adapter.pollBatchOnce('kb')).toBe(5);
+    expect(calls).toEqual([[0, 1, 2, 3, 4]]);
+    const byI = (i: number) => rowsOf(engine, 'kb').find((r) => JSON.parse(r.payload_json).i === i)!;
+    expect(byI(0).status).toBe('completed');
+    expect(byI(4).status).toBe('completed');
+    // The failed one alone: back to pending on its backoff, one attempt spent, its error kept.
+    expect(byI(3).status).toBe('pending');
+    expect(byI(3).attempts).toBe(1);
+    expect(byI(3).last_error).toBe('poisoned');
+    expect(byI(5).status).toBe('pending');
+    expect(byI(5).attempts).toBe(0);
+
+    // Its last attempt makes it a dead letter; its neighbours are untouched.
+    byI(3).scheduled_for = new Date(0).toISOString();
+    await adapter.pollBatchOnce('kb');
+    expect(byI(3).status).toBe('dlq');
+    expect(byI(3).attempts).toBe(2);
+    expect(byI(5).status).toBe('completed');
+    expect(byI(6).status).toBe('completed');
+    expect((await adapter.listFailed('kb')).map((r) => (r.data as { i: number }).i)).toEqual([3]);
+  });
+
+  it('a batch handler that throws, or answers the wrong number of outcomes, fails every message of the batch', async () => {
+    const engine = makeFakeEngine();
+    const adapter = new DbQueueAdapter({ engine, options: { pollIntervalMs: 60_000, autoStart: false } });
+    for (let i = 0; i < 3; i++) await adapter.publish('kb', { i });
+    let mode: 'throw' | 'short' = 'throw';
+    await adapter.subscribeBatch('kb', async (messages) => {
+      if (mode === 'throw') throw new Error('store down');
+      return messages.slice(1).map(() => ({ ok: true as const }));
+    }, { maxBatch: 10 });
+    await adapter.pollBatchOnce('kb');
+    expect(rowsOf(engine, 'kb').map((r) => [r.status, r.attempts, r.last_error])).toEqual([
+      ['pending', 1, 'store down'], ['pending', 1, 'store down'], ['pending', 1, 'store down'],
+    ]);
+    for (const r of rowsOf(engine, 'kb')) r.scheduled_for = new Date(0).toISOString();
+    mode = 'short';
+    await adapter.pollBatchOnce('kb');
+    expect(rowsOf(engine, 'kb').map((r) => [r.status, r.attempts])).toEqual([['pending', 2], ['pending', 2], ['pending', 2]]);
+    expect(rowsOf(engine, 'kb')[0].last_error).toBe('batch handler answered 2 outcome(s) for 3 message(s)');
+  });
+
+  it('a queue takes either per-message handlers or one batch handler; maxBatch must be a positive integer', async () => {
+    const adapter = new DbQueueAdapter({ engine: makeFakeEngine(), options: { autoStart: false } });
+    await adapter.subscribe('mail', async () => {});
+    await expect(adapter.subscribeBatch('mail', async (m) => m.map(() => ({ ok: true as const })), { maxBatch: 10 }))
+      .rejects.toThrow("queue 'mail' already has per-message handlers");
+    await adapter.subscribeBatch('kb', async (m) => m.map(() => ({ ok: true as const })), { maxBatch: 10 });
+    await expect(adapter.subscribe('kb', async () => {})).rejects.toThrow("queue 'kb' already has a batch handler");
+    await expect(adapter.subscribeBatch('kb', async (m) => m.map(() => ({ ok: true as const })), { maxBatch: 10 }))
+      .rejects.toThrow('a queue takes one');
+    await expect(adapter.subscribeBatch('other', async (m) => m.map(() => ({ ok: true as const })), { maxBatch: 0 }))
+      .rejects.toThrow('maxBatch must be a positive integer, got 0');
+    // unsubscribe removes the batch handler: the queue takes per-message handlers again.
+    await adapter.unsubscribe('kb');
+    await adapter.subscribe('kb', async () => {});
+  });
+
+  it('renews every claimed row of a running batch in one compare-and-set write', async () => {
+    const engine = makeFakeEngine();
+    const adapter = new DbQueueAdapter({ engine, options: { pollIntervalMs: 60_000, autoStart: false, leaseMs: 30 } });
+    for (let i = 0; i < 3; i++) await adapter.publish('kb', { i });
+    const renewals: any[] = [];
+    const inner = engine.update.bind(engine);
+    engine.update = async (table: string, patch: any, opts?: any) => {
+      if (opts?.multi) { renewals.push(opts.where); return 3; }
+      return inner(table, patch);
+    };
+    await adapter.subscribeBatch('kb', async (messages) => {
+      await new Promise((r) => setTimeout(r, 60));
+      return messages.map(() => ({ ok: true as const }));
+    }, { maxBatch: 10 });
+    await adapter.pollBatchOnce('kb');
+    expect(renewals.length).toBeGreaterThan(0);
+    const ids = rowsOf(engine, 'kb').map((r) => r.id);
+    expect(renewals[0]).toMatchObject({ id: { $in: ids }, status: 'running' });
+    expect(rowsOf(engine, 'kb').every((r) => r.status === 'completed')).toBe(true);
+  });
+
+  it('drains a backlog without waiting out the poll interval while each claim comes back full', async () => {
+    const engine = makeFakeEngine();
+    const adapter = new DbQueueAdapter({ engine, options: { pollIntervalMs: 1000 } });
+    for (let i = 0; i < 250; i++) await adapter.publish('kb', { i });
+    const calls: number[] = [];
+    await adapter.subscribeBatch('kb', async (messages) => {
+      calls.push(messages.length);
+      return messages.map(() => ({ ok: true as const }));
+    }, { maxBatch: 100 });
+    // Three claims (100, 100, 50) in well under one poll interval.
+    await vi.waitFor(() => expect(calls).toEqual([100, 100, 50]), { timeout: 800, interval: 5 });
+    await adapter.stop();
+    expect(rowsOf(engine, 'kb').every((r) => r.status === 'completed')).toBe(true);
+  });
+
+  it('a per-message queue keeps one message per handler call and batchSize per poll interval while a batch queue drains', async () => {
+    const engine = makeFakeEngine();
+    const adapter = new DbQueueAdapter({ engine, options: { pollIntervalMs: 1000 } });
+    for (let i = 0; i < 200; i++) await adapter.publish('mail', { i });
+    for (let i = 0; i < 1000; i++) await adapter.publish('kb', { i });
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let mailDone = 0;
+    await adapter.subscribe('mail', async () => {
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((r) => setImmediate(r));
+      inFlight--;
+      mailDone++;
+    });
+    let kbDone = 0;
+    await adapter.subscribeBatch('kb', async (messages) => {
+      kbDone += messages.length;
+      return messages.map(() => ({ ok: true as const }));
+    }, { maxBatch: 100 });
+    await new Promise((r) => setTimeout(r, 2_500));
+    await adapter.stop();
+    // Today's pace for the per-message queue: 10 at t=0, 10 at 1 s, 10 at 2 s.
+    expect(mailDone).toBe(30);
+    expect(maxInFlight).toBe(1);
+    expect(kbDone).toBe(1000);
+  }, 10_000);
+
+  it('getQueueSize counts through the engine when it can count, past the 10,000-row read', async () => {
+    const engine = makeFakeEngine();
+    const adapter = new DbQueueAdapter({ engine, options: { autoStart: false } });
+    const rows = Array.from({ length: 12_000 }, (_, i) => ({ id: `m${i}`, queue: 'kb', status: 'pending' }));
+    engine.tables.set('sys_job_queue', [...rows, { id: 'done', queue: 'kb', status: 'completed' }, { id: 'x', queue: 'mail', status: 'pending' }]);
+    // Without `count`, the read stops at 10,000 (the engine double has none).
+    expect(await adapter.getQueueSize('kb')).toBe(10_000);
+    const counted: any[] = [];
+    (engine as any).count = async (table: string, query: any, opts: any) => {
+      counted.push({ table, query, opts });
+      return (engine.tables.get(table) ?? []).filter((r) => r.queue === query.where.queue && r.status === query.where.status).length;
+    };
+    expect(await adapter.getQueueSize('kb')).toBe(12_000);
+    expect(counted[0]).toMatchObject({ table: 'sys_job_queue', query: { where: { queue: 'kb', status: 'pending' } }, opts: { context: { isSystem: true } } });
+  });
+
+  it('a sole writer keeps the lease entry of every batch row claimed while a main-loop reclaim reads', async () => {
+    const engine = makeFakeEngine();
+    const adapter = new DbQueueAdapter({ engine, options: { pollIntervalMs: 60_000, autoStart: false, soleWriter: true } });
+    for (let i = 0; i < 3; i++) await adapter.publish('kb', { i });
+    const internals = adapter as unknown as { reclaimExpired(): Promise<number>; unsettledLeases: Map<string, number> };
+    const inner = engine.update.bind(engine);
+    let claims = 0;
+    engine.update = async (table: string, patch: any, opts?: any) => {
+      // The second claim write: a main-loop reclaim runs its read meanwhile.
+      if (!opts?.multi && patch?.status === 'running' && ++claims === 2) await internals.reclaimExpired();
+      return inner(table, patch);
+    };
+    const heldDuringBatch: boolean[] = [];
+    await adapter.subscribeBatch('kb', async (messages) => {
+      for (const m of messages) heldDuringBatch.push(internals.unsettledLeases.has(m.id));
+      return messages.map(() => ({ ok: true as const }));
+    }, { maxBatch: 10 });
+
+    expect(await adapter.pollBatchOnce('kb')).toBe(3);
+    expect(claims).toBe(3);
+    expect(heldDuringBatch).toEqual([true, true, true]);
+    expect(internals.unsettledLeases.size).toBe(0);
+  });
+
+  it('one settling write that throws does not stop the rest of the batch from settling', async () => {
+    const engine = makeFakeEngine();
+    const adapter = new DbQueueAdapter({ engine, options: { pollIntervalMs: 60_000, autoStart: false } });
+    for (let i = 0; i < 3; i++) await adapter.publish('kb', { i });
+    const second = rowsOf(engine, 'kb')[1]!.id;
+    const inner = engine.update.bind(engine);
+    engine.update = async (table: string, patch: any) => {
+      if (patch?.status === 'completed' && patch.id === second) throw new Error('write refused');
+      return inner(table, patch);
+    };
+    await adapter.subscribeBatch('kb', async (messages) => messages.map(() => ({ ok: true as const })), { maxBatch: 10 });
+
+    await adapter.pollBatchOnce('kb');
+    expect(rowsOf(engine, 'kb').map((r) => r.status)).toEqual(['completed', 'running', 'completed']);
   });
 });

@@ -261,6 +261,7 @@ export type {
   StoredMigrationReport,
   StoredMigrationRow,
   StoredMigrationTodo,
+  StoredViewAllFieldsReview,
 } from './stored-migration.js';
 
 export {

@@ -3,9 +3,9 @@
 /**
  * The starter, installed for real: the package goes in through the
  * marketplace install door as an unmanaged copy with its sample data (the
- * starter path), its menu carries the four object entries (companies,
- * contacts, and the platform's tasks and notes), and uninstalling it removes
- * companies and contacts while every task and note stays.
+ * starter path), its menu carries the five object entries (companies,
+ * contacts, articles, and the platform's tasks and notes), and uninstalling it
+ * removes companies, contacts and articles while every task and note stays.
  *
  * One boot of a host with nothing of its own, every phase in `beforeAll`; the
  * `it`s only read what the phases recorded. The task and the note are written
@@ -78,6 +78,7 @@ describe('app-starter — installed as a starter, menu, uninstall', () => {
   let app: Answer;
   let companies: Answer;
   let contacts: Answer;
+  let articles: Answer;
   let task: Answer;
   let note: Answer;
   let uninstall: Answer;
@@ -98,6 +99,7 @@ describe('app-starter — installed as a starter, menu, uninstall', () => {
     app = await call('GET', '/meta/app/biz_app');
     companies = await call('GET', '/data/biz_company');
     contacts = await call('GET', '/data/biz_contact');
+    articles = await call('GET', '/data/biz_article');
 
     task = await call('POST', '/data/sys_task', { title: 'Call Northwind about the renewal' });
     note = await call('POST', '/data/sys_note', { title: 'Northwind visit', body: 'Met the purchasing team.' });
@@ -106,6 +108,7 @@ describe('app-starter — installed as a starter, menu, uninstall', () => {
 
     after.company = await call('GET', '/meta/object/biz_company');
     after.contact = await call('GET', '/meta/object/biz_contact');
+    after.article = await call('GET', '/meta/object/biz_article');
     after.app = await call('GET', '/meta/app/biz_app');
     after.task = await call('GET', `/data/sys_task/${unwrap(task)?.id}`);
     after.note = await call('GET', `/data/sys_note/${unwrap(note)?.id}`);
@@ -127,13 +130,24 @@ describe('app-starter — installed as a starter, menu, uninstall', () => {
     expect(olivia?.company).toBe(northwind?.id);
   });
 
-  it('the menu carries companies, contacts, tasks and notes — tasks and notes are the platform objects', () => {
+  it('installs its sample help articles, one of them a draft', () => {
+    expect(articles.status, JSON.stringify(articles.body)).toBe(200);
+    expect(rows(articles).map((a) => a.title).sort()).toEqual([
+      'Meeting rooms reference',
+      'Set up your new laptop',
+      'Share files with your team',
+      'Wi-Fi and printing FAQ',
+    ]);
+    expect(rows(articles).filter((a) => a.status === 'draft').map((a) => a.title)).toEqual(['Share files with your team']);
+  });
+
+  it('the menu carries companies, contacts, articles, tasks and notes — tasks and notes are the platform objects', () => {
     expect(app.status, JSON.stringify(app.body)).toBe(200);
     const objectEntries = (unwrap(app)?.navigation ?? [])
       .filter((n: any) => n.type === 'object')
       .map((n: any) => n.objectName);
-    expect(objectEntries).toEqual(['biz_company', 'biz_contact', 'sys_task', 'sys_note']);
-    expect((stack.objects ?? []).map((o) => o.name).sort()).toEqual(['biz_company', 'biz_contact']);
+    expect(objectEntries).toEqual(['biz_company', 'biz_contact', 'biz_article', 'sys_task', 'sys_note']);
+    expect((stack.objects ?? []).map((o) => o.name).sort()).toEqual(['biz_article', 'biz_company', 'biz_contact']);
   });
 
   it('precondition: a task and a note were written before the uninstall', () => {
@@ -143,10 +157,11 @@ describe('app-starter — installed as a starter, menu, uninstall', () => {
     expect(unwrap(note)?.id).toBeTruthy();
   });
 
-  it('uninstall removes companies, contacts and the app', () => {
+  it('uninstall removes companies, contacts, articles and the app', () => {
     expect(uninstall.status, JSON.stringify(uninstall.body)).toBe(200);
     expect(after.company.status, JSON.stringify(after.company.body)).toBe(404);
     expect(after.contact.status, JSON.stringify(after.contact.body)).toBe(404);
+    expect(after.article.status, JSON.stringify(after.article.body)).toBe(404);
     expect(after.app.status, JSON.stringify(after.app.body)).toBe(404);
   });
 

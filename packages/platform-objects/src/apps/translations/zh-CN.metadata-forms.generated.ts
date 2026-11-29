@@ -78,7 +78,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       relatedLists: {
         label: "记录页页签",
-        helpText: "记录页在概览之后显示的页签，按顺序排列。每一项是子对象名称（例如 task）；当该子对象与本对象有多个关系时写 object.field；也可以是内置页签（sys_attachment、sys_approval_request、sys_activity），或带自己标题和列的一项（在 Studio 的对象设置里设置）。一旦列出任何一项，没有列出的相关列表就不显示页签（其他包添加的列表也一样），直到本对象列出它；附件只有列出时才显示。为空时，所有列表按默认顺序显示。不对应任何指向本对象的关系的名称，在保存对象时会被拒绝。"
+        helpText: "记录页在概览之后显示的页签，按顺序排列。每一项是子对象名称（例如 task）；当该子对象与本对象有多个关系时写 object.field；也可以是内置页签（sys_attachment、sys_approval_request、sys_activity），或带自己标题和列的一项（在应用搭建的对象设置里设置）。一旦列出任何一项，没有列出的相关列表就不显示页签（其他包添加的列表也一样），直到本对象列出它；附件只有列出时才显示。为空时，所有列表按默认顺序显示。不对应任何指向本对象的关系的名称，在保存对象时会被拒绝。"
       },
       searchableFields: {
         label: "可搜索字段",
@@ -2995,7 +2995,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       variables: {
         label: "变量",
-        description: "声明的变量。Studio 会将其渲染为提示，并在必填时由 sendTemplate() 校验。"
+        description: "声明的变量。应用搭建会将其渲染为提示，并在必填时由 sendTemplate() 校验。"
       },
       delivery_overrides: {
         label: "发送覆盖项",
@@ -3361,7 +3361,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       label: {
         label: "显示名称",
-        helpText: "Studio 中展示的名称"
+        helpText: "在应用搭建中显示的名称"
       },
       description: {
         label: "描述",

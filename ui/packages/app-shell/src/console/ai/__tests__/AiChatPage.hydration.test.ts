@@ -322,3 +322,16 @@ describe('AiChatPage hydration — the data tools\' source block (objectstack#31
     expect(msg.toolInvocations?.[0].answerSource).toEqual(source);
   });
 });
+
+describe('AiChatPage hydration — the turn a reloaded message was stored under (objectstack#31865)', () => {
+  it('hands the chat each message\'s turnId, which the answer\'s rating addresses', () => {
+    const chat = hydratedMessagesToChatMessages([
+      { id: 'row-1', role: 'user', parts: [{ type: 'text', text: 'How many open deals?' }], turnId: 'turn-9' },
+      { id: 'row-2', role: 'assistant', parts: [{ type: 'text', text: 'There are 12 open deals.' }], turnId: 'turn-9' },
+      { id: 'row-3', role: 'assistant', parts: [{ type: 'text', text: 'Stored with no turn.' }], turnId: null },
+      { id: 'row-4', role: 'assistant', parts: [{ type: 'text', text: 'From the cache.' }] },
+    ]);
+    expect(chat.map((m) => m.turnId)).toEqual(['turn-9', 'turn-9', null, undefined]);
+    expect('turnId' in chat[3]).toBe(false);
+  });
+});

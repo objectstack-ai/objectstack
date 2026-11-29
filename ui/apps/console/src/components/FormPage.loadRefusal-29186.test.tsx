@@ -27,9 +27,8 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 const VIEW = {
   name: 'showcase_task.edit',
   object: 'showcase_task',
-  viewKind: 'form',
   label: 'Log Time',
-  config: { type: 'simple', sections: [{ fields: ['title', 'hours'] }] },
+  ...{ type: 'simple', sections: [{ fields: ['title', 'hours'] }] },
 };
 
 const OBJECT = {
@@ -80,7 +79,7 @@ function openEdit(refusal: { status: number; body: unknown }) {
         writes += 1;
         return answer(true, 200, {});
       }
-      if (String(url).includes('/meta/view/')) return answer(true, 200, VIEW);
+      if (String(url).includes('/meta/form/')) return answer(true, 200, VIEW);
       if (String(url).includes('/meta/object/')) return answer(true, 200, OBJECT);
       if (String(url).includes(`/data/showcase_task/${RECORD_ID}`)) {
         return answer(false, refusal.status, refusal.body);

@@ -55,8 +55,10 @@ import { overrideDraftBody } from './studio-design/customizeOverride.js';
  *  `PageSchema`) joins the original three (#1541): a record page is edited in
  *  the browser and staged/published through the same `/meta` draft model.
  *  objectstack#37359 — `mapping`, a shared import mapping saved from the import
- *  wizard, is created the same way: into a package of the app, published at once. */
-export type RuntimeArtifactType = 'view' | 'report' | 'dashboard' | 'page' | 'mapping';
+ *  wizard, is created the same way: into a package of the app, published at once.
+ *  objectstack#37087 — `form` (ADR-0159), the public form Setup switches and
+ *  Studio's form editor saves, through the same package targets. */
+export type RuntimeArtifactType = 'view' | 'report' | 'dashboard' | 'page' | 'mapping' | 'form';
 
 /**
  * The metadata `name` (the `:name` in `/meta/page/:name`) for an object's
@@ -318,7 +320,9 @@ function invalidateViewCaches(
   name: string,
   ctx: RuntimePersistCtx,
 ): void {
-  if (type !== 'view') return;
+  // [#37087] A `form` save over an old shape removes the old-shape `view` row
+  // at that address (ADR-0159 card ②), so the object's cached views are stale too.
+  if (type !== 'view' && type !== 'form') return;
   const objectName = ctx.objectName;
   if (!objectName || !name) return;
   const invalidate = ctx.dataSource?.invalidateViewKeys;

@@ -8,8 +8,9 @@
  *
  * What this file pins, through THIS route on a booted CRM stack:
  *
- * - #37468's three defects of the old `adopt-orphans` door, as regression
- *   tests on the new one: a move into an uninstalled package (A1), an object
+ * - #37468's three defects of the old `adopt-orphans` door (retired by
+ *   #38150 PR-B1, which pins that it answers 404), as regression tests on the
+ *   new one: a move into an uninstalled package (A1), an object
  *   without the target's namespace prefix (A2), and a moved flow and dataset
  *   readable at the package's address with no restart (A3).
  * - The ADR-0150 D3 (a) set rule: a report that reads a loose dataset is
@@ -27,6 +28,11 @@
  * - Each selected item's type is judged as a write of it (403 with its code),
  *   and the body's refusal answers 400 `VALIDATION_ERROR`.
  * - The `_env` address after a move, measured: 409 naming the new holder.
+ * - [#23690, ADR-0048] A loose DRAFT moves as a draft: stored as the target's
+ *   draft and served nowhere, before, after and at the next boot; a draft
+ *   beside an active row of the same view serves the active body at the
+ *   target. (The retired adopt-orphans door's objectql pin of the same rule
+ *   left with the door.)
  *
  * The loose rows are a FIXTURE: inserted with the system context and read by
  * a second boot on the same database file, as
@@ -75,6 +81,25 @@ const reportBody = (name: string, dataset: string) => ({
     name, label: name, type: 'summary', dataset, rows: ['stage'], values: ['opp_count'],
 });
 
+/**
+ * A view of `zeta_deal`, which the A3 case moves into the target first, so the
+ * view's object is in the target's closure when the view moves; `label` tells
+ * its rows apart.
+ */
+const viewBody = (name: string, label: string) => ({
+    name, object: 'zeta_deal', viewKind: 'list', label, config: { type: 'grid', columns: [{ field: 'stage' }] },
+});
+/** A loose view stored as a draft only. */
+const DRAFT_VIEW = 'zeta_deal.probe_draft_grid';
+/** A loose view stored active, with a pending draft beside it. */
+const PAIR_VIEW = 'zeta_deal.probe_pair_grid';
+/** The loose rows that are not active: `[type, name, state, body]`. */
+const STATE_FIXTURE: ReadonlyArray<readonly [string, string, 'active' | 'draft', Record<string, unknown>]> = [
+    ['view', DRAFT_VIEW, 'draft', viewBody(DRAFT_VIEW, 'Draft grid')],
+    ['view', PAIR_VIEW, 'active', viewBody(PAIR_VIEW, 'Published grid')],
+    ['view', PAIR_VIEW, 'draft', viewBody(PAIR_VIEW, 'Draft grid')],
+];
+
 /** Every fixture row: `[type, name, package_id, body]`. */
 const FIXTURE: ReadonlyArray<readonly [string, string, string | null, Record<string, unknown>]> = [
     ['flow', 'probe_loose_flow', null, flowBody('probe_loose_flow')],
@@ -107,6 +132,7 @@ describe('dogfood: POST /packages/:id/move-in, the move door (#38150)', { timeou
     let token: string;
     let dir: string;
     let ql: any;
+    let dbFile: string;
     const tok: Record<string, string> = {};
 
     const boot = (databaseFile: string) => bootStack(crmStack, { databaseFile });
@@ -133,6 +159,11 @@ describe('dogfood: POST /packages/:id/move-in, the move door (#38150)', { timeou
         return answer;
     };
     const get = async (path: string) => (await stack.apiAs(token, 'GET', path)).status;
+    /** What the registry serves for a view: nothing, or its label and package stamp. */
+    const servedView = (name: string) => {
+        const view = ql.registry.getItem('view', name) as { label?: string; _packageId?: string } | undefined;
+        return view === undefined ? undefined : { label: view.label, packageId: view._packageId };
+    };
     const moveAs = async (as: string, packageId: string, body: unknown) => {
         const res = await stack.apiAs(as, 'POST', `/packages/${encodeURIComponent(packageId)}/move-in`, body);
         return { status: res.status, json: (await res.json()) as any };
@@ -158,7 +189,7 @@ describe('dogfood: POST /packages/:id/move-in, the move door (#38150)', { timeou
 
     beforeAll(async () => {
         dir = mkdtempSync(join(tmpdir(), 'dogfood-38150-'));
-        const dbFile = join(dir, 'crm.db');
+        dbFile = join(dir, 'crm.db');
 
         // First boot: the target packages, a package that owns `zeta_owned`, and the loose rows.
         stack = await boot(dbFile);
@@ -171,6 +202,12 @@ describe('dogfood: POST /packages/:id/move-in, the move door (#38150)', { timeou
         for (const [type, name, packageId, body] of FIXTURE) {
             await store.insert('sys_metadata', {
                 type, name, package_id: packageId, state: 'active', version: 1, checksum: null,
+                created_at: now, updated_at: now, metadata: JSON.stringify(body),
+            }, { context: SYSTEM_CTX });
+        }
+        for (const [type, name, state, body] of STATE_FIXTURE) {
+            await store.insert('sys_metadata', {
+                type, name, package_id: null, state, version: 1, checksum: null,
                 created_at: now, updated_at: now, metadata: JSON.stringify(body),
             }, { context: SYSTEM_CTX });
         }
@@ -405,10 +442,51 @@ describe('dogfood: POST /packages/:id/move-in, the move door (#38150)', { timeou
         ]);
     });
 
+    it('the retired all-at-once door is gone: POST …/adopt-orphans answers 404 and moves nothing (#38150 PR-B1)', async () => {
+        const res = await stack.apiAs(token, 'POST', `/packages/${encodeURIComponent(TARGET)}/adopt-orphans`, {});
+        expect(res.status, await res.clone().text()).toBe(404);
+        expect(await stored('probe_dry_flow')).toEqual(['flow/probe_dry_flow@loose:active']);
+    });
+
     it('a body the schema refuses answers 400 and names the member', async () => {
         const r = await move(TARGET, { items: [] });
         expect(r.status).toBe(400);
         expect(r.json.error.code).toBe('VALIDATION_ERROR');
         expect(String(r.json.error.message)).toContain('items');
     });
+
+    it('#23690: a loose DRAFT view moves as the target\'s draft, and the registry serves nothing before or after', async () => {
+        expect(await stored(DRAFT_VIEW)).toEqual([`view/${DRAFT_VIEW}@loose:draft`]);
+        expect(servedView(DRAFT_VIEW)).toBeUndefined();
+        const r = await move(TARGET, { items: [{ type: 'view', name: DRAFT_VIEW }] });
+        expect(r.status, JSON.stringify(r.json)).toBe(200);
+        const answer = MoveIntoPackageResponseSchema.parse(r.json.data);
+        expect(answer.outcome).toBe('moved');
+        expect(answer.moved.map((m) => [m.name, m.states])).toEqual([[DRAFT_VIEW, ['draft']]]);
+        expect(await stored(DRAFT_VIEW)).toEqual([`view/${DRAFT_VIEW}@${TARGET}:draft`]);
+        expect(servedView(DRAFT_VIEW)).toBeUndefined();
+    });
+
+    it('#23690: a draft beside an active row of the same view: the active body is served at the target, never the draft', async () => {
+        expect(servedView(PAIR_VIEW)).toEqual({ label: 'Published grid', packageId: undefined });
+        const r = await move(TARGET, { items: [{ type: 'view', name: PAIR_VIEW }] });
+        expect(r.status, JSON.stringify(r.json)).toBe(200);
+        const answer = MoveIntoPackageResponseSchema.parse(r.json.data);
+        expect(answer.moved.map((m) => [m.name, m.states])).toEqual([[PAIR_VIEW, ['active', 'draft']]]);
+        expect(await stored(PAIR_VIEW)).toEqual([`view/${PAIR_VIEW}@${TARGET}:active`, `view/${PAIR_VIEW}@${TARGET}:draft`]);
+        await vi.waitFor(() => expect(servedView(PAIR_VIEW)).toEqual({ label: 'Published grid', packageId: TARGET }), { timeout: 15_000, interval: 250 });
+    });
+
+    it('#23690: at the next boot the moved draft is still served nowhere, and the pair still serves its active body', async () => {
+        await stack.stop();
+        stack = await boot(dbFile);
+        ql = await stack.kernel.getServiceAsync<any>('objectql');
+        expect(await stored(DRAFT_VIEW, PAIR_VIEW)).toEqual([
+            `view/${DRAFT_VIEW}@${TARGET}:draft`,
+            `view/${PAIR_VIEW}@${TARGET}:active`,
+            `view/${PAIR_VIEW}@${TARGET}:draft`,
+        ]);
+        expect(servedView(DRAFT_VIEW)).toBeUndefined();
+        expect(servedView(PAIR_VIEW)).toEqual({ label: 'Published grid', packageId: TARGET });
+    }, 360_000);
 });

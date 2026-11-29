@@ -4626,6 +4626,19 @@ const ja = {
     recordCitations: {
       title: 'レコードからの引用',
     },
+    // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
+    answerFeedback: {
+      groupLabel: 'この回答を評価',
+      rateUp: '良い回答',
+      rateDown: '良くない回答',
+      consent: '低評価を送ると、この質問とメモが組織の管理者と共有されます',
+      noteLabel: 'メモ（任意）',
+      notePlaceholder: 'メモを追加（任意）',
+      send: '送信',
+      cancel: 'キャンセル',
+      remove: '評価を取り消す',
+      saveFailed: '評価を保存できませんでした。もう一度お試しください。',
+    },
     // The drafts an ask turn saved, with their verdicts and Studio review links.
     draftReview: {
       title: 'このターンで保存された下書き',

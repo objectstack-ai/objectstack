@@ -4878,6 +4878,19 @@ const zhHant = {
     recordCitations: {
       title: '引自記錄',
     },
+    // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
+    answerFeedback: {
+      groupLabel: '評價這條回答',
+      rateUp: '回答有幫助',
+      rateDown: '回答沒有幫助',
+      consent: '點踩會把這個問題和你的備註分享給你所在組織的管理員',
+      noteLabel: '備註（可選）',
+      notePlaceholder: '新增備註（可選）',
+      send: '傳送',
+      cancel: '取消',
+      remove: '移除評價',
+      saveFailed: '評價未能儲存，請重試。',
+    },
     // The drafts an ask turn saved, with their verdicts and Studio review links.
     draftReview: {
       title: '本輪儲存的草稿',

@@ -15,6 +15,8 @@ import { MemoryRouter } from 'react-router-dom';
 
 const fake = vi.hoisted(() => ({
   items: [] as unknown[],
+  listed: [] as string[],
+  layeredTypes: [] as string[],
   listFails: null as string | null,
   layered: (_name: string, _packageId?: string): { code?: unknown; effective?: unknown; draft?: unknown } => ({}),
   packages: new Map<string, { writable: boolean; manifest: { id: string; version?: string } }>(),
@@ -35,7 +37,8 @@ vi.mock('../../providers/AdapterProvider.js', () => {
   const adapter = {
     getClient: () => ({
       meta: {
-        getItems: async () => {
+        getItems: async (type: string) => {
+          fake.listed.push(type);
           if (fake.listFails) throw new Error(fake.listFails);
           return { items: fake.items };
         },
@@ -50,7 +53,10 @@ vi.mock('@object-ui/react', async (importOriginal) => ({
 }));
 vi.mock('../metadata-admin/useMetadata.js', async (importOriginal) => {
   const client = {
-    layered: async (_type: string, name: string, options?: { packageId?: string }) => fake.layered(name, options?.packageId),
+    layered: async (type: string, name: string, options?: { packageId?: string }) => {
+      fake.layeredTypes.push(type);
+      return fake.layered(name, options?.packageId);
+    },
     save: (...args: unknown[]) => fake.save(...args),
     publish: async () => ({}),
     reset: async () => ({}),
@@ -70,13 +76,14 @@ const sharing = (enabled?: boolean) => ({
   allowAnonymous: true,
   publicLink: 'contact-us',
 });
+/** A `form` item (ADR-0159): its body at the top level. */
 const form = (enabled: boolean | undefined, extra: Record<string, unknown> = {}) => ({
   name: 'web_to_lead',
   object: 'crm_lead',
-  viewKind: 'form',
   label: 'Contact us',
   _packageId: 'crm',
-  config: { title: 'Contact us', data: { object: 'crm_lead' }, sharing: sharing(enabled) },
+  title: 'Contact us',
+  sharing: sharing(enabled),
   ...extra,
 });
 
@@ -107,6 +114,8 @@ const ADMIN = ['manage_platform_settings', 'manage_metadata'];
 
 beforeEach(() => {
   fake.items = [];
+  fake.listed = [];
+  fake.layeredTypes = [];
   fake.listFails = null;
   fake.layered = () => ({});
   fake.packages = new Map();
@@ -129,6 +138,8 @@ describe('PublicFormsSetupPage', () => {
     fake.packages.set('crm', { writable: true, manifest: { id: 'crm' } });
     render(<PublicFormsSetupPage />, { wrapper: host(['manage_platform_settings']) });
     expect(await screen.findByTestId('public-form-row-web_to_lead')).toHaveAttribute('data-on', 'true');
+    // [#37087] The list is the effective `form` read.
+    expect(fake.listed).toEqual(['form']);
     expect(screen.getByTestId('public-forms-no-switch')).toHaveTextContent('«publicFormsSetup.noSwitchPermission»');
     expect(screen.getByTestId('public-form-switch-web_to_lead')).toBeDisabled();
   });
@@ -146,12 +157,14 @@ describe('PublicFormsSetupPage', () => {
       expect(row).toHaveAttribute('data-shipped-off', 'true');
       expect(screen.getByTestId('public-form-shipped-off-web_to_lead')).toHaveTextContent('«publicFormsSetup.shippedOff»');
       expect(screen.getByTestId('public-form-switch-web_to_lead')).toBeDisabled();
+      // [#37087] The app's own document is the `form` layered read's.
+      expect(fake.layeredTypes.every((type) => type === 'form')).toBe(true);
     });
   }
 
   it('a list read that fails says so in business words, never the server\'s own message', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    fake.listFails = 'GET /api/v1/meta/view failed: ECONNRESET upstream';
+    fake.listFails = 'GET /api/v1/meta/form failed: ECONNRESET upstream';
     render(<PublicFormsSetupPage />, { wrapper: host(ADMIN) });
     const alert = await screen.findByTestId('public-forms-load-failed');
     expect(alert).toHaveTextContent('«publicFormsSetup.loadFailed»');
@@ -170,6 +183,8 @@ describe('PublicFormsSetupPage', () => {
     await waitFor(() => expect(row).toHaveAttribute('data-unknown', 'true'));
     expect(row).toHaveAttribute('data-on', 'false');
     expect(screen.getByTestId('public-form-unknown-web_to_lead')).toHaveTextContent('«publicFormsSetup.statusUnknown»');
+    // Not knowing whether it is live, the page offers no switch: Refresh reads it again.
+    expect(screen.getByTestId('public-form-switch-web_to_lead')).toBeDisabled();
   });
 
   it('a switch over a pending draft says so and does not read as done', async () => {
@@ -197,7 +212,7 @@ describe('PublicFormsSetupPage', () => {
     ] as const) {
       (fake.toast.error as ReturnType<typeof vi.fn>).mockClear();
       fake.save = async () => {
-        throw Object.assign(new Error('Capability manage_metadata required for PUT /meta/view/web_to_lead'), { status });
+        throw Object.assign(new Error('Capability manage_metadata required for PUT /meta/form/web_to_lead'), { status });
       };
       const { unmount } = render(<PublicFormsSetupPage />, { wrapper: host(ADMIN) });
       fireEvent.click(await screen.findByTestId('public-form-switch-web_to_lead'));

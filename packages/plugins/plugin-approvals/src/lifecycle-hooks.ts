@@ -125,12 +125,27 @@
  * nothing. With no field-visibility authority wired, the title passes through
  * as before, exactly as the payload snapshot does.
  *
+ * Two answers sit beside that one, both fail-closed:
+ *
+ *   - a display field no caller is served on any read path — one declared
+ *     `internal: true`, or of a credential type — never titles the refusal,
+ *     whatever the served-fields answer says and whether or not one is wired.
+ *     These are the two sets the engine's read path withholds
+ *     (`collectInternalReadFields` and `collectCredentialFields` in
+ *     `@objectstack/objectql`), asked here through the same predicates
+ *     (`collectInternalWriteResponseFields`, `@objectstack/core`, restating the
+ *     first; `isCredentialFieldType`, `@objectstack/spec/data`, deciding the
+ *     second), see {@link recordTitleOf};
+ *   - a served-fields source that THROWS gives no title (`failClosedOnThrow`),
+ *     where the payload snapshot falls open: the refusal still answers, only
+ *     without a title nobody vetted.
+ *
  * Registered under `packageId: 'plugin-approvals:lock'` so it can be cleanly
  * unbound on plugin stop.
  */
 
-import { withoutOperationPrivateKeys } from '@objectstack/core';
-import { resolveDisplayField, type EngineQueryOptions } from '@objectstack/spec/data';
+import { collectInternalWriteResponseFields, withoutOperationPrivateKeys } from '@objectstack/core';
+import { isCredentialFieldType, resolveDisplayField, type EngineQueryOptions } from '@objectstack/spec/data';
 import { renderOperationMessage, type ValidationMessageTranslator } from '@objectstack/spec/system';
 import { redactSnapshot, resolveReadableSnapshotFields, type FieldVisibilitySource } from './payload-redaction.js';
 import { negotiatedReaderLocale, readerLabelsFor, type ReaderLabelI18n } from './reader-locale-labels.js';
@@ -237,6 +252,18 @@ function lockedError(message: string, userMessage?: string): never {
 }
 
 /**
+ * Is `field` of `schema` one no caller is served on any read path — declared
+ * `internal: true`, or of a credential type? Such a field never titles the
+ * refusal (see the module docstring). A schema without the field declares
+ * neither, so it answers `false`.
+ */
+function isWithheldTitleField(schema: unknown, field: string): boolean {
+  if (collectInternalWriteResponseFields(schema).includes(field)) return true;
+  const def = (schema as { fields?: Record<string, { type?: unknown } | undefined> } | undefined)?.fields?.[field];
+  return !!def && isCredentialFieldType(def.type);
+}
+
+/**
  * The record's human title, or `undefined` — ⛔ NEVER its id (#18153).
  *
  * `resolveDisplayField` is ADR-0079's single arbiter of "which field is the
@@ -255,6 +282,10 @@ function lockedError(message: string, userMessage?: string): never {
  *   - a title whose VALUE is the record id is refused too, so "no id in the
  *     toast" holds structurally rather than by trusting the pointer.
  *
+ * A third guard keeps the title to a field a caller can be served at all: a
+ * display field declared `internal: true` or of a credential type gives no
+ * title ({@link isWithheldTitleField}).
+ *
  * An empty or whitespace-only title is absence, not a title.
  */
 function recordTitleOf(
@@ -265,6 +296,7 @@ function recordTitleOf(
   if (!schema || !record || typeof record !== 'object') return undefined;
   const field = resolveDisplayField(schema as any);
   if (!field || field === 'id' || field === '_id') return undefined;
+  if (isWithheldTitleField(schema, field)) return undefined;
   const raw = record[field];
   if (raw === null || raw === undefined || typeof raw === 'object') return undefined;
   const title = String(raw).trim();
@@ -827,9 +859,12 @@ export function bindApprovalLockHook(
       // answer the approval inbox narrows its titles and snapshots by (readable,
       // and not masked for this caller), asked with the writer's own envelope.
       // A display field the writer may not be served gives no title, and the
-      // sentence degrades to the label — ⛔ never to the id.
+      // sentence degrades to the label — ⛔ never to the id. A source that
+      // cannot answer (it throws) serves no field here: no title nobody vetted.
       const served = record
-        ? await resolveReadableSnapshotFields(fieldVisibility?.(), object, writerEnvelope(ctx), logger)
+        ? await resolveReadableSnapshotFields(
+          fieldVisibility?.(), object, writerEnvelope(ctx), logger, { failClosedOnThrow: true },
+        )
         : undefined;
       const asServed = record && served !== undefined
         ? redactSnapshot(record, served).payload as Record<string, unknown>

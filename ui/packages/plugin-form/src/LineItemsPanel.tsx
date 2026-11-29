@@ -29,11 +29,11 @@ import {
 import { LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, useBooleanValueLabel, type GridColumn } from '@object-ui/fields';
 import type { GridFieldMetadata } from '@object-ui/types';
 import { createSafeTranslation, useLocalization } from '@object-ui/i18n';
-import { useSchemaContext, useRecordContext, useFilterScope, useResolvedFilter, useDataInvalidation, usePrintPage, NonGridRowCeilingNote } from '@object-ui/react';
+import { useSchemaContext, useRecordContext, useFilterScope, useResolvedFilter, useDataInvalidation, usePrintPage, usePredicateScope, NonGridRowCeilingNote } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import { buildMasterDetailEditBatch, sumRows } from './masterDetailTx';
 import { applyColumnPermissions } from './fieldWriteGate';
-import { hydrateColumns } from './deriveMasterDetail';
+import { hydrateColumns, lockColumnsByParentHandLock, parentHandLockHolds } from './deriveMasterDetail';
 import { currencyFieldDefsOf, parentCurrencyFieldsOf, followedColumnCurrencies } from './parentCurrencyColumns';
 import {
   runBatchTransaction,
@@ -770,6 +770,28 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     () => currencyFieldDefsOf(childSchema?.fields as Record<string, unknown> | undefined),
     [childSchema],
   );
+
+  // objectstack#38521 — the PARENT's whole-record hand lock covers its lines
+  // here as in the edit form (objectstack#38249). Judged when the record
+  // context is this panel's parent (the record page the panel sits on), whose
+  // served definition carries the lock and whose row it is judged over
+  // (`parentHandLockHolds`). While it holds, no line is added, duplicated,
+  // removed or reordered, and every cell whose child field owns no hand lock
+  // is locked (`lockColumnsByParentHandLock`); a child field's own
+  // `uiReadonlyWhen` / `uiReadonly: true` judges its cell instead. Declared
+  // writes are untouched: nothing on the server reads either key.
+  const predicateScope = usePredicateScope();
+  const recordIsParent = record?.recordId != null
+    && String(record.recordId) === String(parentId)
+    && record.objectName === parentObject;
+  const parentSchema = recordIsParent
+    ? (record?.objectSchema as { uiReadonlyWhen?: unknown; fields?: unknown } | undefined)
+    : undefined;
+  const parentLockRow = recordIsParent ? (record?.data as Record<string, unknown> | undefined) : undefined;
+  const parentHandLocked = useMemo(
+    () => parentHandLockHolds(parentSchema, parentLockRow, { scope: predicateScope, parentObjectName: parentObject }),
+    [parentSchema, parentLockRow, predicateScope, parentObject],
+  );
   const lineLookupAutofill = useMemo(
     () => lookupAutofillByField(childSchema?.fields as Record<string, unknown> | undefined),
     [childSchema],
@@ -801,10 +823,17 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
         // master-detail grid's does. An authored `label` or `type` still wins,
         // and a column whose field the child does not declare is kept as
         // written. Until the schema arrives the columns render as authored.
-        columns: applyColumnPermissions(hydrateColumns(schema.columns, childSchema ?? undefined, { booleanLabel }), {
-          perms,
-          objectName: schema.childObject,
-        }),
+        //
+        // Under the parent's hand lock (objectstack#38521) each hydrated
+        // column whose child field owns no hand lock is locked before that
+        // pass; an authored column no child schema has answered for carries
+        // no mark yet and is locked too (the hand lock fails closed).
+        columns: applyColumnPermissions(
+          parentHandLocked
+            ? lockColumnsByParentHandLock(hydrateColumns(schema.columns, childSchema ?? undefined, { booleanLabel }))
+            : hydrateColumns(schema.columns, childSchema ?? undefined, { booleanLabel }),
+          { perms, objectName: schema.childObject },
+        ),
         // The grid's `totalField` is the CHILD column summed (this block's
         // `amountField`), shown whenever one is named, exactly as
         // `MasterDetailForm` maps it. This block's own `totalField` is only
@@ -813,14 +842,17 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
         totalField: schema.amountField || (schema.totalField ? 'amount' : undefined),
         minRows: schema.minRows,
         maxRows: schema.maxRows,
-        allowAdd: !schema.readonly && lineAddGranted,
-        allowDelete: !schema.readonly && lineRemoveGranted,
+        // The parent's hand lock withholds add (and Duplicate), remove and
+        // reorder (objectstack#38521).
+        allowAdd: !schema.readonly && lineAddGranted && !parentHandLocked,
+        allowDelete: !schema.readonly && lineRemoveGranted && !parentHandLocked,
+        ...(parentHandLocked ? { allowReorder: false } : {}),
         // Checked against the grid's published type (objectui#11610), so a key
         // the grid does not declare, or one of its retired snake_case
         // spellings, fails to compile here.
       } satisfies Partial<GridFieldMetadata>) as GridFieldMetadata,
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `booleanLabel` keyed on its WORDS, see above
-    [schema, childSchema, perms, lineAddGranted, lineRemoveGranted, booleanTrueWord, booleanFalseWord],
+    [schema, childSchema, perms, lineAddGranted, lineRemoveGranted, parentHandLocked, booleanTrueWord, booleanFalseWord],
   );
 
   // The config hint names the property to set as code, and the property name
