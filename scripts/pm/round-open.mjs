@@ -499,9 +499,9 @@ const USAGE = [
   '                                 [--json] [--fixture FILE] [--now ISO]',
   '  node scripts/pm/round-open.mjs --self-test',
   '',
-  '  --seat    this executing seat (repo:NAME#N, epic:#N#k); the director and the review chains hold no round mutex.',
+  '  --seat    this executing seat (repo:NAME@ACCOUNT, epic:#N@ACCOUNT; an old repo:NAME#N or epic:#N#k still reads); the director and the review chains hold no round mutex.',
   '  --own     sessions that are this seat\'s own — the lease table\'s area sessions, the PM session (from an area), a card thread\'s or a remote dev\'s session.',
-  '  --post    the seat post, when its title does not name the seat as `LANE · seat N`.',
+  '  --post    the seat post, when its title does not name the seat as `LANE@ACCOUNT` (or, on an old post, `LANE · seat N`).',
   '  --intake  the lane, when the post title names no `area:*` / `epic #N`.',
   `  Exits: ${EXIT_CLEAR} CLEAR · ${EXIT_USAGE} usage · ${EXIT_PREREQUISITE} prerequisite (no seat post read) · ${EXIT_INCOMPLETE} INCOMPLETE (a gap, named) · ${EXIT_YIELD} YIELD (自退).`,
 ].join('\n');
@@ -523,7 +523,7 @@ export function parseArgs(argv) {
     } else if (flag === '--seat') {
       const v = take();
       opts.seat = parseSeat(v);
-      if (!opts.seat) return { error: `--seat must be an executing seat, repo:NAME#N or epic:#N#k, or either lane with @ACCOUNT in place of the number (the director and the review chains hold no round mutex), got \`${v}\`` };
+      if (!opts.seat) return { error: `--seat must be an executing seat, repo:NAME@ACCOUNT or epic:#N@ACCOUNT, or either lane with an old #N seat number in place of @ACCOUNT (the director and the review chains hold no round mutex), got \`${v}\`` };
     } else if (flag === '--session') {
       const v = String(take() ?? '');
       if (!SESSION_ONLY.test(v)) return { error: `--session must be ONE session id, got \`${v}\`` };
@@ -607,7 +607,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'reading 3: the newest claim of this seat by another session, and a push on a lane branch': 15,
   'reading 4: the first closed lane card with a claim of this seat, timed by its session': 4,
   'the verdict: foreign, un-clocked-out and under a round yields; own, clocked-out or older does not; a gap is never clear': 8,
-  'the CLI: usage, exits and the footer': 8,
+  'the CLI: usage, exits and the footer': 9,
 });
 const SELF_TEST_BATTERY_FLOOR = 6;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
@@ -782,6 +782,7 @@ export function selfTest() {
   battery('the CLI: usage, exits and the footer');
   {
     t('--seat and --session are required; the director and a review chain are refused by name', [Boolean(parseArgs([]).error), Boolean(parseArgs(['--seat', 'director#1', '--session', ME]).error), Boolean(parseArgs(['--seat', 'l2-review#1', '--session', ME]).error), parseArgs(['--seat', 'epic:#35205#1', '--session', ME]).opts?.seat.name], [true, true, true, 'epic:#35205#1']);
+    t('the usage and the --seat refusal name the seat by its account as the form to write, and say the old number still reads', [USAGE.includes('repo:NAME@ACCOUNT, epic:#N@ACCOUNT'), USAGE.includes('`LANE@ACCOUNT`'), parseArgs(['--seat', 'director#1', '--session', ME]).error.includes('repo:NAME@ACCOUNT or epic:#N@ACCOUNT'), parseArgs(['--seat', 'director#1', '--session', ME]).error.includes('old #N'), parseArgs(['--seat', 'repo:objectstack#8', '--session', ME]).opts?.seat.name, parseArgs(['--seat', 'repo:objectstack@os-mickey', '--session', ME]).opts?.seat.name], [true, true, true, true, 'repo:objectstack#8', 'repo:objectstack@os-mickey']);
     t('a bad --session, --own, --post, --intake or flag is a usage error, never a default', ['--session=x', '--own=x', '--post=x', '--intake=ux', '--bogus'].map((a) => Boolean(parseArgs(['--seat=repo:objectstack#8', `--session=${ME}`, a]).error)), [true, true, true, true, true]);
     const busy = card(['pm:dispatched', 'area:fleet'], 10);
     const fx = { issues: [POST, busy], comments: { 37865: [c(`${sig(OTHER)}\n\n## Clock-out · seat 8`, 120)], [busy.number]: [claim(OTHER, 10)] } };
