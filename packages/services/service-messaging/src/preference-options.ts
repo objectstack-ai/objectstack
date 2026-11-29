@@ -63,6 +63,7 @@ export const PLATFORM_NOTIFICATION_TOPICS: readonly string[] = [
     'approval.requested',
     'approval.returned',
     'approval.sla_breached',
+    'approval.status_mirror_refused',
     'auth.phone_invite',
     'auth.phone_otp',
     'collab.mention',

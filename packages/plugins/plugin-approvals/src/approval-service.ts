@@ -1784,6 +1784,37 @@ function parseJson<T = any>(raw: unknown, fallback: T): T {
 const STATUS_NOT_MIRRORED = Symbol('status-not-mirrored');
 
 /**
+ * [ADR-0162 Execution item 8] The request a write of the status mirror is
+ * about, so that a refusal on a field the object closes on can be told on that
+ * request (`ApprovalService.reportRefusedMirror`). `opening` is set by the one
+ * caller that answers the refusal itself: the `pending` of an approval's first
+ * request, whose refusal refuses the opening.
+ */
+interface MirrorRequestRef {
+  readonly request: any;
+  readonly step?: string | null;
+  readonly opening?: boolean;
+}
+
+/** A write of the status mirror refused on a field the object closes on. */
+interface MirrorRefusal {
+  readonly refused: unknown;
+  readonly message: string;
+}
+
+/**
+ * [ADR-0162 Execution item 8] The topic of the notice the organization's
+ * administrators get when a rule or a hook of the app refuses a write of the
+ * status mirror on a field the object closes on.
+ */
+const REFUSED_MIRROR_TOPIC = 'approval.status_mirror_refused';
+
+/** The timeline line a refused write of the status mirror leaves on its request. */
+function refusedMirrorNoteText(status: string, reason: string): string {
+  return `The approval status '${status}' could not be written to the record: ${reason}`;
+}
+
+/**
  * [#24577] The values a status field declares, read as the engine's record
  * validator reads a select's options (objectql `record-validator.ts`,
  * `optionValues`): the option codes of an option-typed field. `undefined` when
@@ -4985,6 +5016,16 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * **The value written is one the field declares (#24577).** What is written
    * is {@link mirroredStatusValue}'s answer, and `abandoned` (the request's
    * row, on a transition that abandons it) is what that answer may restore.
+   *
+   * **A refused write on a field the object closes on is not swallowed
+   * (ADR-0162 D5, Execution item 8).** A validation rule, an option's
+   * `visibleWhen` or a hook of the app can refuse this write, and no reading of
+   * a definition shows when. Where the object closes on `field` at `approved` or
+   * `rejected` ({@link closesOnApprovalOutcome}) and `about` names the request,
+   * the refusal is answered as `{ refused }` and, unless `about.opening` says the
+   * caller refuses the opening itself, reported by
+   * {@link reportRefusedMirror}. On every other field the write keeps its
+   * best-effort `warn`, as before.
    */
   private async mirrorStatusField(
     object: string,
@@ -4994,7 +5035,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     actorId: string | null,
     requestOrg: string | null | undefined,
     abandoned?: { payloadJson: unknown },
-  ): Promise<void> {
+    about?: MirrorRequestRef,
+  ): Promise<MirrorRefusal | undefined> {
     try {
       const value = this.mirroredStatusValue(object, field, status, abandoned);
       if (value === STATUS_NOT_MIRRORED) {
@@ -5003,14 +5045,171 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           + `declare it, so the field keeps its value. Declare '${status}' among the field's options to mirror this transition.`,
           { object, record: recordId, field, value: status },
         );
-        return;
+        return undefined;
       }
       const context = actorId
         ? await this.attributedMirrorContext(object, recordId, actorId, requestOrg)
         : SYSTEM_CTX;
       await this.engine.update(object, { id: recordId, [field]: value }, { context });
+      return undefined;
     } catch (err: any) {
+      if (about && this.closesOnApprovalOutcome(object, field)) {
+        const refusal: MirrorRefusal = { refused: err, message: String(err?.message ?? err) };
+        if (!about.opening) {
+          await this.reportRefusedMirror(object, recordId, field, status, refusal.message, about, requestOrg);
+        }
+        return refusal;
+      }
       this.logger?.warn?.(`[approvals] mirrorStatusField failed: ${err?.message ?? err}`);
+      return undefined;
+    }
+  }
+
+  /**
+   * [ADR-0162 D5] Whether `object` closes on `field` at an approval's outcome:
+   * its `closedStates` lists `approved` or `rejected` for that field. Read from
+   * the registry the engine validates the mirror's write against, as
+   * {@link mirroredStatusValue} reads the field's options. An object that
+   * declares no closed state answers `false`, and its mirror behaves as it did
+   * before the key.
+   */
+  private closesOnApprovalOutcome(object: string, field: string): boolean {
+    let closedStates: unknown;
+    try {
+      closedStates = (this.engine.getSchema?.(object) as { closedStates?: unknown } | undefined)?.closedStates;
+    } catch { /* schema unavailable — no closed state can be read, as for the value set above */ }
+    if (!closedStates || typeof closedStates !== 'object') return false;
+    const closed = (closedStates as Record<string, unknown>)[field];
+    return Array.isArray(closed) && (closed.includes('approved') || closed.includes('rejected'));
+  }
+
+  /**
+   * [ADR-0162 Execution item 8] Whether `row` is its approval's first request on
+   * its record: no other request on the record names the same approval. The
+   * approval is the request's root run (`root_run_id`, ADR-0162 Execution item
+   * 7), or its own run where no root run was recorded. A later step, a later
+   * round of a resubmitted step and a step of a `subflow` child all share it.
+   *
+   * A read that fails answers "not the first": the refusal is then reported and
+   * the request stays open on an open value, where the other answer would fail
+   * the run between two steps on a guess.
+   */
+  private async isFirstRequestOfApproval(row: any): Promise<boolean> {
+    const approval = row?.root_run_id ? { root_run_id: row.root_run_id } : { flow_run_id: row?.flow_run_id };
+    try {
+      const rows = await this.engine.find('sys_approval_request', {
+        where: { object_name: row.object_name, record_id: row.record_id, ...approval },
+        fields: ['id'], limit: 2, context: SYSTEM_CTX,
+      });
+      return !(Array.isArray(rows) ? rows : []).some((r: any) => String(r?.id) !== String(row.id));
+    } catch (err: any) {
+      this.logger?.warn?.('[approvals] could not read whether a request is its approval\'s first; a refused status write is reported, not refused', {
+        request: row?.id, error: err?.message ?? String(err),
+      });
+      return false;
+    }
+  }
+
+  /**
+   * [ADR-0162 D5] An approval's first request whose `pending` a rule or a hook
+   * of the app refused, on a field the object closes on: the row is voided
+   * with the status the platform already has for that, `cancelled`, the
+   * approvers' index is emptied so that nobody's inbox lists it, and its
+   * timeline carries the refusal. The caller then fails the run at this step
+   * with the refusal's own message, which is what the submitter reads; the
+   * record keeps the value it held.
+   */
+  private async voidRefusedOpening(row: any, refusal: MirrorRefusal, requestOrg: string | null | undefined): Promise<void> {
+    const now = this.clock.now().toISOString();
+    await this.engine.update('sys_approval_request', {
+      id: row.id, status: 'cancelled', pending_approvers: null, pending_approver_labels: null,
+      completed_at: now, updated_at: now,
+    }, { context: SYSTEM_CTX });
+    await this.syncApproverIndex(row.id, [], requestOrg ?? null, now);
+    await this.engine.insert('sys_approval_action', await this.actionRow(row, {
+      id: uid('aact'), request_id: row.id, organization_id: requestOrg ?? null,
+      step_name: row.current_step ?? null, step_index: 0, action: 'comment',
+      actor_id: null,
+      comment: refusedMirrorNoteText('pending', refusal.message),
+      created_at: now,
+    }), { context: SYSTEM_CTX });
+    this.logger?.warn?.(
+      `[approvals] the approval of ${row.object_name}/${row.record_id} did not open: a rule or a hook of the app `
+      + `refused its status 'pending' (${refusal.message}), so the request was voided and the run fails at this step.`,
+      { request: row.id, object: row.object_name, record: row.record_id, error: refusal.message },
+    );
+  }
+
+  /**
+   * [ADR-0162 D5, Execution item 8] Report a write of the status mirror that a
+   * rule or a hook of the app refused, on a field the object closes on. Three
+   * things, each best-effort so that one failing does not hide the others:
+   *
+   *  - an `error` line: the record now reads a status its approval does not
+   *    hold, nothing else looks broken, and the fix is the app's rule or hook;
+   *  - a line with no actor on the request's timeline, carrying the refusal's
+   *    own message, which everyone who can read the request sees;
+   *  - a notice to the organization's administrators, who can change the rule
+   *    ({@link organizationAdministrators}).
+   */
+  private async reportRefusedMirror(
+    object: string,
+    recordId: string,
+    field: string,
+    status: string,
+    reason: string,
+    about: MirrorRequestRef,
+    requestOrg: string | null | undefined,
+  ): Promise<void> {
+    const request = about.request;
+    const requestId = String(request?.id ?? '');
+    this.logger?.error?.(
+      `[approvals] the approval status '${status}' was NOT written to ${object}.${field} on record '${recordId}': `
+      + `a validation rule, an option's visibleWhen or a hook of the app refused the write (${reason}). The object `
+      + `closes on this field, so the record now reads a status its approval does not hold, and nothing else looks `
+      + `broken. Change the rule or hook so that it admits the approval's status; request '${requestId}' holds the `
+      + `decision, and its timeline and the organization's administrators were told.`,
+      undefined,
+      { object, record: recordId, field, value: status, request: requestId, error: reason },
+    );
+    const now = this.clock.now().toISOString();
+    try {
+      await this.engine.insert('sys_approval_action', await this.actionRow(request, {
+        id: uid('aact'), request_id: requestId, organization_id: requestOrg ?? null,
+        step_name: about.step ?? request?.current_step ?? null, step_index: 0, action: 'comment',
+        actor_id: null,
+        comment: refusedMirrorNoteText(status, reason),
+        created_at: now,
+      }), { context: SYSTEM_CTX });
+    } catch (err: any) {
+      this.logger?.warn?.('[approvals] could not note a refused status write on the request timeline', {
+        request: requestId, error: err?.message ?? String(err),
+      });
+    }
+    try {
+      const admins = await this.organizationAdministrators(requestOrg);
+      if ('ids' in admins && admins.ids.length) {
+        await this.notify({
+          topic: REFUSED_MIRROR_TOPIC,
+          organizationId: requestOrg,
+          audience: admins.ids,
+          source: { object: 'sys_approval_request', id: requestId },
+          dedupKey: `approval-mirror-refused-${requestId}-${status}`,
+          about: { object, recordId },
+          text: (subject) => approvalNotificationText({
+            title: 'approvalStatusMirrorRefusedTitle', body: 'approvalStatusMirrorRefusedBody',
+            params: { ...subject, reason },
+          }),
+        });
+      } else if ('failure' in admins) {
+        this.logger?.warn?.('[approvals] could not read the organization\'s administrators to tell them of a refused status write', {
+          request: requestId, organizationId: requestOrg ?? null, error: admins.failure,
+        });
+      }
+    } catch (err: any) {
+      this.logger?.warn?.('[approvals] could not tell the organization\'s administrators of a refused status write', {
+        request: requestId, error: err?.message ?? String(err),
+      });
     }
   }
 
@@ -5693,6 +5892,32 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       }), { context: SYSTEM_CTX });
     }
 
+    // [ADR-0162 D5, Execution item 8] On a field the object closes on at
+    // `approved` or `rejected`, the `pending` is written here: after the row,
+    // which is written first, and before anyone is told of the request. At an
+    // approval's first request this is the one write of the mirror that takes a
+    // record off a closed value, and a rule or a hook of the app that refuses
+    // it holds: the approval does not open, the row is voided as `cancelled`,
+    // no lock is taken (the pending lock keys on `status: 'pending'`) and the
+    // run fails at this step with the refusal's own message. The other order
+    // could leave a decided document on `pending` with no request. At any
+    // later request a refusal leaves an open value on the field, and it is
+    // reported (`reportRefusedMirror`). Every other field is mirrored below,
+    // as before.
+    const mirrorField = input.config.approvalStatusField;
+    const closingMirror = !!mirrorField && this.closesOnApprovalOutcome(input.object, mirrorField);
+    if (closingMirror) {
+      const opening = await this.isFirstRequestOfApproval(row);
+      const refusal = await this.mirrorStatusField(
+        input.object, input.recordId, mirrorField!, 'pending',
+        row.submitter_id ?? null, requestOrg, undefined, { request: row, step: input.nodeId, opening },
+      );
+      if (refusal && opening) {
+        await this.voidRefusedOpening(row, refusal, requestOrg);
+        throw refusal.refused instanceof Error ? refusal.refused : new Error(refusal.message);
+      }
+    }
+
     // OOO substitution audit + notification (#1322 M4). Each hop that rerouted
     // an approver away from an out-of-office user is recorded on the request's
     // audit trail (a system action, no human actor) and notified to both the
@@ -5752,7 +5977,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
     // Record lock (when `lockRecord !== false`) is enforced by the beforeUpdate
     // hook keyed on the now-pending request; no extra write needed here.
-    if (input.config.approvalStatusField) {
+    if (input.config.approvalStatusField && !closingMirror) {
       // Attributed to whoever the row itself calls the submitter (#3783), so
       // there is exactly one answer to "who submitted this". Not the
       // {@link actingUserId} route: `submitterId` is server-supplied here (the
@@ -6311,7 +6536,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (config.approvalStatusField) {
       await this.mirrorStatusField(
         raw.object_name, raw.record_id, config.approvalStatusField, finalStatus,
-        actingUserId(context), org,
+        actingUserId(context), org, undefined, { request: raw, step: nodeId },
       );
     }
     const fresh = await this.readBackRequest(requestId, context);
@@ -7109,7 +7334,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // declare `recalled` goes back to its value at submit.
       await this.mirrorStatusField(
         raw.object_name, raw.record_id, config.approvalStatusField, 'recalled',
-        actingUserId(context), org, { payloadJson: raw.payload_json },
+        actingUserId(context), org, { payloadJson: raw.payload_json }, { request: raw, step: nodeId },
       );
     }
 
@@ -7725,7 +7950,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       if (config.approvalStatusField) {
         await this.mirrorStatusField(
           raw.object_name, raw.record_id, config.approvalStatusField, 'rejected',
-          actingUserId(context), org,
+          actingUserId(context), org, undefined, { request: raw, step: nodeId },
         );
       }
       let resumed = false;
@@ -7767,7 +7992,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (config.approvalStatusField) {
       await this.mirrorStatusField(
         raw.object_name, raw.record_id, config.approvalStatusField, 'returned',
-        actingUserId(context), org,
+        actingUserId(context), org, undefined, { request: raw, step: nodeId },
       );
     }
 
@@ -9809,7 +10034,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // options do not declare `recalled` goes back to its value at submit.
       await this.mirrorStatusField(
         raw.object_name, raw.record_id, config.approvalStatusField, 'recalled', null, org,
-        { payloadJson: raw.payload_json },
+        { payloadJson: raw.payload_json }, { request: raw, step: raw.current_step ?? null },
       );
     }
 
