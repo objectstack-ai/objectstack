@@ -340,9 +340,10 @@ the **Longest passage** setting (`knowledge.chunk_target`, else 800); the
 embedder's input limit can lower it. Adjacent pieces shorter than `minChars`
 (default 200) are merged in `recursive` text and in a `markdown` section that
 does not fit; a section that fits stays whole whatever `minChars` is. Changing
-`split` re-splits a document only when it next changes.
+`split` rebuilds the source's whole index, and its searches are refused until
+the rebuild finishes.
 
-Retired and refused: the `knowledge.chunk_overlap` setting (`400 UNKNOWN_KEY`;
+Retired: the `knowledge.chunk_overlap` setting (`400 UNKNOWN_KEY`;
 passages never overlap) and `KnowledgeChunk.metadata` (parse error; a passage
 takes its document's `metadata`).
 
