@@ -126,6 +126,27 @@ const FLOWS = [
   [edge('start', 'first'), ...decided('first', 'second'), edge('second', 'third', 'approve'), edge('second', 'boom', 'reject'),
     edge('second', 'revise', 'revise'), { id: 'back', source: 'revise', target: 'second', label: 'resubmit', type: 'back' },
     edge('boom', 'third'), edge('boom', 'end', undefined, 'fault'), ...decided('third', 'end')]),
+  // ── The fixtures of the rebuild on contract review 7257527251 ──
+  // A child that fails, unrouted.
+  flow('child_fail', [mark('boom')], [edge('start', 'boom'), edge('boom', 'end')]),
+  // The only step, then a child that fails: the run fails at `sub`, after its last step.
+  flow('fail_after_last', [step('only', 'approver'), { id: 'sub', type: 'subflow', label: 'Sub', config: { flowName: 'child_fail' } }, mark('after')],
+    [edge('start', 'only'), edge('only', 'sub', 'approve'), edge('only', 'end', 'reject'), edge('sub', 'after'), edge('after', 'end')]),
+  // The same, with the child's failure routed on: the run goes on along the fault edge and completes.
+  flow('fault_after_last', [step('only', 'approver'), { id: 'sub', type: 'subflow', label: 'Sub', config: { flowName: 'child_fail' } }, mark('after')],
+    [edge('start', 'only'), edge('only', 'sub', 'approve'), edge('only', 'end', 'reject'), edge('sub', 'after'), edge('sub', 'after', undefined, 'fault'), edge('after', 'end')]),
+  // A child between the two steps, which ends inside the passage.
+  flow('sub_between', [step('first', 'approver'), { id: 'mid', type: 'subflow', label: 'Mid', config: { flowName: 'child_noop' } }, step('second', 'approver2')],
+    [edge('start', 'first'), edge('first', 'mid', 'approve'), edge('first', 'end', 'reject'), edge('mid', 'second'), ...decided('second', 'end')]),
+  // Two levels down: the root delegates to a middle run, which delegates the first step; the second step is the root's.
+  flow('mid_one_step', [{ id: 'inner', type: 'subflow', label: 'Inner', config: { flowName: 'child_one_step' } }], [edge('start', 'inner'), edge('inner', 'end')]),
+  flow('root_mid_then_second', [{ id: 'mid', type: 'subflow', label: 'Middle', config: { flowName: 'mid_one_step' } }, step('second', 'approver2')],
+    [edge('start', 'mid'), edge('mid', 'second'), ...decided('second', 'end')]),
+  // A root above the two sibling children: the middle run ends over a child the plugin may not have read.
+  flow('root_of_two_subs', [{ id: 'mid', type: 'subflow', label: 'Middle', config: { flowName: 'parent_two_subs' } }], [edge('start', 'mid'), edge('mid', 'end')]),
+  // A map whose two items are not records: each item's step is a step of the parent's record.
+  flow('first_then_two_items', [step('first', 'approver'), { id: 'each', type: 'map', label: 'Each', config: { flowName: 'child_boom_then_step', collection: [1, 2] } }],
+    [edge('start', 'first'), edge('first', 'each', 'approve'), edge('first', 'end', 'reject'), edge('each', 'end')]),
 ];
 
 describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges what no door did', () => {
@@ -662,6 +683,313 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
       expect(notified('approval.flow_not_continued')).toEqual([['org_admin']]);
       expect(notified('approval.abandoned')).toEqual([]);
       expect((await automation.getRun(String(last.flow_run_id)))?.status, 'the pause is left for an operator').toBe('paused');
+    });
+
+    describe('the rebuild on contract review 7257527251: the kept reading is safe to judge from', () => {
+      /** Flows whose runs have no row from the start: trimmed before the plugin read them. */
+      let trimmedFlows: Set<string>;
+      /** Flows for whose runs the run store does not answer. */
+      let downFlows: Set<string>;
+      beforeEach(() => {
+        trimmedFlows = new Set();
+        downFlows = new Set();
+        const original = automation.getRun.bind(automation);
+        (automation as any).getRun = async (id: string, options?: { strict?: boolean }) => {
+          const run: any = await original(id, options);
+          const name = String(run?.flowName ?? '');
+          if (run && downFlows.has(name)) {
+            if (options?.strict) throw new Error('the run store did not answer');
+            return null;
+          }
+          return run && trimmedFlows.has(name) ? null : run;
+        };
+      });
+      const statusOf = async (runId: unknown) => (await automation.getRun(String(runId)))?.status;
+      const lastLine = async (requestId: unknown) => String((await timeline(String(requestId))).at(-1)![2]);
+      /** Refuse the mirror's write of `approved` on the invoice while `on()` holds. */
+      const refuseApproved = (on: () => boolean) => {
+        const original = ql.update.bind(ql);
+        (ql as any).update = async (o: string, data: any, options?: any) => {
+          if (on() && o === 'crm_invoice' && data?.approval_status === 'approved') throw new Error('VALIDATION_FAILED: a rule of the app');
+          return original(o, data, options);
+        };
+      };
+
+      it('[M4] a sibling child whose read threw at the door is read on the next pass: abandoned, not finished', async () => {
+        await start('parent_two_subs', 'crm_invoice', 'i_m4_throw');
+        throwOn.add('boom');
+        downFlows.add('child_boom_then_step');
+        await decide('i_m4_throw', 'approve', 'approver');
+        const [first] = await requestsOn('i_m4_throw');
+        expect(await statusOf(first.record_run_id), 'the carrying run completed').toBe('completed');
+        expect(await field('crm_invoice', 'i_m4_throw'), 'the door cannot tell').toBe('pending');
+        expect(await marks('i_m4_throw')).toEqual([true]);
+
+        downFlows.clear();
+        expect((await svc.reconcileMarkedApprovals()).judged, 'the store answers now: the sibling is read').toEqual({ abandoned: 1 });
+        expect(await steps('i_m4_throw'), 'the second step was never asked').toEqual([['only', 'approved']]);
+        expect(await field('crm_invoice', 'i_m4_throw')).toBe('recalled');
+        expect(await lastLine(first.id)).toMatch(/its node 'boom' failed between two steps/);
+        expect(await marks('i_m4_throw')).toEqual([false]);
+      });
+
+      it('[M4] a child with no row under a run that ended at its step: nothing is written within the bound on any pass; past it, the one rule and the notice', async () => {
+        await start('fail_after_last', 'crm_invoice', 'i_m4_norow');
+        throwOn.add('boom');
+        trimmedFlows.add('child_fail');
+        await settle(decide('i_m4_norow', 'approve', 'approver'));
+        const [only] = await requestsOn('i_m4_norow');
+        expect(await statusOf(only.record_run_id), 'the run failed at the child\'s step').toBe('failed');
+        expect(await field('crm_invoice', 'i_m4_norow'), 'the door cannot tell').toBe('pending');
+        notices.length = 0;
+
+        for (const pass of ['the next pass', 'the pass after it']) {
+          expect((await svc.reconcileMarkedApprovals()).judged, `${pass}, within the bound`).toEqual({ undetermined: 1 });
+          expect(await field('crm_invoice', 'i_m4_norow'), pass).toBe('pending');
+          expect(await marks('i_m4_norow'), pass).toEqual([true]);
+        }
+        expect(notified('approval.flow_not_continued')).toEqual([]);
+
+        await age('i_m4_norow');
+        expect((await svc.reconcileMarkedApprovals()).judged).toEqual({ finished: 1 });
+        expect(await field('crm_invoice', 'i_m4_norow'), 'the last step: its decision stands').toBe('approved');
+        expect(await marks('i_m4_norow')).toEqual([false]);
+        expect(notified('approval.flow_not_continued')).toEqual([['org_admin']]);
+      });
+
+      it('[M4] past the 200 runs one judgement reads: cannot tell, and the next pass reads on to the failure the first never reached', async () => {
+        await start('two_step', 'crm_invoice', 'i_m4_cap');
+        await decide('i_m4_cap', 'approve', 'approver');
+        await withoutDoor(() => decide('i_m4_cap', 'approve', 'approver2'));
+        const [, last] = await requestsOn('i_m4_cap');
+        const rootId = String(last.record_run_id);
+        // A double of the run store for a tree the engine does not build
+        // cheaply: the run that carries the record names 250 child runs, each
+        // completed, and the last holds a failure the flow routed between two
+        // steps (matched by its node id, as a run of an unknown flow is).
+        const fan = Array.from({ length: 250 }, (_, i) => `run_fan_${i}`);
+        const at = new Date().toISOString();
+        const real = automation.getRun.bind(automation);
+        (automation as any).getRun = async (id: string, options?: { strict?: boolean }) => {
+          if (id === rootId) {
+            const run: any = await real(id, options);
+            return { ...run, steps: [...run.steps, { nodeId: 'fan', nodeType: 'subflow', status: 'success', startedAt: at, childRunIds: fan }] };
+          }
+          const i = fan.indexOf(id);
+          if (i < 0) return real(id, options);
+          return {
+            id, flowName: 'fan_child', status: 'completed', startedAt: at, completedAt: at,
+            trigger: { object: 'crm_invoice', recordId: 'i_m4_cap' },
+            steps: i === fan.length - 1 ? [{ nodeId: 'first', nodeType: 'mark', status: 'failure', startedAt: at }] : [],
+          };
+        };
+
+        expect((await svc.reconcileMarkedApprovals()).judged, 'the first 200 runs').toEqual({ undetermined: 1 });
+        expect(await field('crm_invoice', 'i_m4_cap')).toBe('pending');
+        expect(await marks('i_m4_cap')).toEqual([false, true]);
+
+        expect((await svc.reconcileMarkedApprovals()).judged, 'the runs past them').toEqual({ abandoned: 1 });
+        expect(await field('crm_invoice', 'i_m4_cap')).toBe('recalled');
+        expect(await lastLine(last.id)).toMatch(/its node 'first' failed between two steps/);
+      });
+
+      it('[M4] a run read to its end over a child not read yet, whose own row is gone by the next pass, is not taken as passed', async () => {
+        await start('root_of_two_subs', 'crm_invoice', 'i_m4_owed');
+        throwOn.add('boom');
+        downFlows.add('child_boom_then_step');
+        await decide('i_m4_owed', 'approve', 'approver');
+        const [first] = await requestsOn('i_m4_owed');
+        expect(await statusOf(first.record_run_id), 'the root went on past the middle run and completed').toBe('completed');
+        expect(await field('crm_invoice', 'i_m4_owed'), 'the door cannot tell').toBe('pending');
+
+        // The store answers again, and the middle run's row is gone: the
+        // root's log says it went on past it, but the plugin read that run
+        // and knows a child of it was never read.
+        downFlows.clear();
+        trimmedFlows.add('parent_two_subs');
+        expect((await svc.reconcileMarkedApprovals()).judged, 'within the bound').toEqual({ undetermined: 1 });
+        expect(await field('crm_invoice', 'i_m4_owed')).toBe('pending');
+        expect(await marks('i_m4_owed')).toEqual([true]);
+
+        await age('i_m4_owed');
+        expect((await svc.reconcileMarkedApprovals()).judged, 'placed by the step last decided, which a step can follow').toEqual({ abandoned: 1 });
+        expect(await field('crm_invoice', 'i_m4_owed')).toBe('recalled');
+      });
+
+      it('[S1] a decision in a child run whose parent is parked at its subflow between two steps: held within the bound, past it abandoned, and both runs cancelled', async () => {
+        await start('sub_then_second', 'crm_invoice', 'i_s1');
+        await settle(withoutResume(() => decide('i_s1', 'approve', 'approver')));
+        const [child] = await requestsOn('i_s1');
+        expect(String(child.flow_run_id)).not.toBe(String(child.record_run_id));
+        expect(await statusOf(child.flow_run_id), 'the child is parked at its decided step').toBe('paused');
+        expect(await statusOf(child.record_run_id), 'the parent is parked at its subflow').toBe('paused');
+        expect(await field('crm_invoice', 'i_s1'), 'held at the door').toBe('pending');
+        expect(await marks('i_s1')).toEqual([true]);
+
+        expect((await svc.reconcileMarkedApprovals()).judged, 'within the bound: the run may still be resumed').toEqual({ undetermined: 1 });
+        expect(await marks('i_s1')).toEqual([true]);
+
+        await age('i_s1');
+        notices.length = 0;
+        expect((await svc.reconcileMarkedApprovals()).judged).toEqual({ abandoned: 1 });
+        expect(await steps('i_s1'), 'the decision stays on its request').toEqual([['only', 'approved']]);
+        expect(await field('crm_invoice', 'i_s1')).toBe('recalled');
+        expect(await marks('i_s1')).toEqual([false]);
+        expect(notified('approval.abandoned')).toEqual([['owner']]);
+        expect(await lastLine(child.id)).toMatch(/still parked at the step 'only' its decision was recorded on/);
+        expect(await statusOf(child.flow_run_id), 'nothing resumes the child').toBe('cancelled');
+        expect(await statusOf(child.record_run_id), 'nor the parent that waited on it').toBe('cancelled');
+        expect((await svc.reconcileMarkedApprovals()).scanned, 'nothing left to judge').toBe(0);
+      });
+
+      it('[S1] the same two levels down: the walk reaches the decided step through both parked runs', async () => {
+        await start('root_mid_then_second', 'crm_invoice', 'i_s1_deep');
+        await settle(withoutResume(() => decide('i_s1_deep', 'approve', 'approver')));
+        const [child] = await requestsOn('i_s1_deep');
+        const root: any = await automation.getRun(String(child.record_run_id));
+        const middle = String(root.steps.find((s: any) => s.nodeId === 'mid').childRunIds[0]);
+        expect(middle).not.toBe(String(child.flow_run_id));
+        expect((await svc.reconcileMarkedApprovals()).judged, 'within the bound').toEqual({ undetermined: 1 });
+
+        await age('i_s1_deep');
+        expect((await svc.reconcileMarkedApprovals()).judged).toEqual({ abandoned: 1 });
+        expect(await field('crm_invoice', 'i_s1_deep')).toBe('recalled');
+        expect(await marks('i_s1_deep')).toEqual([false]);
+        expect([await statusOf(child.flow_run_id), await statusOf(middle), await statusOf(child.record_run_id)]).toEqual(['cancelled', 'cancelled', 'cancelled']);
+      });
+
+      it('[S1, N8] the same under a map whose items are not records: the batch above the item run is cancelled with it, and no later item opens', async () => {
+        await start('first_then_two_items', 'crm_invoice', 'i_n8');
+        await decide('i_n8', 'approve', 'approver');
+        await settle(withoutResume(() => decide('i_n8', 'approve', 'approver2')));
+        const [, item] = await requestsOn('i_n8');
+        expect(String(item.flow_run_id)).not.toBe(String(item.record_run_id));
+        expect((await svc.reconcileMarkedApprovals()).judged, 'within the bound').toEqual({ undetermined: 1 });
+
+        await age('i_n8');
+        expect((await svc.reconcileMarkedApprovals()).judged).toEqual({ abandoned: 1 });
+        expect(await field('crm_invoice', 'i_n8')).toBe('recalled');
+        expect(await statusOf(item.flow_run_id), 'the item run').toBe('cancelled');
+        expect(await statusOf(item.record_run_id), 'the batch that waited on it').toBe('cancelled');
+        expect(await steps('i_n8'), 'the second item\'s step never opens on a record that was put back').toEqual([['first', 'approved'], ['second', 'approved']]);
+      });
+
+      it('[S7 point 1] a door that leaves the next request pending still reads the runs it can reach, and keeps them', async () => {
+        await start('sub_between', 'crm_invoice', 'i_s7_door');
+        await decide('i_s7_door', 'approve', 'approver');
+        const [first, second] = await requestsOn('i_s7_door');
+        expect(second.status).toBe('pending');
+        const root: any = await automation.getRun(String(first.record_run_id));
+        const child = String(root.steps.find((s: any) => s.nodeId === 'mid').childRunIds[0]);
+        // The child ended inside the passage: no opening could read it (the
+        // run that was being advanced had not logged its step yet), and the
+        // door that left the second request pending did.
+        expect(kept(second)?.ended, 'kept at the door').toContain(child);
+      });
+
+      it('[S7 point 2] a child whose row is gone before any read, under a run that went on past its step, is passed: finished at the door, with no notice', async () => {
+        trimmedFlows.add('child_noop');
+        await start('early_sub_two_step', 'crm_invoice', 'i_s7_passed');
+        await decide('i_s7_passed', 'approve', 'approver');
+        notices.length = 0;
+        await decide('i_s7_passed', 'approve', 'approver2');
+        expect(await field('crm_invoice', 'i_s7_passed'), 'written at the door').toBe('approved');
+        expect(await marks('i_s7_passed')).toEqual([false, false]);
+        expect(notified('approval.flow_not_continued')).toEqual([]);
+        expect((await svc.reconcileMarkedApprovals()).scanned, 'nothing left to judge').toBe(0);
+      });
+
+      it('[S7, the failure route] a run that went on along a fault edge did not go on past the step: its child with no row is held, then placed', async () => {
+        await start('fault_after_last', 'crm_invoice', 'i_s7_fault');
+        throwOn.add('boom');
+        trimmedFlows.add('child_fail');
+        await decide('i_s7_fault', 'approve', 'approver');
+        const [only] = await requestsOn('i_s7_fault');
+        const root: any = await automation.getRun(String(only.record_run_id));
+        expect(root.status, 'the failure was routed, and the run completed').toBe('completed');
+        expect(root.steps.find((s: any) => s.nodeId === 'sub').status).toBe('failure');
+        expect(await field('crm_invoice', 'i_s7_fault'), 'not passed: the door cannot tell').toBe('pending');
+        expect(await marks('i_s7_fault')).toEqual([true]);
+        notices.length = 0;
+
+        expect((await svc.reconcileMarkedApprovals()).judged, 'within the bound').toEqual({ undetermined: 1 });
+        expect(await field('crm_invoice', 'i_s7_fault')).toBe('pending');
+
+        await age('i_s7_fault');
+        expect((await svc.reconcileMarkedApprovals()).judged).toEqual({ finished: 1 });
+        expect(await field('crm_invoice', 'i_s7_fault')).toBe('approved');
+        expect(notified('approval.flow_not_continued')).toEqual([['org_admin']]);
+      });
+
+      it('[S6] a note another writer leaves on the request between the reading and the kept write survives it', async () => {
+        await start('parent_two_subs', 'crm_invoice', 'i_s6');
+        throwOn.add('boom');
+        downFlows.add('child_boom_then_step');
+        const original = ql.update.bind(ql);
+        let landed = false;
+        (ql as any).update = async (o: string, data: any, options?: any) => {
+          if (!landed && o === 'sys_approval_request' && typeof data?.node_config_json === 'string' && data.node_config_json.includes('"__runsRead"')) {
+            landed = true;
+            // The kept reading is on its way to the row. Before it lands,
+            // another writer puts its notes on the same snapshot.
+            const [row] = await requestsOn('i_s6');
+            await original('sys_approval_request', {
+              id: row.id,
+              node_config_json: JSON.stringify({
+                ...JSON.parse(String(row.node_config_json)),
+                __laterStepNotOpened: { node: 'second', at: new Date().toISOString(), reason: 'no approver' },
+                __strandedContinuation: { decision: 'approve' },
+              }),
+            }, { context: SYS });
+          }
+          return original(o, data, options);
+        };
+        await decide('i_s6', 'approve', 'approver');
+        expect(landed, 'the door kept what it read').toBe(true);
+        const [row] = await requestsOn('i_s6');
+        const snapshot = JSON.parse(String(row.node_config_json));
+        expect(snapshot.__laterStepNotOpened?.node, 'the note that a later step could not open').toBe('second');
+        expect(snapshot.__strandedContinuation, 'the journal of a failed resume').toEqual({ decision: 'approve' });
+        expect(snapshot.__runsRead?.ended, 'and the reading is kept beside them').toContain(String(row.flow_run_id));
+      });
+
+      it('[S8] a refused outcome at a last step that was placed sends no notice that the flow did not go on; the pass on which the write lands sends it', async () => {
+        await start('two_step', 'crm_invoice', 'i_s8');
+        await decide('i_s8', 'approve', 'approver');
+        await settle(withoutResume(() => decide('i_s8', 'approve', 'approver2')));
+        await age('i_s8');
+        let refuse = true;
+        refuseApproved(() => refuse);
+        notices.length = 0;
+
+        expect((await svc.reconcileMarkedApprovals()).judged).toEqual({ finished: 1 });
+        expect(await field('crm_invoice', 'i_s8'), 'the write was refused').toBe('pending');
+        expect(await marks('i_s8')).toEqual([false, true]);
+        expect(notified('approval.status_mirror_refused'), 'the refusal is told').toEqual([['org_admin']]);
+        expect(notified('approval.flow_not_continued'), 'no outcome, no notice').toEqual([]);
+
+        refuse = false;
+        expect((await svc.reconcileMarkedApprovals()).judged).toEqual({ finished: 1 });
+        expect(await field('crm_invoice', 'i_s8')).toBe('approved');
+        expect(await marks('i_s8')).toEqual([false, false]);
+        expect(notified('approval.flow_not_continued'), 'with the outcome').toEqual([['org_admin']]);
+      });
+
+      it('[N9] where nothing was held back, a placed approval leaves a line in the log; nothing is written, told or cancelled', async () => {
+        await start('two_step', 'crm_ticket', 't_n9');
+        await settle(withoutResume(() => decide('t_n9', 'approve', 'approver')));
+        const [first] = await requestsOn('t_n9');
+        await age('t_n9');
+        infos.length = 0;
+        notices.length = 0;
+        const writes = recordWrites('crm_ticket');
+        expect((await svc.reconcileMarkedApprovals()).judged).toEqual({ ended: 1 });
+        expect(await marks('t_n9')).toEqual([false]);
+        expect(writes).toEqual([]);
+        expect(notices).toEqual([]);
+        expect(await statusOf(first.flow_run_id), 'the pause is left').toBe('paused');
+        expect(infos.filter((m) => m.includes('crm_ticket/t_n9')), 'what the reconciler concluded is in the log').toHaveLength(1);
+      });
     });
   });
 });
