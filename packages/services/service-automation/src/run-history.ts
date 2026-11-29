@@ -317,7 +317,7 @@ export function suspendedRunToLogEntry(run: SuspendedRun): ExecutionLogEntry {
 }
 
 /** The body of {@link AutomationEngine.getRun}, moved unedited; that method's docblock is its contract. */
-export async function getRun(this: Pick<RunHistoryHost, 'executionLogs' | 'store' | 'runRecordToLogEntry' | 'logger' | 'suspendedRunToLogEntry'>, runId: string): Promise<ExecutionLogEntry | null> {
+export async function getRun(this: Pick<RunHistoryHost, 'executionLogs' | 'store' | 'runRecordToLogEntry' | 'logger' | 'suspendedRunToLogEntry'>, runId: string, options?: { strict?: boolean }): Promise<ExecutionLogEntry | null> {
     // LAST entry wins, not the first: a run that pauses and later finishes
     // records TWO entries under the same run id ('paused', then
     // 'completed'/'failed'/'cancelled'). Scanning forwards returned the stale
@@ -358,6 +358,9 @@ export async function getRun(this: Pick<RunHistoryHost, 'executionLogs' | 'store
                     `in this record's meta.`,
                 describeThrownForLog(err),
             );
+            // [ADR-0162 Execution item 8] A strict read is one a caller decides
+            // on: the store's failure is its answer, not "no such run".
+            if (options?.strict) throw err;
         }
     }
     // [#8050] …and the PAUSED fallback, so run-detail and `listRuns` answer
@@ -390,6 +393,7 @@ export async function getRun(this: Pick<RunHistoryHost, 'executionLogs' | 'store
                     `this record's meta.`,
                 describeThrownForLog(err),
             );
+            if (options?.strict) throw err;
         }
     }
     return null;

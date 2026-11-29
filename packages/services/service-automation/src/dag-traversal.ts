@@ -104,6 +104,19 @@ export function runUserOf(context: AutomationContext | undefined): EvalUserParse
 }
 
 /**
+ * [ADR-0162 Execution item 8] The child runs a step started
+ * (`NodeExecutionResult.childRunIds`), copied onto the step: the non-empty
+ * strings only, the member omitted where none is left. Total, never throwing,
+ * for the reason {@link stepAdvisoriesOf} gives.
+ */
+function stepChildRunsOf(result: NodeExecutionResult): { childRunIds?: string[] } {
+    const raw: unknown = result.childRunIds;
+    if (!Array.isArray(raw)) return {};
+    const ids = raw.filter((id): id is string => typeof id === 'string' && id.length > 0);
+    return ids.length > 0 ? { childRunIds: ids } : {};
+}
+
+/**
  * The step-log copy of an executor's advisory members, in exactly the shape
  * `ExecutionStepLogSchema` declares for them. The step is persisted with the
  * run and served verbatim by the run-history routes, so what reaches it is
@@ -121,19 +134,6 @@ export function runUserOf(context: AutomationContext | undefined): EvalUserParse
  * nothing well-typed left is omitted, never `[]`. Total, never throwing: it
  * runs inside the step's `try`, where a throw would read as a node failure.
  */
-/**
- * [ADR-0162 Execution item 8] The child runs a step started
- * (`NodeExecutionResult.childRunIds`), copied onto the step: the non-empty
- * strings only, the member omitted where none is left. Total, never throwing,
- * for the reason {@link stepAdvisoriesOf} gives.
- */
-function stepChildRunsOf(result: NodeExecutionResult): { childRunIds?: string[] } {
-    const raw: unknown = result.childRunIds;
-    if (!Array.isArray(raw)) return {};
-    const ids = raw.filter((id): id is string => typeof id === 'string' && id.length > 0);
-    return ids.length > 0 ? { childRunIds: ids } : {};
-}
-
 function stepAdvisoriesOf(result: NodeExecutionResult): { warnings?: string[]; droppedFields?: DroppedFieldsEvent[] } {
     const out: { warnings?: string[]; droppedFields?: DroppedFieldsEvent[] } = {};
     const rawWarnings: unknown = result.warnings;
@@ -1418,7 +1418,6 @@ export async function executeWithoutRetry(
     const runId = this.nextRunId();
     const startedAt = new Date().toISOString();
     const steps: StepLogEntry[] = [];
-    this.noteRunStarted(context, runId);
 
     // ADR-0049 / #1888 — establish the run's effective execution identity
     // from flow.runAs (see execute() / resolveRunContext); threaded below.
@@ -1454,6 +1453,10 @@ export async function executeWithoutRetry(
             this.logger.debug(`Flow '${flowName}' skipped: start condition not met`);
             return { success: true, output: { skipped: true, reason: 'condition_not_met' }, flowLabel: flow.label };
         }
+        // [ADR-0162 Execution item 8] Past the gate this attempt is a run
+        // that leaves a history row; the skip above records none, so it
+        // names no run ({@link AutomationEngine.runStartedFor}).
+        this.noteRunStarted(context, runId);
 
         // [#9889] The SAME definition-level guard attempt 1 runs under —
         // the sixth instance of this method drifting from `execute()`

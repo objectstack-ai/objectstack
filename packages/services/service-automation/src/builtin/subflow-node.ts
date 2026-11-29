@@ -123,10 +123,12 @@ export function registerSubflowNode(engine: AutomationEngine, ctx: PluginContext
       delete childContext.saveNotice;
 
       const child = await engine.execute(flowName, childContext);
-      // [ADR-0162 Execution item 8] The child run, on every exit below: the
-      // engine copies it onto this node's step (`childRunIds`).
+      // [ADR-0162 Execution item 8] The child run, on every exit below that
+      // has one: the engine copies it onto this node's step (`childRunIds`).
       // A child that ended inside the call answers no `runId`: the engine
-      // names the run it started for this context.
+      // names the run it started for this context. A child that started no
+      // run (missing, disabled, skipped by its start condition) and a pause
+      // with no run id name none.
       const childRunId = child.runId ?? engine.runStartedFor(childContext);
       const childRuns = childRunId ? { childRunIds: [String(childRunId)] } : {};
 

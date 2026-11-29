@@ -219,6 +219,8 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
       // [ADR-0162 Execution item 8] The item runs THIS entry started, in order,
       // on every exit: the engine copies them onto this entry's step
       // (`childRunIds`), where a reader of the parent's log finds each one.
+      // An item that started no run, and an item paused with no run id, add
+      // none.
       const startedRuns: string[] = [];
       const rolledRuns = (): { childRunIds?: string[] } => (startedRuns.length > 0 ? { childRunIds: [...startedRuns] } : {});
       const rolledDrops = () => {

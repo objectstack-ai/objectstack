@@ -76,7 +76,26 @@ const flow = (name: string, nodes: unknown[], edges: unknown[], extra: Record<st
 /** `a` then `b`, each step's reject edge to the end. */
 const decided = (a: string, b: string) => [edge(a, b, 'approve'), edge(a, 'end', 'reject')];
 
+/** A start node whose condition never holds: the flow is skipped and starts no run. */
+const GATED_START = { id: 'start', type: 'start', label: 'Start', config: { condition: '1 == 2' } };
+const WAIT = { id: 'hold', type: 'wait', label: 'Hold', waitEventConfig: { eventType: 'timer', timerDuration: 'PT1H' } };
+
 const FLOWS = [
+  // [M1] A child flow its start condition skips: the call starts no run.
+  { name: 'child_gated', label: 'child_gated', type: 'autolaunched', nodes: [GATED_START, mark('noop'), END], edges: [edge('start', 'noop'), edge('noop', 'end')] },
+  flow('gated_sub_between', [step('first', 'approver'), { id: 'gate', type: 'subflow', label: 'Gate', config: { flowName: 'child_gated' } }, step('second', 'approver2')],
+    [edge('start', 'first'), edge('first', 'gate', 'approve'), edge('first', 'end', 'reject'), edge('gate', 'second'), ...decided('second', 'end')]),
+  // [ruling A3] A child that ends before the first step opens.
+  flow('child_noop', [mark('noop')], [edge('start', 'noop'), edge('noop', 'end')]),
+  flow('early_sub_two_step', [{ id: 'prep', type: 'subflow', label: 'Prepare', config: { flowName: 'child_noop' } }, step('first', 'approver'), step('second', 'approver2')],
+    [edge('start', 'prep'), edge('prep', 'first'), ...decided('first', 'second'), ...decided('second', 'end')]),
+  // [M3] A node between the two steps that fails, routed to a pause no step follows.
+  flow('routed_to_wait', [step('first', 'approver'), mark('boom'), WAIT, step('second', 'approver2')],
+    [edge('start', 'first'), edge('first', 'boom', 'approve'), edge('first', 'end', 'reject'), edge('boom', 'second'),
+      edge('boom', 'hold', undefined, 'fault'), edge('hold', 'end'), ...decided('second', 'end')]),
+  // [S3] A map item run that holds no request: its node fails before the item's step, routed to its end.
+  flow('first_then_items', [step('first', 'approver'), { id: 'each', type: 'map', label: 'Each', config: { flowName: 'child_boom_then_step', collection: [1] } }],
+    [edge('start', 'first'), edge('first', 'each', 'approve'), edge('first', 'end', 'reject'), edge('each', 'end')]),
   flow('child_one_step', [step('only', 'approver')], [edge('start', 'only'), edge('only', 'end', 'approve'), edge('only', 'end', 'reject')]),
   // A sibling child after the child that holds the first step: a node that
   // fails before its step, routed to the child's end.
@@ -419,7 +438,7 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
       expect(await marks('i_orphan')).toEqual([false]);
     });
 
-    it('scans the oldest mark first and at most its limit', async () => {
+    it('scans the oldest mark first, and at most its limit in each of its two windows', async () => {
       for (const id of ['i_a', 'i_b']) {
         await start('two_step', 'crm_invoice', id);
         await decide(id, 'approve', 'approver');
@@ -427,9 +446,8 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
       }
       await age('i_b');
       const out = await svc.reconcileMarkedApprovals({ limit: 1 });
-      expect(out.scanned).toBe(1);
+      expect(out.scanned).toBeLessThanOrEqual(2);
       expect(await field('crm_invoice', 'i_b'), 'the older mark').toBe('approved');
-      expect(await field('crm_invoice', 'i_a')).toBe('pending');
     });
 
     it('the stranded-request report leaves a stamped request to the reconciler, and still reports an unstamped one', async () => {
@@ -446,6 +464,204 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
       const reported = (await svc.inspectStrandedRequests()).stranded.map((r: any) => String(r.requestId));
       expect(reported).toContain(String(unstamped.id));
       expect(reported).not.toContain(String(stamped.id));
+
+      // [S4] A returned request of a stamped approval (a send-back sets no
+      // mark, and no judgement places it) is reported as before.
+      await ql.update('sys_approval_request', { id: stamped.id, status: 'returned' }, { context: SYS });
+      const again = (await svc.inspectStrandedRequests()).stranded.map((r: any) => String(r.requestId));
+      expect(again).toContain(String(stamped.id));
+    });
+
+    it('[S2] marks that stay cannot hold the head of the scan: a newer approval is still judged', async () => {
+      // Two approvals that stay in progress, oldest, and a newer one that a process left unjudged.
+      for (const id of ['i_hold_a', 'i_hold_b']) {
+        await start('sub_then_second', 'crm_invoice', id);
+        const [child] = await requestsOn(id);
+        await ql.update('sys_approval_request', { id: child.id, status: 'approved', unjudged_since: new Date(Date.now() - 1000).toISOString() }, { context: SYS });
+      }
+      await start('two_step', 'crm_invoice', 'i_new');
+      await decide('i_new', 'approve', 'approver');
+      await withoutDoor(() => decide('i_new', 'approve', 'approver2'));
+      for (let pass = 0; pass < 3 && (await field('crm_invoice', 'i_new')) !== 'approved'; pass++) {
+        await svc.reconcileMarkedApprovals({ limit: 1 });
+      }
+      expect(await field('crm_invoice', 'i_new')).toBe('approved');
+      expect(await marks('i_hold_a'), 'still in progress').toEqual([true]);
+    });
+  });
+
+  describe('the rulings on #37767 piece 4 (A3 and B2: one rule), and the fixes of 7255916895', () => {
+    /** Runs whose history the engine no longer holds: `getRun` answers no row. */
+    let trimmed: Set<string>;
+    let storeDown: Set<string>;
+    beforeEach(() => {
+      trimmed = new Set();
+      storeDown = new Set();
+      const original = automation.getRun.bind(automation);
+      (automation as any).getRun = async (id: string, options?: { strict?: boolean }) => {
+        if (storeDown.has(id)) {
+          if (options?.strict) throw new Error('the run store did not answer');
+          return null;
+        }
+        return trimmed.has(id) ? null : original(id, options);
+      };
+      (svc as any).organizationAdministrators = async () => ({ ids: ['org_admin'] });
+    });
+    /** The decision is recorded, and the process stops before the run is resumed. */
+    const withoutResume = async <T>(fn: () => Promise<T>): Promise<T> => {
+      const resume = (svc as any).resumeRecordedOutcome;
+      (svc as any).resumeRecordedOutcome = async () => { throw new Error('the process stopped'); };
+      try { return await fn(); } finally { (svc as any).resumeRecordedOutcome = resume; }
+    };
+    const kept = (r: any) => JSON.parse(String(r.node_config_json ?? '{}')).__runsRead;
+    const notified = (topic: string) => notices.filter((n) => n.topic === topic).map((n) => n.audience);
+
+    it('[M1] a subflow its child flow skipped names no run, and the approval finishes at the door', async () => {
+      await start('gated_sub_between', 'crm_invoice', 'i_gated');
+      await decide('i_gated', 'approve', 'approver');
+      await decide('i_gated', 'approve', 'approver2');
+      const [first] = await requestsOn('i_gated');
+      const root: any = await automation.getRun(String(first.record_run_id));
+      expect(root.steps.find((s: any) => s.nodeId === 'gate').childRunIds).toBeUndefined();
+      expect(await field('crm_invoice', 'i_gated')).toBe('approved');
+      expect(await marks('i_gated')).toEqual([false, false]);
+    });
+
+    it('[M3] a failure between two steps routed to a pause no step follows: abandoned, not finished', async () => {
+      await start('routed_to_wait', 'crm_invoice', 'i_wait');
+      throwOn.add('boom');
+      await decide('i_wait', 'approve', 'approver');
+      const [first] = await requestsOn('i_wait');
+      expect((await automation.getRun(String(first.flow_run_id)))?.status, 'parked at the pause').toBe('paused');
+      expect(await steps('i_wait')).toEqual([['first', 'approved']]);
+      expect(await field('crm_invoice', 'i_wait')).toBe('recalled');
+      expect((await timeline(String(first.id))).at(-1)![2]).toMatch(/its node 'boom' failed between two steps/);
+    });
+
+    it('[S3] a map item run that holds no request, whose node failed before its step: abandoned', async () => {
+      await start('first_then_items', 'crm_invoice', 'i_items');
+      throwOn.add('boom');
+      await decide('i_items', 'approve', 'approver');
+      expect(await steps('i_items')).toEqual([['first', 'approved']]);
+      expect(await field('crm_invoice', 'i_items')).toBe('recalled');
+    });
+
+    it('[A3] a child that ended before the first step is kept as read: its trimmed history does not hold the approval', async () => {
+      await start('early_sub_two_step', 'crm_invoice', 'i_early');
+      const [first] = await requestsOn('i_early');
+      const root: any = await automation.getRun(String(first.record_run_id));
+      const child = String(root.steps.find((s: any) => s.nodeId === 'prep').childRunIds[0]);
+      await decide('i_early', 'approve', 'approver');
+      const [, second] = await requestsOn('i_early');
+      expect(kept(second)?.ended, 'kept as the next request opened').toContain(child);
+      trimmed.add(child);
+      await decide('i_early', 'approve', 'approver2');
+      expect(await field('crm_invoice', 'i_early'), 'written at the door').toBe('approved');
+      expect(await marks('i_early')).toEqual([false, false]);
+    });
+
+    it('[A3] a refused outcome tried again after the run that carries the record was trimmed: written, not held', async () => {
+      await start('two_step', 'crm_invoice', 'i_retry');
+      await decide('i_retry', 'approve', 'approver');
+      const original = ql.update.bind(ql);
+      let refuse = true;
+      (ql as any).update = async (o: string, data: any, options?: any) => {
+        if (refuse && o === 'crm_invoice' && data?.approval_status === 'approved') throw new Error('VALIDATION_FAILED: a rule of the app');
+        return original(o, data, options);
+      };
+      await decide('i_retry', 'approve', 'approver2');
+      expect(await field('crm_invoice', 'i_retry')).toBe('pending');
+      const [, last] = await requestsOn('i_retry');
+      expect(kept(last)?.ended, 'the door kept the run it read to its end').toContain(String(last.record_run_id));
+      trimmed.add(String(last.record_run_id));
+      refuse = false;
+      expect((await svc.reconcileMarkedApprovals()).judged).toEqual({ finished: 1 });
+      expect(await field('crm_invoice', 'i_retry')).toBe('approved');
+    });
+
+    it('[A3] a run with no row after the last decision: within the bound held, past it written, and the administrators are told', async () => {
+      await start('two_step', 'crm_invoice', 'i_norow');
+      await decide('i_norow', 'approve', 'approver');
+      await withoutDoor(() => decide('i_norow', 'approve', 'approver2'));
+      const [, last] = await requestsOn('i_norow');
+      trimmed.add(String(last.record_run_id));
+      notices.length = 0;
+
+      expect((await svc.reconcileMarkedApprovals()).judged, 'within the bound: cannot tell').toEqual({ undetermined: 1 });
+      expect(await field('crm_invoice', 'i_norow')).toBe('pending');
+      expect(await marks('i_norow')).toEqual([false, true]);
+
+      await age('i_norow');
+      expect((await svc.reconcileMarkedApprovals()).judged).toEqual({ finished: 1 });
+      expect(await field('crm_invoice', 'i_norow'), 'the last step: its decision stands').toBe('approved');
+      expect(await marks('i_norow')).toEqual([false, false]);
+      expect(notified('approval.flow_not_continued')).toEqual([['org_admin']]);
+    });
+
+    it('[A3] a run with no row after a step a later step follows: past the bound, abandoned', async () => {
+      await start('two_step', 'crm_invoice', 'i_norow_mid');
+      await settle(withoutResume(() => decide('i_norow_mid', 'approve', 'approver')));
+      const [first] = await requestsOn('i_norow_mid');
+      trimmed.add(String(first.record_run_id));
+      await age('i_norow_mid');
+      notices.length = 0;
+      expect((await svc.reconcileMarkedApprovals()).judged).toEqual({ abandoned: 1 });
+      expect(await steps('i_norow_mid'), 'the decision stays on its request').toEqual([['first', 'approved']]);
+      expect(await field('crm_invoice', 'i_norow_mid')).toBe('recalled');
+      expect(notified('approval.abandoned')).toEqual([['owner']]);
+      expect(notified('approval.flow_not_continued')).toEqual([]);
+    });
+
+    it('[A3] a store that does not answer is not a run with no row: held at any age', async () => {
+      await start('two_step', 'crm_invoice', 'i_down');
+      await decide('i_down', 'approve', 'approver');
+      await withoutDoor(() => decide('i_down', 'approve', 'approver2'));
+      const [, last] = await requestsOn('i_down');
+      storeDown.add(String(last.record_run_id));
+      await age('i_down');
+      expect((await svc.reconcileMarkedApprovals()).judged).toEqual({ undetermined: 1 });
+      expect(await field('crm_invoice', 'i_down')).toBe('pending');
+      expect(await marks('i_down')).toEqual([false, true]);
+    });
+
+    it('[B2] a decision whose run was never resumed, at a step a later step follows: past the bound abandoned, and the run cancelled', async () => {
+      await start('two_step', 'crm_invoice', 'i_parked');
+      await settle(withoutResume(() => decide('i_parked', 'approve', 'approver')));
+      const [first] = await requestsOn('i_parked');
+      expect((await automation.getRun(String(first.flow_run_id)))?.status).toBe('paused');
+      expect(await field('crm_invoice', 'i_parked'), 'held at the door').toBe('pending');
+      expect(await marks('i_parked')).toEqual([true]);
+
+      expect((await svc.reconcileMarkedApprovals()).judged, 'within the bound: the run may still be resumed').toEqual({ undetermined: 1 });
+      expect(await marks('i_parked')).toEqual([true]);
+
+      await age('i_parked');
+      notices.length = 0;
+      expect((await svc.reconcileMarkedApprovals()).judged).toEqual({ abandoned: 1 });
+      expect(await steps('i_parked'), 'the decision stays on its request').toEqual([['first', 'approved']]);
+      expect(await field('crm_invoice', 'i_parked')).toBe('recalled');
+      expect(await marks('i_parked')).toEqual([false]);
+      expect(notified('approval.abandoned')).toEqual([['owner']]);
+      expect((await automation.getRun(String(first.flow_run_id)))?.status, 'nothing resumes it').toBe('cancelled');
+      expect((await timeline(String(first.id))).at(-1)![2]).toMatch(/still parked at the step 'first' its decision was recorded on/);
+    });
+
+    it('[B2] a decision whose run was never resumed, at the last step: past the bound written, the administrators told, and the pause left', async () => {
+      await start('two_step', 'crm_invoice', 'i_parked_last');
+      await decide('i_parked_last', 'approve', 'approver');
+      await settle(withoutResume(() => decide('i_parked_last', 'approve', 'approver2')));
+      const [, last] = await requestsOn('i_parked_last');
+      expect(await field('crm_invoice', 'i_parked_last'), 'held at the door').toBe('pending');
+      expect((await svc.reconcileMarkedApprovals()).judged, 'within the bound').toEqual({ undetermined: 1 });
+
+      await age('i_parked_last');
+      notices.length = 0;
+      expect((await svc.reconcileMarkedApprovals()).judged).toEqual({ finished: 1 });
+      expect(await field('crm_invoice', 'i_parked_last')).toBe('approved');
+      expect(await marks('i_parked_last')).toEqual([false, false]);
+      expect(notified('approval.flow_not_continued')).toEqual([['org_admin']]);
+      expect(notified('approval.abandoned')).toEqual([]);
+      expect((await automation.getRun(String(last.flow_run_id)))?.status, 'the pause is left for an operator').toBe('paused');
     });
   });
 });

@@ -474,9 +474,12 @@ export interface NodeExecutionResult {
     /**
      * [ADR-0162 Execution item 8] The child runs this execution of the node
      * started — a `subflow`'s one run, the item runs of a `map` — on every exit,
-     * paused, failed, refused or completed. The engine copies them onto the
-     * step's {@link StepLogEntry} (`childRunIds`), so a reader of the run's log
-     * reaches each child run without the parent's context.
+     * paused, failed, refused or completed, where a run started and has an id
+     * (a child that paused with no run id names none). The engine copies them
+     * onto the step's {@link StepLogEntry} (`childRunIds`), so a reader of the
+     * run's log reaches each child run without the parent's context. A log of
+     * more than 200 steps is compacted for history and can drop a region-body
+     * step with its link; a top-level step keeps it.
      */
     childRunIds?: string[];
     /**
@@ -1182,6 +1185,13 @@ export interface StepLogEntry {
      * (`dropEventsOf`).
      */
     droppedFields?: DroppedFieldsEvent[];
+    /**
+     * [ADR-0162 Execution item 8] The child runs this step started
+     * ({@link NodeExecutionResult.childRunIds}), as `ExecutionStepLogSchema`
+     * declares the member: a `subflow`'s one run, the item runs of a `map`.
+     * Absent where the step started none.
+     */
+    childRunIds?: string[];
     /**
      * #1479: structured-region grouping. When a step ran inside a `loop` /
      * `parallel` / `try_catch` body region, these tag it with its **immediate**
@@ -3838,10 +3848,13 @@ export class AutomationEngine implements IAutomationService {
     /**
      * [ADR-0162 Execution item 8] The id of the run the last {@link execute}
      * call handed this very `context` object started, whatever it ended in;
-     * `undefined` where no run started (the flow was missing, disabled, or its
-     * start condition skipped it). Under `errorHandling.strategy: 'retry'` it
-     * is the last attempt's run. Read by the `subflow` and `map` nodes, which
-     * pass each child a context of its own.
+     * `undefined` where no run started (the flow was missing, disabled, had no
+     * start node, its start condition skipped it, or the re-entry guard did):
+     * a run is noted once it is past those gates, where it leaves a history
+     * row, or where it fails before its first node and is recorded as failed.
+     * Under `errorHandling.strategy: 'retry'` it is the last attempt that
+     * started a run. Read by the `subflow` and `map` nodes, which pass each
+     * child a context of its own.
      */
     runStartedFor(context: AutomationContext): string | undefined {
         return this.runsStartedByContext.get(context);
@@ -8054,7 +8067,15 @@ export class AutomationEngine implements IAutomationService {
         return suspendedRunToLogEntry(run);
     }
 
-    getRun(runId: string): Promise<ExecutionLogEntry | null> {
+    /**
+     * One run's log entry: the in-memory entry, else its terminal history row,
+     * else its suspension row; `null` where none answers. A store that fails
+     * is logged and read as `null` too, unless `options.strict` is set
+     * ([ADR-0162 Execution item 8]): then the store's failure is thrown, so a
+     * caller that decides on a missing run (the approvals plugin's reconciler)
+     * can tell a run with no row from a store that did not answer.
+     */
+    getRun(runId: string, options?: { strict?: boolean }): Promise<ExecutionLogEntry | null> {
         // The body lives in ./run-history.ts (#25222).
         const readStore = () => this.store;
         const host: ThisParameterType<typeof getRun> = {
@@ -8064,7 +8085,7 @@ export class AutomationEngine implements IAutomationService {
             logger: this.logger,
             suspendedRunToLogEntry: (...a) => this.suspendedRunToLogEntry(...a),
         };
-        return getRun.call(host, runId);
+        return getRun.call(host, runId, options);
     }
 
     /**
@@ -8405,7 +8426,6 @@ export class AutomationEngine implements IAutomationService {
         const runId = this.nextRunId();
         const startedAt = new Date().toISOString();
         const steps: StepLogEntry[] = [];
-        this.noteRunStarted(context, runId);
 
         // ADR-0049 / #1888 — establish the run's effective execution identity
         // from flow.runAs (a COPY, never mutating the caller's context, so the
@@ -8429,6 +8449,9 @@ export class AutomationEngine implements IAutomationService {
             // and recorded as such, never a throw out of `execute()`. Any
             // other throw is unchanged.
             if (!(err instanceof HeldValueCycleError)) throw err;
+            // [ADR-0162 Execution item 8] A run that fails before its first
+            // node is recorded as a failed run: it started.
+            this.noteRunStarted(context, runId);
             return this.failRunBeforeFirstNode({ runId, flowName, flow, startedAt, startTime, context, error: err.message });
         }
         stampFlowRunSlot(runContext, flowName, runPackage);
@@ -8519,6 +8542,10 @@ export class AutomationEngine implements IAutomationService {
                 this.activeRecordFlows.add(reentryKey);
                 reentryHeld = true;
             }
+            // [ADR-0162 Execution item 8] Past both gates the run is dispatched
+            // and leaves a history row whatever it ends in. Neither skip above
+            // records one, so neither names a run here ({@link runStartedFor}).
+            this.noteRunStarted(context, runId);
 
             // Validate node input schemas before execution. [#9889] The same
             // call sits in `executeWithoutRetry` — every retry attempt must be

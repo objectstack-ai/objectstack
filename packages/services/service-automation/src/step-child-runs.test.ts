@@ -18,6 +18,8 @@ import {
     registerLogicNodes,
 } from './builtin/index.js';
 import type { AutomationContext } from '@objectstack/spec/contracts';
+import type { ExecutionStepLog } from '@objectstack/spec/automation';
+import type { StepLogEntry } from './engine.js';
 import { withLoaderSetFromPull } from './loader-set.test-support.js';
 
 function createTestLogger(): any {
@@ -52,6 +54,15 @@ function chain(name: string, nodes: Node[]) {
 }
 const sub = (flowName: string, id = 'call'): Node => ({ id, type: 'subflow', label: 'Call', config: { flowName } });
 const map = (flowName: string, items: unknown[], id = 'each'): Node => ({ id, type: 'map', label: 'Each', config: { flowName, collection: items } });
+
+// Type-level pin: the engine's exported step type declares the member the
+// spec's step log declares, with the same type, so `getRun`'s answer is typed
+// as the schema says. Compiled by the package's typecheck, invisible to vitest.
+type Eq<A, B> = (<G>() => G extends A ? 1 : 2) extends <G>() => G extends B ? 1 : 2 ? true : false;
+type Assert<T extends true> = T;
+export type _ChildRunIdsInStep = Assert<
+    Eq<Pick<StepLogEntry, 'childRunIds'>, Pick<ExecutionStepLog, 'childRunIds'>>
+>;
 
 const stepOf = async (engine: AutomationEngine, runId: string, nodeId: string) =>
     ((await engine.getRun(runId)) as any)?.steps?.filter((s: any) => s.nodeId === nodeId) ?? [];
@@ -108,5 +119,25 @@ describe('[ADR-0162 item 8] a delegating step records the child runs it started'
         const out: any = await engine.execute('missing', context);
         expect(out.success).toBe(false);
         expect(engine.runStartedFor(context)).toBeUndefined();
+    });
+
+    it('no run started: a child its start condition skips is named by no step and by runStartedFor', async () => {
+        const engine = rig();
+        const gated = chain('child', [NOOP]) as any;
+        gated.nodes = gated.nodes.map((n: Node) => (n.type === 'start' ? { ...n, config: { condition: '1 == 2' } } : n));
+        engine.registerFlow('child', gated);
+        engine.registerFlow('parent', chain('parent', [sub('child')]) as any);
+
+        const direct = {} as AutomationContext;
+        const skipped: any = await engine.execute('child', direct);
+        expect(skipped.output).toEqual({ skipped: true, reason: 'condition_not_met' });
+        expect(engine.runStartedFor(direct), 'a skipped start leaves no history row, so it names no run').toBeUndefined();
+
+        const context = {} as AutomationContext;
+        const out: any = await engine.execute('parent', context);
+        expect(out.success).toBe(true);
+        const [step] = await stepOf(engine, engine.runStartedFor(context)!, 'call');
+        expect(step.status).toBe('success');
+        expect(step.childRunIds, 'the call started no run').toBeUndefined();
     });
 });
