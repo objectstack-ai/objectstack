@@ -155,6 +155,173 @@ function refuseDocumentByOutsideMetadataFields(
 }
 
 /**
+ * The most units one `boost` entry of `source.affinity` lets a matching hit
+ * pass ({@link KnowledgeAffinityEntrySchema}`.places`). It is the most hits one
+ * `search_knowledge` answer carries (that tool's `topK` bound): a match passes
+ * at most one whole answer's worth of hits, so a boost brings a match into an
+ * answer from at most one answer's length below it, and it never becomes
+ * "matches first", which is what `nearest` is for.
+ */
+export const KNOWLEDGE_AFFINITY_MAX_PLACES = 20;
+
+/** The prescription for `mode: 'filter'` (ADR-0161, the dated note of 2026-11-29 under K1). */
+const AFFINITY_NO_FILTER =
+  '`knowledge_source.source.affinity[].mode` is `boost` or `nearest`: there is no `filter` mode, because an '
+  + 'affinity entry only re-orders the hits a caller may already read. Narrowing what a search reads is the search '
+  + 'scope (the `scope` of a search), and who may read a record is sharing. Write `mode: \'boost\'` with `places` to '
+  + 'lift the matching hits, or `mode: \'nearest\'` to put the caller\'s own business unit first.';
+
+/** The facts about the caller an affinity entry may read: a closed list (ADR-0161, the dated note of 2026-11-29). */
+export const KnowledgeAffinityCallerSchema = lazySchema(() => z.enum(['user', 'business_unit'], {
+  error: (issue) => (typeof issue.input === 'string'
+    ? `\`knowledge_source.source.affinity[].caller\` names '${issue.input}', which is not a fact the platform resolves `
+      + 'about the caller. Write `caller: \'user\'` (the caller\'s user id, for a field that points at sys_user) or '
+      + '`caller: \'business_unit\'` (the caller\'s primary business unit, then each parent up to the root, for a field '
+      + 'that points at sys_business_unit).'
+    : undefined),
+}));
+
+/** How an affinity entry re-orders: `boost` lifts a match by `places`, `nearest` tiers by the unit chain. */
+export const KnowledgeAffinityModeSchema = lazySchema(() => z.enum(['boost', 'nearest'], {
+  error: (issue) => (issue.input === 'filter'
+    ? AFFINITY_NO_FILTER
+    : typeof issue.input === 'string'
+      ? `\`knowledge_source.source.affinity[].mode\` is \`boost\` or \`nearest\`, got '${issue.input}'. `
+        + 'Write `mode: \'boost\'` with `places`, or `mode: \'nearest\'`.'
+      : undefined),
+}));
+
+/**
+ * `places` is a `boost` entry's and only a `boost` entry's, and `nearest`
+ * reads the business-unit chain, so it takes `caller: 'business_unit'`.
+ */
+function refuseAffinityEntryShape(
+  value: { mode?: string; caller?: string; places?: number },
+  ctx: z.RefinementCtx,
+): void {
+  if (value.mode === 'boost' && value.places === undefined) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['places'],
+      message:
+        'A `boost` entry of `knowledge_source.source.affinity` takes `places`: how many hits that match nothing a '
+        + `matching hit may pass. Write a whole number from 1 to ${KNOWLEDGE_AFFINITY_MAX_PLACES}, for example \`places: 3\`.`,
+    });
+  }
+  if (value.mode === 'nearest' && value.places !== undefined) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['places'],
+      message:
+        'A `nearest` entry of `knowledge_source.source.affinity` takes no `places`: it puts the hits of the caller\'s own '
+        + 'business unit first, then those of each parent unit in order, then every other hit. Remove `places`, or write '
+        + '`mode: \'boost\'` to lift matching hits by a number of places.',
+    });
+  }
+  if (value.mode === 'nearest' && value.caller !== undefined && value.caller !== 'business_unit') {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['caller'],
+      message:
+        `A \`nearest\` entry of \`knowledge_source.source.affinity\` reads the caller's business-unit chain, so its \`caller\` is `
+        + `'business_unit', not '${value.caller}'. Write \`caller: 'business_unit'\` on a field that points at sys_business_unit, `
+        + 'or write `mode: \'boost\'` with `places` to lift the hits that match the caller\'s user.',
+    });
+  }
+}
+
+/**
+ * One entry of `source.affinity` (ADR-0161, the dated note of 2026-11-29 under
+ * K1): which field of the indexed object is compared with which fact about
+ * the caller, and how a match re-orders the hits.
+ */
+export const KnowledgeAffinityEntrySchema = lazySchema(() => strictObject(
+  {
+    surface: 'this affinity entry',
+    history: 'This shape is strict from birth — `affinity` had no earlier spelling, so an unknown key here was never accepted.',
+  },
+  {
+    /** A member of `source.metadataFields`: the entry reads the value the index stores beside each passage. */
+    field: z.string().min(1).describe('A field listed in metadataFields, compared with the caller fact'),
+    /**
+     * The fact about the caller: `user` (their user id; `field` points at
+     * `sys_user`) or `business_unit` (their primary business unit, then each
+     * parent up to the root; `field` points at `sys_business_unit`).
+     */
+    caller: KnowledgeAffinityCallerSchema.describe('The caller fact compared: user or business_unit'),
+    /** `boost` (lift a match by `places`) or `nearest` (tier by the unit chain; at most one per source). */
+    mode: KnowledgeAffinityModeSchema.describe('boost lifts a match by places; nearest puts the caller\'s own unit first, then its parents'),
+    /**
+     * A `boost` entry's lift: a matching hit passes at most this many hits of
+     * its tier that match nothing. A whole number from 1 to
+     * {@link KNOWLEDGE_AFFINITY_MAX_PLACES} (20, the most hits one
+     * `search_knowledge` answer carries). Refused on a `nearest` entry.
+     */
+    places: z.number({ error: () => `\`places\` is a whole number from 1 to ${KNOWLEDGE_AFFINITY_MAX_PLACES}.` })
+      .int({ error: () => `\`places\` is a whole number from 1 to ${KNOWLEDGE_AFFINITY_MAX_PLACES}, for example \`places: 3\`.` })
+      .min(1, { error: () => `\`places\` is a whole number from 1 to ${KNOWLEDGE_AFFINITY_MAX_PLACES}: a boost of no places lifts nothing. Write at least \`places: 1\`, or remove the entry.` })
+      .max(KNOWLEDGE_AFFINITY_MAX_PLACES, {
+        error: () => `\`places\` is at most ${KNOWLEDGE_AFFINITY_MAX_PLACES}, the most hits one search_knowledge answer carries: `
+          + 'a match already passes a whole answer\'s worth of hits at that number. Write a smaller number; to put the '
+          + 'caller\'s own business unit first, write a `nearest` entry instead.',
+      })
+      .optional()
+      .describe(`boost only: how many non-matching hits a match may pass, 1 to ${KNOWLEDGE_AFFINITY_MAX_PLACES}`),
+  },
+).superRefine(refuseAffinityEntryShape));
+
+/**
+ * The cross-key rules of `source.affinity`: each `field` is one of
+ * `source.metadataFields` (the entry reads the value the index stores beside
+ * each passage, and the index stores only the listed fields), and a source
+ * declares at most one `nearest`.
+ */
+function refuseAffinityOutsideMetadataFields(
+  value: { affinity?: Array<{ field?: string; mode?: string }>; metadataFields?: string[] },
+  ctx: z.RefinementCtx,
+): void {
+  const entries = value.affinity;
+  if (entries === undefined) return;
+  const listed = value.metadataFields ?? [];
+  let nearest = -1;
+  entries.forEach((entry, i) => {
+    if (typeof entry?.field === 'string' && entry.field !== '' && !listed.includes(entry.field)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['affinity', i, 'field'],
+        message:
+          `\`knowledge_source.source.affinity[${i}].field\` names '${entry.field}', which is not one of \`source.metadataFields\` `
+          + `(${listed.length === 0 ? 'the list is empty' : listed.map((f) => `'${f}'`).join(', ')}): an affinity entry `
+          + 'compares the value the index stores beside each passage, and the index stores only the listed fields, so no '
+          + `hit would ever match. Add '${entry.field}' to \`metadataFields\` (adding it rebuilds the index), or name a field listed there.`,
+      });
+    }
+    if (entry?.mode !== 'nearest') return;
+    if (nearest === -1) {
+      nearest = i;
+      return;
+    }
+    ctx.addIssue({
+      code: 'custom',
+      path: ['affinity', i, 'mode'],
+      message:
+        `\`knowledge_source.source.affinity\` declares a second \`nearest\` entry (entries ${nearest} and ${i}): a source `
+        + 'orders its hits by at most one business-unit chain. Keep one `nearest` entry, and write the other as '
+        + '`mode: \'boost\'` with `places`.',
+    });
+  });
+}
+
+/** Both cross-key rules of the object arm. */
+function refineObjectSource(
+  value: { documentBy?: string; metadataFields?: string[]; affinity?: Array<{ field?: string; mode?: string }> },
+  ctx: z.RefinementCtx,
+): void {
+  refuseDocumentByOutsideMetadataFields(value, ctx);
+  refuseAffinityOutsideMetadataFields(value, ctx);
+}
+
+/**
  * What a source indexes: the records of one object (ADR-0161 K4, "Referencing
  * objects"). `kind` keeps one arm; the `file` and `http` arms retired with
  * their four keys (K4, point 1).
@@ -257,8 +424,33 @@ export const ObjectKnowledgeSourceSchema = lazySchema(() => strictObject(
      */
     split: KnowledgeSplitSchema.optional()
       .describe('How the service cuts this object\'s documents into passages; omitted means recursive'),
+    /**
+     * [ADR-0161, the dated note of 2026-11-29 under K1] How this source's hits
+     * are ordered for the caller: each entry compares a field the source lists
+     * in {@link metadataFields} with a fact the platform resolves about the
+     * caller (`user`, or the `business_unit` chain), and a match moves the hit
+     * up. `nearest` puts the hits of the caller's own unit first, then those of
+     * each parent unit in order, then every other hit; `boost` lets a matching
+     * hit pass up to `places` hits that match nothing. Several entries add.
+     *
+     * It re-orders by position and never by score, and only this source's hits
+     * among the places they hold: a hit keeps the `score` its store answered,
+     * a hit of another source never moves, and no hit is dropped or admitted
+     * (narrowing is the search scope; who may read a record is sharing). The
+     * fact is never a tool argument or a value a client supplies. A source
+     * without the key is answered exactly as before. It enters neither the
+     * index fingerprint nor the recipe hash, so adding it rebuilds nothing;
+     * listing a new field in `metadataFields` for it does.
+     *
+     * Each `field` must be one of {@link metadataFields}, and at most one
+     * entry is `nearest`. Saving a source also refuses a `field` whose
+     * reference target is not the one its `caller` names (`sys_user` for
+     * `user`, `sys_business_unit` for `business_unit`).
+     */
+    affinity: z.array(KnowledgeAffinityEntrySchema).optional()
+      .describe('How this source\'s hits are ordered for the caller: boost (by places) or nearest (own business unit first), by position, never by score'),
   },
-).superRefine(refuseDocumentByOutsideMetadataFields));
+).superRefine(refineObjectSource));
 
 /**
  * Canonical KnowledgeSource — the one schema of the governed metadata type
@@ -385,3 +577,6 @@ export type ObjectKnowledgeSource = z.input<typeof ObjectKnowledgeSourceSchema>;
 export type KnowledgeSource = z.input<typeof KnowledgeSourceSchema>;
 /** Post-parse shape of {@link KnowledgeSource} — defaults applied (ADR-0122). */
 export type KnowledgeSourceParsed = z.infer<typeof KnowledgeSourceSchema>;
+export type KnowledgeAffinityCaller = z.input<typeof KnowledgeAffinityCallerSchema>;
+export type KnowledgeAffinityMode = z.input<typeof KnowledgeAffinityModeSchema>;
+export type KnowledgeAffinityEntry = z.input<typeof KnowledgeAffinityEntrySchema>;

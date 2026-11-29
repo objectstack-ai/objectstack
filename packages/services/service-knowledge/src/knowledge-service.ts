@@ -31,6 +31,7 @@ import { resolveInjectedSystemColumns } from '@objectstack/spec/data';
 import { createKnowledgeTools, documentUnitValueOf, refusal, type KnowledgeTools } from './knowledge-tools.js';
 import { resolveSplit, splitDocument, type ResolvedSplit } from './split/index.js';
 import { indexExpectation } from './knowledge-index-fingerprint.js';
+import { NO_AFFINITY_FACTS, orderByAffinity, resolveAffinityFacts, type AffinityCallerFacts } from './knowledge-affinity.js';
 import {
   KnowledgeSourceRegistry,
   codedError,
@@ -2595,8 +2596,16 @@ export class KnowledgeService implements IKnowledgeService {
       );
     }
     kept.sort((a, b) => b.score - a.score);
-    if (!byRecord) return { hits: kept.slice(0, topK), refused };
-    const { hits: answer, capped } = await this.answerByRecord(kept, topK, groupOf);
+    // [ADR-0161, the dated note of 2026-11-29 under K1] A source that declares
+    // `affinity` re-orders its own units for the caller, by position, before
+    // the cut to `topK`; the rounds, the refill and the re-check above are
+    // unchanged, and so is every source that declares none.
+    const order = await this.affinityOrderFor(
+      sources.map((target) => target.source),
+      kept.length > 0 ? ctx : undefined,
+    );
+    if (!byRecord) return { hits: order(kept).slice(0, topK), refused };
+    const { hits: answer, capped } = await this.answerByRecord(kept, topK, groupOf, order);
     if (answer.length < topK && !capped) {
       this.options.logger?.debug?.(
         `[knowledge] record-level search answered ${answer.length} of topK=${topK} ` +
@@ -2637,6 +2646,66 @@ export class KnowledgeService implements IKnowledgeService {
   }
 
   /**
+   * [ADR-0161, the dated note of 2026-11-29 under K1] The affinity order of
+   * one search ({@link orderByAffinity}): the identity when no searched source
+   * declares `affinity` (or there is nothing to order), else a function that
+   * re-orders a best-first list of units, each standing as its hit, per source
+   * among the places that source's units hold.
+   *
+   * The caller's facts are resolved here, once per search, and only when a
+   * searched source declares an entry: through the one resolver of the
+   * caller's identity, every read by id AS the caller through the data engine
+   * (permissions, row-level security and field masking), so a unit the caller
+   * may not read ends their chain below it. The system identity has no facts.
+   * A resolve that fails for a reason other than a refusal leaves the order
+   * as the adapters answered it, reported once at `warn`: the order is a
+   * convenience, and the hits it would have moved are all still answered.
+   * How many units moved goes to the `debug` log, never to the answer.
+   */
+  private async affinityOrderFor(
+    sources: readonly KnowledgeSource[],
+    ctx: ExecutionContext | undefined,
+  ): Promise<(units: KnowledgeHit[]) => KnowledgeHit[]> {
+    const identity = (units: KnowledgeHit[]): KnowledgeHit[] => units;
+    const declaring = sources.filter((source) => (source.source.affinity?.length ?? 0) > 0);
+    if (declaring.length === 0 || ctx === undefined) return identity;
+    const facts = await this.affinityFactsOf(ctx, declaring);
+    const entriesOf = (sourceId: string) => this.handed(sourceId)?.source.affinity;
+    return (units) => {
+      const { units: ordered, moved } = orderByAffinity(units, (hit) => hit, entriesOf, facts);
+      if (moved > 0) {
+        this.options.logger?.debug?.(`[knowledge] affinity re-ordered ${moved} of ${units.length} unit(s) for the caller.`);
+      }
+      return ordered;
+    };
+  }
+
+  /** The caller facts of one search ({@link affinityOrderFor}). */
+  private async affinityFactsOf(ctx: ExecutionContext, declaring: readonly KnowledgeSource[]): Promise<AffinityCallerFacts> {
+    const engine = this.options.dataEngine;
+    if (ctx.isSystem === true || engine === undefined) return NO_AFFINITY_FACTS;
+    try {
+      return await resolveAffinityFacts(ctx, async (object, id, fields) => {
+        const rows = (await engine.find(object, {
+          where: { id } as Record<string, unknown>,
+          fields: [...fields],
+          limit: 1,
+          context: ctx,
+        } as never)) as Array<Record<string, unknown>> | undefined;
+        const row = Array.isArray(rows) ? rows[0] : undefined;
+        return row && typeof row === 'object' ? row : undefined;
+      });
+    } catch (err) {
+      this.options.logger?.warn?.(
+        `[knowledge] could not resolve the caller's user and business units for the affinity of ` +
+          `${declaring.map((source) => `'${this.label(source)}'`).join(', ')}: ${(err as Error).message}; ` +
+          'those sources answer in the order their stores ranked them.',
+      );
+      return NO_AFFINITY_FACTS;
+    }
+  }
+
+  /**
    * The record-level answer: one hit per group, the group's best passage,
    * best group first, at most `topK`. `hits` is sorted best first.
    *
@@ -2667,6 +2736,7 @@ export class KnowledgeService implements IKnowledgeService {
     hits: KnowledgeHit[],
     topK: number,
     groupOf: (hit: KnowledgeHit) => string | undefined,
+    order: (units: KnowledgeHit[]) => KnowledgeHit[] = (units) => units,
   ): Promise<{ hits: KnowledgeHit[]; capped: boolean }> {
     const groups = new Map<string, KnowledgeHit[]>();
     for (const hit of hits) {
@@ -2692,7 +2762,8 @@ export class KnowledgeService implements IKnowledgeService {
         });
         if (lead) out.push(lead);
       }
-      return out.sort((a, b) => b.score - a.score).slice(0, topK);
+      // Each group stands as one unit, judged on its lead (the affinity order).
+      return order(out.sort((a, b) => b.score - a.score)).slice(0, topK);
     };
     for (let round = 0; ; round++) {
       const top = leads();
