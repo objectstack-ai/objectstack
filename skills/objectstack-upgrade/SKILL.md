@@ -64,12 +64,13 @@ metadata:
 ## Quickstart
 
 ```bash
-# 0 · preflight — the authored major and the installed one
+# 0 · preflight — the authored major, the installed one
 grep -rn "protocol" objectstack.config.ts package.json | head
 node -p "require('@objectstack/spec/package.json').version"
 
 # 1 · mechanical — replay the chain (trap 1)
-os validate > .upgrade/validate-before.txt 2>&1 || true   # the control, kept
+mkdir -p .upgrade
+os validate > .upgrade/validate-before.txt 2>&1 || true  # the control, kept
 os migrate meta --from 16 --step
 os migrate meta --from 16 --json > .upgrade/migrate.json
 os migrate meta --from 16 --out .upgrade/migrated.stack.json
@@ -78,9 +79,9 @@ os migrate meta --from 16 --out .upgrade/migrated.stack.json
 node -e "console.log(require('fs').readFileSync(require.resolve('@objectstack/spec/package.json').replace('package.json','spec-changes.json'),'utf8'))" > .upgrade/spec-changes.json
 
 # 3 · acceptance — all four, not three
-os validate                      # green (compare against validate-before.txt)
-tsc --noEmit                     # tombstones type the retired keys as `never`
-os migrate meta --from 16 --to 18 --json   # `applied` [] and no `replayedNothing` (trap 2)
+os validate   # green (compare against validate-before.txt)
+tsc --noEmit  # tombstones type the retired keys as `never`
+os migrate meta --from 16 --to 18 --json  # `applied` [] and no `replayedNothing` (trap 2)
 # → write .upgrade/REPORT.md (template: §3.4)
 ```
 
@@ -89,7 +90,9 @@ os migrate meta --from 16 --to 18 --json   # `applied` [] and no `replayedNothin
 1. **By default `os migrate meta` rewrites no source file.** It prints each edit
    as `path: from → to (conversionId)` and writes only `--out`. `--write`
    rewrites an edit it can trace to one literal in one project file, lists every
-   other with the reason, and never writes a semantic change.
+   other with the reason, and never writes a semantic change. Port the printed
+   edits by hand, or pass `--write` and port those it only lists; then replay
+   (trap 2).
 2. **A green `validate` does not mean the chain has nothing left.** A
    migration-chain-only conversion (a default flip) has no tombstone, so the old
    shape validates. Replay the range you ported,
@@ -118,9 +121,7 @@ os migrate meta --from 16 --to 18 --json   # `applied` [] and no `replayedNothin
    call, which throws inside the load and never reaches the gate. A retired key
    that still parses is stripped or in a load-path window: find which.
 
-<a id="decide-alone-or-ask"></a>
-
-## Decide alone, or ask the owner
+## Decide alone, or ask
 
 **R1, an intent choice**: a key retired with no single lossless target. The
 conversion drops it so the project parses; where its purpose goes is a business
@@ -142,9 +143,7 @@ report as `AWAITING DECISION` and keep the mechanical layer moving.
 
 ## Where to go
 
-One file holds the rest:
-
-| Section | Open it for |
+| Section | For |
 |:--|:--|
 | [0 · Preflight](./references/examples-upgrade.md#0--preflight) | the FROM major's sources, `.upgrade/`, the skills re-install |
 | [1 · Mechanical layer](./references/examples-upgrade.md#1--mechanical-layer) | what a run does and prints, stored rows, data gates |
