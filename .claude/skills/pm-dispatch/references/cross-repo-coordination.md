@@ -9,7 +9,7 @@
 - 新仓三件:加入 `GOVERNED_REPOS`、安装车队 App、宪章住新仓(`lanes/<repo>.md` 仅指针);应用仓无分诊席。
 - 新仓准入只问一句:真需要常设席位吗;hotcrm 宪章住 hotcrm 仓 `docs/PRIORITIES.md`(The seat 节)。
 - 车道可分席(一账号一席):忙时一车道开多席,闲时收归一席;每席独立座位贴。
-- 认领评论带 `Seat: LANE@ACCOUNT` 行申报本席;同席认领互斥,他席认领不触发自退。
+- 认领评论带 `Seat:` 行申报本席,同署名;同席认领互斥,他席认领不触发自退。
 - 拆分触发预登记:单轮逼近 fire 周期,或某仓在全序下持续断粮 ⇒ 按仓拆回多席。
 - seam 卡单一归属:归修复落地仓的席,双仓皆动 objectstack 侧主导;涉 cloud 者归 cloud PM(域表)。
 - `scripts/pm/**` 等住 objectstack 的全板工具链单写手恒为 objectstack 侧席,他侧上游立卡回链。

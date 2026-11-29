@@ -19,8 +19,8 @@
 - 坐席压缩:继任会话按四段模板重述新正文;旧账留上版 body revision,审计评论带版本指针。
 - 热文件串行队收重叠检查(`area-lease.md`)排后的卡与车道章程点名的串行链,跨轮跨班次常设:文件或链 → 有序卡片清单 → 每张卡认领的区域。
 - 新增座位贴先查 `pm:seat` 索引再立贴;离场账号的卡逐卡 `Release:` 回队。
-- 旧 `LANE#N` 记录恒可读、不重发,归其签名账号;在任贴原地改名,改名前仍签旧名。
-- 改名席先以 PR 在 `scripts/pm/seat-numbers.mjs` 落行(车道、旧号、账号),合并后才改名;首次切换实测新名不渲染成提及。
+- 旧 `LANE#N` 记录恒可读、不重发,归其签名账号;在任贴原地改名,改名前署名与 `Seat:` 行仍写旧名。
+- 改名席先以 PR 在 `scripts/pm/seat-numbers.mjs` 落行,合并后才改名;首次切换实测新名不渲染成提及。
 
 ## 活性、写侧刷新与收班
 
@@ -28,7 +28,7 @@
 - 会话座位查最新产出评论的时间戳;回收 = 改正文 + 审计评论。
 - 可跑读法:本车道 `pm:dispatched` 卡按 `updated_at` 降序一搜,或读最新认领评论。
 - 写侧刷新三时刻:派发、收班、暂停或交接前;时间戳恒取自 `post-stamped.mjs`。
-- 帖与卡正文首行恒为署名 `LANE@ACCOUNT · ACCOUNT · SESSION`;缺或他号签 `LANE@X` 即写工具拒发(`post-stamped.mjs` 头注)。
+- 帖与卡正文首行恒为署名 `座位名 · ACCOUNT · SESSION`;缺或他号签 `LANE@X` 即写工具拒发(`post-stamped.mjs` 头注)。
 - PR 正文末非空行署 `<!-- signed: LANE@ACCOUNT · ACCOUNT · SESSION -->`,整篇经 `dispatch.mjs` 的 `issue_patch`;两处读方亦认旧 `LANE#N`。
 - 刷新前回执敲门;`--body` 拦截:评论晚于末次戳 ⇒ `--ack-through=ID`;空座欠账无卡号 ⇒ 拒写。
 - 耐久状态只住正文或以 App 写入;正文守中继上限 60,000 字节,超大贴由半状态巡查浮出。
