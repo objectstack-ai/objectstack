@@ -15,10 +15,16 @@
  *     three iterate halves (the iterate build and its re-run). A record run
  *     with `--no-iterate-run` leaves the iterate Run halves `not-run`, so it
  *     does not pass.
- *   - Template mode, when the record holds it, owes its iterate halves. Its
- *     first Build and Run rows are `not-run` by construction (the mode installs
- *     a verified build and builds nothing first), so they are not asked. A
- *     template mode that was skipped holds `not-run` in every row and fails.
+ *   - The record must hold the template mode too, run with the card's sample
+ *     data copied by the install (`ModeRun.template.seedSampleData`,
+ *     `run-scenarios --template-sample-data`): a gallery app is a trial
+ *     package a customer installs unmanaged, and only that run proves the
+ *     build installs so and answers the gallery's questions over the rows the
+ *     install copies. It owes its iterate halves. Its first Build and Run rows
+ *     are `not-run` by construction (the mode installs a verified build and
+ *     builds nothing first), so they are not asked. A template mode that was
+ *     skipped, or whose unmanaged install the door refused, is a reason of its
+ *     own, the skip's or the door's words, beside its halves' `not-run`.
  *   - An ask mode, when the record holds it, owes nothing and is not judged:
  *     it ran the questions and operations on a supplied build and authored
  *     none, so it says nothing about the scratch build the gallery ships
@@ -35,11 +41,16 @@
  *     transcript shows questions only, so it states nothing about that write.
  */
 
+import type { ModeRun } from '../runner/orchestrate.js';
 import type { ScenarioRunRecord, Verdict } from './record.js';
 
 /** Why the gallery passes over a record's ask mode: its pass rule and its transcript show the build this app ships. */
 export const ASK_MODE_NOT_EXPORTED =
   'the ask mode ran the questions and operations on a supplied build and authored nothing, so it says nothing about the build this app ships: it is not judged or shown here';
+
+/** Why a record without the template mode the gallery owes does not pass. */
+export const TEMPLATE_MODE_OWED =
+  'a gallery app is a trial package a customer installs unmanaged, so its run owes the template mode with the card\'s sample data copied by the install (run-scenarios --modes scratch,template --template-sample-data)';
 
 /** The halves each mode owes, in the record's row order. */
 export const OWED_HALVES = {
@@ -68,6 +79,13 @@ export function judgeRecord(record: ScenarioRunRecord): PassJudgement {
   const modes = record.cardRun.modes.map((m) => m.mode);
   const reasons: string[] = [];
   if (!modes.includes('scratch')) reasons.push('the record holds no scratch mode, and the scratch project is what the gallery ships');
+  const template = (record.cardRun.modes as ModeRun[]).find((m) => m.mode === 'template');
+  if (!template) reasons.push(`${TEMPLATE_MODE_OWED}: the record holds no template mode`);
+  else if (template.skipped) reasons.push(`${card}.template: skipped — ${template.skipped}`);
+  else if (template.template && !template.template.install.ok) {
+    const i = template.template.install;
+    reasons.push(`${card}.template: the unmanaged install was refused, ${i.status}${i.code ? ` ${i.code}` : ''}${i.message ? `: ${i.message}` : ''}`);
+  } else if (template.template?.seedSampleData !== true) reasons.push(`${TEMPLATE_MODE_OWED}: the record's template mode did not install with the card's sample data copied`);
   const halves: HalfVerdict[] = [];
   for (const mode of (['scratch', 'template'] as const).filter((m) => modes.includes(m))) {
     for (const half of OWED_HALVES[mode]) {
