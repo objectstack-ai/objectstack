@@ -1,0 +1,35 @@
+{
+  "number": 38403,
+  "kind": "issue",
+  "title": "pr-state / l1-face: a superseded same-name check-run on the head (a PR-body guard re-run by a body edit) still counts as failed",
+  "state": "closed",
+  "state_reason": "duplicate",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:skills",
+    "priority:p3",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-11-28T23:51:43Z",
+  "updated_at": "2026-11-29T00:49:26Z",
+  "closed_at": "2026-11-29T00:49:26Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38403",
+  "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5oPfjnm2yWHEwkiYrn\n\nFiling gate: ① a reproducible tooling defect with a named producer, met in flight. Source: L1-a record 7247697798 on PR #38393 (out-of-scope observation), area o5-fleet.\n\n## 维护者速读\n- 问题：同一个检查在同一个提交上跑了两次（比如改了 PR 正文触发重跑），旧的一次失败、新的一次通过，席位读 PR 状态的工具仍把它算成“1 个失败”。\n- 做什么：同名检查只按最新一次计。\n- 出错会怎样：只影响席位的读数，合并队列不读这个工具；最坏是席位多核对一次。\n- 要你做什么：无。\n\n## What happens (read on origin/main)\n- `scripts/pm/pr-state.mjs` (~:228) reads `/commits/{head}/check-runs?filter=latest` and judges every row. `filter=latest` keeps the latest run per name *within one check suite*. A workflow re-triggered by a PR-body edit (`pull_request` `edited`) creates a NEW suite on the same sha, so both suites' same-name runs come back.\n- Measured on PR #38393 at `084b6dba7a`: `PR-body guards (claim · duplicate · Part-of · single-writer path)` has run 141154753970 (failure, 23:26Z, run 46201579500) and 141156562353 (success, 23:33Z, run 46202153018). `pr-state` printed `1 failed (PR-body guards …=failure)` and `l1-face` flagged `all-checks`, while `mergeable_state` was clean.\n- `l1-face.mjs` takes pr-state's reading (`readPrState`), so it inherits the miscount.\n\n## Ask\nAmong same-name check-runs on the head, judge only the newest (by `started_at`, or `completed_at` when present) and print how many superseded runs were dropped, so the reading stays auditable. Add a self-test fixture with a red-then-green pair (green reading) and a green-then-red pair (red reading).\n\n## Done when\n`pr-state --pr N` on a head with a superseded red run and a newer green one reads 0 failed and names the dropped run; the reverse order reads 1 failed.\n\nDedupe: `is:issue is:open pr-state superseded check-run` and `is:issue is:open \"same name\" check-run pr-state` return no card for this.\nSuggested-grade: p3 · a seat's reading only; the queue guard and branch protection read the platform's own state.\nClause-②: no · Metadata-protocol: none"
+}

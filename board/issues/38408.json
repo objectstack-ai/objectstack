@@ -1,0 +1,36 @@
+{
+  "number": 38408,
+  "kind": "pull_request",
+  "title": "fix(react): an action gated on a deployment feature shows when that feature is on",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-sales"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-29T00:13:11Z",
+  "updated_at": "2026-11-29T01:01:30Z",
+  "closed_at": "2026-11-29T01:01:28Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-29T01:01:28Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38408",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-sales\"} -->\n_Requested by **Sales** · [project thread](https://claude.ai/code/project/chan_01D5bWFY3rFzgJcytD5gD4Uu?thread=cmsg_01D5bWFY3rFzgJcytD5gD4Uu1qwDPHjy2whY6EPpDtLVUY)_\n\nFixes #38385\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：部署开了两步验证后，用户打开自己的记录页，能看到「Enable Two-Factor Auth」按钮了；其他按部署功能开关显示的按钮（比如团队、OAuth 应用、邀请相关的按钮）也按开关正确显示或隐藏。\n- 为什么做：控制台判断这类按钮该不该显示时，没有拿到部署的功能开关，判断直接报错，按钮就一律被藏起来，功能开着也没人能自己开启两步验证。\n- 出错会怎样：最坏是某个按功能开关的按钮在开关关着时也显示出来，点了会被服务端拒绝；只改控制台一处取值，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nThe console's action runner now binds the predicate scope's `features` root (the deployment's `/auth/config` flags), beside the `current_user` it already bound.\n\n- **Cause, measured.** `requiresFeature: 'twoFactor'` is lowered at parse time into a `visible` conjunct `… && features.twoFactor == true` (`featureGatePredicate`, `@objectstack/spec/kernel`). `ActionEngine.getActionsForLocation` evaluates `visible` against the runner's bag with `throwOnError: true`. That bag is the host's context plus `current_user` from the predicate scope; `features` was never on it, so the predicate faulted and the action hid fail-closed. A probe on main `c610020e` with the exact `sys_user.enable_two_factor` predicate under `ActionProvider` above `PredicateScopeProvider` (the console's arrangement) printed the card's warning verbatim and returned no action; the same predicate without the `features` conjunct showed the action. So the identifier that throws is `features`, not `ctx` or `ctx.user`.\n- **Fix.** New `useRunnerScopeBindings` (`ui/packages/react/src/hooks/useRunnerScopeBindings.ts`, not exported from the package entry) returns the scope roots a runner binds, `current_user` and `features`, with one content key for memo dependencies. `useActionEngine` (shared and standalone runners) and `ActionProvider` (its own runner) both use it, so the two writes cannot drift apart. A root the scope does not carry is not bound, as before.\n- **Reach.** The fix is where the context is built, so every `features.*` action gate on this path evaluates: the three `requiresFeature: 'twoFactor'` actions on `sys_user`, the `organization` and `oidcProvider` gates on `sys_team`, `sys_team_member` and `sys_oauth_application`, and the hand-written `features.cloudManaged != true` gates on `sys_user`, `sys_member` and `sys_invitation`.\n- `.changeset/38385-action-runner-features-root.md`: `@object-ui/react` patch.\n\n## Tests\n\nNew top-level describe in `ui/packages/react/src/hooks/__tests__/useActionEngine.sharedRunner.test.tsx` (the existing `useActionEngine` × `ActionProvider` harness), 8 cases. The two actions are lowered by the spec's own `ActionSchema` from the shapes `sys_user.enable_two_factor` and `sys_team.create_team` declare, so a change to the lowering is read here too.\n\n- the spec lowers both gates onto `features` (`== true` for opt-in `twoFactor`, `!= false` for default-on `organization`);\n- for each of three arrangements (provider above the scope, provider inside it, standalone): flags on, both actions show and both gates evaluate `true`; flags off, both hide and both gates evaluate `false` without throwing (the engine warns once per predicate per module, so the hide is also checked by evaluating each gate fail-closed on the bag the engine read);\n- `ActionProvider`'s own runner carries `features` and `current_user` from a scope above it.\n\nReverse verification: with `useActionEngine.ts` and `ActionContext.tsx` restored to main (tree only, fix committed first), 7 of the 8 new cases fail; with the fix, all 11 in the file pass. `@object-ui/react` package test: 141 files, 1609 tests passed. `tsc --noEmit` on `ui/packages/react` `tsconfig.json` and `tsconfig.test.json`: exit 0.\n\n## Acceptance notes\n\n- The claim's file surface names `ui/packages/core`. The action engine there is unchanged: the runner's bag is built in `@object-ui/react` (`useActionEngine` and `ActionProvider`), which is where `current_user` is already bound from the predicate scope, and `core` has no access to that scope. `sys-user.object.ts` is unchanged: the predicate is right.\n- Only the top-level `features` root is bound, the root the spec lowers onto. `ctx.features` is not added: no action predicate in `packages/platform-objects` reads it.\n- A flag the server does not serve (absent from `features`) still faults and hides, as it did; the flags the auth plugin serves are booleans, so an on and an off deployment both answer by verdict.\n- Platform checklist: two-factor enrolment is already covered (`identity-auth.two-factor-enrollment-reveal` and its siblings name `enable_two_factor`), so no item is added.\n- Not measured in a browser: the reproduction from the card (production `objectstack start` with `OS_AUTH_TWO_FACTOR=true`) was not re-run; the pins drive the same hooks the record page mounts.\n- Branch `claude/project-thread-9ndw7c` is assigned by the harness, not the repo's `claude/issue-N-…` convention.\n\n## Verification\n\nTwo-minute check: `pnpm --dir ui exec vitest run packages/react/src/hooks/__tests__/useActionEngine.sharedRunner.test.tsx`, expect 11 passed.\n\nRead first, by risk: `ui/packages/react/src/hooks/useActionEngine.ts` (the engine memo now reads `scopeBound`), `ui/packages/react/src/context/ActionContext.tsx` (the binding memo), `ui/packages/react/src/hooks/useRunnerScopeBindings.ts`.\n\n<details><summary>Gates at 646c3313</summary>\n\n- `dispatch-gates.mjs --commands` derived 38 families from this tree (objectstack-ai/objectstack at 646c3313); all 38 ran locally, each exit 0. `dispatch-gates.mjs --ran` on the record with exit codes: 38 derived, 38 run, 0 NOT-MEASURED, 0 UNRUN.\n- `overlap-check.mjs` against origin/main c610020e: VERDICT clean (0 PR heads read; the claim records that no open PR of the seat edits these files).\n- `@object-ui/react` test: 141 files, 1609 tests passed. `tsc --noEmit` on its `tsconfig.json` and `tsconfig.test.json`: exit 0.\n- CI at 646c3313 when written: 36 success, 13 skipped, 0 failed, 8 in progress.\n\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01L6bhgWZUEXV9XJ6bqbPqzh)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L6bhgWZUEXV9XJ6bqbPqzh\n\n<!-- signed: repo:objectstack#2 · os-sales · session_01L6bhgWZUEXV9XJ6bqbPqzh -->\n"
+}

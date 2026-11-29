@@ -2,9 +2,9 @@
   "number": 38342,
   "kind": "pull_request",
   "title": "docs(skills): teach the two existing ways to make an ambiguous dataset word ask back",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -12,7 +12,6 @@
   },
   "labels": [
     "documentation",
-    "pm:awaiting-merge",
     "security",
     "size/m",
     "tooling"
@@ -23,10 +22,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-11-28T14:27:47Z",
-  "updated_at": "2026-11-28T14:50:38Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-11-28T23:20:16Z",
+  "closed_at": "2026-11-28T23:15:58Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-11-28T23:15:58Z",
   "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/38342",

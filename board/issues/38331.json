@@ -2,7 +2,7 @@
   "number": 38331,
   "kind": "pull_request",
   "title": "ci(required-contexts): register Temporal Conformance (live PG + MySQL) as a required context again",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -13,7 +13,6 @@
   "labels": [
     "ci/cd",
     "documentation",
-    "pm:awaiting-merge",
     "size/m",
     "skip-changeset"
   ],
@@ -23,10 +22,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-11-28T13:48:32Z",
-  "updated_at": "2026-11-28T16:54:48Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-11-28T23:46:42Z",
+  "closed_at": "2026-11-28T23:45:29Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-11-28T23:45:29Z",
   "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/38331",

@@ -1,0 +1,31 @@
+{
+  "number": 38425,
+  "kind": "issue",
+  "title": "skills: the data skill teaches the closedStates key (after #37768)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:skills",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-11-29T00:46:43Z",
+  "updated_at": "2026-11-29T01:47:15Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38425",
+  "body": "repo:objectstack#2 · os-sales · session_01L6bhgV6i8jfWwSXjpWJrjA\n\nFiling gate: ① (an owed `Skills-docs:` follow-up of an authorable key) · Source: fleet (#37768, PR #38421: `Metadata-protocol: added` for object-level `closedStates`)\n\n## What happens\n\n#37768 adds `closedStates` to the object schema: a map from a stored single-value `select` field to the values that close a record, after which the platform refuses manual changes to that record and its `master_detail` lines (ADR-0162). The data skill under `skills/objectstack-data/` does not teach the key, so an AI author building an app with paid invoices or approved orders keeps hand-coding line guards in hooks, the shape the key replaces.\n\n## Expected\n\n- [ ] The data skill teaches `closedStates`: when to declare it, the field and value rules, that lines are closed with their master and may declare their own, that system context still writes, and that it has no tie to a state machine. One short example (an invoice closed when `status` is `paid`).\n- [ ] The skill says what a writer sees when it is refused (`409 RECORD_LOCKED`), in the words slice C ships.\n- [ ] One eval case exercises a declaration.\n- [ ] Byte budget per the skills ratchet: duplicates cut first, the measured rest raises a cap (standing ruling 6513306068).\n\nBlocked-by: #37768\nGrade: area:data · documentation · reach: AI authors of apps with closing documents · evidence: read (claim)\nSuggested-grade: p2\nSize: S\nRelated: #37768, PR #38421, ADR-0162, #37766, #37767."
+}

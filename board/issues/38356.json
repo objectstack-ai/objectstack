@@ -2,8 +2,8 @@
   "number": 38356,
   "kind": "issue",
   "title": ".claude/settings.json: ask guards for shell glob characters in the argument of the allowed git push and git commit forms",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,19 +13,25 @@
   "labels": [
     "area:fleet",
     "domain:skills",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2",
     "tooling"
   ],
-  "assignees": [],
+  "assignees": [
+    "sunhaolin"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-11-28T14:56:55Z",
-  "updated_at": "2026-11-28T15:51:42Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-11-29T00:25:10Z",
+  "closed_at": "2026-11-29T00:25:10Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38356",
   "body": "security#2 · sunhaolin · session_017xRBcW9L8Noz9BxEwjwiov\n\nFiling gate ③ (maintainer direct dispatch) · Source: maintainer. Verbatim, in the security#2 session on 2026-11-28, choosing the option that cards this part separately: 「按建议」. The ruling is recorded on #38074 (comment 7241046206).\n\n## Problem\n\n`.claude/settings.json` allows four bare forms without approval:\n- `git commit -F *`\n- `git push -u origin claude/issue-*`\n- `git commit --allow-empty -F *`\n- `git push -u origin claude/mailbox-*`\n\nAsk rules send every other spelling of them to a prompt. The shell expands the glob characters `?`, `[` and `*` in the argument before the command runs. The rule matcher, however, reads the argument as typed. So a spelling that matches only the allow rule can expand into a form that the ask rules exist to stop.\n\nThe delta L2 of PR #38077 (record 7238071861, S1) measured this end to end against the CLI in sandbox repos. It holds for the card-branch rules already on `main`, not only for the new mailbox rules.\n\n## What to change\n\n- **`.claude/settings.json` `permissions.ask`:** add guards for `?`, `[` and a literal `*` in the argument of each of the four allowed forms. PR #38077 already adds the literal-`*` guard for the two push forms. The reviewer's candidate set measured closed every glob case while the bare forms kept running.\n- **The PR body's Reach section:** list the new guards.\n- **Measure before and after** with the same end-to-end rig as #38077's review. It is kept in the security#2 scratchpad, and the dispatching seat hands it over.\n\n## Acceptance\n\n- Every glob spelling in the measured set prompts by an ask rule.\n- The four bare forms still run without approval.\n- Nothing that prompted before now runs.\n- `node scripts/pm/check-settings-deny-roster.mjs` passes.\n\n## Business reason\n\nThe allow rules let a cloud seat commit and push its own card and mailbox branches without the account owner present. The guards keep that limited to the bare forms. Without them, a session can create or move refs other than `main` without approval.\n\n## Reader\n\n- **Dispatched by:** security#2, after #38077 lands, to one os-dev as `mode:subagent`.\n- **Size and tier:** size S, Tier H (governed `.claude/**`).\n- **Merge:** by the maintainer.\n- **Blocked-by:** #38074\n\n## Dedupe\n\nSearched open and closed cards for `settings.json glob` and `ask rule glob`: no card on this."

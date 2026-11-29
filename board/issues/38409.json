@@ -1,0 +1,36 @@
+{
+  "number": 38409,
+  "kind": "pull_request",
+  "title": "docs: shipped READMEs and the os test error point at the moved reference tables; the redirect table fails loudly without its folder",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-29T00:13:22Z",
+  "updated_at": "2026-11-29T01:11:03Z",
+  "closed_at": "2026-11-29T01:11:00Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-29T01:11:00Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38409",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoE5JajoFCMekD8cvstGDmPY)_\n\nFixes #38337\nrepo:objectstack#3 · os-tesla · session_01L9qibvFXC2YadYHU4FMbqf\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：core、runtime、rest 三个包的 README 里「API Reference」直接打开仓库里的参数表；`os test` 遇到格式不对的测试文件，报错里给的参考链接能打开了（原来指向一个已删的文件）；「Locked items」页补准了两种情况。\n- 为什么做：九类平台和接口参数表撤下网站后的收尾（你 11-28 14:00Z 的决定「只撤平台和接口类,留编写类」的第三张卡）。\n- 出错会怎样：只改文字和一处构建自检；最坏是某条链接不对，旧网址仍有永久跳转兜底，可直接撤回。参数表目录缺失时文档站构建会直接报错，不会再悄悄丢掉全部跳转。\n- 要你做什么：无。\n\n## What changes\n\n- **Shipped READMEs.** The \"API Reference\" link in `packages/core/README.md` and `packages/runtime/README.md` (was `objectstack.ai/docs/references/kernel`) and in `packages/rest/README.md` (was `.../references/api`) now opens the category folder on GitHub, `packages/spec/docs/references/{kernel,api}`, in the spelling #38381 used for the hand-written pages. The old URLs keep redirecting; this removes the hop.\n- **`os test` error text** (`packages/cli/src/commands/test.ts`). A file that is not a valid Quality Protocol suite printed `Reference: content/docs/references/qa/testing.mdx`, a file #38381 removed and no redirect covers (it is a repo path, not a URL). It now prints the GitHub URL of `packages/spec/docs/references/qa/testing.md`. No test pins the text.\n- **N1 from #38381** (`apps/docs/reference-redirects.mjs`). `repoReferencePages` answered an empty map when `packages/spec/docs/references` was missing, so the docs site would build and serve none of the 292 reference redirects without a word. It now throws when the folder is missing or holds no category folder, and the error names the generator command. `check:docs-redirects` gains a self-test battery (4 assertions) that drives the real function at fixture roots: a missing folder, an empty folder, and a populated control. The battery floor rises from 8 to 9.\n- **Locked items page** (`content/docs/permissions/locked-items.mdx`), the two nits from the L2 record on #38343 (7241541435):\n  - N4: the object-delete clause now holds only where the deployment runs an environment kernel. The removal door sits inside `environmentId !== undefined` (`protocol-diff-delete-load.ts:515`, `:571`); a host-config kernel does not ask it (`:604-613`).\n  - N6: a save that names the read-only package answers `403 ITEM_LOCKED` with a message that the package is read-only (`protocol-packaged-base-refusal.ts:151-156`, `SysMetadataRepository.readOnlyBaseOverrideError`), as `concepts/metadata-lifecycle.mdx:230` already states.\n- **Changeset** `.changeset/38337-moved-reference-links.md`: patch for `@objectstack/core`, `@objectstack/runtime`, `@objectstack/rest` (README ships in the tarball) and `@objectstack/cli` (the message ships in `dist`).\n\n## Acceptance notes\n\n- Premise corrected at claim (7247472854): #38381 already rewrote every hand-written `content/docs` link into the nine namespaces. On `origin/main` ff69bcab, `git grep` for `/docs/references/{api,identity,integration,kernel,marketplace,qa,shared,studio,system}` outside the generated trees finds none in `content/docs`, none under `/en/docs`, and no relative `../references/...` links.\n- Moved to #38394 by the claim (Q1 = A): the skills example `docsUrl` in `skills/objectstack-data/references/examples-objects.md` and the AGENTS.md Documentation Guardrails row for `packages/spec/docs/references/`. Both are governed and the skills path mandates a higher tier.\n- Not changed, per the claim: the hotcrm skills copy (synced from `@objectstack/skills` and pinned in `skills-lock.json`), and history mentions of the old paths (ADRs, audits, migration descriptions, comments, `variant-docs.json` reasons).\n- The other package READMEs that link `objectstack.ai/docs/references`, `/references/security` or `/references/automation` point at the index or at categories that stay on the site. They are unchanged.\n- The live deploy reading the card asks for is posted on the card on its own, from the 11-29 00:43Z scheduled deploy. It is not tied to this PR.\n\n## Verification\n\nAll readings at head `710368a2`.\n\n- **Two-minute check.** Move `packages/spec/docs/references` aside and import the table: `node -e \"import('./apps/docs/reference-redirects.mjs')\"` exits 1 with `Error: reference-redirects: packages/spec/docs/references does not exist, so the redirect table for the moved reference pages would be empty. Generate it with \\`pnpm --filter @objectstack/spec gen:docs\\`.` Put the folder back and it loads.\n- **Read first:** `apps/docs/reference-redirects.mjs` (the two throws), then the new battery at the end of `scripts/check-docs-redirects.mjs`'s self-test, then the N4/N6 sentence in `locked-items.mdx`.\n\n<details><summary>Redirect gate</summary>\n\n- `node scripts/check-docs-redirects.mjs --self-test`: exit 0, 69 assertions (was 65), 9 batteries.\n- `node scripts/check-docs-redirects.mjs`: exit 0. The reference table still has 292 entries, with 290 repository destinations resolved against the checkout and 2 on-site.\n</details>\n\n<details><summary>Derived gates</summary>\n\n- `node scripts/pm/dispatch-gates.mjs --commands` derived 113 families. All 113 ran and exited 0, and `--ran` reports 113 run, 0 NOT-MEASURED.\n- 12 of them first exited 3 (prerequisite). They passed after `turbo run build --filter='./packages/**' --filter='@objectstack/dogfood^...'` under the verify lock (exit 0, 86 tasks). `check-plugin-teardown-shape --self-test` passed after fetching its fixture commit.\n- `dispatch-gates.mjs --tier` on this diff: no path-derived mandate. 79 changed lines, under the 3000 threshold.\n- `overlap-check`: clean against `origin/main`, and no open PR shares a file.\n</details>\n\n<details><summary>Package checks</summary>\n\n- `pnpm --filter @objectstack/cli typecheck`: exit 0.\n- `vitest run test/qa-suite-schema-load.test.ts test/commands.test.ts` in `@objectstack/cli`: 2 files, 58 tests passed. No test pins the `Reference:` line.\n- `eslint --no-inline-config` on the three changed scripts and modules: exit 0.\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01L9qibvFXC2YadYHU4FMbqf)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibvFXC2YadYHU4FMbqf\n"
+}

@@ -1,0 +1,31 @@
+{
+  "number": 38437,
+  "kind": "issue",
+  "title": "metadata-protocol: the layered and per-package reads of type form do not serve a base's old-shape form, so Setup cannot judge an installed app's own form document",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-11-29T01:31:51Z",
+  "updated_at": "2026-11-29T02:22:14Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38437",
+  "body": "repo:objectstack#3 · os-tesla · session_01L9qibyUSf2nKJWW6qBemSU\n\nFiling gate: ② a premise gap found by a claim. #37087 (ADR-0159 card ③, claim 7248756424) measured it before writing code. The readings are in `/mnt/project-files/card-37087/premise-gap-form-layered-5df10ecc.md`, from a probe on the real protocol over SQLite at main 5df10ecc. Card ③ says a gap found in the server \"goes back to card ② as a report\". #37086 is closed, so the report becomes this card. Source: card ③'s pre-claim and its probe.\nGrading: area:build · domain:server · Bug · p1 (it blocks the installed-app half of p1 #37087) · reach: every administrator who switches an installed app's public form in Setup once card ③ lands. That covers every first-party form until card ④ converts them.\nDedupe: \"getMetaItemLayered form\" → none open. #37852 (another seat's form follow-ups after #37086) has a different scope: two unmeasured arms, batch-route transactions, revertCommit doc.\n\n## 维护者速读\n\n- 问题：已装应用自带的表单在卡 ④ 之前都是旧格式。按 `form` 类型读「分层」和「按包」这两种读法时，读不到它（结果是空的），而按名读和列表读都能读到。\n- 影响：卡 ③ 把 Setup 的公开表单开关改成读 `form` 后，判断「这个应用出厂就关着这个表单」和「恢复应用原版」两处都会读到空。结果要么把应用撤下的表单重新打开，要么已装应用的表单全都不能开关。\n- 本卡：让这两种读法和按名读一样，把基座的旧格式表单投影出来。\n- 要你做的：无。\n\n## Readings (main 5df10ecc, from the probe)\n\n- Old-shape base, no pair: `getMetaItemLayered({type:'form', packageId: BASE})` gives `code: null, effective: null`. `getMetaItem` gives the projected item (`_formDefinedIn: 'view'`). `getMetaItems` gives the projected item. `getMetaItemsPerPackage({type:'form', packageId: BASE})` gives `[]`.\n- Only a pre-card-③ `view` override in `.custom`: layered `form` at the pair and at the base is all `null`.\n- After a `form` override is saved in `.custom`: the save works, and the old `view` override is gone (card ②'s write rule). Layered `effective` and `overlay` are the override, but `code` is still `null`.\n- Control, an authored `form` item in the base: layered `code` and `effective` are the item.\n\n## Ask\n\n1. `getMetaItemLayered` for `form`: `code` serves the base's old-shape form projected through `projectViewForms`, and so does `effective` when only a `view` row stands. This is the same projection the by-name read and the list already use.\n2. `getMetaItemsPerPackage` for `form` serves the same projected item for the base.\n3. Pin each read on an old-shape base, with and without a pair override. Add the withdrawal case: a form the app ships switched off reads as switched off through both reads. Each pin gets an ablation.\n4. No new public-form door. The two anonymous doors answer as they do today, so pin that.\n\n## Done when\n\n- Setup can read an installed app's own form document through `form` (layered `code` and the per-package layer) while that form is still an old shape.\n\nSize: S\nUnblocks: #37087 (its installed-app Setup branch). Related: #37086, #36868, #37852."
+}

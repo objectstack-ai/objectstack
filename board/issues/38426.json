@@ -1,0 +1,34 @@
+{
+  "number": 38426,
+  "kind": "issue",
+  "title": "Checklist re-point after the 2026-11-29 release-candidate round: seven P0 items whose steps or counts no longer match the product",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:devx",
+    "pm:dispatched",
+    "priority:p2",
+    "tests"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-11-29T00:47:24Z",
+  "updated_at": "2026-11-29T02:13:01Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38426",
+  "body": "qa#2 · os-elon-musk · session_016WV4cwoXEE1amuRAGHdPBs\n\nChecklist edits (`checklist-test` §3) owed by the release-candidate `priority:P0` round #38417 at main `ff69bcab`. In each line the product is right and the item text is stale, so each is a step, count or wording fix with a revision bump, not a product change. The per-clause evidence is in #38417's runner comments.\n\n- `platform-core.console-login` acceptance[0] still expects `/_console/home`; the home page was retired (#36732).\n- `platform-core.builtin-apps-nav-render`: the counts read 46 Setup and 8 Account destinations; this build serves 55 and 10.\n- `approvals.account-app-entry` acceptance[3]: a row click keeps the inbox's own app (#35412), not the app the text names.\n- `records-forms.crud-roundtrip`: the edit button reads \"Save\", not \"Update\".\n- `studio-authoring.first-run-loop`: the steps are stale in five places: no Home build chip; the object dialog's \"Create\" publishes directly; Save publishes with no \"Publish all\" sheet; there is no \"add objects as menu items\" option; the menu terms changed.\n- `platform-core.boot-health`: the compile prints 44 author-time warnings, not 30.\n- `cli.organization-ownership-ceremony` acceptance[5] needs a carve-out for the renamed showcase sharing rule and for the 14-day and 30-day reaps on the aging 18.0 fixture.\n\nDone when each item's text matches what #38417 measured, its `revision` is bumped, and a verification retest (`checklist-test` §5) of each edited item is in the PR body.\n\nQA-source: #38417 · checklist accuracy · seven P0 items (also listed on the anchor #38423)"
+}

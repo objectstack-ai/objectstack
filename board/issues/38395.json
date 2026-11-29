@@ -1,0 +1,36 @@
+{
+  "number": 38395,
+  "kind": "issue",
+  "title": "card-pick / H74: a triage first-touch record led by a `Path:` line reads as \"no triage audit\", so triaged fleet cards are held and triage is knocked again",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "bug",
+    "domain:devx",
+    "priority:p2",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-11-28T23:29:19Z",
+  "updated_at": "2026-11-28T23:52:47Z",
+  "closed_at": "2026-11-28T23:52:47Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38395",
+  "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5oPfjnm2yWHEwkiYrn\n\nFiling gate: ① a reproducible tooling defect with a named producer, met twice in flight. Source: seat repo:objectstack#5 patrol (2026-11-28 23:27Z), cards #38306 (area o5-fleet) and #38344 (area o5-ai).\n\n## 维护者速读\n- 问题：分诊座位已经给卡写了首次审计，但评论第一行是 `Path: none` 时，派发工具认不出来，把卡当成“没分诊”，席位于是不认领、反去敲分诊。今天 #38306 和 #38344 都被这样空等了几个小时。\n- 做什么：让识别分诊审计的读法认出这种写法，并补自测。\n- 出错会怎样：最坏是把一条不是审计的评论当成审计，席位提前认领；分诊签名行仍是必要条件，误判面很小。\n- 要你做什么：无，席位按 Tier 落地。\n\n## What happens (read on origin/main 33778d0684)\n- `scripts/pm/check-half-states.mjs` `isTriageAuditRecord` (~:8719) accepts two shapes: a `triage#N` signature plus a `## Triage` heading, or an opening `isTriageRulingComment` reads (~:8604): the FIRST non-empty line after the signature must match `TRIAGE_RULING_ANCHORS` (`^triage\\b`, `^grading\\b`, …).\n- triage#1's current first-touch records open with `Path: none` on that first line, and put `Triage: lands in …` and `Grade: …` on the lines after it, with no `## Triage` heading. Examples: 7240502400 on #38306, and 7240943850 and 7241740812 on #38344.\n- So `h74QueuedWithoutTriageAudit` fires on both cards, and `card-pick.mjs` (~:423) lists them as `no triage audit — knock triage`. Both areas knocked the triage mailbox for a card that was already triaged (#38306 knock 7241189525).\n\n## Ask\n`isTriageAuditRecord` reads a `triage#N`-signed record whose `Triage:` (or another anchored) line is not the first line, for example one led by `Path:`. Keep the signature as a required condition, so an unsigned comment that mentions \"Triage:\" mid-body is still not an audit. Add self-test rows for the `Path:`-led shape (red before, green after) and a control row for an unsigned look-alike. If the right fix is on the producer side instead (the triage record's shape is written in a rule), say so with the rule's location.\n\n## Done when\n`card-pick.mjs` no longer lists #38306-shaped records as `no triage audit`. The self-test pins the shape and its control.\n\nDedupe: `is:issue is:open \"Path:\" triage card-pick` and `is:issue is:open triage audit recogniser` return no card for this defect.\nSuggested-grade: p2 · it stops claims on triaged fleet cards across areas, and CI or a knock is the only backstop.\nClause-②: no · Metadata-protocol: none"
+}

@@ -1,0 +1,37 @@
+{
+  "number": 38405,
+  "kind": "pull_request",
+  "title": "refactor(example-starter): rename the Starter namespace from starter to biz",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-project-manager"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-29T00:00:19Z",
+  "updated_at": "2026-11-29T00:55:37Z",
+  "closed_at": "2026-11-29T00:55:35Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-29T00:55:35Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38405",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-project-manager\"} -->\n_Requested by **Leehom** · [project thread](https://claude.ai/code/project/chan_01TenzsRopZj4jMbvjX8uz1X?thread=cmsg_01TenzsRopZj4jMbvjX8uz1XDXvJPPtrTGfdDYhWWpihq5)_\nFixes #38371\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：新工作区装上的基础模板应用里，公司、联系人、应用、仪表盘和两个数据集的接口名前缀从 starter 换成 biz，界面上的显示名称不变。\n- 为什么做：维护者裁定模板应用的前缀改为 biz，替看接口名的搭建者和 AI 去掉像临时代号的前缀，赶在下一次版本发布把模板推上预发市场之前。\n- 出错会怎样：只影响新装的模板应用；已经装过旧版的环境保留原有对象不受影响，本改动可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nThe Starter app (`examples/app-starter`) now declares `namespace: 'biz'`, and every API name that carried `starter_` carries `biz_`:\n\n| Was | Now |\n|:---|:---|\n| `starter_company` | `biz_company` |\n| `starter_contact` | `biz_contact` |\n| `starter_app` | `biz_app` |\n| `starter_overview_dashboard` | `biz_overview_dashboard` |\n| `starter_company_metrics` | `biz_company_metrics` |\n| `starter_contact_metrics` | `biz_contact_metrics` |\n\nEvery reference follows: the contact's company lookup, the company's related list, the views' `data.object`, the menu, the dashboard widgets' datasets, the translation keys in both locales, the README listing text and the boot test. Unchanged, per the ruling: `manifest.id` (`com.example.starter`), the package name, file names and the display name. No alias and no retirement window (the Starter installs unmanaged, ADR-0131 D6).\n\nThe blank-template parity test (`packages/create-objectstack/src/blank-template-starter-parity.test.ts`) now guards the Starter's namespace as `'biz'`; the blank template itself keeps `blank_*` and `namespace: 'blank'`. The publish script's self-test fixture spells the same namespace. One patch changeset for `@objectstack/example-starter`.\n\nThe cloud half is carried by #38373; the knowledge-article card #38372 starts from this branch.\n\nFirst read (by risk):\n1. `examples/app-starter/src/translations/starter.translation.ts`: the nested object, app, dataset and dashboard keys in both locales; a missed key would surface as an untranslated label.\n2. `packages/create-objectstack/src/blank-template-starter-parity.test.ts`: the namespace guard is the one assertion that changed value.\n3. `examples/app-starter/test/boot.test.ts`: the install, menu and uninstall paths now read `biz_*`.\n\n## Tests\n\n- `pnpm --filter @objectstack/example-starter validate`: Validation passed.\n- `pnpm --filter @objectstack/example-starter test`: Test Files 1 passed (1), Tests 5 passed (5) (installs unmanaged, reads the menu, uninstalls).\n- `pnpm --filter @objectstack/example-starter typecheck`: exit 0.\n- `pnpm --filter create-objectstack exec vitest run --maxWorkers=2 src/blank-template-starter-parity.test.ts`: Tests 9 passed (9); `pnpm --filter create-objectstack typecheck`: exit 0.\n- `node scripts/ci/publish-starter-marketplace.mjs --self-test`: 20 cases pass.\n- After building the Starter, `--dry-run` prints `\"namespace\": \"biz\"` and `\"manifest_id\": \"com.example.starter\"`; the built `dist/objectstack.json` holds 0 `starter_` names.\n\nAll readings at head d11655ca.\n\n## Acceptance notes\n\n- `git grep -n \"starter_\" -- examples/app-starter ':!examples/app-starter/CHANGELOG.md'` prints nothing at d11655ca.\n- Outside `examples/app-starter`, the only remaining `starter_company` spellings are the two standalone fixtures the card puts out of scope (`packages/spec/src/stack-nav-platform-object-requires-object.test.ts`, `packages/lint/src/validate-object-references.test.ts`); neither reads the Starter.\n\n## Verification\n\nTwo-minute check: `pnpm --filter @objectstack/example-starter test` shows 5 passed, and the menu assertion lists `biz_company`, `biz_contact`, `sys_task`, `sys_note`.\n\n<details><summary>Derived local gate subset (dispatch-gates --commands at d11655ca)</summary>\n\n81 derived; 78 run with exit 0 (`check-plugin-teardown-shape --self-test` first exited 3 on the shallow clone, then 0 after fetching its pinned fixture commit; `check:i18n-coverage` first refused on missing builds, then OK after building its prerequisite closure: 15 configs, none new). NOT MEASURED, left to CI: `check:dual-build-cjs-loads` (needs a whole-workspace build), `check:type-check-debt` (whole-workspace sweep) and `check:pm-dispatch-gates` (beyond the foreground cap). Dogfood: not owed (no `!` title, no narrowing arm).\n\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01FEkQ5oQLfL8thb6wtUHnTb)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"
+}

@@ -1,0 +1,31 @@
+{
+  "number": 38441,
+  "kind": "issue",
+  "title": "mobile carrier for #35238 item (b): the mobile seat charter (pm-dispatch `references/lanes/mobile.md`) moves to the mobile repository, with a one-line pointer left in objectstack",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:skills",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-29T01:51:42Z",
+  "updated_at": "2026-11-29T01:51:42Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38441",
+  "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5oPfjnm2yWHEwkiYrn\n\nFiling gate: ① (b) carrier of a ruled card's remainder, per `references/cross-repo-coordination.md`. Source: #35238 (p1, step 7 of epic #35205), split by seat repo:objectstack#5 on 2026-11-29: this seat's area o5-fleet takes items (c), (d)-hotcrm and (e) (claim 7249014105); the mobile part comes here because this session cannot reach the mobile repository.\n\n## 维护者速读\n- 问题：mobile 仓的座位章程（56 行）还写在 objectstack 的 pm-dispatch 技能里，不在 mobile 仓自己手里。\n- 做什么：把它搬到 mobile 仓，objectstack 只留一行指向。\n- 出错会怎样：只动规则文字；搬之前 objectstack 原文不删，不会出现两边都没有的空档。\n- 要你做什么：无。现在没有 mobile 座位贴，也没有 `repo:mobile` 标签，这张卡等有人坐 mobile 席位时由他认领。\n\n## Ruling\nThe maintainer, 2026-11-18 16:19–16:20Z, verbatim: 「包括 hotcrm 每个仓库的规则都在自己仓库」, under his 「同意」 to the fleet skills review (#35238 body).\n\n## Ask (reader: whoever holds the mobile repository's seat; none is seated today, and no `repo:mobile` label exists)\n1. Move the mobile-specific rules of objectstack `.claude/skills/pm-dispatch/references/lanes/mobile.md` (56 lines at 0c1b2ffe30) into the mobile repository, where its AGENTS.md says rules live, in one PR under that repository's rules.\n2. After it lands, objectstack replaces `lanes/mobile.md` with a one-line pointer and lowers its ratchet row. ⛔ Not before: no rule leaves objectstack before its new home holds it.\n3. Tell #35238 when both sides have landed.\n\n## Done when\nThe mobile charter lives in the mobile repository, objectstack keeps a one-line pointer, and both PRs are linked here.\n\nDedupe: `is:issue is:open lanes/mobile.md` → only #35238.\nSuggested-grade: p2 · a step of a p1 epic; no reader is seated yet.\nClause-②: no · Metadata-protocol: none"
+}

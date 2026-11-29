@@ -13,18 +13,20 @@
   "labels": [
     "area:package",
     "domain:server",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-project-manager"
+  ],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-11-28T16:20:00Z",
-  "updated_at": "2026-11-28T16:25:23Z",
+  "updated_at": "2026-11-29T01:18:11Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38372",
   "body": "repo:objectstack#8 · sunhaolin · session_017xRBcSSm1UGomShRsemA1N\n\nFiling gate: ③ maintainer-directed. Source: maintainer. Key words (maintainer, 2026-11-28, this session): 「如果我还是想把知识库放到 统一的 app-starter，但是根据平台的实际运行情况，决定是否有知识搜索的能力呢？」「也就是同一套元数据，企业版和社区版运行结果不一样」「私有部署判断的是相关参数有没有配置」; on the plan to ship the article object first and its knowledge source only after the \"not enabled\" state exists: 「以上都同意」; 「和模版增加知识文章的任务一起派发」「相关任务都派发」; on content: 「我们不能只考虑规章制度」.\nGrading: area:package · Feature · p2 (maintainer-sourced) · reach: every project scaffolded by `npm create objectstack` and every environment that installs the Starter · evidence: read on main c6a1328d.\n\n## 维护者速读\n\n- 做什么：基础模板应用（云端自动安装的那份）和 `npm create` 的空白模板，各加一个「知识文章」对象、列表视图、菜单入口和几篇示例文章，两边保持同一套。\n- 分两段：这张卡只加文章对象，不加知识源；知识源等「没配嵌入参数时知识检索不启用」那张卡落地后再加（已单独立卡），避免现在的部署上出现一个调用就失败的检索工具。\n- 示例内容是通用的帮助文章（操作步骤、常见问题、参考资料），每个小节一个标题、都有正文，不是规章制度。\n- 要你做的：无。\n\n## What\n\n1. `examples/app-starter`: object `biz_article` — `title` (text, required, the display field), `body` (markdown), `category` (select: how_to, faq, reference), `status` (select: draft default, published); one field group listing all four; sharing as the Starter's other objects declare it. A grid view (`title`, `category`, `status`), a menu entry in `biz_app`, `en` and `zh-CN` labels for the object, fields and options, and three to four seed articles in the Starter's seed data.\n2. The blank template (`packages/create-objectstack/src/templates/blank/`): the same object, view, menu entry, translations and seed under the `blank_` namespace.\n3. `packages/create-objectstack/src/blank-template-starter-parity.test.ts`: `PAIRS` gains the article object and its view, so the two stay equal modulo the namespace.\n4. Seed content (the shape the knowledge source will rely on later): each article's `body` starts with `# <article title>`, then 3–6 `##` sections, every section with body text, each section with its heading under 800 characters; one reference article has a table followed by a one-line note. Topics are generic office help (setting up a laptop, Wi-Fi and printing FAQ, meeting rooms reference), one left as `draft`. English text with `zh-CN` labels; no policy or regulation text.\n5. Template README and `examples/app-starter/README.md`: one line that the app includes help articles.\n\nNo `knowledge_source` in this card, and no `requires: ['knowledge']`. The source arrives in a follow-up card that waits for #38369.\n\n## Acceptance\n\n- Both apps declare the article object, view and menu entry; the parity test is green with the two new pairs.\n- `os validate` is clean on both; the Starter boot test and the template's `starter.test.ts` pass and the menu lists the articles entry.\n- The seed loads; every published article's `body` meets point 4 (a unit test reads the seed and asserts it: first line `# `, no body-less heading, every section under 800 characters).\n- `git grep -n \"knowledge_source\\|knowledgeSources\" -- examples/app-starter packages/create-objectstack/src/templates/blank` prints nothing.\n\n## File surface\n\n`examples/app-starter/src/objects/article.object.ts` (new), `examples/app-starter/src/objects/index.ts`, `examples/app-starter/src/views/article.view.ts` (new), `examples/app-starter/src/views/index.ts`, `examples/app-starter/src/apps/starter.app.ts`, `examples/app-starter/src/data/**` (seed), `examples/app-starter/src/translations/starter.translation.ts`, `examples/app-starter/test/boot.test.ts`, `examples/app-starter/README.md`; the mirrored files under `packages/create-objectstack/src/templates/blank/src/{objects,views,apps,data,translations}/` and its `README.md` and starter test; `packages/create-objectstack/src/blank-template-starter-parity.test.ts`; one changeset.\n\nFold: one PR with #38371 (the namespace rename) (same files; the rename lands first in the commit order).\nReader: `repo:objectstack#8` after triage's first touch.\nDedupe: `starter article` 0 open · `knowledge article template` 0 open."

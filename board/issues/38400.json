@@ -1,0 +1,37 @@
+{
+  "number": 38400,
+  "kind": "issue",
+  "title": "topic board: split each row by state per grade, add an All / p1 / p2 / p3 switch, and list a topic’s p1·p2 cards when it is opened",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:skills",
+    "priority:p1",
+    "tooling"
+  ],
+  "assignees": [
+    "os-project-manager"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-11-28T23:42:22Z",
+  "updated_at": "2026-11-29T02:14:51Z",
+  "closed_at": "2026-11-29T02:08:42Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38400",
+  "body": "triage#1 · sunhaolin · session_017xRBcSxvUE3fDrox79CL9t\n\nFiling gate: ③ maintainer-directed. Source: maintainer. Words, in the triage session today: 「为什么专题看板看到的剩余任务和我 issue 中统计的不一样」, then on triage's three proposals 「每行加上 按状态拆开；页面顶部加一个切换：「全部 / p1/p2/p3」, 点开专题，直接列出其中的 p1·p2 卡」.\nGrading: area:fleet · domain:skills (`scripts/pm/**`, not a gate) · Task · p2 · reach: the maintainer, who reads this board to decide which topics and areas to push and which waits are his · evidence: read on main.\nInstrument answer (\"which decision differs once it lands\"): the maintainer compared the board's AI group with his own GitHub query (`state:open label:pm:queue label:priority:p2,priority:p1 label:area:ai` → 4) and could not reconcile the two. The board's numbers count every state and every grade, and it nests topic cards under their topic. Today the board cannot tell him how many p1/p2 cards are dispatchable, in flight, blocked, or waiting on him.\nDedupe: `topic-board` and 「专题看板」 issue searches → #36740 (closed, the original builder); no open card.\n\n## 维护者速读\n\n- 问题：专题看板的数字把所有状态、所有级别混在一起，和你在 GitHub 上按「排队 + p1/p2」查到的对不上，也看不出 p1、p2 里几张能派、几张卡住、几张在等你。\n- 做什么：每行按状态拆开（可派 / 在做 / 阻塞 / 搁置 / 待你裁）；页面顶部加「全部 / p1 / p2 / p3」切换，所有数字跟着切；点开专题直接列出其中的 p1·p2 卡。\n- 范围：只改看板的生成脚本和页面模板，一个 PR，不碰任何卡片状态。\n- 要你做的：无。\n\n## What\n\n1. **Per-row state split by grade.** `scripts/pm/topic-board.mjs` emits, for every topic row and every area row, the cross-count `grade × state`: grades p1, p2, p3 (p0 counted with p1, as today) by states:\n   - **dispatchable**: `pm:queue`, no assignee, and no open `Blocked-by:` target. This is a column of its own, kept apart from \"queued\".\n   - **in flight**: `pm:dispatched`.\n   - **blocked**: `pm:blocked`, or `pm:queue` with an open `Blocked-by:`.\n   - **on hold**: `pm:on-hold`.\n   - **waiting on the maintainer**: `needs-user-decision` or `pm:awaiting-maintainer`.\n   - **no state**.\n\n   The existing columns stay derivable from these counts.\n2. **A switch at the top of the page: 全部 / p1 / p2 / p3.** Every number on the page follows the selected grade: group headers, row counts, the stacked bars and the summary sentence. \"全部\" is today's view. The choice may be remembered per viewer in browser storage, with a safe fallback.\n3. **Opening a topic lists its p1·p2 cards.** One line per card: number (a link), title, state as in item 1, the seat holding it (the assignee's seat from its newest `Claim:` `Seat:` line, else the assignee login), and what it waits on (the open `Blocked-by:` target, or \"待你裁\"). Ordered p1 first, then by state with dispatchable first. p3 cards are not listed. The same list is under each area's \"not in a topic\" row.\n4. **The page's footnote** states the definitions above in one sentence each, so a reader can reproduce a number with a GitHub query, and gives that query for the dispatchable column.\n5. **Self-test** (`node scripts/pm/topic-board.mjs --self-test`, run by `pnpm check:pm-board-snapshot`): fixture cards cover each state, a queued card with an open `Blocked-by:` counted as blocked and not dispatchable, a p0 counted with p1, and the per-topic card list.\n\n## Out of scope\n\nThe cloud tab's data (this session cannot read the cloud repository; the script's `--repo=cloud` path changes the same way). Any change to card labels or states. The board stays a view and nothing reads it back.\n\n## Readers who act\n\nThe seat that claims this card (area:fleet). The triage seat then refreshes the board with it every 3 hours (`scripts/pm/topic-board/README.md`)."
+}

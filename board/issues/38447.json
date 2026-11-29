@@ -1,0 +1,30 @@
+{
+  "number": 38447,
+  "kind": "issue",
+  "title": "混合检索的关键词一路不切中文：一整段汉字当一个词做子串匹配，中文问句在关键词一路几乎匹配不到",
+  "state": "closed",
+  "state_reason": "not_planned",
+  "draft": null,
+  "author": {
+    "login": "baozhoutao",
+    "id": 6194462,
+    "type": "User"
+  },
+  "labels": [],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-29T02:08:22Z",
+  "updated_at": "2026-11-29T02:13:12Z",
+  "closed_at": "2026-11-29T02:13:12Z",
+  "closed_by": {
+    "login": "baozhoutao",
+    "id": 6194462,
+    "type": "User"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38447",
+  "body": "## 现象\n\n#38037 给 knowledge-pgvector / knowledge-turso 加了关键词一路（BM25 逆文档频率计分，与向量一路按 RRF 合并）。`search_knowledge` 的工具说明让模型把 query 写成「a short natural-language statement」，中文模型通常写成不带空格的一句话，例如「数字化项目立项审批流程」。这样关键词一路查不到任何东西，检索实际退化成纯向量。\n\n## 复现（明规制度库，本机 pgvector，framework c151c4993e，2026-11-29）\n\n- `to_tsvector('simple', '数字化项目立项审批流程')` 的结果是 `'数字化项目立项审批流程':1`，一整段汉字只算一个词。\n- 按 README，含汉字的词走 `content ILIKE '%…%'`。在 59,621 条条款里：\n\n| 关键词一路拿到的词 | 命中条数 |\n|---|---|\n| 数字化项目立项审批流程（模型原样写的一句话） | 0 |\n| 数字化项目 | 660 |\n| 立项 | 1,032 |\n| 30万元以上须招标 | 0 |\n| 招标 | 2,393 |\n\n- 只有在 query 里手动加空格（「数字化项目 立项 审批」）时，关键词一路才有结果。明规技能里改成要求模型用空格分词后，命中分大多在 0.8–1.0（按 README 的计分，说明两路都排到了这些条款）。\n\n## 原因\n\n`packages/plugins/knowledge-pgvector/README.md`「Search / Keyword leg」和 `pgvector-adapter.ts`：query 只在空白和标点处切词；PostgreSQL `simple` 解析器把连续汉字当成一个词。turso 适配器同理（三字以上走 trigram FTS5 短语，短词走 LIKE，都不切中文）。\n\n## 建议（由维护者定）\n\n1. 查询端把连续汉字切成二字组（「数字化项目」→ 数字、字化、化项、项目），按现有短词规则走 ILIKE 并按 BM25 IDF 计分；英文、数字、编号（第12条、HR-2024）照旧整词保留。不改索引。查询端二字组之间按「都要有」或「相邻」组合，避免全用「或」带来大量噪声；切不出二字组的单字查询退回纯向量。\n2. 更好的做法：入库端也存二字组 tsvector，走 GIN 索引，替代全表 ILIKE（审批这种词有 7,334 条命中，全表子串扫描成本高）；有 pg_bigm 时可选用。\n3. 至少在 `search_knowledge` 的工具说明里写明：中文关键词请用空格分开。\n\n参考：Dify 的 pgvector 实现默认 `to_tsvector` 对中文同样无效，开 `PGVECTOR_PG_BIGM` 才用二字组索引（`api/providers/vdb/vdb-pgvector/.../pgvector.py`）。pg_trgm 不适合中文（中文词多为两字，凑不够三字组）。\n\n## 验收\n\n不带空格的中文 query「数字化项目立项审批流程」，关键词一路能命中同时含「数字化项目」「立项」「审批」的条款；英文和编号的现有行为不变。\n\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"
+}

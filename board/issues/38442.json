@@ -1,0 +1,31 @@
+{
+  "number": 38442,
+  "kind": "issue",
+  "title": "skills: the AI skill teaches that a markdown section that fits maxChars is one passage (after #38351)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:skills",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-29T01:53:05Z",
+  "updated_at": "2026-11-29T01:53:05Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38442",
+  "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5oQLfL8thb6wtUHnTb\n\nFiling gate: ① (an owed `Skills-docs:` follow-up of a semantic change) · Source: fleet (#38351, PR #38439: `Metadata-protocol: semantic`, `Skills-docs: follow-up owed — skills/objectstack-ai/SKILL.md`)\n\n## What happens\n\n#38351 (ruled A, record 7247322956) changes what `split.strategy: 'markdown'` does. A section that fits `maxChars` (and the embedder's token budget), heading-path prefix included, is now one passage by default. `minChars` keeps its meaning only for sections that do not fit, and for `recursive`. The AI skill's **Splitting (`split`)** block (`skills/objectstack-ai/SKILL.md`, read at 0c1b2ffe) teaches the old reading:\n- the `markdown` bullet says \"one section per heading\" and says nothing about a section that fits being one passage;\n- the `maxChars` paragraph says \"Adjacent pieces shorter than `minChars` (default 200) are merged\" for every strategy.\nAn AI author reading it still sets `minChars` equal to `maxChars` to keep a short clause or a table with its note whole. That is the step the ruling removed (its item 6, and #38290).\n\n## Expected\n\n- [ ] The `markdown` bullet says that a section that fits `maxChars`, with its heading path, is one passage, and that a section that does not fit is cut as before.\n- [ ] The `minChars` sentence says that it merges the short pieces of a section that does not fit, and of `recursive` text, and that it does not split a fitting section. The words follow what PR #38439 lands and the spec docblock it rewrites.\n- [ ] No new example. The net added bytes are within the skills ratchet (standing ruling 6513306068): duplicates are cut first.\n\nBlocked-by: #38351\nGrade: area:ai · documentation · reach: AI authors of `knowledge_source` items with `split.strategy: 'markdown'` · evidence: read (SKILL.md at 0c1b2ffe; PR #38439 body)\nSuggested-grade: p3\nSize: XS\nRelated: #38351, PR #38439, #38346, #38290."
+}

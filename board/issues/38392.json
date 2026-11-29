@@ -1,0 +1,31 @@
+{
+  "number": 38392,
+  "kind": "issue",
+  "title": "App Studio: every door into a package opens its 概览 overview (⌘K, an app's Design in Studio, the empty menu, Setup → Packages)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-11-28T23:20:30Z",
+  "updated_at": "2026-11-28T23:50:32Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38392",
+  "body": "repo:objectstack#3 · os-tesla · session_01L9qibyUSf2nKJWW6qBemSU\n\nFiling gate: ① maintainer ruling. Tesla answered 「OK」 (cmsg_01AXsQkLFKRdQCqQ3RTr6JaoQ3izzDfrCrT6ScsKTTb6oW) to 「⌘K、应用里的「在 Studio 中设计」、空菜单和设置页这几个入口，现在打开的还是对象列表。要不要都改成先进概览页？」. Ruling record 7247357556 on #37958. Source: maintainer.\nGrading: area:ux · domain:ui · Task · p2 (follow-up of #37958 / #37687, same priority) · reach: every builder who opens a package's Studio from anywhere other than Studio's own entry.\nDedupe: \"studio overview landing door\" → none open. Related: #37958, #37687 (PR #38318, merged 3d1de0b96), #37401 (Setup packages retirement, `pm:blocked`).\n\n## 维护者速读\n\n- 问题：#38318 合入后，直接打开软件包地址和 Studio 自己的入口会先进「概览」页，但其他几个入口还是打开对象列表。\n- 本卡：按你的决定，把剩下的入口都改成先进概览页。涉及 ⌘K 里的软件包、应用里的「在 Studio 中设计」、空菜单的「在 Studio 中打开」、设置 → 软件包的入口。\n- 要你做的：无。\n\n## Readings (PR #38318 body, main `3d1de0b96`)\n\nThese doors name the object list explicitly (`/studio/PKG/data`) and still open it:\n- the command palette's package entries;\n- an app's design-in-Studio path;\n- the empty-menu state's \"Open in Studio\" (its text is about creating objects, so check that the words still fit);\n- Setup → Packages' create landing and \"Open in Studio\";\n- the customizations panel's link.\n\nThe last three sit in the Setup surface that #37401 retires. Read #37401's state in the pre-claim and say whether they move here or wait for it. The pair's own bare address (`/studio/BASE.custom`, which now opens its base's 概览) was also left unruled. Say in the pre-claim whether this ruling covers it.\n\n## Ask\n\n1. Pre-claim: list every door that opens a package's Studio on current main, with file:line and its current target.\n2. Point each door at `/studio/PKG/overview`. `/studio/PKG/data` stays a working address for anyone who wants the object list.\n3. Update ADR-0084's amendment paragraph, which says one landing for every door is not ruled. Add a dated line quoting the ruling.\n4. Re-point the tests that pin the old targets, and add a pin for each door.\n\n## Done when\n\n- Every listed door opens the package's 概览, and ADR-0084 records the ruling.\n\nSize: S\nRelated: #37958, #37687, PR #38318, #37401."
+}

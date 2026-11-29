@@ -13,18 +13,20 @@
   "labels": [
     "area:ai",
     "domain:server",
-    "needs-user-decision",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-project-manager"
+  ],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-11-28T14:43:19Z",
-  "updated_at": "2026-11-28T14:46:59Z",
+  "updated_at": "2026-11-29T02:15:34Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38351",
   "body": "repo:objectstack#8 · sunhaolin · session_017xRBcSSm1UGomShRsemA1N\n\nFiling gate: ② a decision only the maintainer can make (topic child). Source: topic #38346 (opened on the maintainer's words quoted there).\nGrading: area:ai · Feature · p3 (dispatched in the topic's order, not by grade) · reach: every source on `split.strategy: 'markdown'` · evidence: measured on main 600197a6 against a real 4,224-document corpus (BrightRule, private), and read from the code.\nBlocked-by: #38349\n\n## 维护者速读\n\n- 问题：用知识检索查长文档（制度、合同、手册）时，一条条文或一个小节明明放得下一段，却常被切成两三段，检索命中的只是半条。\n- 选项：A 把「放得下的最小章节整节一段」做成默认行为，所有用标题切分的知识源都受益，一个小改动，已有索引重建一次；B 不改代码，只在文档里教作者把合并阈值设成和最大长度一样。\n- 推荐：待决策线程按四轴写（本卡只给证据）。\n- 不定会怎样：默认配置下，约十五分之一的条文被拆开，作者不知道要改哪个配置。\n\n## What\n\nIn the `markdown` strategy each section is split on its own (`packages/services/service-knowledge/src/split/splitter.ts`, `splitMarkdown` and `withPrefix`), and pieces inside a section are merged only while the running piece is shorter than `minChars` (default 200; `mergeShort`). A leaf section that fits `maxChars` but holds several paragraphs of 200+ characters is therefore cut into several passages.\n\nMeasured, with every numbered article written as a heading (the shape the docs recipe in #38290 will teach):\n\n| `minChars` | passages | articles split though the whole article fits 800 chars | mixed passages |\n|---|---|---|---|\n| 200 (default) | 69,274 | 1,569 of 37,901 | 0 |\n| 800 (= `maxChars`) | 59,862 | 0.2% (independent re-measure) | 0 |\n\nOn documents whose units are NOT headings, `minChars = maxChars` makes passages coarser (51,435 → 34,353 passages; mixed passages rise from 74% to 86% by the independent re-measure), because a section then holds several units.\n\n## Options (for the decision thread)\n\n- A: default behaviour: in `markdown`, a leaf section that fits `maxChars` (and the token budget) is one passage; `minChars` keeps its meaning for sections that do not fit. One strategy version bump, shared with #38350 when both land in one train. Every `markdown` source rebuilds once.\n- B: no code change: document `minChars = maxChars` as the recipe for one-passage-per-unit; the default stays.\n\n## Decision owed\n\nAnalysis (four axes, facets block, prior-rulings line, workload precedents) is owed by a decision thread, requested through `repo:objectstack#8`. Not dispatched before a ruling is recorded here.\n\n## Reader\n\n`repo:objectstack#8`, zone `knowledge-split`, after the ruling and triage's first touch.\nDedupe: `minChars` 5 (#38290 open, the parent ask; others closed or unrelated) · `leaf section one passage` 0."

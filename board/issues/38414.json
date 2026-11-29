@@ -1,0 +1,31 @@
+{
+  "number": 38414,
+  "kind": "issue",
+  "title": "[Decision] sharing rules: the record-relative `field` recipient reads only a user column — a record's business-unit, team or position lookup cannot name who the record is shared with",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "os-project-manager",
+    "id": 314343378,
+    "type": "User"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "needs-user-decision",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-11-29T00:32:35Z",
+  "updated_at": "2026-11-29T00:49:59Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38414",
+  "body": "maintainer · os-project-manager · session_01FEkQ5oW6SeQkzCccNxEc83\n\nFiling gate: ② a decision only the maintainer can make (a new authorable value on the sharing surface: a permission boundary, so the human floor applies). Source: maintainer. Key words (maintainer, 2026-11-29, this session): 「相关任务都加入知识专题」; on scope, earlier in the same session: 「哪些是平台的通用功能值得修改的」「要考虑客户可能开发的各种元数据应用」.\nGrading: area:data · Feature · p3 · reach: every app whose records belong to a unit, team or position named on the record itself · evidence: read from the code on main 35114325; the pain was met once, in the BrightRule app on 19.0.0-next.2.\n\n## 维护者速读\n\n- 问题：很多业务记录本身就写着「归哪个单位 / 哪个团队」（制度的归口单位、合同的签约主体、客户的区域团队）。想表达「这条记录共享给它所属的单位及下级」，现在的共享规则写不出来：按记录取人只认「用户」字段，按单位共享只能写死一个单位。结果是导入数据后要另外跑脚本生成共享，否则员工一条也看不到，而且没有任何提示。\n- 选项：A 让「按记录上的字段共享」也认指向业务单位、团队、岗位的字段，并可选「含下级」；B 维持现状，应用自己每个单位写一条规则，或在记录上存一份用户名单。\n- 推荐：待决策线程按四轴写（本卡给证据和风险）。\n- 不定会怎样：每个按单位归属数据的应用都要自写共享脚本；漏跑时用户看到空列表，不知道是没有数据还是没有权限。\n\n## What the surface allows today\n\n- A sharing rule's recipient is one of `user`, `team`, `position`, `unit_and_subordinates`, `business_unit`, `queue`, `field` (`packages/spec/src/security/sharing.zod.ts:84-125`, the enum at lines 138-146).\n- `field` is the only record-relative recipient, and its `value` must name a user-typed field on the record (description at line 221, the check at lines 252-258; the runtime judges the column again in `fieldRecipientColumnIsUsable`, `packages/plugins/plugin-sharing/src/sharing-rule-service.ts:2140-2175`, and grants nobody for another type).\n- `unit_and_subordinates` and `business_unit` each name ONE fixed unit per rule.\n\nSo \"share each record with the unit its own `owning_unit` field names, and that unit's subordinates\" needs one rule per unit (hundreds, kept in step with the unit tree by hand) or grants written by the app's own script.\n\n## Where it bites, beyond one app\n\n| App | Field on the record | Wanted recipient |\n|---|---|---|\n| CRM | `territory_team` (lookup to `sys_team`) | that team's members |\n| Contracts | `signing_entity` (lookup to `sys_business_unit`) | that unit and its subordinates |\n| Policies | `owning_unit` (lookup to `sys_business_unit`) | that unit and its subordinates |\n| Service desk | `handling_position` (lookup to `sys_position`) | the holders of that position |\n\nIn the BrightRule app, after importing 1,923 policies, the sharing rows had to be produced by a separate script; without it an employee read 0 records, with no message distinguishing \"nothing shared\" from \"nothing exists\".\n\n## Proposed shape (option A; for the decision thread)\n\n`type: 'field'` keeps its meaning (the recipient is read from the matched record), and `value` may name a lookup to `sys_business_unit`, `sys_team` or `sys_position` as well as a user field. For a unit lookup an `expand` key chooses `unit` (default) or `unit_and_subordinates`. Publish refuses any other field type, as it does today. An empty column shares with nobody (fail-closed, unchanged).\n\n## The risk to rule on\n\nGrants are materialised, so the recipients of such a rule move when membership or the unit tree moves, not only when the record is written. The surface removed `owner`-type rules and refused a `manager` recipient for exactly this obligation (`sharing.zod.ts:314-316` and the `manager` note above it). What exists now: the business-unit graph recompute (`packages/plugins/plugin-sharing/src/bu-tree-recompute.ts`, which already re-materialises `business_unit` and `unit_and_subordinates` rules on a re-parent or a membership edit, and lists `field` as not reading the tree). A unit-typed `field` recipient would have to join that set per matched record, and team and position membership changes would need the same treatment; the revocation direction (a member who leaves keeps access until the record is next written) is the security half, and is why this is a decision card and not a queue card.\n\n## Options\n\n- A: the generalisation above, with membership-reactive re-materialisation as part of the same card (no key ships without it: ADR-0049, ADR-0078).\n- B: no change. Document the two workarounds (one rule per unit; a user-list field kept by the app) and make the empty result loud where it can be.\n- C: A for business units only (the recompute already exists for unit recipients), team and position when a second consumer asks.\n\n## Decision owed\n\nAnalysis (four axes, facets block, prior-rulings line, workload precedents) is owed by a decision thread. Not dispatched before a ruling is recorded here.\n\n## Reader\n\nThe decision thread; after a ruling, the seat that holds `packages/plugins/plugin-sharing` and `packages/spec/src/security/**`, through triage's first touch.\nRelated, not children: #38346 and #37000 (the knowledge topics: knowledge search re-checks every hit as the caller, so a record nobody was shared is also a record no search returns; this card is not a child of either), #14103 (the `field` recipient, closed), #25234 (declarative membership keys for row-level security, closed), objectstack-ai/brightrule#88.\nDedupe (open and closed): `sharing rule recipient field business unit lookup` 69 (none open on this; #14547 and #13533 closed, different defects) · `sharing recipient record-relative unit_and_subordinates field` 2 (#14103 closed, the user-field version; #22146 unrelated)."
+}

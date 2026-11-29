@@ -1,0 +1,37 @@
+{
+  "number": 38407,
+  "kind": "pull_request",
+  "title": "fix(data-objectstack): a byte upload the storage refuses for good fails at once instead of being re-sent whole three more times",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-29T00:10:10Z",
+  "updated_at": "2026-11-29T01:11:02Z",
+  "closed_at": "2026-11-29T01:11:00Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-29T01:11:00Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38407",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoY84428Lgy3xhZTWvnZmD5t)_\n\nFixes #38270\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 在控制台上传文件时，存储服务明确拒收（签名过期 403、令牌过期 401、文件太大 413）现在立刻报错，不再把整个文件再传 3 次、多等约 3.5 秒。\n- 只有\"暂时失败\"才自动重传：断网、408/425/429/502/503/504，沿用仓里唯一一份 `TRANSIENT_STATUS` 定义。取消上传照旧不重传。\n- 代价：直传 S3 偶尔遇到 500 时会直接报错，不再自动重传（500 不在那份定义里，是它有意的决定）。\n- 无\n\n## What changes\n- `ui/packages/data-objectstack/src/upload-adapter.ts`, `uploadWithProgress` (step 2 of the presigned flow, the byte upload): a failure that carries an HTTP status is retried only when the status is in `TRANSIENT_STATUS` from `@object-ui/types` (408, 425, 429, 502, 503, 504), the one definition of \"not now\" `http-retry.ts` keeps for the whole tree. Any other refusal throws at once. A failure with no HTTP answer (a network error, the XHR `onerror`) is retried as before, and an abort is never retried, as before. No second definition is written.\n- 500 is not retried. `http-retry.ts` already decides that (a genuine server fault). Cost, accepted in the claim: an S3 `500 InternalError` on a direct presigned upload, which AWS documents as retryable, now fails at once instead of being re-sent.\n- Rider (accepted in the claim): the byte refusal now goes through the same file's `refusalOf` on both the fetch path (reads `res.text()`) and the XHR path (reads `xhr.responseText`), so it carries the server's error `code` beside its `status` when the answer was the declared envelope, as the presign and completion refusals already did. `uploadFile` / `uploadFiles` map that code to `serverCode`. The local raw PUT answers the envelope (401 `INVALID_TOKEN` for an expired upload token); S3 answers XML, which `refusalOf` leaves as status only.\n- `ui/packages/types/src/upload.ts`: the `maxRetries` JSDoc says which failures it counts. No type change.\n- `patch` changeset for `@object-ui/data-objectstack` and `@object-ui/types`.\n\n## Tests\n- New `ui/packages/data-objectstack/src/upload-retry-38270.test.ts`: a fake storage service answers the byte PUT, and each case runs on both the fetch path (no `onProgress`) and the XHR path (an `onProgress` and a stand-in `XMLHttpRequest`, unstubbed after each test). 8 cases × 2 paths:\n  - 413 `FILE_TOO_LARGE`, 403 and 401 `INVALID_TOKEN`: one byte request, the error carries the status (and the code where the envelope has one).\n  - 500: one byte request.\n  - 503 then 200: two byte requests, upload succeeds. 503 forever with `maxRetries: 3`: four byte requests, then the 503 is thrown.\n  - Network error then 200: two byte requests.\n  - Abort during the retry wait after a 503: `AbortError`, one byte request.\n\n<details><summary>Readings at 8ac61177 (base origin/main f42bcc18)</summary>\n\n- Premise at f42bcc18: `uploadWithProgress` (upload-adapter.ts 213-247) rethrew only `AbortError` and retried every other failure up to `maxRetries` (default 3), 500 × 2^n ms apart: 0.5 + 1 + 2 = 3.5 s for a refusal that cannot change. `UploadOptions.maxRetries` was already documented as retries \"on network failure\".\n- New pins: `Test Files 1 passed (1)`, `Tests 16 passed (16)`.\n- Request counts, read from the pins: 403 → 1 byte request with the fix, **4** with the gate ablated (`expected 4 to be 1`); 503 then 200 → 2; 503 forever → 4 (1 + `maxRetries`).\n- Ablation 1, the `TRANSIENT_STATUS` gate line replaced by a no-op: `Tests 8 failed | 8 passed (16)` — 413, 403, 401 and 500 on both paths. Restored after.\n- Ablation 2, the two `refusalOf` calls put back to the status-only error: `Tests 4 failed | 12 passed (16)` — the 413 and 401 code assertions on both paths. Restored after.\n- Ablation 3, the loop's `signal.aborted` check removed: `Tests 2 failed | 14 passed (16)` — the abort pin on both paths (`expected 'Error' to be 'AbortError'`, `expected 2 to be 1`). Restored after.\n- `pnpm --filter @object-ui/data-objectstack test` (under the verify lock): `Test Files 129 passed (129)`, `Tests 1466 passed (1466)`, `VERDICT command-exit 0`.\n- `pnpm --filter @object-ui/data-objectstack --filter @object-ui/types run type-check`: exit 0 (the package `tsconfig.json` includes `src/**/*`, the new test with it).\n- `dispatch-gates.mjs --tier`: no path-derived mandate, default tier; 273 changed lines, under 3000.\n- `overlap-check.mjs` at 8ac61177: `VERDICT clean exit 0`, 0 open PR heads touch the changed files.\n- Derived gates (`dispatch-gates --commands`, 38): 38 run at 8ac61177, every one exit 0 (each command, its exit code and its verdict line: `/mnt/project-files/card-38270/gates-results-8ac61177.txt`). `dispatch-gates --ran`: 38 derived, 38 run, 0 NOT-MEASURED, 0 UNRUN. `pnpm --dir ui exec vitest run scripts/` (under the verify lock) and `check:type-check-debt` included.\n- PR check-runs at 8ac61177: 45 success, 13 expected skip, 0 unexpected skip, 0 failed, 0 pending; `mergeable_state` clean (`pr-state.mjs`).\n</details>\n\n## Acceptance notes\n- None.\n\n## Verification\nRead first (by risk):\n1. `upload-adapter.ts`, the `catch` in `uploadWithProgress`: the `TRANSIENT_STATUS` gate sits after the abort rethrow and before the attempt budget.\n2. The two `refusalOf` calls (fetch `!res.ok`, XHR `onload` non-2xx).\n\nTwo-minute check: `pnpm --dir ui exec vitest run packages/data-objectstack/src/upload-retry-38270.test.ts` passes 16/16; replace the `TRANSIENT_STATUS` gate line with a no-op and 8 go red (a 403 then makes 4 byte requests instead of 1).\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01L9qibxgdN9nHqqceW6yq9Q)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibxgdN9nHqqceW6yq9Q\n\n<!-- signed: repo:objectstack#3 · os-tesla · session_01L9qibxgdN9nHqqceW6yq9Q -->\n"
+}

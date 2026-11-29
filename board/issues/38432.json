@@ -1,0 +1,33 @@
+{
+  "number": 38432,
+  "kind": "issue",
+  "title": "review follow-ups of PR #38401",
+  "state": "closed",
+  "state_reason": "not_planned",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-29T01:09:24Z",
+  "updated_at": "2026-11-29T01:13:02Z",
+  "closed_at": "2026-11-29T01:13:02Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38432",
+  "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5oQLfL8thb6wtUHnTb\n\nFiling gate: L1/L2 follow-ups of PR #38401 (the per-PR review follow-ups card). Source: topic #37000.\nGrading: area:ai · Task · p3 · reach: readers of ADR-0161 (the agents that cut cards from it) · evidence: read in the contract review records on PR #38401 (round 1 7247818861, delta 7248551893), at head 83e9252e.\nBlocked-by: #38368\n\n## 维护者速读\n\n- 做什么：PR #38401 合并后，给知识平台架构决策记录补四处小的文字修正（审核时接受的小问题）。\n- 为什么：记录里一句旧说法和后来的代码不符，几处指代不清，照它拆卡的人可能读错。\n- 影响：只改文字，不改任何条文的意思。\n- 要你做的：审阅并合并（受管面）。\n\n## Items (each a nit the reviewer graded, accepted on #38401 as a deviation)\n\n- [ ] **N3.** ADR-0161 Consequences: \"The service keeps none of its own\" (index state) reads against the per-source sync state row that landed with PR #38307 (`packages/services/service-knowledge/src/knowledge-sync-state.ts`). Reword to what is true, or add a dated note.\n- [ ] **N5.** K8 note of #38368, point 2: \"the third ◆ below\" no longer counts to the host-mounted bullet (there are now seven ◆ bullets). Name the bullet instead of counting.\n- [ ] **N6.** K8 note, the log-line bullet: \"It is about this state alone\" attaches grammatically to ADR-0078 §4, not to the ruled \"Never a boot refusal\". Move the sentence.\n- [ ] **N7.** K3 item 3 is now read with the K8 note (ruling 3A, record 7248214179 on #38368), but nothing at K3 points there. Add a cross-reference line under K3, changing no sentence.\n\nFile surface: `docs/adr/0161-knowledge-platform-boundary-platform-owns-assembly-sync-split-record-return-knowledge-source-is-a-governed-type.md` only. Governed (`docs/adr/**`): the maintainer approves the merge.\nReader: seat repo:objectstack#5, area o5-ai37000, after #38368's PR merges.\nDedupe: `review follow-ups of PR #38401` 0 · `ADR-0161 Consequences sync state` 0 open."
+}

@@ -1,0 +1,31 @@
+{
+  "number": 38448,
+  "kind": "issue",
+  "title": "review follow-ups of PR #38446: the console chat cache still writes the retired pending_approval answer",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:ui",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-29T02:10:09Z",
+  "updated_at": "2026-11-29T02:10:09Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38448",
+  "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5nvFivDeQyYgTFkZhi\n\nFiling gate: ① (review follow-ups, one card per PR) · Source: fleet (os-dev report on #38322, open question 1; seat routing on PR #38446)\nGrade: area:ai · task · reach: named producer: `pendingApprovalToCachedResult` in `ui/packages/app-shell/src/hooks/useChatConversation.ts` (line 274 on `origin/main`) writes the envelope into the console's chat cache · evidence: read\nSuggested-grade: p3\nSize: XS\nReader: area o5-ai of seat repo:objectstack#5, by card-pick, after PR #38446 merges (same file).\nDedupe: `is:issue pendingApprovalToCachedResult` → 1 hit (#38322, the source card); `is:issue \"review follow-ups of PR #38446\"` → 0; `is:issue pending_approval cache console` → 2 hits (#38322, #33806 the parent), none on this writer.\n\n## What happens\n\nStep 1 of #33806 (PR #38273) retired the in-app answer `{ status: 'pending_approval', pendingActionId }` in favour of `{ status: 'pending_confirmation', pendingId }`. PR #38446 (#38322, step 2) makes the console's one recogniser, `detectPendingApproval`, read both. But the console's own chat cache writer still mints the retired shape: `pendingApprovalToCachedResult` re-creates `{ status: 'pending_approval', pendingActionId }` for a restored approval card.\n\nNothing breaks today, because the recogniser reads both shapes. But a door this repository owns keeps writing a literal the contract retired, so the old arm of the recogniser can never be dropped while the console itself still produces it.\n\nThe #38322 dev tried the one-line change and reverted it. `ui/packages/app-shell/src/console/ai/__tests__/AiChatPage.runtimeMessageSeam.test.tsx` (around line 240) pins the old minted shape, and that test sat outside the claimed file surface.\n\n## Done when\n\n- [ ] `pendingApprovalToCachedResult` mints `{ status: 'pending_confirmation', pendingId }`.\n- [ ] The two pins follow: the exact-shape assertion in `AiChatPage.runtimeMessageSeam.test.tsx` and the one in `ui/packages/app-shell/src/hooks/__tests__/useChatConversation.test.tsx`. The round trip still ends in the Approve call.\n- [ ] A cache entry written before this change (old shape) still restores its card. The recogniser's old arm covers it, so pin it once.\n\nRelated: #38322, PR #38446, #33806, PR #38273."
+}

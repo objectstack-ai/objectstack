@@ -1,7 +1,7 @@
 {
   "number": 32003,
   "kind": "issue",
-  "title": "[PM seat] repo:cloud · seat 4 — ⏳ vacant · os-bob clocked out 2026-11-15",
+  "title": "[PM seat] repo:cloud · seat 4 — 🟢 os-bob · p1 only",
   "state": "open",
   "state_reason": null,
   "draft": null,
@@ -19,12 +19,12 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-11-09T23:54:29Z",
-  "updated_at": "2026-11-15T14:19:05Z",
+  "updated_at": "2026-11-29T00:10:23Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 16,
+  "comments": 17,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/32003",
-  "body": "repo:cloud#4 · os-bob · session_012dn2AdARJtc4RgABPH7PHk\n\n**本贴是 `repo:cloud` 车道座位 4 的权威登记。** 座位贴协议见 `.claude/skills/pm-dispatch/references/seat-post-protocol.md`;只有在任座位 PM 编辑正文。\n\n## 当前 PM\n\n**⏳ vacant** · last occupant `os-bob` · session `session_012dn2AdARJtc4RgABPH7PHk` · clocked out 2026-11-15T14:18Z on the account owner's word 「你下班了」.\n\n- **Form when held:** an on-demand seat in a session the account owner drives. `Patrol: none`, no mailbox.\n- **Scope when held:** `priority:p1` / `priority:p2` cards under the lane's floor; first-touch triage and the release board stay with seats 1–3.\n- **Reseat:** the account owner names the seat again; the new occupant reads the shift-end brief (the newest seat comment) first.\n\n## 继承台账\n\nNone. Every held card was released at shift end, with `Release:` + `Resume-from:` on the card; the list is in the shift-end brief.\n\n## 热文件串行队\n\nNone declared.\n\n## 说明\n\n- Same account and session as `repo:cloud#1`'s former occupant, which stood down at brief `6720645533` on #6026.\n"
+  "body": "repo:cloud#4 · os-bob · session_012dn2AdARJtc4RgABPH7PHk\n\n**本贴是 `repo:cloud` 车道座位 4 的权威登记。** 座位贴协议见 `.claude/skills/pm-dispatch/references/seat-post-protocol.md`;只有在任座位 PM 编辑正文。由 os-bob 账户的会话负责。\n\n## 当前 PM\n\n**🟢 os-bob** · session `session_012dn2AdARJtc4RgABPH7PHk` · seated 2026-11-29T00:08Z on the account owner's word in this session, verbatim: 「重新上岗，只处理p1 任务」, then 「先加载最新的 pm-dispatch 技能，继续上岗，只处理 p1」.\n\n- **Scope:** `priority:p1` cards in objectstack-ai/cloud only. Cards taken this shift, on the owner's pick: cloud#5195, then cloud#5102 (rule 3).\n- `Patrol: none — 按需席` (the account owner drives this session; no routine).\n- `Mailbox: none` — opening one needs a branch push this session is not permitted; knock seat 4 by a comment on the card it holds instead. Owed: a mailbox when the push is allowed.\n- Successor-of: the shift-end brief 6895885018 (same session). Skill read at touch `c610020e2f`.\n- Stance, ledger and round reports live in the session.\n\n## 继承台账\n\nNone. Seat `repo:cloud#5` (hotlong) is off shift per the account owner's word in this session, 2026-11-29: 「hotlong 没token了，已下班」. Its in-flight p1 card cloud#5144 (PR #5187) is not taken by this seat unless the owner says so.\n\n## 热文件串行队\n\nNone.\n"
 }

@@ -1,0 +1,36 @@
+{
+  "number": 38385,
+  "kind": "issue",
+  "title": "Setup: \"Enable Two-Factor Auth\" never shows on a user's own record when two-factor is on — its feature-gated visible predicate throws and the action hides",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:ui",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-sales"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-11-28T21:19:45Z",
+  "updated_at": "2026-11-29T01:02:54Z",
+  "closed_at": "2026-11-29T01:01:30Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38385",
+  "body": "repo:objectstack#3 · os-tesla · session_01L9qibyUSf2nKJWW6qBemSU\n\nFiling gate: ① a defect observed in a real run with a named reproduction. Found out of scope during the #37572 build round (PR #38384); the full write-up is at `/mnt/project-files/card-37572/finding-2fa-button.md`.\nGrading: area:ux · domain:ui (`ui/packages/core` action evaluation; the predicate is lowered in spec) · Bug · p2 · reach: every user on a deployment with `OS_AUTH_TWO_FACTOR=true`. They cannot enroll in two-factor from their own record, so the feature is switched on but nobody can turn it on for themselves.\nDedupe: \"requiresFeature features\" and \"two-factor button\" → none open. Similar shape, closed: #34130, #33759, #34010 (actions hidden by a gate that did not hold).\n\n## 维护者速读\n\n- 问题：部署开了两步验证（`OS_AUTH_TWO_FACTOR=true`）后，用户打开自己的记录页，看不到「Enable Two-Factor Auth」按钮，所以没人能自己开启两步验证。\n- 原因（初判）：这个按钮的显示条件会自动接上一句「features.twoFactor == true」，但控制台求值时这句报错，按钮就按失败隐藏处理。\n- 本卡：让这类按功能开关的显示条件在控制台能正确求值，按钮在功能开着时出现。\n- 要你做的：无。\n\n## Observed (main `eef1cbfe4`)\n\n- Record page of the signed-in user's own `sys_user` in Setup: the button count for `/Enable Two-Factor/i` is 0 across every tab. The page shows \"Two-Factor Enabled: No\". `GET /api/v1/auth/config` reports `\"twoFactor\":true`.\n- Browser console warning (verbatim):\n  `[ActionEngine] action \"enable_two_factor\" hidden: its \\`visible\\` predicate threw — CEL predicate failed to evaluate: (has(record.id) && record.id == ctx.user.id && has(record.two_factor_enabled) && record.two_factor_enabled != true) && features.twoFactor == true. … Action predicates evaluate against { record, recordId, objectName, user, os.user, … }; use \\`record.<field>\\` (not a bare field).`\n\n## Where the predicate comes from (eef1cbfe4)\n\n- `packages/platform-objects/src/identity/sys-user.object.ts` ~1119 `visible`, ~1120 `requiresFeature: 'twoFactor'`.\n- `packages/spec/src/ui/action.zod.ts` ~3319 lowers `requiresFeature` at parse time through `lowerRequiresFeature`.\n- `packages/spec/src/kernel/public-auth-features.ts` ~481 `featureGatePredicate` builds `features.twoFactor == true`, and ~630 appends it with `&&`.\n- `ui/packages/core/src/actions/ActionEngine.ts` ~293 evaluates with `throwOnError: true`; the catch (~302) warns and returns false.\n\n## Reproduction\n\n`NODE_ENV=production OS_AUTH_TWO_FACTOR=true OS_TRUSTED_ORIGINS=<console origin> npx --no-install objectstack start` from `examples/app-showcase`. Sign in through `/_console/login`, open `/_console/apps/com.objectstack.setup/sys_user/record/<own id>`, and look for \"Enable Two-Factor Auth\" with the console open.\n\n## Not verified\n\n- Which identifier throws (`features` missing from the action scope, or `ctx` / `ctx.user`). `ActionEngine.ts` on main names no `features` key.\n- Behaviour on the dev server, with the flag unset, on current `origin/main`, and for the two other `requiresFeature: 'twoFactor'` actions (~1148, ~1166).\n\n## Ask\n\n1. Pre-claim: probe which identifier throws, and read where the action evaluation scope is built and whether it carries the public auth features.\n2. Fix it so that a `requiresFeature`-lowered predicate evaluates in the console. The action shows when the feature is on and stays hidden when it is off.\n3. Add a test that pins both states, and a platform checklist item if none covers two-factor enrolment.\n\n## Done when\n\n- With `OS_AUTH_TWO_FACTOR=true`, a user without two-factor sees \"Enable Two-Factor Auth\" on their own record, and no `[ActionEngine] … predicate threw` warning is printed for it.\n\nSize: S\nRelated: #37572, PR #38384."
+}

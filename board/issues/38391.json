@@ -1,0 +1,31 @@
+{
+  "number": 38391,
+  "kind": "issue",
+  "title": "pm-dispatch skill: a decision analysis carries its Served-tier line, and a seat presents to the maintainer only an analysis it can confirm at CONTRACT_REVIEW_TIER",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:skills",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-11-28T23:20:29Z",
+  "updated_at": "2026-11-29T00:06:01Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38391",
+  "body": "repo:objectstack#8 · sunhaolin · session_017xRBcSAaBEfQpU2yJexSJ8\n\nFiling gate: ③ (maintainer-directed) · Source: maintainer. Maintainer, verbatim, in seat `repo:objectstack#8`'s session, after the seat reported that a decision card's four-axis analysis came from the triage session at an unknown model tier: 「卡上现有的四轴分析是分诊会话写的，无法确认它用的是不是 fable。立卡更新skills」.\n\n## 维护者速读\n\n- 问题：决策卡上的分析没有写明是哪一档模型做的。下一个呈报的席位分不清它是不是经过高档位独立分析，只能重跑一遍，或者直接把来路不明的分析交给你拍板。\n- 做什么：每份决策分析首行写明档位和执笔会话（和契约审核记录已有的写法一样）；呈给维护者前，席位核对这一行，没有或档位不够就先补跑一轮。\n- 出错会怎样：最坏是同一个问题多跑一轮分析；不会让未经独立分析的选项落到你面前。\n- 要你做什么：规则文本落地时需你批准（或带本裁决记录走快速档）。\n\n## What happens today (read on main)\n\n- `references/area-lease.md` 〈区内规则〉: 「仅呈维护者选项组过独立评审」. `references/decision-analysis.md` 〈落卡分析模板〉 sets the 速读 and the six-part analysis, but asks nothing about who wrote it or at which tier.\n- L2 records already solve this: `references/contract-review.md` requires the first line `Served-tier:` (`CONTRACT_REVIEW_TIER` or `TIER_DEFAULT`). It is posted through `post-stamped.mjs --tier-evidence=`, checked by `verify-review-tier.mjs`, and a record without the line is no verdict. Decision analyses have no counterpart.\n- The case met: a `[Decision]` card filed by the triage seat carries a full four-axis analysis and a recommendation. A lane seat about to present it could not tell its tier. The card does not say, and the filing session's transcript is not readable from another seat. The seat had to re-run it at the contract-review tier.\n\n## Expected\n\nRule text, plus a reader if the lane judges it cheap. No card numbers, dates or current values in the skill text.\n\n1. `decision-analysis.md` 〈落卡分析模板〉: the English analysis section opens with these lines:\n   - `Served-tier: <CONTRACT_REVIEW_TIER | TIER_DEFAULT>`\n   - `Analysed-by: <session>`, the subagent or session that wrote it\n   They use the same constant names as `contract-review.md`, never a model id. When the analysis was written by a subagent at the explicit tier, it is posted with `--tier-evidence=` as L2 records are.\n2. The presenting seat reads that line before it presents to the maintainer. If the line is missing, or reads below `CONTRACT_REVIEW_TIER`:\n   - re-run the analysis at that tier;\n   - post it as a delta comment: same and different per facet, as 〈常设决裁批流程〉 already shapes a re-analysis;\n   - then present it.\n   ⛔ Never present an analysis whose tier the seat cannot read.\n3. Optional, for the lane to weigh: let `record-recognisers.mjs` read the line on `needs-user-decision` cards. That gives `check-owed-reviews.mjs`, or a triage sweep, a list of decision cards whose analysis has no `Served-tier:`. Cards already filed keep their text; a seat re-runs only when it is about to present one.\n\nNot touched: the L2 record shape, `verify-review-tier.mjs`'s own contract, the mailbox keys.\n\n## Reader who acts\n\nThe `domain:skills` lane:\n- Part 1 and part 2 are rule text on the governed face. Tier S only with a `Rule-change: ruled` record citing this ruling; otherwise Tier H.\n- Part 3, if taken, is a separate `scripts/pm` PR.\n- `record-recognisers.mjs` is an always-H instrument.\n\n## Dedupe\n\n`is:issue is:open decision analysis tier provenance` → no card on this mechanism. Precedent: the `Served-tier:` line on L2 records (`contract-review.md`).\n\nGrade: area:fleet · Task · p2 · reach: every `needs-user-decision` card presented to the maintainer"
+}
