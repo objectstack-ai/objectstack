@@ -90,8 +90,7 @@
                   "type": "url",
                   "target": "https://example.test/qaact-control",
                   "locations": [
-                    "list_item",
-                    "record_header"
+                    "record"
                   ]
                 },
                 {
@@ -101,8 +100,7 @@
                   "type": "url",
                   "target": "https://example.test/qaact-throws",
                   "locations": [
-                    "list_item",
-                    "record_header"
+                    "record"
                   ],
                   "visible": "qaact_undeclared_root.flag == true"
                 },
@@ -122,7 +120,7 @@
         {
           "step": 2,
           "call": "GET /api/v1/meta/object/showcase_task, then GET /api/v1/meta/action",
-          "expect": "the object's actions[] ends with qaact_control [list_item, record_header], qaact_visible_throws [list_item, record_header] with visible {dialect: 'cel', source: 'qaact_undeclared_root.flag == true'}, and qaact_no_locations with NO `locations` key; /meta/action lists the three. If the object does not carry them, nothing later measures anything (the runtime-authored failure shape)",
+          "expect": "the object's actions[] ends with qaact_control [record], qaact_visible_throws [record] with visible {dialect: 'cel', source: 'qaact_undeclared_root.flag == true'}, and qaact_no_locations with NO `locations` key; /meta/action lists the three. If the object does not carry them, nothing later measures anything (the runtime-authored failure shape)",
           "source": "packages/objectql/src/registry.ts#attachBoundActions (a code package's standalone action whose objectName is this object is attached to every served read of it)"
         },
         {
@@ -134,8 +132,9 @@
       ],
       "teardown": "DELETE /api/v1/marketplace/install-local/com.objectstack.qaact.specimen → 200 with a cleanups list; showcase_task serves its stock actions again. Mandatory even on a throwaway DB (requires[3]); then stop the boot and the console dev server by their recorded PIDs",
       "knownGaps": [
-        "Task Detail's page:header, its ⋯ overflow and its quick-actions bar render the action ids the page lists (examples/app-showcase/src/ui/pages/task-detail.page.ts), so no bound action reaches them: QA Control is absent there too (measured, #26625), and those three surfaces are no evidence for either half. The specimen's evidence comes from the list row menu and the Project Detail Related-tab row menus, where QA Control renders. The list toolbar showed none of the three, but the control declares no list_toolbar placement, so that surface has no positive control in this recipe",
-        "Proven by one live run (#26625, main 1708115e2f). The action names carry the namespace prefix (qaact_); an unprefixed name was not measured"
+        "Task Detail's page:header, its ⋯ overflow and its quick-actions bar render the action ids the page lists (examples/app-showcase/src/ui/pages/task-detail.page.ts), so no bound action reaches them: QA Control is absent there too (measured, #26625), and those three surfaces are no evidence for either half. The specimen's evidence comes from the list row menu and the Project Detail Related-tab row menus, where QA Control renders. The list toolbar showed none of the three, but the control declares no list location (it declares record: the record page and each list row), so that surface has no positive control in this recipe",
+        "Proven by one live run (#26625, main 1708115e2f). The action names carry the namespace prefix (qaact_); an unprefixed name was not measured",
+        "The inline manifest declares no engines.protocol, so the install converts nothing: a package body with no declared range is registered as sent, never replayed through the protocol conversions (packages/objectql/src/engine-package-registration.ts#convertPackageBodyForward returns it unchanged). Its action locations are spelled in protocol 19's words (record, where they said list_item beside record_header until 19), and any word this recipe carries must be one the running spec accepts. Read from source at d89d3e23; no live run since the rewrite"
       ]
     },
     "qa-crm-import-console": {
@@ -7266,7 +7265,7 @@
       "title": "An action's param dialog runs its declared preflight read: the panel moves from loading to ready with the declared fields, a seeded param is drawn read-only from the answer and submitted as it, and a failed read draws the error panel, leaves the seed empty and holds Confirm",
       "since": "v18.4",
       "status": "active",
-      "revision": 4,
+      "revision": 5,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -7276,13 +7275,13 @@
         "app": "showcase",
         "requires": [
           "a fresh boot of the showcase: `pnpm dev -- --fresh -p PORT --seed-admin`",
-          "two scratch actions on showcase_task, saved before the browser leg. qa_pf_probe: PUT /api/v1/meta/action/qa_pf_probe with { name: 'qa_pf_probe', label: 'QA preflight probe', objectName: 'showcase_task', operation: 'update', execution: 'perRecord', locations: ['record_header'], params: [{ name: 'estimate_hours', label: 'Estimate (h)', type: 'number', required: true }, { name: 'notes', label: 'Notes', type: 'textarea', required: true }], preflight: { read: { url: '/api/v1/data/showcase_task/${ctx.recordId}' }, path: 'record', fields: [{ path: 'title', label: 'Title' }, { path: 'status', label: 'Status' }], seed: [{ param: 'notes', path: 'title' }] } }. qa_pf_fail: the same body named qa_pf_fail, labelled 'QA preflight fail', with read.url '/api/v1/data/showcase_task/qa-missing-${ctx.recordId}' (a record that does not exist, so the read answers 404)",
+          "two scratch actions on showcase_task, saved before the browser leg. qa_pf_probe: PUT /api/v1/meta/action/qa_pf_probe with { name: 'qa_pf_probe', label: 'QA preflight probe', objectName: 'showcase_task', operation: 'update', execution: 'perRecord', locations: ['record_page'], params: [{ name: 'estimate_hours', label: 'Estimate (h)', type: 'number', required: true }, { name: 'notes', label: 'Notes', type: 'textarea', required: true }], preflight: { read: { url: '/api/v1/data/showcase_task/${ctx.recordId}' }, path: 'record', fields: [{ path: 'title', label: 'Title' }, { path: 'status', label: 'Status' }], seed: [{ param: 'notes', path: 'title' }] } }. qa_pf_fail: the same body named qa_pf_fail, labelled 'QA preflight fail', with read.url '/api/v1/data/showcase_task/qa-missing-${ctx.recordId}' (a record that does not exist, so the read answers 404)",
           "`path` selects the record in the read's answer: run `GET /api/v1/data/showcase_task/ID` once with curl. GetDataResponseSchema answers `{ object, id, record }`; if the door wraps it in `{ success, data }`, save both actions with path 'data.record' instead of 'record' (packages/spec/src/api/protocol.zod.ts#GetDataResponseSchema)",
           "one seeded showcase_task with a title; record its id, title and estimate_hours"
         ],
         "knownGaps": [
           "the panel's `waiting` state (a URL hole on a param not yet filled), a stale answer dropped after the URL moved on, and the seed cleared on a URL change have no live leg here: a `${param.X}` hole needs a query parameter the record read accepts, and GET /api/v1/data/OBJECT/ID refuses every parameter but select and expand (packages/rest/src/rest-server.ts#DATA_RECORD_READ_PARAMS). acceptance[4] scores them from the pins",
-          "the two scratch actions draw NO button on a showcase_task record page as stock ships it: that object's default record page is a custom page (examples/app-showcase/src/ui/pages/task-detail.page.ts, isDefault) whose page:header lists its header actions BY ID, so a runtime action declaring location record_header is not drawn there (QA run #32940; #33094 comment 6852480973). The fixture needs the actions on a record page that draws them: an object served by the synthesized default record page (no isDefault page in examples/app-showcase/src/ui/pages), with the read URL, path and fields re-pointed to it, or the task page's header list extended by a metadata overlay for the run and reverted afterwards (the shape the 18.4.0 round 2 run passed on). Record which one the verdict rests on"
+          "the two scratch actions draw NO button on a showcase_task record page as stock ships it: that object's default record page is a custom page (examples/app-showcase/src/ui/pages/task-detail.page.ts, isDefault) whose page:header lists its header actions BY ID, so a runtime action declaring location record_page is not drawn there (QA run #32940; #33094 comment 6852480973). The fixture needs the actions on a record page that draws them: an object served by the synthesized default record page (no isDefault page in examples/app-showcase/src/ui/pages), with the read URL, path and fields re-pointed to it, or the task page's header list extended by a metadata overlay for the run and reverted afterwards (the shape the 18.4.0 round 2 run passed on). Record which one the verdict rests on"
         ]
       },
       "steps": [
@@ -7369,6 +7368,12 @@
           "date": "2026-11-15",
           "change": "acceptance[4].verify names `--reporter=tree`, the reporter that prints the one line per pin file this is scored on: in a runner's non-TTY shell vitest's default reporter prints the run's totals only (RUNNER.md's environment facts; QA run #33784's note 10, comment 6893243542). No clause or threshold changed. Card #33969",
           "ref": "#34068"
+        },
+        {
+          "revision": 5,
+          "date": "2026-11-29",
+          "change": "fixtures.requires[1]'s two scratch bodies (qa_pf_probe, qa_pf_fail) declare locations ['record_page'], and fixtures.knownGaps[1] names that word, where both said record_header. Protocol 19 retired the page-part location words (record_header or record_more became record_page, the 19 conversion action-locations-acted-on), and a body sent to the save door is not converted, so a body that still sends record_header is refused and this item's provisioning fails before the browser leg. Where the actions draw is unchanged. No clause or threshold changed",
+          "ref": "#38046"
         }
       ]
     },
