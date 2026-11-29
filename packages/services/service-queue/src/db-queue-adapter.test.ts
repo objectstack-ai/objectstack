@@ -743,3 +743,144 @@ describe('DbQueueAdapter — batch consumption (subscribeBatch)', () => {
     expect(rowsOf(engine, 'kb').map((r) => r.status)).toEqual(['completed', 'running', 'completed']);
   });
 });
+
+/**
+ * The batch path's claim and settle writes (the database queue's batch loop).
+ *
+ * A batch used to cost two single-row writes per message: one claim write per
+ * row, matched by id alone, and one settling write per row. On a remote store
+ * that is two sequential round trips per message, and a claim matched by id
+ * alone lets two adapters over one store both claim a row they both read as
+ * pending. The batch path now claims its rows with ONE compare-and-set write
+ * over the id set, matched on the unclaimed state too, and settles its
+ * completed rows with one write per attempt count, matched as the lease
+ * renewal is. A failed row still settles alone: its own backoff, its own
+ * error, its own dead letter.
+ */
+describe('DbQueueAdapter — the batch path claims and settles with set writes', () => {
+  const QUEUE = 'sys_job_queue';
+  const rowsOf = (engine: ReturnType<typeof makeFakeEngine>, queue: string) =>
+    (engine.tables.get(QUEUE) ?? []).filter((r) => r.queue === queue);
+
+  /** Tallies the queue's writes by what they do: claim, settle, or renew (a write that moves no status). */
+  function countWrites(engine: ReturnType<typeof makeFakeEngine>) {
+    const writes = { claim: 0, settle: 0, renew: 0 };
+    const inner = engine.update.bind(engine);
+    engine.update = async (table: string, patch: any, opts?: any) => {
+      if (table === QUEUE) {
+        if (patch?.status === 'running') writes.claim++;
+        else if (patch?.status === undefined) writes.renew++;
+        else writes.settle++;
+      }
+      return inner(table, patch, opts);
+    };
+    return writes;
+  }
+
+  /**
+   * Holds every claim read (the due `pending` candidate read) until `parties`
+   * adapters have made theirs, so they all read the same rows before any of
+   * them writes — the interleaving two nodes draining one store at once can
+   * meet. Each read answers copies, as a driver answers rows, not the stored
+   * objects a later write mutates.
+   */
+  function raceClaimReads(engine: ReturnType<typeof makeFakeEngine>, parties: number) {
+    const inner = engine.find.bind(engine);
+    const waiting: Array<() => void> = [];
+    let armed = true;
+    engine.find = async (table: string, opts: any = {}) => {
+      const rows = (await inner(table, opts)).map((r: any) => ({ ...r }));
+      if (armed && table === QUEUE && opts?.where?.status === 'pending' && opts?.where?.$or) {
+        await new Promise<void>((resolve) => {
+          waiting.push(resolve);
+          if (waiting.length === parties) {
+            armed = false;
+            for (const go of waiting) go();
+          }
+        });
+      }
+      return rows;
+    };
+  }
+
+  it('drains N batch messages with O(N / maxBatch) claim and settle writes, not 2N', async () => {
+    const engine = makeFakeEngine();
+    const adapter = new DbQueueAdapter({ engine, options: { pollIntervalMs: 60_000, autoStart: false, leaseMs: 600_000 } });
+    for (let i = 0; i < 250; i++) await adapter.publish('kb', { i });
+    const writes = countWrites(engine);
+    await adapter.subscribeBatch('kb', async (messages) => messages.map(() => ({ ok: true as const })), { maxBatch: 100 });
+
+    expect(await adapter.pollBatchOnce('kb')).toBe(100);
+    expect(await adapter.pollBatchOnce('kb')).toBe(100);
+    expect(await adapter.pollBatchOnce('kb')).toBe(50);
+    expect(await adapter.pollBatchOnce('kb')).toBe(0);
+
+    expect(rowsOf(engine, 'kb').every((r) => r.status === 'completed' && r.attempts === 1 && r.locked_by === null)).toBe(true);
+    // One claim write and one settle write per batch of 100: 3 + 3, where the
+    // per-row writes were 250 + 250.
+    expect(writes).toEqual({ claim: 3, settle: 3, renew: 0 });
+  });
+
+  it('a failed row still settles alone, and completed rows settle with the attempt count each one reached', async () => {
+    const engine = makeFakeEngine();
+    const adapter = new DbQueueAdapter({ engine, options: { pollIntervalMs: 60_000, autoStart: false, leaseMs: 600_000, defaultMaxAttempts: 3 } });
+    for (let i = 0; i < 6; i++) await adapter.publish('kb', { i });
+    const byI = (i: number) => rowsOf(engine, 'kb').find((r) => JSON.parse(r.payload_json).i === i)!;
+    // Message 5 already failed once: it completes on its second attempt.
+    byI(5).attempts = 1;
+    const writes = countWrites(engine);
+    await adapter.subscribeBatch('kb', async (messages) =>
+      messages.map((m) => ((m.data as { i: number }).i === 2 ? { ok: false as const, error: new Error('poisoned') } : { ok: true as const })),
+    { maxBatch: 10 });
+
+    expect(await adapter.pollBatchOnce('kb')).toBe(6);
+    expect([0, 1, 3, 4].map((i) => [byI(i).status, byI(i).attempts])).toEqual([
+      ['completed', 1], ['completed', 1], ['completed', 1], ['completed', 1],
+    ]);
+    expect([byI(5).status, byI(5).attempts]).toEqual(['completed', 2]);
+    expect([byI(2).status, byI(2).attempts, byI(2).last_error, byI(2).locked_by]).toEqual(['pending', 1, 'poisoned', null]);
+    // One claim; completed rows by attempt count (1 and 2); the failed row alone.
+    expect(writes).toEqual({ claim: 1, settle: 3, renew: 0 });
+  });
+
+  it('two adapters over one store that read the same pending rows hand each batch message to one handler call', async () => {
+    const engine = makeFakeEngine();
+    const a = new DbQueueAdapter({ engine, options: { pollIntervalMs: 60_000, autoStart: false, leaseMs: 600_000, workerId: 'node-a' } });
+    const b = new DbQueueAdapter({ engine, options: { pollIntervalMs: 60_000, autoStart: false, leaseMs: 600_000, workerId: 'node-b' } });
+    for (let i = 0; i < 20; i++) await a.publish('kb', { i });
+    const handled = new Map<string, number>();
+    const handler = async (messages: Array<{ id: string }>) => {
+      for (const m of messages) handled.set(m.id, (handled.get(m.id) ?? 0) + 1);
+      return messages.map(() => ({ ok: true as const }));
+    };
+    await a.subscribeBatch('kb', handler, { maxBatch: 50 });
+    await b.subscribeBatch('kb', handler, { maxBatch: 50 });
+    raceClaimReads(engine, 2);
+
+    const [claimedA, claimedB] = await Promise.all([a.pollBatchOnce('kb'), b.pollBatchOnce('kb')]);
+    expect(claimedA + claimedB).toBe(20);
+    expect(handled.size).toBe(20);
+    expect([...handled.values()].every((n) => n === 1)).toBe(true);
+    expect(rowsOf(engine, 'kb').every((r) => r.status === 'completed')).toBe(true);
+  });
+
+  it('CONTROL — the main loop\'s claim, matched by id alone and unchanged here, lets both adapters claim the rows they both read', async () => {
+    // The same race over the per-message path. It reproduces the double claim
+    // on the main loop, which this change leaves alone on purpose (per-message
+    // queues keep their behaviour and pacing); it also shows the harness above
+    // can produce the interleaving the batch-path case is safe against.
+    const engine = makeFakeEngine();
+    const a = new DbQueueAdapter({ engine, options: { pollIntervalMs: 60_000, autoStart: false, leaseMs: 600_000, workerId: 'node-a' } });
+    const b = new DbQueueAdapter({ engine, options: { pollIntervalMs: 60_000, autoStart: false, leaseMs: 600_000, workerId: 'node-b' } });
+    for (let i = 0; i < 5; i++) await a.publish('mail', { i });
+    const handled = new Map<string, number>();
+    const handler = async (m: { id: string }) => { handled.set(m.id, (handled.get(m.id) ?? 0) + 1); };
+    await a.subscribe('mail', handler);
+    await b.subscribe('mail', handler);
+    raceClaimReads(engine, 2);
+
+    await Promise.all([a.pollOnce(), b.pollOnce()]);
+    expect(handled.size).toBe(5);
+    expect([...handled.values()]).toEqual([2, 2, 2, 2, 2]);
+  });
+});
