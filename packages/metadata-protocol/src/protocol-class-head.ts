@@ -179,6 +179,18 @@ export class ProtocolClassHeadFacet {
         host.authoringGates.set(singular, gate);
     }
 
+    /**
+     * The body of `ObjectStackProtocolImplementation#addAuthoringGate`; the method's docblock there is its contract.
+     * Handed the protocol's map of added gates itself (the facade holds no host member for it, to stay within its
+     * line ceiling): singular or plural type names both resolve, and each call appends one gate.
+     */
+    static addAuthoringGate(added: Map<string, MetadataAuthoringGate[]>, type: string, gate: MetadataAuthoringGate): void {
+        const singular = PLURAL_TO_SINGULAR[type] ?? type;
+        const gates = added.get(singular);
+        if (gates) gates.push(gate);
+        else added.set(singular, [gate]);
+    }
+
     /** The body of `ObjectStackProtocolImplementation#registerCredentialChannel`; the method's docblock there is its contract. */
     static registerCredentialChannel(host: Pick<ProtocolHost, 'credentialChannels'>, type: string, channel: MetadataCredentialChannel): void {
         const singular = PLURAL_TO_SINGULAR[type] ?? type;

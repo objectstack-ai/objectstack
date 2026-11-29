@@ -3,7 +3,9 @@
  * check (ADR-0162 Execution item 7, #37766 slice B) finds a gap: one lead
  * naming the record, then one sentence per gap naming the flow, step, object,
  * field and what is missing — in the run's locale, from the plugin's own
- * catalog (`translations/messages.ts`), falling back to `en`.
+ * catalog (`translations/messages.ts`), falling back to `en`. The same
+ * sentences report the gaps where a flow or an object is published (#37766,
+ * N45), under a lead that names the published item.
  */
 
 import { interpolate } from './approval-notification-text.js';
@@ -44,6 +46,14 @@ export function openingRefusalPack(locale: string | undefined): Pack {
   return same ? packs[same]! : approvalMessages.en;
 }
 
+/** One sentence per gap, in `pack`. */
+function gapSentences(gaps: readonly OpeningGap[], pack: Pack): string[] {
+  return gaps.map((gap) => {
+    const { kind, ...params } = gap;
+    return interpolate(pack[GAP_SENTENCE[kind]], params as Record<string, string>);
+  });
+}
+
 /** The refusal text for `gaps`, on the record `subject`, in `locale`. */
 export function openingRefusalText(
   gaps: readonly OpeningGap[],
@@ -52,9 +62,20 @@ export function openingRefusalText(
 ): string {
   const pack = openingRefusalPack(locale);
   const lead = interpolate(pack.approvalOpeningRefusedLead, { object: subject.object, record: subject.record });
-  const sentences = gaps.map((gap) => {
-    const { kind, ...params } = gap;
-    return interpolate(pack[GAP_SENTENCE[kind]], params as Record<string, string>);
-  });
-  return [lead, ...sentences].join(' ');
+  return [lead, ...gapSentences(gaps, pack)].join(' ');
+}
+
+/**
+ * [#37766, N45] The refusal text for `gaps` found where the metadata item
+ * `subject` is published: a lead naming the item, then the same sentence per
+ * gap as {@link openingRefusalText}, in `locale`.
+ */
+export function publishRefusalText(
+  gaps: readonly OpeningGap[],
+  subject: { type: string; name: string },
+  locale?: string,
+): string {
+  const pack = openingRefusalPack(locale);
+  const lead = interpolate(pack.approvalPublishRefusedLead, { type: subject.type, name: subject.name });
+  return [lead, ...gapSentences(gaps, pack)].join(' ');
 }

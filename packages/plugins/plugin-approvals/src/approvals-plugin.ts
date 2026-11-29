@@ -52,6 +52,7 @@ import { backfillApprovalDisplayLabels } from './display-label-backfill.js';
 import { backfillProcessPackages, logProcessPackageBackfill, type FlowHolderSource } from './stored-process-package-backfill.js';
 import { APPROVAL_EMAIL_TEMPLATES } from './approval-email-templates.js';
 import { consolePageLink, resolvePublicBaseUrl } from './public-base-url.js';
+import { registerApprovalPublishGates } from './approval-publish-gate.js';
 
 export interface ApprovalsPluginOptions {
   /** Disable runtime registration (schemas still register). */
@@ -557,6 +558,19 @@ export class ApprovalsServicePlugin implements Plugin {
         ctx.logger.info('ApprovalsServicePlugin: SLA escalation scan scheduled', { intervalMs });
       } catch { /* job service not installed */ }
     };
+    // [ADR-0162 Execution item 7; #37766 slice N45] The opening check's
+    // conditions, reported where a flow or an object goes `active`: gates added
+    // beside each type's owner gate on the metadata protocol. Wired on
+    // kernel:ready, when the protocol and the automation engine are in place.
+    // A protocol with no `addAuthoringGate` gets none; the first request of an
+    // approval still refuses (`approval-publish-gate.ts`).
+    const wirePublishGates = async () => {
+      if (!this.service) return;
+      let protocol: unknown;
+      try { protocol = ctx.getService('protocol'); } catch { return; }
+      const svc = this.service;
+      registerApprovalPublishGates(protocol, (item) => svc.judgePublishedItem(item), ctx.logger);
+    };
     // Actionable-link pages (ADR-0043): session-less confirm + redemption,
     // mounted straight on the host Hono app. GET only renders; the decision
     // happens exclusively on the POST (mail-gateway prefetch safe).
@@ -687,6 +701,7 @@ export class ApprovalsServicePlugin implements Plugin {
 
     if (typeof (ctx as any).hook === 'function') {
       (ctx as any).hook('kernel:ready', wireEscalationClock);
+      (ctx as any).hook('kernel:ready', wirePublishGates);
       (ctx as any).hook('kernel:ready', mountActionPages);
       (ctx as any).hook('kernel:ready', backfillApproverIndex);
       (ctx as any).hook('kernel:ready', backfillSlots);

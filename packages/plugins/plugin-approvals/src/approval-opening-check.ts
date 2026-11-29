@@ -417,7 +417,7 @@ function canPause(node: OpeningFlowNode, source: OpeningCheckSource): boolean {
 }
 
 /** Every node of a body, its regions' nodes included, to {@link MAX_REGION_DEPTH}. */
-function allNodes(body: OpeningFlowBody): OpeningFlowNode[] {
+export function allNodes(body: OpeningFlowBody): OpeningFlowNode[] {
   const out: OpeningFlowNode[] = [];
   const visit = (nodes: ReadonlyArray<OpeningFlowNode> | undefined, depth: number) => {
     for (const node of nodes ?? []) {

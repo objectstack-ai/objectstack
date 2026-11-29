@@ -180,6 +180,7 @@ import { consolePageLink, type ConsolePageComposer } from './public-base-url.js'
 import { APPROVAL_EMAIL_CHANNELS, EMAILED_APPROVAL_TOPICS } from './approval-email-templates.js';
 import { enMessages } from './translations/messages.js';
 import { closedValuesOf, judgeApprovalOpening, type OpeningFlow } from './approval-opening-check.js';
+import { judgeApprovalPublish, type PublishJudgement, type PublishedItem } from './approval-publish-check.js';
 import { openingRefusalText } from './approval-opening-refusal.js';
 import {
   approvalMessageKey,
@@ -339,6 +340,16 @@ export interface ApprovalResumeSurface {
    * that can pause.
    */
   getActionDescriptor?(type: string): { supportsPause?: unknown; aliasOf?: unknown } | undefined;
+  /**
+   * [#37766, N45] Every flow the engine holds, by name (one entry per slot).
+   * Read by the publish check ({@link ApprovalService.judgePublishedItem}) to
+   * find the flows that call a published flow and the flows that act on a
+   * published object. ⚠️ Declares a method `AutomationEngine` ALREADY
+   * implements publicly (`listFlows`, `IAutomationService`); it widens no
+   * engine surface. Optional: absent, a publish judges the published flow
+   * alone, and an object publish judges nothing.
+   */
+  listFlows?(): Promise<string[]>;
   /**
    * [#35863] A flow name's registrations, oldest first: each body and when it
    * was registered. Read by {@link ApprovalService.attachFlowRoute} to tell
@@ -2700,6 +2711,43 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   /** [ADR-0162 Execution item 7] The plugin scheduled its sweeps on the host's `job` service ({@link sweepClockScheduled}). */
   noteSweepClockScheduled(): void {
     this.sweepClockScheduled = true;
+  }
+
+  /**
+   * [ADR-0162 Execution item 7; #37766 slice N45] Judge a flow or an object
+   * about to go `active` by the conditions an approval opens on, as the engine
+   * will hold things once the write lands ({@link judgeApprovalPublish}). The
+   * plugin's publish gates call it (`approval-publish-gate.ts`). Every reader
+   * answers, never throws: a read that fails is a part that cannot be read,
+   * which is not refused at publish.
+   */
+  async judgePublishedItem(item: PublishedItem): Promise<PublishJudgement> {
+    const automation = this.automation;
+    return judgeApprovalPublish(item, {
+      objectSchema: (name) => { try { return this.engine.getSchema?.(name); } catch { return undefined; } },
+      allObjects: () => {
+        try {
+          const listed = this.engine.registry?.getAllObjects?.();
+          return Array.isArray(listed) ? listed : undefined;
+        } catch { return undefined; }
+      },
+      flowNames: async () => {
+        if (typeof automation?.listFlows !== 'function') return undefined;
+        try { return await automation.listFlows(); } catch { return undefined; }
+      },
+      flow: async (name) => {
+        if (typeof automation?.getFlow !== 'function') return null;
+        try {
+          const body = await automation.getFlow(name);
+          return body && typeof body === 'object' ? { key: name, body } : null;
+        } catch { return null; }
+      },
+      calleeFlow: (name, callerKey) => this.openingCalleeFlow(name, callerKey),
+      nodeDescriptor: (type) => {
+        if (typeof automation?.getActionDescriptor !== 'function') return 'unread';
+        try { return automation.getActionDescriptor(type); } catch { return 'unread'; }
+      },
+    });
   }
 
   /** Attach (or replace) the messaging surface used for thread notifications. */

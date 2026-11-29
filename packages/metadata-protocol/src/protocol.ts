@@ -789,12 +789,12 @@ export class ObjectStackProtocolImplementation implements
     private mutationProjectors = new Map<string, MetadataMutationProjector>();
 
     /**
-     * Pre-persistence authoring gates (#3050). One per type; a second
-     * registration replaces the first (idempotent re-init). Unlike
-     * projectors these THROW to reject the write — see
-     * {@link MetadataAuthoringGate}.
+     * Pre-persistence authoring gates (#3050). One per type; a second registration replaces the first (idempotent
+     * re-init). Unlike projectors these THROW to reject the write — see {@link MetadataAuthoringGate}. [#37766] Beside
+     * them, the gates added per type in order ({@link addAuthoringGate}).
      */
     private authoringGates = new Map<string, MetadataAuthoringGate>();
+    private additionalAuthoringGates = new Map<string, MetadataAuthoringGate[]>();
 
     /** [#20790] Per-type write-only credential channels — see {@link registerCredentialChannel}. */
     private credentialChannels = new Map<string, MetadataCredentialChannel>();
@@ -1541,16 +1541,18 @@ export class ObjectStackProtocolImplementation implements
         return ProtocolClassHeadFacet.registerMutationProjector(protocolHost(this), type, projector);
     }
 
-    /**
-     * Register the pre-persistence authoring gate for a metadata type
-     * (ADR-0094 addendum seam; #3050). Called by domain plugins at init —
-     * e.g. plugin-security registers the `object` OWD posture gate. The gate
-     * THROWS to reject the write. Singular or plural type names both resolve;
-     * one gate per type, a second registration replaces the first.
-     */
+    /** Register the pre-persistence authoring gate for a metadata type (ADR-0094 addendum seam; #3050). Called by
+     *  domain plugins at init — e.g. plugin-security registers the `object` OWD posture gate. The gate THROWS to
+     *  reject the write. Singular or plural type names both resolve; one gate per type, a second replaces the first. */
     registerAuthoringGate(type: string, gate: MetadataAuthoringGate): void {
         // [#29985 codemod] The body moved to `protocol-class-head.ts`; it reaches this class through `protocol-host.ts`.
         return ProtocolClassHeadFacet.registerAuthoringGate(protocolHost(this), type, gate);
+    }
+    /** [ADR-0162 item 7, #37766] Add a gate BESIDE the type's owner gate, never displacing it: it runs after the owner
+     *  gate, in the order added, on each write the owner runs on, and also when a draft is promoted to `active`, which
+     *  the owner gate does not run on. It reads `ctx.state`, and THROWS to reject the write. */
+    addAuthoringGate(type: string, gate: MetadataAuthoringGate): void {
+        return ProtocolClassHeadFacet.addAuthoringGate(this.additionalAuthoringGates, type, gate);
     }
 
     /**
@@ -1758,15 +1760,12 @@ export class ObjectStackProtocolImplementation implements
         return refuseRestoredBodyTheSaveDoorRefuses.call(host, type, name, body, binding, source);
     }
 
-    /**
-     * Run the registered authoring gate for an about-to-persist body (#3050).
-     * No-op when no gate is registered for the type. A gate throw PROPAGATES
-     * (with its status/code) — that is the contract: the write is rejected
-     * before persistence. Resolves the artifact-backed flag and the packaged
-     * declaration body (the baseline an overlay customizes) for the gate.
-     */
+    /** Run the registered authoring gate, then the gates added beside it, for an about-to-persist body (#3050; #37766:
+     *  `addedOnly`, on a draft's promotion, runs the added ones alone). No-op when none is registered. A gate throw
+     *  PROPAGATES (with its status/code): the write is rejected before persistence. Resolves the artifact-backed flag
+     *  and the packaged declaration body (the baseline an overlay customizes) for the gate. */
     private runAuthoringGate(evt: {
-        type: string; name: string; state: 'draft' | 'active'; body: unknown;
+        type: string; name: string; state: 'draft' | 'active'; body: unknown; addedOnly?: boolean;
         userTextLocales?: readonly (string | undefined)[]; packageId?: string | null;
     }): Promise<void> {
         // [#25467 cut 8] The body moved to `protocol-authoring-gate.ts` (see `AuthoringGateHost`).
@@ -1774,6 +1773,7 @@ export class ObjectStackProtocolImplementation implements
         const readEngine = () => this.engine;
         const host: ThisParameterType<typeof runAuthoringGate> = {
             get authoringGates() { return readAuthoringGates(); },
+            additionalAuthoringGates: this.additionalAuthoringGates,
             get engine() { return readEngine(); },
             isArtifactBacked: (...a) => this.isArtifactBacked(...a),
         };

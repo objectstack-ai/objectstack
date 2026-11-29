@@ -47,6 +47,7 @@
  */
 
 import type { ObjectStackProtocolImplementation } from './protocol.js';
+import type { MetadataAuthoringGateContext } from './protocol-authoring-channel.js';
 import { permissionSetOwnerBindingRefusal, runtimeHookWithoutBodyRefusal } from './protocol.js';
 import { objectBodyExtensionFieldSuffixRefusal } from './protocol-extension-field-suffix.js';
 import { datasourceCredentialsRefSaveRefusal } from './protocol-datasource-credentials-ref.js';
@@ -76,6 +77,7 @@ export interface AuthoringGateHost {
     assertRuntimeAuthoringRules: ObjectStackProtocolImplementation['assertRuntimeAuthoringRules'];
     readonly authoringChannel: ObjectStackProtocolImplementation['authoringChannel'];
     readonly authoringGates: ObjectStackProtocolImplementation['authoringGates'];
+    readonly additionalAuthoringGates: ObjectStackProtocolImplementation['additionalAuthoringGates'];
     collectBatchPendingDeclarations: ObjectStackProtocolImplementation['collectBatchPendingDeclarations'];
     credentialChannelFor: ObjectStackProtocolImplementation['credentialChannelFor'];
     defaultRecordPageSaveRefusal: ObjectStackProtocolImplementation['defaultRecordPageSaveRefusal'];
@@ -206,16 +208,25 @@ export async function refuseRestoredBodyTheSaveDoorRefuses(
     }
 }
 
+/** The write a gate is run for: what the save, restore and promotion doors state. */
+type AuthoringGateEvent = {
+    type: string; name: string; state: 'draft' | 'active'; body: unknown;
+    /** [#37766] Run the gates added beside the owner (`addAuthoringGate`) alone: a draft's promotion, which the owner gate does not run on. */
+    addedOnly?: boolean;
+    userTextLocales?: readonly (string | undefined)[]; packageId?: string | null;
+};
+
 /** The body of `ObjectStackProtocolImplementation#runAuthoringGate`; the method's docblock there is its contract. */
 export async function runAuthoringGate(
-    this: Pick<AuthoringGateHost, 'authoringGates' | 'engine' | 'isArtifactBacked'>,
-    evt: {
-    type: string; name: string; state: 'draft' | 'active'; body: unknown;
-    userTextLocales?: readonly (string | undefined)[]; packageId?: string | null;
-}): Promise<void> {
+    this: Pick<AuthoringGateHost, 'authoringGates' | 'additionalAuthoringGates' | 'engine' | 'isArtifactBacked'>,
+    evt: AuthoringGateEvent,
+): Promise<void> {
     const singular = PLURAL_TO_SINGULAR[evt.type] ?? evt.type;
-    const gate = this.authoringGates.get(singular);
-    if (!gate) return;
+    const gate = evt.addedOnly ? undefined : this.authoringGates.get(singular);
+    // [ADR-0162 item 7, #37766] The gates added beside the owner
+    // (`addAuthoringGate`) run after it, in the order they were added.
+    const added = this.additionalAuthoringGates.get(singular) ?? [];
+    if (!gate && added.length === 0) return;
     const artifactBacked = this.isArtifactBacked(evt.type, evt.name);
     let declaredBody: unknown;
     if (artifactBacked && typeof this.engine.registry?.getItem === 'function') {
@@ -223,7 +234,7 @@ export async function runAuthoringGate(
         declaredBody = this.engine.registry.getItem(evt.type, evt.name)
             ?? (alt ? this.engine.registry.getItem(alt, evt.name) : undefined);
     }
-    await gate({
+    const ctx: MetadataAuthoringGateContext = {
         type: singular,
         name: evt.name,
         state: evt.state,
@@ -235,7 +246,9 @@ export async function runAuthoringGate(
             : {}),
         // [ADR-0150 D2, #34226] The package the write is addressed to.
         ...(typeof evt.packageId === 'string' && evt.packageId !== '' ? { packageId: evt.packageId } : {}),
-    });
+    };
+    if (gate) await gate(ctx);
+    for (const extra of added) await extra(ctx);
 }
 
 /**
