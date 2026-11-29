@@ -135,6 +135,10 @@ describe('[ADR-0162 D5, D7] the platform\'s own writes on a record in a closed s
 
     const quiet = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
     svc = new ApprovalService({ engine: ql, logger: quiet as any, messaging: { emit: async () => {} } as any });
+    // The host runs the plugin's sweeps, as one with a `job` service does: an
+    // approval on an object that declares `closedStates` does not open on a
+    // host that runs none (ADR-0162 item 7), which is not what this file pins.
+    svc.noteSweepClockScheduled();
     svc.attachAutomation(automation as any);
     registerApprovalNode(automation as any, svc, quiet as any);
     automation.registerFlow(review.name, review as any);
