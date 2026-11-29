@@ -3730,6 +3730,8 @@ const step19: MigrationStep = {
     + 'or package declares moves its range to `^19`, together with its `@objectstack/*` versions. '
     + 'An agent\'s `model.provider` leaves the shape: no runtime ever read it, and the provider that '
     + 'serves an agent is the deployment\'s choice, so the key is deleted and the model name stays. '
+    + 'Its `model.topP` leaves too: no runtime ever sent it to a model, so it is deleted and '
+    + '`temperature` stays the sampling setting an agent tunes. '
     + 'View All and Modify All stop casting a field vote: `viewAllFields: true` is written beside them '
     + 'in every permission set entry of a source that predates the switch, so the migrated source keeps '
     + 'the field reads those bits cast; the semantic entry names what it does not keep. '

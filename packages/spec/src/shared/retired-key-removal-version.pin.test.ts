@@ -342,6 +342,8 @@ const JOIN: Readonly<Record<string, readonly Renderer[]>> = {
   // #35926: a relationship field's boolean `inlineEdit`, refused by the enum's own error map.
   // #37712: an agent's `model.provider`, tombstoned on the model block.
   'agent-model-provider-removed': [tombstone(AIModelConfigSchema, 'agent.model', 'provider')],
+  // #38396: an agent's `model.topP`, tombstoned on the same block.
+  'agent-model-top-p-removed': [tombstone(AIModelConfigSchema, 'agent.model', 'topP')],
   // objectstack#36495: a retired page-part location word is an enum VALUE, so
   // what an author meets is the enum's refusal of it, which names the release.
   'action-locations-acted-on': (['list_toolbar', 'list_item', 'record_header', 'record_more'] as const).map((word) =>

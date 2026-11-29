@@ -53,6 +53,34 @@ const AGENT_PROVIDER_SPELLING_RETIRED =
   + 'removed in @objectstack/spec 19.0.0, ADR-0049 enforce-or-remove). Delete the key; to pin a '
   + 'model, name it in `agent.model.model`.';
 
+// ── Retired `model.topP` (ADR-0049 enforce-or-remove, #38396) ───────────────
+//
+// The key declared a nucleus-sampling cutoff for the agent's model requests.
+// No runtime ever read it: the cloud AI runtime, the one runtime that executes
+// agents, builds a model request from the model name, `temperature` and
+// `maxTokens` and nothing else from this block, so a `topP` an author wrote
+// never reached a model. Tombstoned with `retiredKey()`: `tsc` refuses the key
+// and the parse answers with this prescription; the ADR-0087 conversion
+// `agent-model-top-p-removed` deletes it from stored rows and existing
+// sources. Its old spellings `top_p` and `nucleus` were aliases onto the key;
+// an alias may not point at a tombstone, so they carry the same answer as
+// guidance. Module-private and written with `//`: prose the refusal consumes.
+const MODEL_TOP_P_FIX =
+  'Delete the key. To make an agent\'s answers more or less varied, set `agent.model.temperature`, '
+  + 'which the runtime applies to every model request.';
+
+const MODEL_TOP_P_RETIRED =
+  '`agent.model.topP` was removed in @objectstack/spec 19.0.0 (ADR-0049 enforce-or-remove) — '
+  + 'it never had an effect: no runtime read it, so the value was never sent to a model. '
+  + MODEL_TOP_P_FIX + ' '
+  + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+
+// The old alias spellings of the retired key, answered with the retirement's
+// fact instead of steering an author onto the tombstone.
+const MODEL_TOP_P_SPELLING_RETIRED =
+  'there is no nucleus-sampling key on an agent\'s `model` block (`agent.model.topP` was removed in '
+  + '@objectstack/spec 19.0.0, ADR-0049 enforce-or-remove: no runtime read it). ' + MODEL_TOP_P_FIX;
+
 // [#37712] The default the retired `provider` emitted, captured as a literal
 // at retirement (`acceptRetiredDefaultResidue`, the #12840 rule for a retired
 // DEFAULTED key). Every agent a released 18.x toolchain parsed with a `model`
@@ -66,7 +94,8 @@ const MODEL_PROVIDER_RETIRED_KEY_RESIDUE = { provider: 'openai' } as const;
  *
  * The model an agent runs on and its sampling settings. Which provider serves
  * the model is the deployment's choice: `provider` was retired (#37712,
- * ADR-0049) because no runtime ever read it.
+ * ADR-0049) because no runtime ever read it. `topP` was retired for the same
+ * reason (#38396): the runtime applies `temperature` and `maxTokens` only.
  */
 export const AIModelConfigSchema = lazySchema(() => acceptRetiredDefaultResidue(strictObject({
   surface: 'this model configuration',
@@ -75,7 +104,12 @@ export const AIModelConfigSchema = lazySchema(() => acceptRetiredDefaultResidue(
     modelName: 'model', llm: 'model', deployment: 'model', engine: 'model',
     temp: 'temperature',
     maxOutputTokens: 'maxTokens', max_tokens: 'maxTokens', tokenLimit: 'maxTokens',
-    top_p: 'topP', nucleus: 'topP',
+  },
+  // [#38396] Once aliases onto `topP`; the key is a tombstone now, and an
+  // alias may not point at one (`alias-integrity.test.ts`).
+  guidance: {
+    top_p: MODEL_TOP_P_SPELLING_RETIRED,
+    nucleus: MODEL_TOP_P_SPELLING_RETIRED,
   },
 }, {
   /**
@@ -94,7 +128,14 @@ export const AIModelConfigSchema = lazySchema(() => acceptRetiredDefaultResidue(
   ),
   temperature: z.number().min(0).max(2).default(0.7),
   maxTokens: z.number().optional(),
-  topP: z.number().optional(),
+  /**
+   * REMOVED (#38396, ADR-0049) — no runtime ever sent it to a model; see
+   * `MODEL_TOP_P_RETIRED` above. A tombstone, not a bare delete, so authoring
+   * it is a `tsc` error and a parse error that carries the prescription. It
+   * had no default, so no toolchain wrote it for an author: every value meets
+   * the tombstone.
+   */
+  topP: retiredKey(MODEL_TOP_P_RETIRED),
 }), MODEL_PROVIDER_RETIRED_KEY_RESIDUE));
 
 /*

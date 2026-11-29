@@ -11,7 +11,7 @@ import type { SemanticMigration } from '../../types.js';
 export const entry: SemanticMigration = {
   id: 'agent-model-provider-retired',
   surface: 'agent.model.provider — left the shape (the provider is the deployment\'s choice); '
-    + 'agent.model.model, temperature, maxTokens and topP are unchanged',
+    + 'agent.model.model, temperature and maxTokens are unchanged',
   replacement:
     'no provider key: delete `model.provider`, whatever it held. The provider that serves an agent is '
     + 'chosen by the deployment\'s AI settings. An agent that must run on a particular model names it in '

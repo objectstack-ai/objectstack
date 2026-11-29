@@ -34,7 +34,6 @@ describe('AIModelConfigSchema', () => {
       model: 'claude-3-opus-20240229',
       temperature: 0.5,
       maxTokens: 4096,
-      topP: 0.9,
     };
 
     expect(() => AIModelConfigSchema.parse(config)).not.toThrow();
