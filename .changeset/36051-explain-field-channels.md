@@ -1,12 +1,12 @@
 ---
-'@objectstack/spec': patch
+'@objectstack/spec': minor
 '@objectstack/plugin-security': patch
 ---
 
 feat(security): the access explanation names the channel that opened each field
 
 Clause-②: yes
-Metadata-protocol: none
+Metadata-protocol: added
 
 The `fls` layer of the access explanation (`/api/v1/security/explain`, `ISecurityService.explain`) gains an optional `fieldChannels` list. For each field of the object it names the channel that cast the winning read vote and the one that cast the winning edit vote, with the permission sets that cast it:
 
