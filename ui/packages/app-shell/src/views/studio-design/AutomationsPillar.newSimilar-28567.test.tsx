@@ -324,22 +324,9 @@ describe('Automations — New similar on a flow (#28567)', () => {
     expect(cloneCalls()).toHaveLength(0);
   });
 
-  it('the package-less scope draws no menu', async () => {
-    mockClient.list.mockImplementation(async () => [{ name: 'approval', label: 'Approval' }]);
-    try {
-      render(
-        <MemoryRouter initialEntries={['/studio/~org/metadata/flow/approval?source=runtime']}>
-          <AutomationsPillar packageId={null} flowName="approval" />
-        </MemoryRouter>,
-      );
-      expect(await screen.findByTestId('auto-canvas-caption', undefined, { timeout: 8000 })).toHaveTextContent('Approval');
-      expect(screen.queryByTestId('studio-detail-more')).toBeNull();
-    } finally {
-      mockClient.list.mockImplementation(async (_type: string, opts?: { packageId?: string }) =>
-        opts?.packageId ? server.flows[opts.packageId] ?? [] : [],
-      );
-    }
-  });
+  // objectstack#38150 — "the package-less scope draws no menu" is removed: the flow designer is a
+  // package's now (`packageId` is a string), and the retired scope draws no page. That its
+  // addresses redirect is pinned in `StudioDesignSurface.packageLessFlows-11553.test.tsx`.
 });
 
 /**

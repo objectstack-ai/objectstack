@@ -58,14 +58,13 @@ export const STUDIO_METADATA_AREA = 'metadata';
 /** The reserved `/studio/<segment>` value for the "All metadata" area's cross-package leg. */
 export const STUDIO_ALL_PACKAGES_SEGMENT = '~all';
 
-/** The reserved `/studio/<segment>` value for the package-less scope (`studioScope.ts`). */
-export const STUDIO_ORG_SCOPE_SEGMENT = '~org';
-
 /**
- * objectstack#36903 — the one type the package-less scope's area serves: its
- * flows, the items that belong to no package (`studioScope.ts`).
+ * The retired package-less scope's `/studio/<segment>` value (objectstack#38150).
+ * No page answers to it any more: every address under it redirects
+ * (`studioOrgScopeRetired.ts`). It stays reserved, so it is never read as a
+ * package id.
  */
-export const STUDIO_ORG_SCOPE_TYPE = 'flow';
+export const RETIRED_ORG_SCOPE_SEGMENT = '~org';
 
 /** The retired Interfaces pillar's route segment (objectstack#36502). No pillar answers to it any more. */
 export const RETIRED_INTERFACES_SEGMENT = 'interfaces';
@@ -133,11 +132,11 @@ export interface StudioPathOptions {
 }
 
 /**
- * A Studio address: `/studio`, then the scope segment (a package id, `~org`,
- * `~all`), then a section (a pillar key, `metadata`), then a rest path already
- * in its URL form (`object/account`), then the query and the fragment. Every
- * part is optional from the right; a part after an absent one is not allowed
- * (a section names nothing without its scope).
+ * A Studio address: `/studio`, then the scope segment (a package id, `~all`),
+ * then a section (a pillar key, `metadata`), then a rest path already in its
+ * URL form (`object/account`), then the query and the fragment. Every part is
+ * optional from the right; a part after an absent one is not allowed (a
+ * section names nothing without its scope).
  *
  * An empty segment counts as absent and drops the section and rest with it, so
  * `studioHomePath('')` is `/studio`, not `/studio//data`. Callers guard a
@@ -166,7 +165,7 @@ export function studioPath(
 
 /** The parts of a Studio address, as {@link studioPath} composes them. */
 export interface StudioAddressParts {
-  /** The scope segment, decoded: a package id, `~org`, `~all`. */
+  /** The scope segment, decoded: a package id, `~all`, or a retired address's `~org`. */
   segment: string;
   /** The section after it (a pillar segment, `metadata`, `owd`), or `null` when the address ends at the scope. */
   section: string | null;

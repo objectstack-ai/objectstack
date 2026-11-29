@@ -21,7 +21,8 @@
  *     writing the cookie, ignored by the search, a button with
  *     `aria-expanded` / `aria-controls`.
  *  8. The 常用 types are listed on a package that holds none of them.
- *  9. `~org` and `~all` draw no fold.
+ *  9. `~all` draws no fold. (The package-less scope `~org`, which drew none
+ *     either, is retired: objectstack#38150. No menu holds a row for it.)
  *
  * objectstack#37360 — 全部类型 All types (ADR-0084, amended 2026-11-25):
  * 10. The fold's last row, below its groups and under no group's label; it
@@ -233,8 +234,9 @@ describe('the current entry and the search', () => {
 
     fireEvent.change(search, { target: { value: 'flow' } });
     const links = within(screen.getByTestId('studio-menu')).getAllByRole('link');
-    // "flow" names the flow type and the organization's flows (a 高级 entry: the search ignores the fold).
-    expect(links.map((a) => a.getAttribute('data-testid'))).toEqual(['studio-menu-entry-type:flow', 'studio-menu-entry-orgFlows']);
+    // objectstack#38150 — rewritten on purpose: "flow" names the flow type alone. It also listed the
+    // organization's flows, a 高级 entry that retired with the package-less scope.
+    expect(links.map((a) => a.getAttribute('data-testid'))).toEqual(['studio-menu-entry-type:flow']);
 
     fireEvent.change(search, { target: { value: 'zzz-nothing' } });
     expect(within(screen.getByTestId('studio-menu')).queryAllByRole('link')).toEqual([]);
@@ -273,9 +275,10 @@ describe('the group labels (objectstack#37201)', () => {
       'studio-menu-group-automation',
       'studio-menu-group-security',
     ]);
+    // objectstack#38150 — rewritten on purpose: the fold holds no 自动化 Automation group here. The
+    // organization's flows was that group's one 高级 entry, and it retired with the package-less scope.
     expect([...foldRegion().querySelectorAll('[data-testid^="studio-menu-advanced-group-"]')].map((g) => g.getAttribute('data-testid'))).toEqual([
       'studio-menu-advanced-group-data',
-      'studio-menu-advanced-group-automation',
       'studio-menu-advanced-group-system',
       'studio-menu-advanced-group-security',
     ]);
@@ -459,9 +462,10 @@ describe('the 「高级」 fold (objectstack#37201)', () => {
   });
 });
 
-describe('~org and ~all draw no fold (objectstack#37201)', () => {
+// objectstack#38150 — the package-less scope (`~org`) drew this menu too; it is retired, and its
+// rows of these tables went with it. The cross-package leg's rows are unchanged.
+describe('~all draws no fold (objectstack#37201)', () => {
   it.each([
-    ['~org', '/studio/~org/metadata/flow?source=runtime'],
     // objectstack#37565 — the leg's root redirects to Setup; an item page is what still draws this menu.
     ['~all', '/studio/~all/metadata/permission/admin?scope=environment'],
   ])('%s: its entries flat, in the table\'s order, under their groups\' labels', (segment, path) => {
@@ -480,17 +484,15 @@ describe('~org and ~all draw no fold (objectstack#37201)', () => {
     );
     for (const a of within(security).getAllByRole('link')) expect(a).toBeVisible();
     expect(security.querySelector('[data-sidebar="group-label"]')).toHaveTextContent(/^Access$/);
-    expect(screen.getByTestId('studio-menu-entry-orgFlows')).toBeVisible();
-    // objectstack#37211 — no count above Organization flows (it read "0 types" over the group's one entry).
-    const automation = screen.getByTestId('studio-menu-group-automation');
-    expect(automation.querySelector('[data-sidebar="group-label"]')).toHaveTextContent(/^Automation$/);
+    // objectstack#38150 — the organization's flows left the menu with their scope: no row, and no
+    // 自动化 Automation group, which that row alone held here.
+    expect(screen.queryByTestId('studio-menu-entry-orgFlows')).toBeNull();
+    expect(screen.queryByTestId('studio-menu-group-automation')).toBeNull();
     expect(screen.queryByTestId('studio-menu-group-count-automation')).toBeNull();
-    expect(within(automation).getAllByRole('link').map((a) => a.getAttribute('data-testid'))).toEqual(['studio-menu-entry-orgFlows']);
   });
 
   // objectstack#37565 — Setup's page is no door for a principal who may not open Setup: the row keeps Studio's list.
   it.each([
-    ['~org', '/studio/~org/metadata/flow?source=runtime', ['studio.access']],
     ['~all', '/studio/~all/metadata/permission/admin?scope=environment', ['studio.access']],
     ['~all', '/studio/~all/metadata/permission/admin?scope=environment', undefined],
   ] as const)('%s on %s, holding %j: a catalog row keeps its list in Studio', (segment, path, held) => {
@@ -557,8 +559,9 @@ describe('全部类型 All types (objectstack#37360, ADR-0084 amended 2026-11-25
   });
 
   it.each([
-    ['~org', '/studio/~org/metadata/flow?source=runtime'],
     ['~all', '/studio/~all/metadata'],
+    // The Loose list of flows, where the retired package-less scope's addresses land.
+    ['~all', '/studio/~all/metadata/flow?source=loose'],
   ])('%s draws no fold and no 全部类型 row', (segment, path) => {
     renderAt(path, segment);
     expect(screen.queryByTestId('studio-menu-entry-allTypes')).toBeNull();

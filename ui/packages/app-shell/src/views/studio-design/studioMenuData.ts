@@ -36,7 +36,6 @@ export const STUDIO_MENU_GROUP_ICONS: Readonly<Record<StudioMenuGroup, LucideIco
 
 /** The names of the entries that are not a type; the palette names them the same way (objectstack#36900). */
 export const STUDIO_MENU_ENTRY_LABEL_KEYS: Readonly<Record<Exclude<StudioMenuEntry['kind'], 'type'>, string>> = {
-  orgFlows: 'engine.studio.menu.orgFlows',
   owd: 'engine.studio.menu.owd',
   diagnostics: 'engine.studio.menu.diagnostics',
   allTypes: 'engine.studio.menu.allTypes',

@@ -3,7 +3,7 @@
 /**
  * The design surface's scope resolution, moved out of `StudioDesignSurface.tsx`
  * unchanged by objectstack#37553 (a move-only split): the route segment read as
- * a package, the package-less scope (`~org`) or the cross-package leg (`~all`);
+ * a package or the cross-package leg (`~all`);
  * what the package list answers about the open package (writable, its name,
  * missing, a read-only base's facts and its `.custom` pair); the base's
  * customization; and the package's apps.
@@ -21,7 +21,6 @@ import { PACKAGE_LIST_TOAST_ID } from './PackageSwitcher.js';
 import { type StudioAppTarget } from './StudioBackToApp.js';
 import type { StudioBaseCustomization } from './StudioPillarKit.js';
 import { STUDIO_HOME_PILLAR } from './studioInterfacesRetired.js';
-import { isStudioOrgScope } from './studioScope.js';
 import { STUDIO_METADATA_AREA, isStudioAllPackagesScope } from './metadataArea.js';
 import { useMetadataRefreshNonce } from './useMetadataRefreshNonce.js';
 // objectui#11787 — the shared draft autosave, moved to its own module unchanged.
@@ -42,17 +41,19 @@ import { useCustomizeDoorWalled } from './StudioCustomizeControls.js';
 /** What the route segment names: the scope, the package (or none) and the page. */
 export function useStudioSurfaceScope(area: typeof STUDIO_METADATA_AREA | undefined) {
   const params = useParams<{ packageId?: string; tab?: string }>();
-  // The route segment: a package id, or the package-less scope's reserved
-  // segment (objectui#11553, `studioScope.ts`). URLs are built from it.
+  // The route segment: a package id, or the cross-package leg's reserved
+  // segment. URLs are built from it. The retired package-less scope's segment
+  // (`~org`) never reaches here: the surface redirects it before this hook
+  // runs (`StudioDesignSurface`, `studioOrgScopeRetired.ts`).
   const scopeSegment = params.packageId ?? 'com.example.showcase';
   // objectstack#36899 — the "All metadata" area's cross-package leg (`~all`)
   // is drawn in this shell too, so the left menu is the same on every Studio
   // page: the area alone, with no package, no package actions and no slot.
   const allScope = isStudioAllPackagesScope(scopeSegment);
-  // `null` in the package-less scope and on the cross-package leg. Every
-  // package-scoped read, write and publish below keys on this value, so none
-  // of them can be handed a reserved segment as though it named a package.
-  const packageId: string | null = isStudioOrgScope(scopeSegment) || allScope ? null : scopeSegment;
+  // `null` on the cross-package leg. Every package-scoped read, write and
+  // publish below keys on this value, so none of them can be handed the
+  // reserved segment as though it named a package.
+  const packageId: string | null = allScope ? null : scopeSegment;
   const tab = area ?? params.tab ?? STUDIO_HOME_PILLAR;
   return { scopeSegment, allScope, packageId, tab };
 }
@@ -96,8 +97,8 @@ export function useStudioPackageFacts(packageId: string | null) {
     listedPair: string | null;
   } | null>(null);
   React.useEffect(() => {
-    // objectui#11553 — the package-less scope has no package to look up; its
-    // writability is decided below, not fetched.
+    // The cross-package leg has no package to look up; its writability is
+    // decided below, not fetched.
     if (packageId === null) return;
     let cancelled = false;
     setPkgWritable(undefined);
@@ -167,9 +168,9 @@ export function useStudioPackageFacts(packageId: string | null) {
       cancelled = true;
     };
   }, [packageId]);
-  // objectui#11553 — the package-less scope's flows are the organization's
-  // own, so they open editable whatever the last package answered. The
-  // server's write gate stays the authority, exactly as for a writable package.
+  // With no package open nothing is read-only by a package's verdict,
+  // whatever the last package answered. The server's write gate stays the
+  // authority, exactly as for a writable package.
   const readOnly = packageId !== null && pkgWritable === false;
   // objectstack#28562 — the base's pair: the ensure door's answer once this
   // surface has asked it, else the listed one. Pending, the changes panel and
@@ -293,7 +294,7 @@ export function useStudioPackageApps(
   // same moment. Same resolution as the pillar now: published first, DRAFT app
   // fallback, re-resolved on draft saves and on the metadata-refresh pulse.
   const resolvePackageApp = React.useCallback(async (): Promise<void> => {
-    // objectui#11553 — no package, so no package app to resolve.
+    // No package, so no package app to resolve.
     if (packageId === null) {
       setPackageApp(null);
       setPublishedApps([]);

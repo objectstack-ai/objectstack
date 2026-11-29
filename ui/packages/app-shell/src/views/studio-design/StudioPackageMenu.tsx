@@ -33,7 +33,7 @@
  * B), reached by Manage in Setup….
  *
  * The host draws the menu only where there is a current package (never on
- * `~org` or `~all`) and only for a `manage_metadata` holder
+ * `~all`) and only for a `manage_metadata` holder
  * (`useCanAuthorMetadata`). Writability the host has not learned yet (still
  * reading, or the read failed) greys nothing: the server's write gate stays the
  * authority, the same courtesy posture as the rest of Studio.

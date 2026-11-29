@@ -841,10 +841,8 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
       <X className="h-3 w-3" aria-hidden="true" />
     </Button>
   ) : null;
-  // objectstack#36903 — a host that says what its empty list means (the
-  // package-less scope, whose list is its source filter's narrowing of the
-  // environment's rows) reads an unsearched, empty list as empty, not as a
-  // search with no match.
+  // objectstack#36903 — a host that says what its empty list means reads an
+  // unsearched, empty list as empty, not as a search with no match.
   const hintedEmpty = !!host?.emptyListHint && !query.trim() && filtered.length === 0;
   // The list context every row link carries to its detail (decision 10).
   const listContext = listContextQuery(listState);

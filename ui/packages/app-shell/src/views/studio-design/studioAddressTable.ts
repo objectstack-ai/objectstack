@@ -31,6 +31,7 @@ import {
 import { STUDIO_NEW_PACKAGE_VALUE, STUDIO_NEW_PARAM } from './studioNewPackage.js';
 import {
   RETIRED_INTERFACES_SEGMENT,
+  RETIRED_ORG_SCOPE_SEGMENT,
   STUDIO_CHANGES_PARAM,
   STUDIO_CHANGES_REVIEW,
   STUDIO_HOME_PILLAR,
@@ -104,18 +105,11 @@ export const STUDIO_ADDRESS_FAMILIES: readonly StudioAddressFamily[] = Object.fr
       "A package's own page, 概览 Overview (objectstack#37454, ADR-0084 as amended 2026-11-26): the menu's first entry and where opening a package lands (objectstack#37958), on its Info, Pending or Publish history tab. Not a metadata item: there is no package type. Its builder is in `studioOverviewAddress.ts`, beside this module's others in all but file: it reads the console's `tab` key from `urlParams.ts`, which `studioAddress.ts` cannot import.",
   },
   {
-    id: 'org-scope',
-    today: '/studio/~org/metadata/flow?source=runtime',
-    builder: 'studioOrgScopePath',
+    id: 'retired-org-scope',
+    today: `/studio/${RETIRED_ORG_SCOPE_SEGMENT}[/…][?…]`,
+    builder: 'retiredOrgScopeTarget',
     meaning:
-      "The package-less scope: the organization's own flows, listed in its own leg of the area (objectstack#36903). The old /studio/~org/automations redirects here.",
-  },
-  {
-    id: 'org-scope-item',
-    today: '/studio/~org/metadata/flow/<name>?source=runtime',
-    builder: 'studioOrgScopePath',
-    meaning:
-      'A package-less flow, full-screen in the scope\'s leg of the area (objectstack#36903). The old /studio/~org/automations?surface=flow:<name> redirects here.',
+      'The retired package-less scope (objectstack#38150): its list, a flow, and the old /automations deep links. Every address of it redirects to the Loose list of flows on the cross-package leg (/studio/~all/metadata/flow?source=loose), keeping only RETIRED_ORG_SCOPE_KEPT_PARAMS.',
   },
   { id: 'area-root', today: '/studio/<package or ~all>/metadata', builder: 'studioMetadataAreaRoot', meaning: 'The "All metadata" area of a package, or across packages.' },
   { id: 'area-type', today: '/studio/<package or ~all>/metadata/<type>', builder: 'studioMetadataTypePath', meaning: "A type's list in the area." },
