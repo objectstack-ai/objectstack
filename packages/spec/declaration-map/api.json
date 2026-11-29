@@ -741,8 +741,6 @@
     "RealtimeUnsubscribeRequestSchema": "api/RealtimeUnsubscribeRequest",
     "RealtimeUnsubscribeResponse": "api/RealtimeUnsubscribeResponse",
     "RealtimeUnsubscribeResponseSchema": "api/RealtimeUnsubscribeResponse",
-    "ReassignOrphanedMetadataResponse": "api/ReassignOrphanedMetadataResponse",
-    "ReassignOrphanedMetadataResponseSchema": "api/ReassignOrphanedMetadataResponse",
     "RecordData": "api/RecordData",
     "RecordDataSchema": "api/RecordData",
     "RecordPageActivityRequest": "api/RecordPageActivityRequest",

@@ -214,7 +214,7 @@ function StudioDesignSurfaceBody({ aiSlot, area }: StudioDesignSurfaceProps): Re
   const notFoundExit = studioEntryFallbackPath(useStudioEntryPermissions());
   // objectstack#37139 — the package's 「⋯」 menu (`StudioPackageMenu`) is a
   // manage_metadata holder's, as 概览's Export and revert are
-  // (objectstack#37958). A revert or an adoption changes what the package
+  // (objectstack#37958). A revert changes what the package
   // holds: the pillars re-read their baseline, the pending count re-reads (the
   // nonce's effect above), and the other surfaces hear of it. Saved package
   // info renames the bar's package name in place.
@@ -271,7 +271,6 @@ function StudioDesignSurfaceBody({ aiSlot, area }: StudioDesignSurfaceProps): Re
         packageName={pkgEntry?.id === packageId ? pkgEntry.name : packageId}
         writable={pkgWritable}
         locale={locale}
-        onChanged={onPackageChanged}
         onRenamed={onPackageRenamed}
         beforeNavigate={confirmLeavePillar}
         navigate={shellNavigate}

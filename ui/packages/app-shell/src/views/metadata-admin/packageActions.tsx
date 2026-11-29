@@ -17,19 +17,8 @@
 
 import * as React from 'react';
 import { Copy } from 'lucide-react';
-import {
-  Button,
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@object-ui/components';
+import { Button } from '@object-ui/components';
 import { createAuthenticatedFetch } from '@object-ui/auth';
-import type { ReassignOrphanedMetadataResponse } from '@objectstack/spec/api';
 import { t, tFormat } from './i18n.js';
 import { PackageFormDialog } from './PackageFormDialog.js';
 import { readEnvelopeFailureText } from '../../utils/apiErrorEnvelope.js';
@@ -55,7 +44,7 @@ function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Respon
  */
 export async function packagesApiJson<T>(path: string, init?: RequestInit): Promise<T> {
   // objectstack#29119 — every write this page sends (publish, revert, discard,
-  // delete, adopt, enable/disable, import) may change the package list, so the
+  // delete, move-in, enable/disable, import) may change the package list, so the
   // list reads from before it are forgotten however it ends, the session's
   // held list the app → Studio entries read included.
   const writes = (init?.method ?? 'GET').toUpperCase() !== 'GET';
@@ -133,27 +122,6 @@ export async function exportPackageFile(id: string): Promise<void> {
   URL.revokeObjectURL(url);
 }
 
-/**
- * ADR-0070 D5 — adopt every package-less (loose) item in this environment INTO
- * the package. Answers the server's own count, `reassignedCount`
- * (`ReassignOrphanedMetadataResponse`), 0 included: the answer's own `success`
- * is false exactly when nothing moved, which on this door is a count of 0, not
- * a failure, so the count is what the author is told.
- */
-export async function adoptLooseItems(id: string): Promise<number> {
-  const r = await packagesApiJson<ReassignOrphanedMetadataResponse>(packagePath(id, '/adopt-orphans'), {
-    method: 'POST',
-  });
-  return r.reassignedCount;
-}
-
-/** The answer to an adoption, in the author's language. */
-export function adoptedText(count: number, locale: string): string {
-  return tFormat(count === 1 ? 'engine.packages.detail.adoptedOne' : 'engine.packages.detail.adoptedOther', locale, {
-    count,
-  });
-}
-
 /* -------------------------------------------------------------------------- */
 /* The actions' dialogs and forms                                              */
 /* -------------------------------------------------------------------------- */
@@ -187,43 +155,6 @@ export function EditPackageDialog({
     />
   );
 }
-
-/**
- * The in-app confirmation *Adopt loose items* asks first (objectui#13339): only
- * its confirm adopts, and its Cancel sends nothing.
- */
-export function AdoptLooseItemsDialog({
-  open,
-  onOpenChange,
-  displayName,
-  onConfirm,
-  locale,
-}: {
-  open: boolean;
-  onOpenChange: (v: boolean) => void;
-  /** The package's name, as its surface's title shows it. */
-  displayName: string;
-  onConfirm: () => void;
-  locale: string;
-}) {
-  return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent data-testid="pkg-detail-adopt-dialog">
-        <AlertDialogHeader>
-          <AlertDialogTitle>{tFormat('engine.packages.detail.adoptTitle', locale, { name: displayName })}</AlertDialogTitle>
-          <AlertDialogDescription>{t('engine.packages.detail.adoptDescription', locale)}</AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel data-testid="pkg-detail-adopt-cancel">{t('engine.cancel', locale)}</AlertDialogCancel>
-          <AlertDialogAction data-testid="pkg-detail-adopt-confirm" onClick={onConfirm}>
-            {t('engine.packages.detail.adoptOrphans', locale)}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
-}
-
 /**
  * ADR-0070 D4 — the Duplicate form (objectui#11784): the new package's name and
  * id, the same id input (`PackageIdInput`) and the same id rule
