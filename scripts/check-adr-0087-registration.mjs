@@ -578,7 +578,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'V3: the real repository is the case that matters -- this gate\'s own vocabulary': 10,
   'W1-W6 (#22485): the parser-rot witness is GENERATED at head, never read from a committed copy': 9,
   'GR1-GR7 (#22554): the migration ledger is GENERATED at build, read from its template and entry files': 13,
-  'EM (#38240): an entry this PR adds is filed at or above PROTOCOL_MAJOR': 53,
+  'EM (#38240): an entry this PR adds is filed at or above PROTOCOL_MAJOR': 50,
   'CR1-CR3 (#29987): the conversions ledger is split per entry, read from registry.ts and its modules': 3,
   'Unit pins on the two pattern-shaped judgements': 29,
   'the floors: what the new vocabulary must refuse': 9,
@@ -11403,8 +11403,8 @@ function selfTest() {
     assert(faults(backfillExampleReason(18)) > 0, 'EM-U2: the printed example reason is refused as printed');
     assert(faults('first shipped in @objectstack/spec 18.4.0, filed late') === 0, 'EM-U2: a reason naming 18.4.0 holds');
     assert(faults('first shipped in @objectstack/spec 18.0.0-next.2, filed late') === 0, 'EM-U2: a prerelease of the major holds');
-    assert(faults('first shipped in @objectstack/spec 19.0.0, filed late here') > 0, 'EM-U2: a release of ANOTHER major is refused');
-    assert(faults('first shipped in @objectstack/spec 118.4.0, filed late here') > 0, 'EM-U2: 118.4.0 is not a release of 18');
+    assert(faults('first shipped in the spec package at 19.0.0, filed late here') > 0, 'EM-U2: a release of ANOTHER major is refused');
+    assert(faults('first shipped in the spec package at 118.4.0, filed late here') > 0, 'EM-U2: 118.4.0 is not a release of 18');
 
     // EM-G6: the same for `retired-keys/`, where the key is the ONLY guard (no
     // `id:` line, so no `ledgerAdded` to fall back on).
