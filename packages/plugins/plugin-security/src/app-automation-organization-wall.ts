@@ -54,11 +54,13 @@
  *   the plain door's is. The bag a before-hook leaves — set, replaced or
  *   handed back — is judged by the same rule where the engine builds the
  *   driver's options (`OperationContext.driverTenantScopeCheck`): a write's is
- *   refused, a read's is narrowed to what the wall admits. Where no verdict
- *   is worked out for the operation (a caller with an active organization,
- *   whose wall the engine already projects), that bag is judged against the
- *   caller's active organization alone — narrower than a `group` member's
- *   union, never wider;
+ *   refused, a read's is narrowed to what the wall admits. The engine asks
+ *   the check only for keys beyond the scope it itself projects for the
+ *   caller (its active organization, or under `group` its memberships), so a
+ *   bag inside that scope passes. Where no verdict is worked out for the
+ *   operation (a caller with an active organization, whose wall the engine
+ *   already projects), a bag beyond it is judged against the caller's active
+ *   organization;
  * - a caller the wall DENIES — no active organization under `isolated`, an
  *   empty membership set under `group`, a person outside every organization
  *   under `single` (ADR-0093 D8.1, as amended) — reads nothing (zero rows, no
@@ -510,8 +512,9 @@ export async function applyAppAutomationOrganizationWall(
 
   // The bag the engine builds the driver's options from — whatever bag the
   // before-hooks leave, set, replaced or handed back — is judged where the
-  // engine builds them: against the organizations the verdict admits, or —
-  // where none is worked out — the caller's own active organization alone.
+  // engine builds them, for keys beyond the scope the engine itself projects
+  // for the caller: against the organizations the verdict admits, or — where
+  // none is worked out — the caller's own active organization.
   // A denied caller's delete and purge keep the read rule (they match nothing).
   let deniedRemoval = false;
   if (BAG_VERBS.has(operation)) {

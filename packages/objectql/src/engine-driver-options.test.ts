@@ -348,6 +348,21 @@ describe('the tenant keys the engine fills itself are not judged as the bag’s'
     expect(asked).toEqual([]);
   });
 
+  it('a bag a before-hook leaves naming only the caller’s memberships passes under group, unjudged', async () => {
+    const { engine, received, asked } = await groupEngineWithRefusingCheck();
+    let leave: Record<string, unknown> | undefined;
+    engine.registerHook('beforeFind', async (ctx: any) => {
+      if (leave) ctx.input.options = { ...(ctx.input.options ?? {}), ...leave };
+    }, { object: 'dopt_task' });
+    for (const keys of [{ tenantId: 'org_b' }, { tenantIds: [ORG, 'org_b'] }]) {
+      leave = keys;
+      await engine.find('dopt_task', { where: {}, context: MEMBER });
+      const find = received.filter((c) => c.method === 'find').at(-1)!;
+      for (const [k, v] of Object.entries(keys)) expect(find.options![k], k).toEqual(v);
+    }
+    expect(asked).toEqual([]);
+  });
+
   it('control: a bag that asks beyond the projected scope is still judged', async () => {
     const { engine, asked } = await groupEngineWithRefusingCheck();
     // The driver pass-through keys ride the bag at runtime; the typed options do not declare them.

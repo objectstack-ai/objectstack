@@ -85,6 +85,7 @@ const APP = {
     { name: 'eop_delete_by_id', label: 'Delete by id', objectName: TASK, type: 'script', target: 'eopDeleteById' },
     { name: 'eop_purge_by_id', label: 'Purge by id', objectName: TASK, type: 'script', target: 'eopPurgeById' },
     { name: 'eop_delete_parents', label: 'Delete parents', objectName: TASK, type: 'script', target: 'eopDeleteParents' },
+    { name: 'eop_hook_bag_read', label: 'Hook bag read', objectName: TASK, type: 'script', target: 'eopHookBagRead' },
   ],
   flows: [
     {
@@ -419,6 +420,25 @@ describe('group: a system flow run for a member of two organizations reads exact
       await ctx.api.object(TASK).delete({ where: { id: String(ctx.params?.target) }, permanent: true });
       return { purged: 1 };
     });
+    // A before-hook that leaves the read's bag naming the organization the next
+    // handler names.
+    let hookBagOrg: string | undefined;
+    ql.registerHook(
+      'beforeFind',
+      async (ctx: any) => {
+        if (hookBagOrg !== undefined) ctx.input.options = { ...(ctx.input.options ?? {}), tenantIds: [hookBagOrg] };
+      },
+      { object: TASK },
+    );
+    ql.registerAction(TASK, 'eopHookBagRead', async (ctx: any) => {
+      hookBagOrg = String(ctx.params?.org);
+      try {
+        const rows = await ctx.api.object(TASK).find({ where: {} });
+        return { seen: rows.map((r: any) => r.name).sort() };
+      } finally {
+        hookBagOrg = undefined;
+      }
+    });
     ql.registerAction(TASK, 'eopDeleteParents', async (ctx: any) => {
       await ctx.api.object(PARENT).delete({ where: { name: String(ctx.params?.name) }, multi: true });
       return { removed: 1 };
@@ -479,6 +499,16 @@ describe('group: a system flow run for a member of two organizations reads exact
       expect(r.status, JSON.stringify(r.body)).toBe(200);
       expect(await rowNamed(PARENT, 'P-A')).toBeUndefined();
       expect(await rowNamed(CHILD, 'K-A')).toBeUndefined();
+    });
+
+    it('a bag a before-hook leaves naming another of the member’s organizations reads there', async () => {
+      const r = await run('eop_hook_bag_read', { org: orgs.B });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(r.body.data.seen).toEqual(['B1']);
+      // control: one naming an organization the member does not hold reads nothing there.
+      const outside = await run('eop_hook_bag_read', { org: orgs.C });
+      expect(outside.status, JSON.stringify(outside.body)).toBe(200);
+      expect(outside.body.data.seen).not.toContain('C1');
     });
 
     it('control: a row of an organization the member does not hold answers as a row that is not there', async () => {
