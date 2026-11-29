@@ -59,7 +59,7 @@ A phantom key (`roles:`, `policies:`) is no silent no-op:
 the top level refuses it and the stack fails to load.
 Each `objects[]` entry and field refuses an undeclared key too (`TS2353`). A surface not
 closed yet (`connectors` is one) only warns that the key's
-`value is dropped at load`: an error-in-waiting.
+`value is dropped at load`.
 
 `queues` (`defineQueue`, `@objectstack/spec/security`; objectstack-data) and
 `assignmentRules` (`defineAssignmentRule`, `@objectstack/spec/automation`;
@@ -69,7 +69,7 @@ refused at boot.
 
 ### `requires:` — which service plugins boot
 
-Tokens marked ° are always-on: every boot mounts them, and only `--preset minimal` drops them. Every other service plugin is opt-in (`requires: [...]` on the stack root turns it on), except the host defaults `mcp` and `pinyin-search`. Providers (`CAPABILITY_PROVIDERS`, `@objectstack/core`):
+Tokens marked ° are always-on: every boot mounts them, and only `--preset minimal` drops them. Every other service plugin is opt-in (`requires: [...]`), except the host defaults `mcp` and, for a `zh-*` locale in `i18n`, `pinyin-search`. Providers (`CAPABILITY_PROVIDERS`):
 
 | Token | Provider package |
 |:--|:--|
@@ -83,7 +83,7 @@ Tokens marked ° are always-on: every boot mounts them, and only `--preset minim
 
 - **Declaring is a demand.** A table token or `ai`/`ai-studio` YOU declared whose provider package is absent is a hard boot error; `hierarchy-security` only warns, and its scopes fall back to owner-only.
 - **Under `--preset minimal`, pair `triggers` with `job`:** `triggers` alone arms record-change triggers; schedule and time-relative ones run on the job service, so scheduled flows stay silent.
-- **AI-door confirmation is a service you register**: an `IActionConfirmationService` under `'ai.actionConfirmation'` gives the person the hand-off (`status: 'pending_confirmation'`, a `pendingId`); with none, `mcp`'s `run_action` is refused 428 `no_confirmation_service`.
+- **AI-door confirmation is a service you register**: an `IActionConfirmationService` under `'ai.actionConfirmation'` gives the person the hand-off (`status: 'pending_confirmation'`, a `pendingId`); with none, `mcp`'s `run_action` on an action declaring `ai.requiresConfirmation: true` is refused 428 `no_confirmation_service`.
 
 The rest: [`requires:` in detail](./references/bootstrap.md#requires-in-detail).
 
@@ -101,5 +101,5 @@ The rest: [`requires:` in detail](./references/bootstrap.md#requires-in-detail).
 | A plugin: kernels, `PluginContext`, an example, its tests | [plugin-development.md](./references/plugin-development.md) |
 | `init` / `start` / `destroy`, dependencies; services | [Plugin Lifecycle](./rules/plugin-lifecycle.md) · [Service Registry](./rules/service-registry.md) |
 | Kernel events (a `data:*` hook registers and never fires) | [plugin-hooks.md](./references/plugin-hooks.md) |
-| The `os` CLI, ports, `os migrate`, `os deploy` to your Cloud environment, `os mcp connect`, push, Docker, health, pitfalls | [operations.md](./references/operations.md) |
+| The `os` CLI, ports, `os migrate`, `os deploy` to Cloud, `os mcp connect`, push, Docker, health, pitfalls | [operations.md](./references/operations.md) |
 | App or platform? | **objectstack-project** |

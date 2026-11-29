@@ -1143,6 +1143,11 @@ export const CEILINGS = new Map([
   // row above pinned, -> 2250 tokens, pinned AT the measurement. The row still falls 3908 from
   // the 6158 before this change, so no raise path is spent.
   //   ceil(($(wc -c < skills/objectstack-platform/SKILL.md) - 27) / 4) == ceil(9000 / 4)
+  // 2250 stays (#34770, the review round): the AI-door rule names the gated call again (an
+  // action declaring `ai.requiresConfirmation: true`) and `pinyin-search` its `zh-*` locale
+  // condition, both paid inside the entry: 9027 -> 9025 bytes (9000 -> 8998 priced), 25 over
+  // the 9 KB target, the same 2250 tokens, still AT the measurement.
+  //   ceil(($(wc -c < skills/objectstack-platform/SKILL.md) - 27) / 4) == ceil(8998 / 4)
   ['skills/objectstack-platform/SKILL.md', 2250],
   // `skills/objectstack-pm-dispatch/SKILL.md` (9708) and its
   // `rules/dev-template.md` (1838) left this table on 2026-09-10 with the files:
