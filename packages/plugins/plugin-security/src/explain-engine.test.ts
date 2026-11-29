@@ -2374,6 +2374,19 @@ describe('explainAccess — fls names the channel that opened each field', () =>
     expect(byField.f?.edit).toEqual({ channel: 'own_row', sets: ['finance'] });
   });
 
+  it('a write-only row hides the field but keeps it editable: an edit channel and no read channel', async () => {
+    // `hidden` closes the read axis only: a row's `readable: false` gates the
+    // response, not the write (the write gate reads the edit bit alone).
+    const writer = PermissionSetSchema.parse({
+      name: 'intake',
+      objects: { [OBJ]: { allowRead: true, allowEdit: true } },
+      fields: { [`${OBJ}.f`]: { readable: false, editable: true } },
+    });
+    const { fls, byField } = await channelsOf([writer]);
+    expect(fls.detail).toContain('masked from responses');
+    expect(byField.f).toEqual({ field: 'f', edit: { channel: 'own_row', sets: ['intake'] } });
+  });
+
   it('a field capability gate the principal lacks closes the field: the opening row is not reported', async () => {
     const opener = PermissionSetSchema.parse({
       name: 'finance',

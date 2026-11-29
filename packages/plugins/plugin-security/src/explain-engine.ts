@@ -1220,7 +1220,13 @@ type FieldChannelEntry = NonNullable<ExplainLayer['fieldChannels']>[number];
  * own sets, `PermissionEvaluator.fieldVoteSources`) only names who cast the
  * vote the mask kept. A field the mask closes gets no channel on that axis,
  * and a partially masked field gets no read channel: its value is not served
- * whole, so no vote opened it.
+ * whole, so no vote opened it. `hidden` closes the READ axis only: every
+ * source in it that blocks a write already closes `mask.editable` (a field
+ * capability gate folds to `{ readable: false, editable: false }`, the D10
+ * intersection ANDs the delegator's edit bit), and the rest — a row's
+ * `readable: false`, a computed field withheld for what it reads — gate the
+ * response, not the write (`FieldMasker.detectForbiddenWrites` reads the edit
+ * bit alone). So a write-only row reports an edit channel and no read channel.
  *
  * A row vote outranks the `viewAllFields` vote in the naming (the explicit
  * row is the more specific answer); `other_set_row` is a row vote while
@@ -1251,7 +1257,7 @@ function fieldChannelsOf(
           ? { channel: src.hiders.length > 0 ? 'other_set_row' : 'own_row', sets: src.readers }
           : { channel: 'view_all_fields', sets: src.viewAllFields };
     }
-    if (mask[field]?.editable !== false && !hidden.has(field)) {
+    if (mask[field]?.editable !== false) {
       entry.edit = !src
         ? { channel: 'default' }
         : { channel: src.lockers.length > 0 ? 'other_set_row' : 'own_row', sets: src.editors };

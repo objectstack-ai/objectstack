@@ -211,8 +211,10 @@ vote, with the sets that cast it.
 
 View All and Modify All never appear: they cast no field vote. `read` or
 `edit` is present only where the field merge kept that vote open. A field a
-row hides or locks, or a capability gate closes, has no entry on that axis,
-and a field served only through its masking rule has no `read` entry. Whether
+row hides has no `read` entry, a field a row locks has no `edit` entry, a
+capability gate closes both, and a field served only through its masking rule
+has no `read` entry. A write-only row (`readable: false, editable: true`)
+reports an `edit` channel and no `read` channel. Whether
 the object grant allows the operation at all is the `object_crud` layer's
 answer. When a field one held set hides is readable through another set, the
 layer's `detail` names the field and that set. To close it, remove the

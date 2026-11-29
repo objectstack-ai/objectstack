@@ -278,11 +278,14 @@ export const ExplainLayerSchema = lazySchema(() => z.object({
    * caller reaches and cast no field vote. `sets` names the sets that cast the
    * vote through the channel, in resolution order; it is absent for `default`.
    * `read` / `edit` is present when the field merge kept that vote open, and
-   * absent when it did not — a row hides or locks the field, a field
-   * capability gate closes it, the field is withheld for what it is computed
-   * from, or the delegator closes it (ADR-0090 D10: the channel names the
-   * principal's own sets). `read` is also absent for a field served only
-   * through its masking rule (the PARTIALLY masked fields of `detail`).
+   * absent when it did not. `read` is absent when a row hides the field, a
+   * field capability gate closes it, the field is withheld for what it is
+   * computed from, the delegator closes it (ADR-0090 D10: the channel names
+   * the principal's own sets), or it is served only through its masking rule
+   * (the PARTIALLY masked fields of `detail`). `edit` is absent when a row
+   * locks the field, a field capability gate closes it or the delegator
+   * closes it; a field a row hides but leaves editable (a write-only row)
+   * keeps its `edit` entry with no `read`.
    * Whether the object grant allows the operation at all is the
    * `object_crud` layer's answer, not this list's.
    */
