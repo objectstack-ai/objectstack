@@ -111,9 +111,16 @@ export interface SearchKnowledgeInput {
   topK?: number;
   /** Search only inside these records, or inside the children of these parent records (ADR-0161 K8, item 17). */
   scope?: SearchKnowledgeScopeEntry[];
-  /** One hit per passage (`chunk`, the default) or per record (`record`) (ADR-0161 K1). */
+  /**
+   * One hit per passage (`chunk`, the default) or per record (`record`)
+   * (ADR-0161 K1); under `record`, for a source that declares `documentBy` (its document unit), one hit per parent record instead.
+   */
   granularity?: SearchKnowledgeGranularity;
-  /** One hit per value of this metadata field instead of per record; implies `granularity: 'record'`. */
+  /**
+   * One hit per value of this metadata field instead of per record (or per
+   * parent record, for a source that declares `documentBy`); implies
+   * `granularity: 'record'`.
+   */
   groupBy?: string;
 }
 
@@ -178,7 +185,9 @@ export interface SearchKnowledgeRefusedSource {
 export interface SearchKnowledgeOutput {
   /**
    * The hits, most relevant first, at most `topK`: passages, or one per
-   * record under `granularity: 'record'`, or one per group under `groupBy`.
+   * record under `granularity: 'record'` (one per parent record, for a source
+   * that declares `documentBy`, its document unit), or one per group under
+   * `groupBy`.
    * No count of what the permission re-check or the scope removed, and
    * nothing derived from one (ADR-0161 K9, rule 6).
    */
@@ -260,7 +269,7 @@ const SEARCH_KNOWLEDGE_PARAMETERS: Record<string, unknown> = Object.freeze({
       type: 'integer',
       minimum: 1,
       maximum: SEARCH_KNOWLEDGE_MAX_TOP_K,
-      description: `At most this many hits (default ${SEARCH_KNOWLEDGE_DEFAULT_TOP_K}): passages, or records or groups under \`granularity: "record"\` or \`groupBy\``,
+      description: `At most this many hits (default ${SEARCH_KNOWLEDGE_DEFAULT_TOP_K}): passages, or records (parent records, for a source that declares \`documentBy\`, its document unit) or groups under \`granularity: "record"\` or \`groupBy\``,
     },
     scope: {
       type: 'array',
@@ -286,11 +295,11 @@ const SEARCH_KNOWLEDGE_PARAMETERS: Record<string, unknown> = Object.freeze({
     granularity: {
       type: 'string',
       enum: ['chunk', 'record'],
-      description: 'One hit per passage (`chunk`, the default) or per record (`record`)',
+      description: 'One hit per passage (`chunk`, the default) or per record (`record`); under `record`, for a source that declares `documentBy` (its document unit), one hit per parent record instead',
     },
     groupBy: {
       ...NAME_SCHEMA,
-      description: 'One hit per value of this indexed field instead of per record; not with `granularity: "chunk"`',
+      description: 'One hit per value of this indexed field instead of per record (or per parent record, for a source that declares `documentBy`); not with `granularity: "chunk"`',
     },
   },
   required: ['query'],
@@ -438,7 +447,7 @@ function parseInput(input: unknown): SearchKnowledgeInput {
   if (record.scope !== undefined) parsed.scope = parseScope(record.scope);
   if (record.granularity !== undefined) {
     if (record.granularity !== 'chunk' && record.granularity !== 'record') {
-      throw refusal('VALIDATION_ERROR', 400, '`granularity` is "chunk" (one hit per passage) or "record" (one hit per record).');
+      throw refusal('VALIDATION_ERROR', 400, '`granularity` is "chunk" (one hit per passage) or "record" (one hit per record, or per parent record for a source that declares `documentBy`).');
     }
     parsed.granularity = record.granularity;
   }

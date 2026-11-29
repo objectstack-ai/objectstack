@@ -29,7 +29,8 @@ export interface KnowledgeSearchOptions {
   /**
    * Max number of hits to return. Adapters may cap further. Under
    * `granularity: 'record'` it counts records (or `groupBy` groups), not
-   * passages.
+   * passages. For a source that declares `documentBy` (its document unit),
+   * it counts parent records instead.
    */
   topK?: number;
   /**
@@ -40,8 +41,8 @@ export interface KnowledgeSearchOptions {
    *   record, so `topK` counts records. For a source that declares
    *   `documentBy` (its document unit), one hit per parent record instead —
    *   the best passage among that parent's records, the parent read from the
-   *   hit's `metadata[documentBy]` — and a record with no parent is its own
-   *   hit; two sources never share a parent. Each hit returned is checked against
+   *   hit's `metadata[documentBy]`, so `topK` counts parent records — and a
+   *   record with no parent is its own hit; two sources never share a parent. Each hit returned is checked against
    *   the record as it reads now: a record that was deleted, left the
    *   source's `where`, or changed since it was indexed is not returned, and
    *   its document is repaired in the background — except in a source with
@@ -53,7 +54,8 @@ export interface KnowledgeSearchOptions {
   granularity?: 'chunk' | 'record';
   /**
    * Group record-level hits by the value of this metadata field instead of by
-   * record — "which policies", not "which clauses" — keeping the best hit of
+   * record (or by parent record, for a source that declares `documentBy`) —
+   * "which policies", not "which clauses" — keeping the best hit of
    * each group; the group value is the hit's `metadata[groupBy]`, and hits
    * with the same value form one group whichever source they come from. Implies
    * `granularity: 'record'`; passing it with `granularity: 'chunk'` (or
