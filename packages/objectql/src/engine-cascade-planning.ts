@@ -540,7 +540,7 @@ export class CascadePlanningFacet {
    * (formula values, file references, hooks), so they are not the values a
    * restore must write back.
    */
-  static async cascadeDeleteRelations(this: Pick<CascadePlanningHost, '_registry' | 'buildDriverOptions' | 'cascadeDeleteSets' | 'collectCascadeDeleteSet' | 'facade' | 'getDriver' | 'refuseRestrictsInsideOwnCascade' | 'resolveEnginePosture' | 'resolveObjectName' | 'validationMessageContext' | 'walkReferencingRelations'>, object: string, ids: ReadonlyArray<string | number>, context?: ExecutionContext, depth = 0, onCollected?: (set: CascadeDeleteSet) => Promise<void>): Promise<void> {
+  static async cascadeDeleteRelations(this: Pick<CascadePlanningHost, '_registry' | 'buildDriverOptions' | 'cascadeDeleteSets' | 'collectCascadeDeleteSet' | 'facade' | 'getDriver' | 'logger' | 'refuseRestrictsInsideOwnCascade' | 'resolveEnginePosture' | 'resolveObjectName' | 'validationMessageContext' | 'walkReferencingRelations'>, object: string, ids: ReadonlyArray<string | number>, context?: ExecutionContext, depth = 0, onCollected?: (set: CascadeDeleteSet) => Promise<void>): Promise<void> {
     const roots: Array<string | number> = [];
     const seen = new Set<string>();
     for (const id of ids) {

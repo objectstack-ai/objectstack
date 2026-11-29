@@ -237,6 +237,27 @@ describe('[ADR-0162 D8] the closed-state refusal names what the writer is served
     expect(sentenceOf(line)).toBe(fill(en.record_closed_delete_blocked, { object: 'Product', title: 'Widget', blockingObject: 'Invoice' }));
   });
 
+  it('a title read that fails on the refusal path is reported, and the refusal stands in the label form', async () => {
+    await boot();
+    const driver = engine.getDriverForObject(CUSTOMER) as unknown as { find: (...a: unknown[]) => Promise<unknown> };
+    const find = driver.find.bind(driver);
+    driver.find = async (object: unknown, query: any, ...rest: unknown[]) => {
+      // Only the refusal's own title read: the record by id, its id and title column.
+      if (object === CUSTOMER && Array.isArray(query?.fields) && query.fields.join() === 'id,name' && query?.limit === 1) {
+        throw new Error('store unavailable');
+      }
+      return find(object, query, ...rest);
+    };
+    const warned: Array<[string, unknown]> = [];
+    const logger = (engine as unknown as { logger: { warn: (m: string, meta?: unknown) => void } }).logger;
+    const warn = logger.warn.bind(logger);
+    logger.warn = (m: string, meta?: unknown) => { warned.push([m, meta]); warn(m, meta); };
+    const err = await refusal(() => engine.delete(CUSTOMER, { where: { id: 'cu1' }, context: WRITER } as never));
+    expect(sentenceOf(err)).toBe(fill(en.record_closed_delete_blocked_untitled, { object: 'Customer', blockingObject: 'Invoice' }));
+    expect(warned.filter(([m]) => m.startsWith('[closed-state] the title of')), 'the failed read is reported').toHaveLength(1);
+    expect((await engine.find(CUSTOMER, { where: { id: 'cu1' }, context: SYS } as never)).length, 'nothing was deleted').toBe(1);
+  });
+
   it('a delete that names many records takes the label form', async () => {
     await boot();
     const err = await refusal(() => engine.delete(CUSTOMER, { where: { id: { $in: ['cu1', 'cu3'] } }, multi: true, context: WRITER } as never));

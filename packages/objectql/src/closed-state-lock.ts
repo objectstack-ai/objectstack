@@ -140,6 +140,8 @@ export interface ClosedStateLockHost {
    * the writer is served ({@link servedTitleOf}). Absent: no title is named.
    */
   readonly facade?: object;
+  /** [D8] Where a title read that failed on the refusal path is reported. */
+  readonly logger?: { warn(message: string, meta?: Record<string, unknown>): void };
 }
 
 /** The verbs a refusal names. */
@@ -729,7 +731,7 @@ export async function judgeClosedStatePredicateWrite(this: ClosedStateLockHost, 
  * object's label alone.
  */
 export async function judgeClosedStateCascadeSet(
-  this: Pick<ClosedStateLockHost, '_registry' | 'resolveObjectName' | 'getDriver' | 'buildDriverOptions' | 'resolveEnginePosture' | 'validationMessageContext' | 'facade'>,
+  this: Pick<ClosedStateLockHost, '_registry' | 'resolveObjectName' | 'getDriver' | 'buildDriverOptions' | 'resolveEnginePosture' | 'validationMessageContext' | 'facade' | 'logger'>,
   root: string,
   members: ReadonlyMap<string, ReadonlySet<string>>,
   context: ExecutionContext | undefined,
@@ -801,10 +803,12 @@ export async function judgeClosedStateCascadeSet(
  * [D8] The title column of the one record a delete names, read by the engine
  * from the store (inside the caller's organization scope and unit of work), so
  * the refusal can name it as the caller is served it ({@link servedTitleOf}).
- * Read only on the refusal path; a read that fails names no title.
+ * Read only on the refusal path. A read that fails is reported at `warn` and
+ * names no title: the refusal stands whole either way, and only its wording
+ * falls back to the label form.
  */
 async function storedTitleRow(
-  this: Pick<ClosedStateLockHost, '_registry' | 'getDriver' | 'buildDriverOptions'>,
+  this: Pick<ClosedStateLockHost, '_registry' | 'getDriver' | 'buildDriverOptions' | 'logger'>,
   object: string,
   id: string | number,
   context: ExecutionContext | undefined,
@@ -818,7 +822,11 @@ async function storedTitleRow(
       this.buildDriverOptions(object, context),
     )) as Array<Record<string, unknown>> | null;
     return Array.isArray(rows) && rows[0] && typeof rows[0] === 'object' ? rows[0] : undefined;
-  } catch {
+  } catch (error) {
+    this.logger?.warn(
+      `[closed-state] the title of the '${object}' record a refused delete names could not be read; the refusal names its object's label instead`,
+      { object, error: (error as Error)?.message ?? String(error) },
+    );
     return undefined;
   }
 }
