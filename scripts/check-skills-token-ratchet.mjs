@@ -914,7 +914,14 @@ export const CEILINGS = new Map([
   // `references/examples-objects.md` § Object Extension Model; the rule list `main` trimmed is
   // the routing table here). 8983 bytes on this tree, whose stamp line is 27 bytes: 8956 priced.
   //   ceil(($(wc -c < skills/objectstack-data/SKILL.md) - 27) / 4) == ceil(8956 / 4)
-  ['skills/objectstack-data/SKILL.md', 2239],
+  // 2239 -> 2223 (#37405, ADR-0163): LOWERED to the measurement. The first bullet of
+  // `## Conditional Field Rules` keeps its trap (the value is dropped, the write is not
+  // refused) and routes the choice of lock to `rules/validation.md` § Locking a Field in
+  // place of the clause on which writers `readonly: true` binds, which that section now
+  // carries. 8983 -> 8918 bytes (8956 -> 8891 priced), -65, -> 2223 tokens, pinned AT the
+  // measurement.
+  //   ceil(($(wc -c < skills/objectstack-data/SKILL.md) - 27) / 4) == ceil(8891 / 4)
+  ['skills/objectstack-data/SKILL.md', 2223],
   // 5997 -> 6008 (the formula skills follow-ups of PRs #34443 and #34447): the
   // `label(record.f)` row teaches a multi-select (`multiple: true`) reading each
   // selected label in stored order, joined with `, `, and the built-ins line
@@ -1731,7 +1738,18 @@ export const CEILINGS = new Map([
   // headroom absorbed, ceiling +705, pinned AT the measurement. Authority as the
   // `references/examples-objects.md` row.
   //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(13861 / 4)
-  ['skills/objectstack-data/rules/validation.md', 3466],
+  // 3466 -> 3862 (#37405, ADR-0163): GAINS `## Locking a Field`, the section the ruling of
+  // record on #36806 orders into this skill (ruling record 7180466652: the four spellings,
+  // which one to use, the sales-order status example), with one checked example. PAID DOWN
+  // FIRST inside the file: the two `readonly` / `readonlyWhen` bullets of § Conditional Field
+  // Rules become one pointer at the new section, which says the same once (and corrects their
+  // claim that an import is a system-context write); § Conditional Validation loses its first
+  // example and the lead-in of the second, whose `when` / `then` / `otherwise` rule shows
+  // everything the first did. -1035 bytes cut, +2621 added: 13861 -> 15447 bytes (+1586) ->
+  // 3862 tokens, no headroom to absorb any of it, ceiling +396, the measured remainder, pinned
+  // AT the measurement. Raise path 「A:先削重复,余额按实测提高」 (ruling record 6513306068).
+  //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(15447 / 4)
+  ['skills/objectstack-data/rules/validation.md', 3862],
 
   // objectstack-platform
   ['skills/objectstack-platform/references/plugin-hooks.md', 2413], // -215 to the measurement (was 2628)
