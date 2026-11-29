@@ -999,6 +999,80 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
         expect(notified('approval.flow_not_continued'), 'the one rule, with its notice').toEqual([['org_admin']]);
       });
 
+      /** The summary the engine folds from a whole step log: one execution for each step. */
+      const folded = (steps: any[]) => ({
+        selected: 0, acted: 0, skipped: 0,
+        nodes: steps.map((s) => ({ nodeId: s.nodeId, nodeType: s.nodeType ?? 'script', status: 'success', runs: 1, failures: 0, skipped: 0 })),
+      });
+
+      it('[M5] a map step that started more item runs than it names: cannot tell, held to the bound and then placed; its log speaks for no run it names', async () => {
+        await start('two_step', 'crm_invoice', 'i_m5_trunc');
+        await decide('i_m5_trunc', 'approve', 'approver');
+        await withoutDoor(() => decide('i_m5_trunc', 'approve', 'approver2'));
+        const [, last] = await requestsOn('i_m5_trunc');
+        const rootId = String(last.record_run_id);
+        // A double of the run store: after the last step the run went through
+        // a `map` whose step carries the engine's mark that it started more
+        // item runs than it names (`childRunIdsTruncated`, ruling 7258590209),
+        // and on to its end. One of the two item runs it names has no row.
+        const at = new Date().toISOString();
+        const real = automation.getRun.bind(automation);
+        (automation as any).getRun = async (id: string, options?: { strict?: boolean }) => {
+          if (id === 'run_item_gone') return null;
+          if (id === 'run_item_0') {
+            return { id, flowName: 'fan_child', status: 'completed', startedAt: at, completedAt: at, trigger: { object: 'crm_invoice', recordId: 'i_m5_trunc' }, steps: [], summary: folded([]) };
+          }
+          if (id !== rootId) return real(id, options);
+          const run: any = await real(id, options);
+          const steps = [...run.steps,
+            { nodeId: 'fan', nodeType: 'map', status: 'success', startedAt: at, childRunIds: ['run_item_0', 'run_item_gone'], childRunIdsTruncated: true },
+            { nodeId: 'tail', nodeType: 'script', status: 'success', startedAt: at }];
+          return { ...run, steps, summary: folded(steps) };
+        };
+
+        expect((await svc.reconcileMarkedApprovals()).judged, 'within the bound: the item runs the step does not name cannot be read').toEqual({ undetermined: 1 });
+        expect(await field('crm_invoice', 'i_m5_trunc')).toBe('pending');
+        expect(await marks('i_m5_trunc')).toEqual([false, true]);
+        const read = kept((await requestsOn('i_m5_trunc')).at(-1));
+        expect(read.ended, 'a truncated step does not speak for an item run with no row').not.toContain('run_item_gone');
+        expect(read.ended, 'and its run is not done with').not.toContain(rootId);
+        expect(read.open).toContain(rootId);
+
+        await age('i_m5_trunc');
+        notices.length = 0;
+        expect((await svc.reconcileMarkedApprovals()).judged).toEqual({ finished: 1 });
+        expect(await field('crm_invoice', 'i_m5_trunc')).toBe('approved');
+        expect(notified('approval.flow_not_continued'), 'placed by the step last decided, with its notice').toEqual([['org_admin']]);
+      });
+
+      it.each([
+        ['cut short', 'cut', (steps: any[]) => steps.slice(1)],
+        ['stored as null', 'null', () => [] as any[]],
+      ])('[M5] a step log the history row %s: cannot tell, held to the bound and then placed', async (_how, tag, stored) => {
+        const id = `i_m5_${tag}`;
+        await start('two_step', 'crm_invoice', id);
+        await decide(id, 'approve', 'approver');
+        await withoutDoor(() => decide(id, 'approve', 'approver2'));
+        const [, last] = await requestsOn(id);
+        const rootId = String(last.record_run_id);
+        // The run's summary still counts every step it logged; the row keeps fewer.
+        const real = automation.getRun.bind(automation);
+        (automation as any).getRun = async (runId: string, options?: { strict?: boolean }) => {
+          const run: any = await real(runId, options);
+          return runId === rootId && run ? { ...run, steps: stored(run.steps), summary: folded(run.steps) } : run;
+        };
+
+        expect((await svc.reconcileMarkedApprovals()).judged, 'within the bound').toEqual({ undetermined: 1 });
+        expect(await field('crm_invoice', id)).toBe('pending');
+        expect(await marks(id)).toEqual([false, true]);
+
+        await age(id);
+        notices.length = 0;
+        expect((await svc.reconcileMarkedApprovals()).judged).toEqual({ finished: 1 });
+        expect(await field('crm_invoice', id)).toBe('approved');
+        expect(notified('approval.flow_not_continued')).toEqual([['org_admin']]);
+      });
+
       it('[S6] a note another writer leaves on the request between the reading and the kept write survives it', async () => {
         await start('parent_two_subs', 'crm_invoice', 'i_s6');
         throwOn.add('boom');
