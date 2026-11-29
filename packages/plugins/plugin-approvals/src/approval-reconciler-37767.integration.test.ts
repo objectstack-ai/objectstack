@@ -706,6 +706,11 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
       });
       const statusOf = async (runId: unknown) => (await automation.getRun(String(runId)))?.status;
       const lastLine = async (requestId: unknown) => String((await timeline(String(requestId))).at(-1)![2]);
+      /** The summary the engine folds from a whole step log: one execution for each step. */
+      const folded = (steps: any[]) => ({
+        selected: 0, acted: 0, skipped: 0,
+        nodes: steps.map((s) => ({ nodeId: s.nodeId, nodeType: s.nodeType ?? 'script', status: 'success', runs: 1, failures: 0, skipped: 0 })),
+      });
       /** Refuse the mirror's write of `approved` on the invoice while `on()` holds. */
       const refuseApproved = (on: () => boolean) => {
         const original = ql.update.bind(ql);
@@ -777,10 +782,10 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
           }
           const i = fan.indexOf(id);
           if (i < 0) return real(id, options);
+          const steps = i === fan.length - 1 ? [{ nodeId: 'first', nodeType: 'mark', status: 'failure', startedAt: at }] : [];
           return {
             id, flowName: 'fan_child', status: 'completed', startedAt: at, completedAt: at,
-            trigger: { object: 'crm_invoice', recordId: 'i_m4_cap' },
-            steps: i === fan.length - 1 ? [{ nodeId: 'first', nodeType: 'mark', status: 'failure', startedAt: at }] : [],
+            trigger: { object: 'crm_invoice', recordId: 'i_m4_cap' }, steps, summary: folded(steps),
           };
         };
 
@@ -812,9 +817,12 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
             const run: any = await real(id, options);
             return { ...run, steps: [...run.steps, { nodeId: 'fan', nodeType: 'subflow', status: 'success', startedAt: at, childRunIds: ['run_wait', 'run_done'] }] };
           }
-          if (id === 'run_wait') return waiting ? { id, ...child, status: 'paused', steps: [] } : { id, ...child, status: 'completed', completedAt: at, steps: [] };
+          if (id === 'run_wait') {
+            return waiting ? { id, ...child, status: 'paused', steps: [] } : { id, ...child, status: 'completed', completedAt: at, steps: [], summary: folded([]) };
+          }
           if (id === 'run_done') {
-            return { id, ...child, status: 'completed', completedAt: at, steps: [{ nodeId: 'first', nodeType: 'mark', status: 'failure', startedAt: at }] };
+            const steps = [{ nodeId: 'first', nodeType: 'mark', status: 'failure', startedAt: at }];
+            return { id, ...child, status: 'completed', completedAt: at, steps, summary: folded(steps) };
           }
           return real(id, options);
         };
@@ -997,12 +1005,6 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
         expect((await svc.reconcileMarkedApprovals()).judged).toEqual({ finished: 1 });
         expect(await field('crm_invoice', 'i_s7_parked')).toBe('approved');
         expect(notified('approval.flow_not_continued'), 'the one rule, with its notice').toEqual([['org_admin']]);
-      });
-
-      /** The summary the engine folds from a whole step log: one execution for each step. */
-      const folded = (steps: any[]) => ({
-        selected: 0, acted: 0, skipped: 0,
-        nodes: steps.map((s) => ({ nodeId: s.nodeId, nodeType: s.nodeType ?? 'script', status: 'success', runs: 1, failures: 0, skipped: 0 })),
       });
 
       it('[M5] a map step that started more item runs than it names: cannot tell, held to the bound and then placed; its log speaks for no run it names', async () => {

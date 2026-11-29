@@ -383,7 +383,22 @@ export interface ApprovalResumeSurface {
     startedAt?: string;
     completedAt?: string;
     trigger?: { object?: string; recordId?: string };
-    steps?: ReadonlyArray<{ nodeId?: string; nodeType?: string; status?: string; parentNodeId?: string; startedAt?: string; childRunIds?: readonly string[] }>;
+    steps?: ReadonlyArray<{
+      nodeId?: string; nodeType?: string; status?: string; parentNodeId?: string; startedAt?: string;
+      childRunIds?: readonly string[];
+      /**
+       * [seat ruling 7258590209 on #37767] The engine names at most 200 child
+       * runs on a step, and sets this where the step's execution started
+       * more. The door reads such a step as cannot tell ({@link stepLogCut}).
+       */
+      childRunIdsTruncated?: boolean;
+    }>;
+    /**
+     * The run's summary (`ExecutionLog.summary`), folded from every step the
+     * run logged before its history row bounds the step log: how the door
+     * tells a step log its row cut short ({@link stepLogCut}).
+     */
+    summary?: { nodes?: ReadonlyArray<{ runs?: number; skipped?: number }>; detailOmitted?: boolean };
   } | null>;
   /**
    * Whether a suspension still exists for `runId` — the pre-flight that keeps
@@ -1917,6 +1932,7 @@ function stopOf(log: ReadonlyArray<{ nodeId?: unknown; parentNodeId?: unknown }>
 /** [ADR-0162 Execution item 8] One step of a run's log, as the door reads it. */
 type RunStepRead = {
   nodeId?: unknown; nodeType?: unknown; status?: unknown; parentNodeId?: unknown; startedAt?: unknown; childRunIds?: unknown;
+  childRunIdsTruncated?: unknown;
 };
 
 /**
@@ -1932,14 +1948,16 @@ const MAX_RUNS_READ_PER_APPROVAL = 200;
  * [ADR-0162 Execution item 8] How long an approval's marks stand before the
  * reconciler reads a run that will not move again as stopped. It is measured
  * from the marks: every mark of the approval has stood this long. Within it
- * nothing is written for any of the four states it governs, at the
+ * nothing is written for any of the five states it governs, at the
  * approval's last step as at any other (ruling 3 on #37767). Past it:
  *
  *  - a run that reports paused while its pause is gone has stopped at the
  *    last step it logged;
  *  - a run parked at a `subflow` or a `map` whose child run has ended, has
  *    no row, or will not go on itself, has stopped at that node;
- *  - a run with no row that no run the plugin read speaks for, and
+ *  - a run with no row that no run the plugin read speaks for,
+ *  - a run whose step log does not name every child run it started
+ *    ({@link stepLogCut}; seat ruling 7258590209), and
  *  - the latest request's own run still parked at the step its decision was
  *    recorded on, have each stopped at the step last decided (rulings A3 and
  *    B2 on #37767, one rule).
@@ -1950,6 +1968,53 @@ const MAX_RUNS_READ_PER_APPROVAL = 200;
  * working session.
  */
 export const RECONCILER_AGE_BOUND_MS = 60 * 60 * 1000;
+
+/**
+ * How many steps the engine keeps of a terminal run's log before the history
+ * row bounds it by bytes (its `MAX_PERSISTED_HISTORY_STEPS`). Only read by
+ * {@link stepLogCut}: were the engine to keep fewer, more logs would read as
+ * cut, which is the safe side.
+ */
+const HISTORY_STEPS_KEPT = 200;
+
+/**
+ * [ADR-0162 Execution item 8; seat ruling 7258590209 on M5 of review record
+ * 7258563513] Why a run's step log does not name every child run its steps
+ * started, or `undefined` where it does. Such a log cannot be judged from:
+ * the runs it leaves out are not read, and it does not speak for the runs
+ * it does name.
+ *
+ *  - A step carries `childRunIdsTruncated`: its execution started more
+ *    child runs than the 200 the engine names on a step.
+ *  - The history row of a run in a terminal status keeps fewer steps than
+ *    the run logged. The row bounds the log by bytes: over the bound it
+ *    keeps a tail of it, or stores none. The run's summary is folded before
+ *    that, and counts one execution or one skip for every step logged, so
+ *    the two are compared. A log of more steps than the engine keeps
+ *    ({@link HISTORY_STEPS_KEPT}) is compared with that number: the engine's
+ *    own compaction of a long log is not a cut of the row. A summary that
+ *    is absent, or that dropped its per-node detail, gives nothing to
+ *    compare, and the log is read as cut.
+ *
+ * A run that has not ended is read from its pause, whose step log is not
+ * bounded, so only the mark applies to it.
+ */
+function stepLogCut(
+  run: { summary?: { nodes?: ReadonlyArray<{ runs?: unknown; skipped?: unknown }>; detailOmitted?: unknown } | null },
+  steps: readonly RunStepRead[],
+  terminal: boolean,
+): string | undefined {
+  const marked = steps.find((s) => s?.childRunIdsTruncated === true);
+  if (marked) return `its step '${String(marked.nodeId)}' started more child runs than it names`;
+  if (!terminal) return undefined;
+  const nodes = run.summary?.detailOmitted ? undefined : run.summary?.nodes;
+  if (!Array.isArray(nodes)) return 'its summary does not say how many steps it logged';
+  let logged = 0;
+  for (const n of nodes) logged += (Number(n?.runs) || 0) + (Number(n?.skipped) || 0);
+  return steps.length < Math.min(logged, HISTORY_STEPS_KEPT)
+    ? `its history keeps ${steps.length} of the ${logged} steps it logged`
+    : undefined;
+}
 
 /**
  * [ADR-0162 Execution item 8] A child run a step names, whether a `map` step
@@ -1982,13 +2047,16 @@ interface ChildRunRef {
  *  - a step that failed, also where the flow routed its failure and went on
  *    (the maintainer's pin on that reading): what such a run did after the
  *    step says nothing of the child.
+ *
+ * And a log that is cut ({@link stepLogCut}, `speaks` false) passes none:
+ * it does not speak for the runs it names.
  */
-function childRunsOf(steps: readonly RunStepRead[], reachedAnEnd: boolean, parkedAt?: string): ChildRunRef[] {
+function childRunsOf(steps: readonly RunStepRead[], reachedAnEnd: boolean, parkedAt?: string, speaks = true): ChildRunRef[] {
   const out: ChildRunRef[] = [];
   const parkedVisit = parkedAt === undefined ? -1 : steps.map((s) => s?.nodeId).lastIndexOf(parkedAt);
   steps.forEach((s, i) => {
     if (!Array.isArray(s?.childRunIds)) return;
-    const passed = s.status === 'success' && i !== parkedVisit && (reachedAnEnd || i < steps.length - 1);
+    const passed = speaks && s.status === 'success' && i !== parkedVisit && (reachedAnEnd || i < steps.length - 1);
     for (const id of s.childRunIds) {
       if (typeof id !== 'string' || !id) continue;
       out.push({ id, item: s.nodeType === 'map', passed });
@@ -2174,15 +2242,18 @@ function runsReadAfter(prior: RunsRead, found: RunsFound, between: RunsRead['bet
  *  - `read`: everything else. `over`: it is in a terminal status. `stopped`:
  *    it reports paused at a pause that is gone, past the age bound, so it
  *    will not go on. `endedWhy`: it ended, or stopped, between two steps.
+ *
+ * `cut`, on any of the last four: why its step log does not name every
+ * child run it started ({@link stepLogCut}).
  */
 type ApprovalRunRead =
   | { answer: 'undetermined'; why: string }
   | { answer: 'no_row' }
   | { answer: 'foreign' }
-  | { answer: 'in_progress'; children: ChildRunRef[] }
-  | { answer: 'waits'; on: string; item: boolean; node: string; children: ChildRunRef[] }
-  | { answer: 'own_node'; flow?: string; children: ChildRunRef[] }
-  | { answer: 'read'; over: boolean; stopped?: boolean; endedWhy?: string; endedAt?: string; children: ChildRunRef[] };
+  | { answer: 'in_progress'; children: ChildRunRef[]; cut?: string }
+  | { answer: 'waits'; on: string; item: boolean; node: string; children: ChildRunRef[]; cut?: string }
+  | { answer: 'own_node'; flow?: string; children: ChildRunRef[]; cut?: string }
+  | { answer: 'read'; over: boolean; stopped?: boolean; endedWhy?: string; endedAt?: string; children: ChildRunRef[]; cut?: string };
 
 /**
  * [ADR-0162 Execution item 8] What the door answered for an approval after it
@@ -5593,11 +5664,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *    in the name of whoever decided it ({@link attributedMirrorContext}).
    *  - **abandoned**: a run ended between two steps ({@link abandonApproval}).
    *  - **cannot tell**: another process is advancing a run, a run or the
-   *    table cannot be read, or, within the age bound, a run has no row or
-   *    the latest request's own run is still parked at its own node. Nothing
-   *    is written, and the mark stays for the reconciler.
+   *    table cannot be read, or, within the age bound, a run has no row, a
+   *    run's step log is cut, or the latest request's own run is still parked
+   *    at its own node. Nothing is written, and the mark stays for the
+   *    reconciler.
    *
-   * Past the age bound (`opts.ageBoundMs`, the reconciler's), the last two
+   * Past the age bound (`opts.ageBoundMs`, the reconciler's), the last three
    * have stopped at the step last decided (rulings A3 and B2 on #37767): where
    * a step can follow it, the approval is abandoned and a run still parked
    * there is cancelled, with the runs that wait on it ({@link cancelStoppedRun});
@@ -5796,9 +5868,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *    read now or kept, or a later step that could not open (the note on
    *    `latest`, read once the runs are read, {@link laterStepNotOpenedOn}):
    *    `abandoned`.
-   *  - Otherwise, a run with no row that no run read speaks for, or the
-   *    latest request's own run still parked at its own node: within the
-   *    bound `undetermined`, past it `placed`: the run has stopped at the
+   *  - Otherwise, a run with no row that no run read speaks for, a run whose
+   *    step log is cut ({@link stepLogCut}: the runs it leaves out cannot be
+   *    read), or the latest request's own run still parked at its own node:
+   *    within the bound `undetermined`, past it `placed`: the run has stopped at the
    *    step last decided (rulings A3 and B2 on #37767, one rule), and
    *    {@link judgeApprovalAfterDoor} ends the approval by whether a step can
    *    follow that step.
@@ -5808,7 +5881,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * the step that names it (the seat's reading 7257555103 of ruling A3;
    * {@link childRunsOf}, {@link passedWithNoRow}): it counts as passed at
    * that step, and is kept as ended. A continuation along a failure route is
-   * not going on past the step.
+   * not going on past the step, and a log that is cut speaks for no run.
    *
    * A failure between two steps is a failure the flow routed, of a node of
    * the set at the top level of a run (N46 c′: a failure handled in a
@@ -5865,6 +5938,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     for (const id of prior.open) queue.push({ id, item: false, passed: false });
     /** What each run read in this walk answered, in the order read. */
     const read = new Map<string, ApprovalRunRead>();
+    /** The first run read whose step log is cut ({@link stepLogCut}). */
+    let cutLog: { runId: string; why: string } | undefined;
     while (queue.length > 0) {
       const next = queue.shift()!;
       const runId = next.id;
@@ -5889,7 +5964,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         found.foreign.add(runId);
         continue;
       }
-      found.childrenOf.set(runId, one.children.map((c) => c.id));
+      // A run whose log is cut names its children in part: they are read,
+      // and it is never kept as ended ({@link keptAsEnded} wants its children).
+      if (one.cut === undefined) found.childrenOf.set(runId, one.children.map((c) => c.id));
+      else cutLog ??= { runId, why: one.cut };
       if (one.answer === 'read' && one.over) {
         found.terminal.add(runId);
         if (one.endedWhy !== undefined && !between) between = { why: one.endedWhy, at: one.endedAt ?? null };
@@ -5927,11 +6005,18 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     }
     const failed = endedWhy ?? between?.why;
     if (failed) return { answer: 'abandoned', why: failed, kept: kept() };
-    if (parkedAtOwnNode || missing.length > 0) {
+    if (parkedAtOwnNode || cutLog || missing.length > 0) {
       const what = parkedAtOwnNode
         ? `its run '${parkedAtOwnNode.runId}' is still parked at the step '${String(latest.flow_node_id ?? '')}' its decision was recorded on, so the run did not go on after it`
-        : `its run '${missing[0]}' has no row the automation engine can read, and no run that was read went on past it, so where it stopped cannot be read`;
-      if (!aged) return { answer: 'undetermined', why: `${what}, and a process may still be moving it.`, runId: parkedAtOwnNode?.runId ?? missing[0], kept: kept() };
+        : cutLog
+          ? `the step log of its run '${cutLog.runId}' does not name every child run it started (${cutLog.why}), so the runs below it cannot all be read`
+          : `its run '${missing[0]}' has no row the automation engine can read, and no run that was read went on past it, so where it stopped cannot be read`;
+      if (!aged) {
+        return {
+          answer: 'undetermined', runId: parkedAtOwnNode?.runId ?? cutLog?.runId ?? missing[0], kept: kept(),
+          why: parkedAtOwnNode || !cutLog ? `${what}, and a process may still be moving it.` : `${what}; within the age bound nothing is concluded from it.`,
+        };
+      }
       return {
         answer: 'placed',
         why: `${what}; past the age bound it has stopped at that step.`,
@@ -6019,9 +6104,23 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     runId: string,
     at: { stamp: readonly StampedNode[]; lastOpened: number; aged: boolean; item: boolean; latest: any },
   ): Promise<ApprovalRunRead> {
+    const log: { cut?: string } = {};
+    const one = await this.placeApprovalRun(runId, at, log);
+    return log.cut !== undefined && 'children' in one ? { ...one, cut: log.cut } : one;
+  }
+
+  /** The body of {@link readApprovalRun}; `log.cut` is set where the run's step log is cut ({@link stepLogCut}). */
+  private async placeApprovalRun(
+    runId: string,
+    at: { stamp: readonly StampedNode[]; lastOpened: number; aged: boolean; item: boolean; latest: any },
+    log: { cut?: string },
+  ): Promise<ApprovalRunRead> {
     const { stamp, lastOpened, aged, item, latest } = at;
     const automation = this.automation!;
-    let run: { status?: string; flowName?: string; completedAt?: string; trigger?: { object?: string; recordId?: string }; steps?: unknown } | null;
+    let run: {
+      status?: string; flowName?: string; completedAt?: string; trigger?: { object?: string; recordId?: string }; steps?: unknown;
+      summary?: { nodes?: ReadonlyArray<{ runs?: number; skipped?: number }>; detailOmitted?: boolean };
+    } | null;
     try {
       run = await automation.getRun!(runId, { strict: true });
     } catch (err: any) {
@@ -6042,7 +6141,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     }
     const flow = typeof run.flowName === 'string' ? run.flowName : undefined;
     const steps = (Array.isArray(run.steps) ? run.steps : []) as RunStepRead[];
-    let children = childRunsOf(steps, REACHED_AN_END.has(status));
+    log.cut = stepLogCut(run, steps, TERMINAL_RUN_STATUSES.has(status));
+    const speaks = log.cut === undefined;
+    let children = childRunsOf(steps, REACHED_AN_END.has(status), undefined, speaks);
 
     // A failure the flow routed, at the top level of the run, on a node of
     // the set, after which no request of the approval opened. Read for a
@@ -6076,7 +6177,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         };
       }
       // The run did not go on past the node it is parked at.
-      children = childRunsOf(steps, false, parked.nodeId);
+      children = childRunsOf(steps, false, parked.nodeId, speaks);
       // [ruling B2 on #37767] The latest request's own run, still parked at
       // the node its decision was recorded on: the run was not resumed.
       if (String(runId) === String(latest.flow_run_id ?? '') && parked.nodeId === String(latest.flow_node_id ?? '')) {
@@ -6207,7 +6308,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         if (passed) found.passed.add(id);
         if (seen.has(id) || settled.has(id)) continue;
         seen.add(id);
-        let run: { status?: string; trigger?: { object?: string; recordId?: string }; steps?: unknown } | null;
+        let run: { status?: string; trigger?: { object?: string; recordId?: string }; steps?: unknown;
+          summary?: { nodes?: ReadonlyArray<{ runs?: number; skipped?: number }>; detailOmitted?: boolean };
+        } | null;
         try {
           run = await this.automation.getRun(id, { strict: true });
         } catch {
@@ -6224,8 +6327,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           continue;
         }
         const status = typeof run.status === 'string' ? run.status : '';
-        const children = childRunsOf((Array.isArray(run.steps) ? run.steps : []) as RunStepRead[], REACHED_AN_END.has(status));
-        found.childrenOf.set(id, children.map((c) => c.id));
+        const steps = (Array.isArray(run.steps) ? run.steps : []) as RunStepRead[];
+        // A cut log names its children in part and speaks for none: its run is not kept as ended.
+        const whole = stepLogCut(run, steps, TERMINAL_RUN_STATUSES.has(status)) === undefined;
+        const children = childRunsOf(steps, REACHED_AN_END.has(status), undefined, whole);
+        if (whole) found.childrenOf.set(id, children.map((c) => c.id));
         if (TERMINAL_RUN_STATUSES.has(status)) found.terminal.add(id);
         queue.push(...children);
       }
@@ -11961,10 +12067,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * will not move again (rulings A3 and B2 on #37767): a run that reports
    * paused while its pause is gone, a run parked at a `subflow` or a `map`
    * whose child run has ended or has no row, and, as one rule, a run with no
-   * row that no run read speaks for and the latest request's own run still
-   * parked at the step its decision was recorded on (at whatever depth below
-   * the run that carries the record), each of which has stopped at the step
-   * last decided. Where a step can follow it, the approval is abandoned (and
+   * row that no run read speaks for, a run whose step log is cut
+   * ({@link stepLogCut}) and the latest request's own run still parked at
+   * the step its decision was recorded on (at whatever depth below the run
+   * that carries the record), each of which has stopped at the step last
+   * decided. Where a step can follow it, the approval is abandoned (and
    * a run still parked there is cancelled, with the runs that wait on it);
    * where none can, the outcome is written and, once it has landed, the
    * administrators are told that the flow did not go on after its last step.
