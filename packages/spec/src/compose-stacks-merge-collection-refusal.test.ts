@@ -66,6 +66,8 @@ const COLLECTION_KEYS_IN_SHAPE_ORDER = [
   'requiredPermissions',
   'validations',
   'activityMilestones',
+  // [ADR-0162 D1] `closedStates` — the object's closed states, a map keyed by its fields.
+  'closedStates',
   'highlightFields',
   'relatedLists',
   'listViews',
@@ -146,6 +148,8 @@ describe("composeStacks objectConflict: 'merge' — a collection both objects de
     ['requiredPermissions', ['crm.read'], ['billing.read']],
     ['attachedOnRead', { viewer: { can_act: 'boolean' } }, { viewer: { can_act: 'boolean', is_submitter: 'boolean' } }],
     ['membershipKeys', { mine_ids: { userField: 'owner', valueField: 'title' } }, { mine_ids: { userField: 'owner', valueField: 'body' } }],
+    // [ADR-0162 D1] Two packages that close one object on different states: neither may silently win.
+    ['closedStates', { status: ['paid'] }, { status: ['paid', 'void'] }],
   ] as const)("refuses two objects declaring different '%s'", (key, left, right) => {
     const a = defineStack({ manifest: mf('com.example.a'), objects: [obj('shared', { [key]: left })] }, { strict: false });
     const b = defineStack({ manifest: mf('com.example.b'), objects: [obj('shared', { [key]: right })] }, { strict: false });
