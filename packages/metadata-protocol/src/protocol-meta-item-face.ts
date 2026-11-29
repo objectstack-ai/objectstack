@@ -47,6 +47,7 @@ import { packageDependencyClosure, pairsOf, type PackageClosureRegistry } from '
 import { disabledExactAddressHolder } from './protocol-exact-qualifier.js';
 import type { PrereadActiveRows } from './protocol-meta-item-reads.js';
 import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { boundObjectOf } from '@objectstack/metadata/stored-item-package';
 import { RELATED_LISTS_ARRANGEMENT_DECORATION, type RelatedListsArrangement } from '@objectstack/spec/data';
 import { overlayMemberValue, overlayMemberWhere } from './migrations/overlay-index.js';
 import { isServedOverrideRowOf } from './served-override.js';
@@ -151,7 +152,33 @@ function packagelessRowWithheldHolder(registry: any, type: string, name: string,
     const holder: unknown = registry.overlayRowBinding(type, name, item, { includeDisabledPackages: true });
     if (holder === null) return undefined;
     if (typeof holder === 'string') return registry.isPackageDisabled(holder) === true ? holder : undefined;
+    // [#34258, ADR-0150 D4] An action's key is `(object, name)`: two or more
+    // holders at the row's key are judged at that key, never at the name's,
+    // so a key whose every holder is disabled withholds the row although an
+    // enabled package holds the name on another object, and an enabled
+    // holder at the key keeps it served.
+    if (type === 'action') {
+        const atKey = actionKeyHoldersOf(registry, name, item);
+        return atKey.length > 0 && atKey.every((id) => registry.isPackageDisabled(id) === true) ? atKey[0] : undefined;
+    }
     return disabledOnlyHolderOf(registry, type, name);
+}
+
+/**
+ * [#34258, ADR-0150 D4] The packages holding the action `name` at the key of
+ * `item` (its object, object-less its own key): every holder of the name, a
+ * disabled one included, whose own artifact is bound to `item`'s object, in
+ * the registry's holder order. The grain the registry's owner rule
+ * (`overlayRowBinding`) binds a package-less action row at.
+ */
+function actionKeyHoldersOf(registry: any, name: string, item: unknown): string[] {
+    if (typeof registry?.packageScopedHoldersOf !== 'function' || typeof registry?.getArtifactItem !== 'function') return [];
+    const object = boundObjectOf(item);
+    const every: readonly string[] = registry.packageScopedHoldersOf('action', name, null, { includeDisabledPackages: true }) ?? [];
+    return every.filter((id) => {
+        const own = registry.getArtifactItem('action', name, id) as { _packageId?: unknown } | undefined;
+        return own?._packageId === id && boundObjectOf(own) === object;
+    });
 }
 
 /**

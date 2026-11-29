@@ -1263,6 +1263,37 @@ describe('#33456 — the bare action read grafts a holder\'s envelope only at it
         }
     });
 
+    /**
+     * [#34258, ADR-0150 D3/D4] The package-less action row is judged at its
+     * own key `(object, name)`: a key whose every holder is disabled withholds
+     * it although an enabled package holds the name on another object, and an
+     * enabled holder at the key keeps it served under that holder's envelope,
+     * whichever holder registered first.
+     */
+    describe('[#34258] the withhold of a package-less action row is judged at its key', () => {
+        const withC = () => registry.installPackage({ id: C, name: C, version: '1.0.0', type: 'app', namespace: 'gamma' } as never, 'code');
+        it('A and B disabled on `account`, C enabled on `contact`, the environment\'s row on `account`: withheld (404), in both orders', async () => {
+            for (const steps of bothOrders([() => shipAction(A, 'account'), () => shipAction(B, 'account'), () => shipAction(C, 'contact'), () => environmentAction('account')])) {
+                compose();
+                withC();
+                steps.forEach((step) => step());
+                registry.disablePackage(A);
+                registry.disablePackage(B);
+                expect((await envelopeOf())[0]).toBe(404);
+            }
+        });
+
+        it('CONTROL: A disabled and C enabled both on `account`, the environment\'s row on `account`: served as C\'s customization (BASE: withheld 404 under A\'s envelope when A registered first)', async () => {
+            for (const steps of bothOrders([() => shipAction(A, 'account'), () => shipAction(C, 'account'), () => environmentAction('account')])) {
+                compose();
+                withC();
+                steps.forEach((step) => step());
+                registry.disablePackage(A);
+                expect(await envelopeOf()).toEqual([200, 'env', 'account', C, true]);
+            }
+        });
+    });
+
     describe('CONTROLs (unchanged)', () => {
         it('one package on one object with the environment\'s item on that object: its customization, under the package\'s envelope', async () => {
             shipAction(A, 'account');
