@@ -941,7 +941,7 @@ function trailerWhy(body) {
   if (read === null) return { line: '(the body is empty)', why: 'there is no last line to carry the trailer' };
   const line = read.line.length > 160 ? `${read.line.slice(0, 160)}…` : read.line;
   return read.shaped
-    ? { line, why: "the last non-empty line is the trailer's comment, but its inside is not a signature — check the lane, the `#N` seat number, the login, the full session id, and that each separator is exactly ` · `" }
+    ? { line, why: "the last non-empty line is the trailer's comment, but its inside is not a signature — check the lane, the `#N` seat number (or an `@ACCOUNT` seat, which only that same account signs), the login, the full session id, and that each separator is exactly ` · `" }
     : { line, why: 'the last non-empty line is not the trailer' };
 }
 
@@ -1718,7 +1718,7 @@ const strictNoteUtf8 = new TextDecoder('utf-8', { fatal: true });
 
 /**
  * Why `section` is not a note's section, or null when it is (`ops.mjs`, "The one row that APPENDS"): line 1 the seat's
- * signature line (`SEAT_SIGNATURE_LINE`, exactly), line 2 a stamp in `ADVISORY_NOTE_STAMP_SHAPE`, line 3 blank, then
+ * signature line (`SEAT_SIGNATURE_LINE`, exactly, and a signature to `readSignatureLine`: either seat mark), line 2 a stamp in `ADVISORY_NOTE_STAMP_SHAPE`, line 3 blank, then
  * a note that is not blank and ends in no whitespace; no control character but the tab and the newline; at most
  * `MAX_ADVISORY_NOTE_BYTES`. This door judges it before the seal and the executor again after the open — so ⛔ no
  * sentence carries a byte of it: the executor's lines reach a public log. Pure.
@@ -1729,7 +1729,7 @@ export function advisoryNoteSectionFailure(section) {
   if (bytes > MAX_ADVISORY_NOTE_BYTES) return `the section is ${bytes} bytes, over its cap of ${MAX_ADVISORY_NOTE_BYTES}`;
   if (NOTE_CONTROL_SHAPE.test(section)) return 'the section carries a control character other than a tab or a newline (a carriage return among them)';
   const lines = section.split('\n');
-  if (!SEAT_SIGNATURE_LINE.test(lines[0])) return `its first line is not a seat signature line — ${SEAT_SIGNATURE_SHAPE}`;
+  if (!SEAT_SIGNATURE_LINE.test(lines[0]) || readSignatureLine(lines[0]) === null) return `its first line is not a seat signature line — ${SEAT_SIGNATURE_SHAPE}`;
   if (lines.length < 4 || !ADVISORY_NOTE_STAMP_SHAPE.test(lines[1])) return 'its second line is not the UTC stamp the door writes, YYYY-MM-DDThh:mm:ssZ';
   if (lines[2] !== '') return 'its third line is not blank';
   const note = lines.slice(3).join('\n');
@@ -1748,7 +1748,7 @@ export function advisoryNoteSection(text, stamp) {
   if (text.includes('\r')) return { refusal: 'it carries a carriage return — save it with LF line endings' };
   const lines = text.split('\n');
   const signature = lines[0].trim();
-  if (!SEAT_SIGNATURE_LINE.test(signature)) return { refusal: `its first line is not your signature line — write ${SEAT_SIGNATURE_SHAPE} as the FIRST line, alone` };
+  if (readSignatureLine(signature) === null) return { refusal: `its first line is not your signature line — write ${SEAT_SIGNATURE_SHAPE} as the FIRST line, alone` };
   const rest = lines.slice(1);
   while (rest.length && rest[0].trim() === '') rest.shift();
   if (rest.length && TYPED_STAMP_SHAPE.test(rest[0].trim())) return { refusal: 'the line after the signature is a typed stamp — delete it: this door writes the stamp from its own clock' };

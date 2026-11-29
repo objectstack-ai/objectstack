@@ -110,7 +110,7 @@
 import process from 'node:process';
 
 import { isEntrypoint } from '../invoked-as.mjs';
-import { cardIntakeKeys, CONTRACT_REVIEW_HEADING_MARKER, contractReviewVerdictLines, latestMarkedComment, readSignatureLine, seatIntakeKeys } from './check-half-states.mjs';
+import { cardIntakeKeys, CONTRACT_REVIEW_HEADING_MARKER, contractReviewVerdictLines, latestMarkedComment, readSignatureLine, seatIdOf, seatIntakeKeys } from './check-half-states.mjs';
 import { repoIdForSlug } from './check-governed-merges.mjs';
 import { GOVERNED_APPROVERS, NARROWING_FACE_LINE, narrowingDeclarationsIn, recordAuthorTrusted, recordTrustedAuthors } from './check-governed-queue-guard.mjs';
 import { FLEET_BOT_LOGIN } from './check-handover.mjs';
@@ -283,12 +283,13 @@ export function recordReading(pull, trusted = RECORD_AUTHORS) {
 }
 
 /**
- * The seat that signed a record — its first line's seat signature (`readSignatureLine`), as `lane#N`,
- * the spelling `reviewSeatsOf` names a seat with — or null when it carries none. Pure.
+ * The seat that signed a record — its first line's seat signature (`readSignatureLine`), as `lane#N` (or
+ * `lane@account` for a seat named by its account), the spelling `reviewSeatsOf` names a seat with — or null when
+ * it carries none. Pure.
  */
 export function signerSeatOf(body) {
   const sig = readSignatureLine(body);
-  return sig === null ? null : `${sig.lane}#${sig.seat}`;
+  return sig === null ? null : seatIdOf(sig.lane, sig.seat);
 }
 
 /** The limbs owe on the declaration face ALONE (`Clause-②: yes`, no schema and no governed path): `TIER_DEFAULT`. Pure. */
@@ -323,7 +324,8 @@ export function laneSeatOf(cardKeys, seats) {
 export function reviewSeatsOf(seats) {
   if (!Array.isArray(seats)) return { state: 'unknown', seated: [] };
   const rows = seats.filter((s) => isL2ReviewLane(s?.lane));
-  const name = (s) => `${String(s.lane).trim().toLowerCase()}#${Number(s.seat) > 0 ? Number(s.seat) : 1}`;
+  // A seat named by its account (`seat` is `@account`, fleet-roster's `parseSeat`) keeps that name: ⛔ never seat 1.
+  const name = (s) => (typeof s.seat === 'string' && s.seat.startsWith('@') ? seatIdOf(String(s.lane).trim().toLowerCase(), s.seat) : `${String(s.lane).trim().toLowerCase()}#${Number(s.seat) > 0 ? Number(s.seat) : 1}`);
   // `lanes/l2-review.md` 独立性: the pair is two SESSIONS, ⛔ never two accounts (ruling A on #33258) —
   // a seat's account is not read, so one on the PR's own implementing or dispatching account is seated like any other.
   const seated = rows.filter((s) => s.status === 'seated').map(name).sort();
@@ -416,7 +418,7 @@ export function takerOf(status, handoff, lane, review = { state: 'unknown', seat
   const seat = lane?.lane ? `the ${lane.lane} seat` : 'the lane seat';
   const laneGone = lane?.seat === 'stood-down' || lane?.seat === 'absent';
   const laneTaker = laneGone ? `${seat} next on duty` : seat;
-  const isL2 = (name) => typeof name === 'string' && isL2ReviewLane(name.split('#')[0]);
+  const isL2 = (name) => typeof name === 'string' && isL2ReviewLane(name.split(/[#@]/)[0]);
   const handedTo = handoff?.state === 'handed' && typeof handoff.to === 'string' ? handoff.to : null;
   if (declarationFaceOnly(limbs)) {
     if (handedTo !== null && !isL2(handedTo)) return handedTo;

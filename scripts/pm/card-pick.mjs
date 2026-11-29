@@ -105,6 +105,8 @@ import {
   labelNames,
   markerMatches,
   readSignatureLine,
+  seatIdOf,
+  seatMark,
   subIssueParentPath,
 } from './check-half-states.mjs';
 import { ghApi, readAllPages } from './gh-pages.mjs';
@@ -181,13 +183,14 @@ export function parseOrder(text) {
 
 /**
  * `--seat LANE#N` parsed by the seat signature's own grammar (`SEAT_SIGNATURE_LINE`, borrowed, never re-spelled), so
- * every lane a signature can carry is accepted, an epic seat's `epic:#N#1` included. Pure.
+ * every lane a signature can carry is accepted, an epic seat's `epic:#N#1` included — and both seat marks:
+ * `LANE@ACCOUNT` names the seat by its account (`seat` is then `@account`, `seatMark`'s reading). Pure.
  */
 export function parseSeat(text) {
   const v = String(text ?? '');
   if (/\s/.test(v)) return null;
   const m = SEAT_SIGNATURE_LINE.exec(`${v}${SEAT_SIGNATURE_SEPARATOR}seat${SEAT_SIGNATURE_SEPARATOR}session_parseseat`);
-  return m ? { lane: m[1], seat: Number(m[2]), name: `${m[1]}#${m[2]}` } : null;
+  return m ? { lane: m[1], seat: seatMark(m[2]), name: seatIdOf(m[1], seatMark(m[2])) } : null;
 }
 
 const GRADE_NAMES = Object.freeze(['p0', 'p1', 'p2', 'p3']);
@@ -309,7 +312,8 @@ export function claimReason(comments, seat) {
   if (own === null || own.kind === 'release') return null;
   const sig = own.signature;
   if (!sig) return 'Claim: (unsigned) — another session holds it unless the claim names you';
-  const who = `${sig.lane}#${sig.seat}`;
+  // Lane AND mark: a `#N` claim is that numbered seat's, an `@ACCOUNT` claim that account's — never each other's.
+  const who = seatIdOf(sig.lane, sig.seat);
   if (seat && seat.name === who) return `Claim: by this seat (${who}) — already yours, not a new pick`;
   return `Claim: by ${who}`;
 }
@@ -588,7 +592,7 @@ export function fixtureGet(fixture, repo) {
 const USAGE = [
   'card-pick — which ready cards a seat takes next (read-only; the claim re-read still arbitrates).',
   '',
-  '  node scripts/pm/card-pick.mjs --order epic:#N,area:NAME,… [--seat LANE#N] [--repo OWNER/NAME]',
+  '  node scripts/pm/card-pick.mjs --order epic:#N,area:NAME,… [--seat LANE#N|LANE@ACCOUNT] [--repo OWNER/NAME]',
   '                                [--limit N] [--why] [--json] [--fixture FILE] [--now ISO]',
   '  node scripts/pm/card-pick.mjs --self-test',
   '',
@@ -620,7 +624,7 @@ export function parseArgs(argv) {
     } else if (flag === '--seat') {
       const v = take();
       opts.seat = parseSeat(v);
-      if (!opts.seat) return { error: `--seat must be LANE#N (a seat signature's first part), got \`${v}\`` };
+      if (!opts.seat) return { error: `--seat must be LANE#N or LANE@ACCOUNT (a seat signature's first part), got \`${v}\`` };
     } else if (flag === '--limit') {
       const v = take();
       if (!/^[1-9][0-9]*$/.test(String(v ?? ''))) return { error: `--limit must be a positive integer, got \`${v}\`` };

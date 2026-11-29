@@ -80,6 +80,10 @@ import {
   labelNames,
   markerMatches,
   readSignatureLine,
+  SEAT_MARK_SOURCE,
+  seatIdOf,
+  seatMark,
+  seatTitleAccount,
   seatIntakeKeys,
 } from './check-half-states.mjs';
 import { ghApi, readAllPages } from './gh-pages.mjs';
@@ -126,18 +130,23 @@ export const UNREAD_LEGS = Object.freeze([
 // The pure core
 // ---------------------------------------------------------------------------
 
-/** `LANE#N`: an executing seat — `repo:NAME#N`, `epic:#N#k` or a retired `domain:LANE#N`. `null` otherwise. Pure. */
+/**
+ * `LANE#N`: an executing seat — `repo:NAME#N`, `epic:#N#k` or a retired `domain:LANE#N` — or the same lane with the
+ * second seat mark, `LANE@ACCOUNT`, a seat named by its account (`seat` is then `@account`). `null` otherwise. Pure.
+ */
 export function parseSeat(text) {
   const v = String(text ?? '').trim().toLowerCase();
-  const m = /^(repo:[a-z0-9][a-z0-9._-]*|epic:#[1-9][0-9]*|domain:[a-z][a-z0-9-]*)#([1-9][0-9]*)$/u.exec(v);
-  return m ? { lane: m[1], seat: Number(m[2]), name: `${m[1]}#${m[2]}` } : null;
+  const m = new RegExp(`^(repo:[a-z0-9][a-z0-9._-]*|epic:#[1-9][0-9]*|domain:[a-z][a-z0-9-]*)(${SEAT_MARK_SOURCE})$`, 'u').exec(v);
+  return m ? { lane: m[1], seat: seatMark(m[2]), name: `${m[1]}${m[2]}` } : null;
 }
 
-/** The seat a `[PM seat] …` title names — `LANE · seat N`, `LANE#N`, or bare `LANE` for seat 1. Pure. */
+/** The seat a `[PM seat] …` title names — `LANE@ACCOUNT`, `LANE · seat N`, `LANE#N`, or bare `LANE` for seat 1. Pure. */
 export function seatOfPostTitle(title) {
   const m = /^\[PM seat\]\s*(.*?)\s*—/u.exec(String(title ?? ''));
   if (!m) return null;
   const half = m[1].trim();
+  const named = seatTitleAccount(half);
+  if (named) return `${named.lane.toLowerCase()}${named.mark}`;
   const numbered = /^(\S+?)\s*·\s*seat\s+([1-9][0-9]*)\b/iu.exec(half);
   if (numbered) return `${numbered[1].toLowerCase()}#${numbered[2]}`;
   const hashed = /^(\S+?)#([1-9][0-9]*)(?:\s|$)/u.exec(half);
@@ -162,13 +171,13 @@ const stampOf = (row) => {
   return Number.isFinite(ms) ? ms : null;
 };
 
-/** The seat a claim declares: its `Seat:` line, else its signature's `LANE#N`; `null` when neither reads. Pure. */
+/** The seat a claim declares: its `Seat:` line, else its signature's `LANE#N` or `LANE@ACCOUNT`; `null` when neither reads. Pure. */
 export function claimSeat(body) {
   const text = String(body ?? '');
-  const keyed = /^[ \t]*(?:[-*+][ \t]+)?>?[ \t]*(?:\*\*)?`?Seat`?(?:\*\*)?[ \t]*:[ \t]*`?((?:repo:[A-Za-z0-9._-]+|epic:#[1-9][0-9]*|domain:[a-z0-9_-]+)#[1-9][0-9]*)/imu.exec(text);
+  const keyed = new RegExp(`^[ \\t]*(?:[-*+][ \\t]+)?>?[ \\t]*(?:\\*\\*)?\`?Seat\`?(?:\\*\\*)?[ \\t]*:[ \\t]*\`?((?:repo:[A-Za-z0-9._-]+|epic:#[1-9][0-9]*|domain:[a-z0-9_-]+)${SEAT_MARK_SOURCE})`, 'imu').exec(text);
   if (keyed) return keyed[1].toLowerCase();
   const sig = readSignatureLine(text);
-  return sig ? `${sig.lane}#${sig.seat}`.toLowerCase() : null;
+  return sig ? seatIdOf(sig.lane, sig.seat).toLowerCase() : null;
 }
 
 /** The session a comment speaks for: a `Session:` line, else its signature's, else the first session id; or null. */
@@ -193,7 +202,7 @@ export function postReadings(rows, seatName, own = new Set()) {
   for (const row of list) {
     if (row === brief || !after(row)) continue;
     const sig = readSignatureLine(String(row?.body ?? ''));
-    if (!sig || `${sig.lane}#${sig.seat}`.toLowerCase() !== seatName || own.has(sig.session)) continue;
+    if (!sig || seatIdOf(sig.lane, sig.seat).toLowerCase() !== seatName || own.has(sig.session)) continue;
     if (marker === null || (stampOf(row) ?? 0) >= (stampOf(marker) ?? 0)) marker = row;
   }
   return { brief, marker };
@@ -471,7 +480,7 @@ export function fixtureGet(fixture, repo) {
 const USAGE = [
   'round-open — the round-open mutex at fire start, before the first write (read-only).',
   '',
-  '  node scripts/pm/round-open.mjs --seat LANE#N --session SESSION [--own SESSION,…] [--post N]',
+  '  node scripts/pm/round-open.mjs --seat LANE#N|LANE@ACCOUNT --session SESSION [--own SESSION,…] [--post N]',
   '                                 [--intake area:NAME,epic:#N] [--round-minutes N] [--repo OWNER/NAME]',
   '                                 [--json] [--fixture FILE] [--now ISO]',
   '  node scripts/pm/round-open.mjs --self-test',
@@ -500,7 +509,7 @@ export function parseArgs(argv) {
     } else if (flag === '--seat') {
       const v = take();
       opts.seat = parseSeat(v);
-      if (!opts.seat) return { error: `--seat must be an executing seat, repo:NAME#N or epic:#N#k (the director and the review chains hold no round mutex), got \`${v}\`` };
+      if (!opts.seat) return { error: `--seat must be an executing seat, repo:NAME#N or epic:#N#k, or either lane with @ACCOUNT in place of the number (the director and the review chains hold no round mutex), got \`${v}\`` };
     } else if (flag === '--session') {
       const v = String(take() ?? '');
       if (!SESSION_ONLY.test(v)) return { error: `--session must be ONE session id, got \`${v}\`` };
