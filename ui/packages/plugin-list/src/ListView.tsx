@@ -80,7 +80,7 @@ import { BOOLEAN_VALUE_TYPES, canonicalAstOperator, isAggregateCompatibleWithFie
 import { SystemFieldName } from '@objectstack/spec/system';
 import { usePermissions } from '@object-ui/permissions';
 import { RecordDetailPanel } from '@object-ui/plugin-detail';
-import { resolveBulkActions, useBulkActionItems, useUndeclaredActionNamesWarning, readListScrollState } from '@object-ui/plugin-grid';
+import { resolveBulkActions, selectionBarActions, useBulkActionItems, useUndeclaredActionNamesWarning, readListScrollState } from '@object-ui/plugin-grid';
 
 /**
  * The `case 'map'` branch below builds an `object-map` schema by flattening
@@ -3420,10 +3420,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
 
   // [objectstack#3720] Bulk-action gate for the NON-grid views (kanban / calendar /
   // gallery / …), whose bulk bar this component renders itself — the grid path
-  // delegates to ObjectGrid, which gates its own. A declared `bulkActions`
-  // entry is a WIRING declaration, not a permission grant, so the built-in
-  // `delete` is dropped unless the object's resolved delete affordance allows
-  // it: the ADR-0103 bucket lock ∧ `userActions.delete` ∧ the server's
+  // delegates to ObjectGrid, which gates its own. The built-in `delete` is
+  // dropped unless the object's resolved delete affordance allows it: the ADR-0103 bucket lock ∧ `userActions.delete` ∧ the server's
   // effective API operation set (objectstack#3391). Custom action ids pass through
   // untouched — they route through the action runner with their own gates.
   // [#4096] ∧ the CURRENT PRINCIPAL's `allowDelete` — the three layers above
@@ -3437,12 +3435,18 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     () => resolveAffordance('listBulkDelete', { objectSchema: objectDef as SchemaLike, objectName: schema.objectName, perms: affordancePerms }),
     [objectDef, schema.objectName, affordancePerms],
   );
+  // [objectstack#36496] The bar's actions are the object's actions placed at
+  // `selection`, in the order its `actionLayout.selection` gives — the grid's
+  // own set and order (`selectionBarActions`); a list view no longer lists them.
   const permittedBulkActions = React.useMemo(() => {
-    const declared = schema.bulkActions;
-    if (!declared || declared.length === 0) return declared;
+    const declared = selectionBarActions(
+      objectDef?.actions as Parameters<typeof selectionBarActions>[0],
+      (objectDef as { actionLayout?: { selection?: unknown } } | null | undefined)?.actionLayout?.selection,
+    ).actions.map((action) => String(action.name));
+    if (declared.length === 0) return declared;
     if (bulkDeleteVerdict.allowed) return declared;
     return declared.filter((a: unknown) => String(a).toLowerCase() !== 'delete');
-  }, [schema.bulkActions, bulkDeleteVerdict]);
+  }, [objectDef, bulkDeleteVerdict]);
 
   /**
    * [objectstack#30394] What the non-grid bar DRAWS out of `permittedBulkActions`:
@@ -5612,7 +5616,6 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
            * the declared `bulkActionDefs` below as that pin's control.
            */
           ...(hostRowActionDefsOf(schema) ? { rowActionDefs: hostRowActionDefsOf(schema) } : {}),
-          ...(schema.bulkActions ? { batchActions: schema.bulkActions } : {}),
           ...(schema.bulkActionDefs ? { bulkActionDefs: schema.bulkActionDefs } : {}),
           // ⛔ No `options.grid` spread (objectui#6152 round 14). A grid has no
           // per-kind block: the spec refuses the whole `options` bag (#25923;

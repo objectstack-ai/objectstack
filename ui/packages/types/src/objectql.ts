@@ -647,13 +647,12 @@ type SpecNamedViewBulkActionDef = NonNullable<
  * a def derived from an object action ({@link BulkActionDef.actionDef}),
  * dispatches that action once per record through the action runner.
  *
- * Two sources feed the bar (folded by `resolveBulkActions` in plugin-grid):
- * defs authored inline in the view JSON, and the view's `bulkActions: string[]`
- * names — each resolved against `objectDef.actions` and promoted to that def
- * when it matches one. Naming the action in the view is the only way to declare
- * a bulk action: spec 17 retired `action.bulkEnabled` as a tombstone and
- * prescribes exactly this. Names that match nothing still render as by-name
- * buttons, since a consumer may have registered a runner handler under one.
+ * Sources feed the bar (folded by `resolveBulkActions` in plugin-grid): defs
+ * authored inline in the view JSON, the object's actions placed at
+ * `selection` (objectstack#36496; ordered by the object's
+ * `actionLayout.selection`), and an `object-grid` block's `bulkActions:
+ * string[]` names — each action promoted to a def. A name that matches no
+ * declared action draws nothing.
  */
 export interface BulkActionDef {
   /** Stable identifier — also used as the action key in audit logs. */
@@ -762,9 +761,9 @@ export interface BulkActionDef {
    */
   execution?: 'perRecord' | 'aggregate';
   /**
-   * Source object `ActionDef` when this entry was PROMOTED from a
-   * `bulkActions: ['<name>']` entry resolved against `objectDef.actions`
-   * (objectui#3002) — or attached by `resolveBulkActions` when an authored def
+   * Source object `ActionDef` when this entry was PROMOTED from an action
+   * placed at `selection`, or from a block's `bulkActions: ['<name>']` entry
+   * resolved against `objectDef.actions` (objectui#3002) — or attached by `resolveBulkActions` when an authored def
    * with `execution: 'aggregate'` names a declared object action (#3139).
    *
    * Presence of this key changes what `operation: 'custom'` means: instead of
@@ -1311,9 +1310,10 @@ export interface ObjectGridSchema extends BaseSchema {
   batchActions?: string[];
 
   /**
-   * Bulk action identifiers (action names from ActionSchema).
-   * Aligned with @objectstack/spec ListViewSchema.bulkActions — the
-   * canonical key; `batchActions` is the legacy ObjectUI alias.
+   * Bulk action identifiers (action names from ActionSchema): the
+   * `object-grid` block's own list, folded after the object's actions placed
+   * at `selection` (objectstack#36496; a list view no longer carries one).
+   * `batchActions` is the legacy ObjectUI alias.
    */
   bulkActions?: string[];
   

@@ -195,7 +195,7 @@
         "manifest.objectExtensions.element",
         "manifest.objects.element",
         "manifest.objects.element.actionLayout.list",
-        "manifest.objects.element.actionLayout.record",
+        "manifest.objects.element.actionLayout.record", "manifest.objects.element.actionLayout.selection",
         "manifest.objects.element.defaultRowScope",
         "manifest.objects.element.fieldGroups",
         "manifest.objects.element.fields.out.valueType",
@@ -392,7 +392,7 @@
         "data.options[1].manifest.objectExtensions.element",
         "data.options[1].manifest.objects.element",
         "data.options[1].manifest.objects.element.actionLayout.list",
-        "data.options[1].manifest.objects.element.actionLayout.record",
+        "data.options[1].manifest.objects.element.actionLayout.record", "data.options[1].manifest.objects.element.actionLayout.selection",
         "data.options[1].manifest.objects.element.defaultRowScope",
         "data.options[1].manifest.objects.element.fieldGroups",
         "data.options[1].manifest.objects.element.fields.out.valueType",
@@ -576,7 +576,7 @@
         "options[1].manifest.objectExtensions.element",
         "options[1].manifest.objects.element",
         "options[1].manifest.objects.element.actionLayout.list",
-        "options[1].manifest.objects.element.actionLayout.record",
+        "options[1].manifest.objects.element.actionLayout.record", "options[1].manifest.objects.element.actionLayout.selection",
         "options[1].manifest.objects.element.defaultRowScope",
         "options[1].manifest.objects.element.fieldGroups",
         "options[1].manifest.objects.element.fields.out.valueType",
@@ -684,7 +684,7 @@
         "data.packages.element.options[1].manifest.objectExtensions.element",
         "data.packages.element.options[1].manifest.objects.element",
         "data.packages.element.options[1].manifest.objects.element.actionLayout.list",
-        "data.packages.element.options[1].manifest.objects.element.actionLayout.record",
+        "data.packages.element.options[1].manifest.objects.element.actionLayout.record", "data.packages.element.options[1].manifest.objects.element.actionLayout.selection",
         "data.packages.element.options[1].manifest.objects.element.defaultRowScope",
         "data.packages.element.options[1].manifest.objects.element.fieldGroups",
         "data.packages.element.options[1].manifest.objects.element.fields.out.valueType",
@@ -782,7 +782,7 @@
         "data.membershipKeys",
         "data.membershipKeys.valueType",
         "data.actionLayout.list",
-        "data.actionLayout.record"
+        "data.actionLayout.record", "data.actionLayout.selection"
       ]
     },
     "api/PackageInstallBody": {
@@ -1297,7 +1297,7 @@
         "membershipKeys",
         "membershipKeys.valueType",
         "actionLayout.list",
-        "actionLayout.record"
+        "actionLayout.record", "actionLayout.selection"
       ]
     },
     "data/ObjectExtension": {
@@ -1310,7 +1310,7 @@
         "fields.out.valueType.relatedListFilter.lazy",
         "fields.out.valueType.summaryOperations",
         "actionLayout.list",
-        "actionLayout.record"
+        "actionLayout.record", "actionLayout.selection"
       ]
     },
     "data/OracleConfig": {
@@ -1667,7 +1667,7 @@
         "operations.element.options[3].object.membershipKeys",
         "operations.element.options[3].object.membershipKeys.valueType",
         "operations.element.options[3].object.actionLayout.list",
-        "operations.element.options[3].object.actionLayout.record"
+        "operations.element.options[3].object.actionLayout.record", "operations.element.options[3].object.actionLayout.selection"
       ]
     },
     "system/CreateObjectOperation": {
@@ -1702,7 +1702,7 @@
         "object.membershipKeys",
         "object.membershipKeys.valueType",
         "object.actionLayout.list",
-        "object.actionLayout.record"
+        "object.actionLayout.record", "object.actionLayout.selection"
       ]
     },
     "system/CronSchedule": {
@@ -1759,7 +1759,7 @@
         "options[3].object.membershipKeys",
         "options[3].object.membershipKeys.valueType",
         "options[3].object.actionLayout.list",
-        "options[3].object.actionLayout.record"
+        "options[3].object.actionLayout.record", "options[3].object.actionLayout.selection"
       ]
     },
     "system/ObjectStorageConfig": {
