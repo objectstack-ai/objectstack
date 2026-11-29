@@ -99,7 +99,7 @@ matches when **any** of its rules does — still ANDed with the elements beside 
 
 ```typescript
 filter: [
-  { or: [                                   // open, OR urgent …
+  { or: [  // open, OR urgent …
     { field: 'status', operator: 'equals', value: 'open' },
     { field: 'priority', operator: 'equals', value: 'urgent' },
   ] },
@@ -276,8 +276,8 @@ const board: ListView = {
 };
 ```
 
-> Group by a single-valued `select`, boolean or lookup: any other field warns
-> `list-view-kanban-group-field-uncategorical`.
+> Group by a single-valued `select`, boolean or lookup: a field with no fixed
+> lanes warns `list-view-kanban-group-field-uncategorical` (use a grid `grouping`).
 
 > `lanes` chooses the lanes and their order, not the records: a record whose
 > value is unlisted lands in `Uncategorized`, so filter the view to keep records
