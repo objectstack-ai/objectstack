@@ -756,7 +756,6 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
                         // but the `sortability` beside it follows that
                         // caller's own field permission, which the
                         // protocol's validator does not hash either.
-                        const maskApplies = maskPosture.kind !== 'passthrough' || maskPosture.runtime !== undefined;
                         // [#21476] Same move for a `view`: its body can carry
                         // the public-form intake reason, which derives from
                         // the posture and the bound object, and the
