@@ -34,7 +34,7 @@
  * userMessage } }`, the Hono catch-all and the dispatcher's exit) are asked one
  * question:
  *
- *  - `@objectstack/rest`: every `/data` route's catch (`crud-routes.ts`);
+ *  - `@objectstack/rest`: the `/data` CRUD and query routes' catch (`crud-routes.ts`);
  *  - `@objectstack/hono`: `thrownJson`, both of `createHonoApp`'s catch arms;
  *  - `@objectstack/runtime`: `dispatcher-plugin`'s `errorResponseBase`.
  *
