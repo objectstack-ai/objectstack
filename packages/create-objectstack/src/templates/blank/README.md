@@ -40,8 +40,7 @@ as source you own:
   is not a user and never signs in.
 - `src/objects/article.object.ts` — **Article**: a help article (a how-to, a
   common question or a reference page) with a Markdown body, a category and a
-  status; `src/data/articles.ts` seeds four sample articles, one a draft, and
-  `src/translations/` labels them in English and Simplified Chinese.
+  status; `src/data/articles.ts` seeds four sample articles, one a draft.
 - `src/views/company.view.ts`, `src/views/contact.view.ts` — a grid of every
   record and a board (companies by type, contacts by influence);
   `src/views/article.view.ts` — a grid of every article.
@@ -55,9 +54,8 @@ a note never changes who may see the record it is about.
 
 Change any of it freely: rename a field, add one, or replace both objects with
 your own. To remove companies and contacts entirely (help articles go the same
-way: their object, view, menu entry, `src/data/articles.ts`, the
-`src/translations/` entries, and their `data` and `translations` lines in
-`objectstack.config.ts`):
+way: their object, view, menu entry, `src/data/articles.ts`, and its entry in
+`data` in `objectstack.config.ts`):
 
 1. Delete `src/objects/company.object.ts` and `src/objects/contact.object.ts`
    and their export lines in `src/objects/index.ts`.
@@ -116,10 +114,9 @@ for OAuth, API keys, and which objects/actions become tools.
 - `src/apps/` — the app, `main.app.ts`, described in
   [The Console](#the-console); `src/views/` — the companies', contacts' and
   articles' list views
-- `src/data/` — sample rows, seeded on each boot; `src/translations/` — labels
-  in the locales the config's `i18n` block lists. `objectstack generate` writes
-  into neither, so the config lists each seed and bundle by name (`data`,
-  `translations`): list a new one there too
+- `src/data/` — sample rows, seeded on each boot. `objectstack generate` writes
+  no seed, so the config lists each one by name in `data`: list a new one there
+  too
 - `src/actions/`, `src/flows/`, `src/dashboards/`, `src/skills/`,
   `src/picklists/`, `src/security/` (permission sets), `src/datasets/`
   (analytics datasets) — empty to start. Each directory's `index.ts`
