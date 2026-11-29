@@ -37,12 +37,14 @@
  * form of the name is read at the pair's own address, unless a stored row of
  * the name is bound to that base: the read then serves the override at the
  * base's address, ahead of the bound row, which it serves nowhere, so the
- * override is read there ({@link pairServedAtUnshippedBase}). The rows at
- * an address are taken in the served-row order (`orderedFormRowsAt`, the
- * order the read serves): the first is the served row; the form rows behind
- * it fold into it, and a row behind that holds no form at the name (a list)
- * is left as stored (ruling 3). A plan names every row of it another address
- * reads too, with that address's outcome (`alsoReadAt`).
+ * override is read there ({@link pairServedAtUnshippedBase}; where two pairs
+ * of the base each hold one, only the pair the read serves there, and the
+ * other pair's keeps its own address). The rows at an address are taken in
+ * the served-row order (`orderedFormRowsAt`, the order the read serves): the
+ * first is the served row; the form rows behind it fold into it, and a row
+ * behind that holds no form at the name (a list) is left as stored (ruling
+ * 3). A plan names every row of it another address reads too, with that
+ * address's outcome (`alsoReadAt`).
  *
  * What the address gets ({@link StoredFormAddressPlan}):
  *
