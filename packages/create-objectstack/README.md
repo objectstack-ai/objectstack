@@ -28,7 +28,7 @@ npx create-objectstack my-app --skip-install
 
 | Template | Source | Description |
 | --- | --- | --- |
-| `blank` *(default)* | bundled (offline) | Companies and contacts, with platform tasks and notes in the menu — ready to extend |
+| `blank` *(default)* | bundled (offline) | Companies, contacts and help articles, with tasks and notes from the platform in the menu — ready to extend |
 
 `blank` is bundled inside the npm package, so scaffolding never needs network
 access.

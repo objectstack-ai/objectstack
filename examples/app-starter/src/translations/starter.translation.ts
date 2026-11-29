@@ -54,7 +54,7 @@ export const StarterTranslationBundle = defineTranslationBundle({
     apps: {
       biz_app: {
         label: 'Starter',
-        description: 'Companies and contacts, with tasks and notes',
+        description: 'Companies, contacts and help articles, with tasks and notes',
       },
     },
   },

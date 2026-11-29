@@ -164,6 +164,18 @@ describe('the scaffolder\'s closing summary names every object the template ship
     }
   });
 
+  it('names each template object in the printed Template line too', () => {
+    // The line comes from the template registry's description, printed before
+    // the files are written; it describes the same tree, so it is held to it.
+    const line = printed.split('\n').find((l) => l.trim().startsWith('Template: blank'));
+    expect(line, 'the scaffolder no longer prints "Template: blank — …"').toBeDefined();
+    for (const label of templateObjectLabels()) {
+      expect(line, `the Template line does not name ${label}, an object the template ships`).toMatch(
+        new RegExp(`\\b${label}\\b`, 'i'),
+      );
+    }
+  });
+
   it('points at src/data/ while the template seeds sample data', () => {
     const seeds = /^export\s/m.test(fs.readFileSync(DATA_INDEX, 'utf8'));
     expect(seeds, 'control: the template seeds sample data').toBe(true);
