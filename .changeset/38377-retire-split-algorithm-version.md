@@ -17,6 +17,6 @@ No fingerprint changes and no index is rebuilt when this lands.
 
 | FROM | TO |
 |:--|:--|
-| `import { SPLIT_ALGORITHM_VERSION } from '@objectstack/service-knowledge'` | delete the import; to tell whether a stored index is current, compare its fingerprint with `computeIndexFingerprint` or `indexExpectation`, which read the per-strategy version |
+| `SPLIT_ALGORITHM_VERSION` | delete the import from `@objectstack/service-knowledge`; to tell whether a stored index is current, compare its fingerprint with `computeIndexFingerprint` or `indexExpectation`, which read the per-strategy version |
 
 What to do: delete the import where a host has one. Nothing else.
