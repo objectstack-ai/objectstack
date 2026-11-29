@@ -3,8 +3,9 @@
 // Sample help articles, so the Articles list has something to show on first
 // open: the same articles as the platform's Starter app. Business data: no
 // `mode`, so each boot inserts an article that is missing and leaves one that
-// exists as you left it. Delete the rows, or this file and its export line in
-// `src/data/index.ts`, when they are no longer wanted.
+// exists as you left it. Delete the rows, or this file, its export line in
+// `src/data/index.ts` and its entry in `data` in objectstack.config.ts, when
+// they are no longer wanted.
 //
 // Each `body` is Markdown in one shape: the article's title as a `#` heading,
 // then one `##` section per topic, each with its own text and short enough to

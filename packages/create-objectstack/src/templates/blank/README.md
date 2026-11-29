@@ -55,8 +55,9 @@ a note never changes who may see the record it is about.
 
 Change any of it freely: rename a field, add one, or replace both objects with
 your own. To remove companies and contacts entirely (help articles go the same
-way: their object, view, menu entry, `src/data/articles.ts` and the
-`src/translations/` entries):
+way: their object, view, menu entry, `src/data/articles.ts`, the
+`src/translations/` entries, and their `data` and `translations` lines in
+`objectstack.config.ts`):
 
 1. Delete `src/objects/company.object.ts` and `src/objects/contact.object.ts`
    and their export lines in `src/objects/index.ts`.
@@ -116,7 +117,9 @@ for OAuth, API keys, and which objects/actions become tools.
   [The Console](#the-console); `src/views/` — the companies', contacts' and
   articles' list views
 - `src/data/` — sample rows, seeded on each boot; `src/translations/` — labels
-  in the locales the config's `i18n` block lists
+  in the locales the config's `i18n` block lists. `objectstack generate` writes
+  into neither, so the config lists each seed and bundle by name (`data`,
+  `translations`): list a new one there too
 - `src/actions/`, `src/flows/`, `src/dashboards/`, `src/skills/`,
   `src/picklists/`, `src/security/` (permission sets), `src/datasets/`
   (analytics datasets) — empty to start. Each directory's `index.ts`

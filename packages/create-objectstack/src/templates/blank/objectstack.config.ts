@@ -9,8 +9,8 @@ import * as skills from './src/skills';
 import * as picklists from './src/picklists';
 import * as permissions from './src/security';
 import * as datasets from './src/datasets';
-import * as data from './src/data';
-import * as translations from './src/translations';
+import { articles } from './src/data';
+import { MainTranslationBundle } from './src/translations';
 
 // Every value a barrel exports, as the list a stack key takes: typed by what
 // the barrel exports, and an empty list while it exports nothing yet.
@@ -84,9 +84,13 @@ export default defineStack({
   permissions: exportsOf(permissions),
   datasets: exportsOf(datasets),
 
+  // The sample rows and the labels are listed by name, not wired as a
+  // directory: `objectstack generate` writes neither, so a seed or a
+  // translation bundle you add is loaded once you list it here too.
+  //
   // Sample rows (src/data/): each boot inserts a row that is missing and
   // leaves one that exists as it is.
-  data: exportsOf(data),
+  data: [articles],
 
   // Labels in each locale the app supports (src/translations/). A user sees
   // their own locale, and English where a label has no translation.
@@ -95,5 +99,5 @@ export default defineStack({
     supportedLocales: ['en', 'zh-CN'],
     fallbackLocale: 'en',
   },
-  translations: exportsOf(translations),
+  translations: [MainTranslationBundle],
 });

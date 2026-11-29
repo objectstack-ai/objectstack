@@ -74,9 +74,7 @@ Run `{{PM}} run build` when you need the compiled `dist/objectstack.json` artifa
 │   ├── skills/               # AI skills
 │   ├── picklists/            # Shared option sets that select fields reuse
 │   ├── security/             # Permission sets (what signed-in users may do)
-│   ├── datasets/             # Analytics datasets that dashboard widgets bind to
-│   ├── data/                 # Sample rows (seeds), inserted on boot when missing
-│   └── translations/         # Labels per locale (the config's i18n block)
+│   └── datasets/             # Analytics datasets that dashboard widgets bind to
 ```
 
 These are exactly the directories `objectstack.config.ts` wires. A new directory
