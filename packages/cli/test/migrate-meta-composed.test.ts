@@ -249,6 +249,60 @@ describe('a composed project migrates, and the package body’s conversion is ap
     expect(out.write.manual.map((m: { path: string; kind: string }) => [m.path, m.kind])).toEqual([[BODY_SITE.path, 'helper']]);
     expect(snapshot(dir)).toEqual(before);
   }, RUN_TIMEOUT);
+
+  // A site in a LATER package, behind an input the walk cannot read: the count
+  // of packages before it is unknown, so its input is too. The refusal names
+  // the unreadable input as the blocker and the package it blocks — never
+  // input 0's builder as the site's — and the line names the items the path
+  // indexes into (the package and the object), not only their positions.
+  it('--write names the blocking input, the blocked package and the site’s items for a body behind an unreadable input', async () => {
+    const dir = writeProject({
+      ...COMPOSED,
+      'src/service.stack.ts': edit(
+        edit(SERVICE_STACK, 'export const ServiceStack = defineStack({', 'const build = () => ({'),
+        '  ],\n});\n',
+        '  ],\n});\n\nexport const ServiceStack = defineStack(build());\n',
+      ),
+      'src/app.stack.ts': edit(
+        APP_STACK,
+        "fields: { name: { type: 'text', label: 'Name' } }",
+        "fields: { name: { type: 'text', label: 'Name' }, opens_at: { type: 'time', label: 'Opens', defaultValue: '09:00Z' } }",
+      ),
+    });
+    const before = snapshot(dir);
+    const appSite = 'packages[1].manifest.objects[0].fields.opens_at.defaultValue';
+
+    const out = json(await runMeta(dir, ['--from', '17', '--write', '--json']));
+    expect(out.write.files).toEqual([]);
+    const manual = new Map<string, { kind: string; reason: string }>(
+      out.write.manual.map((m: { path: string; kind: string; reason: string }) => [m.path, m]),
+    );
+    expect([...manual.keys()].sort()).toEqual([BODY_SITE.path, appSite].sort());
+
+    // Package 1: input 0 blocks it, named as such; package 1 is the subject.
+    const blocked = manual.get(appSite)!;
+    expect(blocked.kind).toBe('helper');
+    expect(blocked.reason).toContain('package 1');
+    expect(blocked.reason).toContain('input 0 (`ServiceStack`)');
+    expect(blocked.reason).toContain('`build(…)`');
+    expect(blocked.reason.startsWith('the value is built by')).toBe(false);
+
+    // Package 0: the site's own input built it, so its own builder is the reason.
+    const own = manual.get(BODY_SITE.path)!;
+    expect(own.kind).toBe('helper');
+    expect(own.reason).toContain('`build(…)`');
+    expect(own.reason).not.toContain('input 0');
+
+    const text = await runMeta(dir, ['--from', '17', '--write']);
+    const lines = text.stdout.split('\n');
+    const at = lines.findIndex((l) => l.includes(`${appSite}:`));
+    expect(at, text.stdout).toBeGreaterThanOrEqual(0);
+    const where = lines.slice(at + 1, at + 3).join('\n');
+    expect(where).toContain('packages[1] is `com.probe.app`');
+    expect(where).toContain('objects[0] is `probe_room`');
+    expect(where).toContain('not written [helper]');
+    expect(snapshot(dir)).toEqual(before);
+  }, RUN_TIMEOUT);
 });
 
 describe('control: a one-package project is unchanged', () => {

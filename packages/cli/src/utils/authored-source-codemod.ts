@@ -144,6 +144,20 @@ export interface WrittenSite {
 export interface ManualSite {
   application: MigrationApplication;
   refusal: CodemodRefusal;
+  /**
+   * The elements the site's path indexes into, by the name each goes by,
+   * outermost first: the path names them by position only
+   * (`packages[6].manifest.permissions[3]…`). Absent when no indexed element
+   * on the path carries a name.
+   */
+  items?: PathItem[];
+}
+
+/** An indexed element on a site's path, and the name it goes by. */
+export interface PathItem {
+  /** The indexed segment as the path spells it, e.g. `permissions[3]`. */
+  at: string;
+  name: string;
 }
 
 /** One file the plan rewrites: its bytes before and after. */
@@ -255,6 +269,40 @@ export function formatPath(path: readonly Segment[]): string {
     else out += out === '' ? seg : `.${seg}`;
   }
   return out;
+}
+
+/**
+ * The name an element of a collection goes by: its `name`, else its `id`, else
+ * — for a composition's package entry, `{ manifest: … }` — its manifest's `id`
+ * or `name`.
+ */
+function itemName(element: unknown): string | undefined {
+  if (!isPlainObject(element)) return undefined;
+  const own = [element.name, element.id];
+  const manifest = element.manifest;
+  const candidates = isPlainObject(manifest) ? [...own, manifest.id, manifest.name] : own;
+  return candidates.find((c): c is string => typeof c === 'string' && c !== '');
+}
+
+/** The named elements `path` (an `applied[].path`) indexes into in `stack`, outermost first. */
+export function pathItems(stack: unknown, path: string): PathItem[] {
+  const items: PathItem[] = [];
+  let node = stack;
+  let at = '';
+  for (const seg of parsePath(path)) {
+    if (typeof seg === 'number') {
+      if (!Array.isArray(node) || seg >= node.length) break;
+      node = node[seg];
+      at = `${at}[${seg}]`;
+      const name = itemName(node);
+      if (name !== undefined) items.push({ at, name });
+    } else {
+      if (!isPlainObject(node)) break;
+      node = node[seg];
+      at = seg;
+    }
+  }
+  return items;
 }
 
 /** Parse an `applied[].path` (`a.b[0].c`) into segments. */
@@ -1152,6 +1200,18 @@ class Locator {
     return this.graph.resolveExpr(inputs.file, inputs.node.elements[index]!, trail);
   }
 
+  /**
+   * Why package `seg` of a composition cannot be traced to its input: input
+   * `j`, before it, could not be read (`reason` is the refusal it raised), so
+   * the packages before `seg` cannot be counted.
+   */
+  private unknownSource(node: Extract<SNode, { k: 'composedPackages' }>, j: number, seg: number, reason: string): string {
+    const element = node.inputs.k === 'array' ? node.inputs.node.elements[j] : undefined;
+    const input = element ? `input ${j} (\`${this.graph.snippet(node.inputs.file, element)}\`)` : `input ${j}`;
+    return `which input of \`${node.describe}\` built package ${seg} is unknown: ${input}, before it, `
+      + `is not read as a stack literal (${reason}), so the packages it contributes cannot be counted`;
+  }
+
   private step(node: SNode, seg: Segment, trail: Trail, rtParent: unknown, atRoot: boolean): SNode {
     const g = this.graph;
     switch (node.k) {
@@ -1203,13 +1263,24 @@ class Locator {
         // literal with a `manifest` and no `packages` list of its own. The
         // inputs before i are read on a trail of their own — they are not
         // the site, so their bindings take no part in its shared check.
+        //
+        // An input before i that cannot be read leaves the count unknown, so
+        // which input built package i is unknown too: the refusal names that
+        // input as the blocker and says so, never passing the reason it gives
+        // for itself off as the site's (input 0's builder is not package i's).
         let input: SNode | undefined;
         for (let j = 0; j <= seg; j++) {
-          input = this.composedInput(node.inputs, j, j === seg ? trail : new Trail());
+          try {
+            input = this.composedInput(node.inputs, j, j === seg ? trail : new Trail());
+            if (input.k === 'object' && j < seg) g.findProp(input, 'manifest');
+          } catch (error) {
+            if (j === seg || !(error instanceof Refusal)) throw error;
+            refuse(error.refusal.kind, this.unknownSource(node, j, seg, error.refusal.reason));
+          }
           if (input.k !== 'object') {
             refuse('helper', `input ${j} of \`${node.describe}\` is not written as a stack literal, so the package it contributes cannot be read`);
           }
-          g.findProp(input, 'manifest');
+          if (j === seg) g.findProp(input, 'manifest');
           if (writesKey(g, input, 'packages')) {
             refuse('helper', `input ${j} of \`${node.describe}\` carries its own \`packages\`, so its packages are not one body each`);
           }
@@ -1903,7 +1974,8 @@ export async function planAuthoredSourceWrite(input: AuthoredSourceWriteInput): 
         ? { rewrite: input.range, status: 'manual', refusal: site.refusal }
         : { rewrite: input.range, status: 'written', file: site.file, line: site.line };
     } else if ('refusal' in site) {
-      manual.push({ application, refusal: site.refusal });
+      const items = pathItems(input.normalized, application.path);
+      manual.push({ application, refusal: site.refusal, ...(items.length > 0 ? { items } : {}) });
     } else {
       written.push({ application, file: site.file, line: site.line });
     }
