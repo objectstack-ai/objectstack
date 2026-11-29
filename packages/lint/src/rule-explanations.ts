@@ -1544,7 +1544,7 @@ const BODY_GATES_READING =
 
 const ACTION_BODY_CAPABILITY_UNDECLARED_EXPLANATION: RuleExplanation = {
   rule: 'action-body-capability-undeclared',
-  covers: 'the grant a script action body\'s gated calls need, other than its writes',
+  covers: 'the grant an action body\'s other gated calls need',
   paragraphs: [
     'A script action body runs in the QuickJS sandbox with only the capabilities its `body.capabilities` ' +
       'lists (none by default). ' + BODY_GATES_PARAGRAPH + ' The action answers that refusal every time it ' +
