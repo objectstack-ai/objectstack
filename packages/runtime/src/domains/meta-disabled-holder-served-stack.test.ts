@@ -1225,7 +1225,9 @@ describe('[#32605] the bare save of a name an enabled and a disabled package hol
     const BOTH_SHIP = ['ship_none_dash', 'ship_drow_dash', 'ship_de_dash', 'ship_ed_dash'];
     const E_SHIPS = ['e_only_dash', 'e_authored_drow_dash', 'e_unbound_drow_dash', 'e_two_authored_dash'];
     // [#33955] Names two ENABLED packages ship (neither disabled), and [#34144] names only D ships.
-    const TWO_SHIP = ['two_none_dash', 'two_erow_dash', 'two_drow_dash', 'two_rows_dash', 'two_unbound_dash', 'two_draft_dash', 'two_del_dash', 'two_norow_dash'];
+    const TWO_SHIP = ['two_none_dash', 'two_erow_dash', 'two_drow_dash', 'two_rows_dash', 'two_unbound_dash', 'two_draft_dash', 'two_del_dash', 'two_norow_dash',
+        // [#34346] Two enabled packages ship it; stored rows bound to a disabled authored D and to E.
+        'two_dis_pub_dash', 'two_dis_draft_dash', 'two_dis_del_dash', 'two_dis_named_dash'];
     const D_SHIPS = ['d_none_dash', 'd_drow_dash', 'd_unbound_dash', 'd_draft_dash', 'd_del_dash', 'd_norow_dash',
         // [ADR-0150 D3, the 2026-11-26 note] Names only D ships, each with a package-unbound row or draft stored.
         'd_unbound_hidden_draft_dash', 'd_unbound_draft_only_dash', 'd_unbound_drow_dash'];
@@ -1718,6 +1720,54 @@ describe('[#32605] the bare save of a name an enabled and a disabled package hol
             expect(await everyRow(booted!.engine, 'two_draft_dash')).toEqual([`active:${CODE_E}:named`]);
             expect(await protocol.deleteMetaItem({ type: 'dashboard', name: 'two_del_dash', packageId: CODE_E })).toMatchObject({ success: true });
             expect(await everyRow(booted!.engine, 'two_del_dash')).toEqual([]);
+        });
+
+        // [#34346, ADR-0150 D3/D5] Two ENABLED packages ship the name and the
+        // stored rows are bound to a disabled authored D and to E: the bare
+        // read refuses naming E and the other shipper, so the bare publish
+        // save, the bare draft save and the bare delete refuse naming the
+        // same two, never the disabled D, and nothing is written or removed.
+        // FROM (`main` 7213177e): the publish save answered 200 and wrote E's
+        // row; the draft save and the delete refused naming E and D.
+        it('[#34346] two enabled packages ship it, rows bound to a disabled D and to E: the bare publish save, draft save and delete refuse naming the two shippers, never D, and nothing moves', async () => {
+            const protocol = booted!.kernel.getService<any>('protocol');
+            const names = ['two_dis_pub_dash', 'two_dis_draft_dash', 'two_dis_del_dash'];
+            for (const name of names) {
+                await layRow(booted!.engine, name, AUTH_D, 'disabled row');
+                await layRow(booted!.engine, name, CODE_E, 'E row');
+            }
+            const before = Object.fromEntries(await Promise.all(names.map(async (name) => [name, await everyRowBytes(booted!.engine, name)] as const)));
+            const namingShippers = (answer: { status: number | undefined; body: any }, door: string) => {
+                expect([door, answer.status, codeOf(answer.body)], JSON.stringify(answer.body)).toEqual([door, 409, 'RESOURCE_CONFLICT']);
+                for (const id of [CODE_E, CODE_D]) expect(JSON.stringify(answer.body), door).toContain(id);
+                expect(JSON.stringify(answer.body), door).not.toContain(AUTH_D);
+            };
+            await withDisabled(AUTH_D, async () => {
+                namingShippers(await get(booted!.kernel, '/meta/dashboard/two_dis_pub_dash'), 'read');
+                namingShippers(await booted!.put('two_dis_pub_dash', 'edited'), 'publish save');
+                namingShippers(await booted!.put('two_dis_draft_dash', 'drafted', { mode: 'draft' }), 'draft save');
+                namingShippers(await booted!.del('two_dis_del_dash'), 'delete');
+                const refusal = await refusalOf(protocol.deleteMetaItem({ type: 'dashboard', name: 'two_dis_del_dash' }));
+                expect([refusal?.code, refusal?.status], JSON.stringify(refusal?.resolved ?? String(refusal?.message))).toEqual(['RESOURCE_CONFLICT', 409]);
+                for (const id of [CODE_E, CODE_D]) expect(String(refusal?.message)).toContain(id);
+                expect(String(refusal?.message)).not.toContain(AUTH_D);
+                for (const name of names) expect(await everyRowBytes(booted!.engine, name), name).toEqual(before[name]);
+            });
+        });
+
+        it('[#34346] CONTROL: the same rows, ?package=E saves and deletes E\'s row as before, and D\'s row is byte-unchanged', async () => {
+            await layRow(booted!.engine, 'two_dis_named_dash', AUTH_D, 'disabled row');
+            await layRow(booted!.engine, 'two_dis_named_dash', CODE_E, 'E row');
+            const before = await storedRows(booted!.engine, 'two_dis_named_dash');
+            await withDisabled(AUTH_D, async () => {
+                const saved = await booted!.put('two_dis_named_dash', 'named', { package: CODE_E });
+                expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+                const rows = await storedRows(booted!.engine, 'two_dis_named_dash');
+                expect(rows[CODE_E]?.label).toBe('named');
+                expect(rows[AUTH_D]?.bytes).toBe(before[AUTH_D]?.bytes);
+                expect(await booted!.kernel.getService<any>('protocol').deleteMetaItem({ type: 'dashboard', name: 'two_dis_named_dash', packageId: CODE_E })).toMatchObject({ success: true });
+                expect(Object.keys(await storedRows(booted!.engine, 'two_dis_named_dash'))).toEqual([AUTH_D]);
+            });
         });
 
         // [#33955 review#1 S2] Over NO stored row the bare delete and the bare

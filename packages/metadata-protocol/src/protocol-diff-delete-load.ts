@@ -67,7 +67,7 @@ import { withRefusalAudit } from './protocol-refusal-audit.js';
 import { captureStoredExpressionChange, fillStoredExpressionChange } from './protocol-stored-expression-fill.js';
 import type { RuntimeAuthoringIssue } from './runtime-authoring-gate.js';
 import type { ProtocolHost } from './protocol-host.js';
-import { packagelessHolderRefusal, packagelessRowHeldBaseAddress } from './protocol-save.js';
+import { disabledRowHoldersRefusal, packagelessHolderRefusal, packagelessRowHeldBaseAddress } from './protocol-save.js';
 import { isPlatformRecordRow } from '@objectstack/metadata';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 
@@ -729,7 +729,11 @@ export class ProtocolDiffDeleteLoadFacet {
                 if (draftAddress?.kind === 'ambiguous') {
                     const base = await packagelessRowHeldBaseAddress(host, singularTypeForRepo, request.name, member);
                     if (base === undefined) {
-                        addressRefusal = packagelessAddressAmbiguityRefusal(
+                        // [#34346] …naming the holders the read counts where a
+                        // row is bound to a disabled package ({@link disabledRowHoldersRefusal}).
+                        addressRefusal = disabledRowHoldersRefusal(
+                            host, 'delete', request.type, singularTypeForRepo, request.name, member, draftAddress.candidates,
+                        ) ?? packagelessAddressAmbiguityRefusal(
                             'delete', request.type, request.name, draftAddress.candidates,
                         );
                         throw addressRefusal;
@@ -743,7 +747,13 @@ export class ProtocolDiffDeleteLoadFacet {
                 if (request.packageId == null && draftAddress === undefined && rowsAtAddress.candidates.length > 1) {
                     const base = await packagelessRowHeldBaseAddress(host, singularTypeForRepo, request.name, member);
                     if (base === undefined) {
-                        addressRefusal = packagelessAddressAmbiguityRefusal(
+                        // [#34346, ADR-0150 D3/D5] Rows bound to a disabled
+                        // package too are refused naming the holders the read
+                        // naming no package counts, never the disabled one
+                        // ({@link disabledRowHoldersRefusal}).
+                        addressRefusal = disabledRowHoldersRefusal(
+                            host, 'delete', request.type, singularTypeForRepo, request.name, member, rowsAtAddress.candidates,
+                        ) ?? packagelessAddressAmbiguityRefusal(
                             'delete', request.type, request.name, rowsAtAddress.candidates,
                         );
                         throw addressRefusal;
