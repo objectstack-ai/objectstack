@@ -9745,8 +9745,11 @@ export function h38SeatPostStale(seat, seatAt, claim) {
   if (claim.at <= seatAt) return null;
 
   const behindHours = (claim.at - seatAt) / 3_600_000;
+  // An account mark is printed in a code span: this row is written into the patrol's anchor issue, where a loose
+  // `@login` is a mention. A seat number is printed bare, as it always was.
+  const seatWord = typeof seatNo === 'string' ? `\`${seatNo}\`` : seatNo;
   return (
-    `\`pm:seat\` post is STALE — its intake ${lane} (seat ${seatNo}) carries a \`Claim:\` on #${claim.number} written ` +
+    `\`pm:seat\` post is STALE — its intake ${lane} (seat ${seatWord}) carries a \`Claim:\` on #${claim.number} written ` +
     `${behindHours.toFixed(1)}h AFTER this post's last event (claim ${new Date(claim.at).toISOString()}, ` +
     `post ${new Date(seatAt).toISOString()}). A shift dispatched work and did not record it, so every ` +
     'number the post states — 在飞 / 队列 / 决策箱 / the round number — describes a round that has since ' +
@@ -33551,7 +33554,9 @@ async function selfTest() {
   const vacantSeat1 = new Map([[1, seatRow('Seat: `repo:objectstack#1`', '2026-08-30T00:00:00Z')]]);
   t('H38 seat (account mark): CONTROL — a `#1` claim by a vacant seat still reads as seat 1\'s', J38([newestLaneClaim('area:data', oneCard, vacantSeat1, 1).number, newestLaneClaim('area:data', oneCard, seat1Claim, 1).number]), J38([1, 1]));
   t('H38 seat (account mark): CONTROL — …and ⛔ never as the account seat\'s, so the new account\'s post is not rowed over it', J38([newestLaneClaim('area:data', oneCard, vacantSeat1, '@os-b'), newestLaneClaim('area:data', oneCard, seat1Claim, '@os-b'), newestLaneClaim('area:data', oneCard, seat2Claim, '@os-b')]), J38([null, null, null]));
-  t('H38 seat (account mark): the finding on an account seat\'s post names its mark', h38row(seat38(acctArea), SEAT_AT_38, claim38(13398, '2026-08-30T07:30:00Z')).includes('(seat @os-b)'), true);
+  t('H38 seat (account mark): the finding on an account seat\'s post names its mark in a code span — ⛔ never a loose `@login`, which the anchor issue turns into a mention', J38([h38row(seat38(acctArea), SEAT_AT_38, claim38(13398, '2026-08-30T07:30:00Z')).includes('(seat `@os-b`)'), /(?<![`\w])@os-b/u.test(h38row(seat38(acctArea), SEAT_AT_38, claim38(13398, '2026-08-30T07:30:00Z')))]), J38([true, false]));
+  t('H38 seat (account mark): CONTROL — a numbered seat\'s finding prints its number bare, as before', h38row(seat38(seat2Area), SEAT_AT_38, claim38(13398, '2026-08-30T07:30:00Z')).includes('(seat 2)'), true);
+  t('H38 seat (account mark): ⛔ account X signing account Y\'s seat is no signature — `readSignatureLine` reads nothing, not Y\'s seat and not X\'s; the same line under its own account, any case, reads', J38([readSignatureLine('repo:objectstack@os-b · os-c · session_01QSeKYmhU5KEj1nukYhp1Tg'), readSignatureLine('repo:objectstack@OS-B · os-b · session_01QSeKYmhU5KEj1nukYhp1Tg')?.seat, readSignatureLine('repo:objectstack#1 · os-c · session_01QSeKYmhU5KEj1nukYhp1Tg')?.seat]), J38([null, '@os-b', 1]));
   t('H38 seat: a seat-2 post with no same-seat claim -> clean', h38SeatPostStale(seat38(seat2Area), SEAT_AT_38, newestLaneClaim('area:data', oneCard, seat1Claim, 2)), null);
 
   // -- Lane label aliases — the domain:server merge (maintainer ruling 2026-10-22, letter 乙) --

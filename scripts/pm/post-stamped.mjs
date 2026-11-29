@@ -962,6 +962,7 @@ import {
   H56_STAMP_TOLERANCE_MIN,
   ISSUE_BODY_LIMIT,
   PROXY_FLAG,
+  SEAT_MARK_SOURCE,
   claimSeatNumber,
   contractReviewHeadSha,
   h56EstimatedStamp,
@@ -2680,6 +2681,9 @@ export function decisionFacetRefusalText(rows) {
   );
 }
 
+/** The triage lane's seat key under either seat mark: the lane word, then `check-half-states.mjs`'s `SEAT_MARK_SOURCE`. */
+const TRIAGE_SEAT_KEY = new RegExp(`^triage${SEAT_MARK_SOURCE}$`, 'u');
+
 /**
  * A contract-review knock addressed to triage — the route the rule text closes (`references/contract-review.md`
  * 〈L2 归属与资格〉): a lane that cannot take `CONTRACT_REVIEW_TIER` sends `Request: contract-review` to a seated
@@ -2691,11 +2695,14 @@ export function decisionFacetRefusalText(rows) {
  * `id` and `to` parsed before the template failed, and a malformed knock to triage is still a knock to triage. A
  * comment the reader refuses outright (no `To:` seat, a key outside the table) names no contract-review knock at
  * all and passes, as it does today. Comments only. Answers the reading, or null. Pure.
+ *
+ * The target is judged by its LANE WORD, before either seat mark (`TRIAGE_SEAT_KEY`): a triage seat named by its
+ * account (`triage@ACCOUNT`) is triage exactly as `triage#N` is.
  */
 export function triageContractReviewKnock(body) {
   const knock = readMailboxLine(String(body ?? ''));
   if ((knock.state !== 'read' && knock.state !== 'unreadable') || knock.id !== 'request:contract-review') return null;
-  return /^triage#/u.test(knock.to) ? knock : null;
+  return TRIAGE_SEAT_KEY.test(knock.to) ? knock : null;
 }
 
 /** The refusal a caller reads, from `triageContractReviewKnock`'s reading. */
@@ -4363,7 +4370,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   "the size route: over the relay's body cap under auto THIS write goes direct with one line naming bytes, cap and identity; at or under it the relay; explicit dispatch refuses naming the bytes; nothing else re-routes": 13,
   'the signature: every body opens with LANE#N · ACCOUNT · SESSION or is refused, beside the stamp contract; one leading signature changes no reading': 11,
   'the one judge: every body refusal on ONE path — `main` and `label-write.mjs --comment-file` call `judgeBody`, never a copy': 11,
-  'the review route: a `Request: contract-review` knock addressed to triage is refused; to a review or sibling seat, and every other key to triage, it passes': 10,
+  'the review route: a `Request: contract-review` knock addressed to triage is refused; to a review or sibling seat, and every other key to triage, it passes': 13,
   'the record tier: a record naming `CONTRACT_REVIEW_TIER` is written only on a transcript `verify-review-tier.mjs` passes; another tier and a non-record comment are untouched': 16,
   'the claim stroke: a comment opening `Claim:` is refused on every route but `direct`, pointing at the `label-write` fold; the same body through that fold passes': 21,
 });
@@ -6010,6 +6017,9 @@ export function selfTest() {
     t('⭐ …and the refusal names the L2 seat\'s mailbox, the sibling fallback, the owed-review list and the rule\'s home', refused.text.includes('`To: l2-review#N`') && refused.text.includes('`Mailbox:`') && refused.text.includes('sibling lane seat') && refused.text.includes('check-owed-reviews.mjs') && refused.text.includes('references/contract-review.md') && refused.text.includes('Nothing was written'));
     t('⭐ a MALFORMED knock to triage is refused too — no reason, a bare PR number, a second line: the reader\'s unreadable reading still names the key and the seat', [`Request: contract-review · PR #26766 · head ${HEAD}`, 'Request: contract-review · 26766 · rationed', `Request: contract-review · PR #26766 · head ${HEAD} · rationed\nbecause fable is short today`].every((key) => { const r = judged('triage#1', key); return !r.ok && r.text.includes('`To: triage#1`'); }) && judged('review#1', `Request: contract-review · PR #26766 · head ${HEAD}`).ok);
     t('a bare `To: triage` reads as `triage#1` (the doorbell reader\'s seat spelling) and is refused the same way', !judged('triage').ok && !judged('Triage#2').ok);
+    t('⭐ both seat marks: the same knock addressed to a triage seat named by its account (`triage@ACCOUNT`) is refused exactly as `triage#1` is, whatever the case of the account, and the refusal names the seat as addressed', (() => { const r = judged('triage@os-help'); return !r.ok && r.text.startsWith('post-stamped: REFUSED') && r.text.includes('`To: triage@os-help`') && !judged('Triage@OS-Help').ok && !judged('triage#1').ok; })());
+    t('⭐ …a MALFORMED knock to it is refused too, and every other key to it passes, as for the numbered seat', !judged('triage@os-help', `Request: contract-review · PR #26766 · head ${HEAD}`).ok && judged('triage@os-help', 'Request: urgent-triage · #26766 · main red on Test Core').ok && judged('triage@os-help', 'Request: triage · #26766 · which lane takes it').ok);
+    t('⛔ control — the lane word is what is judged, not the mark: an L2 or a sibling lane seat named by its account passes as its numbered seat does, and a lane that only starts with the word is not triage', judged('l2-review@os-bill').ok && judged('review@os-bill').ok && judged('domain:server@os-bill').ok && judged('repo:objectstack@os-help').ok && ['triage#1', 'triage@os-help'].every((to) => triageContractReviewKnock(KNOCK(to))?.to === to) && [KNOCK('l2-review@os-help'), KNOCK('repo:triage@os-help'), KNOCK('repo:triage#1')].every((b) => triageContractReviewKnock(b) === null));
     t('⭐ the same knock addressed to an L2 seat passes — under its lane word `l2-review` and under the old spelling `review`', judged('l2-review#1').ok && judged('l2-review#2').ok && judged('review#1').ok && judged('review#2').ok);
     t('…and to a sibling lane seat, the fallback while no L2 seat is seated', judged('domain:server#2').ok);
     t('⛔ every other key to triage is untouched: `Request: urgent-triage` and `Request: triage` pass', judged('triage#1', 'Request: urgent-triage · #26766 · main red on Test Core').ok && judged('triage#1', 'Request: triage · #26766 · which lane takes it').ok);
