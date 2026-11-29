@@ -156,10 +156,14 @@ export interface ChatbotEnhancedToolInvocation {
     signature?: string;
   };
   /**
-   * ObjectStack HITL extension. When the framework's `action-tools.ts`
-   * proposes a destructive action that requires human approval, the tool
-   * result carries `{ status: 'pending_approval', pendingActionId: 'pa_…' }`.
-   * `mapMessages.ts` lifts that id here so chat UIs can call the
+   * ObjectStack HITL extension. When the in-app assistant hands a gated call
+   * off for the person's confirmation, the tool result carries
+   * `{ status: 'pending_confirmation', pendingId: 'pa_…' }`; a conversation
+   * stored before that answer replaced the old one carries
+   * `{ status: 'pending_approval', pendingActionId: 'pa_…' }` instead. Both are
+   * read by the one recogniser, `detectPendingApproval` (`toolResultParsers.ts`),
+   * and `mapMessages.ts` lifts the item's id here, under this name whichever
+   * answer carried it, so chat UIs can call the
    * `POST /api/v1/ai/pending-actions/:id/{approve,reject}` REST endpoints
    * without parsing the tool result JSON themselves.
    */

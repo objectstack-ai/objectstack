@@ -294,10 +294,11 @@ contradicts it, and correct it here when it does.
   packaged (`packages/apps/studio`, `com.objectstack.studio`), but **no stock boot loads
   it, by design** — both boot paths skip it with the identical note, "`@objectstack/studio`
   is intentionally NOT default-loaded — the console ships a dedicated Studio surface at
-  `/_console/studio/<pkg>/<pillar>`, so Studio no longer needs to exist as a navigable
+  `/_console/studio/<pkg>`, so Studio no longer needs to exist as a navigable
   app tile" (`packages/plugins/plugin-dev/src/dev-plugin.ts`, the ADR-0048 app-package
   loop; `packages/cli/src/commands/serve.ts`, same loop — both register only
-  `@objectstack/setup` and `@objectstack/account`). So `?id=studio` is legitimately empty
+  `@objectstack/setup` and `@objectstack/account`). The bare package address lands on
+  its 概览 Overview; the old pillar segments only redirect (`studioPillarRedirectModel.ts`). So `?id=studio` is legitimately empty
   on every stock boot, not just on the showcase, and a stock admin list is
   `["showcase_app","setup","account"]`. ⛔ Do not file the absence as a missing built-in,
   and do not install the package to "restore" it — that changes what the boot ships.
@@ -1006,7 +1007,7 @@ contradicts it, and correct it here when it does.
 | trap | what it fakes | counter |
 |---|---|---|
 | `hydration-race` | empty nav/list right after navigation | screenshot first; settle; then read DOM |
-| `stale-console-bundle` | UI bug already fixed upstream in objectui | check against objectui HMR console / fresh build (skill §2). `packages/console/dist` is a gitignored copy that `pnpm build` never refreshes, so a console older than the tree, or a 404 `/_console/`, reads "rebuild with `pnpm console:build`", never "console broken" |
+| `stale-console-bundle` | UI bug already fixed upstream in objectui | check against objectui HMR console / fresh build (skill §2). `packages/console/dist` is a gitignored copy that `pnpm build` never refreshes, so a console older than the tree, or a `/_console/` that answers 503 with "The ObjectStack Console is not built" and that remedy, reads "rebuild with `pnpm console:build`", never "console broken" |
 | `stale-dist` | src edits with no runtime effect | rebuild package + restart before judging |
 | `automation-input` | dead buttons / empty submits caused by the driver | ref-targeted clicks; native setter + input/change events |
 | `shared-browser-tab` | drifting origin, foreign drafts | pin absolute origin; own port/DB (skill §0) |

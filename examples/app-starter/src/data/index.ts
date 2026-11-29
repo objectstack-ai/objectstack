@@ -3,11 +3,12 @@
 import { defineSeed } from '@objectstack/spec/data';
 import { Company } from '../objects/company.object.js';
 import { Contact } from '../objects/contact.object.js';
+import { articles } from './articles.js';
 
 // Sample data, so the menu, the boards and the dashboard have something to
-// show on first open. Business data: no `mode`, so a replay (each boot, an
-// install or upgrade) inserts a missing row and leaves an existing one as the
-// organization left it. Delete the rows, or the whole package, when they are
+// show on first open; the help articles are in `articles.ts`. Business data:
+// no `mode`, so a replay (each boot, an install or upgrade) inserts a missing
+// row and leaves an existing one as the organization left it. Delete the rows, or the whole package, when they are
 // no longer wanted.
 
 const companies = defineSeed(Company, {
@@ -33,4 +34,4 @@ const contacts = defineSeed(Contact, {
   ],
 });
 
-export const StarterSeedData = [companies, contacts];
+export const StarterSeedData = [companies, contacts, articles];

@@ -7,10 +7,10 @@ import { defineDataset } from '@objectstack/spec/ui';
  * select the dimension and measure by name.
  */
 export const CompanyDataset = defineDataset({
-  name: 'starter_company_metrics',
+  name: 'biz_company_metrics',
   label: 'Company Metrics',
   description: 'How many companies there are, by type and by industry',
-  object: 'starter_company',
+  object: 'biz_company',
 
   dimensions: [
     {

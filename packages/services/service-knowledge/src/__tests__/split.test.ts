@@ -190,6 +190,137 @@ describe('splitter — markdown: headings with no body', () => {
   });
 });
 
+describe('splitter — markdown: a section that fits is one passage', () => {
+  // A paragraph of exactly `n` characters, ending in a sentence mark, with a
+  // tag so the paragraphs of one text are told apart.
+  const para = (tag: string, n: number): string => {
+    const head = `${tag} `;
+    return `${head}${'word '.repeat(Math.ceil(n / 5)).slice(0, n - head.length - 1)}.`;
+  };
+  const three = [para('P1', 250), para('P2', 250), para('P3', 250)];
+  const sectionOf = (paras: string[]) => `## Article 1\n\n${paras.join('\n\n')}\n`;
+  const shape = (content: string, split: ResolvedSplit) =>
+    chunksOf(content, split).map((c) => ({ headingPath: c.headingPath, content: c.content }));
+
+  it('three paragraphs of 250 characters under one heading, at the default minChars: one passage, prefix first', () => {
+    const split = resolveSplit({ split: { strategy: 'markdown' } });
+    expect(split.minChars).toBe(DEFAULT_SPLIT_MIN_CHARS);
+    expect(shape(sectionOf(three), split)).toEqual([
+      { headingPath: ['Article 1'], content: `Article 1\n\n${three.join('\n\n')}` },
+    ]);
+  });
+
+  it('minChars: 0 is not an opt-out: the fitting section is still one passage', () => {
+    const split = resolveSplit({ split: { strategy: 'markdown', minChars: 0 } });
+    expect(shape(sectionOf(three), split)).toEqual([
+      { headingPath: ['Article 1'], content: `Article 1\n\n${three.join('\n\n')}` },
+    ]);
+  });
+
+  it('a section that does not fit is cut exactly as before, minChars merging its pieces', () => {
+    const four = [...three, para('P4', 250)];
+    const split = resolveSplit({ split: { strategy: 'markdown' } });
+    expect(shape(sectionOf(four), split)).toEqual(
+      four.map((p) => ({ headingPath: ['Article 1'], content: `Article 1\n\n${p}` })),
+    );
+    // Pieces under minChars still merge in a section that does not fit.
+    const short = [para('S1', 60), para('S2', 60), para('L1', 700)];
+    expect(shape(sectionOf(short), split)).toEqual([
+      { headingPath: ['Article 1'], content: `Article 1\n\n${short[0]}\n\n${short[1]}` },
+      { headingPath: ['Article 1'], content: `Article 1\n\n${short[2]}` },
+    ]);
+  });
+
+  it('"fits" counts the heading-path prefix: exactly maxChars is one passage, one character more is cut', () => {
+    const split = resolveSplit({ split: { strategy: 'markdown' } });
+    const lead = 'Article 1\n\n';
+    const tail = (n: number) => para('P3', n);
+    const exact = [three[0], three[1], tail(DEFAULT_SPLIT_MAX_CHARS - lead.length - 2 * 250 - 4)];
+    expect(`${lead}${exact.join('\n\n')}`).toHaveLength(DEFAULT_SPLIT_MAX_CHARS);
+    expect(chunksOf(sectionOf(exact), split)).toHaveLength(1);
+    const over = [three[0], three[1], tail(DEFAULT_SPLIT_MAX_CHARS - lead.length - 2 * 250 - 3)];
+    expect(chunksOf(sectionOf(over), split).map((c) => c.content)).toEqual(over.map((p) => `${lead}${p}`));
+  });
+
+  it('the prefix is the one withPrefix selects: a path too long falls back to the innermost heading, and that passage fits', () => {
+    const long = 'Chapter with a long title '.repeat(18).trim();
+    const split = resolveSplit({ split: { strategy: 'markdown' } });
+    const text = `# ${long}\n\n## Article 9\n\n${three.join('\n\n')}\n`;
+    expect(shape(text, split)).toEqual([
+      { headingPath: [long, 'Article 9'], content: `Article 9\n\n${three.join('\n\n')}` },
+    ]);
+  });
+
+  it('a table and its note inside a fitting section are one passage', () => {
+    const table = [
+      '| City tier | Lodging per night | Meals per day |',
+      '| --- | --- | --- |',
+      '| Tier 1 | 600 | 120 |',
+      '| Tier 2 | 450 | 100 |',
+      '| Tier 3 | 350 | 80 |',
+      '| Tier 4 | 300 | 70 |',
+      '| Tier 5 | 250 | 60 |',
+      '| Overseas | 900 | 200 |',
+    ].join('\n');
+    // Both over minChars, so before a fitting section was one passage they
+    // were two.
+    expect(table.length).toBeGreaterThan(DEFAULT_SPLIT_MIN_CHARS);
+    const note = para('Note: amounts are per person, tax included, and', 260);
+    const split = resolveSplit({ split: { strategy: 'markdown' } });
+    expect(shape(`## Lodging\n\n${table}\n\n${note}\n`, split)).toEqual([
+      { headingPath: ['Lodging'], content: `Lodging\n\n${table}\n\n${note}` },
+    ]);
+  });
+
+  it('the token budget counts: a section under maxChars but over the budget is still cut, each piece within it', () => {
+    const split = resolveSplit({ split: { strategy: 'markdown' }, maxInputTokens: 200 });
+    const whole = `Article 1\n\n${three.join('\n\n')}`;
+    expect(whole.length).toBeLessThanOrEqual(split.maxChars);
+    expect(estimateTokens(whole)).toBeGreaterThan(split.maxTokens!);
+    const chunks = chunksOf(sectionOf(three), split);
+    expect(chunks.length).toBeGreaterThan(1);
+    for (const c of chunks) {
+      expect(c.content.startsWith('Article 1\n\n')).toBe(true);
+      expect(estimateTokens(c.content)).toBeLessThanOrEqual(split.maxTokens!);
+    }
+  });
+
+  it('"fits" reads the passage as emitted: a body over the budget left after the prefix only by rounding is one passage', () => {
+    // estimateTokens rounds up per text, so the prefix and the body estimate
+    // one token more apart than together: body 10 + prefix 2 > budget 11,
+    // while the passage they make estimates 11.
+    const body = 'abcd abcd abcd abcd\n\nabcd abcd abcd abcd abcd';
+    const split = resolveSplit({ split: { strategy: 'markdown' }, maxInputTokens: 14 });
+    expect(split.maxTokens).toBe(11);
+    expect(estimateTokens('A\n\n') + estimateTokens(body)).toBeGreaterThan(split.maxTokens!);
+    expect(estimateTokens(`A\n\n${body}`)).toBe(split.maxTokens);
+    expect(shape(`# A\n\n${body}\n`, split)).toEqual([{ headingPath: ['A'], content: `A\n\n${body}` }]);
+  });
+
+  it('text before the first heading that fits is one passage with no path', () => {
+    const split = resolveSplit({ split: { strategy: 'markdown' } });
+    const chunks = chunksOf(`${three.join('\n\n')}\n\n## Article 1\n\nOne line.\n`, split);
+    expect(chunks.map((c) => ({ headingPath: c.headingPath, content: c.content }))).toEqual([
+      { headingPath: undefined, content: three.join('\n\n') },
+      { headingPath: ['Article 1'], content: 'Article 1\n\nOne line.' },
+    ]);
+  });
+
+  it("a parent's own text before its first child is a section of its own, one passage when it fits", () => {
+    const split = resolveSplit({ split: { strategy: 'markdown' } });
+    const text = `# Chapter 1\n\n${three.join('\n\n')}\n\n## Article 1\n\nOne line.\n`;
+    expect(shape(text, split)).toEqual([
+      { headingPath: ['Chapter 1'], content: `Chapter 1\n\n${three.join('\n\n')}` },
+      { headingPath: ['Chapter 1', 'Article 1'], content: 'Chapter 1 > Article 1\n\nOne line.' },
+    ]);
+  });
+
+  it('recursive is unchanged: the same paragraphs, at the default minChars, are three passages', () => {
+    const split = resolveSplit({ split: { strategy: 'recursive' } });
+    expect(chunksOf(three.join('\n\n'), split).map((c) => c.content)).toEqual(three);
+  });
+});
+
 describe('splitter — whole', () => {
   it('one passage per document', () => {
     const text = fixture('regulation-zh.txt');

@@ -389,8 +389,8 @@ function fixtureDir({ objects = 1, id = STARTER_MANIFEST_ID, manifestVersion = '
   if (dist) {
     fs.mkdirSync(path.join(dir, 'dist'));
     const artifact = {
-      manifest: { id, namespace: 'starter', version: manifestVersion, type: 'app', name: 'Starter', description: 'Companies and contacts.' },
-      objects: Array.from({ length: objects }, (_, i) => ({ name: `starter_o${i}` })),
+      manifest: { id, namespace: 'biz', version: manifestVersion, type: 'app', name: 'Starter', description: 'Companies and contacts.' },
+      objects: Array.from({ length: objects }, (_, i) => ({ name: `biz_o${i}` })),
       apps: [{ name: 'starter' }],
     };
     fs.writeFileSync(path.join(dir, 'dist', 'objectstack.json'), JSON.stringify(artifact));

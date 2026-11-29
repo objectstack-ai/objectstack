@@ -72,10 +72,19 @@ const EARLIER_MOVES = [
 /**
  * `category` -> its page slugs, read from the generator's output folder.
  * Sorted, so the table is a pure function of the folder's contents.
+ *
+ * A missing folder, or one with no category in it, throws. The alternative is
+ * an empty table: the site would build, serve none of these redirects and say
+ * nothing, and every old reference URL would answer 404.
  */
 export function repoReferencePages(root = REPO_ROOT) {
   const dir = join(root, REPO_REFERENCES_REL);
-  if (!existsSync(dir)) return new Map();
+  const missing = (what) =>
+    new Error(
+      `reference-redirects: ${what}, so the redirect table for the moved reference pages would be empty. ` +
+        'Generate it with `pnpm --filter @objectstack/spec gen:docs`.',
+    );
+  if (!existsSync(dir)) throw missing(`${REPO_REFERENCES_REL} does not exist`);
   const out = new Map();
   for (const entry of readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory())) {
     const slugs = readdirSync(join(dir, entry.name))
@@ -87,6 +96,7 @@ export function repoReferencePages(root = REPO_ROOT) {
       .sort();
     out.set(entry.name, slugs);
   }
+  if (out.size === 0) throw missing(`${REPO_REFERENCES_REL} holds no category folder`);
   return new Map([...out].sort(([a], [b]) => a.localeCompare(b)));
 }
 

@@ -26,6 +26,7 @@ import {
 } from '@objectstack/spec/ai';
 import { MCPServerRuntime } from './mcp-server-runtime.js';
 import {
+  PACKAGE_DOC_CONTENTS_MAX_ENTRIES,
   PACKAGE_DOC_SEARCH_MAX_RESULTS,
   READ_PACKAGE_DOC_MAX_CHARS,
   READ_PACKAGE_DOC_TOOL_NAME,
@@ -41,6 +42,7 @@ type DocMember = 'searchPackageDocs' | 'readPackageDoc';
 interface DocBridge extends McpDataBridge {
   calls: unknown[][];
   page?: unknown;
+  answer?: unknown;
   fail?: unknown;
 }
 
@@ -57,7 +59,7 @@ function makeBridge(without: readonly DocMember[] = []): DocBridge {
     async searchPackageDocs(input, opts) {
       bridge.calls.push(['searchPackageDocs', input, opts]);
       if (bridge.fail) throw bridge.fail;
-      return { terms: input.terms, results: [], truncated: false };
+      return (bridge.answer ?? { terms: input.terms, results: [], truncated: false }) as never;
     },
     async readPackageDoc(input) {
       bridge.calls.push(['readPackageDoc', input]);
@@ -162,7 +164,39 @@ describe('[#35442] the app-docs pair registers where the bridge carries both mem
 
     const result = await callTool(runtime, bridge, SEARCH_PACKAGE_DOCS_TOOL_NAME, { terms: ['回款'], package: 'crm' });
     expect(result.isError).toBeUndefined();
-    expect(bridge.calls).toEqual([['searchPackageDocs', { terms: ['回款'], package: 'crm' }, { maxResults: PACKAGE_DOC_SEARCH_MAX_RESULTS }]]);
+    expect(bridge.calls).toEqual([[
+      'searchPackageDocs',
+      { terms: ['回款'], package: 'crm' },
+      { maxResults: PACKAGE_DOC_SEARCH_MAX_RESULTS, maxContents: PACKAGE_DOC_CONTENTS_MAX_ENTRIES },
+    ]]);
+  });
+
+  it('[#38445] the description says a search with no hit lists the readable pages, capped, and what to do with them', async () => {
+    expect(PACKAGE_DOC_CONTENTS_MAX_ENTRIES).toBe(50);
+    const json = await rpc(runtime, makeBridge(), { jsonrpc: '2.0', id: 2, method: 'tools/list' });
+    const description: string = json.result.tools.find((t: any) => t.name === SEARCH_PACKAGE_DOCS_TOOL_NAME).description;
+    expect(description).toContain(
+      'When no page matches, the answer also carries contents: the pages this connection may read (only that app\'s '
+        + 'when package is sent), each with its name and title and, where the page has them, its manual and url, in the '
+        + 'order the manuals list them, at most '
+        + `${PACKAGE_DOC_CONTENTS_MAX_ENTRIES}; contentsTruncated: true means more pages exist, so search again with `
+        + 'package to narrow. Pick the page whose title fits the question and read it with read_package_doc; when no '
+        + 'title fits, the manuals do not cover it.',
+    );
+  });
+
+  it('[#38445] a zero-hit answer\'s contents reach the client as the member answered them', async () => {
+    const bridge = makeBridge();
+    bridge.answer = {
+      terms: ['潜在客户'],
+      results: [],
+      truncated: false,
+      contents: [{ name: 'crm_sales_leads', package: 'crm', title: 'Leads', book: { name: 'crm_manual', label: 'Manual' }, url: '/_console/apps/crm/docs/crm_manual/crm_sales_leads' }],
+      contentsTruncated: false,
+    };
+    const result = await callTool(runtime, bridge, SEARCH_PACKAGE_DOCS_TOOL_NAME, { terms: ['潜在客户'] });
+    expect(result.isError).toBeUndefined();
+    expect(JSON.parse(result.content[0].text)).toEqual(bridge.answer);
   });
 
   it('search refuses a query string in place of terms before the bridge is called, naming terms', async () => {
@@ -209,6 +243,11 @@ describe('[#35442] initialize instructions — the answer-order rule follows the
   it('carries the rule where both doc tools register, and not where they do not', async () => {
     const text = await instructionsOf(runtime, makeBridge());
     expect(text).toContain(RULE_OPENING);
+    // [#38445] A search with no hit answers the readable pages; the rule says what to do with them.
+    expect(text).toContain(
+      'then read_package_doc on the pages it finds. When it finds none, its answer lists the pages you may read '
+        + '(contents): read the one whose title fits the question; when no title fits, no page covers it. A concept',
+    );
     expect(text).toContain(SEARCH_PACKAGE_DOCS_TOOL_NAME);
     expect(text).toContain(READ_PACKAGE_DOC_TOOL_NAME);
     for (const [bridge, o] of [

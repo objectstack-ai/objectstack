@@ -266,6 +266,10 @@ interface CacheableChatMessage {
  * second hand-rolled reader on the cache side would be the second dialect of
  * one contract that Commandment #0.1 refuses.
  *
+ * It mints `{ status: 'pending_approval', pendingActionId }` whichever answer
+ * the live result carried, `pending_confirmation` with `pendingId` included:
+ * the one detector reads both, so a cached entry restores either way.
+ *
  * The two keys the detector reads are the only two written: the framework's
  * real envelope also carries a human `message` and the proposed arguments, and
  * none of that is re-serialized, which is why a cached thread does not grow a
