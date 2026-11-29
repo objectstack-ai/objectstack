@@ -1,12 +1,17 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * objectui#13460 — four routed console pages speak the session's language.
+ * objectui#13460 — three routed console pages speak the session's language.
  *
- * Developer → API Console, Developer → Public Forms, Developer → Integrations &
- * APIs and System → AI Approvals imported nothing from `@object-ui/i18n`, so a
- * zh / ja / ar operator got an English page. They now read
- * `console.developer.*` / `console.system.*` keys.
+ * Developer → API Console, Developer → Integrations & APIs and System → AI
+ * Approvals imported nothing from `@object-ui/i18n`, so a zh / ja / ar
+ * operator got an English page. They now read `console.developer.*` /
+ * `console.system.*` keys.
+ *
+ * The card's fourth page, Developer → Public Forms, is retired with its
+ * `console.developer.publicForms.*` keys (objectstack#37087): a form is
+ * designed in Studio's form editor and its public link is switched in Setup →
+ * Public forms, and both read their own keys.
  *
  * What this file pins, through the real pages and a real `I18nProvider`:
  *   - under zh each page draws its heading and a sample of its copy from the
@@ -51,7 +56,6 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 // Imported after the mocks so the pages pick them up.
 import { ApiConsolePage } from './ApiConsolePage';
-import { PublicFormsPage } from './PublicFormsPage';
 import { IntegrationsPage } from './IntegrationsPage';
 import { AiPendingActionsPage } from '../system/AiPendingActionsPage';
 
@@ -97,7 +101,6 @@ describe('console pages under zh (objectui#13460)', () => {
   it('guard: the zh values read below are real zh rows, not English copies', () => {
     for (const [zhValue, enValue] of [
       [zhDev.apiConsole.endpointsTitle, enDev.apiConsole.endpointsTitle],
-      [zhDev.publicForms.title, enDev.publicForms.title],
       [zhDev.integrations.title, enDev.integrations.title],
       [zhSys.aiApprovals.title, en.console.system.aiApprovals.title],
     ]) {
@@ -114,18 +117,6 @@ describe('console pages under zh (objectui#13460)', () => {
     const strong = screen.getByText(zhDev.apiConsole.send, { selector: 'strong' });
     expect(strong.parentElement!.textContent).toBe(
       zhDev.apiConsole.emptyHint.replace('{{send}}', zhDev.apiConsole.send),
-    );
-    expect(container.textContent).not.toMatch(LEAK);
-  });
-
-  it('Public Forms: the card, the empty state with its action in place, and the toolbar', async () => {
-    const { container } = page(<PublicFormsPage />, 'zh');
-    expect(await screen.findByText(zhDev.publicForms.emptyTitle)).toBeTruthy();
-    expect(screen.getByText(zhDev.publicForms.title)).toBeTruthy();
-    expect(screen.getByRole('button', { name: zhDev.publicForms.publishButton })).toBeTruthy();
-    const strong = screen.getByText(zhDev.publicForms.publishButton, { selector: 'strong' });
-    expect(strong.parentElement!.textContent).toBe(
-      zhDev.publicForms.emptyBody.replace('{{action}}', zhDev.publicForms.publishButton),
     );
     expect(container.textContent).not.toMatch(LEAK);
   });
@@ -161,14 +152,6 @@ describe('control: with no provider each page reads its English (objectui#13460)
     expect(await screen.findByText('API Endpoints')).toBeTruthy();
     const strong = screen.getByText('Send', { selector: 'strong' });
     expect(strong.parentElement!.textContent).toBe('Select an endpoint or type a URL and click Send');
-  });
-
-  it('Public Forms', async () => {
-    page(<PublicFormsPage />, null);
-    const strong = await screen.findByText('Publish form…', { selector: 'strong' });
-    expect(strong.parentElement!.textContent).toBe(
-      'Click Publish form… above to share an existing form, or build a new one in Views & Apps and mark it public.',
-    );
   });
 
   it('Integrations & APIs', async () => {

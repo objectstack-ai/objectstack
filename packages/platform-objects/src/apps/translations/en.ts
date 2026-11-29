@@ -220,7 +220,6 @@ export const en: TranslationData = {
         group_developer: { label: 'Developer' },
         nav_api_console: { label: 'API Console' },
         nav_flow_runs: { label: 'Flow Runs' },
-        nav_public_forms: { label: 'Public Forms' },
         nav_integrations: { label: 'Integrations & APIs' },
         group_integration: { label: 'Integration' },
         nav_email_templates: { label: 'Email Templates' },

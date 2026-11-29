@@ -168,7 +168,6 @@ export const de: TranslationData = {
         group_developer: { label: 'Entwickler' },
         nav_api_console: { label: 'API-Konsole' },
         nav_flow_runs: { label: 'Flow-Ausführungen' },
-        nav_public_forms: { label: 'Öffentliche Formulare' },
         nav_integrations: { label: 'Integrationen und APIs' },
         group_integration: { label: 'Integration' },
         nav_email_templates: { label: 'E-Mail-Vorlagen' },
