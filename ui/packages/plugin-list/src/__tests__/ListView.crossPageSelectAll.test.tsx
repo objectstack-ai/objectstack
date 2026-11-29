@@ -307,6 +307,9 @@ describe('ListView-hosted grid — the escalation fans out with the HOST\'s real
               sort: [{ field: 'name', order: 'asc' }],
             })}
             dataSource={ds}
+            // objectstack#36496: a list view no longer lists `delete`; the
+            // grid's own bulk Delete is drawn where the grid can delete.
+            onDelete={vi.fn()}
             onBulkDelete={onBulkDelete}
           />
         </SchemaRendererProvider>
