@@ -179,6 +179,8 @@ import { APPROVALS_INBOX_PATH, renderConfirmPage, renderResultPage } from './act
 import { consolePageLink, type ConsolePageComposer } from './public-base-url.js';
 import { APPROVAL_EMAIL_CHANNELS, EMAILED_APPROVAL_TOPICS } from './approval-email-templates.js';
 import { enMessages } from './translations/messages.js';
+import { closedValuesOf, judgeApprovalOpening, type OpeningFlow } from './approval-opening-check.js';
+import { openingRefusalText } from './approval-opening-refusal.js';
 import {
   approvalMessageKey,
   approvalNotificationText,
@@ -223,7 +225,18 @@ export interface ApprovalEngine {
    * registering door wrote for a package, with its `source`. Optional so a
    * double without it answers "origin unknown", and the gate refuses.
    */
-  registry?: { getPackage?(id: string): { source?: unknown } | undefined };
+  registry?: {
+    getPackage?(id: string): { source?: unknown } | undefined;
+    /**
+     * [ADR-0162 Execution item 7] Every registered object, read by the check
+     * when an approval opens ({@link ApprovalService.judgeOpening}) to learn
+     * whether any object declares `closedStates`: in an application where
+     * none does, nothing is read and no approval is refused. Optional: absent,
+     * the check reads the approval whenever its own record's object declares
+     * the key.
+     */
+    getAllObjects?(): unknown[];
+  };
   /**
    * `ObjectQL.residualOwnerSource`: the registering door's statement for an
    * artifact residual's owner id, which has no registry row. Read by the same
@@ -315,6 +328,17 @@ export interface ApprovalResumeSurface {
   flowSlotKey?(packageId: string | null, name: string): string | undefined;
   getFlowSlot?(packageId: string | null, name: string): any | null;
   getRunFlow?(run: { flowName: string }): any | null;
+  /**
+   * [ADR-0162 Execution item 7] The action descriptor a node type publishes
+   * (ADR-0018), or `undefined` where it publishes none: how the check when an
+   * approval opens reads whether a node between two steps can pause the run
+   * of itself (`supportsPause`), following `aliasOf` as the engine's own
+   * pause gate does. ⚠️ Declares a method `AutomationEngine` ALREADY
+   * implements publicly (`getActionDescriptor`); it widens no engine surface.
+   * Optional: absent, every node type but the structural ones counts as one
+   * that can pause.
+   */
+  getActionDescriptor?(type: string): { supportsPause?: unknown; aliasOf?: unknown } | undefined;
   /**
    * [#35863] A flow name's registrations, oldest first: each body and when it
    * was registered. Read by {@link ApprovalService.attachFlowRoute} to tell
@@ -2653,6 +2677,23 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   /** Attach (or replace) the automation surface used to resume flow runs. */
   attachAutomation(automation: ApprovalResumeSurface): void {
     this.automation = automation;
+  }
+
+  /**
+   * [ADR-0162 D5, Execution item 7] Whether the host runs this plugin's sweeps:
+   * the plugin calls {@link noteSweepClockScheduled} once it has scheduled them
+   * on the host's `job` service. The sweeps are what ends an approval nobody
+   * is at the door for (ADR-0162 item 8, the reconciler), so on a host with no
+   * `job` service the first request of every approval a step of which can act
+   * on an object that declares `closedStates` is refused, saying what is
+   * missing (seat rulings 7211509661 and 7211531658, the seat's ruling on the
+   * design note 7210179412). `false` until noted.
+   */
+  private sweepClockScheduled = false;
+
+  /** [ADR-0162 Execution item 7] The plugin scheduled its sweeps on the host's `job` service ({@link sweepClockScheduled}). */
+  noteSweepClockScheduled(): void {
+    this.sweepClockScheduled = true;
   }
 
   /** Attach (or replace) the messaging surface used for thread notifications. */
@@ -5084,6 +5125,176 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   }
 
   /**
+   * [ADR-0162 D5, Execution item 7 "The check"] Judge an approval at its first
+   * request, and answer the between-two-steps set the request carries
+   * (`between_steps_json`), or `null` where it carries none. Throws, with what
+   * is missing, where the approval may not open.
+   *
+   * - **Placed by its root run.** The approval is the request's root run
+   *   (ADR-0162 item 7, slice A). A request whose run hands no root run cannot
+   *   be placed: it is not judged and carries no set. A request of an approval
+   *   that already has one is a later request: it is not judged again, since
+   *   refusing it would end the approval between two steps, and it carries the
+   *   set its approval's first request was stamped with. A request opened on
+   *   the record since the root run started that records no root run makes
+   *   this one unplaceable too: not judged, no set.
+   * - **Nothing read where nothing declares the key.** In an application where
+   *   no object declares `closedStates`, the approval is not read.
+   * - **Read whole.** The flow the root run was started on and every flow a
+   *   `subflow` or a `map` names, to any depth ({@link judgeApprovalOpening}).
+   *   An approval that cannot be read whole is refused.
+   * - **Refused** where a step's mirror field is one the object closes on at a
+   *   status of a request in flight and a condition of D5 fails, or where a
+   *   step can act on an object that declares the key and the host runs no
+   *   `job` service. The refusal is a `VALIDATION_FAILED`, whose sentence names
+   *   the flow, the step, the object, the field and what is missing, in the
+   *   run's locale where the plugin carries it ({@link openingRefusalText}).
+   *   The node fails the run with it, which is what the submitter reads.
+   */
+  private async judgeOpening(
+    input: {
+      object: string; recordId: string; runId: string; nodeId: string;
+      flowName?: string; flowKey?: string; runRoot?: boolean;
+      rootRun?: ApprovalRootRun | null; locale?: string;
+    },
+    context: ExecutionContext,
+  ): Promise<string | null> {
+    const rootRun = input.rootRun;
+    if (!rootRun?.runId) return null;
+
+    // A later request of the same approval carries its first request's set.
+    let earlier: any[];
+    try {
+      earlier = await this.engine.find('sys_approval_request', {
+        where: { root_run_id: rootRun.runId },
+        fields: ['id', 'between_steps_json', 'created_at'],
+        orderBy: [{ field: 'created_at', order: 'asc' }],
+        limit: 1, context: SYSTEM_CTX,
+      });
+    } catch (err: any) {
+      this.logger?.warn?.('[approvals] could not read whether a request is its approval\'s first; it opens unjudged and carries no between-two-steps set', {
+        run: input.runId, rootRun: rootRun.runId, error: err?.message ?? String(err),
+      });
+      return null;
+    }
+    if (Array.isArray(earlier) && earlier[0]) {
+      const stamp = earlier[0].between_steps_json;
+      return typeof stamp === 'string' && stamp !== '' ? stamp : null;
+    }
+    // A request on the record since the root run started that records no root
+    // run: the plugin cannot tell whether it was this approval's first.
+    if (rootRun.startedAt) {
+      try {
+        const unplaced = await this.engine.find('sys_approval_request', {
+          where: {
+            object_name: input.object, record_id: input.recordId, root_run_id: null,
+            created_at: { $gte: rootRun.startedAt },
+          },
+          fields: ['id'], limit: 1, context: SYSTEM_CTX,
+        });
+        if (Array.isArray(unplaced) && unplaced[0]) return null;
+      } catch (err: any) {
+        this.logger?.warn?.('[approvals] could not read the record\'s earlier requests; the request opens unjudged and carries no between-two-steps set', {
+          run: input.runId, rootRun: rootRun.runId, error: err?.message ?? String(err),
+        });
+        return null;
+      }
+    }
+
+    // Nothing is read in an application where no object declares the key.
+    const declares = (object: string | null | undefined): boolean => {
+      if (!object) return false;
+      try { return closedValuesOf(this.engine.getSchema?.(object)) !== undefined; } catch { return false; }
+    };
+    let appDeclares: boolean;
+    let listed: unknown[] | undefined;
+    try { listed = this.engine.registry?.getAllObjects?.(); } catch { listed = undefined; }
+    if (Array.isArray(listed)) appDeclares = listed.some((o) => closedValuesOf(o) !== undefined);
+    else appDeclares = declares(input.object) || declares(rootRun.object);
+    if (!appDeclares) return null;
+
+    const judgement = await judgeApprovalOpening({
+      rootFlow: await this.openingRootFlow(input, rootRun),
+      rootFlowName: rootRun.flowName,
+      rootObject: rootRun.object ?? null,
+    }, {
+      objectSchema: (name) => { try { return this.engine.getSchema?.(name); } catch { return undefined; } },
+      calleeFlow: (name, callerKey) => this.openingCalleeFlow(name, callerKey),
+      nodeDescriptor: (type) => {
+        if (typeof this.automation?.getActionDescriptor !== 'function') return 'unread';
+        try { return this.automation.getActionDescriptor(type); } catch { return 'unread'; }
+      },
+      hostRunsReconciler: this.sweepClockScheduled,
+    });
+    if (judgement.gaps.length > 0) {
+      const locale = input.locale ?? (context as { locale?: string } | undefined)?.locale;
+      this.logger?.warn?.('[approvals] an approval was refused at its first request: the record\'s object closes on its approval field and the approval cannot show it in progress (ADR-0162 D5)', {
+        object: input.object, record: input.recordId, run: input.runId, rootRun: rootRun.runId,
+        gaps: judgement.gaps.map((g) => g.kind),
+      });
+      throw new Error(`VALIDATION_FAILED: ${openingRefusalText(judgement.gaps, { object: input.object, record: input.recordId }, locale)}`);
+    }
+    if (!judgement.touchesClosedStates) return null;
+    return JSON.stringify(judgement.between);
+  }
+
+  /**
+   * [ADR-0162 Execution item 7] The flow the approval's root run was started
+   * on, by the key the engine files it under: the request's own run's key
+   * where that run is the root, else the key the root run is parked under
+   * (it is parked at the `subflow` or the `map` that started this run), else
+   * the bare name. `null` where none can be read.
+   */
+  private async openingRootFlow(
+    input: { flowName?: string; flowKey?: string; runRoot?: boolean },
+    rootRun: ApprovalRootRun,
+  ): Promise<OpeningFlow | null> {
+    const automation = this.automation;
+    if (!automation) return null;
+    const byKey = (key: string | undefined): any => {
+      if (!key || typeof automation.getRunFlow !== 'function') return null;
+      try { return automation.getRunFlow({ flowName: key }); } catch { return null; }
+    };
+    try {
+      let key: string | undefined = input.runRoot ? (input.flowKey ?? input.flowName) : undefined;
+      if (!key) {
+        try { key = (await automation.suspensionOf?.(rootRun.runId))?.flowName; } catch { key = undefined; }
+      }
+      const body = byKey(key) ?? (typeof automation.getFlow === 'function' ? await automation.getFlow(rootRun.flowName) : null);
+      if (!body || typeof body !== 'object') return null;
+      return { key: key ?? rootRun.flowName, body };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * [ADR-0162 Execution item 7] The flow a `subflow` or a `map` of the flow
+   * filed under `callerKey` names as `name`: the one flow of a name one
+   * package holds (or none does), and for a name two packages hold, the
+   * caller's own package's slot. `null` where that cannot be read, which
+   * makes the approval one that cannot be read whole.
+   */
+  private async openingCalleeFlow(name: string, callerKey: string): Promise<OpeningFlow | null> {
+    const automation = this.automation;
+    if (!automation) return null;
+    try {
+      const slots = typeof automation.getFlowSlots === 'function' ? automation.getFlowSlots(name) : [];
+      if (slots.length > 1) {
+        const pkg = this.flowPackageOf(callerKey);
+        if (!pkg || typeof automation.getFlowSlot !== 'function') return null;
+        const body = automation.getFlowSlot(pkg, name);
+        const key = automation.flowSlotKey?.(pkg, name) ?? name;
+        return body && typeof body === 'object' ? { key, body } : null;
+      }
+      const body = typeof automation.getFlow === 'function' ? await automation.getFlow(name) : null;
+      return body && typeof body === 'object' ? { key: name, body } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * [ADR-0162 Execution item 8] Whether `row` is its approval's first request on
    * its record: no other request on the record names the same approval. The
    * approval is the request's root run (`root_run_id`, ADR-0162 Execution item
@@ -5431,6 +5642,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
        * store can be asked for. `null` or absent records none.
        */
       recordRun?: ApprovalRecordRun | null;
+      /**
+       * [ADR-0162 Execution item 7] The run's locale (`AutomationContext.locale`):
+       * the language of a refused opening's sentence, which the run's failure
+       * carries to the person who submitted.
+       */
+      locale?: string;
     },
     context: ExecutionContext,
   ): Promise<ApprovalRequestRow | ApprovalNodeAutoOutcome> {
@@ -5446,6 +5663,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (Array.isArray(existing) && existing[0]) {
       throw new Error(`DUPLICATE_REQUEST: a pending approval already exists for ${input.object}/${input.recordId}`);
     }
+
+    // [ADR-0162 D5, Execution item 7] The check when an approval opens, before
+    // anything is written: a refused opening writes no request, mirrors
+    // nothing and takes no lock. It answers the between-two-steps set this
+    // request carries from its opening.
+    const betweenSteps = await this.judgeOpening(input, context);
 
     // `organizationId` is not on the envelope — see isOverrideActor().
     const ctxOrg = (context as any)?.organizationId ?? context?.tenantId ?? input.organizationId ?? null;
@@ -5841,6 +6064,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       root_run_id: input.rootRun?.runId ?? null,
       root_run_started_at: input.rootRun?.startedAt ?? null,
       record_run_id: input.recordRun?.runId ?? null,
+      // [ADR-0162 Execution item 7] The nodes that stand between two steps of
+      // the approval, stamped as the request opens ({@link judgeOpening}).
+      between_steps_json: betweenSteps,
       node_config_json: JSON.stringify(configSnapshot),
       organization_id: requestOrg,
       created_at: now,

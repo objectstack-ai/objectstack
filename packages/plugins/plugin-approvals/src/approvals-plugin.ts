@@ -548,6 +548,9 @@ export class ApprovalsServicePlugin implements Plugin {
         await jobs.schedule(ESCALATION_JOB_NAME, { type: 'interval', intervalMs }, sweep);
         this.jobService = jobs;
         this.escalationJobScheduled = true;
+        // [ADR-0162 Execution item 7] The sweeps run here, so an approval on an
+        // object that declares `closedStates` may open on this host.
+        svc.noteSweepClockScheduled();
         void sweep().catch((err: any) => {
           ctx.logger.warn?.('[approvals] boot sweep failed', { error: err?.message });
         });

@@ -117,6 +117,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Ejecución del registro",
         help: "Ejecución de automatización que lleva el registro de esta solicitud."
       },
+      between_steps_json: {
+        label: "Entre pasos",
+        help: "Nodos del flujo que están entre dos pasos de la aprobación a la que pertenece esta solicitud."
+      },
       node_config_json: {
         label: "Node Config",
         help: "Snapshot of the Approval node config (approvers/behavior) for node-driven requests."
