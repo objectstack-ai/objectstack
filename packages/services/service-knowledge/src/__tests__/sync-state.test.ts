@@ -27,7 +27,15 @@
  * - the first failure asks for one reconcile; a hundred ask for one;
  * - every registered source has a row, removing a source removes it, and the
  *   object and its Setup entry are the platform administrator's, written by
- *   the service alone.
+ *   the service alone;
+ * - a build start onto the row a source already has is one update and no
+ *   insert, onto no row one insert, and the guarded writes after it answer
+ *   whether they landed; a boot that builds over an existing row, and an
+ *   operator rebuild after it, log nothing at warn or error, neither from the
+ *   knowledge service nor from the engine. (The start used to be written with
+ *   the id as the whole `where`: the engine's by-id update answers the
+ *   record, which read as "no row changed", the fallback insert hit the
+ *   primary key, and every boot logged a false `[knowledge]` error.)
  */
 
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -51,7 +59,7 @@ import {
 } from '../knowledge-service-plugin.js';
 import type { KnowledgeService } from '../knowledge-service.js';
 import { KNOWLEDGE_RECORD_SYNC_QUEUE } from '../knowledge-record-sync-queue.js';
-import { KNOWLEDGE_SYNC_STATE_OBJECT } from '../knowledge-sync-state.js';
+import { KNOWLEDGE_SYNC_STATE_OBJECT, ObjectStoreKnowledgeSyncState } from '../knowledge-sync-state.js';
 import { buildLockKey, type KnowledgeBuildLock, type KnowledgeBuildLockHandle } from '../knowledge-build.js';
 import {
   knowledgeIndexStatusActionHandler,
@@ -607,5 +615,77 @@ describe('the rows: one per source, removed with it, the service the only writer
       requiresObject: KNOWLEDGE_SYNC_STATE_OBJECT,
       requiredPermissions: ['manage_platform_settings'],
     });
+  });
+});
+
+describe('a build start onto the row a source already has: one update, nothing logged at warn or error', () => {
+  /** ObjectQL's own logger, where a refused insert is reported at warn. */
+  function engineLog(ql: ObjectQL) {
+    const logger = (ql as unknown as { logger: { warn(...args: unknown[]): void; error(...args: unknown[]): void } }).logger;
+    return { warn: vi.spyOn(logger, 'warn'), error: vi.spyOn(logger, 'error') };
+  }
+
+  /** The calls a spied engine method received for the sync-state object. */
+  const onState = (spy: { mock: { calls: unknown[][] } }): unknown[][] =>
+    spy.mock.calls.filter((call) => call[0] === KNOWLEDGE_SYNC_STATE_OBJECT);
+
+  it('onto the existing row it updates once and inserts nothing; onto no row it inserts one; the guarded writes after it answer whether they landed', async () => {
+    const n = await bootNode({ file: freshFile(), store: makeStore() });
+    expect(await n.stateRows()).toHaveLength(1);
+    const log = engineLog(n.ql);
+    const insert = vi.spyOn(n.ql, 'insert');
+    const update = vi.spyOn(n.ql, 'update');
+    const state = new ObjectStoreKnowledgeSyncState(n.ql);
+    const kb = { key: 'kb', source: 'kb', adapter: 'memory', object: 'kb_article' };
+    const startedAt = new Date().toISOString();
+
+    await state.startBuild(kb, 'kbuild_one', 'operator', startedAt);
+    expect(onState(update)).toHaveLength(1);
+    expect(onState(insert)).toHaveLength(0);
+    expect(await state.read('kb')).toMatchObject({ buildId: 'kbuild_one', build: { status: 'running', trigger: 'operator', startedAt } });
+
+    // No row yet: the start inserts it, once.
+    insert.mockClear();
+    await state.startBuild({ key: 'notes', source: 'notes' }, 'kbuild_two', 'reload', startedAt);
+    expect(onState(insert)).toHaveLength(1);
+    expect(await state.read('notes')).toMatchObject({ buildId: 'kbuild_two', build: { status: 'running', trigger: 'reload' }, failures: { count: 0 } });
+    expect(await n.stateRows()).toHaveLength(2);
+
+    // The guarded writes (a `where` holding more than the id) answer a count.
+    const counts = { pages: 1, discovered: 3, indexed: 3, skipped: 0, purged: null, failed: 0 };
+    const at = new Date().toISOString();
+    expect(await state.progressBuild('kb', 'kbuild_one', counts)).toBe(true);
+    expect(await state.progressBuild('kb', 'kbuild_stale', counts)).toBe(false);
+    expect(await state.finishBuild('kb', 'kbuild_one', { status: 'done', finishedAt: at, counts, message: 'done' })).toBe(true);
+    expect(await state.closeInterrupted('kb', 'kbuild_one', at)).toBe(false);
+    expect(await state.closeInterrupted('notes', 'kbuild_two', at)).toBe(true);
+    expect(await state.addFailure(kb, at, 'a sentence')).toEqual({ count: 1, first: true });
+    const stored = (await state.read('kb'))!.failureCountStored;
+    expect(await state.setFailures('kb', 5, { count: 0 })).toBe(false);
+    expect(await state.setFailures('kb', stored, { count: 0 })).toBe(true);
+
+    expect(log.warn).not.toHaveBeenCalled();
+    expect(log.error).not.toHaveBeenCalled();
+  });
+
+  it('a boot that builds the source over its existing row, and an operator rebuild after it, record their builds and log nothing at warn or error', async () => {
+    const file = freshFile();
+    const store = makeStore();
+    const seed = await bootNode({ file, store });
+    await seedArticles(seed);
+    await stop(seed);
+
+    const n = await bootNode({ file, store, knowledge: { buildAtBoot: true } });
+    await vi.waitFor(async () => expect((await n.status()).build).toMatchObject({ trigger: 'boot', status: 'done' }), { timeout: 5000, interval: 20 });
+    const log = engineLog(n.ql);
+
+    expect(await n.rebuild()).toMatchObject({ ok: true, details: { build: { trigger: 'operator' } } });
+    await vi.waitFor(async () => expect((await n.status()).build).toMatchObject({ trigger: 'operator', status: 'done' }), { timeout: 5000, interval: 20 });
+
+    expect(n.logger.error).not.toHaveBeenCalled();
+    expect(n.logger.warn).not.toHaveBeenCalled();
+    expect(log.warn).not.toHaveBeenCalled();
+    expect(log.error).not.toHaveBeenCalled();
+    expect(await n.stateRows()).toHaveLength(1);
   });
 });

@@ -12,13 +12,17 @@
  * ----------
  * When an LLM picks an action-tool that's marked dangerous on the framework
  * side (`enableActionApproval` + `confirmText` / `mode:'delete'` / `variant:
- * 'danger'`), the tool handler does NOT execute. Instead it persists a row
- * in `ai_pending_actions` and returns
- *   `{ status: 'pending_approval', pendingActionId: 'pa_…', message: '…' }`
- * inside the tool result (`@objectstack/service-ai/tools/action-tools.ts`).
+ * 'danger'`), the tool handler does NOT execute. Instead it hands the call
+ * off for the person's confirmation and returns
+ *   `{ status: 'pending_confirmation', pendingId: 'pa_…', message: '…' }`
+ * inside the tool result. A conversation stored before that answer replaced
+ * the old one carries `{ status: 'pending_approval', pendingActionId: 'pa_…' }`
+ * instead (`@objectstack/service-ai/tools/action-tools.ts` answers it until
+ * the runtime moves).
  *
  * The chat client sees this as a regular tool-output text part. `mapMessages`
- * detects the envelope and lifts `pendingActionId` plus a synthetic
+ * reads either answer through the one recogniser (`detectPendingApproval`)
+ * and lifts the item's id as `pendingActionId` plus a synthetic
  * `state: 'approval-requested'` onto the `ChatToolInvocation`. This hook then
  * lets the operator approve or reject the proposal inline — without leaving
  * the chat for the standalone AI Approvals inbox.

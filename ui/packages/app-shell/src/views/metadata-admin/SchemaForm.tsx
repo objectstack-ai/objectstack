@@ -2612,13 +2612,20 @@ function FieldControl({
   // the sub-field as boolean. Without this, capability toggles inside the
   // Object editor's "Capabilities" section fell through to RawJsonEditor
   // and rendered as empty textareas.
+  //
+  // The switch shows the value IN EFFECT — "show, do not write", the flow
+  // node inspector's boolean rule (`FlowNodeConfigField`): an UNSET key draws
+  // the schema's declared `default` (a `.default(true)` key is ON), a stored
+  // boolean draws itself. Nothing is written until the author toggles, so an
+  // untouched item still saves without the key and keeps tracking the default.
   if (effectiveType === 'boolean' || widget === 'switch' || fieldSpec?.type === 'boolean' || fieldSpec?.type === 'toggle') {
+    const declaredDefault = effective && 'default' in effective ? effective.default : schema?.default;
     return (
       <Switch
         id={id}
         aria-labelledby={ariaLabelledBy}
         aria-required={ariaRequired}
-        checked={!!value}
+        checked={isUnsetFieldValue(value) ? declaredDefault === true : !!value}
         onCheckedChange={(c) => onChange(c)}
         disabled={readOnly}
       />

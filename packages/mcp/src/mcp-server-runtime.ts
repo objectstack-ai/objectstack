@@ -1970,7 +1970,9 @@ function skillsInstallLine(version: string | undefined): string | undefined {
  * from the manual first, and a general explanation is labelled as one; a
  * process or rule is answered from the manual and from its real definition,
  * the definition winning where the two differ; every answer ends with its
- * sources. It names only tools this connection lists (ruling 6940528935: the
+ * sources. [#38445] A search that finds nothing answers the readable pages
+ * (`contents`): the rule has the model read the one whose title fits, and
+ * only when none fits say no page covers it. It names only tools this connection lists (ruling 6940528935: the
  * server says what this environment has): `definitionReader` is the
  * definition reader the request registers ({@link definitionReaderServed}),
  * and without one the answer says the configuration was not checked. Sent
@@ -1993,6 +1995,8 @@ export function packageDocAnswerRule(definitionReader?: string): string {
       + 'configured process was not checked.';
   return 'For a question about the apps installed here, read their manuals before you answer: call '
     + 'search_package_docs with the question\'s business words, then read_package_doc on the pages it finds. '
+    + 'When it finds none, its answer lists the pages you may read (contents): read the one whose title fits the '
+    + 'question; when no title fits, no page covers it. '
     + 'A concept ("what is X"): answer from the manual; when no page covers it, give a general explanation and '
     + 'say the manuals do not cover it. A process or rule (an approval, a routing, a threshold): read the manual '
     + `and ${processStep} End the answer with its sources: each page's title and url`

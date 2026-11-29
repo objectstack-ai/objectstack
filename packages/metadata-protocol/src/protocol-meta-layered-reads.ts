@@ -64,6 +64,7 @@ import {
     isPackageLessRow,
     refuseUnjudgeableByNameRead,
 } from './protocol-exact-qualifier.js';
+import { withOldShapeFormLayers } from './protocol-form-reads.js';
 import { canonicalizeMetaRequestType } from './protocol-meta-type-schema.js';
 import {
     bareDocServiceCopyDisplacesEntry,
@@ -154,8 +155,39 @@ function withPackageCandidates(
     });
 }
 
-/** The body of `ObjectStackProtocolImplementation#getMetaItemLayered`; the method's docblock there is its contract. */
-export async function getMetaItemLayered(host: Pick<ProtocolHost, 'artifactLockLayerAt' | 'convertStoredItem' | 'declinesStoredRow' | 'engine' | 'findPairAddedMemberRow' | 'findServedOverlayRow' | 'foldObjectExtendersFromRegistry' | 'getServicesRegistry' | 'governServedObject' | 'isArtifactBacked' | 'isStoredEntryOfDeclinedName' | 'lookupArtifactItem' | 'overlayLockLayerAt' | 'packagelessAddress' | 'packagelessReadAddress' | 'shippedArtifactsOf' | 'readItemActiveRows' | 'readItemFromMetadataService' | 'resolveRowlessExpandedView' | 'readVersionToken' | 'resolveWritePackageScope' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'servedLockState' | 'strictDraftReadAddress' | 'throwMetadataServiceUnavailable'>, request: {
+/** The host {@link getMetaItemLayered} reads. */
+type LayeredReadHost = Pick<ProtocolHost, 'artifactLockLayerAt' | 'convertStoredItem' | 'declinesStoredRow' | 'engine' | 'findPairAddedMemberRow' | 'findServedOverlayRow' | 'foldObjectExtendersFromRegistry' | 'getServicesRegistry' | 'governServedObject' | 'isArtifactBacked' | 'isStoredEntryOfDeclinedName' | 'lookupArtifactItem' | 'overlayLockLayerAt' | 'packagelessAddress' | 'packagelessReadAddress' | 'shippedArtifactsOf' | 'readItemActiveRows' | 'readItemFromMetadataService' | 'resolveRowlessExpandedView' | 'readVersionToken' | 'resolveWritePackageScope' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'servedLockState' | 'strictDraftReadAddress' | 'throwMetadataServiceUnavailable'>;
+
+/**
+ * The body of `ObjectStackProtocolImplementation#getMetaItemLayered`; the method's docblock there is its contract.
+ *
+ * [ADR-0159 D5, #38437] A `form` name is read over both types while the
+ * package that ships it still authors it as an old shape: when the generic
+ * `form` layers answer no `code`, or no `effective` and no stored `form` row,
+ * the same address's `view` layers are read and projected
+ * ({@link withOldShapeFormLayers}), the way the by-name read and the list
+ * already serve the form. Every other field is the generic `form` answer.
+ * A `view` read that refuses leaves the generic answer as it was: the arm
+ * only fills layers that answered `null`.
+ */
+export async function getMetaItemLayered(host: LayeredReadHost, request: Parameters<typeof getGenericMetaItemLayered>[1], opts: Parameters<typeof getGenericMetaItemLayered>[2] = {}): ReturnType<typeof getGenericMetaItemLayered> {
+    // #4432 — the request boundary's fold, before the type is judged (the
+    // generic body folds again, a no-op on a canonical type).
+    request = canonicalizeMetaRequestType(request);
+    const form = await getGenericMetaItemLayered(host, request, opts);
+    if (request.type !== 'form') return form;
+    const needsView = form.code === null || (form.effective === null && form.overlay === null);
+    if (!needsView) return form;
+    let view: Awaited<ReturnType<typeof getGenericMetaItemLayered>>;
+    try {
+        view = await getGenericMetaItemLayered(host, { type: 'view', name: request.name, ...(request.packageId !== undefined ? { packageId: request.packageId } : {}) }, {});
+    } catch {
+        return form;
+    }
+    return withOldShapeFormLayers(form.name, form, view, view.packageId ?? form.packageId ?? request.packageId);
+}
+
+async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
         type: string;
         name: string;
         packageId?: string;
