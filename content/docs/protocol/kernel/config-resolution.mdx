@@ -76,9 +76,14 @@ configuration when nothing is stored (plugin options, a host declaration)
 states that value with `registerDeclaredDefault(namespace, key, provider)`;
 otherwise the manifest `default` answers. Either way the answer reports
 `source: 'default'`: nothing is stored, and a clear returns to it. The auth
-plugin states `email_password_enabled`, `signup_enabled` and
-`require_email_verification` this way, so Setup → Authentication shows what
-the deployment runs, not a console default it never applies.
+plugin states every `auth` key its runtime takes from the deployment's own
+configuration this way (the sign-in switches, password, MFA, API-key,
+session, network, lockout, membership and audience settings), so
+Setup → Authentication shows what the deployment runs, not a console default
+it never applies. It leaves on the manifest default the keys no one declared
+value describes: the rate-limit pair (the auth library's own per-path rules
+run while nothing is stored), the Google sign-in keys, and the API-key policy
+start date the first boot records.
 
 Two rules follow from the walk, and both are enforced in `SettingsService`:
 
