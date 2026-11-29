@@ -221,9 +221,12 @@ test.describe('Studio left menu (objectstack#36899)', () => {
 
     await fold.click();
     await expect(fold).toHaveAttribute('aria-expanded', 'true');
-    for (const g of ['automation', 'system', 'security']) {
+    for (const g of ['system', 'security']) {
       await expect(page.getByTestId(`studio-menu-advanced-group-${g}`)).toBeVisible();
     }
+    // objectstack#38150 — the fold's Automation group held one row, the organization's own flows;
+    // it retired with the package-less scope, and a group is drawn only where it holds an entry.
+    await expect(page.getByTestId('studio-menu-advanced-group-automation')).toHaveCount(0);
     await expect(page.getByTestId('studio-menu-entry-diagnostics')).toBeVisible();
     // Below the 常用 entries, inside the docked panel.
     const below = await page.getByTestId('studio-menu-entry-diagnostics').evaluate((el) => el.getBoundingClientRect().top);
