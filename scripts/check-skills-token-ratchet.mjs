@@ -544,7 +544,27 @@ export const CEILINGS = new Map([
   // 28800 -> ceil(28800 / 4) = 7200; the row moves +52, the measured remainder
   // only. Pinned AT the measurement.
   //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(28800 / 4)
-  ['skills/objectstack-ai/SKILL.md', 7200],
+  // 7200 -> 7248 (2026-11-29, the fitting `markdown` section): the Splitting
+  // block taught "one section per heading" and a `minChars` merge for every
+  // strategy; under `markdown` a section that fits `maxChars` with its heading
+  // path is one passage, and `minChars` merges only in `recursive` text and in
+  // a section that does not fit. Its last sentence said a changed `split`
+  // re-splits a document only when it next changes; a changed `split` rebuilds
+  // the source's whole index and its searches are refused until the rebuild
+  // finishes, and the block now says so. Raise path the standing ruling
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID DOWN
+  // FIRST, in the same block: "For documents with headings" (the bullet's "one
+  // section per heading" says it), "once `split` is written" (the signature
+  // and the omitted-`split` clause say it), "never truncated" (the `whole`
+  // bullet's "removed from the index and reported" says it), and the "and
+  // refused" of "Retired and refused" (its `400 UNKNOWN_KEY` and "parse error"
+  // say it); the settings label also became "Longest passage". Arithmetic in
+  // priced bytes (stamp line excluded), against `main`'s 28800 (the row's
+  // 7200, headroom 0): the file is 28827 -> 29017 bytes, so the LANDED priced
+  // text is 28990 -> ceil(28990 / 4) = 7248; the row moves +48, the measured
+  // remainder only. Pinned AT the measurement.
+  //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(28990 / 4)
+  ['skills/objectstack-ai/SKILL.md', 7248],
   // -12 (was 6331): the `http.server` decision-table row dropped a trailing
   // clause that taught `contributes.routes` as a key that "parses but serves
   // nothing". The key is retired — an authored entry is now REFUSED, carrying

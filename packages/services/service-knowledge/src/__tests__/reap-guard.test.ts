@@ -24,6 +24,7 @@ import {
   assertEngineDeleteDispatch,
   type LifecycleObjectLike,
 } from '@objectstack/objectql';
+import { LiteKernel, type Plugin, type PluginContext } from '@objectstack/core';
 import type { KnowledgeSource } from '@objectstack/spec/ai';
 import type { IKnowledgeAdapter } from '@objectstack/spec/contracts';
 import { KnowledgeServicePlugin } from '../knowledge-service-plugin.js';
@@ -449,5 +450,80 @@ describe('ADR-0161 K3, item 2 — the guarded object set follows the sources', (
     const { service } = await boot({ sources: [] }, { lifecycle: fakeLifecycle });
     service.registerSource(noteSource({ refresh: { onRecordChange: false } }));
     expect(registered).toEqual([]);
+  });
+});
+
+/**
+ * [ADR-0161 K8, the dated note on item 12, point 3] A knowledge service the
+ * runtime composed registers no reap guard while it is not enabled, and calls
+ * no store: a retention sweep deletes the rows of a held source's object on
+ * time. The guard waits for the boot's enabled reading at
+ * `kernel:bootstrapped`: the lifecycle service has no unregister. Booted on a
+ * real kernel, so the reading runs where the boot runs it.
+ */
+describe('[ADR-0161 K8, note on item 12, point 3] no reap guard while a runtime-composed service is not enabled', () => {
+  async function bootComposed(withEmbedder: boolean) {
+    const { engine, deleted, idsLeft } = reapEngine({
+      task: [
+        { id: 'k1', deleted_at: OLD },
+        { id: 'k2', deleted_at: OLD },
+      ],
+      audit_log: [],
+    });
+    const lifecycle = lifecycleOver(engine);
+    const registerReapGuard = vi.spyOn(lifecycle, 'registerReapGuard');
+    const { adapter, deletedDocs } = fakeAdapter();
+    const kernel = new LiteKernel();
+    kernel.use({
+      name: 'test.lifecycle',
+      version: '1.0.0',
+      async init(ctx: any) {
+        ctx.registerService('lifecycle', lifecycle);
+        if (withEmbedder) ctx.registerService('embedder', { id: 'own', dimensions: 2, embed: async (t: string[]) => t.map(() => [1, 0]) });
+      },
+    } as any);
+    kernel.use(
+      new KnowledgeServicePlugin({
+        // A shipped source names no adapter: it binds to the deployment's store.
+        sources: [noteSource({ adapter: undefined })],
+        deploymentAdapter: 'fake',
+        runtimeComposed: { declared: false },
+      }),
+    );
+    kernel.use({
+      name: 'test.deployment-store',
+      version: '1.0.0',
+      dependencies: ['com.objectstack.service.knowledge'],
+      async init() {},
+      async start(ctx: PluginContext) {
+        ctx.getService<KnowledgeService>('knowledge').registerAdapter('fake', adapter);
+      },
+    } satisfies Plugin);
+    await kernel.bootstrap();
+    const knowledge = kernel.getService<KnowledgeService>('knowledge');
+    return { lifecycle, registerReapGuard, deletedDocs, deleted, idsLeft, knowledge };
+  }
+
+  it('held: no guard registered, and a retention sweep deletes on time with zero store calls', async () => {
+    const { lifecycle, registerReapGuard, deletedDocs, deleted, idsLeft, knowledge } = await bootComposed(false);
+    expect(knowledge.heldReading()).toBeDefined();
+    expect(registerReapGuard).not.toHaveBeenCalled();
+
+    await lifecycle.sweep();
+
+    expect(deleted.map((d) => d.id)).toEqual(['k1', 'k2']);
+    expect(idsLeft('task')).toEqual([]);
+    expect(deletedDocs).toEqual([]);
+  });
+
+  it('control — enabled: the guard is registered once the reading said so, and de-indexes before the delete', async () => {
+    const { lifecycle, registerReapGuard, deletedDocs, deleted, knowledge } = await bootComposed(true);
+    expect(knowledge.heldReading()).toBeUndefined();
+    expect(registerReapGuard.mock.calls.map(([object]) => object)).toEqual(['task']);
+
+    await lifecycle.sweep();
+
+    expect(deletedDocs).toEqual(['task_notes:k1', 'task_notes:k2']);
+    expect(deleted.map((d) => d.id)).toEqual(['k1', 'k2']);
   });
 });
