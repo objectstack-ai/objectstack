@@ -4458,7 +4458,7 @@ const zhHant = {
     pendingInvitations: {
       title: '待處理的邀請',
       description: '以下組織邀請您加入。',
-      open: '查看邀請',
+      open: '檢視邀請',
     },
     invitations: {
       title: '邀請',
