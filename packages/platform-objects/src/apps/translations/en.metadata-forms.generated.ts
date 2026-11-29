@@ -78,7 +78,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       relatedLists: {
         label: "Related Lists",
-        helpText: "The record page tabs after the overview, in order. Each entry is a child object name (e.g. task), object.field when that child has more than one relationship to this object, a built-in tab (sys_attachment, sys_approval_request, sys_activity), or an entry with its own title and columns, set in Studio's object settings. Once anything is listed, a related list no entry names shows no tab, a list another package adds included, until this object names it; attachments show only when listed. Empty: every list shows in the default order. A name that matches no relationship pointing at this object is refused when the object is saved."
+        helpText: "The record page tabs after the overview, in order. Each entry is a child object name (e.g. task), object.field when that child has more than one relationship to this object, a built-in tab (sys_attachment, sys_approval_request, sys_activity), or an entry with its own title and columns, set in App Studio's object settings. Once anything is listed, a related list no entry names shows no tab, a list another package adds included, until this object names it; attachments show only when listed. Empty: every list shows in the default order. A name that matches no relationship pointing at this object is refused when the object is saved."
       },
       searchableFields: {
         label: "Searchable Fields",
@@ -2995,7 +2995,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       variables: {
         label: "Variables",
-        description: "Declared variables. Rendered as hints in Studio and validated by sendTemplate() when required."
+        description: "Declared variables. Rendered as hints in App Studio and validated by sendTemplate() when required."
       },
       delivery_overrides: {
         label: "Delivery overrides",
@@ -3361,7 +3361,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       label: {
         label: "Label",
-        helpText: "Display name for Studio UI"
+        helpText: "Display name shown in App Studio"
       },
       description: {
         label: "Description",
