@@ -78,7 +78,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       relatedLists: {
         label: "記錄頁頁籤",
-        helpText: "記錄頁在概覽之後顯示的頁籤，依順序排列。每一項是子物件名稱（例如 task）；當該子物件與本物件有多個關係時寫 object.field；也可以是內建頁籤（sys_attachment、sys_approval_request、sys_activity），或帶自己標題和欄位的一項（在 Studio 的物件設定裡設定）。一旦列出任何一項，未列出的相關清單就不顯示頁籤（其他套件新增的清單也一樣），直到本物件列出它；附件只有列出時才顯示。為空時，所有清單依預設順序顯示。不對應任何指向本物件之關係的名稱，在儲存物件時會被拒絕。"
+        helpText: "記錄頁在概覽之後顯示的頁籤，依順序排列。每一項是子物件名稱（例如 task）；當該子物件與本物件有多個關係時寫 object.field；也可以是內建頁籤（sys_attachment、sys_approval_request、sys_activity），或帶自己標題和欄位的一項（在應用搭建的物件設定裡設定）。一旦列出任何一項，未列出的相關清單就不顯示頁籤（其他套件新增的清單也一樣），直到本物件列出它；附件只有列出時才顯示。為空時，所有清單依預設順序顯示。不對應任何指向本物件之關係的名稱，在儲存物件時會被拒絕。"
       },
       searchableFields: {
         label: "可搜尋欄位",
@@ -2995,7 +2995,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       variables: {
         label: "變數",
-        description: "宣告的變數。Studio 會將其呈現為提示，並在必填時由 sendTemplate() 驗證。"
+        description: "宣告的變數。應用搭建會將其呈現為提示，並在必填時由 sendTemplate() 驗證。"
       },
       delivery_overrides: {
         label: "傳送覆寫項目",
@@ -3361,7 +3361,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       label: {
         label: "顯示名稱",
-        helpText: "Studio 中顯示的名稱"
+        helpText: "在應用搭建中顯示的名稱"
       },
       description: {
         label: "描述",
