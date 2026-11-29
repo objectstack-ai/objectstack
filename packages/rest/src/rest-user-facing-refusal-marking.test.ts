@@ -186,6 +186,8 @@ describe('[#9934] the handleRouteError passthrough carries the marking too', () 
         const res: any = { statusCode: 200, body: undefined };
         res.status = vi.fn((c: number) => { res.statusCode = c; return res; });
         res.json = vi.fn((b: any) => { res.body = b; return res; });
+        // [#38542] The shared exit says `Vary` on a body carrying a `userMessage`.
+        res.header = vi.fn(() => res);
         return res;
     }
 
