@@ -1184,6 +1184,12 @@ export async function resolveCallerIdentity(
         const name = textOf(row, 'name');
         const kind = textOf(row, 'kind');
         units.push({ id: nextId, ...(name ? { name } : {}), ...(kind ? { kind } : {}) });
+        // As for the primary unit: a parent link masked off the row (absent)
+        // is not readable, while one present and empty is the top of the tree.
+        if (!Object.prototype.hasOwnProperty.call(row, 'parent_business_unit_id')) {
+            note = 'The chain ends here: the next unit up is not readable with your permissions.';
+            break;
+        }
         const parent = row.parent_business_unit_id;
         nextId = typeof parent === 'string' && parent !== '' ? parent : undefined;
     }

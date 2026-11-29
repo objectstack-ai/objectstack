@@ -107,6 +107,25 @@ describe('[#38363] resolveCallerIdentity — the caller\'s own facts', () => {
         expect(text).not.toContain('bu_group');
     });
 
+    it('a parent link masked off a readable unit is not readable, never the top of the tree', async () => {
+        const masked: Rows = {
+            ...TREE,
+            sys_business_unit: {
+                ...TREE.sys_business_unit,
+                bu_west: { id: 'bu_west', name: 'West Coast', kind: 'office' },
+            },
+        };
+        const { read, reads } = readerOver(masked);
+        const ada = await resolveCallerIdentity({ userId: 'u_ada', tenantId: 'org_1' }, read);
+        expect(ada.businessUnits).toEqual([{ id: 'bu_west', name: 'West Coast', kind: 'office' }]);
+        expect(ada.businessUnitNote).toBe('The chain ends here: the next unit up is not readable with your permissions.');
+        expect(reads.filter((r) => r.object === 'sys_business_unit')).toHaveLength(1);
+        // The control: a present, empty link is the top, with no note.
+        const lin = await resolveCallerIdentity({ userId: 'u_lin', tenantId: 'org_1' }, read);
+        expect(lin.businessUnits?.map((u) => u.id)).toEqual(['bu_fin', 'bu_group']);
+        expect(lin.businessUnitNote).toBeUndefined();
+    });
+
     it('a primary unit the caller may not read leaves no unit and says so', async () => {
         const { read } = readerOver(TREE, new Set(['bu_west']));
         const ada = await resolveCallerIdentity({ userId: 'u_ada', tenantId: 'org_1' }, read);
