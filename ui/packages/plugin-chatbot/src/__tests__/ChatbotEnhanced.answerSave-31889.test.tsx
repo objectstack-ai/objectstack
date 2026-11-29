@@ -88,6 +88,9 @@ function answerTurn(userId: string, answerId: string): ChatbotEnhancedMessage[] 
 
 const LIVE = assignTurnIds(answerTurn('u1', 'a1'), new Map());
 
+/** A typed message list, so inline tool states keep their literal types. */
+const msgs = (list: ChatbotEnhancedMessage[]) => list;
+
 const openSave = (index = 0) => {
   const trigger = document.querySelectorAll('[data-answer-save-trigger]')[index] as HTMLElement;
   fireEvent.click(trigger);
@@ -239,7 +242,7 @@ describe('ChatbotEnhanced answer save actions (objectstack#31889)', () => {
 
   it('a turn stored as several assistant messages draws one Save button, keeping the turn\'s last query', async () => {
     const messages = assignTurnIds(
-      [
+      msgs([
         { id: 'u1', role: 'user', content: 'Deals?' },
         {
           id: 'a1',
@@ -250,7 +253,7 @@ describe('ChatbotEnhanced answer save actions (objectstack#31889)', () => {
           ],
         },
         { id: 'a2', role: 'assistant', content: 'There are 12 open deals.' },
-      ],
+      ]),
       new Map(),
     );
     const calls = stubRoutes((c) => (c.method === 'POST' ? ok({ question: { id: 'q1' } }, 201) : undefined));
@@ -272,7 +275,7 @@ describe('ChatbotEnhanced answer save actions (objectstack#31889)', () => {
       new Map(),
     );
     const datasetOnly = assignTurnIds(
-      [
+      msgs([
         { id: 'u1', role: 'user', content: 'Revenue?' },
         {
           id: 'a1',
@@ -288,7 +291,7 @@ describe('ChatbotEnhanced answer save actions (objectstack#31889)', () => {
             },
           ],
         },
-      ],
+      ]),
       new Map(),
     );
 
