@@ -1107,6 +1107,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'a repo-lane seat owns its repo\'s cards by account: in flight, landing, merge, ruling': 7,
   // 13 → 14: the lane-grammar pin (the signature alternation equals the opener's lane-word lists, `coordinator` aside).
   'one account on two seats of a lane: the second seat reads its own traces': 14,
+  'a seat named by its account: `LANE@ACCOUNT` is a row of its own, read by lane AND account beside `LANE#N` (ruling record 7249169754)':10,
   'the rendered body: marker, columns, footer, determinism': 11,
   'refusing to overwrite what is not the roster': 6,
   'the CLI: fixture runs offline, usage errors are exit 2': 6,
@@ -1115,7 +1116,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   // 25 → 28: 发版阻塞 reads the two release boards whatever `--repos` holds; a board that does not answer is a gap.
   '--health: five indicators off one walk, every count checked, every gap named': 28,
 });
-const SELF_TEST_BATTERY_FLOOR = 12;
+const SELF_TEST_BATTERY_FLOOR = 13;
 
 async function selfTest() {
   let failed = 0;
@@ -1307,6 +1308,33 @@ async function selfTest() {
     t('⭐ the lane grammar is ONE set: the signature\'s kinds are the opener\'s kinds plus `epic`, its bare words the opener\'s bare lanes plus `coordinator` — a lane added to one side alone reds here', [signatureLanes.filter((a) => a.includes(':')).map((a) => a.slice(0, a.indexOf(':'))).sort(), signatureLanes.filter((a) => !a.includes(':')).sort(), signatureLanes.length], [[...mailboxOpen.SEAT_LANE_KINDS, SEAT_EPIC_KIND].sort(), [...mailboxOpen.SEAT_BARE_LANES, 'coordinator'].sort(), mailboxOpen.SEAT_LANE_KINDS.length + 1 + mailboxOpen.SEAT_BARE_LANES.length + 1]);
     const corpus = ['', sig('domain:server#2'), `\n\n  ${sig('domain:engine-core#3')}\r\nbody`, `body\n${sig('triage#1')}`, sig('security#1'), 'epic:#27293#1 · sunhaolin · session_017xRBcVBKAFk1ntXSjvPt7U', 'domain:server#0 · os-pm · session_01SharedSeatSess', 'domain:server#2 · os-pm · cse_01SharedSeatSess'];
     t('signedSeatOf reads every body as readSignatureLine does', corpus.map(signedSeatOf), corpus.map((b) => { const r = readSignatureLine(b); return r ? seatIdOf(r.lane, r.seat) : null; }));
+  }
+
+  battery('a seat named by its account: `LANE@ACCOUNT` is a row of its own, read by lane AND account beside `LANE#N` (ruling record 7249169754)');
+  {
+    const NOW = '2026-11-02T04:00:00Z';
+    const R = 'objectstack-ai/objectstack';
+    const fresh = '2026-11-02T03:00:00Z'; // 1 h before NOW
+    const sig = (laneSeat, account) => `${laneSeat} · ${account} · session_01AccountSeatSess`;
+    const named = seat('[PM seat] repo:objectstack@OS-Bill — 🟢 os-bill · area:fleet');
+    t('⭐ the title `LANE@ACCOUNT`: lane, the seat mark `@account` (lower-cased), the lane\'s repo — ⛔ never seat 1, and its account is no board', [named.lane, named.seat, named.repo, named.status, named.account], ['repo:objectstack', '@os-bill', 'objectstack-ai/objectstack', 'seated', 'os-bill']);
+    t('…on a `domain:` lane and a bare lane too, while a board suffix written after a space is still a board and still seat 1', [seat('[PM seat] domain:ui@os-bill — 🟢 os-bill').seat, seat('[PM seat] domain:ui@os-bill — 🟢 os-bill').repo, seat('[PM seat] l2-review@os-bill — 🟢 os-bill').lane, seat('[PM seat] l2-review@os-bill — 🟢 os-bill').seat, ui.seat, ui.repo], ['@os-bill', 'objectstack-ai/objectstack', 'l2-review', '@os-bill', 5, 'objectstack-ai/objectui']);
+    // Seat 1 is vacant with its old `#1` traces standing; os-bill's seat and os-elon's are named by their accounts.
+    const snap = (comments = [], pulls = []) => ({ repos: { [R]: { seats: [
+      { number: 500, title: '[PM seat] repo:objectstack@os-elon — 🟢 os-elon', body: '', labels: ['pm:seat'], assignees: ['os-elon'], updated_at: '2026-10-30T00:00:00Z' },
+      { number: 400, title: '[PM seat] repo:objectstack@os-bill — 🟢 os-bill', body: '', labels: ['pm:seat'], assignees: ['os-bill'], updated_at: '2026-10-30T00:00:00Z' },
+      { number: 100, title: '[PM seat] repo:objectstack — ⏳ vacant', body: '', labels: ['pm:seat'], assignees: [], updated_at: '2026-10-30T00:00:00Z' },
+      { number: 200, title: '[PM seat] repo:objectstack · seat 2 — 🟢 os-pm', body: '', labels: ['pm:seat'], assignees: ['os-pm'], updated_at: '2026-10-30T00:00:00Z' },
+    ], dispatched: [], rulings: [], pulls, comments: {}, recentComments: comments } } });
+    const rowOf = (s, post) => buildRows(s, { now: NOW }).find((r) => r.post === post);
+    t('the rows order the numbered seats by number, then the seats named by an account, by name', buildRows(snap(), { now: NOW }).map((r) => r.seat), [1, 2, '@os-bill', '@os-elon']);
+    t('⭐ a comment signed `LANE@ACCOUNT` is that seat\'s trace — and ⛔ not account Y\'s seat of the same lane, nor a numbered seat\'s', (() => { const s = snap([{ body: sig('repo:objectstack@os-bill', 'os-bill'), updated_at: fresh }]); return [rowOf(s, 400).lastActivity, rowOf(s, 500).lastActivity, rowOf(s, 100).lastActivity, rowOf(s, 200).lastActivity]; })(), [fresh, '2026-10-30T00:00:00Z', '2026-10-30T00:00:00Z', '2026-10-30T00:00:00Z']);
+    t('⛔ account X signing account Y\'s seat signs nothing: no seat reads the trace', (() => { const s = snap([{ body: sig('repo:objectstack@os-bill', 'os-elon'), updated_at: fresh }]); return [rowOf(s, 400).lastActivity, rowOf(s, 500).lastActivity]; })(), ['2026-10-30T00:00:00Z', '2026-10-30T00:00:00Z']);
+    t('⭐ CONTROL — a `#1` comment by the vacant seat still reads as seat 1\'s, whoever signed it: ⛔ not as that login\'s account seat', (() => { const s = snap([{ body: sig('repo:objectstack#1', 'os-elon'), updated_at: fresh }]); return [rowOf(s, 100).lastActivity, rowOf(s, 500).lastActivity, signedSeatOf(sig('repo:objectstack#1', 'os-elon')), signedSeatOf(sig('repo:objectstack@os-elon', 'os-elon'))]; })(), [fresh, '2026-10-30T00:00:00Z', 'repo:objectstack#1', 'repo:objectstack@os-elon']);
+    t('⭐ the mailbox column by lane AND account: the account seat\'s own mailbox, read off the body line or the head, and never seat 1\'s nor another account\'s', (() => { const s = snap([], [{ number: 601, state: 'open', head: { ref: 'claude/project-thread-1' }, body: 'Mailbox-of: repo:objectstack@os-bill · os-bill', labels: ['pm:mailbox'], updated_at: fresh }, { number: 602, state: 'open', head: { ref: 'mailbox/os-elon/repo-objectstack_os-elon-0' }, body: '', labels: ['pm:mailbox'], updated_at: fresh }, { number: 603, state: 'open', head: { ref: 'mailbox/os-old/repo-objectstack-1' }, body: 'Mailbox-of: repo:objectstack#1 · os-old', labels: ['pm:mailbox'], updated_at: fresh }]); return [400, 500, 100, 200].map((post) => rowOf(s, post).mailbox.map((m) => m.number)); })(), [[601], [602], [603], []]);
+    t('⭐ an L2 seat named by its account holds its own claims\' pulls, under either lane word — keyed `LANE@account`, ⛔ never a numbered review seat\'s', [...reviewClaims({ repos: { r: { pulls: [{ number: 1, state: 'open', head: { sha: 'a'.repeat(40) } }], recentComments: ['l2-review@os-bill', 'review@os-bill', 'l2-review#2'].map((laneSeat) => ({ issue_url: 'x/issues/1', created_at: NOW, body: `${sig(laneSeat, 'os-bill')}\n\nContract-review-claim: session_01AccountSeatSess · head ${'a'.repeat(40)} · ${NOW}` })) } } }, { now: NOW }).entries()].map(([k, v]) => `${k}=${v.map((x) => x.number)}`), ['l2-review@os-bill=1', 'review@os-bill=1', 'l2-review#2=1']);
+    t('⭐ an epic seat named by its account is that epic\'s seat, matched by its own slug under its own login; the numbered epic seat reads as before', [...epicSeatsHeld(`${SEAT_EPIC_KIND}:#27293`, [{ slug: 'epic-27293_sunhaolin-0', login: 'sunhaolin' }, { slug: 'epic-27293-2', login: 'os-x' }, { slug: 'epic-27293_other-0', login: 'sunhaolin' }])], [['@sunhaolin', 'sunhaolin'], [2, 'os-x']]);
+    t('the rendered seat cell prints an account mark in a code span — ⛔ never a loose `@login`, which an issue body turns into a mention', (() => { const line = renderBody(buildRows(snap(), { now: NOW }), { now: NOW, repos: [R] }).split('\n').find((l) => l.includes('/issues/400)')); return [line.includes('[`@os-bill`](https://github.com/objectstack-ai/objectstack/issues/400)'), / @os-/.test(line)]; })(), [true, false]);
   }
 
   battery('the rendered body: marker, columns, footer, determinism');

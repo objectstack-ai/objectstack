@@ -33530,6 +33530,28 @@ async function selfTest() {
   t('H38 seat: a seat-2 post behind a same-seat claim -> finding', typeof h38SeatPostStale(seat38(seat2Area), SEAT_AT_38, claim38(13398, '2026-08-30T07:30:00Z')), 'string');
   t('H38 seat: …and the finding names the seat', h38row(seat38(seat2Area), SEAT_AT_38, claim38(13398, '2026-08-30T07:30:00Z')).includes('seat 2'), true);
   t('H38 seat: …while the bare post names seat 1', h38row(seat38(), SEAT_AT_38, claim38(13398, '2026-08-30T07:30:00Z')).includes('seat 1'), true);
+  // The second seat mark (ruling record 7249169754): `LANE@ACCOUNT` names a seat by its account. Readers take both
+  // marks; a seat is its lane AND its mark, so `#N` keeps reading as that numbered seat and `@ACCOUNT` as that
+  // account's — neither as the other. Every writer's default is still `#N`.
+  const J38 = (v) => JSON.stringify(v);
+  const acctArea = `[PM seat] repo:${OWN_BOARD}@os-b — 🟢 os-b (session_y) · area:data`;
+  t('H38 seat (account mark): a `LANE@ACCOUNT` title carries the mark `@account`, lower-cased — ⛔ never seat 1', J38([seatLane(seat38(acctArea)).seat, seatLane(seat38(`[PM seat] repo:${OWN_BOARD}@OS-B — 🟢 os-b`)).seat]), J38(['@os-b', '@os-b']));
+  t('H38 seat (account mark): …a `domain:` lane named by account reads as its lane, on this board', J38([seatLane(seat38('[PM seat] domain:services@os-b — 🟢 os-b')).lane, seatLane(seat38('[PM seat] domain:services@os-b — 🟢 os-b')).foreign, seatLane(seat38('[PM seat] domain:services@os-b — 🟢 os-b')).seat]), J38(['domain:server', false, '@os-b']));
+  t('H38 seat (account mark): …while the board suffix, written after a space, is still a board and still seat 1', J38([seatLane(seat38('[PM seat] domain:ui @ objectui — 🟢 os-b')).foreign, seatLane(seat38('[PM seat] domain:ui @ objectui — 🟢 os-b')).seat, seatTitleAccount('domain:ui @ objectui')]), J38([true, 1, null]));
+  t('H38 seat (account mark): `seatTitleAccount` takes the account off the lane and leaves the rest as a bare post carries it', J38([seatTitleAccount('repo:objectstack@OS-B · area:data'), seatTitleAccount('repo:objectstack · seat 2'), seatTitleAccount('repo:objectstack@os-b.x')]), J38([{ lane: 'repo:objectstack', mark: '@os-b', rest: 'repo:objectstack · area:data' }, null, null]));
+  t('H38 seat (account mark): the intake of an account seat reads as the numbered post\'s does — its account is no board', J38(seatIntakeKeys(seat38(acctArea), `objectstack-ai/${OWN_BOARD}`)), J38(['area:data']));
+  t('H38 seat (account mark): `Seat: repo:NAME@ACCOUNT` reads the mark `@account`', J38([claimSeatNumber('Claim: x\nSeat: `repo:objectstack@os-b`'), claimSeatNumber('- > **Seat**: repo:objectstack@OS-B (was seat 2, #35205)')]), J38(['@os-b', '@os-b']));
+  t('H38 seat (account mark): an epic seat named by account is ⛔ not seat N of its epic', claimSeatNumber('Claim: x\nSeat: epic:#31527@os-b'), '@os-b');
+  t('H38 seat (account mark): a mid-line account declaration is unreadable, ⛔ not seat 1', claimSeatNumber('**Claim:** by the seat. `Seat: repo:objectstack@os-b` · claimed'), null);
+  const acctClaim = new Map([[1, seatRow('Seat: `repo:objectstack@os-b`', '2026-08-30T00:00:00Z')]]);
+  t('H38 seat (account mark): the account seat\'s post sees its own account\'s claim', newestLaneClaim('area:data', oneCard, acctClaim, seatLane(seat38(acctArea)).seat).number, 1);
+  t('H38 seat (account mark): ⛔ account X\'s claim is not read as account Y\'s seat of the same lane', newestLaneClaim('area:data', oneCard, acctClaim, '@os-c'), null);
+  t('H38 seat (account mark): ⛔ …nor as any numbered seat\'s, seat 1 included', J38([newestLaneClaim('area:data', oneCard, acctClaim, 1), newestLaneClaim('area:data', oneCard, acctClaim, 2)]), J38([null, null]));
+  // CONTROL: vacant seat 1's standing `#1` claim (declared, or with no `Seat:` line at all) is seat 1's and stays so.
+  const vacantSeat1 = new Map([[1, seatRow('Seat: `repo:objectstack#1`', '2026-08-30T00:00:00Z')]]);
+  t('H38 seat (account mark): CONTROL — a `#1` claim by a vacant seat still reads as seat 1\'s', J38([newestLaneClaim('area:data', oneCard, vacantSeat1, 1).number, newestLaneClaim('area:data', oneCard, seat1Claim, 1).number]), J38([1, 1]));
+  t('H38 seat (account mark): CONTROL — …and ⛔ never as the account seat\'s, so the new account\'s post is not rowed over it', J38([newestLaneClaim('area:data', oneCard, vacantSeat1, '@os-b'), newestLaneClaim('area:data', oneCard, seat1Claim, '@os-b'), newestLaneClaim('area:data', oneCard, seat2Claim, '@os-b')]), J38([null, null, null]));
+  t('H38 seat (account mark): the finding on an account seat\'s post names its mark', h38row(seat38(acctArea), SEAT_AT_38, claim38(13398, '2026-08-30T07:30:00Z')).includes('(seat @os-b)'), true);
   t('H38 seat: a seat-2 post with no same-seat claim -> clean', h38SeatPostStale(seat38(seat2Area), SEAT_AT_38, newestLaneClaim('area:data', oneCard, seat1Claim, 2)), null);
 
   // -- Lane label aliases — the domain:server merge (maintainer ruling 2026-10-22, letter 乙) --

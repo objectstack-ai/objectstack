@@ -2919,6 +2919,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
   // The card-thread delegate (#34013 remainder 2): a claim's `Thread session:` line, one spelling, joins its signing seat's roster.
   '⭐ the card-thread delegate: the session an open claim names on its `Thread session:` line joins the roster of the seat that signed it — one spelling, dropped when released, superseded or closed': 17,
   '⭐ the signature line: the reader reads LANE#N · ACCOUNT · SESSION exactly, and one leading signature changes no first-line reading': 22,
+  // Readers first: every writer's default is still `#N`.
+  '⭐ the seat mark: `LANE@ACCOUNT` reads beside `LANE#N` (ruling record 7249169754) — a seat is its lane AND its mark, and neither mark reads as the other': 16,
   '⭐ the `Contract-review-claim:` line — session, FULL head, time; lapses on a moved head or after two hours; the earliest live claim holds': 24,
   '⭐ the `Contract-review-hold:` line — session, head, reason, until; a new head clears it; at 24 hours it reads overdue and still holds': 23,
   // The tie relation: the cards a fold's equal closing keywords deliver, for the `--land` dogfood gate, which reads
@@ -2949,7 +2951,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
 // Raised 17 → 18 with the knock-signature battery (#33789 item 3, split to #34013): one battery, one row.
 // Raised 18 → 19 with the card-thread delegate battery (#34013 remainder 2): one battery, one row.
 // Raised 19 → 20 with the tie-relation battery (`deliveredCardsAtStrongest`): one battery, one row.
-const SELF_TEST_BATTERY_FLOOR = 20;
+// Raised 20 → 21 with the seat-mark battery (`LANE@ACCOUNT` beside `LANE#N`, ruling record 7249169754): one battery, one row.
+const SELF_TEST_BATTERY_FLOOR = 21;
 
 // The key an assertion is filed under when no battery is open. It is not a
 // declared battery, so it reds by the same set difference rather than silently
@@ -3826,6 +3829,40 @@ export async function selfTest() {
     t('⛔ …a signature with no key under it is refused, and so is a key under a near-miss signature or under two', readMailboxLine(SIG).state === 'refused' && readMailboxLine(`domain:skills#2 - os-justin - session_01QSeKYmhU5KEj1nukYhp1Tg\n${DB.ut}`).state === 'refused' && readMailboxLine(`${SIG}\n${SIG}\n${DB.ut}`).state === 'refused');
     t('triage rulings and director rulings: the first-line shape reads the same signed', ['Triage: lands in domain:skills', '**Grading (skills seat):** p2'].every((r) => hs.isTriageRulingComment(r) && same(hs.isTriageRulingComment, r)) && classifyRulingComment('Ruling: batch #9 item 2 · letter A') !== null && same(classifyRulingComment, 'Ruling: batch #9 item 2 · letter A'));
     t('the act\'s OPENING-line stamp (H56, which post-stamped\'s positional refusal imports) is the same reading under a signature', hs.h56StampedReadings('Claim: x · 2026-10-28T12:44Z\nbody').length === 1 && same(hs.h56StampedReadings, 'Claim: x · 2026-10-28T12:44Z\nbody'));
+  }
+
+  battery('⭐ the seat mark: `LANE@ACCOUNT` reads beside `LANE#N` (ruling record 7249169754) — a seat is its lane AND its mark, and neither mark reads as the other');
+  {
+    const hs = await import('./check-half-states.mjs');
+    const SESS = 'session_01QSeKYmhU5KEj1nukYhp1Tg';
+    const NUM = `repo:objectstack#1 · os-elon · ${SESS}`;
+    const ACC = `repo:objectstack@os-justin · os-justin · ${SESS}`;
+    const J = (v) => JSON.stringify(v);
+    t('⭐ both forms read: `#N` gives the seat number, `@ACCOUNT` the mark `@account`, lower-cased — lane, account and session as before', J([hs.readSignatureLine(NUM), hs.readSignatureLine(ACC), hs.readSignatureLine(`repo:objectstack@OS-Justin · os-justin · ${SESS}`)?.seat]) === J([{ lane: 'repo:objectstack', seat: 1, account: 'os-elon', session: SESS, line: NUM }, { lane: 'repo:objectstack', seat: '@os-justin', account: 'os-justin', session: SESS, line: ACC }, '@os-justin']));
+    t('every lane a signature carries reads with the account mark — a hyphenated lane, an epic (its `#N` is the epic, never a seat), triage, the L2 seat under both words, coordinator', ['domain:engine-core', 'repo:cloud', 'epic:#26000', 'triage', 'l2-review', 'review', 'coordinator'].every((lane) => { const r = hs.readSignatureLine(`${lane}@os-zhuang · os-zhuang · ${SESS}`); return r?.lane === lane && r.seat === '@os-zhuang' && hs.seatIdOf(r.lane, r.seat) === `${lane}@os-zhuang`; }));
+    t('⛔ account X signing account Y\'s seat is NOT a signature — never read as Y\'s seat, nor as X\'s — and the writers\' refusal names the cause', hs.readSignatureLine(`repo:objectstack@os-justin · os-elon · ${SESS}`) === null && hs.signatureRefusal(`repo:objectstack@os-justin · os-elon · ${SESS}\nbody`)?.why.includes('only that same account signs') === true && hs.signatureRefusal(`${ACC}\nbody`) === null);
+    t('⛔ the near misses of the account mark: no account, a space around the `@`, a doubled or trailing hyphen, both marks at once', [`repo:objectstack@ · os-justin · ${SESS}`, `repo:objectstack @os-justin · os-justin · ${SESS}`, `repo:objectstack@ os-justin · os-justin · ${SESS}`, `repo:objectstack@os--justin · os--justin · ${SESS}`, `repo:objectstack@os-justin- · os-justin · ${SESS}`, `repo:objectstack#1@os-justin · os-justin · ${SESS}`].every((line) => hs.readSignatureLine(line) === null));
+    t('⭐ CONTROL — a `#N` signature keeps reading as that numbered seat: seat 1\'s line is `repo:objectstack#1`, whoever signed it, and is no account\'s seat; the two ids of one lane differ', hs.seatIdOf('repo:objectstack', hs.readSignatureLine(NUM).seat) === 'repo:objectstack#1' && hs.seatIdOf('repo:objectstack', hs.readSignatureLine(`repo:objectstack#1 · os-justin · ${SESS}`).seat) === 'repo:objectstack#1' && hs.seatIdOf('repo:objectstack', hs.readSignatureLine(ACC).seat) === 'repo:objectstack@os-justin' && hs.seatMark('#1') !== hs.seatMark('@1'));
+    t('`seatMark` reads the two marks and nothing else: a number, `@account`, else null', J(['#12', '@Os-Bill', '#0', '@', 'os-bill', '#1@a', ''].map(hs.seatMark)) === J([12, '@os-bill', null, null, null, null, null]));
+    t('one leading account-seat signature changes no first-line reading: the strip, the `os-dev-report` marker, the doorbell', hs.stripSignatureLine(`${ACC}\n\nClaim: x`) === 'Claim: x' && hs.OS_DEV_REPORT_MARKER.test(`${ACC}\nos-dev-report\n{}`) && JSON.stringify(readMailboxLine(`${ACC}\n${DB.cr}`)) === JSON.stringify(readMailboxLine(DB.cr)));
+    const claimOf = (seatLine) => `Claim: PM loop round 1 · 2026-11-29T03:08Z\nSession: \`${SESS}\`\n${seatLine}\nBranch: \`claude/issue-1-x\``;
+    t('⭐ the claim\'s `Seat:` line reads both forms: `repo:NAME#5` is 5, `repo:NAME@ACCOUNT` is `@account`, and an epic seat named by account is ⛔ never seat N of its epic', J([hs.claimSeatNumber(claimOf('Seat: `repo:objectstack#5`')), hs.claimSeatNumber(claimOf('Seat: `repo:objectstack@os-justin`')), hs.claimSeatNumber(claimOf('Seat: epic:#35205@OS-Justin (see #12)')), hs.claimSeatNumber(claimOf('Seat: repo:objectstack#5 (asked by os@example)'))]) === J([5, '@os-justin', '@os-justin', 5]));
+    t('⛔ an account-seat declaration off the line start is present-but-unreadable (null), ⛔ never seat 1', hs.claimSeatNumber('Claim: round 1 — dispatched. Seat: repo:objectstack@os-justin — R1.') === null && hs.claimSeatNumber('Claim: round 1 — dispatched.') === 1);
+    t('⭐ `seatKey` — the doorbell\'s ONE grammar — reads the account form as its own key, lower-cased; the numbered key, and a bare lane as seat 1, read as before', J([seatKey('Repo:ObjectStack@OS-Bill')?.key, seatKey('epic:#12@os-bill')?.key, seatKey('repo:objectstack#5')?.key, seatKey('triage')?.key, seatKey('repo:objectstack@')]) === J(['repo:objectstack@os-bill', 'epic:#12@os-bill', 'repo:objectstack#5', 'triage#1', null]));
+    t('⭐ `To: LANE@ACCOUNT` addresses that seat, and a key\'s seat field reads it: no number, the account named', (() => { const r = readMailboxLine(MSG('Notify: split · repo:objectstack@os-bill · takes: #27077 · leaves: none', 'repo:objectstack@os-bill')); return r.state === 'read' && r.to === 'repo:objectstack@os-bill' && SAME(r.seat, { key: 'repo:objectstack@os-bill', lane: 'repo:objectstack', n: null, account: 'os-bill' }); })());
+    t('⛔ `Notify: seat-online` of an account seat reads under that account only — another login on the line is unreadable', [readMailboxLine(MSG('Notify: seat-online · repo:objectstack@os-bill · OS-Bill · mailbox #27120 · patrol none · takes: none')).state, readMailboxLine(MSG('Notify: seat-online · repo:objectstack@os-bill · os-elon · mailbox #27120 · patrol none · takes: none')).state].join() === 'read,unreadable');
+    const HO = (to) => readContractReviewHandoff(`${CONTRACT_REVIEW_HANDOFF_KEY}: ${to} — ${CONTRACT_REVIEW_TIER_NAME} unavailable (HTTP 429, 2026-11-29T03:00Z) · head 1b03a9c3`);
+    t('⭐ a hand-off target reads with either mark, lower-cased: an L2 seat, a repo seat and an epic seat named by account — and `triage@ACCOUNT` stays unreadable, as `triage#1` is', J([HO('l2-review@OS-Bill').to, HO('review@os-bill').to, HO('repo:objectstack@os-bill').to, HO('epic:#35205@os-bill').to, HO('l2-review#2').to, HO('triage@os-bill').state, HO('l2-review@').state]) === J(['l2-review@os-bill', 'review@os-bill', 'repo:objectstack@os-bill', 'epic:#35205@os-bill', 'l2-review#2', 'unreadable', 'unreadable']));
+    // The knock roster: seat 1 is vacant with its old `#1` record standing; os-bill's seat is named by its account.
+    const S_OLD = 'session_01SeatOneVacantAaaaaaaa';
+    const S_NEW = 'session_01AccountSeatBbbbbbbbbb';
+    const SIGN = (seat, account, session) => `${seat} · ${account} · ${session}`;
+    const POST = (number, title, body) => ({ number, state: 'open', title, labels: [{ name: 'pm:seat' }], body });
+    const roster = seatSessionRoster({ posts: [POST(34366, '[PM seat] repo:objectstack — 🟢 os-elon', `${SIGN('repo:objectstack#1', 'os-elon', S_OLD)}\n`), POST(35217, '[PM seat] repo:objectstack@os-bill — 🟢 os-bill', `${SIGN('repo:objectstack@os-bill', 'os-bill', S_NEW)}\n`)], mailboxes: [] });
+    const knock = (seat, account, session) => readMailboxComment(DB_ROW(`${SIGN(seat, account, session)}\n${MSG('Notify: landed · #28562', 'repo:objectstack#1')}`), roster).signature;
+    t('⭐ the roster keys each post by the seat its signature names: the account seat lists its session under `LANE@account`, the numbered seat under `LANE#1`', J([...roster.seats.keys()].sort()) === J(['repo:objectstack#1', 'repo:objectstack@os-bill']) && knock('repo:objectstack@os-bill', 'os-bill', S_NEW).state === 'listed' && knock('repo:objectstack@os-bill', 'os-bill', S_NEW).seat === 'repo:objectstack@os-bill');
+    t('⭐ CONTROL — seat 1\'s `#1` record still reads as seat 1\'s: its session is listed by `repo:objectstack#1` alone, and ⛔ not by the account seat of the same lane', knock('repo:objectstack#1', 'os-elon', S_OLD).state === 'listed' && knock('repo:objectstack#1', 'os-elon', S_OLD).seat === 'repo:objectstack#1' && roster.seats.get('repo:objectstack@os-bill').has(S_OLD) === false);
+    t('⛔ account X\'s knock is never read as account Y\'s seat: os-elon signing `@os-bill` is no signature at all, and os-elon\'s OWN account seat — a different seat of the same lane — lists nothing', knock('repo:objectstack@os-bill', 'os-elon', S_NEW).reason?.includes('opens with no seat signature line') === true && knock('repo:objectstack@os-elon', 'os-elon', S_NEW).reason?.includes('repo:objectstack@os-elon lists no session') === true);
   }
 
   // -- #18042: the copyable record TEMPLATE ----------------------------------
