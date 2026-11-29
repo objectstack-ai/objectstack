@@ -8,7 +8,7 @@ Clause-②: no (narrowing)
 Metadata-protocol: narrowed
 Skills-docs: follow-up owed — skills/objectstack-ui/rules/actions.md, skills/objectstack-data/references/data-hooks.md (the two new ids and the tokens they judge; `skills/**` is outside this change)
 
-<!-- adr-0087: already-registered publish-refuses-seeds-and-actions-that-save-and-do-not-work -->
+<!-- adr-0087: not-required (already-registered publish-refuses-seeds-and-actions-that-save-and-do-not-work) the entry for action bodies that publish and are refused by the sandbox at every call; its text names the api.write arm only, and no registered entry names a hook body -->
 
 **BREAKING** for the publish of an action, an object or a hook whose L2 body calls a member the QuickJS sandbox gates without that member's token in `body.capabilities`. Such a body saved and published before; the sandbox refused the call with `403 INSUFFICIENT_PRIVILEGES` every time the body reached it, so it never worked. It is refused now, at the runtime publish door and in `os validate` / `lint` / `compile` / `build`, with the token named. The schema is unchanged and stored metadata is not rewritten or refused at boot; the refusal comes at the next publish.
 
