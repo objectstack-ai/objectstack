@@ -953,6 +953,39 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
         expect(snapshot.__runsRead?.ended, 'and the reading is kept beside them').toContain(String(row.flow_run_id));
       });
 
+      it('[S6] a note that lands while the runs are being read is the judgement\'s: abandoned, not finished', async () => {
+        await start('two_step', 'crm_invoice', 'i_s6_late');
+        await decide('i_s6_late', 'approve', 'approver');
+        const original = automation.getRun.bind(automation);
+        let landed = false;
+        (automation as any).getRun = async (id: string, options?: { strict?: boolean }) => {
+          if (!landed && options?.strict) {
+            landed = true;
+            // The judgement has read the request and is reading its runs.
+            // The passage of another process notes that the step after the
+            // last decision could not open, as `noteLaterStepNotOpened` does.
+            const row = (await requestsOn('i_s6_late')).at(-1)!;
+            await ql.update('sys_approval_request', {
+              id: row.id,
+              node_config_json: JSON.stringify({
+                ...JSON.parse(String(row.node_config_json)),
+                __laterStepNotOpened: { node: 'third', at: new Date().toISOString(), reason: 'no approver' },
+              }),
+            }, { context: SYS });
+          }
+          return original(id, options);
+        };
+        notices.length = 0;
+        await decide('i_s6_late', 'approve', 'approver2');
+        expect(landed, 'the door read the runs').toBe(true);
+        expect(await steps('i_s6_late')).toEqual([['first', 'approved'], ['second', 'approved']]);
+        expect(await field('crm_invoice', 'i_s6_late'), 'a later step could not open: the record is not closed').toBe('recalled');
+        expect(await marks('i_s6_late')).toEqual([false, false]);
+        expect(notified('approval.abandoned')).toEqual([['owner']]);
+        const last = (await requestsOn('i_s6_late')).at(-1)!;
+        expect(await lastLine(last.id)).toMatch(/its step 'third' could not open \(no approver\)/);
+      });
+
       it('[S8] a refused outcome at a last step that was placed sends no notice that the flow did not go on; the pass on which the write lands sends it', async () => {
         await start('two_step', 'crm_invoice', 'i_s8');
         await decide('i_s8', 'approve', 'approver');
