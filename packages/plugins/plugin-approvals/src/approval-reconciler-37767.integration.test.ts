@@ -793,6 +793,45 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
         expect(await lastLine(last.id)).toMatch(/its node 'first' failed between two steps/);
       });
 
+      it('[M4] a run in progress beside a sibling that failed: in progress, and once it has ended the sibling still counts', async () => {
+        await start('two_step', 'crm_invoice', 'i_m4_wait');
+        await decide('i_m4_wait', 'approve', 'approver');
+        await withoutDoor(() => decide('i_m4_wait', 'approve', 'approver2'));
+        const [, last] = await requestsOn('i_m4_wait');
+        const rootId = String(last.record_run_id);
+        // A double of the run store, as in the case of the 200 runs: the run
+        // that carries the record names two child runs. The first is parked
+        // between two steps (matched by its node id, as a run of an unknown
+        // flow is); the second ended with a failure the flow routed there.
+        const at = new Date().toISOString();
+        const child = { flowName: 'fan_child', startedAt: at, trigger: { object: 'crm_invoice', recordId: 'i_m4_wait' } };
+        let waiting = true;
+        const real = automation.getRun.bind(automation);
+        (automation as any).getRun = async (id: string, options?: { strict?: boolean }) => {
+          if (id === rootId) {
+            const run: any = await real(id, options);
+            return { ...run, steps: [...run.steps, { nodeId: 'fan', nodeType: 'subflow', status: 'success', startedAt: at, childRunIds: ['run_wait', 'run_done'] }] };
+          }
+          if (id === 'run_wait') return waiting ? { id, ...child, status: 'paused', steps: [] } : { id, ...child, status: 'completed', completedAt: at, steps: [] };
+          if (id === 'run_done') {
+            return { id, ...child, status: 'completed', completedAt: at, steps: [{ nodeId: 'first', nodeType: 'mark', status: 'failure', startedAt: at }] };
+          }
+          return real(id, options);
+        };
+        const parkedAt = automation.suspensionOf.bind(automation);
+        (automation as any).suspensionOf = async (id: string) => (id === 'run_wait'
+          ? (waiting ? { nodeId: 'first', flowName: 'fan_child' } : undefined)
+          : parkedAt(id));
+
+        expect((await svc.reconcileMarkedApprovals()).judged, 'a run is parked between two steps').toEqual({ in_progress: 1 });
+        expect(await field('crm_invoice', 'i_m4_wait')).toBe('pending');
+
+        waiting = false;
+        expect((await svc.reconcileMarkedApprovals()).judged, 'it ended: the sibling that failed is not skipped').toEqual({ abandoned: 1 });
+        expect(await field('crm_invoice', 'i_m4_wait')).toBe('recalled');
+        expect(await lastLine(last.id)).toMatch(/its node 'first' failed between two steps/);
+      });
+
       it('[M4] a run read to its end over a child not read yet, whose own row is gone by the next pass, is not taken as passed', async () => {
         await start('root_of_two_subs', 'crm_invoice', 'i_m4_owed');
         throwOn.add('boom');
