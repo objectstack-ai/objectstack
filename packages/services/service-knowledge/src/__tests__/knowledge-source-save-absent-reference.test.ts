@@ -133,7 +133,7 @@ describe('the save door names an absent field as such, by the rule `os validate`
   it.each([
     ['`content`', item('ticket', ['body', 'bdy']), 'bdy', 'content'],
     ['`metadataFields`', item('ticket', ['body'], { metadataFields: ['stauts'] }), 'stauts', 'metadataFields'],
-    ['the retired `contentFields` spelling', { name: 'authored', label: 'A', adapter: 'memory', source: { kind: 'object', object: 'ticket', contentFields: ['bdy'] } }, 'bdy', 'contentFields'],
+    ['`contentFields` (the retired spelling)', { name: 'authored', label: 'A', adapter: 'memory', source: { kind: 'object', object: 'ticket', contentFields: ['bdy'] } }, 'bdy', 'contentFields'],
   ])('a %s member is refused VALIDATION_ERROR / 400, naming the object, the field and `knowledge-source-field-unknown`', async (_label, body, field, key) => {
     for (const ctx of [MEMBER, MANAGER]) {
       for (const security of [undefined, 'none'] as const) {
