@@ -5441,25 +5441,47 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       };
     }
     // A failure the flow routed, at the top level of the run, on a node of the
-    // set, after which no request of the approval opened.
+    // set, after which no request of the approval opened; or a stop on a node
+    // of the set. Read on the run that carries the record, and on the latest
+    // request's own run where that is another (a `subflow` body runs in a
+    // child run of its own, whose steps the carrying run does not log).
     const instant = (v: unknown): number => (v == null || v === '' ? NaN : new Date(v as string).getTime());
     const lastOpened = approval.reduce<number>((acc, r) => {
       const at = instant(r?.created_at);
       return Number.isFinite(at) && at > acc ? at : acc;
     }, -Infinity);
-    const routed = steps.find((s) => s?.status === 'failure'
-      && !s.parentNodeId
-      && typeof s.nodeId === 'string'
-      && s.nodeId !== stoppedAt
-      && standsBetweenSteps(stamp, flow, s.nodeId)
-      && !(instant(s.startedAt) < lastOpened));
-    if (routed) {
-      return { answer: 'abandoned', why: `its node '${String(routed.nodeId)}' failed between two steps, and the flow went on to its end without asking the next step.` };
-    }
-    if (status !== 'paused' && status !== 'completed') {
-      if (!stoppedAt) return { answer: 'abandoned', why: `its run ended ${status}, at a node the plugin cannot place.` };
-      if (standsBetweenSteps(stamp, flow, stoppedAt)) {
-        return { answer: 'abandoned', why: `its run ended ${status} at node '${stoppedAt}', between two steps.` };
+    const endedBetween = (
+      log: ReadonlyArray<{ nodeId?: unknown; status?: unknown; parentNodeId?: unknown; startedAt?: unknown }>,
+      logFlow: string | undefined,
+      logStatus: string,
+      stop: string | undefined,
+    ): string | undefined => {
+      const routed = log.find((s) => s?.status === 'failure'
+        && !s.parentNodeId
+        && typeof s.nodeId === 'string'
+        && s.nodeId !== stop
+        && standsBetweenSteps(stamp, logFlow, s.nodeId)
+        && !(instant(s.startedAt) < lastOpened));
+      if (routed) return `its node '${String(routed.nodeId)}' failed between two steps, and the flow went on to its end without asking the next step.`;
+      if (logStatus === 'paused' || logStatus === 'completed') return undefined;
+      if (!stop) return `its run ended ${logStatus}, at a node the plugin cannot place.`;
+      if (standsBetweenSteps(stamp, logFlow, stop)) return `its run ended ${logStatus} at node '${stop}', between two steps.`;
+      return undefined;
+    };
+    const carried = endedBetween(steps, flow, status, stoppedAt);
+    if (carried) return { answer: 'abandoned', why: carried };
+    const ownRunId = latest.flow_run_id != null ? String(latest.flow_run_id) : '';
+    if (ownRunId && ownRunId !== runId) {
+      let own: { status?: string; flowName?: string; steps?: unknown } | null = null;
+      try { own = await automation.getRun(ownRunId); } catch { own = null; }
+      const ownStatus = typeof own?.status === 'string' ? own.status : '';
+      if (own && TERMINAL_RUN_STATUSES.has(ownStatus)) {
+        const ownSteps = (Array.isArray(own.steps) ? own.steps : []) as typeof steps;
+        const failed = ownStatus === 'completed' ? undefined
+          : ([...ownSteps].reverse().find((s) => s?.status === 'failure' && !s.parentNodeId) ?? ownSteps[ownSteps.length - 1]);
+        const ownStop = failed && typeof failed.nodeId === 'string' ? failed.nodeId : undefined;
+        const inChild = endedBetween(ownSteps, typeof own.flowName === 'string' ? own.flowName : undefined, ownStatus, ownStop);
+        if (inChild) return { answer: 'abandoned', why: inChild };
       }
     }
     return { answer: 'finished' };

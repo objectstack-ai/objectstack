@@ -100,6 +100,9 @@ const FLOWS = [
     [edge('start', 'first'), edge('first', 'boom', 'approve'), edge('first', 'end', 'reject'), edge('boom', 'second'), edge('boom', 'end', undefined, 'fault'), ...decided('second', 'end')]),
   flow('boom_between', [step('first', 'approver'), mark('boom'), step('second', 'approver2')],
     [edge('start', 'first'), edge('first', 'boom', 'approve'), edge('first', 'end', 'reject'), edge('boom', 'second'), ...decided('second', 'end')]),
+  // The same two steps in a `subflow` child, whose steps the parent's run does not log.
+  flow('parent_of_boom', [{ id: 'sub', type: 'subflow', label: 'Approval', config: { flowName: 'boom_between_fault_end' } }],
+    [edge('start', 'sub'), edge('sub', 'end')]),
   // That node's failure handled in a try_catch region, after which a gateway ends the flow.
   flow('boom_handled', [step('first', 'approver'),
     { id: 'guard', type: 'try_catch', label: 'Guard', config: { try: { nodes: [mark('boom')], edges: [] }, catch: { nodes: [mark('handled')], edges: [] } } },
@@ -430,6 +433,16 @@ describe('[ADR-0162 item 8] the outcome is written when the approval is over', (
       expect(await field('crm_invoice', 'i_boom_end')).toBe('recalled');
       const [first] = await requestsOn('i_boom_end');
       expect((await timeline(String(first.id))).at(-1)![2]).toMatch(/its node 'boom' failed between two steps/);
+    });
+
+    it('in a subflow child, with a fault edge to the child\'s end: abandoned, read off the child\'s own run', async () => {
+      await start('parent_of_boom', 'crm_invoice', 'i_child');
+      throwOn.add('boom');
+      await decide('i_child', 'approve', 'approver');
+      const [first] = await requestsOn('i_child');
+      expect(first.flow_run_id, 'the request is the child run\'s').not.toBe(first.record_run_id);
+      expect((await automation.getRun(String(first.record_run_id)))?.status).toBe('completed');
+      expect(await field('crm_invoice', 'i_child')).toBe('recalled');
     });
 
     it('handled in a try_catch region, after which a gateway ends the flow: finished', async () => {
