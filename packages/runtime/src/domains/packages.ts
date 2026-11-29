@@ -4,7 +4,7 @@
  * `/packages` domain — extracted dispatcher body (ADR-0076 D11 step ③,
  * PR-5). Package management: list/install/enable/disable, ADR-0033 draft
  * publish/discard, ADR-0067 commit history & rollback, ADR-0070 export /
- * orphan adoption / duplicate, and delete. Since D11 step ② (#3142) the
+ * the move of loose items / duplicate, and delete. Since D11 step ② (#3142) the
  * whole family flows through `dispatch()` (single pipeline), which this
  * extraction preserves — only the body's home changes.
  */
@@ -49,7 +49,9 @@ import type { GetPackageCustomizationsResponse } from '@objectstack/spec/api';
 import { walledCatalogWriteVerdict } from '@objectstack/metadata-core';
 // [ADR-0161 K4, guard two] Source admission, asked for each knowledge source a
 // duplicate would copy (`refuseDuplicatedKnowledgeSources`).
-import { KNOWLEDGE_SOURCE_ADMISSION_SERVICE, authoredKnowledgeSourceRefusal } from '@objectstack/metadata-core';
+import { authoredKnowledgeSourceRefusal } from '@objectstack/metadata-core';
+import { resolveKnowledgeServiceForSave } from '../knowledge-service-lookup.js';
+import { canonicalMetaUrlType } from '@objectstack/spec/shared';
 import { isMissingTableError } from '@objectstack/types';
 import { readEffectiveTenancyPosture } from './activation-gate.js';
 // [#21727] ADR-0087 D1's protocol handshake and the brand predicate for its
@@ -188,6 +190,7 @@ import {
     PackageInstallManifestSchema,
     PackageInstallRequestSchema,
     PublishPackageDraftsRequestSchema,
+    MoveIntoPackageRequestSchema,
 } from '@objectstack/spec/api';
 // [#28640 ruling ③A] The export names each connector map the served read
 // withheld: the declaration of that list, and the redactor that decided it.
@@ -296,7 +299,7 @@ export type PackagesDomainProtocol =
         listCommits?(request: any): Promise<any>;
         revertCommit?(request: any): Promise<any>;
         rollbackToPackageCommit?(request: any): Promise<any>;
-        reassignOrphanedMetadata?(request: any): Promise<any>;
+        moveIntoPackage?(request: { targetPackageId: string; items: ReadonlyArray<{ type: string; name: string; member?: string }>; dryRun?: boolean; actor?: string }): Promise<unknown>;
         duplicatePackage?(request: any): Promise<any>;
         updatePackage?(request: any): Promise<any>;
         /**
@@ -338,7 +341,7 @@ export function createPackagesDomain(deps: DomainHandlerDeps): DomainRoute {
  *
  * Every state-changing package route — install, enable/disable, publish,
  * publish-drafts, discard-drafts, the ADR-0067 commit revert / rollback /
- * revert family, adopt-orphans, duplicate, manifest PATCH and DELETE — demands
+ * revert family, move-in, duplicate, manifest PATCH and DELETE — demands
  * the same `manage_metadata` capability the sibling `/meta` writes carry:
  * #6603 gated the REST `PUT /meta/:type/:name` and #7019 its dispatcher
  * transport, and `POST /meta/_migrate-stored` gates on the same key. Promoting
@@ -443,7 +446,7 @@ type KnowledgeSourcePackageReach = 'drafts' | 'items' | 'history';
  * The package doors act on many items at once: publish-drafts makes every
  * pending draft live, discard-drafts and revert drop them, the commit revert
  * and the rollback rewrite items from the timeline, duplicate copies a
- * package's items into a new one, adopt-orphans binds items to it, and enable,
+ * package's items into a new one, move-in binds loose items to it, and enable,
  * disable and delete decide whether its items are served at all. Where one of
  * those items is a knowledge source the verb does to it what a `/meta` write
  * would. So the rule is stated on the package and is the same at every door
@@ -612,7 +615,9 @@ async function knowledgeSourceInPackageReach(
  * before anything is copied, by the predicate the `/meta` save asks
  * (`authoredKnowledgeSourceRefusal`): the caller must themselves be allowed to
  * search what the source indexes. The first source refused refuses the whole
- * duplicate with the predicate's own status and sentence; nothing was copied.
+ * duplicate with the predicate's own status and sentence, worded for this
+ * door (`door: 'duplicate'`: duplicate the package again); nothing was copied,
+ * which the prefix says once.
  *
  * Asked of every caller but the engine's own call, a holder of
  * `manage_knowledge_sources` included: the capability says who may author a
@@ -655,8 +660,10 @@ async function refuseDuplicatedKnowledgeSources(
             type: KNOWLEDGE_SOURCE_PACKAGE_TYPE,
             item,
             executionContext: ec,
-            resolveKnowledgeService: () =>
-                deps.resolveServiceOrLoud(context, KNOWLEDGE_SOURCE_ADMISSION_SERVICE, context.environmentId),
+            resolveKnowledgeService: () => resolveKnowledgeServiceForSave(deps, context),
+            // This door's caller is told to duplicate the package again; the
+            // prefix below says once that nothing was copied.
+            door: 'duplicate',
         });
         if (refused) {
             return {
@@ -681,10 +688,12 @@ async function refuseDuplicatedKnowledgeSources(
  * doors, so attribution cannot drift from authorization. [#28414] Every
  * package door that stamps history or a commit reads it: `publish-drafts`
  * (and its app re-save), `discard-drafts`, `commits/:commitId/revert`,
- * `rollback`, `adopt-orphans` and `duplicate`, and [#31023] the package
- * `DELETE`, whose verb credits each metadata delete. A body `actor` is ignored, not
- * refused, so a client still sending one keeps working and is recorded as
- * itself. No caller acts on behalf of another identity through these doors
+ * `rollback`, `move-in` and `duplicate`, and [#31023] the package
+ * `DELETE`, whose verb credits each metadata delete. On every door but
+ * `move-in` a body `actor` is ignored, not refused, so a client still sending
+ * one keeps working and is recorded as itself; `move-in`'s body is strict
+ * (`MoveIntoPackageRequestSchema`), so a body `actor` there answers 400 and
+ * nothing moves. No caller acts on behalf of another identity through these doors
  * (measured: the console and the SDK send none, the CLI calls none); one that
  * must is served server-side by calling the protocol with its own `actor`.
  */
@@ -841,7 +850,8 @@ function requireCommitTrailReadCapability(deps: DomainHandlerDeps, context: Http
  * `isolated` and `group`: an organization's `manage_metadata` holder (rung
  * `TENANT_ADMIN`) answered `2xx` at all thirteen write doors — create, the
  * manifest `PATCH`, enable, disable, publish, publish-drafts, discard-drafts,
- * revert, rollback, `commits/:commitId/revert`, duplicate, adopt-orphans and
+ * revert, rollback, `commits/:commitId/revert`, duplicate, adopt-orphans
+ * (since retired; `move-in` took its place and asks the same refusal) and
  * delete — on packages carrying no catalog item, and another organization's
  * member read each change (`wall-environment-metadata-refusal.dogfood.test.ts`).
  * W2 and W3 had refused these doors only when the items a verb acted on
@@ -2390,7 +2400,7 @@ const PACKAGE_DELETE_QUERY_PARAMS: readonly string[] = Object.freeze(['keepData'
  * [#26713 · #26857] The closed query set of every other package write door —
  * `PATCH /packages/:id`, `…/enable`, `…/disable`, `POST …/publish`,
  * `…/publish-drafts`, `…/discard-drafts`, `…/revert`, `…/rollback`,
- * `…/commits/:commitId/revert`, `…/adopt-orphans` and `…/duplicate`.
+ * `…/commits/:commitId/revert`, `…/move-in` and `…/duplicate`.
  * **Measured**: EMPTY. Each reads the path, the session and the body (an
  * `actor`, a `commitId`, a target id, a manifest patch); none reads a query
  * parameter, and neither does any helper they call.
@@ -4023,42 +4033,139 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             }
         }
 
-        // POST /packages/:id/adopt-orphans → bulk-rebind package-less (legacy
-        // null / 'sys_metadata') metadata INTO this base (ADR-0070 D5 migration;
-        // lets the env retire the "Local / Custom" scope once it has no orphans).
-        if (parts.length === 2 && parts[1] === 'adopt-orphans' && m === 'POST') {
+        // POST /packages/:id/move-in → move a SELECTION of loose items into
+        // this package (ADR-0084 amendment of 2026-11-26, "Loose items stay
+        // where they are, and one door moves them"). Body
+        // `MoveIntoPackageRequestSchema`: `{ items: [{ type, name, member? }],
+        // dryRun? }`. The door's gates are the package write doors'; what each
+        // item is judged by is the save door's, inside the protocol.
+        if (parts.length === 2 && parts[1] === 'move-in' && m === 'POST') {
             const denied = requireManageMetadata(deps, _context); if (denied) return denied;
             const id = decodeURIComponent(parts[0]);
             // [ADR-0131 D12 items 7–8] Under a wall, the platform operator's.
-            const walled = await refuseWalledCatalogPackageWrite(deps, _context, `Adopting orphaned metadata into package "${id}"`);
+            const walled = await refuseWalledCatalogPackageWrite(deps, _context, `Moving loose metadata into package "${id}"`);
             if (walled) return walled;
             // [ADR-0161 K4, guard one] A package that holds a knowledge source
             // asks `manage_knowledge_sources` too.
             const sourceGate = await refuseKnowledgeSourcePackageWrite(deps, _context, {
-                packageId: id, action: `Adopting orphaned metadata into package "${id}"`, reach: ['drafts', 'items'],
+                packageId: id, action: `Moving loose metadata into package "${id}"`, reach: ['drafts', 'items'],
             });
             if (sourceGate) return sourceGate;
             const queryRefused = refusePackageWriteDoorQuery(deps, query, PACKAGE_WRITE_NO_QUERY_PARAMS); if (queryRefused) return queryRefused;
-            // [#24813] ADR-0070 D2: a package the deployment ships is not a
-            // base, so nothing is adopted into it. `reassignOrphanedMetadata`
-            // asks no writability question and rebinds every package-less row
-            // to whatever id it is handed, so this door refuses with the answer
-            // install-overwrite, disable, publish, revert, the manifest PATCH
-            // and delete give. Asked BEFORE the protocol is resolved, so a
-            // read-only id answers 422 whether or not this deployment can
-            // adopt. An id nothing installed is writable by the predicate's own
-            // rule, so it still reaches the protocol.
-            const readOnly = requireWritablePackage(deps, qlService, id, 'adopt items into'); if (readOnly) return readOnly;
+            // A package the deployment ships is not a target, answered as every
+            // package write door answers it. An id nothing installed passes
+            // this predicate; the protocol refuses it with the save door's own
+            // named-base judge (`422 WRITABLE_PACKAGE_REQUIRED`), never by
+            // moving anything into it.
+            const readOnly = requireWritablePackage(deps, qlService, id, 'move items into'); if (readOnly) return readOnly;
+            const declared = MoveIntoPackageRequestSchema.safeParse(body);
+            if (!declared.success) {
+                const located = declared.error.issues
+                    .map((issue) => `${issue.path.map(String).join('.') || '(body)'}: ${issue.message}`)
+                    .join('; ');
+                return {
+                    handled: true,
+                    response: deps.error(
+                        `Invalid move-in body — ${located}. Nothing was moved: the body is { "items": [{ "type": string, `
+                        + '"name": string, "member"?: string }, …], "dryRun"?: boolean }, naming at least one loose item.',
+                        400,
+                    ),
+                };
+            }
+            // [ADR-0161 K4] What the door writes is the selection, so each
+            // selected item's type is admitted as a `/meta` write of it is: a
+            // `knowledge_source` asks `manage_knowledge_sources` and a
+            // `datasource` asks `manage_platform_settings`
+            // (`metaTypeWriteRefusal`, the one decision), before anything is
+            // read or written. The engine's own call is answered without it.
+            const moveCaller: any = _context?.executionContext;
+            if (!moveCaller?.isSystem) {
+                for (const item of declared.data.items) {
+                    const typeRefusal = metaTypeWriteRefusal('POST', item.type, moveCaller);
+                    if (!typeRefusal) continue;
+                    return {
+                        handled: true,
+                        response: deps.error(
+                            `Nothing was moved into package "${id}": moving ${item.type} '${item.name}' removes it from `
+                            + `its package-less address and saves it into the package. ${typeRefusal.message}`,
+                            typeRefusal.status,
+                            { code: typeRefusal.code },
+                        ),
+                    };
+                }
+            }
             const protocol = await resolveProtocol(deps, _context);
-            if (!protocol || typeof protocol.reassignOrphanedMetadata !== 'function') {
-                return catalogNotImplemented(deps, _context, 'packages_orphan_adoption_unsupported');
+            if (!protocol || typeof protocol.moveIntoPackage !== 'function') {
+                return catalogNotImplemented(deps, _context, 'packages_move_in_unsupported');
+            }
+            // [ADR-0161 K4, guard two] A knowledge source is saved again under
+            // the package with the caller as its author, so the author is
+            // admitted as the `/meta` save admits one: may they search what it
+            // indexes (`authoredKnowledgeSourceRefusal`, read off the stored body).
+            for (const item of declared.data.items) {
+                if (canonicalMetaUrlType(item.type) !== KNOWLEDGE_SOURCE_PACKAGE_TYPE || moveCaller?.isSystem || typeof protocol.getMetaItem !== 'function') continue;
+                let stored: unknown;
+                try {
+                    stored = await protocol.getMetaItem({ type: item.type, name: item.name, ...(item.member ? { member: item.member } : {}) });
+                } catch (e: any) {
+                    // No such item: the protocol answers it `NOT_LOOSE`, and
+                    // there is no body to admit. Any other failure refuses the
+                    // move, as the duplicate door refuses an unreadable source.
+                    if (e?.status === 404) continue;
+                    return {
+                        handled: true,
+                        response: deps.error(
+                            `Nothing was moved into package "${id}": knowledge_source '${item.name}' could not be read `
+                            + `(${clientFacingFailureText(e, 'the read failed')}), and a knowledge source is admitted for `
+                            + 'the caller before it moves. Try again.',
+                            503,
+                        ),
+                    };
+                }
+                const body = (stored as { item?: unknown } | undefined)?.item ?? stored;
+                const refused = await authoredKnowledgeSourceRefusal({
+                    type: item.type,
+                    item: body,
+                    executionContext: moveCaller,
+                    resolveKnowledgeService: () => resolveKnowledgeServiceForSave(deps, _context),
+                });
+                if (refused) {
+                    return {
+                        handled: true,
+                        response: deps.error(
+                            `Nothing was moved into package "${id}": knowledge_source '${item.name}' — ${refused.message}`,
+                            refused.status,
+                            { code: refused.code },
+                        ),
+                    };
+                }
             }
             try {
                 const actor = resolvePackageWriteActor(_context);
-                const result = await protocol.reassignOrphanedMetadata({
+                const result = await protocol.moveIntoPackage({
                     targetPackageId: id,
+                    items: declared.data.items,
+                    ...(declared.data.dryRun ? { dryRun: true } : {}),
                     ...(actor !== undefined ? { actor } : {}),
-                });
+                }) as { outcome?: string; refused?: ReadonlyArray<{ type: string; name: string; code: string; error: string }> };
+                // A refused move left every item loose (what had moved was
+                // moved back), and answers as the save door answers the same refusal: 422 with the first item's own code
+                // in `error.code`. `error.details` is the whole move answer
+                // (`MoveIntoPackageResponseSchema`, `outcome: 'refused'`), so a
+                // caller reads every item's refusal, not only the first.
+                if (result?.outcome === 'refused' && result.refused && result.refused.length > 0) {
+                    const first = result.refused[0];
+                    const others = result.refused.length - 1;
+                    return {
+                        handled: true,
+                        response: deps.error(
+                            `Nothing was moved into package "${id}": ${first.type} '${first.name}' — ${first.error}`
+                            + (others > 0 ? ` (and ${others} more refusal${others === 1 ? '' : 's'} in error.details.refused)` : ''),
+                            422,
+                            { ...result, code: first.code },
+                        ),
+                    };
+                }
                 return { handled: true, response: deps.success(result) };
             } catch (e: any) {
                 return { handled: true, response: deps.errorFromThrown(e, 500) };

@@ -137,7 +137,7 @@ async function mountUnder(app: Record<string, unknown>) {
 /** Absent, not disabled: no element carries the pencil's test id or its name. */
 function expectNoPencil() {
   expect(screen.queryByTestId('page-edit-in-studio-button')).toBeNull();
-  expect(screen.queryByLabelText('Edit in studio')).toBeNull();
+  expect(screen.queryByLabelText('Edit in App Studio')).toBeNull();
 }
 
 beforeEach(() => {

@@ -12,13 +12,17 @@
  * ----------
  * When an LLM picks an action-tool that's marked dangerous on the framework
  * side (`enableActionApproval` + `confirmText` / `mode:'delete'` / `variant:
- * 'danger'`), the tool handler does NOT execute. Instead it persists a row
- * in `ai_pending_actions` and returns
- *   `{ status: 'pending_approval', pendingActionId: 'pa_…', message: '…' }`
- * inside the tool result (`@objectstack/service-ai/tools/action-tools.ts`).
+ * 'danger'`), the tool handler does NOT execute. Instead it hands the call
+ * off for the person's confirmation and returns
+ *   `{ status: 'pending_confirmation', pendingId: 'pa_…', message: '…' }`
+ * inside the tool result. A conversation stored before that answer replaced
+ * the old one carries `{ status: 'pending_approval', pendingActionId: 'pa_…' }`
+ * instead (`@objectstack/service-ai/tools/action-tools.ts` answers it until
+ * the runtime moves).
  *
  * The chat client sees this as a regular tool-output text part. `mapMessages`
- * detects the envelope and lifts `pendingActionId` plus a synthetic
+ * reads either answer through the one recogniser (`detectPendingApproval`)
+ * and lifts the item's id as `pendingActionId` plus a synthetic
  * `state: 'approval-requested'` onto the `ChatToolInvocation`. This hook then
  * lets the operator approve or reject the proposal inline — without leaving
  * the chat for the standalone AI Approvals inbox.
@@ -47,6 +51,12 @@ import { SchemaRendererContext } from '@object-ui/react';
 import type { ChatbotEnhancedMessage as ChatMessage, ToolDecisionState } from './ChatbotEnhanced';
 import type { ApproveOutcome, RejectOutcome } from './usePendingActions';
 import { hitlContinuationTag } from './hitlContinuation';
+import {
+  isLapsedPendingAction,
+  isPendingActionLapsedConflict,
+  PENDING_ACTION_LAPSED_REASON,
+} from './pendingActionLapse';
+import type { PendingActionRow } from './usePendingActions';
 
 export type { ToolDecisionState };
 
@@ -207,6 +217,107 @@ export function useHitlInChat(options: UseHitlInChatOptions): UseHitlInChatRetur
     [],
   );
 
+  // objectstack#38250 — a card restored from a saved conversation still says
+  // `approval-requested`, whatever became of its pending action since: the
+  // transcript is the proposal, not its outcome. So each awaiting card's row
+  // is read once, and the card settles where the row says it settled.
+  //
+  // The reads are bounded per conversation, not per card (objectstack#38344):
+  // the first card's row comes from the item read (`GET …/pending-actions/:id`,
+  // what `@objectstack/client`'s `pendingActions.get` reads), and the row names
+  // its `conversation_id`; the other cards' rows then come from ONE list read
+  // filtered to that conversation (`GET …/pending-actions?conversationId=`, the
+  // filter the AI Approvals inbox and `pendingActions.list` send). The list
+  // route takes no id filter, so this is the narrowest existing read. A card
+  // the list does not answer (past its row cap, or a row with no conversation)
+  // falls back to its own item read, so no card is left unread.
+  const awaiting = React.useMemo(() => {
+    const list: Array<{ toolCallId: string; pendingActionId: string }> = [];
+    for (const msg of messages) {
+      for (const tool of msg.toolInvocations ?? []) {
+        if (tool.state === 'approval-requested' && tool.pendingActionId && tool.toolCallId) {
+          list.push({ toolCallId: tool.toolCallId, pendingActionId: tool.pendingActionId });
+        }
+      }
+    }
+    return list;
+  }, [messages]);
+  /** Rows already asked for, by pending-action id: each row is read once per mount. */
+  const rowReadRef = React.useRef(new Set<string>());
+  // Unmount guard. Not a per-run flag: the effect below re-runs whenever a new
+  // message arrives, and a read already in flight must still land then.
+  const mountedRef = React.useRef(true);
+  React.useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  // Re-running is cheap and safe: a card whose row was already asked for is
+  // skipped, so a new `headers` object or a streamed message re-reads nothing.
+  React.useEffect(() => {
+    const unread: Array<{ toolCallId: string; pendingActionId: string }> = [];
+    for (const card of awaiting) {
+      if (rowReadRef.current.has(card.pendingActionId)) continue;
+      rowReadRef.current.add(card.pendingActionId);
+      unread.push(card);
+    }
+    if (unread.length === 0) return;
+    void settleCards(unread);
+
+    function settle(toolCallId: string, row: RestoredRow | null) {
+      if (!mountedRef.current || !row) return;
+      const settled = settledDecisionOf(row);
+      if (!settled) return;
+      // Never over a decision made on this card meanwhile: the press wins.
+      setDecisions((prev) => (toolCallId in prev ? prev : { ...prev, [toolCallId]: settled }));
+    }
+
+    async function settleCards(cards: Array<{ toolCallId: string; pendingActionId: string }>) {
+      const [first, ...rest] = cards;
+      const firstRow = await readRow(first.pendingActionId);
+      settle(first.toolCallId, firstRow);
+      if (rest.length === 0) return;
+      const conversationId = firstRow?.conversation_id;
+      const listed = conversationId ? await readConversationRows(conversationId) : null;
+      await Promise.all(
+        rest.map(async ({ toolCallId, pendingActionId }) => {
+          settle(toolCallId, listed?.get(pendingActionId) ?? (await readRow(pendingActionId)));
+        }),
+      );
+    }
+
+    async function getJson(url: string): Promise<Record<string, unknown> | null> {
+      try {
+        const doFetch = apiFetch ?? fetch;
+        const response = await doFetch(url, {
+          method: 'GET',
+          credentials: 'include',
+          headers: buildHeaders(headers, false),
+        });
+        if (!response.ok) return null;
+        return await parseJson(response);
+      } catch {
+        // No answer (offline, no AI service): the card keeps its buttons, as
+        // before; a press still meets the lapse `409` and draws Expired.
+        return null;
+      }
+    }
+
+    async function readRow(pendingActionId: string) {
+      return readPendingActionRow(
+        await getJson(`${base}/pending-actions/${encodeURIComponent(pendingActionId)}`),
+      );
+    }
+
+    async function readConversationRows(conversationId: string) {
+      return readPendingActionRows(
+        await getJson(`${base}/pending-actions?conversationId=${encodeURIComponent(conversationId)}`),
+      );
+    }
+  }, [awaiting, base, headers, apiFetch]);
+
   const decide = React.useCallback(
     async (toolCallId: string, approved: boolean, reason?: string) => {
       const entry = idMap.get(toolCallId);
@@ -224,7 +335,7 @@ export function useHitlInChat(options: UseHitlInChatOptions): UseHitlInChatRetur
       const decision = approved ? 'approved' : 'rejected';
       setDecision(toolCallId, {
         state: 'pending',
-        message: approved ? 'Approving…' : 'Rejecting…',
+        message: approved ? APPROVING_MESSAGE : 'Rejecting…',
         decision,
       });
       inflightRef.current += 1;
@@ -243,6 +354,19 @@ export function useHitlInChat(options: UseHitlInChatOptions): UseHitlInChatRetur
         });
         const payload = (await parseJson(response)) ?? {};
         if (!response.ok) {
+          // The item lapsed before this decision reached it (objectstack#34255):
+          // nobody rejected it and nothing was written, so the card draws
+          // "Expired" in place of the conflict error. No continuation turn —
+          // there is no decision to report to the model.
+          if (isPendingActionLapsedConflict(response.status, payload)) {
+            setDecision(toolCallId, { state: 'expired', decision });
+            onDecided?.(toolCallId, {
+              id,
+              status: 'failed',
+              error: PENDING_ACTION_LAPSED_REASON,
+            } as ApproveOutcome);
+            return;
+          }
           const message =
             typeof payload.error === 'string'
               ? payload.error
@@ -268,7 +392,7 @@ export function useHitlInChat(options: UseHitlInChatOptions): UseHitlInChatRetur
         if (status === 'executed') {
           setDecision(toolCallId, {
             state: 'success',
-            message: 'Approved — action executed.',
+            message: EXECUTED_MESSAGE,
             decision,
             result: payload.result,
           });
@@ -276,7 +400,7 @@ export function useHitlInChat(options: UseHitlInChatOptions): UseHitlInChatRetur
         } else if (status === 'rejected') {
           setDecision(toolCallId, {
             state: 'success',
-            message: reason ? `Rejected: ${reason}` : 'Rejected.',
+            message: rejectedMessage(reason),
             decision,
           });
           succeeded = true;
@@ -288,7 +412,7 @@ export function useHitlInChat(options: UseHitlInChatOptions): UseHitlInChatRetur
           // the action ran.
           setDecision(toolCallId, { state: 'held', decision: 'approved', result: payload.result });
         } else if (status === 'failed') {
-          const errMsg = (payload.error as string) ?? 'Action approved but execution failed.';
+          const errMsg = (payload.error as string) ?? EXECUTION_FAILED_MESSAGE;
           setDecision(toolCallId, { state: 'error', message: errMsg, decision });
         } else {
           setDecision(toolCallId, { state: 'success', message: `Status: ${status}`, decision });
@@ -334,6 +458,123 @@ export function useHitlInChat(options: UseHitlInChatOptions): UseHitlInChatRetur
   );
 
   return { decisions, decide, isDeciding };
+}
+
+/**
+ * The wording a decision draws, shared by the press path above and by a
+ * restored card, so a card that settled elsewhere reads exactly as it would
+ * after its own press.
+ */
+const EXECUTED_MESSAGE = 'Approved — action executed.';
+const EXECUTION_FAILED_MESSAGE = 'Action approved but execution failed.';
+const APPROVING_MESSAGE = 'Approving…';
+function rejectedMessage(reason: string | undefined): string {
+  return reason ? `Rejected: ${reason}` : 'Rejected.';
+}
+
+/** The fields of a pending-action row a restored card reads. */
+type RestoredRow = Pick<
+  PendingActionRow,
+  'status' | 'rejection_reason' | 'decided_by' | 'result' | 'error' | 'conversation_id'
+> &
+  Partial<Pick<PendingActionRow, 'id'>>;
+
+/**
+ * The inner value of an answer: the bare value, or the `{ success, data }`
+ * envelope around it (`@objectstack/client` reads both).
+ */
+function unwrapEnvelope(body: Record<string, unknown>): Record<string, unknown> {
+  return typeof body.success === 'boolean' && body.data && typeof body.data === 'object'
+    ? (body.data as Record<string, unknown>)
+    : body;
+}
+
+/** A row is an object with a string `status`; anything else is not one. */
+function asRow(value: unknown): RestoredRow | null {
+  if (!value || typeof value !== 'object') return null;
+  if (typeof (value as { status?: unknown }).status !== 'string') return null;
+  return value as RestoredRow;
+}
+
+/**
+ * The row out of a `GET …/pending-actions/:id` answer, bare or enveloped.
+ * Anything without a string `status` is not a row, and the card is left as it
+ * is.
+ */
+function readPendingActionRow(body: Record<string, unknown> | null): RestoredRow | null {
+  if (!body) return null;
+  return asRow(unwrapEnvelope(body));
+}
+
+/**
+ * The rows of a `GET …/pending-actions?conversationId=` answer
+ * (`{ items, total }`, bare or enveloped), by id. `null` when the answer holds
+ * no item list, so every card falls back to its own read.
+ */
+function readPendingActionRows(
+  body: Record<string, unknown> | null,
+): Map<string, RestoredRow> | null {
+  if (!body) return null;
+  const items = unwrapEnvelope(body).items;
+  if (!Array.isArray(items)) return null;
+  const rows = new Map<string, RestoredRow>();
+  for (const item of items) {
+    const row = asRow(item);
+    if (row && typeof row.id === 'string') rows.set(row.id, row);
+  }
+  return rows;
+}
+
+/**
+ * A row's `result` is stored serialised (`PendingActionRow.result`); the card
+ * reads the value the approve answer carries, so decode it back. A stored
+ * string that is not JSON is that string.
+ */
+function storedResultOf(result: string | undefined): unknown {
+  if (result === undefined) return undefined;
+  try {
+    return JSON.parse(result);
+  } catch {
+    return result;
+  }
+}
+
+/**
+ * What a restored card shows for a row that has already settled, or
+ * `undefined` to leave its buttons (the row is still `pending`, or its status
+ * is not one this card knows).
+ *
+ *  - lapsed (nobody decided in time, or the proposer lost access) → `expired`,
+ *    the state a press on it would reach through the lapse `409`;
+ *  - rejected by a person (a decider is recorded) → the rejection, drawn as
+ *    the card draws one made in this session;
+ *  - `executed`, `held`, `failed` → the state and wording the press path draws
+ *    for the same approve outcome;
+ *  - `approved` (the approval was taken and no outcome is recorded yet) → the
+ *    state the card holds between an Approve press and its answer, so the
+ *    card never claims a write that is not recorded.
+ */
+function settledDecisionOf(row: RestoredRow): ToolDecisionState | undefined {
+  if (isLapsedPendingAction(row)) return { state: 'expired' };
+  switch (row.status) {
+    case 'rejected':
+      return { state: 'success', message: rejectedMessage(row.rejection_reason), decision: 'rejected' };
+    case 'executed':
+      return {
+        state: 'success',
+        message: EXECUTED_MESSAGE,
+        decision: 'approved',
+        result: storedResultOf(row.result),
+      };
+    case 'held':
+      return { state: 'held', decision: 'approved', result: storedResultOf(row.result) };
+    case 'failed':
+      return { state: 'error', message: row.error ?? EXECUTION_FAILED_MESSAGE, decision: 'approved' };
+    case 'approved':
+      return { state: 'pending', message: APPROVING_MESSAGE, decision: 'approved' };
+    default:
+      return undefined;
+  }
 }
 
 /**

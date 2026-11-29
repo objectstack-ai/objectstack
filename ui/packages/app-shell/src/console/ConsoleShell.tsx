@@ -59,6 +59,7 @@ import { ReadRateBanner } from '../layout/ReadRateBanner.js';
 import { StorageUsageBanner } from '../layout/StorageUsageBanner.js';
 import { ChromeBannerSlot } from '../layout/chromeBannerHost.js';
 import { getRuntimeConfig } from '../runtime-config.js';
+import { CONFIGURED_SERVER_ORIGIN } from './configuredServerOrigin.js';
 
 // The console's every pre-React / pre-auth gate (Suspense fallback, adapter
 // not ready, org/auth loading) renders this. It used to be a bare, unbranded
@@ -275,9 +276,13 @@ export function ConnectedShell({ children }: { children: ReactNode }) {
 // X-Tenant-ID / Accept-Language headers as the native adapter channel, so a
 // cookie whose HMAC signature rotated (e.g. dev-server restart) no longer
 // strands them on 401. `sameOriginOnly` keeps the bearer token off any
-// third-party host a request may name, and
+// third-party host a request may name; the configured server's own origin
+// (`trustedOrigin`, from the build-time `VITE_SERVER_URL`) gets it like the
+// page's, and
 // withSettleSignal keeps these requests visible to the ADR-0054 C5 idle probe.
-const apiProviderFetch = withSettleSignal(createAuthenticatedFetch({ sameOriginOnly: true }));
+const apiProviderFetch = withSettleSignal(
+  createAuthenticatedFetch({ sameOriginOnly: true, trustedOrigin: CONFIGURED_SERVER_ORIGIN }),
+);
 
 function ConnectedShellInner({ children }: { children: ReactNode }) {
   const adapter = useAdapter();

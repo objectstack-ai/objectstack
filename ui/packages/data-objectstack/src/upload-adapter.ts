@@ -16,6 +16,7 @@
  * data adapter.
  */
 import type { API, UploadAdapter, UploadOptions } from '@object-ui/types';
+import { TRANSIENT_STATUS } from '@object-ui/types';
 
 export interface ObjectStackUploadAdapterOptions {
   /**
@@ -121,8 +122,10 @@ export function createObjectStackUploadAdapter(
       });
       if (!presignRes.ok) {
         const text = await presignRes.text().catch(() => '');
-        throw new Error(
+        throw refusalOf(
           `Presigned upload request failed (${presignRes.status}): ${text || presignRes.statusText}`,
+          presignRes.status,
+          text,
         );
       }
       const presignBody = await presignRes.json();
@@ -156,16 +159,10 @@ export function createObjectStackUploadAdapter(
         // The server's refusal code and status ride on the error, so a caller
         // maps a refused attach (`ATTACHMENT_PARENT_ACCESS`, `FILES_DISABLED`,
         // `PERMISSION_DENIED`…) without parsing the message.
-        let code: string | undefined;
-        try {
-          const parsed = JSON.parse(text);
-          if (typeof parsed?.error?.code === 'string') code = parsed.error.code;
-        } catch {
-          // Not the declared envelope — the message keeps the raw text.
-        }
-        throw Object.assign(
-          new Error(`Upload completion failed (${completeRes.status}): ${text || completeRes.statusText}`),
-          { status: completeRes.status, ...(code ? { code } : {}) },
+        throw refusalOf(
+          `Upload completion failed (${completeRes.status}): ${text || completeRes.statusText}`,
+          completeRes.status,
+          text,
         );
       }
       const completeBody = opts.attachTo ? await completeRes.json().catch(() => null) : null;
@@ -188,6 +185,22 @@ export function createObjectStackUploadAdapter(
   };
 }
 
+/**
+ * The error a refused storage request throws: the message as given, the HTTP
+ * `status`, and the server's error `code` when the answer was the declared
+ * envelope.
+ */
+function refusalOf(message: string, status: number, text: string): Error & { status: number; code?: string } {
+  let code: string | undefined;
+  try {
+    const parsed = JSON.parse(text);
+    if (typeof parsed?.error?.code === 'string') code = parsed.error.code;
+  } catch {
+    // Not the declared envelope — the message keeps the raw text.
+  }
+  return Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
+}
+
 interface UploadFetchOptions extends UploadOptions {
   method: string;
   headers?: Record<string, string>;
@@ -195,7 +208,9 @@ interface UploadFetchOptions extends UploadOptions {
 
 /**
  * Internal helper — performs a single PUT/POST with progress reporting,
- * exponential-backoff retry, and abort propagation.
+ * exponential-backoff retry of a transient failure, and abort propagation.
+ * A refusal throws `refusalOf`'s error on both paths, so it carries the
+ * status and, when the answer was the declared envelope, the server's code.
  */
 async function uploadWithProgress(
   fetchFn: typeof fetch,
@@ -221,12 +236,22 @@ async function uploadWithProgress(
           headers: options.headers,
           signal: options.signal,
         });
-        if (!res.ok) throw new Error(`Upload failed with status ${res.status}`);
+        if (!res.ok) {
+          const text = await res.text().catch(() => '');
+          throw refusalOf(`Upload failed with status ${res.status}`, res.status, text);
+        }
         options.onProgress?.(1);
       }
       return;
     } catch (err) {
       if ((err as DOMException)?.name === 'AbortError') throw err;
+      // A refusal with an HTTP answer is retried only when the answer means
+      // "not now" (`TRANSIENT_STATUS`, the one definition `@object-ui/types`
+      // keeps); a definitive refusal (403 expired signature, 413 too large)
+      // cannot succeed on a resend of the same bytes. A failure with no HTTP
+      // answer (network error) is retried.
+      const status = (err as { status?: unknown })?.status;
+      if (typeof status === 'number' && !TRANSIENT_STATUS.has(status)) throw err;
       if (attempt >= maxRetries) throw err;
       const delay = baseDelay * Math.pow(2, attempt);
       attempt++;
@@ -250,7 +275,7 @@ function xhrUpload(url: string, body: Blob, options: UploadFetchOptions): Promis
         options.onProgress?.(1);
         resolve();
       } else {
-        reject(new Error(`Upload failed with status ${xhr.status}`));
+        reject(refusalOf(`Upload failed with status ${xhr.status}`, xhr.status, xhr.responseText ?? ''));
       }
     };
     xhr.onerror = () => reject(new Error('Network error during upload'));

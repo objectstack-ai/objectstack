@@ -141,7 +141,7 @@ describe('新建对象 joins the package’s one app menu (objectstack#36748)', 
     srv.appSave = () => Promise.reject(Object.assign(new Error('conflict'), { status: 409, code: 'METADATA_CONFLICT' }));
     await createObject('Visit');
     await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(
-        expect.stringMatching(/^“Visit” was created, but it could not be added to the menu of “Visits”: The app has unpublished changes in Studio\. /),
+        expect.stringMatching(/^“Visit” was created, but it could not be added to the menu of “Visits”: The app has unpublished changes in App Studio\. /),
       ));
     expect(srv.calls).toEqual(['save object draft', 'publish object', 'save app draft']);
     // The object is created all the same: the list opens it.

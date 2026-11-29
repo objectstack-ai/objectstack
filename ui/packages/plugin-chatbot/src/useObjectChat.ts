@@ -12,7 +12,7 @@ import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport } from 'ai';
 import { generateUniqueId } from './utils';
 import { emitAiUsageRefresh } from './aiUsageEvents';
-import { storedAnswerParts, uiMessagesToChatMessages } from './mapMessages';
+import { assignTurnIds, storedAnswerParts, uiMessagesToChatMessages } from './mapMessages';
 import { toRuntimeRole, toRuntimeTimestamp } from './chatMessageAdapter';
 import type { SeamChatMessage, SeamToolInvocation } from './chatMessageAdapter';
 
@@ -516,8 +516,9 @@ const warnedApprovalWithoutEnvelope = new Set<string>();
  * whether that is a producer bug worth telling the author about.
  *
  * ⛔ It is NOT, when the invocation carries a `pendingActionId`: an ObjectStack
- * HITL approval is carried by that id and by the `{ status: 'pending_approval' }`
- * tool result, never by the chat runtime's own envelope, and
+ * HITL approval is carried by that id and by the pending tool result
+ * (`pending_confirmation`, or `pending_approval` in a stored conversation, both
+ * read by `detectPendingApproval`), never by the chat runtime's own envelope, and
  * `mapMessages.extractToolInvocations` RE-PROMOTES the state from that same
  * result on the way back out. So the approval card survives the round trip
  * through the derived arm, and there is nothing to report.
@@ -812,6 +813,18 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
     [],
   );
 
+  // The turn each restored message was stored under, by the id it enters the
+  // store with, read once on first render like `aiInitialMessages` (a state
+  // initializer, so a discarded memo can never re-read a later prop). A message
+  // with no `turnId` maps to null, never to its own id: a restored id is the
+  // store row's.
+  const [restoredTurnIds] = useState(
+    () =>
+      new Map<string, string | null>(
+        (initialMessages ?? []).map((msg, idx) => [msg.id || `msg-${idx}`, msg.turnId ?? null]),
+      ),
+  );
+
   // ADR-0028: the AI SDK caches the transport from the first render, so a
   // mid-session model switch in the picker would never reach the static
   // `body.model` below. Keep the live model in a ref and inject it per-send in
@@ -1038,9 +1051,16 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
   // nothing downstream rebuilt a message. There is no assertion here now: the
   // mapper's output IS an `ObjectChatMessage`, so the compiler checks the
   // assignment instead of being told to stop looking.
-  const apiMessages: ObjectChatMessage[] = uiMessagesToChatMessages(aiMessages, {
-    isStreaming: isLoading,
-  }).map((m, idx) => ({
+  //
+  // Each message is stamped with its turn (`assignTurnIds`): a restored one
+  // with the turn id its history carried, a live one from the user message
+  // that started its turn.
+  const apiMessages: ObjectChatMessage[] = assignTurnIds(
+    uiMessagesToChatMessages(aiMessages, {
+      isStreaming: isLoading,
+    }),
+    restoredTurnIds,
+  ).map((m, idx) => ({
     ...m,
     metadata: (aiMessages[idx] as any)?.metadata,
   }));

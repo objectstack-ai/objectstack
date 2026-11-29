@@ -80,6 +80,10 @@ import {
   labelNames,
   markerMatches,
   readSignatureLine,
+  SEAT_MARK_SOURCE,
+  seatIdOf,
+  seatMark,
+  seatTitleAccount,
   seatIntakeKeys,
 } from './check-half-states.mjs';
 import { ghApi, readAllPages } from './gh-pages.mjs';
@@ -109,8 +113,9 @@ export const LIFECYCLE_PHRASES = Object.freeze([
   '`round-open.mjs`',
 ]);
 /** The round length as that line spells it; the self-test reads the NUMBER out of it, so a changed figure is red. */
-export const ROUND_RULE = /一轮 (\d+) 分钟/g;
-export const roundMinutesOfRule = (text) => [...text.matchAll(ROUND_RULE)].map((m) => Number(m[1]));
+export const ROUND_RULE = /一轮 (\d+) 分钟/u;
+/** Stateless: the export carries no `g`, so an importer's `.test()` keeps no `lastIndex`; the scan takes a local global copy. */
+export const roundMinutesOfRule = (text) => [...text.matchAll(new RegExp(ROUND_RULE.source, 'gu'))].map((m) => Number(m[1]));
 
 /** The legs this file cannot read, printed under every run. */
 export const UNREAD_LEGS = Object.freeze([
@@ -125,18 +130,23 @@ export const UNREAD_LEGS = Object.freeze([
 // The pure core
 // ---------------------------------------------------------------------------
 
-/** `LANE#N`: an executing seat — `repo:NAME#N`, `epic:#N#k` or a retired `domain:LANE#N`. `null` otherwise. Pure. */
+/**
+ * `LANE#N`: an executing seat — `repo:NAME#N`, `epic:#N#k` or a retired `domain:LANE#N` — or the same lane with the
+ * second seat mark, `LANE@ACCOUNT`, a seat named by its account (`seat` is then `@account`). `null` otherwise. Pure.
+ */
 export function parseSeat(text) {
   const v = String(text ?? '').trim().toLowerCase();
-  const m = /^(repo:[a-z0-9][a-z0-9._-]*|epic:#[1-9][0-9]*|domain:[a-z][a-z0-9-]*)#([1-9][0-9]*)$/u.exec(v);
-  return m ? { lane: m[1], seat: Number(m[2]), name: `${m[1]}#${m[2]}` } : null;
+  const m = new RegExp(`^(repo:[a-z0-9][a-z0-9._-]*|epic:#[1-9][0-9]*|domain:[a-z][a-z0-9-]*)(${SEAT_MARK_SOURCE})$`, 'u').exec(v);
+  return m ? { lane: m[1], seat: seatMark(m[2]), name: `${m[1]}${m[2]}` } : null;
 }
 
-/** The seat a `[PM seat] …` title names — `LANE · seat N`, `LANE#N`, or bare `LANE` for seat 1. Pure. */
+/** The seat a `[PM seat] …` title names — `LANE@ACCOUNT`, `LANE · seat N`, `LANE#N`, or bare `LANE` for seat 1. Pure. */
 export function seatOfPostTitle(title) {
   const m = /^\[PM seat\]\s*(.*?)\s*—/u.exec(String(title ?? ''));
   if (!m) return null;
   const half = m[1].trim();
+  const named = seatTitleAccount(half);
+  if (named) return `${named.lane.toLowerCase()}${named.mark}`;
   const numbered = /^(\S+?)\s*·\s*seat\s+([1-9][0-9]*)\b/iu.exec(half);
   if (numbered) return `${numbered[1].toLowerCase()}#${numbered[2]}`;
   const hashed = /^(\S+?)#([1-9][0-9]*)(?:\s|$)/u.exec(half);
@@ -161,13 +171,13 @@ const stampOf = (row) => {
   return Number.isFinite(ms) ? ms : null;
 };
 
-/** The seat a claim declares: its `Seat:` line, else its signature's `LANE#N`; `null` when neither reads. Pure. */
+/** The seat a claim declares: its `Seat:` line, else its signature's `LANE#N` or `LANE@ACCOUNT`; `null` when neither reads. Pure. */
 export function claimSeat(body) {
   const text = String(body ?? '');
-  const keyed = /^[ \t]*(?:[-*+][ \t]+)?>?[ \t]*(?:\*\*)?`?Seat`?(?:\*\*)?[ \t]*:[ \t]*`?((?:repo:[A-Za-z0-9._-]+|epic:#[1-9][0-9]*|domain:[a-z0-9_-]+)#[1-9][0-9]*)/imu.exec(text);
+  const keyed = new RegExp(`^[ \\t]*(?:[-*+][ \\t]+)?>?[ \\t]*(?:\\*\\*)?\`?Seat\`?(?:\\*\\*)?[ \\t]*:[ \\t]*\`?((?:repo:[A-Za-z0-9._-]+|epic:#[1-9][0-9]*|domain:[a-z0-9_-]+)${SEAT_MARK_SOURCE})`, 'imu').exec(text);
   if (keyed) return keyed[1].toLowerCase();
   const sig = readSignatureLine(text);
-  return sig ? `${sig.lane}#${sig.seat}`.toLowerCase() : null;
+  return sig ? seatIdOf(sig.lane, sig.seat).toLowerCase() : null;
 }
 
 /** The session a comment speaks for: a `Session:` line, else its signature's, else the first session id; or null. */
@@ -192,7 +202,7 @@ export function postReadings(rows, seatName, own = new Set()) {
   for (const row of list) {
     if (row === brief || !after(row)) continue;
     const sig = readSignatureLine(String(row?.body ?? ''));
-    if (!sig || `${sig.lane}#${sig.seat}`.toLowerCase() !== seatName || own.has(sig.session)) continue;
+    if (!sig || seatIdOf(sig.lane, sig.seat).toLowerCase() !== seatName || own.has(sig.session)) continue;
     if (marker === null || (stampOf(row) ?? 0) >= (stampOf(marker) ?? 0)) marker = row;
   }
   return { brief, marker };
@@ -406,7 +416,7 @@ export function renderText(r, v, { seat, repo, roundMinutes }) {
   L.push(`  3. open cards (intake ${r.readings.keys.length > 0 ? r.readings.keys.join(', ') : 'none'} for unclaimed pushes): newest claim of this seat by another session ${r.readings.claim ? `#${r.readings.claim.number} comment ${r.readings.claim.row.id} · ${at(stampOf(r.readings.claim.row))}` : 'none inside the window'}; push ${r.readings.push ? `#${r.readings.push.number} · ${at(r.readings.push.at)} · ${r.readings.push.session ?? 'no Claude-Session trailer'}` : 'none inside the window'}`);
   L.push(`  4. first closed card with this seat's claim: ${r.readings.closed ? `#${r.readings.closed.number} · ${r.readings.closed.session ?? 'no session read'} · last trace ${at(r.readings.closed.at)}` : 'none inside the window'}`);
   for (const a of v.yields) L.push(`  ⛔ reading ${a.reading} · ${a.where} · ${at(a.at)} · ${a.session ?? 'session unread'} — ${a.what}`);
-  if (v.exit === EXIT_YIELD) L.push("  Exit before any write: another session sits this seat. Re-run next fire; a brief it writes releases the seat at once. A session the seat knows as its own — a lease-table area session, its PM session seen from an area, a dev's remote session — is cleared with --own, never by ignoring this line; a push with no Claude-Session trailer reads foreign the same way.");
+  if (v.exit === EXIT_YIELD) L.push("  Exit before any write: another session sits this seat. Re-run next fire; a brief it writes releases the seat at once. A session the seat knows as its own — a lease-table area session, its PM session seen from an area, a dev's remote session — is cleared with --own, never by ignoring this line. --own takes session ids, so it cannot clear a push with no Claude-Session trailer (a platform merge of main): that push reads foreign until it is a round old.");
   for (const g of r.gaps) L.push(`  gap: ${g}`);
   L.push(`  Own sessions: ${[...r.own].join(', ')}. Reads: ${r.reads.threads} card thread(s), ${r.reads.commits} head commit(s).`);
   L.push('  Not read here (the seat reads these itself):');
@@ -470,7 +480,7 @@ export function fixtureGet(fixture, repo) {
 const USAGE = [
   'round-open — the round-open mutex at fire start, before the first write (read-only).',
   '',
-  '  node scripts/pm/round-open.mjs --seat LANE#N --session SESSION [--own SESSION,…] [--post N]',
+  '  node scripts/pm/round-open.mjs --seat LANE#N|LANE@ACCOUNT --session SESSION [--own SESSION,…] [--post N]',
   '                                 [--intake area:NAME,epic:#N] [--round-minutes N] [--repo OWNER/NAME]',
   '                                 [--json] [--fixture FILE] [--now ISO]',
   '  node scripts/pm/round-open.mjs --self-test',
@@ -499,7 +509,7 @@ export function parseArgs(argv) {
     } else if (flag === '--seat') {
       const v = take();
       opts.seat = parseSeat(v);
-      if (!opts.seat) return { error: `--seat must be an executing seat, repo:NAME#N or epic:#N#k (the director and the review chains hold no round mutex), got \`${v}\`` };
+      if (!opts.seat) return { error: `--seat must be an executing seat, repo:NAME#N or epic:#N#k, or either lane with @ACCOUNT in place of the number (the director and the review chains hold no round mutex), got \`${v}\`` };
     } else if (flag === '--session') {
       const v = String(take() ?? '');
       if (!SESSION_ONLY.test(v)) return { error: `--session must be ONE session id, got \`${v}\`` };
@@ -577,12 +587,13 @@ export function main(argv, deps = {}) {
 // ---------------------------------------------------------------------------
 
 const SELF_TEST_BATTERIES = Object.freeze({
-  'the rule text: every phrase this file is built from is in the file that writes it': 3,
-  'readings 1 and 2: the newest stand-down brief, the newest seat-signed comment after it': 7,
-  'reading 3: the newest claim of this seat by another session, and a push on a lane branch': 10,
+  // 3 → 4 (#35237 item 21c): the exported ROUND_RULE is stateless — no `g`, so repeated `.test()` answers the same.
+  'the rule text: every phrase this file is built from is in the file that writes it': 4,
+  'readings 1 and 2: the newest stand-down brief, the newest seat-signed comment after it': 10,
+  'reading 3: the newest claim of this seat by another session, and a push on a lane branch': 12,
   'reading 4: the first closed lane card with a claim of this seat, timed by its session': 4,
-  'the verdict: foreign, un-clocked-out and under a round yields; own, clocked-out or older does not; a gap is never clear': 7,
-  'the CLI: usage, exits and the footer': 7,
+  'the verdict: foreign, un-clocked-out and under a round yields; own, clocked-out or older does not; a gap is never clear': 8,
+  'the CLI: usage, exits and the footer': 8,
 });
 const SELF_TEST_BATTERY_FLOOR = 6;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
@@ -647,6 +658,7 @@ export function selfTest() {
     t('every reading this file takes is a phrase of seat-lifecycle.md 〈开轮互斥〉, the pointer included', LIFECYCLE_PHRASES.filter((p) => !lifecycle.includes(p)), []);
     t("⭐ one round's length is the number seat-lifecycle.md spells once, on its round rule line, and ROUND_MINUTES is that number", roundMinutesOfRule(lifecycle), [ROUND_MINUTES]);
     t('…and the reading follows the text: another figure on that line reads as that figure (so the pin above goes red), a line without the spelling reads none', [roundMinutesOfRule(lifecycle.replace(`一轮 ${ROUND_MINUTES} 分钟`, '一轮 45 分钟')), roundMinutesOfRule('未满一轮 ⇒ 自退(一轮约一小时)')], [[45], []]);
+    t('⛔ the exported ROUND_RULE carries no `g` or `y`: an importer\'s repeated `.test()` keeps no `lastIndex`, and the scan above still reads every figure', [ROUND_RULE.global || ROUND_RULE.sticky, [1, 2, 3].map(() => ROUND_RULE.test('一轮 60 分钟')), roundMinutesOfRule('一轮 60 分钟;一轮 45 分钟')], [false, [true, true, true], [60, 45]]);
   }
 
   battery('readings 1 and 2: the newest stand-down brief, the newest seat-signed comment after it');
@@ -664,12 +676,20 @@ export function selfTest() {
     t('⭐ a seat-signed comment after the brief is reading 2, whatever its headline', postReadings([BRIEF, late], 'repo:objectstack#8').marker?.id, late.id);
     t('N1 — an OWN comment newer than another session\'s marker does not hide it: reading 2 is the newest by a session outside own', postReadings([BRIEF, late, c(`${sig(ME)}\n\nSeat audit`, 10)], 'repo:objectstack#8', new Set([ME])).marker?.id, late.id);
     t('the seat a post title names: `LANE · seat N`, `LANE#N`, bare LANE for seat 1', [seatOfPostTitle(POST.title), seatOfPostTitle('[PM seat] repo:cloud#1 — 🟢 os-warren'), seatOfPostTitle('[PM seat] review — ⏳ vacant'), seatOfPostTitle('not a post')], ['repo:objectstack#8', 'repo:cloud#1', 'review#1', null]);
+    // The second seat mark (ruling record 7249169754): `LANE@ACCOUNT`. A seat is its lane AND its mark.
+    const ASEAT = 'repo:objectstack@os-mickey';
+    t('⭐ both seat marks read: `--seat LANE@ACCOUNT` names the seat by its account, lower-cased, and a `LANE@ACCOUNT` post title names that seat — ⛔ never seat 1, while a board suffix after a space still does', [parseSeat('Repo:ObjectStack@OS-Mickey'), parseSeat('epic:#35205@os-mickey')?.name, parseSeat('repo:objectstack#8')?.seat, parseSeat('repo:objectstack@'), parseSeat('review@os-mickey'), seatOfPostTitle('[PM seat] repo:objectstack@OS-Mickey — 🟢 os-mickey · area:fleet'), seatOfPostTitle('[PM seat] domain:ui @ objectui — 🟢 os-b')], [{ lane: 'repo:objectstack', seat: '@os-mickey', name: ASEAT }, 'epic:#35205@os-mickey', 8, null, null, ASEAT, 'domain:ui#1']);
+    const amark = c(`${sig(OTHER, ASEAT)}\n\n## Seated`, 30);
+    t('⭐ reading 2 by lane AND account: the account seat reads its own signed comment; ⛔ account X\'s seat does not read account Y\'s, and seat 8 does not read either', [postReadings([BRIEF, amark], ASEAT).marker?.id, postReadings([BRIEF, amark], 'repo:objectstack@os-other').marker, postReadings([BRIEF, amark], 'repo:objectstack#8').marker, postReadings([BRIEF, c(`${sig(OTHER, ASEAT, 'os-other')}\n\n## Seated`, 20)], ASEAT).marker], [amark.id, null, null, null]);
+    t('⭐ CONTROL — a `#8` comment keeps reading as seat 8\'s: ⛔ not as the account seat of the login that signed it', [postReadings([BRIEF, late], 'repo:objectstack#8').marker?.id, postReadings([BRIEF, late], ASEAT).marker], [late.id, null]);
   }
 
   battery('reading 3: the newest claim of this seat by another session, and a push on a lane branch');
   {
     t('a claim\'s seat is its `Seat:` line, else its signature; its session the `Session:` line, else the signature', [claimSeat(claim(OTHER, 5).body), claimSeat(`${sig(OTHER, 'epic:#35205#1')}\n\nClaim: x`), claimSeat('Claim: x'), commentSession(`${sig(OTHER)}\n\nClaim: x`)], ['repo:objectstack#8', 'epic:#35205#1', null, OTHER]);
+    t('a claim\'s seat reads with either mark, from the `Seat:` line or the signature, lower-cased', [claimSeat(claim(OTHER, 5, 'repo:objectstack@os-mickey').body), claimSeat('Claim: x\nSeat: `epic:#35205@OS-Mickey`'), claimSeat(`${sig(OTHER, 'epic:#35205@os-mickey')}\n\nClaim: x`), claimSeat('Claim: x\nSeat: `repo:objectstack#8`')], ['repo:objectstack@os-mickey', 'epic:#35205@os-mickey', 'epic:#35205@os-mickey', 'repo:objectstack#8']);
     const own = new Set([ME]);
+    t('⭐ CONTROL — reading 3 by lane AND mark: a `#8` claim by another session is seat 8\'s activity and ⛔ not the account seat\'s; the account seat\'s claim is its own and ⛔ not seat 8\'s nor another account\'s', [claimReadings([claim(OTHER, 30)], 'repo:objectstack#8', own).foreign?.created_at, claimReadings([claim(OTHER, 30)], 'repo:objectstack@os-mickey', own).foreign ?? null, claimReadings([claim(OTHER, 20, 'repo:objectstack@os-mickey')], 'repo:objectstack@os-mickey', own).foreign?.created_at, claimReadings([claim(OTHER, 20, 'repo:objectstack@os-mickey')], 'repo:objectstack#8', own).foreign ?? null, claimReadings([claim(OTHER, 20, 'repo:objectstack@os-mickey')], 'repo:objectstack@os-other', own).foreign ?? null], [ago(30), null, ago(20), null, null]);
     const cr = claimReadings([claim(OTHER, 30), claim(ME, 10), claim(OTHER, 5, 'repo:objectstack#3')], 'repo:objectstack#8', own);
     t('⭐ the newest claim of THIS seat by ANOTHER session — the own session\'s and another seat\'s are not it', cr.foreign?.created_at, ago(30));
     const live = card(['pm:dispatched', 'area:fleet'], 20);
@@ -722,6 +742,7 @@ export function selfTest() {
     t('a foreign activity older than one round does not yield', mutexVerdict({ activities: [A(61, OTHER)], own, nowMs: NOW }).exit, EXIT_CLEAR);
     t('⭐ the own session and an --own session (a lease-table area session) never yield', mutexVerdict({ activities: [A(5, ME), A(5, AREA, '2')], own, nowMs: NOW }).exit, EXIT_CLEAR);
     t('⛔ an activity whose session could not be read is FOREIGN — the conservative side of a mutex', mutexVerdict({ activities: [A(5, null, '3 push')], own, nowMs: NOW }).exit, EXIT_YIELD);
+    t('⛔ …and --own cannot clear it: it takes session ids, and a push with no trailer carries none — every session named --own still YIELDs', mutexVerdict({ activities: [A(5, null, '3 push')], own: new Set([ME, AREA, OTHER]), nowMs: NOW }).exit, EXIT_YIELD);
     t('⛔ a gap with nothing foreign is INCOMPLETE (4), never clear; a yield is printed over a gap', [mutexVerdict({ activities: [], own, nowMs: NOW, gaps: ['x'] }).exit, mutexVerdict({ activities: [A(5, OTHER)], own, nowMs: NOW, gaps: ['x'] }).exit], [EXIT_INCOMPLETE, EXIT_YIELD]);
     const dark = card(['pm:dispatched', 'area:fleet'], 10);
     const r = run({ issues: [POST, dark], comments: { 37865: [], [dark.number]: null }, headsDown: true, listingDown: ['closed'] });
@@ -738,6 +759,7 @@ export function selfTest() {
     t('⭐ a live-shaped yield exits 5 and names the reading, the card and the session', [yieldRun.code, yieldRun.out.includes('YIELD'), yieldRun.out.includes(`reading 3 · #${busy.number}`), yieldRun.out.includes(OTHER)], [EXIT_YIELD, true, true, true]);
     const ownRun = quiet(main)(['--seat', 'repo:objectstack#8', '--session', ME, '--own', OTHER], { get: fixtureGet(fx, REPO), lsRemote: () => ({ ok: true, value: [] }), nowMs: NOW });
     t('the same board with that session named --own is CLEAR (0)', [ownRun.code, ownRun.out.startsWith('round-open: CLEAR')], [EXIT_CLEAR, true]);
+    t('⭐ the YIELD line says --own cannot clear a push with no Claude-Session trailer (it takes session ids), so a seat on its own merge of main waits the round out', yieldRun.out.includes('--own takes session ids, so it cannot clear a push with no Claude-Session trailer'), true);
     t('⭐ every run names the legs it cannot read', UNREAD_LEGS.every((l) => ownRun.out.includes(l)), true);
     const noPost = quiet(main)(['--seat', 'repo:objectstack#9', '--session', ME], { get: fixtureGet(fx, REPO), lsRemote: () => ({ ok: true, value: [] }), nowMs: NOW });
     t('no post titling the seat is PREREQUISITE NOT MET (3), naming --post', [noPost.code, noPost.out.includes('pass --post N')], [EXIT_PREREQUISITE, true]);

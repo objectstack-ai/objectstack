@@ -18,10 +18,6 @@ import { useNativeHostRouting } from '@object-ui/mobile';
 import { AuthProvider, useAuth, createAuthenticatedFetch } from '@object-ui/auth';
 import { UploadProvider } from '@object-ui/fields';
 import { createObjectStackUploadAdapter } from '@object-ui/data-objectstack';
-import { DevMasterDetail } from './dev/DevMasterDetail';
-import { DevLists } from './dev/DevLists';
-import { DevModal } from './dev/DevModal';
-import { DevLookup } from './dev/DevLookup';
 import {
   AiAddressRedirect,
   ConsoleShell,
@@ -59,15 +55,6 @@ import { useNativePushRegistration } from './nativePushRegistration';
 import { FormPage } from './components/FormPage';
 import { InternalFormRoute } from './components/InternalFormRoute';
 import { MetadataHmrReloader } from './components/MetadataHmrReloader';
-import { LoginPage } from './pages/auth/LoginPage';
-import { RegisterPage } from './pages/auth/RegisterPage';
-import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage';
-import { ResetPasswordPage } from './pages/auth/ResetPasswordPage';
-import { SetPasswordPage } from './pages/auth/SetPasswordPage';
-import { VerifyEmailPage } from './pages/auth/VerifyEmailPage';
-import { VerifyEmailPromptPage } from './pages/auth/VerifyEmailPromptPage';
-import { OAuthConsentPage } from './pages/auth/OAuthConsentPage';
-import { DeviceAuthPage } from './pages/auth/DeviceAuthPage';
 
 /*
  * Package documentation portal (ADR-0046 section 6), lazy on purpose.
@@ -106,6 +93,33 @@ const SharedRecordPage = lazy(() => import('./pages/SharedRecordPage'));
 // Dev-only page drawn with `ObjectGrid`: lazy, so the grid package stays off
 // every first load.
 const DevRowActions = lazy(() => import('./dev/DevRowActions'));
+
+/*
+ * The public auth pages and the dev harness pages are route-only: a signed-in
+ * first screen draws none of them, so they load with their route instead of
+ * riding every first load (objectstack#37572).
+ *
+ * The auth pages take NO `<Suspense>` of their own: they suspend into
+ * `ConsoleShell`'s boundary, which also holds `NativeShellRouting`, so the
+ * mobile shell's `ready()` still waits until the first route is on screen
+ * (`/login` is the first route of a signed-out cold start). A boundary of
+ * their own would commit the fallback and post `ready()` over it. The dev
+ * pages sit behind `ProtectedRoute` and keep their own, as `DevRowActions`
+ * above does.
+ */
+const LoginPage = lazy(() => import('./pages/auth/LoginPage').then((m) => ({ default: m.LoginPage })));
+const RegisterPage = lazy(() => import('./pages/auth/RegisterPage').then((m) => ({ default: m.RegisterPage })));
+const ForgotPasswordPage = lazy(() => import('./pages/auth/ForgotPasswordPage').then((m) => ({ default: m.ForgotPasswordPage })));
+const ResetPasswordPage = lazy(() => import('./pages/auth/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage })));
+const SetPasswordPage = lazy(() => import('./pages/auth/SetPasswordPage').then((m) => ({ default: m.SetPasswordPage })));
+const VerifyEmailPage = lazy(() => import('./pages/auth/VerifyEmailPage').then((m) => ({ default: m.VerifyEmailPage })));
+const VerifyEmailPromptPage = lazy(() => import('./pages/auth/VerifyEmailPromptPage').then((m) => ({ default: m.VerifyEmailPromptPage })));
+const OAuthConsentPage = lazy(() => import('./pages/auth/OAuthConsentPage').then((m) => ({ default: m.OAuthConsentPage })));
+const DeviceAuthPage = lazy(() => import('./pages/auth/DeviceAuthPage').then((m) => ({ default: m.DeviceAuthPage })));
+const DevMasterDetail = lazy(() => import('./dev/DevMasterDetail').then((m) => ({ default: m.DevMasterDetail })));
+const DevLists = lazy(() => import('./dev/DevLists').then((m) => ({ default: m.DevLists })));
+const DevModal = lazy(() => import('./dev/DevModal').then((m) => ({ default: m.DevModal })));
+const DevLookup = lazy(() => import('./dev/DevLookup').then((m) => ({ default: m.DevLookup })));
 
 const SERVER_URL = import.meta.env.VITE_SERVER_URL || '';
 const AUTH_URL = `${SERVER_URL}/api/v1/auth`;
@@ -471,25 +485,25 @@ export function App() {
             {/* Dev-only: ADR-0001 master-detail subform verification harness. */}
             <Route path="/dev/master-detail" element={
               <ProtectedRoute>
-                <DevMasterDetail />
+                <Suspense fallback={<LoadingScreen />}><DevMasterDetail /></Suspense>
               </ProtectedRoute>
             } />
             {/* Dev-only: lightweight list primitives (definition-list, repeater). */}
             <Route path="/dev/lists" element={
               <ProtectedRoute>
-                <DevLists />
+                <Suspense fallback={<LoadingScreen />}><DevLists /></Suspense>
               </ProtectedRoute>
             } />
             {/* Dev-only: action modal transport (center/side/bottom/fullscreen). */}
             <Route path="/dev/modal" element={
               <ProtectedRoute>
-                <DevModal />
+                <Suspense fallback={<LoadingScreen />}><DevModal /></Suspense>
               </ProtectedRoute>
             } />
             {/* Dev-only: line-item grid with a lookup cell. */}
             <Route path="/dev/lookup" element={
               <ProtectedRoute>
-                <DevLookup />
+                <Suspense fallback={<LoadingScreen />}><DevLookup /></Suspense>
               </ProtectedRoute>
             } />
             {/* Dev-only: row-action inline-overflow (multiple primary actions). */}

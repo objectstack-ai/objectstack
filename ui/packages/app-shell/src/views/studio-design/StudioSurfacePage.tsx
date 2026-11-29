@@ -52,6 +52,10 @@ export type StudioSurfacePageProps = Pick<
     customization: StudioBaseCustomization | null;
     /** objectstack#37139 — the package's 「⋯」 menu, drawn in 概览's header. */
     packageMenu: React.ReactNode;
+    /** objectstack#37958 — whether the person may run the package's actions (`manage_metadata`): 概览's Export and revert. */
+    canAuthorPackage: boolean;
+    /** objectstack#37958 — a revert on 概览 changed what the package holds: the surface re-reads it. */
+    onPackageChanged: () => void;
     /** objectstack#37454 — what re-reads 概览's row. */
     overviewRefresh: string;
   };
@@ -88,6 +92,8 @@ export function StudioSurfacePage({
   notFoundExit,
   customization,
   packageMenu,
+  canAuthorPackage,
+  onPackageChanged,
   overviewRefresh,
 }: StudioSurfacePageProps): React.ReactElement {
   /* objectui#11272 — every pillar is keyed by package: a package
@@ -160,11 +166,17 @@ export function StudioSurfacePage({
     // changes panel in place, wired to the very publish the top
     // bar's Publish runs (`doPublish`), on the same drafts
     // (`draftScope`) and with the same read-only gate.
+    // objectstack#37958 (amended 2026-11-28) — its Export, publish
+    // history and revert act on the pair too, where there is one.
     <StudioPackageOverviewPage
       key={packageId}
       packageId={packageId}
       packageName={pkgEntry?.id === packageId ? pkgEntry.name : packageId}
       writable={pkgWritable}
+      pairId={pairId}
+      publishReadOnly={publishReadOnly}
+      canManage={canAuthorPackage}
+      onChanged={onPackageChanged}
       apps={publishedApps}
       app={packageApp}
       pendingCount={shownPendingCount}

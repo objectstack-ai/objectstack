@@ -291,14 +291,24 @@ export function MetadataDirectoryPage() {
         <p className="text-sm text-muted-foreground mt-1 max-w-3xl" data-testid="directory-description">
           {t('engine.directory.description', locale)}
         </p>
-        {customizations.status === 'read' && customizationTotal(customizations.read) > 0 && (
-          <p className="text-sm text-muted-foreground mt-1" data-testid="directory-customizations-total">
-            {tFormat('engine.directory.customizations.total', locale, {
-              customized: customizationTotal(customizations.read),
-              baseName: customizations.baseName,
-            })}
-          </p>
-        )}
+        {/* The package's one line (ADR-0146 D3; objectstack#37958, ADR-0084 amended
+            2026-11-28): what is customized on the base and, where the served read
+            counts any, what is switched off on it. Both numbers are the server's. */}
+        {customizations.status === 'read' &&
+          (customizationTotal(customizations.read) > 0 || customizations.read.counts.switchedOff > 0) && (
+            <p className="text-sm text-muted-foreground mt-1" data-testid="directory-customizations-total">
+              {customizations.read.counts.switchedOff > 0
+                ? tFormat('engine.directory.customizations.totalSwitchedOff', locale, {
+                    customized: customizationTotal(customizations.read),
+                    switchedOff: customizations.read.counts.switchedOff,
+                    baseName: customizations.baseName,
+                  })
+                : tFormat('engine.directory.customizations.total', locale, {
+                    customized: customizationTotal(customizations.read),
+                    baseName: customizations.baseName,
+                  })}
+            </p>
+          )}
         {customizations.status === 'failed' && (
           <p className="text-xs text-muted-foreground mt-1" data-testid="directory-customizations-failed">
             {tFormat('engine.customizationMark.readFailed', locale, { message: customizations.message })}

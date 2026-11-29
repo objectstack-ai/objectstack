@@ -138,6 +138,12 @@
  * run records back instead and prints one author-model × ask-model table per
  * card and mode (`summary.ts`; its own flags, `--card` and `--mode`).
  *
+ * Exit codes: 2 a refused argument, or no card to run; 1 a
+ * thrown error; 3 (`NOTHING_MEASURED_EXIT`) a card's ask mode asked none of its
+ * planned turns (`askPhaseNotRun`: the host never became ready, the build was
+ * not installed, no turn reached the driver); otherwise 0. Every record is
+ * still written either way.
+ *
  * ⛔ No API-billed model: the live driver refuses to start when an API key is
  * configured (the cost ruling on cloud#3600).
  */
@@ -156,7 +162,7 @@ import { ClaudeCodeDriver, RecordedDriver, RecordingDriver, type AgentDriver } f
 import { CodexDriver } from './drivers/codex.js';
 import { ExternalDriver } from './drivers/external.js';
 import { CAPABILITY_AREAS_DIR, locateLibraryRoot } from './library.js';
-import { askModeRefusal, minutesText, runCard, type CardRun, type ProjectOps } from './orchestrate.js';
+import { askModeRefusal, askPhaseNotRun, minutesText, NOTHING_MEASURED_EXIT, runCard, type CardRun, type ProjectOps } from './orchestrate.js';
 import { installedSpecVersion, PACKAGES_MODES, prepareWorkspacePackages, settleWorkspaceProject, workspaceScaffolder, type PackageSource, type PackagesMode } from './packages.js';
 import { bootDev, os, readArtifact, readNamespace, scaffold } from './project.js';
 import { PROMPT_LANGS, PROMPT_LENGTHS, promptChoiceText, promptLanguageRefusal, statedPromptChoice, type PromptChoice, type PromptLang, type PromptLength } from './prompts.js';
@@ -637,6 +643,8 @@ export async function main(argv: readonly string[]): Promise<number> {
     /* not a checkout */
   }
   const date = new Date().toISOString().slice(0, 10);
+  /** Each card whose ask mode asked none of its planned turns (`askPhaseNotRun`): the round exits apart from a clean one. */
+  const notRun: string[] = [];
 
   for (const loaded of chosen) {
     // The card's dates move onto the day this card starts, so its "today", its
@@ -661,6 +669,14 @@ export async function main(argv: readonly string[]): Promise<number> {
     console.log(renderScorecard(cardScorecard(cardRun, packages, card)));
     console.log(`record: ${file}`);
     if (driver instanceof RecordingDriver && args.record) driver.save(args.record);
+    const nothing = askPhaseNotRun(scenario.card, cardRun);
+    if (nothing) notRun.push(nothing);
+  }
+  // A round that measured nothing on a card is not a clean exit: its records are written, and it exits apart from a crash (#37593).
+  if (notRun.length) {
+    for (const line of notRun) console.error(`nothing measured: ${line}`);
+    console.error(`exit ${NOTHING_MEASURED_EXIT}: ${notRun.length} of ${chosen.length} card(s) measured nothing in ask mode; every record is written`);
+    return NOTHING_MEASURED_EXIT;
   }
   return 0;
 }

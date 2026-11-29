@@ -78,7 +78,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       relatedLists: {
         label: "記錄頁頁籤",
-        helpText: "記錄頁在概覽之後顯示的頁籤，依順序排列。每一項是子物件名稱（例如 task）；當該子物件與本物件有多個關係時寫 object.field；也可以是內建頁籤（sys_attachment、sys_approval_request、sys_activity），或帶自己標題和欄位的一項（在 Studio 的物件設定裡設定）。一旦列出任何一項，未列出的相關清單就不顯示頁籤（其他套件新增的清單也一樣），直到本物件列出它；附件只有列出時才顯示。為空時，所有清單依預設順序顯示。不對應任何指向本物件之關係的名稱，在儲存物件時會被拒絕。"
+        helpText: "記錄頁在概覽之後顯示的頁籤，依順序排列。每一項是子物件名稱（例如 task）；當該子物件與本物件有多個關係時寫 object.field；也可以是內建頁籤（sys_attachment、sys_approval_request、sys_activity），或帶自己標題和欄位的一項（在應用搭建的物件設定裡設定）。一旦列出任何一項，未列出的相關清單就不顯示頁籤（其他套件新增的清單也一樣），直到本物件列出它；附件只有列出時才顯示。為空時，所有清單依預設順序顯示。不對應任何指向本物件之關係的名稱，在儲存物件時會被拒絕。"
       },
       searchableFields: {
         label: "可搜尋欄位",
@@ -424,6 +424,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       validations: {
         label: "驗證規則",
         helpText: "物件級驗證規則——由規則物件組成的陣列，例如 [{ \"type\": \"script\", \"name\": \"amount_positive\", \"condition\": \"amount > 0\", \"message\": \"Amount must be positive\" }]。狀態機轉移表也在此宣告（ADR-0020）"
+      },
+      uiReadonlyWhen: {
+        label: "記錄介面唯讀條件",
+        helpText: "基於記錄的 CEL 述詞（例如 record.status in ['confirmed', 'done']）——為 TRUE 時，使用者無法在主控台中編輯既有記錄的任何欄位（編輯對話框、記錄頁、表格、看板、行事曆與甘特圖拖曳、工時表）；新記錄的建立對話框不做判斷。自行宣告了手動鎖定（開啟 uiReadonly，或 uiReadonlyWhen）的欄位依其自身宣告裁決，因此欄位上的 uiReadonlyWhen: false 可讓它保持可編輯；關閉 uiReadonly 不算，欄位仍隨此鎖定。動作、匯入、API 與流程仍可寫入每個欄位，並由物件的驗證規則裁決。讀取記錄自身的欄。代表使用者操作的應用程式內助理暫不遵循此設定。"
       },
       activityMilestones: {
         label: "活動里程碑",
@@ -2991,7 +2995,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       variables: {
         label: "變數",
-        description: "宣告的變數。Studio 會將其呈現為提示，並在必填時由 sendTemplate() 驗證。"
+        description: "宣告的變數。應用搭建會將其呈現為提示，並在必填時由 sendTemplate() 驗證。"
       },
       delivery_overrides: {
         label: "傳送覆寫項目",
@@ -3357,7 +3361,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       label: {
         label: "顯示名稱",
-        helpText: "Studio 中顯示的名稱"
+        helpText: "在應用搭建中顯示的名稱"
       },
       description: {
         label: "描述",
@@ -3490,6 +3494,98 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
     }
   },
   knowledge_source: {
-    label: "知識來源"
+    label: "知識來源",
+    sections: {
+      basics: {
+        label: "Basics",
+        description: "The source's identity, whether agents may search it, and the store that holds its index."
+      },
+      records: {
+        label: "Records",
+        description: "Which records of which object are indexed, and which of their fields. Each field picker offers the fields of the object chosen here."
+      },
+      refresh: {
+        label: "Refresh",
+        description: "How the index follows the records."
+      }
+    },
+    fields: {
+      name: {
+        label: "Name",
+        helpText: "Unique identifier (snake_case). search_knowledge lists the source by it, and its sourceIds argument names the source by it."
+      },
+      label: {
+        label: "Label",
+        helpText: "Display name, shown in the sources list of a search_knowledge answer."
+      },
+      description: {
+        label: "Description",
+        helpText: "What the source holds, shown beside its name in the sources list of a search_knowledge answer."
+      },
+      aiExposed: {
+        label: "Searchable by AI agents",
+        helpText: "Whether search_knowledge may search this source for AI agents. On by default."
+      },
+      adapter: {
+        label: "Store",
+        helpText: "The store that holds the index, by its adapter id (pgvector, turso, memory). Leave it blank for the deployment's store: pgvector on PostgreSQL, turso otherwise, else the only store mounted. A store this deployment does not mount is refused at save. The memory store keeps nothing across a restart, so every boot builds its index again and sends the whole source to the embedding provider."
+      },
+      source: {
+        label: "Source",
+        helpText: "What the source indexes: the records of one object."
+      },
+      "source.kind": {
+        label: "Kind",
+        helpText: "What the source indexes. A source indexes the records of one object.",
+        options: {
+          object: "物件的記錄"
+        }
+      },
+      "source.object": {
+        label: "Object",
+        helpText: "The object whose records are indexed. Each matching record becomes one document."
+      },
+      "source.content": {
+        label: "Content fields",
+        helpText: "The fields whose text is indexed, in order. Each field is named: there is no wildcard. Embedding is egress, and a build costs money: the first build reads every record the filter matches and sends the text of each listed field to your embedding provider, which bills for it, and that text is kept in an index outside the record store. A rebuild after you change the embedding model or the split sends all of it again. A field added to the object later is not indexed until you add it here. Credential and internal fields are never indexed, even when listed."
+      },
+      "source.metadataFields": {
+        label: "Filter fields",
+        helpText: "Fields kept beside each passage, so a search can filter on them (for example a status or an owner). Each one must be a field you may query."
+      },
+      "source.where": {
+        label: "Records to index",
+        helpText: "An ObjectQL filter on the object, for example {\"status\": {\"$ne\": \"done\"}}. Only the records it matches are indexed. Blank: every record."
+      },
+      "source.split": {
+        label: "Passages",
+        helpText: "How each document is cut into passages. Blank: recursive, with the settings page's chunk size (800 characters unless changed)."
+      },
+      "source.split.strategy": {
+        label: "Strategy",
+        helpText: "Whole: one passage per document. Recursive: cut at blank lines, then line breaks, then sentence ends. Markdown: one passage per heading, carrying its heading path.",
+        options: {
+          whole: "整份文件",
+          recursive: "遞迴",
+          markdown: "Markdown 章節"
+        }
+      },
+      "source.split.maxChars": {
+        label: "Longest passage",
+        helpText: "In characters. Wins over the settings page's chunk size; the embedding model's input limit can lower it. Not read by Whole document."
+      },
+      "source.split.minChars": {
+        label: "Shortest passage",
+        helpText: "Adjacent pieces shorter than this are merged, up to this length (default 200). Recursive and Markdown only."
+      },
+      refresh: {
+        label: "Refresh",
+        helpText: "How the index is kept in step with the records."
+      },
+      "refresh.onRecordChange": {
+        label: "Sync on record changes",
+        helpText: "Keep the index in step as records are created, changed and deleted (on by default). Off: an external indexer keeps the index, and the platform neither syncs nor builds it."
+      }
+    }
   }
 };

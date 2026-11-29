@@ -901,8 +901,23 @@ export const WizardForm: React.FC<WizardFormProps> = ({
           const state = resolveFieldRuleState(
             {
               visibleWhen,
-              readonlyWhen: (field as any).readonlyWhen,
-              uiReadonlyWhen: (field as any).uiReadonlyWhen,
+              // The server lock is not judged on a create either (ADR-0163,
+              // "The server lock": "A conditional lock is not judged on a
+              // create, which is what makes `readonlyWhen: P\`true\``
+              // set-once"): dropped on a CREATE wizard, as `form.tsx` drops it.
+              // Judged here, a lock TRUE over the new record's values would
+              // skip the field's required re-check and hand the empty field to
+              // the server's insert refusal after the last step.
+              readonlyWhen: isCreateWizard ? undefined : (field as any).readonlyWhen,
+              // The hand lock is judged on an existing record only ("a create
+              // is not judged", `@objectstack/spec` `Field.uiReadonlyWhen` and
+              // `ObjectSchema.uiReadonlyWhen`): dropped on a CREATE wizard
+              // here, at the evaluating site, as the form renderer drops it
+              // (`form.tsx`). The carried predicate may be the object's
+              // whole-record lock (`fromObjectSchema` folds it in every mode),
+              // and judged here it would make every inheriting field read-only
+              // and skip this whole-form required re-check (objectstack#37402).
+              uiReadonlyWhen: isCreateWizard ? undefined : (field as any).uiReadonlyWhen,
               requiredWhen: (field as any).requiredWhen,
             },
             ruleRecord,

@@ -581,8 +581,8 @@ export class CRMPlugin implements Plugin {
     ctx.logger.info('CRM sync running');
   }
 
-  // Shutdown (reverse registration order), and rollback when a later
-  // plugin's start() fails.
+  // Shutdown (reverse registration order), and rollback on a failed boot
+  // (reverse init order), whether or not start() ran.
   async destroy() {
     /* stop timers, close connections */
   }
@@ -1020,7 +1020,8 @@ export class CRMPlugin implements Plugin {
 
 ### 5. Release Resources in `destroy()`
 `destroy()` is the only cleanup seam the kernel invokes — on shutdown (reverse
-registration order) and on rollback when a later plugin's `start()` fails. There is no
+registration order) and, on a failed boot, for every plugin whose `init()` finished
+(reverse init order), so a `destroy()` must tolerate `start()` never having run. There is no
 `onUninstall` hook: `PluginLifecycleSchema` declares one but nothing calls it, and
 `PluginContext` exposes no `db` or `scheduler` member.
 

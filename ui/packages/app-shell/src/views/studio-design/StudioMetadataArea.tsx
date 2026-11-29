@@ -64,6 +64,7 @@ import { StudioBundleItemEditor } from './StudioBundleItemEditor.js';
 import { AutomationsPillar } from './AutomationsPillar.js';
 import { DataPillar } from './DataPillar.js';
 import { StudioPermissionSetPage } from './StudioPermissionSetPage.js';
+import { FormItemPage } from './publicForm/PublicFormsDesigner.js';
 import { BUNDLE_MEMBER_PARAM, getMetadataResource } from '../metadata-admin/registry.js';
 import { ITEM_TOOL_TAB_PARAM } from '../item-tools/ItemToolTabs.js';
 import type { StudioBaseCustomization } from './StudioDesignSurface.js';
@@ -263,6 +264,19 @@ function AreaItemOpen({
         onDraftSaved={editor.onDraftSaved}
         publishRefusal={editor.publishRefusalFor?.(type, name) ?? null}
         basePath={host.basePath}
+      />
+    );
+  }
+  // objectstack#37087 — a form opens Studio's form editor (its registered
+  // `EditPage`), handed what only the area's surface holds: a read-only base's
+  // customization, where a form the app ships is saved as a declared override.
+  if (type === 'form' && host?.packageId) {
+    return (
+      <FormItemPage
+        name={name}
+        customization={editor.customization}
+        publishNonce={editor.publishNonce}
+        onDraftSaved={editor.onDraftSaved}
       />
     );
   }

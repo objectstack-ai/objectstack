@@ -48,6 +48,9 @@ describe('Field.uiReadonly / Field.uiReadonlyWhen', () => {
     expect(issues).toHaveLength(1);
     expect(issues[0].code).toBe('custom');
     expect(issues[0].message).toMatch(/^`uiReadonly: true` locks the field against editing by hand at the console/);
+    // [#37405] The refusal names the record of the model, so the author who
+    // meets it can read why there are two locks and which one to keep.
+    expect(issues[0].message).toMatch(/ADR-0163 \(D1, D6\)\.$/);
   });
 
   it('refuses the pair through the object door too', () => {

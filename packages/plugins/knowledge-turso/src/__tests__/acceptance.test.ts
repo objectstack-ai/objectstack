@@ -18,7 +18,7 @@ import type { AdapterContext, IDataEngine, IEmbedder } from '@objectstack/spec/c
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { KnowledgeService } from '@objectstack/service-knowledge';
 import { KNOWLEDGE_REBUILD_REQUIRED, TursoKnowledgeAdapter } from '../index.js';
-import { containsPattern, ftsPhrase, keywordTerms } from '../sql.js';
+import { KEYWORD_SEPARATORS, containsPattern, ftsPhrase, keywordTerms } from '../sql.js';
 import { FakeEmbedder, storeOf, type StoreKind } from './turso.testkit.js';
 
 const source = (id: string, extra: Record<string, unknown> = {}): KnowledgeSource =>
@@ -980,14 +980,65 @@ for (const kind of ['memory', 'file'] as StoreKind[]) {
     });
 
     it('splits a query into terms at white space and punctuation, keeping a code whole', () => {
+      // Latin-script and spaced terms: the terms they always had.
       expect(keywordTerms('What is the X-200 pump? v1.2, a/b; #tag (part 7731)')).toEqual([
         'What', 'is', 'the', 'X-200', 'pump', 'v1.2', 'a/b', 'tag', 'part', '7731',
       ]);
-      expect(keywordTerms('出差的住宿标准，「三十天」。出差')).toEqual(['出差的住宿标准', '三十天', '出差']);
+      expect(keywordTerms('出差 住宿')).toEqual(['出差', '住宿']);
       expect(keywordTerms('pump PUMP Pump')).toEqual(['pump']);
       expect(keywordTerms(Array.from({ length: 40 }, (_, i) => `w${i}`).join(' '))).toHaveLength(16);
       expect(containsPattern('a%_\\b')).toBe('%a\\%\\_\\\\b%');
       expect(ftsPhrase('say "hi"')).toBe('"say ""hi"""');
+    });
+
+    it('cuts a run of Han, kana or Hangul into pieces of three characters and of two, keeping figures and codes whole', () => {
+      // An unspaced question: its figure, then the pieces of three, then those of two, up to the cap.
+      expect(keywordTerms('出差住宿费2000元以下需要审批吗')).toEqual([
+        '2000', '出差住', '差住宿', '住宿费', '元以下', '以下需', '下需要', '需要审', '要审批', '审批吗',
+        '出差', '差住', '住宿', '宿费', '元以', '以下',
+      ]);
+      expect(keywordTerms('X-200型号的保修期')).toEqual([
+        'X-200', '型号的', '号的保', '的保修', '保修期', '型号', '号的', '的保', '保修', '修期',
+      ]);
+      // A run of two is one piece, kept with the pieces of three; a run of one is dropped; a repeat counts once.
+      expect(keywordTerms('出差的住宿标准，「三十天」。出差')).toEqual([
+        '出差的', '差的住', '的住宿', '住宿标', '宿标准', '三十天', '出差', '差的', '的住', '住宿', '宿标', '标准', '三十', '十天',
+      ]);
+      expect(keywordTerms('费 2000元')).toEqual(['2000']);
+      // Katakana with its prolonged sound mark, which belongs to no script, and Hangul.
+      expect(keywordTerms('コーヒー代')).toEqual(['コーヒ', 'ーヒー', 'ヒー代', 'コー', 'ーヒ', 'ヒー', 'ー代']);
+      expect(keywordTerms('휴가는')).toEqual(['휴가는', '휴가', '가는']);
+    });
+
+    it('keeps 々, 〆 and 〇 inside a run, and still splits at 、 and 。', () => {
+      // The three marks sit in the CJK symbols block, beside its punctuation.
+      expect(keywordTerms('人々')).toEqual(['人々']);
+      expect(keywordTerms('二〇二四年')).toEqual(['二〇二', '〇二四', '二四年', '二〇', '〇二', '二四', '四年']);
+      expect(keywordTerms('〆切日')).toEqual(['〆切日', '〆切', '切日']);
+      expect(keywordTerms('出差、住宿。审批')).toEqual(['出差', '住宿', '审批']);
+    });
+
+    it('splits at the punctuation of the CJK symbols block and at none of its letters or numbers', () => {
+      // Derived from the runtime's own Unicode tables, not from a list: a member of
+      // U+3000–303F separates terms exactly when it is neither a letter nor a number.
+      const block = Array.from({ length: 0x40 }, (_, i) => String.fromCodePoint(0x3000 + i));
+      const letterOrNumber = (c: string): boolean => /[\p{L}\p{N}]/u.test(c);
+      const separates = (c: string): boolean => `a${c}b`.split(KEYWORD_SEPARATORS).length === 2;
+      expect(block.filter(separates)).toEqual(block.filter((c) => !letterOrNumber(c)));
+      const letters = block.filter(letterOrNumber);
+      expect(letters).toEqual(expect.arrayContaining(['々', '〆', '〇', '〡', '〩', '〱', '〵', '〸', '〺', '〻', '〼']));
+      // Each of them, three in a row, is a term or yields pieces: none is dropped as punctuation.
+      for (const c of letters) expect(keywordTerms(c.repeat(3)).join('')).toContain(c);
+      // The vertical iteration mark and the Hangzhou numerals are Han: they stay inside a run.
+      expect(keywordTerms('人〻')).toEqual(['人〻']);
+      expect(keywordTerms('第〢〣号')).toEqual(['第〢〣', '〢〣号', '第〢', '〢〣', '〣号']);
+      // 、, 。 and the corner brackets still separate.
+      expect(keywordTerms('出差、住宿。「审批」')).toEqual(['出差', '住宿', '审批']);
+    });
+
+    it('splits with the same class as the PostgreSQL store', () => {
+      // The PostgreSQL store's test pins the same literal against its own class: keep the two pins, and so the two classes, identical.
+      expect(KEYWORD_SEPARATORS).toEqual(/[\s,;:!?()[\]{}<>"'`|\\=*~^$%&\u3000-\u3004\u3008-\u3020\u302a-\u3030\u3036\u3037\u303d-\u303f\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65\u2018-\u201f\u2026]+/u);
     });
 
     it('the organization filter, the record scope and the metadata filter hold in the keyword leg too', async () => {
@@ -1288,8 +1339,8 @@ for (const kind of ['memory', 'file'] as StoreKind[]) {
         ...Array.from({ length: 6 }, (_, i) => doc(t, `second_${i}`, `${QUERY} w${i + 5}x`)),
         ...wordsOf(52, 11).map((text, i) => doc(t, `rest_${String(i).padStart(2, '0')}`, `w1x ${text}`)),
       ];
-      const over = await built(t, tiers, { vectorIndexOverfetch: 10 });
-      // Every passage but the two best in scope: 18 or more of the 2 × 10 candidates are left, 8 × topK
+      const over = await built(t, tiers, { vectorIndexOverfetch: 20 });
+      // Every passage but the two best in scope: 38 or more of the 2 × 20 candidates are left, 8 × topK
       // and more, so the candidates answer, without the exact scan.
       from = over.sql.length;
       const allButBest = tiers.flatMap((d) => d.sourceRecordId ?? []).filter((id) => !id.startsWith('best_'));
@@ -1297,13 +1348,123 @@ for (const kind of ['memory', 'file'] as StoreKind[]) {
       expect(wide).toHaveLength(2);
       for (const hit of wide) expect(hit.sourceRecordId).toMatch(/^second_/);
       expect(vectorLegs(over.sql, from)).toEqual({ approximate: 1, exact: 0 });
-      // Two passages in scope: at most 2 of the 20 candidates, fewer than 8 × topK, so the exact scan answers.
+      // Two passages in scope: at most 2 of the 40 candidates, fewer than 8 × topK, so the exact scan
+      // answers; a scope of records alone that narrow goes to it without the one-bit pass.
       from = over.sql.length;
       const scoped = ['second_1', 'second_4'];
       const narrow = await over.adapter.search(QUERY, { source: t, topK: 2, scope: [{ kind: 'record', ids: scoped }] });
       expect(narrow.map((h) => h.sourceRecordId).sort()).toEqual(scoped);
-      expect(vectorLegs(over.sql, from)).toEqual({ approximate: 1, exact: 1 });
+      expect(vectorLegs(over.sql, from)).toEqual({ approximate: 0, exact: 1 });
     });
+
+    it('a leg under 8 × topK in scope tries 10 × the candidates once before the exact scan, unless its pool is too thin or its scope is of records alone', async () => {
+      const QUERY = 'w1x w2x w3x w4x';
+      // Two best passages, 30 next to them and 368 further away, each with a list of tags a parent
+      // (metadata) scope term matches: 'wide' holds the two best and half the far ones, 'short' the two
+      // best and 3 next ones, 'thin' one far passage.
+      const corpus = (s: KnowledgeSource) => [
+        ...['best_1', 'best_2'].map((n) => doc(s, n, QUERY, { metadata: { tags: ['wide', 'short'] } })),
+        ...Array.from({ length: 30 }, (_, i) =>
+          doc(s, `mid_${String(i).padStart(2, '0')}`, `${QUERY} w${(i % 20) + 5}x w${(i % 7) + 30}x`, { metadata: { tags: [i < 3 ? 'short' : 'out'] } }),
+        ),
+        ...wordsOf(368, 23).map((text, i) =>
+          doc(s, `rest_${String(i).padStart(3, '0')}`, `w1x ${text}`, { metadata: { tags: i % 2 === 0 ? ['wide'] : i === 1 ? ['out', 'thin'] : ['out'] } }),
+        ),
+      ];
+      const s = source('ann_retry');
+      // topK 2 and 8 candidates a hit: 16 candidates, a floor of 16, and 160 for the second pass.
+      const { adapter, sql, args } = await built(s, corpus(s), { vectorIndexOverfetch: 8 });
+      const t = source('ann_retry_exact');
+      const exact = await built(t, corpus(t), { vectorIndexThreshold: Infinity });
+      const ids = (hits: Array<{ sourceRecordId?: string }>) => hits.map((h) => h.sourceRecordId);
+      const tagged = (tag: string) => [{ kind: 'metadata' as const, field: 'tags', ids: [tag] }];
+      const search = async (scope: NonNullable<Parameters<TursoKnowledgeAdapter['search']>[1]['scope']>) => {
+        const from = sql.length;
+        const hits = await adapter.search(QUERY, { source: s, topK: 2, scope });
+        expect(ids(hits), JSON.stringify(scope).slice(0, 60)).toEqual(ids(await exact.adapter.search(QUERY, { source: t, topK: 2, scope })));
+        return { hits, from };
+      };
+
+      // 'wide': the first pass keeps the 2 best of its 16 candidates; 10 × a pool of 2 can reach 16, and the
+      // second pass keeps far more than 16 of its 160, so it answers, as the exact scan would, without it.
+      let { hits, from } = await search(tagged('wide'));
+      expect(ids(hits)).toEqual(['best_1', 'best_2']);
+      expect(vectorLegs(sql, from)).toEqual({ approximate: 2, exact: 0 });
+      expect(sql.flatMap((q, i) => (i >= from && q.includes('vector1bit(') ? [args[i][args[i].length - 1]] : []))).toEqual([16, 160]);
+      // Each pass binds exactly the values it reads, its candidate count last.
+      for (const st of vectorStatements({ sql, args }, from)) expect(st).toMatchObject({ reads: st.bound });
+
+      // 'short': five passages in scope, so both passes keep at most 5, and the exact scan answers after both.
+      ({ from } = await search(tagged('short')));
+      expect(vectorLegs(sql, from)).toEqual({ approximate: 2, exact: 1 });
+
+      // 'thin': one far passage, no candidate of the first pass; 10 × 0 cannot reach 16, so there is no
+      // second pass.
+      ({ hits, from } = await search(tagged('thin')));
+      expect(ids(hits)).toEqual(['rest_001']);
+      expect(vectorLegs(sql, from)).toEqual({ approximate: 1, exact: 1 });
+
+      // The 'wide' passages as a scope of records alone: the record index serves the exact scan from the
+      // rows in scope, so there is no second pass, and at 8 candidates a hit no first one either: no share
+      // of the passages lets the 16 candidates be expected to keep 1.25 × the floor of 16.
+      const records = corpus(s)
+        .filter((d) => (d.metadata?.tags as string[] | undefined)?.includes('wide'))
+        .flatMap((d) => d.sourceRecordId ?? []);
+      ({ hits, from } = await search([{ kind: 'record', ids: records }]));
+      expect(ids(hits)).toEqual(['best_1', 'best_2']);
+      expect(vectorLegs(sql, from)).toEqual({ approximate: 0, exact: 1 });
+      // Two builds of 400 passages on each store kind: past vitest's 5 s default on a loaded CI box.
+    }, 30_000);
+
+    it('a scope of record terms alone that keeps under 25% of the passages goes straight to the exact scan; a wider one, or one with a parent term, takes the approximate pass', async () => {
+      const QUERY = 'w1x w2x w3x';
+      // 400 passages: records 000…039 hold five passages each, 040…239 one each.
+      const corpus = (s: KnowledgeSource) =>
+        wordsOf(240, 13).map((text, i) => {
+          const n = String(i).padStart(3, '0');
+          const d = doc(s, n, text);
+          if (i >= 40) return d;
+          return { ...d, chunks: [0, 1, 2, 3, 4].map((index) => ({ id: `${d.id}#${index}`, documentId: d.id, index, content: `${text} wz${index}x` })) };
+        });
+      const s = source('ann_record_cut');
+      // topK 2 and the default 40 candidates a hit: 80 candidates, a floor of 16. The first pass is taken
+      // when it is expected to keep 1.25 × that floor, 20 of the 80: 25% of the passages, 100 of 400.
+      const { adapter, sql, args } = await built(s, corpus(s));
+      const t = source('ann_record_cut_exact');
+      const exact = await built(t, corpus(t), { vectorIndexThreshold: Infinity });
+      const records = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => String(from + i).padStart(3, '0'));
+      const search = async (scope: NonNullable<Parameters<TursoKnowledgeAdapter['search']>[1]['scope']>) => {
+        const from = sql.length;
+        const hits = await adapter.search(QUERY, { source: s, topK: 2, scope });
+        const want = await exact.adapter.search(QUERY, { source: t, topK: 2, scope });
+        // The passages the exact scan ranks, by record and passage: the two sources' chunk ids differ by their name.
+        const passages = (found: typeof hits) => found.map((h) => h.chunkId.slice(h.chunkId.indexOf(':')));
+        expect(passages(hits)).toEqual(passages(want));
+        return vectorLegs(sql, from);
+      };
+
+      // 99 passages in scope (records 141…239), under the cut: the exact scan alone, no one-bit pass.
+      expect(await search([{ kind: 'record', ids: records(141, 240) }])).toEqual({ approximate: 0, exact: 1 });
+      // 100 (records 140…239): the first pass, which keeps about 20 of its 80 candidates, and answers.
+      expect(await search([{ kind: 'record', ids: records(140, 240) }])).toEqual({ approximate: 1, exact: 0 });
+      // The passages in scope are counted, not the ids: 20 records holding 100 passages take the first pass
+      // (whose pool of near-duplicate passages may then fall short, and the exact scan follow).
+      expect((await search([{ kind: 'record', ids: records(0, 20) }])).approximate).toBe(1);
+      // Two terms of 40 records each, one id in both: 80 passages, under the cut.
+      expect(await search([{ kind: 'record', ids: records(100, 140) }, { kind: 'record', ids: records(139, 180) }])).toEqual({ approximate: 0, exact: 1 });
+      // 340 ids, of which only the last 40 name a record of this source: estimated from 256 of them,
+      // spread over the 340, as about 40 passages, so the exact scan alone.
+      const absent = Array.from({ length: 300 }, (_, i) => `gone_${i}`);
+      expect(await search([{ kind: 'record', ids: [...absent, ...records(200, 240)] }])).toEqual({ approximate: 0, exact: 1 });
+      // The narrow records beside a parent (metadata) term: the record index does not serve that scan, so
+      // the approximate pass runs as before, here answering from its first pool.
+      expect(await search([{ kind: 'record', ids: records(190, 240) }, { kind: 'metadata', field: 'status', ids: ['none'] }])).toEqual({ approximate: 1, exact: 0 });
+      // The count of the passages in scope binds the scope's ids alone, term by term.
+      const counts = sql.flatMap((q, i) => (!q.includes('vec AS (') && q.includes('source_record_id IN (SELECT value FROM json_each(?1))') ? [args[i]] : []));
+      expect(counts.map((bound) => bound.length)).toEqual([1, 1, 1, 1, 1]);
+      expect(JSON.parse(String(counts[3][0]))).toEqual([...records(100, 140), ...records(139, 180)]);
+      expect(JSON.parse(String(counts[4][0]))).toHaveLength(256);
+    }, 30_000);
 
     it('keeps the index in step with every write and removal; a generation swap and dropSource drop it whole', async () => {
       const s = source('ann_life');
@@ -1434,13 +1595,15 @@ for (const kind of ['memory', 'file'] as StoreKind[]) {
       await adapter.completeBuild(ctx(s));
       expect(keywordTerms('?! …')).toEqual([]);
       const from = watched.sql.length;
-      // Answered through the index; then a scope of its two hits, under the floor, runs both statements.
+      // Answered through the index; then a scope of its two records beside a parent term, under the
+      // floor, runs both approximate passes and the exact scan, and the two records alone the exact scan.
       const hits = await adapter.search('?! …', { source: s, topK: 2 });
       expect(hits).toHaveLength(2);
       const ids = hits.flatMap((h) => h.sourceRecordId ?? []);
+      expect(await adapter.search('?! …', { source: s, topK: 2, scope: [{ kind: 'record', ids }, { kind: 'metadata', field: 'status', ids: ['none'] }] })).toHaveLength(2);
       expect(await adapter.search('?! …', { source: s, topK: 2, scope: [{ kind: 'record', ids }] })).toHaveLength(2);
       const statements = vectorStatements(watched, from);
-      expect(statements.map((st) => st.approximate)).toEqual([true, true, false]);
+      expect(statements.map((st) => st.approximate)).toEqual([true, true, true, false, false]);
       for (const st of statements) expect(st).toMatchObject({ reads: st.bound });
     });
 

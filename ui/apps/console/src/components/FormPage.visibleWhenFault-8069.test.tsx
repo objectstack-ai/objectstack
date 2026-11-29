@@ -61,13 +61,12 @@ function renderForm(
   const routes: Array<{ method: string; match: string; body: unknown }> = [
     {
       method: 'GET',
-      match: '/meta/view/',
+      match: '/meta/form/',
       body: {
         name: 'showcase_task.edit',
         object: 'showcase_task',
-        viewKind: 'form',
         label: 'Task',
-        config: { type: 'simple', sections },
+        ...{ type: 'simple', sections },
       },
     },
     { method: 'GET', match: '/meta/object/', body: objectSchema },

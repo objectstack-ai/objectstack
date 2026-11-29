@@ -28,7 +28,7 @@ export const SysScimProjectionGrant = ObjectSchema.create({
   protection: {
     lock: 'full',
     reason: 'Identity table managed by better-auth (@better-auth/scim) — see ADR-0134.',
-    docsUrl: 'https://objectstack.ai/docs/references/shared/protection',
+    docsUrl: 'https://objectstack.ai/docs/permissions/locked-items',
   },
   description: 'Role/entitlement grants projected onto platform users by SCIM provisioning',
   // [ADR-0079] The record title is `display_title`, a text formula over the

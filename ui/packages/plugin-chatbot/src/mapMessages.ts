@@ -139,9 +139,10 @@ export function detectRecordHandoff(result: unknown): RecordHandoff | undefined 
 /**
  * cloud#3565 — the chat's ONE-record write proposal, which the user confirms
  * on a card before anything is written. `create_record` / `update_record`
- * queue a HITL pending action in the user's name and answer
- * `{ status:'pending_approval', pendingActionId, recordWrite:{…} }`: the
- * approval envelope `detectPendingApproval` already lifts, plus the record the
+ * queue a HITL pending action in the user's name and answer the pending
+ * envelope (`{ status:'pending_confirmation', pendingId, recordWrite:{…} }`, or
+ * `pending_approval` with `pendingActionId` in a stored conversation) that
+ * `detectPendingApproval` already lifts, plus the record the
  * card draws beside its three buttons (确认 / 打开完整表单 / 取消). An update
  * carries each field as stored (`current`) beside the proposed value, so the
  * card reads old → new. `dropped` names what the server refused to propose and
@@ -309,9 +310,11 @@ export function storedAnswerData(parts: readonly AnyPart[]): {
 
 /**
  * cloud#3565 — 「清理示例数据」: the chat's `remove_sample_data` queues a HITL
- * pending action and answers `{ status:'pending_approval', pendingActionId,
- * sampleDataCleanup:{ tables:[{ objectName, label, count }], total, absent,
- * edited } }` — the tables and counts the card lists before the user confirms.
+ * pending action and answers the pending envelope (`pending_confirmation` with
+ * `pendingId`, or `pending_approval` with `pendingActionId` in a stored
+ * conversation; `detectPendingApproval` reads both) plus
+ * `sampleDataCleanup:{ tables:[{ objectName, label, count }], total, absent,
+ * edited }` — the tables and counts the card lists before the user confirms.
  * Only the seed ledger's rows are counted; the generic Approve / Deny strip
  * stays the decision. An envelope without the id or without a table is not a
  * card. The removal cannot be undone (no recycle bin until objectstack#3146),
@@ -357,7 +360,9 @@ export function detectSampleDataCleanup(result: unknown): SampleDataCleanup | un
  * pending action and answers `{ success:true, status:'pending_approval',
  * pendingActionId, packageRemoval:{ packageId, label, objects:[{ name, label,
  * rows?, draft? }], totalRows, uncountedObjects, items, data, recycleBin },
- * message }` (the shape on objectstack#31025, read at cloud `d6288d27`). The
+ * message }` (the shape on objectstack#31025, read at cloud `d6288d27`; once
+ * the answer moves it is `pending_confirmation` with `pendingId`, and
+ * `detectPendingApproval` reads either). The
  * card lists what goes before the user confirms; the generic Approve / Deny
  * strip stays the decision and sends nothing but the decision. An envelope
  * without the id or without the plan is not a card, and a refusal
@@ -619,4 +624,34 @@ export function uiMessagesToChatMessages(
         Boolean(opts.isStreaming) && idx === lastIdx && m.role === 'assistant',
     }),
   );
+}
+
+/**
+ * Stamp each message with the turn it belongs to (`ChatbotEnhancedMessage.turnId`),
+ * the id the answer's rating routes address.
+ *
+ * - A message `restored` names (a history message the host handed in) takes
+ *   the turn id the history carried, `null` when it carried none: a restored
+ *   message's own id is the store row's, never its turn's, so it is not a
+ *   fallback.
+ * - Any other user message started a live turn, and its id IS the turn id:
+ *   `withTurnId` sends the triggering user message's id as `turnId`.
+ * - Any other assistant or system message belongs to the turn of the nearest
+ *   user message above it, the one `withTurnId` read when that turn was sent;
+ *   `null` when there is none.
+ */
+export function assignTurnIds<M extends Pick<ChatMessage, 'id' | 'role' | 'turnId'>>(
+  messages: readonly M[],
+  restored: ReadonlyMap<string, string | null>,
+): M[] {
+  let lastUserId: string | null = null;
+  return messages.map((message) => {
+    if (message.role === 'user') lastUserId = message.id;
+    const turnId = restored.has(message.id)
+      ? (restored.get(message.id) ?? null)
+      : message.role === 'user'
+        ? message.id
+        : lastUserId;
+    return { ...message, turnId };
+  });
 }

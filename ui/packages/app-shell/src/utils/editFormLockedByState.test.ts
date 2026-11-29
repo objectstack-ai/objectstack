@@ -92,3 +92,80 @@ describe('editFormLockedByState (objectstack#32756)', () => {
     expect(editFormLockedByState(locked, null)).toBe(false);
   });
 });
+
+/**
+ * #37402 — the object-level hand lock is the record's state too: an object
+ * whose `uiReadonlyWhen` holds greys Edit when it locks every drawn field, and
+ * a field that overrides it (`uiReadonlyWhen: 'false'`) keeps Edit live.
+ */
+describe('editFormLockedByState reads the object-level uiReadonlyWhen (#37402)', () => {
+  const CONFIRMED = { id: 'o1', status: 'confirmed', amount: 1, notes: 'n' };
+  const order = (notes: Record<string, unknown>) => ({
+    name: 'order',
+    uiReadonlyWhen: "record.status in ['confirmed', 'done']",
+    fields: { status: { type: 'text' }, amount: { type: 'number' }, notes: { type: 'text', ...notes } },
+  });
+
+  it('is true when the object lock holds and no field overrides it', () => {
+    expect(editFormLockedByState(order({}), CONFIRMED)).toBe(true);
+  });
+
+  it('is false when a field keeps itself editable with its own uiReadonlyWhen', () => {
+    expect(editFormLockedByState(order({ uiReadonlyWhen: 'false' }), CONFIRMED)).toBe(false);
+  });
+
+  it('is false while the object predicate does not hold', () => {
+    expect(editFormLockedByState(order({}), { ...CONFIRMED, status: 'draft' })).toBe(false);
+  });
+});
+
+/**
+ * #38249 — an object's whole-record hand lock locks its inline lines too, so
+ * an object that places a child collection greys Edit when the lock holds and
+ * no field of the child can open a line cell. Without the child's definition,
+ * or when a child field owns a lock that could open, Edit stays live.
+ */
+describe('editFormLockedByState with inline lines under the object-level uiReadonlyWhen (#38249)', () => {
+  const CONFIRMED = { id: 'o1', status: 'confirmed', amount: 1 };
+  const order = {
+    name: 'order',
+    uiReadonlyWhen: "record.status == 'confirmed'",
+    fields: { status: { type: 'text' }, amount: { type: 'number' } },
+    groupSubforms: [{ childObject: 'order_line', relationshipField: 'order' }],
+  };
+  const line = (qty: Record<string, unknown> = {}) => ({
+    name: 'order_line',
+    fields: { order: { type: 'master_detail', reference: 'order' }, qty: { type: 'number', ...qty } },
+  });
+  const defs = (child: unknown) => (name: string) => (name === 'order_line' ? (child as any) : undefined);
+
+  it('is true when the object lock holds and no child field can open a line cell', () => {
+    expect(editFormLockedByState(order, CONFIRMED, undefined, defs(line()))).toBe(true);
+  });
+
+  it("is false when a child field keeps its cell editable with its own uiReadonlyWhen 'false'", () => {
+    expect(editFormLockedByState(order, CONFIRMED, undefined, defs(line({ uiReadonlyWhen: 'false' })))).toBe(false);
+  });
+
+  it('is true when the child field owns only a static lock', () => {
+    expect(editFormLockedByState(order, CONFIRMED, undefined, defs(line({ uiReadonly: true })))).toBe(true);
+  });
+
+  it('is false while the object predicate does not hold', () => {
+    expect(editFormLockedByState(order, { ...CONFIRMED, status: 'draft' }, undefined, defs(line()))).toBe(false);
+  });
+
+  it('is false when the header is locked only field by field: that leaves the lines open', () => {
+    const { uiReadonlyWhen: _drop, ...plain } = order;
+    const byField = {
+      ...plain,
+      fields: { status: { type: 'text', readonlyWhen: "record.status == 'confirmed'" }, amount: { type: 'number', readonlyWhen: "record.status == 'confirmed'" } },
+    };
+    expect(editFormLockedByState(byField, CONFIRMED, undefined, defs(line()))).toBe(false);
+  });
+
+  it("fails open without the child object's definition", () => {
+    expect(editFormLockedByState(order, CONFIRMED)).toBe(false);
+    expect(editFormLockedByState(order, CONFIRMED, undefined, () => undefined)).toBe(false);
+  });
+});

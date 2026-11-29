@@ -59,13 +59,15 @@ because they read the tree, and a bare `git commit` builds from the **index** �
 that deletes your own fix, in a PR whose body accurately describes a change it does not
 contain.
 
-## Windowed history on a shallow clone
+## Shallow-clone history
 
 ← [`AGENTS.md` › Multi-agent working discipline](../../AGENTS.md#multi-agent-working-discipline)
 
 A shallow clone answers windowed
 `git log`/`rev-list` questions from truncated history at exit 0 with no warning; the tool
-proves the window is covered first.
+proves the window is covered first. Containment (`merge-base --is-ancestor`) fails one way: a cut
+only withholds an ancestor path, never invents one, so exit 0 stands in any clone while a "not an
+ancestor" may be the cut; `git-history.mjs ancestor` proves the negative with a control leg or refuses.
 
 ## The shared identity’s accepted blind spot
 
@@ -123,7 +125,7 @@ Arming a red PR does not queue it, it hides it:
 
 ← [`AGENTS.md` › Multi-agent working discipline](../../AGENTS.md#multi-agent-working-discipline)
 
-A check outside those eleven is advisory and rides through, and an advisory red
+A check outside the required set is advisory and rides through, and an advisory red
    that lands rides `main`'s merge ref into every later PR until stanched.
 
 ## Two speeds: which runs carry which battery
@@ -136,8 +138,8 @@ A check outside those eleven is advisory and rides through, and an advisory red
    any approval. Queue runs also carry the three `Dogfood Regression Gate` shards (ruling record
    6663883327), so a dogfood red shows on the queue build; `Dogfood Verify CLI` and
    `UI Published Artifacts` stay full-battery only. One exception: Temporal Conformance also runs on a queue
-   entry whose diff hits `ci.yml`'s `temporal_live` paths (ruling record 7146156389); it is not a required
-   context, so that run is advisory and a red lands on `main`. The `Dogfood Regression
+   entry whose diff hits `ci.yml`'s `temporal_live` paths (ruling record 7146156389), and it is a required
+   context again (ruling record 7238262118), so a red there ejects the entry. The `Dogfood Regression
    Gate` context is in the required set again (ruling record 6669982756), so a dogfood red ejects the entry.
 
 **A push run borrows what the queue ran** (#31519). Every commit the queue lands was tested there on the same

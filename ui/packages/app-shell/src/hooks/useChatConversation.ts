@@ -44,6 +44,12 @@ export interface HydratedUIMessage {
   id: string;
   role: 'user' | 'assistant' | 'system';
   parts: HydratedUIMessagePart[];
+  /**
+   * The turn the server stamped on the message (`AiConversationMessageSchema.turnId`,
+   * `@objectstack/spec/api`), carried from a server reload only; the answer's
+   * rating routes address it. Absent on a cache restore.
+   */
+  turnId?: string | null;
 }
 
 export interface UseChatConversationOptions {
@@ -142,6 +148,21 @@ export interface UseChatConversationReturn {
    */
   conversationScope: string | undefined;
   initialMessages: HydratedUIMessage[];
+  /**
+   * objectstack#37861 — the `metadata` of the row `conversationId` names, as
+   * the conversation routes returned it when the hook read or created that
+   * row (`AiConversationSchema.metadata`, `@objectstack/spec/api`). `undefined`
+   * while no conversation is held, or for a row served without one.
+   */
+  conversationMetadata: Readonly<Record<string, unknown>> | undefined;
+  /**
+   * objectstack#37861 — the id of the row this hook's own create minted last
+   * (a first send, through `ensureConversation`), `undefined` before any. It
+   * is never cleared: a host that reads it as "the row this send created"
+   * compares it with the value it saw when the send was made, since a thread
+   * an earlier send created can be resolved again or opened from history.
+   */
+  createdConversationId: string | undefined;
   isLoading: boolean;
   /**
    * Create the conversation on the FIRST SEND. The hook never mints a row on
@@ -250,6 +271,10 @@ interface CacheableChatMessage {
  * round-trip it is to re-mint the envelope the one detector re-parses. A
  * second hand-rolled reader on the cache side would be the second dialect of
  * one contract that Commandment #0.1 refuses.
+ *
+ * It mints `{ status: 'pending_approval', pendingActionId }` whichever answer
+ * the live result carried, `pending_confirmation` with `pendingId` included:
+ * the one detector reads both, so a cached entry restores either way.
  *
  * The two keys the detector reads are the only two written: the framework's
  * real envelope also carries a human `message` and the proposed arguments, and
@@ -487,6 +512,8 @@ interface ServerMessage {
   id?: string;
   role: string;
   content: unknown;
+  /** `AiConversationMessageSchema.turnId`: absent or null on a message stored with no turn. */
+  turnId?: string | null;
 }
 
 export interface ServerConversation {
@@ -625,6 +652,7 @@ export function toUIMessages(rows: ServerMessage[] | undefined): HydratedUIMessa
       id: row.id ?? `msg-${idx}`,
       role,
       parts,
+      ...(row.turnId !== undefined ? { turnId: row.turnId } : {}),
     });
   });
   return out;
@@ -771,6 +799,12 @@ export function useChatConversation(
   adoptLegacyRef.current = adoptLegacy;
   const [conversationId, setConversationId] = useState<string | undefined>(undefined);
   const [initialMessages, setInitialMessages] = useState<HydratedUIMessage[]>([]);
+  // The metadata of the row last read or created, tagged with its id so a
+  // stale row never answers for another conversation.
+  const [heldMetadata, setHeldMetadata] = useState<
+    { id: string; metadata: Readonly<Record<string, unknown>> | undefined } | undefined
+  >(undefined);
+  const [createdConversationId, setCreatedConversationId] = useState<string | undefined>(undefined);
   const [isLoading, setIsLoading] = useState<boolean>(Boolean(userId));
   const [createError, setCreateError] = useState<Error | undefined>(undefined);
   const mountedRef = useRef(true);
@@ -830,6 +864,8 @@ export function useChatConversation(
             resolvedForUserRef.current = forUser;
             resolvedScopeRef.current = forScope;
             setConversationId(fresh.id);
+            setCreatedConversationId(fresh.id);
+            setHeldMetadata({ id: fresh.id, metadata: fresh.metadata });
             setInitialMessages(toUIMessages(fresh.messages));
           }
           return fresh.id;
@@ -950,6 +986,7 @@ export function useChatConversation(
           if (existing) {
             writeCache(key, existing.id);
             setConversationId(existing.id);
+            setHeldMetadata({ id: existing.id, metadata: existing.metadata });
             const messages = toUIMessages(existing.messages);
             const next = messages.length > 0 ? messages : readMessageCache(existing.id);
             // A re-resolve of the conversation we ALREADY hold (e.g. the scope
@@ -1001,6 +1038,7 @@ export function useChatConversation(
                   if (adoptLegacyRef.current?.(judged)) {
                     writeCache(key, legacy.id);
                     setConversationId(legacy.id);
+                    setHeldMetadata({ id: legacy.id, metadata: legacy.metadata });
                     setInitialMessages(judged);
                     resolvedForUserRef.current = userId;
                     resolvedScopeRef.current = scope;
@@ -1027,6 +1065,7 @@ export function useChatConversation(
               const reuse = resumeMode !== 'fresh' || messages.length === 0;
               if (reuse) {
                 setConversationId(existing.id);
+                setHeldMetadata({ id: existing.id, metadata: existing.metadata });
                 setInitialMessages(
                   resumeMode === 'fresh'
                     ? []
@@ -1067,6 +1106,7 @@ export function useChatConversation(
           if (createdId) {
             conversationIdRef.current = createdId;
             setConversationId(createdId);
+            setCreatedConversationId(createdId);
             setInitialMessages([]);
             resolvedForUserRef.current = userId;
             resolvedScopeRef.current = scope;
@@ -1229,6 +1269,9 @@ export function useChatConversation(
     conversationId,
     conversationScope: resolvedScopeRef.current,
     initialMessages,
+    conversationMetadata:
+      conversationId && heldMetadata?.id === conversationId ? heldMetadata.metadata : undefined,
+    createdConversationId,
     isLoading,
     ensureConversation,
     createError: conversationId ? undefined : createError,

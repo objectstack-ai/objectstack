@@ -1355,7 +1355,7 @@ export class ProtocolRegistryHydrationFacet {
      * 2. Replace the record of the rows the write addresses with the names
      *    registered in step 1. The old names come out of the record before any
      *    heal runs, so a write that lands meanwhile reconciles against the new
-     *    set. A rebind (an orphan adoption, {@link reassignOrphanedMetadata})
+     *    set. A rebind (the undo of a move into a package, `moveIntoPackage`)
      *    addresses the row under both bindings: the record of the binding it
      *    left is removed, and its names count as the row's old names.
      * 3. Heal each old name the new set lacks through the delete's per-name
@@ -1507,9 +1507,9 @@ export class ProtocolRegistryHydrationFacet {
      * [#23198] Every caller awaits it: a republish of a view container heals
      * the members it dropped ({@link reconcileViewExpansions}) before the
      * write answers, so the reads that follow it serve the published set.
-     * The orphan adoption ({@link reassignOrphanedMetadata}) calls it for each
-     * view row it rebinds, with `reboundFrom`, and [#23646] for each object
-     * row, once {@link releaseAdoptedObjectOwner} has handed it the name.
+     * A move into a package that rolls back (`moveIntoPackage`) calls it for
+     * each item the transaction touched, with `reboundFrom`, so the registry
+     * serves the package-less address again.
      *
      * [#33851] What it answers: the registry's refusal of an object (the
      * object branch, #33005), and nothing else unless the caller asks
@@ -2305,10 +2305,9 @@ export class ProtocolRegistryHydrationFacet {
      * ({@link applyObjectRegistryMutation}) meet the third state: the row
      * they register is stored, and each names every package's row.
      *
-     * ADR-0070 D5's `POST /api/v1/packages/:id/adopt-orphans` also hands an
-     * adopted object's registry owner to `Q` in the same request, but it
-     * rebinds EVERY package-less row of the environment, not only this
-     * object, so no prescription names it: each names the narrowest way out.
+     * `POST /api/v1/packages/:id/move-in` runs the first row's two steps for
+     * the items an author picks (#38150); each prescription here names the
+     * narrowest way out for one object.
      *
      * The code is D9.9's, not a new one: the ledger's meaning (a row bound to a
      * package that does not own the object) holds, and the caller's branch is

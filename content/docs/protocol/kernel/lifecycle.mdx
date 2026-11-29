@@ -192,7 +192,7 @@ class AppPlugin implements Plugin {
 ```
 
 **Resolution Strategy:**
-1. **rollbackOnFailure: true** (default): Boot fails, already-started plugins roll back, process exits with code 1
+1. **rollbackOnFailure: true** (default): Boot fails, every plugin whose `init()` finished is destroyed in reverse init order (a `destroy()` must tolerate `start()` never having run), process exits with code 1
 2. **rollbackOnFailure: false**: Boot continues, the failed plugin is skipped and logged
 
 ## Plugin Installation
@@ -353,8 +353,9 @@ export class SalesforceSyncPlugin implements Plugin {
     ctx.logger.info('Salesforce sync started');
   }
 
-  // Shutdown — invoked in reverse registration order, and as rollback for
-  // plugins already started when a later plugin's start() fails.
+  // Shutdown — invoked in reverse registration order, and as rollback on a
+  // failed boot for every plugin whose init() finished, in reverse init order,
+  // whether or not its start() ran.
   async destroy() {
     /* stop timers, close connections */
   }

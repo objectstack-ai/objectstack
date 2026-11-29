@@ -561,7 +561,7 @@ export const ko: PlatformTranslationData = {
         indexing: { title: '인덱싱 기본값', description: '지식 소스 자체에 설정한 값이 이 기본값보다 우선합니다.' },
       },
       keys: {
-        chunk_target: { label: '목표 청크 크기(자)', help: '지식 서비스가 문서를 나눌 때 구절 하나의 최대 문자 수입니다. 지식 소스 자체에 설정한 크기가 우선하며, 임베딩 모델의 입력 한도에 따라 더 작아질 수 있습니다.' },
+        chunk_target: { label: '구절 최대 길이(자)', help: '지식 서비스가 문서를 나눌 때 구절 하나의 최대 문자 수이며, 구절은 이보다 짧을 수 있습니다. 지식 소스 자체에 설정한 크기가 우선하며, 임베딩 모델의 입력 한도에 따라 더 작아질 수 있습니다.' },
       },
     },
     lifecycle: {

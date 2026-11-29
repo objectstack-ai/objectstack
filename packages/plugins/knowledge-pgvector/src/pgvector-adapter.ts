@@ -19,6 +19,7 @@ import {
   PASSAGE_TSVECTOR,
   SAFE_IDENTIFIER,
   TS_CONFIG,
+  containsOperator,
   containsPattern,
   isWordTerm,
   keywordIndexDdl,
@@ -189,7 +190,8 @@ interface Readiness {
  *   passage's `simple` `tsvector`, which a GIN expression index serves; a
  *   shorter term (「出差」), or one holding a Han, kana or Hangul character —
  *   which the parser never splits, so a `tsvector` holds the whole run as one
- *   word — by `ILIKE` over the rows in scope. A passage's keyword score sums,
+ *   word — as a substring over the rows in scope: by `LIKE` for a term
+ *   without a cased letter, by `ILIKE` otherwise. A passage's keyword score sums,
  *   over the terms it holds, the term's BM25 inverse document frequency among
  *   the rows in scope, so a term most passages hold weighs little.
  *
@@ -668,13 +670,16 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
           onCandidate.push(`v.tsv @@ ${query}`);
         } else {
           params.push(containsPattern(term));
-          onRow.push(`content ILIKE $${params.length}::text`);
-          onCandidate.push(`c.content ILIKE $${params.length}::text`);
+          const op = containsOperator(term);
+          onRow.push(`content ${op} $${params.length}::text`);
+          onCandidate.push(`c.content ${op} $${params.length}::text`);
         }
       }
-      const idf = onCandidate
-        .map((_, i) => `h.h${i} * ln(1.0 + (s.n - s.d${i} + 0.5) / (s.d${i} + 0.5))`)
-        .join(' + ');
+      // Each term's IDF is computed once per search, in `idf`, and a candidate's
+      // score multiplies its hits by those weights: written per row, the 16
+      // `ln()` terms of a CJK question ran on every candidate. The arithmetic
+      // stays `numeric`, so every score, and so every tie, is the per-row one.
+      const score = onCandidate.map((_, i) => `h.h${i} * w.w${i}`).join(' + ');
       ctes.push(
         // Passages of equal keyword score are ranked by cosine distance, so the
         // keyword leg never reorders by chunk id what the vector leg ranks.
@@ -684,9 +689,12 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
                     FROM cand c CROSS JOIN LATERAL (SELECT ${PASSAGE_TSVECTOR.replace('content', 'c.content')} AS tsv) v)`,
         `stats AS (SELECT (SELECT count(*) FROM ${table} WHERE ${inScope}) AS n,
                     ${onCandidate.map((_, i) => `coalesce(sum(h${i}), 0) AS d${i}`).join(', ')} FROM hits)`,
+        `idf AS MATERIALIZED (SELECT ${onCandidate
+          .map((_, i) => `ln(1.0 + (n - d${i} + 0.5) / (d${i} + 0.5)) AS w${i}`)
+          .join(', ')} FROM stats)`,
         `kw AS (
           SELECT chunk_id, row_number() OVER (ORDER BY score DESC, distance, chunk_id) AS pos FROM (
-            SELECT h.chunk_id, h.distance, ${idf} AS score FROM hits h CROSS JOIN stats s
+            SELECT h.chunk_id, h.distance, ${score} AS score FROM hits h CROSS JOIN idf w
           ) scored ORDER BY score DESC, distance, chunk_id LIMIT ${limit})`,
       );
       legs.push('SELECT chunk_id, NULL::bigint AS vpos, pos AS kpos FROM kw');

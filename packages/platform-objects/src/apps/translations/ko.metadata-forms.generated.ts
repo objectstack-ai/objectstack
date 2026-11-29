@@ -425,6 +425,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "유효성 검사",
         helpText: "객체 수준 유효성 검사 규칙으로, 규칙 객체의 배열입니다. 예: [{ \"type\": \"script\", \"name\": \"amount_positive\", \"condition\": \"amount > 0\", \"message\": \"Amount must be positive\" }]. 상태 머신 전이 표도 여기에 선언합니다(ADR-0020)"
       },
+      uiReadonlyWhen: {
+        label: "레코드 전체를 화면에서 읽기 전용으로 하는 조건",
+        helpText: "레코드에 대한 CEL 조건식(예: record.status in ['confirmed', 'done']) — TRUE인 동안 콘솔 어디에서도 기존 레코드의 어떤 필드도 사람이 편집할 수 없습니다(편집 대화상자, 레코드 페이지, 그리드, 칸반, 캘린더와 간트 드래그, 타임시트). 새 레코드의 생성 대화상자는 판정하지 않습니다. 자체 수동 잠금(uiReadonly 켜기 또는 uiReadonlyWhen)을 선언한 필드는 그 선언으로 판정되므로, 필드에 uiReadonlyWhen: false를 두면 편집 가능한 상태로 유지됩니다. uiReadonly를 끈 것은 해당하지 않으며 필드는 이 잠금을 따릅니다. 작업, 가져오기, API, 플로는 여전히 모든 필드에 쓰며 객체의 검증 규칙이 판정합니다. 레코드 자체의 열을 읽습니다. 사용자를 대신해 작업하는 앱 내 어시스턴트는 아직 이 설정을 따르지 않습니다."
+      },
       activityMilestones: {
         label: "활동 마일스톤",
         helpText: "필드가 특정 값에 도달하면 발생하는 타임라인 항목입니다(ADR-0052 §5b.2). 업데이트로 감시 대상 필드가 그 값으로 바뀌면, 감사 플러그인이 필드 변경 항목 대신 마일스톤의 요약을 레코드 활동 타임라인에 기록합니다. 처음 일치하는 마일스톤이 우선합니다."
@@ -3490,6 +3494,98 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     }
   },
   knowledge_source: {
-    label: "지식 소스"
+    label: "지식 소스",
+    sections: {
+      basics: {
+        label: "Basics",
+        description: "The source's identity, whether agents may search it, and the store that holds its index."
+      },
+      records: {
+        label: "Records",
+        description: "Which records of which object are indexed, and which of their fields. Each field picker offers the fields of the object chosen here."
+      },
+      refresh: {
+        label: "Refresh",
+        description: "How the index follows the records."
+      }
+    },
+    fields: {
+      name: {
+        label: "Name",
+        helpText: "Unique identifier (snake_case). search_knowledge lists the source by it, and its sourceIds argument names the source by it."
+      },
+      label: {
+        label: "Label",
+        helpText: "Display name, shown in the sources list of a search_knowledge answer."
+      },
+      description: {
+        label: "Description",
+        helpText: "What the source holds, shown beside its name in the sources list of a search_knowledge answer."
+      },
+      aiExposed: {
+        label: "Searchable by AI agents",
+        helpText: "Whether search_knowledge may search this source for AI agents. On by default."
+      },
+      adapter: {
+        label: "Store",
+        helpText: "The store that holds the index, by its adapter id (pgvector, turso, memory). Leave it blank for the deployment's store: pgvector on PostgreSQL, turso otherwise, else the only store mounted. A store this deployment does not mount is refused at save. The memory store keeps nothing across a restart, so every boot builds its index again and sends the whole source to the embedding provider."
+      },
+      source: {
+        label: "Source",
+        helpText: "What the source indexes: the records of one object."
+      },
+      "source.kind": {
+        label: "Kind",
+        helpText: "What the source indexes. A source indexes the records of one object.",
+        options: {
+          object: "객체의 레코드"
+        }
+      },
+      "source.object": {
+        label: "Object",
+        helpText: "The object whose records are indexed. Each matching record becomes one document."
+      },
+      "source.content": {
+        label: "Content fields",
+        helpText: "The fields whose text is indexed, in order. Each field is named: there is no wildcard. Embedding is egress, and a build costs money: the first build reads every record the filter matches and sends the text of each listed field to your embedding provider, which bills for it, and that text is kept in an index outside the record store. A rebuild after you change the embedding model or the split sends all of it again. A field added to the object later is not indexed until you add it here. Credential and internal fields are never indexed, even when listed."
+      },
+      "source.metadataFields": {
+        label: "Filter fields",
+        helpText: "Fields kept beside each passage, so a search can filter on them (for example a status or an owner). Each one must be a field you may query."
+      },
+      "source.where": {
+        label: "Records to index",
+        helpText: "An ObjectQL filter on the object, for example {\"status\": {\"$ne\": \"done\"}}. Only the records it matches are indexed. Blank: every record."
+      },
+      "source.split": {
+        label: "Passages",
+        helpText: "How each document is cut into passages. Blank: recursive, with the settings page's chunk size (800 characters unless changed)."
+      },
+      "source.split.strategy": {
+        label: "Strategy",
+        helpText: "Whole: one passage per document. Recursive: cut at blank lines, then line breaks, then sentence ends. Markdown: one passage per heading, carrying its heading path.",
+        options: {
+          whole: "전체 문서",
+          recursive: "재귀",
+          markdown: "Markdown 섹션"
+        }
+      },
+      "source.split.maxChars": {
+        label: "Longest passage",
+        helpText: "In characters. Wins over the settings page's chunk size; the embedding model's input limit can lower it. Not read by Whole document."
+      },
+      "source.split.minChars": {
+        label: "Shortest passage",
+        helpText: "Adjacent pieces shorter than this are merged, up to this length (default 200). Recursive and Markdown only."
+      },
+      refresh: {
+        label: "Refresh",
+        helpText: "How the index is kept in step with the records."
+      },
+      "refresh.onRecordChange": {
+        label: "Sync on record changes",
+        helpText: "Keep the index in step as records are created, changed and deleted (on by default). Off: an external indexer keeps the index, and the platform neither syncs nor builds it."
+      }
+    }
   }
 };

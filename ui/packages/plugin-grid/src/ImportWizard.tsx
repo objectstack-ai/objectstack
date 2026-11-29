@@ -46,6 +46,10 @@ import {
   asSavedMapping, buildSourceRows, summarizeSavedMapping, savedMappingToDisplayIndexMap,
   type SavedMapping,
 } from './savedMapping';
+import {
+  buildSharedMappingDraft, isSharedMappingName, suggestSharedMappingName,
+  type SharedMappingDraft, type SharedMappingRefusal,
+} from './sharedMappingDraft';
 
 /** Default English fallback strings used when no I18nProvider is mounted
  *  (standalone / unit-test usage). Mirrors the keys under `grid.import.*`.
@@ -88,6 +92,19 @@ export const IMPORT_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'grid.import.savedMapping': 'Saved mapping:',
   'grid.import.chooseSavedMapping': 'Choose a saved mapping…',
   'grid.import.manualMapping': '— Map columns manually —',
+  'grid.import.manageMappings': 'Manage',
+  'grid.import.sharedSave': 'Save as shared mapping',
+  'grid.import.sharedSaveHint': 'Everyone who imports {{object}} can then pick it under Saved mapping. It keeps the column mapping, the write mode and the match fields; the other options apply to this import only.',
+  'grid.import.sharedLabel': 'Mapping name',
+  'grid.import.sharedName': 'API name',
+  'grid.import.sharedNameInvalid': 'Use lowercase letters, digits and underscores, starting with a letter, at least 2 characters.',
+  'grid.import.sharedNeedsMapping': 'Map at least one column to save a shared mapping.',
+  'grid.import.sharedNeedsMatchFields': 'Choose the match fields to save a shared mapping.',
+  'grid.import.sharedAmbiguousHeaders': 'A shared mapping finds each column by its header, so every mapped column needs a header of its own. Rename these in the file first: {{headers}}',
+  'grid.import.sharedBlankHeader': '(no header)',
+  'grid.import.sharedSaving': 'Saving…',
+  'grid.import.sharedSaved': 'Saved “{{name}}”. It is now listed under Saved mapping.',
+  'grid.import.sharedSaveFailed': 'The mapping was not saved: {{reason}}',
   'grid.import.transform': 'Transform',
   'grid.import.savedMappingHint': "Mapping “{{name}}” applies rename + transforms + type coercion on the server. Column mapping is read-only.",
   'grid.import.savedMappingPreviewNote': "The preview shows your source columns; on import, mapping “{{name}}” applies rename, transforms and type coercion on the server.",
@@ -437,6 +454,16 @@ export interface ImportWizardProps {
    *  whose mode is not offered is listed disabled and cannot be picked. An
    *  empty list is a host error and throws. */
   writeModes?: readonly ImportWriteMode[];
+  /** The host's door for saving the current column mapping, write mode and
+   *  match fields as a shared `mapping` item (objectstack#37359). Left out, the
+   *  preview step offers no "Save as shared mapping": a host offers it only to
+   *  a person its metadata door lets write one. Resolves the mapping as saved,
+   *  which joins the Saved mapping list, or `null` when the host wrote nothing
+   *  and has told the person why; a rejection's message is shown. */
+  onSaveSharedMapping?: (draft: SharedMappingDraft) => Promise<SavedMapping | null>;
+  /** Opens the place where this object's shared mappings are managed. Left
+   *  out, the Saved mapping list offers no "Manage". */
+  onManageMappings?: () => void;
 }
 
 /** Every write mode the generic import door accepts — the wizard's offer when
@@ -1662,7 +1689,9 @@ const SavedMappingBar: React.FC<{
   /** The write modes the target accepts; a mapping writing in any other mode
    *  is listed disabled, its mode named, so it cannot be picked. */
   writeModes: readonly ImportWriteMode[];
-}> = ({ mappings, activeName, onSelect, onClear, writeModes }) => {
+  /** The host's "Manage" door (`ImportWizardProps.onManageMappings`). */
+  onManage?: () => void;
+}> = ({ mappings, activeName, onSelect, onClear, writeModes, onManage }) => {
   const { t } = useImportTranslation();
   if (mappings.length === 0) return null;
   return (
@@ -1695,6 +1724,18 @@ const SavedMappingBar: React.FC<{
           })}
         </SelectContent>
       </Select>
+      {onManage && (
+        <Button
+          type="button"
+          variant="link"
+          size="sm"
+          className="h-7 px-1 text-xs"
+          onClick={onManage}
+          data-testid="import-saved-mapping-manage"
+        >
+          {t('grid.import.manageMappings')}
+        </Button>
+      )}
     </div>
   );
 };
@@ -1758,6 +1799,7 @@ const StepMapping: React.FC<{
   activeMapping: SavedMapping | null;
   onSelectSavedMapping: (name: string) => void;
   onClearSavedMapping: () => void;
+  onManageMappings?: () => void;
   writeModes: readonly ImportWriteMode[];
   /** Required fields with no column mapped — surfaced as an inline hint so the
    *  disabled Next button always explains itself. */
@@ -1766,7 +1808,7 @@ const StepMapping: React.FC<{
    *  description (objectui#12303), so the reason is the control's, not only
    *  text that happens to sit above it. */
   missingRequiredHintId: string;
-}> = ({ headers, fields, mapping, onMappingChange, inferredTypes, suggestions, templates, selectedTemplateId, onSelectTemplate, onSaveTemplate, onDeleteTemplate, savedMappings, activeMapping, onSelectSavedMapping, onClearSavedMapping, writeModes, missingRequired, missingRequiredHintId }) => {
+}> = ({ headers, fields, mapping, onMappingChange, inferredTypes, suggestions, templates, selectedTemplateId, onSelectTemplate, onSaveTemplate, onDeleteTemplate, savedMappings, activeMapping, onSelectSavedMapping, onClearSavedMapping, onManageMappings, writeModes, missingRequired, missingRequiredHintId }) => {
   const { t } = useImportTranslation();
   const usedFields = useMemo(() => new Set(Object.values(mapping)), [mapping]);
   const suggestionByCol = useMemo(() => {
@@ -1794,6 +1836,7 @@ const StepMapping: React.FC<{
         onSelect={onSelectSavedMapping}
         onClear={onClearSavedMapping}
         writeModes={writeModes}
+        onManage={onManageMappings}
       />
       {activeMapping ? (
         <SavedMappingSummary mapping={activeMapping} fields={fields} />
@@ -2165,6 +2208,166 @@ const ImportOptions: React.FC<{
   );
 };
 
+/** The reason a shared-mapping refusal shows, in the person's words. */
+function sharedMappingRefusalText(
+  t: (key: string, vars?: Record<string, unknown>) => string,
+  refusal: SharedMappingRefusal,
+): string {
+  switch (refusal.kind) {
+    case 'nothing-mapped': return t('grid.import.sharedNeedsMapping');
+    case 'no-match-fields': return t('grid.import.sharedNeedsMatchFields');
+    case 'ambiguous-headers':
+      return t('grid.import.sharedAmbiguousHeaders', {
+        headers: refusal.headers.map((h) => (h === '' ? t('grid.import.sharedBlankHeader') : `“${h}”`)).join(', '),
+      });
+  }
+}
+
+/** "Save as shared mapping" on the preview step (objectstack#37359): the column
+ *  mapping, write mode and match fields above it, saved through the host's door
+ *  as a `mapping` item everyone importing the object can pick. Shown only when
+ *  the host passes that door and the columns are mapped by hand. */
+const SharedMappingSave: React.FC<{
+  objectName: string;
+  objectLabel: string;
+  headers: string[];
+  mapping: Record<number, string>;
+  writeMode: ImportWriteMode;
+  matchFields: string[];
+  onSave: (draft: SharedMappingDraft) => Promise<SavedMapping | null>;
+  onSaved: (mapping: SavedMapping) => void;
+}> = ({ objectName, objectLabel, headers, mapping, writeMode, matchFields, onSave, onSaved }) => {
+  const { t } = useImportTranslation();
+  const [open, setOpen] = useState(false);
+  const [label, setLabel] = useState('');
+  const [name, setName] = useState('');
+  // The name follows the label until the person edits it.
+  const [nameEdited, setNameEdited] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [savedName, setSavedName] = useState<string | null>(null);
+  const reasonId = React.useId();
+
+  // Judged on the state alone, with a placeholder name, so the button can say
+  // why it is off before the form opens.
+  const readiness = useMemo(
+    () => buildSharedMappingDraft({ objectName, headers, mapping, writeMode, matchFields, name: 'x', label: 'x' }),
+    [objectName, headers, mapping, writeMode, matchFields],
+  );
+  const refusal = readiness.ok ? null : sharedMappingRefusalText(t, readiness.refusal);
+  const nameValid = isSharedMappingName(name);
+
+  const changeLabel = (next: string) => {
+    setLabel(next);
+    if (!nameEdited) setName(next.trim() ? suggestSharedMappingName(next, objectName) : '');
+  };
+  const close = () => {
+    setOpen(false); setLabel(''); setName(''); setNameEdited(false); setFailure(null);
+  };
+  const submit = async () => {
+    const built = buildSharedMappingDraft({ objectName, headers, mapping, writeMode, matchFields, name, label });
+    if (!built.ok || !nameValid || !label.trim()) return;
+    setSaving(true);
+    setFailure(null);
+    try {
+      const saved = await onSave(built.draft);
+      if (saved) {
+        onSaved(saved);
+        setSavedName(saved.label || saved.name);
+        close();
+      }
+    } catch (err) {
+      setFailure(err instanceof Error && err.message ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="mb-3 rounded-md border bg-muted/30 p-3" data-testid="import-shared-mapping-save">
+      {!open ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => { setOpen(true); setSavedName(null); }}
+            disabled={refusal !== null}
+            aria-describedby={refusal !== null ? reasonId : undefined}
+            data-testid="import-shared-mapping-open"
+          >
+            <Save className="mr-1 h-4 w-4" /> {t('grid.import.sharedSave')}
+          </Button>
+          {refusal !== null && (
+            <span id={reasonId} className="text-xs text-muted-foreground" data-testid="import-shared-mapping-refusal">
+              {refusal}
+            </span>
+          )}
+          {refusal === null && savedName && (
+            <span className="flex items-center gap-1 text-xs text-muted-foreground" role="status" data-testid="import-shared-mapping-saved">
+              <CheckCircle2 className="h-3.5 w-3.5" /> {t('grid.import.sharedSaved', { name: savedName })}
+            </span>
+          )}
+        </div>
+      ) : (
+        <div className="flex flex-col gap-2">
+          <p className="text-xs text-muted-foreground">{t('grid.import.sharedSaveHint', { object: objectLabel })}</p>
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="flex flex-col gap-1">
+              <Label className="text-xs" htmlFor={`${reasonId}-label`}>{t('grid.import.sharedLabel')}</Label>
+              <Input
+                id={`${reasonId}-label`}
+                value={label}
+                onChange={(e) => changeLabel(e.target.value)}
+                className="h-8 w-56 text-xs"
+                disabled={saving}
+                autoFocus
+                data-testid="import-shared-mapping-label"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label className="text-xs" htmlFor={`${reasonId}-name`}>{t('grid.import.sharedName')}</Label>
+              <Input
+                id={`${reasonId}-name`}
+                value={name}
+                onChange={(e) => { setName(e.target.value); setNameEdited(true); }}
+                className="h-8 w-56 font-mono text-xs"
+                disabled={saving}
+                aria-invalid={name !== '' && !nameValid}
+                aria-describedby={name !== '' && !nameValid ? `${reasonId}-name-hint` : undefined}
+                data-testid="import-shared-mapping-name"
+              />
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => { void submit(); }}
+              disabled={saving || refusal !== null || !label.trim() || !nameValid}
+              data-testid="import-shared-mapping-confirm"
+            >
+              {saving ? t('grid.import.sharedSaving') : t('grid.import.save')}
+            </Button>
+            <Button type="button" variant="ghost" size="sm" onClick={close} disabled={saving}>
+              {t('grid.import.cancel')}
+            </Button>
+          </div>
+          {name !== '' && !nameValid && (
+            <p id={`${reasonId}-name-hint`} className="text-xs text-destructive">{t('grid.import.sharedNameInvalid')}</p>
+          )}
+          {refusal !== null && (
+            <p className="text-xs text-destructive" data-testid="import-shared-mapping-refusal">{refusal}</p>
+          )}
+          {failure && (
+            <p className="flex items-center gap-1 text-xs text-destructive" role="alert" data-testid="import-shared-mapping-failure">
+              <AlertCircle className="h-3.5 w-3.5" /> {t('grid.import.sharedSaveFailed', { reason: failure })}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
 /** Colour intent for each import-job status badge. */
 const IMPORT_JOB_STATUS_VARIANT: Record<ImportJobStatus, 'default' | 'secondary' | 'destructive' | 'outline'> = {
   pending: 'outline',
@@ -2351,7 +2554,7 @@ const ImportHistoryPanel: React.FC<{
 export const ImportWizard: React.FC<ImportWizardProps> = ({
   objectName, objectLabel, fields, dataSource, onComplete, onCancel, open, onOpenChange, onErrorMode = 'skip',
   templateStorageKey, templateStorage, savedMappings, initialFile, extraOptionsContent, renderResultExtra,
-  writeModes = ALL_WRITE_MODES,
+  writeModes = ALL_WRITE_MODES, onSaveSharedMapping, onManageMappings,
 }) => {
   if (writeModes.length === 0) {
     throw new Error('ImportWizard: `writeModes` must name at least one write mode the target accepts.');
@@ -2496,6 +2699,14 @@ export const ImportWizard: React.FC<ImportWizardProps> = ({
     return () => { alive = false; };
   }, [dataSource, objectName, savedMappings]);
   const availableMappings = savedMappings ?? fetchedMappings;
+  // A mapping just saved from the preview step joins the fetched list at once,
+  // replacing an entry of the same name. A host that supplies `savedMappings`
+  // owns that list and passes it again.
+  const handleSharedMappingSaved = useCallback((saved: SavedMapping) => {
+    const m = asSavedMapping(saved);
+    if (!m || m.targetObject !== objectName) return;
+    setFetchedMappings((prev) => [...prev.filter((p) => p.name !== m.name), m]);
+  }, [objectName]);
   const activeMapping = useMemo(
     () => availableMappings.find((m) => m.name === mappingName) ?? null,
     [availableMappings, mappingName],
@@ -3235,6 +3446,7 @@ export const ImportWizard: React.FC<ImportWizardProps> = ({
                 activeMapping={activeMapping}
                 onSelectSavedMapping={handleSelectSavedMapping}
                 onClearSavedMapping={handleClearSavedMapping}
+                onManageMappings={onManageMappings}
                 writeModes={writeModes}
                 missingRequired={missingRequired}
                 missingRequiredHintId={missingRequiredHintId}
@@ -3264,6 +3476,18 @@ export const ImportWizard: React.FC<ImportWizardProps> = ({
                   backgroundImport={backgroundImport}
                   onBackgroundImport={setBackgroundImport}
                 />
+                )}
+                {!activeMapping && onSaveSharedMapping && (
+                  <SharedMappingSave
+                    objectName={objectName}
+                    objectLabel={label}
+                    headers={headers}
+                    mapping={mapping}
+                    writeMode={writeMode}
+                    matchFields={matchFields}
+                    onSave={onSaveSharedMapping}
+                    onSaved={handleSharedMappingSaved}
+                  />
                 )}
                 {activeMapping && (
                   <div

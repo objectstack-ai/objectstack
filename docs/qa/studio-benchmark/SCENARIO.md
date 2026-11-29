@@ -12,7 +12,7 @@ Scoring rules live in [SCORING.md](./SCORING.md); the sheet a run fills in is
 | what | value |
 |---|---|
 | app | `examples/app-showcase`, a **fresh** boot — empty database, nothing left from an earlier run |
-| boot | `OS_PORT=PORT pnpm -C ABS/examples/app-showcase exec objectstack dev --ui --seed-admin -p PORT -d file:/tmp/RUN/data.db` (the dogfood-verification §0 line; `OS_PORT` exported, not only `-p`) |
+| boot | `pnpm -C ABS/examples/app-showcase exec objectstack dev --ui --seed-admin -p PORT -d file:/tmp/RUN/data.db` (the dogfood-verification §0 line; `-p` alone reaches the compile, `os dev` exports it as `OS_PORT`) |
 | console | the build of the same tree's `ui/apps/console` (`pnpm console:build`, into `packages/console/dist`), served at `/_console/` — **never** a console dev server: the benchmark measures what users get |
 | author | the seeded platform admin `admin@objectos.ai` / `admin123`, signed in through the form |
 | end user | a second identity minted by admin create (`POST /api/v1/auth/admin/create-user`, then `change-password`), or by invite + sign-up — a stock showcase refuses self-registration |

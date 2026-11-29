@@ -136,9 +136,9 @@ concurrency:
 # in their `if:` — `dogfood-verify` and `ui-published-artifacts` — and
 # `temporal-conformance`, which since ruling record 7146156389 (#37095)
 # also runs on a `merge_group` entry whose diff hits the filter's
-# `temporal_live` paths (never on `pull_request`). It is NOT in the required
-# set, so that queue run is advisory: a red does not eject the entry, it
-# lands and shows on `main`. Nothing is deleted: the jobs moved off the per-PR
+# `temporal_live` paths (never on `pull_request`). It is in the required set
+# again (ruling record 7238262118), so a red on that queue run ejects the
+# entry instead of landing on `main`. Nothing is deleted: the jobs moved off the per-PR
 # path, `ui-published-artifacts` never had one (#26717). A red in one of them is a main-red
 # for the owning lane, and the publish lane reads the full battery before its
 # approval (release.yml's `full-battery` job,
@@ -147,7 +147,9 @@ concurrency:
 # `core` output, which is 'true' on `merge_group` (letter C was not ruled).
 # The queue enforces only the ruleset's required set. `Dogfood Regression
 # Gate` left it by #22998 and rejoined it by the #30461 follow-up ruling
-# (ruling record 6669982756); check:required-contexts pins its row.
+# (ruling record 6669982756); `Temporal Conformance (live PG + MySQL)` left it
+# by #22998 and rejoined it by ruling record 7238262118 (#38087).
+# check:required-contexts pins both rows.
 #
 # Spelled as a DENY-list of the per-PR events on purpose — the filter
 # contract's half 1 below, applied to events: a trigger added to `on:` later
@@ -610,6 +612,10 @@ jobs:
               - 'scripts/ci/assert-turbo-remote-cache.mjs'
               - 'scripts/ci/prune-turbo-cache.mjs'
               - 'scripts/population-floor.mjs'
+              # [#38528] The temporal_live coverage gate Build Core runs before
+              # the build (its step says why there): a change to the gate runs
+              # the gate.
+              - 'scripts/check-temporal-live-filter.mjs'
             # Test inputs that live OUTSIDE every package (#9829, #10015). Packages
             # whose suites read across their own boundary declare that radius in
             # scripts/check-cross-package-test-inputs.mjs, and turbo.json mirrors each
@@ -732,10 +738,12 @@ jobs:
             #   - `content/docs/ui/pages.mdx`, where the per-element data
             #     binding section of the old data-source guide landed. Two Test
             #     UI pins read its fences and its block table (objectstack#27145).
-            # And, a class of its own outside that count: each root
-            # `docs/adr/` file a ui test reads, named verbatim (objectstack#37935,
-            # the row at the end of this list). `check:ci-filter-parity` derives
-            # those rows from the ui tests and holds them to them both ways.
+            # And, a class of its own outside that count: each file outside ui/
+            # that a ui test reads, named verbatim (objectstack#37935, #38133;
+            # the group at the end of this list). `check:ci-filter-parity`
+            # derives those rows from the ui tests and holds them to them both
+            # ways, and pins this whole step's input and every ui job's `if:`
+            # (objectstack#38132).
             ui:
               - 'ui/**'
               - 'pnpm-lock.yaml'
@@ -773,18 +781,49 @@ jobs:
               # confined to a pnpm bump matched no list here, so the ui jobs
               # skipped on the PR and in the queue alike.
               - 'package.json'
-              # The ADR files under the root `docs/adr/` that a ui test reads
-              # (#37935), each named verbatim. Today one: Test UI's
+              # The root path walker, which ui/scripts/select-affected-tests.mjs
+              # imports at run time (`loadPathWalker`) to place every ui test:
+              # select-affected-tests.test.ts asserts on it. A read inside an
+              # imported ui module, which the gate's ui-test scan does not see,
+              # so it is named here rather than in the group below.
+              - 'scripts/check-cross-package-test-inputs.mjs'
+              # ── UI TEST READS OUTSIDE ui/ ───────────────────────────────
+              # Each file outside ui/ that a ui test reads, named verbatim
+              # (#37935, #38133). A diff confined to one could break the test
+              # that reads it while starting no ui job, on the PR or in the
+              # queue (this list reads the queue diff too). Named files rather
+              # than a subtree: a subtree row would start the whole ui battery
+              # on every edit beside the one file a test reads, and `ui_consumers`
+              # already covers the seven packages it names.
+              # `check:ci-filter-parity` derives the readers from the ui tests
+              # and holds every row below this heading to them, both ways. A
+              # read deliberately left unscheduled is a `ui-read trade-off:`
+              # line naming the file and why, never a missing row.
+              #
               # studioMenuPlacement.test.ts holds ADR-0084's type-to-group
-              # table equal to the Studio menu code, so an edit confined to
-              # that ADR could break the pin while starting no ui job, on the
-              # PR or in the queue (this list reads the queue diff too). Named
-              # files rather than `docs/adr/**`: no other ui test reads under
-              # the root `docs/adr/` (the ui tree's own ADRs are `ui/**`), and
-              # a subtree row would start the whole ui battery on every ADR
-              # edit. `check:ci-filter-parity` derives the readers from the ui
-              # tests themselves and holds this group to them, both ways.
+              # table equal to the Studio menu code.
               - 'docs/adr/0084-application-builder-information-architecture.md'
+              # quick-reference-commands-4149.test.ts holds the root
+              # CONTRIBUTING.md's UI Workspace commands to the ui scripts.
+              - 'CONTRIBUTING.md'
+              # identityImportFields.endpointColumns-34536.test.ts holds the
+              # identity import dialog's columns to what the endpoint reads.
+              - 'packages/plugins/plugin-auth/src/admin-import-users.ts'
+              # The ui shard planner and selector tests import the shard
+              # count from the root roster reader, which imports invoked-as.
+              - 'scripts/ci-shard-matrix.mjs'
+              - 'scripts/invoked-as.mjs'
+              # metadata-form-option-names.test.ts loads the platform zh-CN
+              # forms pack through `new URL(literal, import.meta.url)` and holds
+              # the Console's option maps equal to it.
+              - 'packages/platform-objects/src/apps/translations/zh-CN.metadata-forms.generated.ts'
+              # ui-read trade-off: packages/mcp/src/skill-md.ts -- the
+              # Console's objectstack-skill.test.ts imports it to pin the
+              # "Download skill" mirror; the server half of that drift pin
+              # runs in Test Core on every packages/mcp change, and a
+              # mirror-only diff starts it through the `crosspkg` row (#31017).
+              # The modules it loads at runtime (ask-skill.generated.ts,
+              # mcp-http-tools.ts and theirs) inherit this trade-off.
             # The seven packages objectui installs from this tree (the set its
             # `.objectstack-pin` used to pack). A change here compiles, builds
             # and tests the Console in the same PR — the check the retired Spec
@@ -802,44 +841,107 @@ jobs:
             # [#37095] What makes the merge queue run `temporal-conformance`
             # (ruling record 7146156389): the pgvector store, the driver whose
             # whole suite that job runs against the live servers, the
-            # live-server files its filtered steps select (the two
-            # metadata-protocol globs spell that step's `live-mysql
-            # live-postgres` substrings), the service-analytics files whose
-            # live-PostgreSQL cells key on OS_TEST_POSTGRES_URL (#21564; no glob
-            # selects exactly these, so they are listed: a NEW such file must
-            # be added here by hand), and this file.
+            # live-server files its filtered steps select, the service-analytics
+            # files whose live-PostgreSQL cells key on OS_TEST_POSTGRES_URL
+            # (#21564), and this file.
+            #
+            # [#38528] AND every workspace source those tests LOAD. A live test
+            # reaches other packages' source through its vitest alias, and their
+            # `dist/` (built from `src/` by the job's build steps) through the
+            # package link; a row for the test alone left the source under test
+            # unscheduled, so a queue entry changing only that source skipped
+            # this job, landed, and went red first on `main`.
+            # `node scripts/check-temporal-live-filter.mjs` (`--self-test` beside it)
+            # walks each live test's run-time import closure the way vitest
+            # resolves it and reds on a closure file no row below matches;
+            # `--list` prints each closure and the row covering each file. A row
+            # is a package's `src/**` where the closure enters through the
+            # package's barrel (it then reaches nearly every module, and a
+            # file-by-file list would red on the next re-export), a narrower
+            # directory where it reaches one corner of a package, and a literal
+            # path for a single file. The service-analytics `src/**` row and the
+            # metadata-protocol `src/**` row replace the per-file and per-glob
+            # rows those packages carried, which they cover.
             temporal_live:
               - 'packages/plugins/knowledge-pgvector/**'
-              # [#37100] The adapter contract suite the pgvector store runs
-              # against the live PostgreSQL: a change to it is a change to that
-              # step's verdict.
-              - 'packages/services/service-knowledge/src/testing.ts'
               - 'packages/drivers/driver-sql/**'
-              - 'packages/metadata-protocol/src/**/*live-mysql*'
-              - 'packages/metadata-protocol/src/**/*live-postgres*'
               - 'packages/runtime/src/**/cascade-delete-multivalue-lookup-real-driver*'
-              - 'packages/services/service-analytics/src/__tests__/analytics-faces-one-lowering.test.ts'
-              - 'packages/services/service-analytics/src/__tests__/cube-measure-field-type-door.test.ts'
-              - 'packages/services/service-analytics/src/__tests__/cube-measure-relationship-path-type.test.ts'
-              - 'packages/services/service-analytics/src/__tests__/dataset-duration-measure.test.ts'
-              - 'packages/services/service-analytics/src/__tests__/dataset-tools.test.ts'
-              - 'packages/services/service-analytics/src/__tests__/home-amount-consolidated-measure.test.ts'
-              - 'packages/services/service-analytics/src/__tests__/json-stored-door-live-drivers.test.ts'
-              - 'packages/services/service-analytics/src/__tests__/json-stored-door-undeclared-join.test.ts'
-              - 'packages/services/service-analytics/src/__tests__/list-at-scalar-operator-both-faces.test.ts'
-              - 'packages/services/service-analytics/src/__tests__/native-sql-aggregate-policies.test.ts'
-              - 'packages/services/service-analytics/src/__tests__/native-sql-base-column-qualify.test.ts'
-              - 'packages/services/service-analytics/src/__tests__/native-sql-boolean-comparand-door.test.ts'
-              - 'packages/services/service-analytics/src/__tests__/native-sql-empty-sum-order-window.test.ts'
-              - 'packages/services/service-analytics/src/__tests__/native-sql-measure-number-presentation.test.ts'
-              - 'packages/services/service-analytics/src/__tests__/native-sql-number-comparand-door.test.ts'
-              - 'packages/services/service-analytics/src/__tests__/native-sql-offset-only-window.test.ts'
-              - 'packages/services/service-analytics/src/__tests__/objectql-echo-bucket-enumeration.test.ts'
-              - 'packages/services/service-analytics/src/__tests__/objectql-echo-date-bucket.test.ts'
-              - 'packages/services/service-analytics/src/__tests__/objectql-echo-offset-only-window.test.ts'
-              - 'packages/services/service-analytics/src/__tests__/objectql-face-order-limit.test.ts'
-              - 'packages/services/service-analytics/src/__tests__/order-key-selected.test.ts'
-              - 'packages/services/service-analytics/src/__tests__/read-scope-temporal-coercion.test.ts'
+              # [#37100] The adapter contract suite the pgvector store runs
+              # against the live PostgreSQL (`src/testing.ts`), and [#38528]
+              # the service it is a store of: every knowledge-pgvector live
+              # file loads `KnowledgeServicePlugin` through the alias.
+              - 'packages/services/service-knowledge/src/**'
+              # [#38528] The migration statements the metadata-protocol live
+              # files execute (they import the migration beside them, and the
+              # package barrel through objectql), and the manifest
+              # `discovery-version.ts` imports.
+              - 'packages/metadata-protocol/src/**'
+              - 'packages/metadata-protocol/package.json'
+              # [#21564] The live-PostgreSQL cells of service-analytics, and
+              # [#38528] the service they test.
+              - 'packages/services/service-analytics/src/**'
+              # [#38528] The packages every live test loads through the alias
+              # or the package link, each reached through its barrel:
+              # `@objectstack/core` (capability-mount.live-postgres loads
+              # `capability-composition.ts`; driver-sql's `sql-driver.ts`
+              # imports the barrel), objectql (the knowledge-pgvector and
+              # analytics files run ObjectQL over SqlDriver), and what those
+              # barrels import in turn.
+              - 'packages/core/src/**'
+              - 'packages/objectql/src/**'
+              - 'packages/types/src/**'
+              - 'packages/formula/src/**'
+              - 'packages/metadata/src/**'
+              - 'packages/metadata-core/src/**'
+              - 'packages/metadata-fs/src/**'
+              - 'packages/lint/src/**'
+              - 'packages/sdui-parser/src/**'
+              - 'packages/observability/src/**'
+              - 'packages/services/service-settings/src/**'
+              # [#38528] KnowledgeServicePlugin's default embedder and the
+              # `@objectstack/platform-objects/system` objects it registers.
+              - 'packages/plugins/embedder-openai/src/**'
+              - 'packages/platform-objects/src/system/**'
+              # [#38528] The analytics bucket-enumeration live file runs the
+              # wasm SQLite driver beside PostgreSQL.
+              - 'packages/drivers/driver-sqlite-wasm/src/**'
+              # [#38528] `@objectstack/spec`, loaded through the alias by its
+              # barrel: every namespace it re-exports and the root modules.
+              # Not `src/**`: `src/migrations/` (two thirds of the tree, the
+              # conversion kits) and `src/studio/` are outside every closure.
+              - 'packages/spec/src/*.ts'
+              - 'packages/spec/src/ai/**'
+              - 'packages/spec/src/api/**'
+              - 'packages/spec/src/automation/**'
+              - 'packages/spec/src/contracts/**'
+              - 'packages/spec/src/conversions/**'
+              - 'packages/spec/src/data/**'
+              - 'packages/spec/src/identity/**'
+              - 'packages/spec/src/integration/**'
+              - 'packages/spec/src/kernel/**'
+              - 'packages/spec/src/marketplace/**'
+              - 'packages/spec/src/meta-spelling/**'
+              - 'packages/spec/src/qa/**'
+              - 'packages/spec/src/security/**'
+              - 'packages/spec/src/shared/**'
+              - 'packages/spec/src/system/**'
+              - 'packages/spec/src/ui/**'
+              # The manifest `metadata-core`'s artifact conversion reads.
+              - 'packages/spec/package.json'
+              # [#38528] What the live tests' vitest configs load before any
+              # test: the configs outside a row above, the preflight runtime's
+              # config runs, the memory-tmp env helper, and the comment mask
+              # driver-sql's isolation test imports.
+              - 'packages/metadata-protocol/vitest.config.ts'
+              - 'packages/runtime/vitest.config.ts'
+              - 'packages/services/service-analytics/vitest.config.ts'
+              - 'packages/qa/vitest-filter-preflight/src/**'
+              - 'packages/runtime/src/expected-read-refusal-noise.ts'
+              - 'scripts/vitest-memory-tmp.mjs'
+              - 'scripts/js-comment-mask.mjs'
+              - 'scripts/invoked-as.mjs'
+              # [#38528] The guard that holds this list to the closures.
+              - 'scripts/check-temporal-live-filter.mjs'
               - '.github/workflows/ci.yml'
 
   # ── WHICH TEST CORE SHARDS START (#26084) ─────────────────────────────
@@ -903,7 +1005,7 @@ jobs:
 
       # Its own self-test, where it runs (check:self-test-wired). Milliseconds.
       # A red here fails this job before it publishes a plan, so the matrix
-      # falls back to all ten shards: a broken planner costs runners, never
+      # falls back to all twelve shards: a broken planner costs runners, never
       # coverage.
       - name: Test Core shard planner self-test
         run: node scripts/ci/plan-test-core-shards.mjs --self-test
@@ -924,7 +1026,8 @@ jobs:
             --exclude @objectstack/dogfood --github-output "$GITHUB_OUTPUT"
 
   test:
-    # Sharded 10-way BY PACKAGE (8-way until #34710, 6-way until #25376): a
+    # Sharded 12-way BY PACKAGE (10-way until #36646, 8-way until #34710, 6-way
+    # until #25376): a
     # core-touching PR ran the affected suite ~11½ min on one 4-vCPU runner —
     # the longest pole in the whole workflow — and at 2 shards the slower shard
     # still ran ~10 min, keeping merge-queue builds at ~11 min end-to-end
@@ -966,6 +1069,19 @@ jobs:
     # 1868s = 9.4, so ten: at eight five shards carried ~2195s of whole
     # packages, at nine six carried ~1954s, at ten the heaviest carries 1769s
     # (spec, alone). The partitioner's SHARD_COUNT header carries the figures.
+    #
+    # TWELVE since #36646, for the wall, not the cap: a slice shard runs its
+    # whole packages first and its CLI slice after them, so on a full plan the
+    # slice shards were the slowest Test Core jobs (whole leg p50 287s, slice
+    # leg p50 887s, 12 sampled merge_group runs, report 7232799392). The
+    # partitioner now places a split that carries a slice by modelled wall
+    # (placeByWall()): slices first, then whole packages onto the slice-free
+    # shards while they fit WHOLE_LEG_CAP_SECONDS. At ten that puts seven whole
+    # legs at 1866-1868s, the density #25968 went red at; at twelve the nine
+    # slice-free shards hold every whole package at <=1520s on the 2026-11-23
+    # dataset, below the 1696s each carried at ten, and the slice shards carry
+    # their slices and the reader slice's rider only. Two more runners per full
+    # plan, ~+3.6 runner-min at the per-shard overhead measured below.
     #
     # EIGHT before that (#25376; six from #22075 until then): sharding is BY
     # PACKAGE, so no shard can finish faster than the heaviest serial task it
@@ -1037,7 +1153,7 @@ jobs:
     # Branch protection requires the bare "Test Core" context, which a matrix
     # can never publish again — the test-gate job below carries that name
     # (the #3622 lesson; see dogfood-gate).
-    name: Test Core (${{ matrix.shard }}/10)
+    name: Test Core (${{ matrix.shard }}/12)
     needs: [filter, test-plan, queue-verdict]
     # "Skip only when the filter EXPLICITLY said no core paths changed" — see
     # THE FILTER CONTRACT on the filter job's outputs (#4928). `scripts` is ORed
@@ -1048,7 +1164,7 @@ jobs:
     # The third clause is the plan's (#26084): `[]` is the test-plan job's
     # positive statement that the package set is empty, and only that literal
     # skips. A plan job that died publishes nothing, `'' != '[]'` holds, and the
-    # matrix below falls back to all ten shards: half 1 of the contract again.
+    # matrix below falls back to all twelve shards: half 1 of the contract again.
     if: ${{ !cancelled() && (needs.filter.outputs.core != 'false' || needs.filter.outputs.crosspkg != 'false') && needs.test-plan.outputs.shards != '[]' }}
     runs-on: ubuntu-latest
     # Backstop only — the stall guard on the test steps is the primary
@@ -1113,7 +1229,7 @@ jobs:
     # payloads of every completed pull_request, merge_group, push and
     # schedule run in it), BOTH guard verdicts -- the window path
     # (p + s + 10m) and the cap-deferred path (p + s + 20m) -- land before the
-    # new value on every observation, AND the slowest `Test Core (N/10)` job
+    # new value on every observation, AND the slowest `Test Core (N/12)` job
     # wall is at or under 80% of it. Read the pull_request and merge_group
     # runs, not the 4-hourly schedule alone: scheduled runs mostly replay the
     # cache their commit's push run saved. It carries no other expiry — a
@@ -1124,8 +1240,8 @@ jobs:
       contents: read
     # ⭐ ONLY THE SHARDS WITH WORK START (#26084). The list is the test-plan
     # job's: the indices of the bins `partition-test-shards.mjs` fills at
-    # SHARD_COUNT (10) for this run's package set. The count stays 10, so a
-    # started shard runs exactly the `--shard k/10` slice it ran before, under
+    # SHARD_COUNT (12) for this run's package set. The count stays 12, so a
+    # started shard runs exactly the `--shard k/12` slice it ran before, under
     # the same name, cache key and attestation; a shard whose bin is empty is
     # simply never created. The literal after `||` is the full roster, read
     # when the plan job published nothing (it died or timed out), and the gate
@@ -1149,7 +1265,7 @@ jobs:
     strategy:
       fail-fast: ${{ github.event_name == 'merge_group' }}
       matrix:
-        shard: ${{ fromJSON(needs.test-plan.outputs.shards || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]') }}
+        shard: ${{ fromJSON(needs.test-plan.outputs.shards || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]') }}
 
     steps:
       # Depth 1 (the default), then the step below fetches the history this job
@@ -1218,7 +1334,7 @@ jobs:
       #     the tail's low end (1063 s), not its top. In `test-ui` neither end
       #     fits beside the body inside the 30-minute wall, so its budget only
       #     ends the red sooner and names the step. A red `test-plan` falls
-      #     back to all ten shards, and each fetches for itself.
+      #     back to all twelve shards, and each fetches for itself.
       # A fetch that stalls is retried after 60 s of silence; one that keeps
       # stalling ends red here, named, instead of eating the wall.
       - name: Fetch this commit's history and the base branch
@@ -1348,7 +1464,7 @@ jobs:
         run: |
           bash scripts/ci/select-shard-packages.sh
           node scripts/partition-test-shards.mjs "$RUNNER_TEMP/turbo-ls.json" \
-            --shard ${{ matrix.shard }}/10 --exclude @objectstack/dogfood \
+            --shard ${{ matrix.shard }}/12 --exclude @objectstack/dogfood \
             > "$RUNNER_TEMP/shard-packages.txt"
           echo 'Items on this shard (a package name, or a package plus a k/n file-level slice):'
           cat "$RUNNER_TEMP/shard-packages.txt"
@@ -1473,7 +1589,7 @@ jobs:
       # `--if-ran`: an empty shard exits the step above before turbo runs.
       - name: The Turbo remote cache was on for this shard's closure build
         run: |
-          node scripts/ci/assert-turbo-remote-cache.mjs --site 'Test Core (${{ matrix.shard }}/10) closure' \
+          node scripts/ci/assert-turbo-remote-cache.mjs --site 'Test Core (${{ matrix.shard }}/12) closure' \
             --log .turbo/remote-cache/test-core-closure.json --if-ran \
             --move-summary-to "$RUNNER_TEMP/turbo-remote-cache"
 
@@ -1842,7 +1958,7 @@ jobs:
         run: |
           node scripts/ci/report-test-leftovers.mjs report \
             --before "$RUNNER_TEMP/test-leftovers/before.json" \
-            --label "Test Core (${{ matrix.shard }}/10)"
+            --label "Test Core (${{ matrix.shard }}/12)"
 
       # --summarize above costs nothing at runtime and writes
       # `.turbo/runs/<id>.json`: one per-task record with the execution window
@@ -1886,7 +2002,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
-          name: test-core-run-summary-${{ matrix.shard }}-of-10
+          name: test-core-run-summary-${{ matrix.shard }}-of-12
           path: .turbo/runs/
           if-no-files-found: ignore
           retention-days: ${{ github.event_name == 'schedule' && 4 || 1 }}
@@ -1968,11 +2084,11 @@ jobs:
           shopt -s nullglob
           SUMMARIES=(.turbo/runs/*.json)
           if [ "${#SUMMARIES[@]}" -eq 0 ]; then
-            echo "shard-timing-drift: NOT MEASURED -- Test Core (${{ matrix.shard }}/10) wrote no turbo run summary (no packages on this shard)."
+            echo "shard-timing-drift: NOT MEASURED -- Test Core (${{ matrix.shard }}/12) wrote no turbo run summary (no packages on this shard)."
             exit 0
           fi
           node scripts/partition-test-shards.mjs --check-drift "${SUMMARIES[@]}" \
-            --label "Test Core (${{ matrix.shard }}/10)" --event "$GITHUB_EVENT_NAME"
+            --label "Test Core (${{ matrix.shard }}/12)" --event "$GITHUB_EVENT_NAME"
 
       # Runs even when the suite failed — that is when it earns its keep. It
       # answers TWO questions about a red suite, and needs both to be able to
@@ -2102,7 +2218,7 @@ jobs:
           node scripts/report-test-timings.mjs --capture \
             --log "$RUNNER_TEMP/test-core.log" \
             --summaries .turbo/runs \
-            --shard "${{ matrix.shard }}/10" \
+            --shard "${{ matrix.shard }}/12" \
             --out "$RUNNER_TEMP/test-timings/shard-${{ matrix.shard }}.json"
 
       # Retention matches the run-summary upload above (4 days on `schedule`,
@@ -2115,7 +2231,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
-          name: test-core-timings-${{ matrix.shard }}-of-10
+          name: test-core-timings-${{ matrix.shard }}-of-12
           path: ${{ runner.temp }}/test-timings/
           if-no-files-found: ignore
           retention-days: ${{ github.event_name == 'schedule' && 4 || 1 }}
@@ -2158,10 +2274,10 @@ jobs:
           OS_SEED_ONLY: ${{ needs.queue-verdict.outputs.covered == 'true' }}
         run: |
           if [ "$OS_SEED_ONLY" = 'true' ]; then
-            node scripts/ci/prune-turbo-cache.mjs --site 'Test Core (${{ matrix.shard }}/10) seed-only' \
+            node scripts/ci/prune-turbo-cache.mjs --site 'Test Core (${{ matrix.shard }}/12) seed-only' \
               --cache .turbo/cache --run-summaries "$RUNNER_TEMP/turbo-remote-cache"
           else
-            node scripts/ci/prune-turbo-cache.mjs --site 'Test Core (${{ matrix.shard }}/10)' \
+            node scripts/ci/prune-turbo-cache.mjs --site 'Test Core (${{ matrix.shard }}/12)' \
               --cache .turbo/cache --run-summaries .turbo/runs \
               --extra-summaries "$RUNNER_TEMP/turbo-remote-cache"
           fi
@@ -2194,14 +2310,14 @@ jobs:
         if: needs.queue-verdict.outputs.covered != 'true'
         run: |
           node scripts/check-shard-attestation.mjs --emit \
-            --job test --shard ${{ matrix.shard }} --total 10 \
+            --job test --shard ${{ matrix.shard }} --total 12 \
             --out "$RUNNER_TEMP/shard-attestation"
 
       - name: Publish this shard's attestation
         if: needs.queue-verdict.outputs.covered != 'true'
         uses: actions/upload-artifact@v7
         with:
-          name: shard-attest-test-${{ matrix.shard }}-of-10
+          name: shard-attest-test-${{ matrix.shard }}-of-12
           path: ${{ runner.temp }}/shard-attestation/
           if-no-files-found: error
           retention-days: 1
@@ -2317,8 +2433,8 @@ jobs:
           OS_DOWNLOAD_OUTCOME: ${{ steps.attestations.outcome }}
           # The planned roster, spelled exactly as the `test` job's matrix
           # spells it, fallback included: a plan job that died leaves the
-          # matrix on 1..10, and the gate then counts 1..10 too (#26084).
-          OS_TEST_PLAN: ${{ needs.test-plan.outputs.shards || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]' }}
+          # matrix on 1..12, and the gate then counts 1..12 too (#26084).
+          OS_TEST_PLAN: ${{ needs.test-plan.outputs.shards || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]' }}
           OS_TEST_PLAN_RESULT: ${{ needs.test-plan.result }}
           # Read ONLY on the partially-attested-cancelled path above, never
           # otherwise; without it that path fails closed (red, naming the
@@ -2330,7 +2446,7 @@ jobs:
             --dir "$OS_ATTEST_DIR" \
             --filter-result "$OS_FILTER_RESULT" \
             --download-outcome "$OS_DOWNLOAD_OUTCOME" \
-            --leg "test/10:$OS_TEST_RESULT" \
+            --leg "test/12:$OS_TEST_RESULT" \
             --planned "test=$OS_TEST_PLAN" \
             --plan-result "$OS_TEST_PLAN_RESULT"
 
@@ -2491,16 +2607,19 @@ jobs:
   # driver-memory, driver-mongodb, service-analytics) — the other backends the
   # temporal conformance matrix holds to one standard. Its NAME still says
   # "live PG + MySQL" on purpose: it was a required check until #22998 moved
-  # the job to the full battery, and its readers (the scheduled run's red card,
-  # merge-queue triage history, every instruction that names it) find it by
-  # that literal — renaming it is a contract change, not a tidy-up.
+  # the job to the full battery, and is one again since ruling record
+  # 7238262118 (#38087), pinned by `check:required-contexts`; its readers (the
+  # ruleset, the scheduled run's red card, merge-queue triage history, every
+  # instruction that names it) find it by that literal — renaming it is a
+  # contract change, not a tidy-up.
   temporal-conformance:
     name: Temporal Conformance (live PG + MySQL)
     needs: filter
     # See THE FILTER CONTRACT on the filter job's outputs (#4928). Full battery
     # (see THE TWO SPEEDS above `jobs:`, #22998), plus the merge queue when the
     # entry's diff hits the `temporal_live` paths ([#37095], ruling record
-    # 7146156389). Never on pull_request.
+    # 7146156389). Never on pull_request. A skip publishes the required
+    # context as `skipped`, which the ruleset counts as passing.
     if: ${{ !cancelled() && needs.filter.outputs.core != 'false' && github.event_name != 'pull_request' && (github.event_name != 'merge_group' || needs.filter.outputs.temporal_live != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -3366,6 +3485,18 @@ jobs:
       # every event, so a PR that breaks it reds before the push that uses it.
       - name: prune-turbo-cache self-test
         run: node scripts/ci/prune-turbo-cache.mjs --self-test
+
+      # [#38528] The `temporal_live` filter above must hold every workspace
+      # source the live-server tests of `temporal-conformance` load, or a queue
+      # entry changing only that source skips the live job and goes red first on
+      # `main`. This gate walks those tests' import closures and reds on a file
+      # no row matches (its header is the authority). Here because Build Core
+      # starts on every diff that can move a closure or the list (`packages/**`,
+      # this file, the gate itself are `core` rows) and installs the workspace
+      # the gate reads vitest configs with; it reads no `dist/`, so it runs
+      # before the build, like the self-tests above.
+      - name: temporal_live covers every source a live test loads
+        run: node scripts/check-temporal-live-filter.mjs --self-test && node scripts/check-temporal-live-filter.mjs
 
       # ── Turbo remote cache (#21186) ─────────────────────────────────────
       # Vercel's managed Turborepo remote cache. objectstack-ai/cloud's

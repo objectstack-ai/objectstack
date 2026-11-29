@@ -15,6 +15,11 @@
  *  - CONTROL: a current address (the sharing overview, the area, a segment
  *    no page has, the cross-package leg) is no retired pillar address and
  *    does not redirect.
+ *
+ * objectstack#37958 — the bare package address no longer lands on the object
+ * list: it opens the package's 概览 Overview (ADR-0084, amended 2026-11-28),
+ * a pair's its base's, the query carried over. `/data` keeps the object list.
+ * The table's two bare rows are re-pointed, and the landing has its own block.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -47,8 +52,8 @@ const PAIR = 'com.acme.crm.custom';
 
 /** Old address → where it lands. */
 const NAVIGATE_TABLE: ReadonlyArray<readonly [string, string]> = [
-  // The bare package address landed on `data`.
-  [`/studio/${P}`, `/studio/${P}/metadata/object?package=${P}`],
+  // The bare package address opens 概览 Overview (objectstack#37958); it landed on `data` before.
+  [`/studio/${P}`, `/studio/${P}/overview`],
   // Data (objectstack#36904): the object list, or one object's designer.
   [`/studio/${P}/data`, `/studio/${P}/metadata/object?package=${P}`],
   [`/studio/${P}/data?surface=object%3Aaccount`, `/studio/${P}/metadata/object/account?package=${P}`],
@@ -68,8 +73,9 @@ const NAVIGATE_TABLE: ReadonlyArray<readonly [string, string]> = [
   // Interfaces (objectstack#36502): the package's object list, only `?changes=` kept.
   [`/studio/${P}/interfaces`, `/studio/${P}/metadata/object?package=${P}`],
   [`/studio/${P}/interfaces?surface=page%3Ahome&changes=review&nav=n1`, `/studio/${P}/metadata/object?changes=review&package=${P}`],
-  // A base's `.custom` pair: Data and Automations in the pair's own area, Interfaces on the base.
-  [`/studio/${PAIR}`, `/studio/${PAIR}/metadata/object?package=${PAIR}`],
+  // A base's `.custom` pair: its bare address is the base's 概览 (objectstack#37958); Data and
+  // Automations in the pair's own area, Interfaces on the base.
+  [`/studio/${PAIR}`, `/studio/${P}/overview`],
   [`/studio/${PAIR}/data?surface=object%3Avisit`, `/studio/${PAIR}/metadata/object/visit?package=${PAIR}`],
   [`/studio/${PAIR}/automations?surface=flow%3Anotify`, `/studio/${PAIR}/metadata/flow/notify?package=${PAIR}`],
   [`/studio/${PAIR}/interfaces`, `/studio/${P}/metadata/object?package=${P}`],
@@ -137,10 +143,45 @@ describe('one hop: the area redirects none of the targets again (objectstack#369
   });
 });
 
+describe('opening a package has one landing: the bare address opens 概览 Overview (objectstack#37958)', () => {
+  it.each([
+    [`/studio/${P}`, `/studio/${P}/overview`],
+    // The query is carried over as it came: the overview's own tab, the review drawer.
+    [`/studio/${P}?tab=pending`, `/studio/${P}/overview?tab=pending`],
+    [`/studio/${P}?tab=history`, `/studio/${P}/overview?tab=history`],
+    [`/studio/${P}?changes=review`, `/studio/${P}/overview?changes=review`],
+    // A pair has no page of its own: its base's.
+    [`/studio/${PAIR}`, `/studio/${P}/overview`],
+    [`/studio/${PAIR}?tab=pending`, `/studio/${P}/overview?tab=pending`],
+  ])('%s → %s', (from, to) => {
+    expect(redirectOf(from)).toEqual({ kind: 'navigate', to });
+  });
+
+  it('a query handed over without its `?` lands the same', () => {
+    expect(studioPillarRedirect(P, undefined, 'tab=pending')).toEqual({ kind: 'navigate', to: `/studio/${P}/overview?tab=pending` });
+    expect(studioPillarRedirect(P, null, '')).toEqual({ kind: 'navigate', to: `/studio/${P}/overview` });
+  });
+
+  it('one hop: the overview’s own address is not redirected again', () => {
+    expect(redirectOf(`/studio/${P}/overview`)).toBeNull();
+    expect(redirectOf(`/studio/${P}/overview?tab=pending`)).toBeNull();
+  });
+
+  it('CONTROL: `/data` still lands on the object list, and the package-less scope’s bare address on its flows', () => {
+    expect(redirectOf(`/studio/${P}/data`)).toEqual({ kind: 'navigate', to: `/studio/${P}/metadata/object?package=${P}` });
+    expect(redirectOf('/studio/~org')).toEqual({ kind: 'navigate', to: '/studio/~org/metadata/flow?source=runtime' });
+    // The cross-package leg has no overview: its bare address is left to the area.
+    expect(redirectOf('/studio/~all')).toBeNull();
+  });
+});
+
 describe('CONTROL — a current address does not redirect', () => {
   it.each([
     // The sharing overview's own route (objectstack#36905).
     [P, 'owd', '?object=account'],
+    // 概览 Overview's own route (objectstack#37454), a pair's too: the surface sends that to the base.
+    [P, 'overview', '?tab=pending'],
+    [PAIR, 'overview', ''],
     // A segment no page has: the builder draws its not-found state (objectstack#26708).
     [P, 'bogus_pillar', ''],
     // The area's segment, should a host route it here.

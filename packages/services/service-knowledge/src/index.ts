@@ -20,7 +20,6 @@ export {
   indexExpectation,
 } from './knowledge-index-fingerprint.js';
 export type { IndexFingerprintInput, RecipeHashInput } from './knowledge-index-fingerprint.js';
-export { SPLIT_ALGORITHM_VERSION } from './split/index.js';
 export {
   SEARCH_KNOWLEDGE_DEFAULT_TOP_K,
   SEARCH_KNOWLEDGE_MAX_TOP_K,
@@ -64,8 +63,25 @@ export {
   knowledgeIndexStatusActionHandler,
   knowledgeRebuildActionHandler,
 } from './knowledge-build-actions.js';
-export type { KnowledgeIndexStatusEntry } from './knowledge-build-actions.js';
-export { KnowledgeServicePlugin } from './knowledge-service-plugin.js';
+export type {
+  KnowledgeIndexStatusBuild,
+  KnowledgeIndexStatusEntry,
+  KnowledgeIndexStatusQueue,
+} from './knowledge-build-actions.js';
+export { KNOWLEDGE_SYNC_STATE_OBJECT, ObjectStoreKnowledgeSyncState } from './knowledge-sync-state.js';
+export type {
+  KnowledgeStoredBuild,
+  KnowledgeStoredBuildStatus,
+  KnowledgeSyncFailures,
+  KnowledgeSyncState,
+  KnowledgeSyncStateStore,
+} from './knowledge-sync-state.js';
+export type { KnowledgeRecordSyncQueueView } from './knowledge-service.js';
+export {
+  KnowledgeServicePlugin,
+  KNOWLEDGE_SYNC_STATE_BUNDLE_ID,
+  knowledgeSyncStateNavItem,
+} from './knowledge-service-plugin.js';
 export type { KnowledgeServicePluginOptions } from './knowledge-service-plugin.js';
 export {
   contributeKnowledgeSettings,
@@ -78,6 +94,8 @@ export type {
 } from './knowledge-settings-contribution.js';
 export { KNOWLEDGE_RECORD_SYNC_QUEUE, RECORD_SYNC_RETRY_DEFAULTS } from './knowledge-record-sync-queue.js';
 export type {
+  KnowledgeRecordSyncBatchItem,
+  KnowledgeRecordSyncBatchResult,
   KnowledgeRecordSyncMessage,
   KnowledgeRecordSyncOutcome,
   KnowledgeRecordSyncReason,

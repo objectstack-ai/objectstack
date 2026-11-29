@@ -84,7 +84,8 @@ import { useAuth } from '@object-ui/auth';
 import { matchesPaletteQuery } from './paletteMatch.js';
 import { fetchPackages, type PkgEntry } from '../views/studio-design/packages-io.js';
 import { isPackageLessItem, studioOrgScopePath } from '../views/studio-design/studioScope.js';
-import { studioHomePath, studioItemPath } from '../views/studio-design/studioAddress.js';
+import { studioItemPath } from '../views/studio-design/studioAddress.js';
+import { studioPackageOverviewPath } from '../views/studio-design/studioOverviewAddress.js';
 import { flattenNavigation, useAppReportEntries } from '../views/appReportIndex.js';
 import { useServedApps } from '../hooks/useLauncherApps.js';
 import { servedObjectLabel } from '../hooks/servedObjectLabel.js';
@@ -1093,7 +1094,8 @@ const NO_STUDIO_ENTRIES: StudioPaletteEntries = { packages: [], objects: [], flo
  *
  * - **Packages** come from `fetchPackages`, the list the Studio landing and its
  *   package switcher read; kernel packages are already left out there. Each
- *   opens its Data pillar, as a landing card does.
+ *   opens its 概览 Overview, where every door into a package lands
+ *   (objectstack#38392).
  * - **Objects** come from the metadata cache (`useMetadata().objects`), each
  *   listed under the package it declares (`_packageId`) and opened in that
  *   package's Data pillar. One whose package is not in the list has no Studio
@@ -1196,7 +1198,7 @@ function useStudioPaletteEntries(enabled: boolean, crossPackageItems = true): St
       key: pkg.id,
       label: pkg.name,
       name: pkg.id,
-      href: studioHomePath(pkg.id),
+      href: studioPackageOverviewPath(pkg.id),
     })),
     objects,
     flows,

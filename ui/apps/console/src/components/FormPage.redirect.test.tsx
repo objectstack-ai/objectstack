@@ -55,13 +55,12 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 /** The console mount the framework CLI configures for an embedded deployment. */
 const MOUNT = '/_console';
 
-function viewEnvelope(submitBehavior: unknown) {
+function formItem(submitBehavior: unknown) {
   return {
     name: 'showcase_task.edit',
     object: 'showcase_task',
-    viewKind: 'form',
     label: 'Log Time',
-    config: {
+    ...{
       type: 'simple',
       sections: [{ label: 'Task', fields: ['title'] }],
       submitBehavior,
@@ -170,7 +169,7 @@ describe('a ruled relative url is an in-shell route', () => {
     vi.stubGlobal(
       'fetch',
       stubFetch({
-        '/meta/view/': viewEnvelope({ kind: 'redirect', url: '/thanks' }),
+        '/meta/form/': formItem({ kind: 'redirect', url: '/thanks' }),
         '/meta/object/': OBJECT_SCHEMA,
         '/data/showcase_task': CREATE_RESPONSE,
       }),
@@ -217,7 +216,7 @@ describe('a ruled relative url is an in-shell route', () => {
     vi.stubGlobal(
       'fetch',
       stubFetch({
-        '/meta/view/': viewEnvelope({ kind: 'redirect', url: '/thanks?ref={{record.id}}' }),
+        '/meta/form/': formItem({ kind: 'redirect', url: '/thanks?ref={{record.id}}' }),
         '/meta/object/': OBJECT_SCHEMA,
         '/data/showcase_task': CREATE_RESPONSE,
       }),
@@ -237,7 +236,7 @@ describe('a ruled relative url is an in-shell route', () => {
     vi.stubGlobal(
       'fetch',
       stubFetch({
-        '/meta/view/': viewEnvelope({ kind: 'redirect', url: '/t/{{record.slug}}' }),
+        '/meta/form/': formItem({ kind: 'redirect', url: '/t/{{record.slug}}' }),
         '/meta/object/': OBJECT_SCHEMA,
         '/data/showcase_task': {
           ...CREATE_RESPONSE,
@@ -282,7 +281,7 @@ describe('a ruled relative url is an in-shell route', () => {
     vi.stubGlobal(
       'fetch',
       stubFetch({
-        '/meta/view/': viewEnvelope({ kind: 'redirect', url: '/thanks', delayMs: 60 }),
+        '/meta/form/': formItem({ kind: 'redirect', url: '/thanks', delayMs: 60 }),
         '/meta/object/': OBJECT_SCHEMA,
         '/data/showcase_task': CREATE_RESPONSE,
       }),
@@ -306,7 +305,7 @@ describe('an out-of-contract destination is refused, not followed', () => {
     vi.stubGlobal(
       'fetch',
       stubFetch({
-        '/meta/view/': viewEnvelope({ kind: 'redirect', url: 'https://example.com/thanks' }),
+        '/meta/form/': formItem({ kind: 'redirect', url: 'https://example.com/thanks' }),
         '/meta/object/': OBJECT_SCHEMA,
         '/data/showcase_task': CREATE_RESPONSE,
       }),
