@@ -33,7 +33,7 @@
 import React, { startTransition, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import type { BatchTransactionOperation, DataSource, GridFieldMetadata, I18nLabel } from '@object-ui/types';
-import { resolveAffordance, runBatchTransaction } from '@object-ui/core';
+import { fieldReadOnlyByHand, resolveAffordance, runBatchTransaction } from '@object-ui/core';
 import { isUntouchedNewRow, LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, UNTOUCHED_NEW_ROW, useBooleanValueLabel, type BooleanValueLabel, type ColumnHelp, type GridColumn, type LookupAutofillByField } from '@object-ui/fields';
 import { Button, Card, CardContent, CardHeader, CardTitle, cn, toast } from '@object-ui/components';
 import {
@@ -45,7 +45,7 @@ import {
   useObjectTranslation,
 } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
-import { dataChangeMatches, extractFieldErrors, subscribeDataChanges } from '@object-ui/react';
+import { dataChangeMatches, extractFieldErrors, subscribeDataChanges, usePredicateScope } from '@object-ui/react';
 import { ObjectForm } from './ObjectForm';
 import { applyColumnPermissions } from './fieldWriteGate';
 import { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './uploadGate';
@@ -65,7 +65,7 @@ import {
 import { isSameStoredValue } from './sanitize';
 import { resolveInitialRecord } from './initialRecord';
 import { sectionEntryName } from './sectionFields';
-import { deriveDetail } from './deriveMasterDetail';
+import { deriveDetail, lockColumnsByParentHandLock } from './deriveMasterDetail';
 import { schemaDefaultValues } from './schemaDefaults';
 import { currencyFieldDefsOf, parentCurrencyFieldsOf, followedColumnCurrencies } from './parentCurrencyColumns';
 // objectui#11428 — the per-row form's offer test is the spec's rule.
@@ -681,13 +681,19 @@ interface HeaderRecordFeed {
   record: Record<string, unknown>;
   /** The header object's field names, once its schema read has answered. */
   objectFields: readonly string[] | null;
+  /**
+   * The header object's whole-record hand lock (`ObjectSchema.uiReadonlyWhen`),
+   * landed with its field names (objectstack#38249); `undefined` until then or
+   * when the object declares none.
+   */
+  objectHandLock: unknown;
   /** Bumped per header record read started, so only the newest answer lands. */
   seq: number;
   listeners: Set<(landed: 'record' | 'objectFields') => void>;
 }
 
 function createHeaderRecordFeed(opening: Record<string, unknown>): HeaderRecordFeed {
-  return { record: opening, objectFields: null, seq: 0, listeners: new Set() };
+  return { record: opening, objectFields: null, objectHandLock: undefined, seq: 0, listeners: new Set() };
 }
 
 /**
@@ -743,8 +749,10 @@ function observeHeaderReads(
             const answer = call(args);
             if (args[0] === objectName) {
               observe(answer, (objectSchema) => {
-                const fields = (objectSchema as { fields?: Record<string, unknown> } | null)?.fields;
+                const served = objectSchema as { fields?: Record<string, unknown>; uiReadonlyWhen?: unknown } | null;
+                const fields = served?.fields;
                 feed.objectFields = fields ? Object.keys(fields) : [];
+                feed.objectHandLock = served?.uiReadonlyWhen ?? undefined;
                 feed.listeners.forEach((listener) => listener('objectFields'));
               });
             }
@@ -1053,6 +1061,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   // it, so a header that answers late still locks a paid invoice's lines.
   const [loadedRecord, setLoadedRecord] = useState<Record<string, unknown>>(headerRecord.record);
   const [objectFields, setObjectFields] = useState<readonly string[] | null>(headerRecord.objectFields);
+  const [parentHandLock, setParentHandLock] = useState<unknown>(headerRecord.objectHandLock);
   // The user's edits, scraped from the host on its input/change events; null
   // until the first one. A landing record replaces the form's values, so it
   // drops them.
@@ -1063,6 +1072,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
     const land = (landed: 'record' | 'objectFields') => {
       if (landed === 'objectFields') {
         setObjectFields(headerRecord.objectFields);
+        setParentHandLock(headerRecord.objectHandLock);
         return;
       }
       editedKeyRef.current = '';
@@ -1114,6 +1124,29 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
     () => (editedRecord ? { ...loadedRecord, ...editedRecord } : loadedRecord),
     [loadedRecord, editedRecord],
   );
+
+  // objectstack#38249 — the PARENT's whole-record hand lock covers its lines.
+  // Judged as the header's own fields judge it: over the live header record
+  // (every header field seeded `null`, as the form seeds it), the stored one
+  // as `previous`, in the host's predicate scope, through the one hand-lock
+  // verdict (`fieldReadOnlyByHand` of a field that declares nothing, i.e. the
+  // object's lock itself, failing closed on a fault). A create is not judged.
+  // While it holds, no line is added, duplicated, removed, reordered or opened
+  // in the row editor, and every cell whose child field owns no hand lock is
+  // locked (`lockColumnsByParentHandLock`).
+  const predicateScope = usePredicateScope();
+  const parentHandLocked = useMemo(() => {
+    if (formMode !== 'edit' || parentHandLock == null) return false;
+    const ruleRecord: Record<string, unknown> = {};
+    for (const name of objectFields ?? []) ruleRecord[name] = null;
+    for (const [k, v] of Object.entries(parentRecord)) if (v !== undefined) ruleRecord[k] = v;
+    return fieldReadOnlyByHand({}, ruleRecord, {
+      object: { uiReadonlyWhen: parentHandLock },
+      previous: loadedRecord,
+      scope: predicateScope,
+      fieldContext: `object '${parentObjectName}' uiReadonlyWhen`,
+    });
+  }, [formMode, parentHandLock, objectFields, parentRecord, loadedRecord, predicateScope, parentObjectName]);
 
   // Document totals: Subtotal (Σ line amounts) → Tax (header rate %) → Total.
   // Shown only when the header carries the tax-rate field AND a detail has an
@@ -1284,7 +1317,9 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
               // redundant expand button. The test is `@objectstack/spec`'s
               // `isInlineRowFormOffered` (objectui#11428), asked with the
               // collection's RESOLVED form factor and lists, authored or derived.
-              {...(isInlineRowFormOffered({ inlineMode: d.inlineMode, formFields: d.formFields, columns: d.columns })
+              // No row editor under the parent's hand lock (objectstack#38249):
+              // it edits every child field, owned lock or not.
+              {...(!parentHandLocked && isInlineRowFormOffered({ inlineMode: d.inlineMode, formFields: d.formFields, columns: d.columns })
                 ? { onRowExpand: (rowIdx: number) => onRowExpand(entry.id, rowIdx) }
                 : {})}
               displayMode={d.inlineMode === 'form' ? 'list' : 'grid'}
@@ -1295,7 +1330,10 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
                   // the record-form containers share: a child column the caller
                   // may not read is omitted, and one they may read but not edit
                   // renders its cells locked (objectui#10163).
-                  columns: applyColumnPermissions(d.columns, { perms, objectName: d.childObject, mode: formMode }),
+                  columns: applyColumnPermissions(
+                    parentHandLocked ? lockColumnsByParentHandLock(d.columns) : d.columns,
+                    { perms, objectName: d.childObject, mode: formMode },
+                  ),
                   // Show the per-grid running total whenever an amount column is
                   // set — unless the document totals stack below subsumes it.
                   // The grid's `totalField` names the CHILD column summed (this
@@ -1307,8 +1345,11 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
                   maxRows: d.maxRows,
                   // The map rows above: the grid's Add and Duplicate follow
                   // `allowAdd`, its per-row Remove `allowDelete`.
-                  allowAdd: lineAddGranted,
-                  allowDelete: lineRemoveGranted,
+                  // The parent's hand lock withholds all three, and reorder
+                  // (objectstack#38249).
+                  allowAdd: lineAddGranted && !parentHandLocked,
+                  allowDelete: lineRemoveGranted && !parentHandLocked,
+                  ...(parentHandLocked ? { allowReorder: false } : {}),
                   addLabel: d.inlineMode === 'form' ? (d.addLabel || t('detail.add')) : d.addLabel,
                   // Checked against the grid's published type (objectui#11610), so
                   // a key the grid does not declare, or one of its retired
