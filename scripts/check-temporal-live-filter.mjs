@@ -118,6 +118,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import { parse } from 'yaml';
 import { isEntrypoint } from './invoked-as.mjs';
+import { parseSourceFile } from './ts-parse.mjs';
 
 const HERE = resolve(fileURLToPath(import.meta.url), '..');
 const REPO_ROOT = resolve(HERE, '..');
@@ -132,6 +133,14 @@ export const LIVE_JOB = 'temporal-conformance';
 export const LIVE_SUBSTRINGS = Object.freeze(['live-postgres', 'live-mysql']);
 /** The tree the population is drawn from. */
 const POPULATION_ROOT = 'packages';
+/**
+ * The population, declared for `scripts/pm/dispatch-gates.mjs` (the
+ * `ROOT_DIR_WATCH_HINTS` idiom): the gate walks every test, manifest and vitest
+ * config under `packages/` and follows imports anywhere beneath it, so a change
+ * anywhere in that subtree can move its verdict. `--self-test` holds it to
+ * POPULATION_ROOT.
+ */
+const ROOT_DIR_WATCH_HINTS = ['packages/**'];
 
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const MODULE_FILE = /\.[cm]?[jt]sx?$/;
@@ -477,8 +486,9 @@ export function workspaceSource(root, pkg, subpath) {
 
 /** The run-time module specifiers one source file names, in source order, deduped. */
 export function runtimeSpecifiers(source, fileName = 'x.ts') {
-  const kind = /\.tsx$/.test(fileName) ? ts.ScriptKind.TSX : /\.[cm]?jsx?$/.test(fileName) ? ts.ScriptKind.JS : ts.ScriptKind.TS;
-  const sf = ts.createSourceFile(fileName, String(source ?? ''), ts.ScriptTarget.Latest, false, kind);
+  // Through the one checked parser: a source TypeScript cannot read is a
+  // loud refusal there, never a recovered tree read here as "no imports".
+  const sf = parseSourceFile(fileName, String(source ?? ''));
   const out = [];
   const add = (node) => {
     if (node && ts.isStringLiteralLike(node) && !out.includes(node.text)) out.push(node.text);
@@ -784,7 +794,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '(3) edges: the parser, not a regex': 8,
   '(4) resolution: relative, alias, workspace dist -> src, third-party': 9,
   '(5) the verdict, end to end over a fixture tree': 10,
-  '(6) the real tree': 4,
+  '(6) the real tree': 5,
   '(7) WIRING: the gate and its self-test run in CI': 3,
 });
 // Deleting a battery deletes its own floor, so the roster's size is pinned too.
@@ -825,8 +835,8 @@ async function selfTest() {
   assert(globToRegExp('') === null && globToRegExp(7) === null, 'an empty or non-string row is refused');
 
   battery('(2) reading ci.yml: the rows, the live steps, and every refusal over a subject not read');
-  const SUITE_STEP = ['      - name: suite', '        env:', '          OS_TEST_POSTGRES_URL: postgres://x', '        run: |', '          pnpm \\', '            --filter @objectstack/suite \\', '            test'];
-  const SELECT_STEP = ['      - name: selected', '        env:', '          OS_TEST_MYSQL_URL: mysql://x', '        run: pnpm --filter @objectstack/live exec vitest run --project local live-postgres live-mysql'];
+  const SUITE_STEP = ['      - name: suite', '        env:', '          OS_TEST_POSTGRES_URL: postgres://x', '        run: |', '          pnpm \\', '            --filter @objectstack/types \\', '            test'];
+  const SELECT_STEP = ['      - name: selected', '        env:', '          OS_TEST_MYSQL_URL: mysql://x', '        run: pnpm --filter @objectstack/core exec vitest run --project local live-postgres live-mysql'];
   const ci = ({ rows = ["- 'packages/a/**'"], uses = 'dorny/paths-filter@v4', ifLine = "${{ needs.filter.outputs.temporal_live != 'false' }}", job = true, filterName = 'temporal_live', steps = [...SUITE_STEP, ...SELECT_STEP] } = {}) =>
     [
       'jobs:',
@@ -837,17 +847,17 @@ async function selfTest() {
       '          filters: |',
       `            ${filterName}:`,
       ...rows.map((r) => `              ${r}`),
-      ...(job ? ['  temporal-conformance:', `    if: ${ifLine}`, '    steps:', '      - name: no url', '        run: pnpm --filter @objectstack/other test', ...steps] : []),
+      ...(job ? ['  temporal-conformance:', `    if: ${ifLine}`, '    steps:', '      - name: no url', '        run: pnpm --filter @objectstack/formula test', ...steps] : []),
       '',
     ].join('\n');
   const okRead = readLiveRows(ci());
   assert(!okRead.refusal && okRead.rows.length === 1 && okRead.rows[0].glob === 'packages/a/**', 'a well-formed ci.yml yields its rows');
   assert(
-    okRead.steps?.length === 2 && okRead.steps[0].packages.join() === '@objectstack/suite' && okRead.steps[0].positionals === null,
-    'a step handing a live URL to `pnpm --filter X test` (continued lines) is a whole-suite live step; a step with no URL is not one',
+    okRead.steps?.length === 2 && okRead.steps[0].packages.join() === '@objectstack/types' && okRead.steps[0].positionals === null,
+    'a step handing a live URL to a whole `test` run of one filtered package (continued lines) is a whole-suite live step; a step with no URL is not one',
   );
   assert(
-    okRead.steps?.[1]?.packages.join() === '@objectstack/live' && okRead.steps[1].positionals?.join() === 'live-postgres,live-mysql',
+    okRead.steps?.[1]?.packages.join() === '@objectstack/core' && okRead.steps[1].positionals?.join() === 'live-postgres,live-mysql',
     '`exec vitest run` positionals are read as the selectors, an option value (`--project local`) is not',
   );
   assert(/YAML/.test(readLiveRows('jobs: [unclosed').refusal ?? ''), 'unparseable YAML ⇒ REFUSAL');
@@ -859,7 +869,7 @@ async function selfTest() {
   assert(/declares no/.test(readLiveRows(ci({ rows: ['- 7'] })).refusal ?? ''), 'a non-string row ⇒ REFUSAL');
   assert(/nothing is live/.test(readLiveRows(ci({ steps: [] })).refusal ?? ''), 'a job with no step handing a test run a live URL ⇒ REFUSAL');
   assert(
-    /neither/.test(readLiveRows(ci({ steps: ['      - name: odd', '        env:', '          OS_TEST_POSTGRES_URL: x', '        run: pnpm --filter @objectstack/x lint'] })).refusal ?? ''),
+    /neither/.test(readLiveRows(ci({ steps: ['      - name: odd', '        env:', '          OS_TEST_POSTGRES_URL: x', '        run: pnpm --filter @objectstack/spec lint'] })).refusal ?? ''),
     'a live step whose run this gate cannot read ⇒ REFUSAL, never skipped',
   );
 
@@ -903,7 +913,7 @@ async function selfTest() {
 
     battery('(5) the verdict, end to end over a fixture tree');
     // `live`: selected by the step's positionals; its config aliases `lib` to source.
-    put('packages/live/package.json', JSON.stringify({ name: '@objectstack/live' }));
+    put('packages/live/package.json', JSON.stringify({ name: '@objectstack/core' }));
     put(
       'packages/live/vitest.config.mjs',
       "import path from 'node:path';\nexport default { resolve: { alias: [{ find: /^@objectstack\\/lib$/, replacement: path.resolve(import.meta.dirname, '../lib/src/index.ts') }] } };\n",
@@ -912,7 +922,7 @@ async function selfTest() {
     put('packages/live/src/helper.ts', 'export const h = 1;\n');
     put('packages/live/src/unit.test.ts', "import { h } from './helper.js';\n");
     // `suite`: run whole; only the test whose closure reads a live URL is live.
-    put('packages/suite/package.json', JSON.stringify({ name: '@objectstack/suite' }));
+    put('packages/suite/package.json', JSON.stringify({ name: '@objectstack/types' }));
     put('packages/suite/src/kit.ts', "import { sub } from '@objectstack/lib/sub';\nexport const url = process.env.OS_TEST_POSTGRES_URL;\n");
     put('packages/suite/src/cell.test.ts', "import { url } from './kit.js';\n");
     put('packages/suite/src/pure.test.ts', "import { lib } from '@objectstack/lib';\n");
@@ -950,6 +960,7 @@ async function selfTest() {
   }
 
   battery('(6) the real tree');
+  assert(ROOT_DIR_WATCH_HINTS.length === 1 && ROOT_DIR_WATCH_HINTS[0] === `${POPULATION_ROOT}/**`, 'the dispatch-gates declaration names exactly the subtree the population is walked from');
   const realSource = readFileSync(join(REPO_ROOT, CI_WORKFLOW), 'utf8');
   const real = await judge(REPO_ROOT, realSource);
   assert(!real.refusal, `the checked-in ${CI_WORKFLOW} is read without refusal${real.refusal ? ` -- ${real.refusal}` : ''}`);
