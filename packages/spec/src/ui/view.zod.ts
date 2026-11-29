@@ -3278,6 +3278,18 @@ const LIST_VIEW_PAGE_NAME_RETIRED =
   + 'Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 
 /**
+ * [#36496] Prescription for the retired list-view `bulkActions`.
+ */
+const LIST_VIEW_BULK_ACTIONS_RETIRED =
+  '`view.list.bulkActions` was removed in @objectstack/spec 19.0.0 (ADR-0085) — the actions a selection '
+  + 'of records offers are the object\'s, not one view\'s: the selection bar a grid shows once two or more '
+  + 'rows are selected draws the same actions on every view of the object. Delete the key, and add '
+  + "`'selection'` to the `locations` of each action it named; to order the bar, or to choose its buttons, "
+  + "write the object's `actionLayout.selection` (`{ pinned, more }`). A view's own `bulkActionDefs` "
+  + 'stay on the view. '
+  + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+
+/**
  * [#17053] Prescription for the retired bare-string `sort` clause on the
  * list-view `sort` union.
  *
@@ -3855,7 +3867,18 @@ const ListViewShapeSchema = lazySchema(() => strictObject({
 
   /** Row & Bulk Actions */
   rowActions: z.array(z.string()).optional().describe('Actions available for individual row items'),
-  bulkActions: z.array(z.string()).optional().describe('Actions available when multiple rows are selected'),
+  /**
+   * [#36496] REMOVED in protocol 19 (maintainer rulings on the card: actions
+   * are arranged on the object, split by list and record; all three kinds are
+   * declared by the action). A selection's actions are the object's: an
+   * action placed at `selection` is drawn on the selection bar of every grid
+   * view of its object, and the object's `actionLayout.selection` orders the
+   * bar. Tombstoned so the removal is audible in both channels (`tsc` and the
+   * parse). The conversion `view-bulk-actions-to-action-selection` moves each
+   * list onto its actions where the stack holds both; `bulkActionDefs`, a
+   * view's inline defs, stay here.
+   */
+  bulkActions: retiredKey(LIST_VIEW_BULK_ACTIONS_RETIRED),
   bulkActionDefs: z.array(BulkActionDefSchema).optional().describe(
     'Rich bulk action definitions (schema-driven, executed via BulkActionDialog). Use a def for a '
     + "mass data-plane mutation ('update' with a `patch` / 'delete') that no action expresses, or for "
@@ -3866,8 +3889,8 @@ const ListViewShapeSchema = lazySchema(() => strictObject({
     + 'selection; a run that moved some rows and refused others resolves with a `BulkActionResult` '
     + '(`{ succeeded, failed }`), a non-empty `failed` being a legal success answer. Per-row retry is '
     + 'replaced by re-running the action. `batchSize` does not apply (the call is never chunked); set `maxRecords` '
-    + "on defs whose server work is expensive. For the PER-RECORD dispatch use `bulkActions: ['<name>']` "
-    + 'instead — the bare-string form, promoted with the action\'s own label, params and `visible`; a '
+    + "on defs whose server work is expensive. For the PER-RECORD dispatch place the action at `selection` "
+    + 'instead — it is promoted with the action\'s own label, params and `visible`; a '
     + "'custom' def without `execution: 'aggregate'` has no dispatcher and is refused at parse time"
     + '. Toolbar url/api actions can also interpolate the current selection via '
     + '`${ctx.selection.ids}` / `${ctx.selection.count}`.',

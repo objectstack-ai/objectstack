@@ -146,6 +146,7 @@ import { knowledgeSourceContentFieldsToContent } from './entries/19/knowledge-so
 import { knowledgeSourceIdToName } from './entries/19/knowledge-source-id-to-name.js';
 import { knowledgeSourceInertKeysRemoved } from './entries/19/knowledge-source-inert-keys-removed.js';
 import { permissionViewAllFieldsBesideRecordBypass } from './entries/19/permission-view-all-fields-beside-record-bypass.js';
+import { viewBulkActionsToActionSelection } from './entries/19/view-bulk-actions-to-action-selection.js';
 
 /**
  * One conversion of an OPEN major, with its place in that major's application
@@ -353,6 +354,10 @@ const MAJOR_19_CONVERSIONS: readonly OrderedConversion[] = [
   { conversion: knowledgeSourceIdToName, order: 1 },
   { conversion: knowledgeSourceInertKeysRemoved, order: 3 },
   { conversion: permissionViewAllFieldsBesideRecordBypass, order: 1 },
+  // AFTER `actionLocationsActedOn`: it appends `selection` to the locations of
+  // the actions a view's `bulkActions` names, which that entry never rewrites,
+  // so the order is for reading, not for the result.
+  { conversion: viewBulkActionsToActionSelection, order: 5 },
 ];
 
 /**

@@ -5084,6 +5084,13 @@ const GridOperationsSchema = lazySchema(() => strictObject({
  * held at `z.unknown()` for a ruling, and takes the list view's own member by
  * reference since stage 5 — see the member.
  */
+/**
+ * [#36496] The `object-grid` block's action-name list (`bulkActions` /
+ * `batchActions`), the accept set the list view's retired `bulkActions`
+ * declared, by value.
+ */
+const OBJECT_GRID_BULK_ACTION_NAMES = () => z.array(z.string()).optional();
+
 export const ObjectGridPropsSchema = lazySchema(() => strictObject({
   surface: 'this `object-grid`',
   history: objectBlockHistory('object-grid'),
@@ -5438,21 +5445,25 @@ export const ObjectGridPropsSchema = lazySchema(() => strictObject({
   rowActions: ListViewSchema.shape.rowActions
     .describe('Per-row action names — `edit` / `delete` select the generic entries, any other name resolves against the object\'s actions; the same list a list view\'s `rowActions` declares'),
   /**
-   * [#21464] The list view's own `bulkActions` member, by reference: action
-   * NAMES, which `resolveBulkActions` folds against the object's actions
-   * (read points recorded in `liveness/page.json`, row `regions`). An object entry such as
-   * `{ name }` is the def vocabulary, which belongs on `bulkActionDefs`; the
-   * fold skipped it in silence.
+   * [#21464] Action NAMES, which `resolveBulkActions` folds against the
+   * object's actions (read points recorded in `liveness/page.json`, row
+   * `regions`). An object entry such as `{ name }` is the def vocabulary,
+   * which belongs on `bulkActionDefs`; the fold skipped it in silence.
+   * [#36496] The list view's own `bulkActions` was retired in protocol 19 (an
+   * action placed at `selection` is drawn on every grid of its object), so
+   * this member no longer borrows it by reference: the same accept set,
+   * declared here by value. Whether the block keeps it is its own
+   * enforce-or-remove decision.
    */
-  bulkActions: ListViewSchema.shape.bulkActions
-    .describe('Bulk action names shown on selection — the same list a list view\'s `bulkActions` declares; a full def goes on `bulkActionDefs`'),
+  bulkActions: OBJECT_GRID_BULK_ACTION_NAMES()
+    .describe('Bulk action names shown on selection; a full def goes on `bulkActionDefs`'),
   /**
    * [#21464] The alternate spelling of `bulkActions`, read FIRST
    * (`batchActions ?? bulkActions`), so it takes `bulkActions`'s def: one capability, one
-   * accept set. The list view declares only `bulkActions`; this second
-   * spelling is typed here, not retired — retiring it is its own decision.
+   * accept set. This second spelling is typed here, not retired — retiring it
+   * is its own decision.
    */
-  batchActions: ListViewSchema.shape.bulkActions
+  batchActions: OBJECT_GRID_BULK_ACTION_NAMES()
     .describe('Alternate spelling of `bulkActions` that the renderer reads FIRST (`batchActions ?? bulkActions`) — the same action-name list. Prefer `bulkActions`'),
   /**
    * [#21445] The list view's own bulk-action def, {@link BulkActionDefSchema},

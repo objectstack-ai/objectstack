@@ -65,6 +65,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:action-locations-page-parts-retired': ['actions', 'objects', 'pages'],
   '19:agent-model-provider-retired': ['agents'],
   '19:knowledge-source-publish-refuses-missing-references-and-gated-objects': ['knowledgeSources'],
+  '19:view-bulk-actions-declared-on-the-action': ['views', 'objects', 'pages'],
 };
 
 /** The keys the evaluation reads as carriers of other definitions, never as a family. */

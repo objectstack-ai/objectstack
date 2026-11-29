@@ -827,6 +827,12 @@ const PAGE_PART_LOCATIONS_RETIRED: Readonly<Record<string, string>> = {
  *                       and an object with no authored page) does not draw it, so
  *                       an action that must reach every surface adds `record_page`
  *                       (with `component: 'action:menu'` to sit in the ⋯ menu).
+ * - `selection`       — acts on many records: drawn on the selection bar a grid
+ *                       shows once two or more of its rows are selected, on every
+ *                       grid view of the object, and run once per selected record
+ *                       (objectstack#36496). Until protocol 19 a view's
+ *                       `bulkActions` list named these actions; the object's
+ *                       `actionLayout.selection` orders the bar.
  *
  * Which of an object's record-page actions are buttons and which sit in the
  * page's ⋯ menu, and in what order, is the object's `actionLayout`; without
@@ -858,6 +864,7 @@ export const ACTION_LOCATIONS = [
   'record_row',
   'record_related',
   'record_section',
+  'selection',
 ] as const;
 
 export const ActionLocationSchema = z.enum(ACTION_LOCATIONS, {
@@ -1420,7 +1427,7 @@ const actionObject = () => strictObject({
   icon: z.string().optional().describe('Icon name'),
 
   /** Where does this action appear? */
-  locations: z.array(ActionLocationSchema).optional().describe('Locations where this action is visible. `record_section` is drawn only by an authored record page block that renders it; the standard record page (on a phone, in the side preview, and for an object with no authored page) does not draw it, so an action that must reach every surface adds `record_page` as well, with `component: \'action:menu\'` to sit in the record page\'s ⋯ menu rather than be a header button. `list` acts on no record (the list page toolbar); `record` acts on one record, on the record page and on each list row; `record_page` and `record_row` are one of those two only.'),
+  locations: z.array(ActionLocationSchema).optional().describe('Locations where this action is visible. `record_section` is drawn only by an authored record page block that renders it; the standard record page (on a phone, in the side preview, and for an object with no authored page) does not draw it, so an action that must reach every surface adds `record_page` as well, with `component: \'action:menu\'` to sit in the record page\'s ⋯ menu rather than be a header button. `list` acts on no record (the list page toolbar); `record` acts on one record, on the record page and on each list row; `record_page` and `record_row` are one of those two only. `selection` acts on many records: the selection bar a grid shows once two or more rows are selected, on every grid view of the object, run once per selected record (the object\'s `actionLayout.selection` orders that bar).'),
 
   /** 
    * Visual Component Type
@@ -1717,12 +1724,13 @@ const actionObject = () => strictObject({
    * The **bulk dispatch contract this action's body is written for** (#17319,
    * maintainer ruling, decision batch #121 item 3, 2026-09-12).
    *
-   * A list view can wire the same declared action two ways, and the two hand
+   * A selection can run the same declared action two ways, and the two hand
    * the SAME body opposite input:
    *
-   *  - `bulkActions: ['<name>']` — the bare-string form. The renderer promotes
-   *    the action to a def and dispatches it **once per selected row**; each
-   *    call carries that row's `recordId` and **no** `_selectedIds`.
+   *  - the action placed at `selection` (protocol 19, objectstack#36496; until
+   *    then a view's `bulkActions: ['<name>']`). The renderer promotes the
+   *    action to a def and dispatches it **once per selected row**; each call
+   *    carries that row's `recordId` and **no** `_selectedIds`.
    *  - a `bulkActionDefs` entry with `execution: 'aggregate'` — **one**
    *    dispatch for the whole selection; every id arrives in the builtin
    *    `params._selectedIds` and there is **no** `recordId`.
@@ -1767,7 +1775,7 @@ const actionObject = () => strictObject({
    * contracts. The key changes no dispatch by itself; it is the declaration
    * the refusal is measured against.
    */
-  execution: BulkActionExecutionSchema.optional().describe("The bulk dispatch contract this action's BODY is written for, in `bulkActionDefs`' own vocabulary: 'perRecord' = one dispatch per selected row carrying that row's `recordId` (the view's `bulkActions: ['<name>']` bare-string form); 'aggregate' = ONE dispatch for the whole selection carrying every id in `params._selectedIds` (a `bulkActionDefs` entry with `execution: 'aggregate'`). Optional with NO default — omit it only when the body genuinely serves both. A list view wiring a declared action under the other contract is refused by `@objectstack/lint` (`action-dispatch-contract-mismatch`)."),
+  execution: BulkActionExecutionSchema.optional().describe("The bulk dispatch contract this action's BODY is written for, in `bulkActionDefs`' own vocabulary: 'perRecord' = one dispatch per selected row carrying that row's `recordId` (the action placed at `selection`); 'aggregate' = ONE dispatch for the whole selection carrying every id in `params._selectedIds` (a `bulkActionDefs` entry with `execution: 'aggregate'`). Optional with NO default — omit it only when the body genuinely serves both. An action placed at `selection` that declares 'aggregate', or a list view wiring a declared action under the other contract, is refused by `@objectstack/lint` (`action-dispatch-contract-mismatch`)."),
 
   /**
    * User Input Requirements — the **parameter DEFINITION array** rendered as a
