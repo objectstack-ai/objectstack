@@ -85,7 +85,16 @@ function makeFakeEngine() {
       tables.set(table, t);
       return { id: data.id };
     },
-    async update(table: string, patch: any) {
+    async update(table: string, patch: any, options?: any) {
+      // A predicate write (`multi: true`) rewrites the rows its `where`
+      // matches and reports how many — the compare-and-set the batch claim,
+      // the batch settle and the lease renewal ride on; a by-id write is
+      // unconditional, as the engine's by-id path is.
+      if (options?.multi) {
+        const hit = (tables.get(table) ?? []).filter((r) => matches(r, options.where ?? {}));
+        for (const r of hit) Object.assign(r, patch);
+        return hit.length;
+      }
       const r = row(table, patch.id);
       if (!r) throw new Error(`row ${patch.id} not found in ${table}`);
       Object.assign(r, patch);
@@ -630,8 +639,9 @@ describe('DbQueueAdapter — batch consumption (subscribeBatch)', () => {
     const renewals: any[] = [];
     const inner = engine.update.bind(engine);
     engine.update = async (table: string, patch: any, opts?: any) => {
-      if (opts?.multi) { renewals.push(opts.where); return 3; }
-      return inner(table, patch);
+      // A renewal moves no status; the batch claim and settle do.
+      if (opts?.multi && patch?.status === undefined) { renewals.push(opts.where); return 3; }
+      return inner(table, patch, opts);
     };
     await adapter.subscribeBatch('kb', async (messages) => {
       await new Promise((r) => setTimeout(r, 60));
@@ -711,9 +721,9 @@ describe('DbQueueAdapter — batch consumption (subscribeBatch)', () => {
     const inner = engine.update.bind(engine);
     let claims = 0;
     engine.update = async (table: string, patch: any, opts?: any) => {
-      // The second claim write: a main-loop reclaim runs its read meanwhile.
-      if (!opts?.multi && patch?.status === 'running' && ++claims === 2) await internals.reclaimExpired();
-      return inner(table, patch);
+      // The batch's one claim write: a main-loop reclaim runs its read meanwhile.
+      if (patch?.status === 'running') { claims++; await internals.reclaimExpired(); }
+      return inner(table, patch, opts);
     };
     const heldDuringBatch: boolean[] = [];
     await adapter.subscribeBatch('kb', async (messages) => {
@@ -722,7 +732,7 @@ describe('DbQueueAdapter — batch consumption (subscribeBatch)', () => {
     }, { maxBatch: 10 });
 
     expect(await adapter.pollBatchOnce('kb')).toBe(3);
-    expect(claims).toBe(3);
+    expect(claims).toBe(1);
     expect(heldDuringBatch).toEqual([true, true, true]);
     expect(internals.unsettledLeases.size).toBe(0);
   });
@@ -733,9 +743,11 @@ describe('DbQueueAdapter — batch consumption (subscribeBatch)', () => {
     for (let i = 0; i < 3; i++) await adapter.publish('kb', { i });
     const second = rowsOf(engine, 'kb')[1]!.id;
     const inner = engine.update.bind(engine);
-    engine.update = async (table: string, patch: any) => {
-      if (patch?.status === 'completed' && patch.id === second) throw new Error('write refused');
-      return inner(table, patch);
+    engine.update = async (table: string, patch: any, opts?: any) => {
+      // The completed set's one write is refused, and so is the second row's
+      // own write when the batch falls back to settling each row.
+      if (patch?.status === 'completed' && (opts?.multi || patch.id === second)) throw new Error('write refused');
+      return inner(table, patch, opts);
     };
     await adapter.subscribeBatch('kb', async (messages) => messages.map(() => ({ ok: true as const })), { maxBatch: 10 });
 
