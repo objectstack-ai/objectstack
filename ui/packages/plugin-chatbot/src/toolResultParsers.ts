@@ -56,14 +56,6 @@ export interface AnyPart {
 }
 
 /**
- * Best-effort detector for the framework's HITL pending envelope. Server-side
- * `action-tools.ts` returns a JSON string of shape
- *   `{ "status": "pending_approval", "pendingActionId": "pa_…", … }`
- * inside the tool's `output.value` when the action is dangerous and approval
- * is enabled. We surface this on the invocation so chat UIs can render an
- * inline approve/reject affordance without round-tripping back to the server.
- */
-/**
  * Parse a tool result into the framework's JSON envelope object, if it is one.
  * The Vercel SDK wraps tool outputs as `{ type: 'text', value: string }`, so we
  * peel one layer if present, then fall back to the raw value. Returns the first
@@ -111,9 +103,28 @@ export function parseResultEnvelope(result: unknown): Record<string, unknown> | 
 }
 
 /**
- * The ObjectStack HITL envelope a tool result carries when the framework's
- * `action-tools.ts` proposes a destructive action:
- * `{ status: 'pending_approval', pendingActionId: 'pa_…', … }`.
+ * The pending-confirmation answer a tool result carries when the in-app
+ * assistant hands a gated call off to the host's pending-confirmation service
+ * (`ActionConfirmationPending`, `@objectstack/spec/contracts`):
+ * `{ status: 'pending_confirmation', pendingId: 'pa_…', … }`.
+ *
+ * It is ALSO the one reader of the answer that service replaced,
+ * `{ status: 'pending_approval', pendingActionId: 'pa_…', … }`: no door gives
+ * that answer any more, but conversations stored before the merge still carry
+ * it, and the contract (`AI_ACTION_CONFIRMATION_CAPABILITY`, "A stored
+ * `pending_approval` answer") reads it through the SAME recogniser, taking
+ * `pendingActionId` as the `pendingId`. ⛔ So there is no second reader of the
+ * retired literal anywhere in the console: every surface that draws an
+ * approval card from a tool result asks this function.
+ *
+ * Each literal pairs with its own id key and with no other: a
+ * `pending_confirmation` answer carrying only `pendingActionId`, or a
+ * `pending_approval` answer carrying only `pendingId`, is neither shape and is
+ * not read as one (one strict contract, never a dialect of it).
+ *
+ * The id is returned as `pendingActionId` whichever shape answered: that is
+ * the name the console's invocation field (`ChatToolInvocation.pendingActionId`)
+ * already carries, and the approve/reject routes take that id unchanged.
  *
  * Exported (objectui#8442) so the app-shell's HYDRATION mapper derives the id
  * from the same parse the live mapper uses. The id is never persisted as a part
@@ -126,10 +137,22 @@ export function detectPendingApproval(
 ): { pendingActionId: string; raw: Record<string, unknown> } | undefined {
   const obj = parseResultEnvelope(result);
   if (!obj) return undefined;
-  const id = obj.pendingActionId;
-  if (obj.status === 'pending_approval' && typeof id === 'string' && id.length > 0) {
+  const idKey = pendingAnswerIdKey(obj.status);
+  if (!idKey) return undefined;
+  const id = obj[idKey];
+  if (typeof id === 'string' && id.length > 0) {
     return { pendingActionId: id, raw: obj };
   }
+  return undefined;
+}
+
+/**
+ * The pending answer's literal → the key its item id rides under. The current
+ * answer first; the retired one stays readable for stored conversations only.
+ */
+function pendingAnswerIdKey(status: unknown): 'pendingId' | 'pendingActionId' | undefined {
+  if (status === 'pending_confirmation') return 'pendingId';
+  if (status === 'pending_approval') return 'pendingActionId';
   return undefined;
 }
 

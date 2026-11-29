@@ -99,7 +99,7 @@ const result = KnowledgeRefreshPolicySchema.parse(data);
 | :--- | :--- | :--- | :--- |
 | **strategy** | `Enum<'whole' \| 'recursive' \| 'markdown'>` | ✅ | Split strategy: whole, recursive or markdown |
 | **maxChars** | `integer` | optional | Longest passage in characters; wins over the settings default, the embedder limit can lower it |
-| **minChars** | `integer` | optional | Adjacent pieces shorter than this are merged up to it (default 200); a value above the effective maxChars reads as maxChars |
+| **minChars** | `integer` | optional | Adjacent pieces shorter than this are merged up to it (default 200); under markdown, only in a section that does not fit, since a section that fits is one passage; a value above the effective maxChars reads as maxChars |
 
 
 ---
@@ -135,7 +135,7 @@ const result = KnowledgeRefreshPolicySchema.parse(data);
 | :--- | :--- | :--- | :--- |
 | **strategy** | `Enum<'whole' \| 'recursive' \| 'markdown'>` | ✅ | Split strategy: whole, recursive or markdown |
 | **maxChars** | `integer` | optional | Longest passage in characters; wins over the settings default, the embedder limit can lower it |
-| **minChars** | `integer` | optional | Adjacent pieces shorter than this are merged up to it (default 200); a value above the effective maxChars reads as maxChars |
+| **minChars** | `integer` | optional | Adjacent pieces shorter than this are merged up to it (default 200); under markdown, only in a section that does not fit, since a section that fits is one passage; a value above the effective maxChars reads as maxChars |
 
 
 ---

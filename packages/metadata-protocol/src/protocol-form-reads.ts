@@ -575,3 +575,84 @@ export async function readUnreadableFormBodies(
     }
     return out;
 }
+
+/**
+ * [ADR-0159 D5, #38437] The form a `view` layer carries at `name`, projected
+ * as the effective `form` read projects it ({@link projectViewForms}): marked
+ * {@link PROJECTED_FORM_SOURCE_KEY}, its audience gate carried over, served
+ * under the layer's own package. `null` when the layer carries no form at the
+ * name: a list at the name, a body the projection cannot read, or no layer.
+ * ⛔ Never parsed by `FormSchema`: the authored-only refusals do not apply.
+ */
+function projectedFormAt(viewLayer: unknown, name: string, packageId: string | undefined): Record<string, unknown> | null {
+    if (!viewLayer || typeof viewLayer !== 'object') return null;
+    const form = projectViewForms(viewLayer).forms.find((f) => f.name === name);
+    return form === undefined ? null : projectedServed(form, packageOf(viewLayer) ?? packageId);
+}
+
+/** The three layers {@link withOldShapeFormLayers} reads and fills. */
+interface FormLayers {
+    code: unknown | null;
+    overlay: unknown | null;
+    effective: unknown | null;
+}
+
+/**
+ * [ADR-0159 D5, #38437] The layered read of a `form` name, over BOTH types,
+ * while the package that ships the name still authors it as an old shape:
+ * every first-party form until card ④. The generic `form` layers know only
+ * `form` items and stored `form` rows, so a base that ships the name in its
+ * `views:` answered `code: null`, and so did every layer while only a
+ * stored `view` row stood over it, although the by-name read and the list
+ * serve the form (`readEffectiveFormItem`, {@link readEffectiveFormList}).
+ *
+ * - `code`: the generic `form` code (an authored `form` item) when there is
+ *   one; else the same address's `view` code, projected. It is the shipping
+ *   package's own document, the one Setup judges a withdrawal against.
+ * - `effective`: the generic answer whenever a `form` layer answers (a stored
+ *   `form` row, or an authored item); else, with no stored `form` row at the
+ *   address, the same address's `view` effective, projected: the old shape a
+ *   stored `view` row still replaces it with, or the base's own body.
+ * - `overlay` is untouched: it is the stored `form` row, as stored. A `view`
+ *   row is not a `form` overlay.
+ *
+ * A layer whose body states no `_packageId` is served under `packageId`, the
+ * address the read answered for. Pure over the two answers; it reads nothing.
+ */
+export function withOldShapeFormLayers<T extends FormLayers>(name: string, form: T, view: FormLayers | undefined, packageId?: string): T {
+    if (view === undefined) return form;
+    const code = form.code ?? projectedFormAt(view.code, name, packageId);
+    const effective = form.effective ?? (form.overlay === null || form.overlay === undefined
+        ? projectedFormAt(view.effective, name, packageId)
+        : null);
+    return code === form.code && effective === form.effective ? form : { ...form, code, effective };
+}
+
+/**
+ * [ADR-0159 D5, #38437] The per-package `form` layer over BOTH types: the
+ * generic per-package `form` items, then, for each `(package, name)` none of
+ * them holds, the form a per-package `view` item carries there, projected
+ * ({@link projectViewForms}). An authored item shadows the projection of the
+ * same package and name, as in the effective read. The anonymous doors read
+ * this layer for withdrawals only (`formIntakeLayer`), where the projected
+ * body withdraws exactly what its `view` item already withdraws there, so it
+ * can only narrow.
+ */
+export function withProjectedPerPackageForms(forms: readonly unknown[], views: readonly unknown[]): unknown[] {
+    const held = new Set<string>();
+    for (const item of forms) {
+        const name = (item as { name?: unknown } | null)?.name;
+        if (typeof name === 'string') held.add(keyOf(packageOf(item), name));
+    }
+    const out = [...forms];
+    for (const view of views) {
+        const pkg = packageOf(view);
+        for (const form of projectViewForms(view).forms) {
+            const key = keyOf(pkg, form.name);
+            if (held.has(key)) continue;
+            held.add(key);
+            out.push(projectedServed(form, pkg));
+        }
+    }
+    return out;
+}
