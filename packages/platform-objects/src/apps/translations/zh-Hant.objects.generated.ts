@@ -3367,7 +3367,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       label: {
         label: "標籤",
-        help: "在 Studio 中顯示的人類可讀名稱"
+        help: "在應用搭建中顯示的人類可讀名稱"
       },
       category: {
         label: "分類",
@@ -3420,7 +3420,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       managed_by: {
         label: "管理方",
-        help: "記錄來源：platform = 框架內建 / package = 應用程式或套件宣告（啟動時根據宣告的 email_template 中繼資料寫入）/ admin = 在 Studio 中建立。",
+        help: "記錄來源：platform = 框架內建 / package = 應用程式或套件宣告（啟動時根據宣告的 email_template 中繼資料寫入）/ admin = 在應用搭建中建立。",
         options: {
           platform: "平台",
           package: "套件",
