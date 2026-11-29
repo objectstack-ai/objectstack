@@ -1164,6 +1164,22 @@ describe('migrateStoredMetadata — the View All Fields review list: stored perm
         expect(collectViewAllFieldsReview(affected()).map((r) => r.object)).toEqual(['ops_ticket', 'ops_asset', '*']);
     });
 
+    it('an `objects` key holding a line terminator or a dot is still named, and the pass still answers a report', async () => {
+        // `objects` is a record of arbitrary strings, so a stored key may hold any
+        // of these. Each entry below carries a bypass bit and no `viewAllFields`,
+        // so the conversion emits a path for every one of them.
+        const keys = ['crm\nlead', 'crm\rlead', 'crm lead', 'crm lead', 'crm.lead'];
+        const body = setBody('odd_keys', Object.fromEntries(keys.map((k) => [k, { allowRead: true, viewAllRecords: true }])));
+        const { engine } = makeStubEngine([permissionRow('odd_keys', body)]);
+        const protocol = new ObjectStackProtocolImplementation(engine);
+
+        const report = await protocol.migrateStoredMetadata();
+
+        expect(report.viewAllFieldsReview.map((r) => r.object)).toEqual(keys);
+        expect(report.viewAllFieldsReview.every((r) => r.bits.join() === 'viewAllRecords')).toBe(true);
+        expect(report).toMatchObject({ scanned: 1, canonical: 1, failed: 0 });
+    });
+
     it('`--type` narrows it like every other part of the report: a run over flows alone lists no permission set', async () => {
         const { engine } = makeStubEngine([permissionRow('ops_auditor', affected())]);
         const protocol = new ObjectStackProtocolImplementation(engine);
@@ -1194,7 +1210,7 @@ describe('migrateStoredMetadata — the View All Fields review list: stored perm
 
         const text = formatStoredMigrationReport(await protocol.migrateStoredMetadata()).join('\n');
 
-        expect(text).toMatch(/3 object entry\(ies\) in 1 stored permission set\(s\) hold View All or Modify All and no `viewAllFields`/);
+        expect(text).toMatch(/3 object entry\(ies\) in 1 stored permission set row\(s\) hold View All or Modify All and no `viewAllFields`/);
         expect(text).toContain("permission/ops_auditor [env-wide, draft] — objects entry 'ops_ticket' (viewAllRecords)");
         expect(text).toContain("permission/ops_auditor [env-wide, draft] — objects entry '*' (viewAllRecords, modifyAllRecords)");
         expect(text).toContain('add `viewAllFields: true` to the entry through the metadata API');
@@ -1210,7 +1226,7 @@ describe('migrateStoredMetadata — the View All Fields review list: stored perm
         const report = await protocol.migrateStoredMetadata();
 
         expect(report.viewAllFieldsReview).toEqual([]);
-        expect(formatStoredMigrationReport(report).join('\n')).not.toMatch(/stored permission set\(s\) hold View All/);
+        expect(formatStoredMigrationReport(report).join('\n')).not.toMatch(/stored permission set row\(s\) hold View All/);
     });
 });
 

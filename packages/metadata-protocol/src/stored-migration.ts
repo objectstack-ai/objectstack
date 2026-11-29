@@ -435,15 +435,23 @@ export function collectViewAllFieldsReview(
     paths.push(detail.path);
   });
   const objects = (body as { objects?: Record<string, Record<string, unknown>> }).objects ?? {};
+  // The object name is read off the entry's OWN key, never parsed back out of
+  // the path: `objects` is a record of arbitrary strings, so a stored key can
+  // hold a dot or a line terminator, and a pattern over the path would reject
+  // a path the conversion legitimately emitted, throwing for a stored row
+  // rather than for registry drift. Each key's path is spelled exactly as the
+  // conversion spells it, and only a path no key produces is an unknown shape.
+  const objectByPath = new Map(
+    Object.keys(objects).map((name) => [`permissions[0].objects.${name}.viewAllFields`, name] as const),
+  );
   return paths.map((path) => {
-    const match = /^permissions\[0\]\.objects\.(.+)\.viewAllFields$/.exec(path);
-    if (!match) {
+    const object = objectByPath.get(path);
+    if (object === undefined) {
       throw new Error(
         `the conversion '${VIEW_ALL_FIELDS_REVIEW_CONVERSION_ID}' reported a path of an unknown shape ` +
           `('${path}'), so the View All Fields review list cannot name the entry it is about.`,
       );
     }
-    const object = match[1]!;
     const objectEntry = objects[object] ?? {};
     const bits: Array<'viewAllRecords' | 'modifyAllRecords'> = [];
     if (objectEntry.viewAllRecords === true) bits.push('viewAllRecords');
@@ -555,9 +563,9 @@ export function formatStoredMigrationReport(report: StoredMigrationReport): stri
   // ruling), so the section sits beside the verdict without contradicting it.
   const viewAll = report.viewAllFieldsReview;
   if (viewAll.length > 0) {
-    const sets = new Set(viewAll.map((r) => r.id)).size;
+    const setRows = new Set(viewAll.map((r) => r.id)).size;
     lines.push(
-      `◆ ${viewAll.length} object entry(ies) in ${sets} stored permission set(s) hold View All or Modify All ` +
+      `◆ ${viewAll.length} object entry(ies) in ${setRows} stored permission set row(s) hold View All or Modify All ` +
         'and no `viewAllFields` — since protocol 19 they read no field another set hides; listed for review, ' +
         'never rewritten:',
     );

@@ -115,7 +115,7 @@ describe('os migrate meta --stored — the stored permission sets View All / Mod
     await MigrateMeta.run(['--stored'], { root: CLI_ROOT });
 
     const text = printed.join('\n');
-    expect(text).toMatch(/2 object entry\(ies\) in 1 stored permission set\(s\) hold View All or Modify All/);
+    expect(text).toMatch(/2 object entry\(ies\) in 1 stored permission set row\(s\) hold View All or Modify All/);
     expect(text).toContain("permission/ops_auditor [env-wide] — objects entry 'ops_ticket' (viewAllRecords)");
     expect(text).toContain("permission/ops_auditor [env-wide] — objects entry '*' (viewAllRecords, modifyAllRecords)");
     expect(text).toContain('add `viewAllFields: true` to the entry through the metadata API');
