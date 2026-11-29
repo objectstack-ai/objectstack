@@ -3313,7 +3313,9 @@ export class KnowledgeService implements IKnowledgeService {
    * embedding call, the store write — is THROWN, so the queue retries the
    * message on its backoff and, once its attempts are spent, keeps it as a
    * dead letter. Every other outcome completes the message and is answered
-   * ({@link KnowledgeRecordSyncOutcome}).
+   * ({@link KnowledgeRecordSyncOutcome}). `publishedAt` is when the queue
+   * says the message was published (epoch ms): a message a finished complete
+   * build began after is answered `covered` without a read.
    */
   async processRecordSync(data: unknown, publishedAt?: number): Promise<KnowledgeRecordSyncOutcome> {
     const resolved = this.resolveRecordSync(data, publishedAt);

@@ -857,6 +857,13 @@ export class KnowledgeServicePlugin implements Plugin {
    * The worker throws what a retry can change, so the queue retries it on the
    * {@link KnowledgeServicePluginOptions.recordSyncRetry} budget; on the last
    * attempt it also says, at `error`, that the message is now a dead letter.
+   *
+   * [#38413] Where the queue has `IQueueService.subscribeBatch` (the database
+   * queue), the worker subscribes with it and takes up to
+   * `RECORD_SYNC_BATCH_SIZE` messages per call
+   * (`KnowledgeService.processRecordSyncBatch`), answering one outcome per
+   * message, so a failed message is retried and dead-lettered alone. Any
+   * other durable queue keeps per-message `subscribe`.
    */
   private async startRecordSyncQueue(ctx: PluginContext, service: KnowledgeService): Promise<void> {
     const hasEngine = this.dataEngineBound;
