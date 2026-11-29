@@ -361,7 +361,8 @@ for (const [label, shape] of SHAPES) {
       await boot(shape);
       const find = driver.find.bind(driver);
       (driver as unknown as { find: typeof find }).find = (async (object: string, ast: unknown, opts: unknown) => {
-        if (object === INVOICE && (ast as { fields?: string[] })?.fields?.includes('status')) throw new Error('store unavailable');
+        // The lock's probe of the master carries the closed predicate in its where.
+        if (object === INVOICE && JSON.stringify((ast as { where?: unknown })?.where ?? null).includes('"paid"')) throw new Error('store unavailable');
         return find(object as never, ast as never, opts as never);
       }) as typeof find;
       const err = await refusal(() => engine.update(LINE, { id: 'l_open', qty: 9 }, by(CALLER)));
@@ -407,6 +408,32 @@ for (const [label, shape] of SHAPES) {
       // a system context deletes, its cascade with it.
       await engine.delete(CUSTOMER, { where: { id: 'cu1' }, context: SYS } as never);
       expect(await stored(INVOICE, 'status')).toEqual([]);
+    });
+
+    it(`a cascade that reaches a line of a closed record is refused, ${shape.probe ? 'by one probe on the line table' : 'from the lines\' keys and one probe of their masters'}`, async () => {
+      await boot(shape);
+      const seen: Array<{ object: string; where: string; fields: unknown }> = [];
+      const find = driver.find.bind(driver);
+      (driver as unknown as { find: typeof find }).find = (async (object: string, ast: unknown, opts: unknown) => {
+        const a = ast as { where?: unknown; fields?: unknown };
+        seen.push({ object, where: JSON.stringify(a.where ?? null), fields: a.fields });
+        return find(object as never, ast as never, opts as never);
+      }) as typeof find;
+      // inv_open is open; its cascade reaches a_frozen, a line of the frozen budget.
+      const err = await refusal(() => engine.delete(INVOICE, { where: { id: 'inv_open' }, context: CALLER } as never));
+      expect([err.code, err.reason, err.blockingObject]).toEqual(['RECORD_LOCKED', 'cascade_reaches_closed', BUDGET]);
+      expect(await stored(INVOICE, 'status')).toContain('inv_open:draft');
+      expect(await stored(ALLOC, 'budget')).toEqual(['a_frozen:b_frozen', 'a_open:b_open']);
+      const budgetReads = seen.filter((r) => r.object === BUDGET);
+      if (shape.probe) {
+        expect(budgetReads).toEqual([]);
+      } else {
+        // The masters are asked of the store: the closed predicate rides the
+        // probe's where, and only the id comes back.
+        expect(budgetReads).toHaveLength(1);
+        expect(budgetReads[0].where).toContain('frozen');
+        expect(budgetReads[0].fields).toEqual(['id']);
+      }
     });
 
     it('a referential clear lands on a closed record: exactly the cleared field', async () => {

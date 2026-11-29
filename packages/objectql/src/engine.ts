@@ -5826,7 +5826,7 @@ export class ObjectQL implements IObjectQLEngine {
       refuseRestrictsInsideOwnCascade: (...a) => engine.refuseRestrictsInsideOwnCascade(...a),
       resolveObjectName: (...a) => engine.resolveObjectName(...a),
       update: (...a) => engine.update(...a),
-      walkReferencingRelations: (...a) => engine.walkReferencingRelations(...a), buildDriverOptions: (...a) => engine.buildDriverOptions(...a), // [ADR-0162 D6]
+      walkReferencingRelations: (...a) => engine.walkReferencingRelations(...a), buildDriverOptions: (...a) => engine.buildDriverOptions(...a), resolveEnginePosture: () => engine.resolveEnginePosture(), // [ADR-0162 D6]
     }));
     compatibilitySectionHost.install((engine) => ({
       get _registry() { return engine._registry; },

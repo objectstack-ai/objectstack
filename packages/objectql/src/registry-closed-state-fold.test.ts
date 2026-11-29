@@ -149,6 +149,17 @@ describe('[ADR-0162 D1] a tenant overlay may add closed values, and may not shor
     expect(warn.mock.calls.map((c) => String(c[0])).some((m) => m.includes("drops the listed option 'void'"))).toBe(true);
   });
 
+  it('a value the overlay added for its own version of a restored field is not served', async () => {
+    await boot();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    engine.registry.registerObject(owner() as any, OWNER_PKG);
+    // The overlay drops 'void' and adds 'refunded', and lists 'refunded' as closed.
+    const broken = { ...STATUS, options: [...STATUS.options.slice(0, 2), { label: 'Refunded', value: 'refunded' }] };
+    overlay({ ...owner(), fields: { ...owner().fields, status: broken }, closedStates: { status: ['paid', 'void', 'refunded'] } });
+    expect(served().fields.status).toEqual(STATUS);
+    expect(served().closedStates).toEqual({ status: ['paid', 'void'] });
+  });
+
   it('CONTROL: an overlay that only relabels keeps its label and the package\'s list', async () => {
     await boot();
     engine.registry.registerObject(owner() as any, OWNER_PKG);

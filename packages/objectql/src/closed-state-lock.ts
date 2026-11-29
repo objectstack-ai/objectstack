@@ -238,38 +238,42 @@ function chunks<T>(list: readonly T[], size = IN_CHUNK): T[][] {
 }
 
 /**
- * The ids among `ids` of `master` that are closed, read by the engine itself:
- * straight from the store, above the writer's grants, inside the writer's
- * organization scope and unit of work (the driver options of `context`). A
- * read that fails is refused as "cannot be judged".
+ * Does any of `ids` of `master` stand in a closed state? Asked of the store,
+ * not listed: one existence probe per chunk of ids, the closed predicate in
+ * its `where` (D4). Read by the engine itself: straight from the store, above
+ * the writer's grants, inside the writer's organization scope and unit of work
+ * (the driver options of `context`). A read that fails is refused as "cannot
+ * be judged".
  */
-async function closedIdsOf(
+async function anyClosedAmong(
   this: Pick<ClosedStateLockHost, 'getDriver' | 'buildDriverOptions'>,
   master: string,
   ids: ReadonlyArray<string>,
   closed: ClosedValues,
   context: ExecutionContext | undefined,
   refuse: (detail: string) => Error,
-): Promise<Set<string>> {
-  const out = new Set<string>();
+): Promise<boolean> {
   const unique = [...new Set(ids)];
-  if (unique.length === 0) return out;
-  const fields = ['id', ...closed.keys()];
+  if (unique.length === 0) return false;
   try {
     const driver = this.getDriver(master);
     const opts = this.buildDriverOptions(master, context);
     for (const part of chunks(unique)) {
       const rows = (await driver.find(
         master,
-        { object: master, where: { id: part.length === 1 ? part[0] : { $in: part } }, fields, limit: part.length },
+        { object: master, where: andWhere(idIn(part), closedPredicate(closed)), fields: ['id'], limit: 1 },
         opts,
-      )) as Array<Record<string, unknown>> | null;
-      for (const row of rows ?? []) if (row && rowIsClosed(row, closed)) out.add(String(row.id));
+      )) as unknown[] | null;
+      if (Array.isArray(rows) && rows.length > 0) return true;
     }
   } catch (error) {
     throw Object.assign(refuse(`the state of a '${master}' record could not be read`), { cause: error });
   }
-  return out;
+  return false;
+}
+
+function idIn(part: ReadonlyArray<string>): FilterCondition {
+  return { id: part.length === 1 ? part[0] : { $in: [...part] } } as FilterCondition;
 }
 
 /**
@@ -288,7 +292,7 @@ async function namedMastersClosed(
   const readable = await this.masterDetailHeadersCallerReads(edge.master, named, context);
   const asked = named.filter((id) => readable.has(id));
   if (asked.length === 0) return false;
-  return (await closedIdsOf.call(this, edge.master, asked, edge.closed, context, refuse)).size > 0;
+  return anyClosedAmong.call(this, edge.master, asked, edge.closed, context, refuse);
 }
 
 /** The keys an update carries, addressing excluded. */
@@ -342,7 +346,7 @@ export async function judgeClosedStateByIdWrite(this: ClosedStateLockHost, write
     // The master the stored row hangs under: its stored state, whoever writes.
     const stored = scalarIdOf(prior[edge.fk]);
     if (stored === undefined) throw refuse(`its '${edge.fk}' does not hold one id`);
-    if (stored !== null && (await closedIdsOf.call(this, edge.master, [stored], edge.closed, context, refuse)).size > 0) {
+    if (stored !== null && await anyClosedAmong.call(this, edge.master, [stored], edge.closed, context, refuse)) {
       throw closedStateLockError(object, verb, 'master_closed', edge.master);
     }
     // A move names the master it moves to: the caller's read door first.
@@ -406,7 +410,7 @@ export interface ClosedStatePredicateWrite {
  * a walled posture both are of the same tenancy class (so one read's driver
  * options scope both tables).
  */
-function lineProbeServes(this: ClosedStateLockHost, object: string, master: string): boolean {
+function lineProbeServes(this: Pick<ClosedStateLockHost, '_registry' | 'getDriver' | 'resolveEnginePosture'>, object: string, master: string): boolean {
   const driver = this.getDriver(object);
   if (!driverCompilesReadableIdsLeaf(driver)) return false;
   if (this.getDriver(master) !== driver) return false;
@@ -481,7 +485,7 @@ export async function judgeClosedStatePredicateWrite(this: ClosedStateLockHost, 
         if (id === undefined) throw refuse(`a matched row's '${edge.fk}' does not hold one id`);
         if (id !== null) ids.push(id);
       }
-      if ((await closedIdsOf.call(this, edge.master, ids, edge.closed, context, refuse)).size > 0) {
+      if (await anyClosedAmong.call(this, edge.master, ids, edge.closed, context, refuse)) {
         throw closedStateLockError(object, verb, 'master_closed', edge.master);
       }
     }
@@ -503,7 +507,7 @@ export async function judgeClosedStatePredicateWrite(this: ClosedStateLockHost, 
  * object whose closed record stands in the way, and nothing else.
  */
 export async function judgeClosedStateCascadeSet(
-  this: Pick<ClosedStateLockHost, '_registry' | 'resolveObjectName' | 'getDriver' | 'buildDriverOptions'>,
+  this: Pick<ClosedStateLockHost, '_registry' | 'resolveObjectName' | 'getDriver' | 'buildDriverOptions' | 'resolveEnginePosture'>,
   root: string,
   members: ReadonlyMap<string, ReadonlySet<string>>,
   context: ExecutionContext | undefined,
@@ -513,34 +517,50 @@ export async function judgeClosedStateCascadeSet(
   for (const [object, idSet] of members) {
     const unit = closedStateUnitOf.call(this, object);
     if (!unit || idSet.size === 0) continue;
-    const ids = [...idSet];
-    const fields = ['id', ...(unit.own ? unit.own.keys() : []), ...unit.masters.map((e) => e.fk)];
-    let rows: Array<Record<string, unknown>> = [];
-    try {
-      const driver = this.getDriver(object);
-      const opts = this.buildDriverOptions(object, context);
-      for (const part of chunks(ids)) {
-        const found = (await driver.find(
-          object,
-          { object, where: { id: part.length === 1 ? part[0] : { $in: part } }, fields, limit: part.length },
-          opts,
-        )) as Array<Record<string, unknown>> | null;
-        rows = rows.concat((found ?? []).filter((r) => r && typeof r === 'object'));
+    const parts = chunks([...idSet].map(String));
+    const driver = this.getDriver(object);
+    const opts = this.buildDriverOptions(object, context);
+    // Asked of the store, per chunk of the set's ids: one existence probe.
+    const probe = async (part: ReadonlyArray<string>, extra: FilterCondition): Promise<boolean> => {
+      try {
+        const rows = (await driver.find(object, { object, where: andWhere(idIn(part), extra), fields: ['id'], limit: 1 }, opts)) as unknown[] | null;
+        return Array.isArray(rows) && rows.length > 0;
+      } catch (error) {
+        throw Object.assign(refuse(`the rows of '${object}' its cascade reaches could not be read`), { cause: error });
       }
-    } catch (error) {
-      throw Object.assign(refuse(`the rows of '${object}' its cascade reaches could not be read`), { cause: error });
-    }
-    if (unit.own && rows.some((row) => rowIsClosed(row, unit.own!))) {
-      throw closedStateLockError(root, 'delete', 'cascade_reaches_closed', object);
+    };
+    if (unit.own) {
+      for (const part of parts) {
+        if (await probe(part, closedPredicate(unit.own))) throw closedStateLockError(root, 'delete', 'cascade_reaches_closed', object);
+      }
     }
     for (const edge of unit.masters) {
-      const masterIds: string[] = [];
-      for (const row of rows) {
-        const id = scalarIdOf(row[edge.fk]);
-        if (id === undefined) throw refuse(`a '${object}' row its cascade reaches does not hold one id in '${edge.fk}'`);
-        if (id !== null) masterIds.push(id);
+      if (lineProbeServes.call(this, object, edge.master)) {
+        // The predicate door's semi-join, scoped to the set's ids.
+        const semiJoin = { [edge.fk]: { $in: ReadableIds.compose(ReadableIds.of(edge.master), closedPredicate(edge.closed)) } } as FilterCondition;
+        for (const part of parts) {
+          if (await probe(part, semiJoin)) throw closedStateLockError(root, 'delete', 'cascade_reaches_closed', edge.master);
+        }
+        continue;
       }
-      if ((await closedIdsOf.call(this, edge.master, masterIds, edge.closed, context, refuse)).size > 0) {
+      // A store that cannot run the semi-join: the set's foreign keys, then
+      // one probe of the masters they name (D4's stated fallback).
+      const masterIds: string[] = [];
+      try {
+        for (const part of parts) {
+          const rows = (await driver.find(object, { object, where: idIn(part), fields: ['id', edge.fk], limit: part.length }, opts)) as Array<Record<string, unknown>> | null;
+          for (const row of rows ?? []) {
+            if (!row || typeof row !== 'object') continue;
+            const id = scalarIdOf(row[edge.fk]);
+            if (id === undefined) throw refuse(`a '${object}' row its cascade reaches does not hold one id in '${edge.fk}'`);
+            if (id !== null) masterIds.push(id);
+          }
+        }
+      } catch (error) {
+        if ((error as { reason?: unknown })?.reason === 'cannot_judge') throw error;
+        throw Object.assign(refuse(`the rows of '${object}' its cascade reaches could not be read`), { cause: error });
+      }
+      if (await anyClosedAmong.call(this, edge.master, masterIds, edge.closed, context, refuse)) {
         throw closedStateLockError(root, 'delete', 'cascade_reaches_closed', edge.master);
       }
     }
@@ -571,7 +591,7 @@ export async function judgeClosedStateRestore(
   }
   for (const [master, { closed, ids, object }] of byMaster) {
     const refuse = (detail: string) => closedStateLockError(object, 'restore', 'cannot_judge', undefined, detail);
-    if ((await closedIdsOf.call(this, master, ids, closed, context, refuse)).size > 0) {
+    if (await anyClosedAmong.call(this, master, ids, closed, context, refuse)) {
       throw closedStateLockError(object, 'restore', 'master_closed', master);
     }
   }

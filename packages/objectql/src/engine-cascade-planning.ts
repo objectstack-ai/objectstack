@@ -87,6 +87,7 @@ export interface CascadePlanningHost {
   find: ObjectQLClass['find'];
   /** [ADR-0162 D6] The driver options the closed-state lock reads the cascade set with. */
   buildDriverOptions: ObjectQLClass['buildDriverOptions'];
+  resolveEnginePosture: ObjectQLClass['resolveEnginePosture'];
   getDriver: ObjectQLClass['getDriver'];
   isTenantColumnSetNull: ObjectQLClass['isTenantColumnSetNull'];
   readonly logger: ObjectQLClass['logger'];
@@ -535,7 +536,7 @@ export class CascadePlanningFacet {
    * (formula values, file references, hooks), so they are not the values a
    * restore must write back.
    */
-  static async cascadeDeleteRelations(this: Pick<CascadePlanningHost, '_registry' | 'buildDriverOptions' | 'cascadeDeleteSets' | 'collectCascadeDeleteSet' | 'getDriver' | 'refuseRestrictsInsideOwnCascade' | 'resolveObjectName' | 'walkReferencingRelations'>, object: string, ids: ReadonlyArray<string | number>, context?: ExecutionContext, depth = 0, onCollected?: (set: CascadeDeleteSet) => Promise<void>): Promise<void> {
+  static async cascadeDeleteRelations(this: Pick<CascadePlanningHost, '_registry' | 'buildDriverOptions' | 'cascadeDeleteSets' | 'collectCascadeDeleteSet' | 'getDriver' | 'refuseRestrictsInsideOwnCascade' | 'resolveEnginePosture' | 'resolveObjectName' | 'walkReferencingRelations'>, object: string, ids: ReadonlyArray<string | number>, context?: ExecutionContext, depth = 0, onCollected?: (set: CascadeDeleteSet) => Promise<void>): Promise<void> {
     const roots: Array<string | number> = [];
     const seen = new Set<string>();
     for (const id of ids) {

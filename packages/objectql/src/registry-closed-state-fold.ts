@@ -38,7 +38,7 @@ export function closedStateFieldBreach(field: unknown, listed: ReadonlySet<strin
   if (def.type !== 'select') return `retypes it as \`${String(def.type)}\``;
   if (def.multiple === true) return 'makes it a multi-value select';
   if (!Array.isArray(def.options)) return 'leaves it with no inline options';
-  const values = new Set(def.options.map((o) => (o && typeof o === 'object' ? (o as { value?: unknown }).value : o)));
+  const values = optionValuesOf(def);
   const dropped = [...listed].filter((v) => !values.has(v));
   if (dropped.length > 0) return `drops the listed option${dropped.length > 1 ? 's' : ''} ${dropped.map((v) => `'${v}'`).join(', ')}`;
   return undefined;
@@ -69,6 +69,11 @@ export function withoutClosedStateFieldBreaches<T extends Body>(running: Body, e
     );
   }
   return kept ? { ...extension, fields: kept } : extension;
+}
+
+function optionValuesOf(field: unknown): Set<unknown> {
+  const options = field && typeof field === 'object' ? (field as { options?: unknown }).options : undefined;
+  return new Set(Array.isArray(options) ? options.map((o) => (o && typeof o === 'object' ? (o as { value?: unknown }).value : o)) : []);
 }
 
 /** `a` with every value of `b` added, per field. */
@@ -103,6 +108,11 @@ export function withPackagedClosedStates<T extends Body>(owner: Body | undefined
     if (ownerField === undefined) continue;
     fields[name] = ownerField;
     restored = true;
+    // The package's field is served, so the overlay's values for it are kept
+    // only where that field declares them: a value only the overlay's own
+    // version of the field offered would be served in a list naming no option.
+    const declared = optionValuesOf(ownerField);
+    out.closedStates![name] = out.closedStates![name].filter((v) => listed.has(v) || declared.has(v));
     console.warn(
       `[Registry] Field "${name}" of object "${String(base.name ?? owner.name ?? '')}": the tenant overlay ${breach}, ` +
         'and the package\'s `closedStates` names the field. The package\'s definition of the field stands: an overlay may add ' +
