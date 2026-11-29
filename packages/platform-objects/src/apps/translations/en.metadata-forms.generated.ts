@@ -3576,7 +3576,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "source.split.minChars": {
         label: "Shortest passage",
-        helpText: "In characters. Needs a strategy. Adjacent pieces shorter than this are merged, up to this length (default 200). Recursive and Markdown only."
+        helpText: "In characters. Needs a strategy. Adjacent pieces shorter than this are merged, up to this length (default 200). Recursive and Markdown only; under Markdown a section that fits is one passage, so this merges only the pieces of a section that does not."
       },
       refresh: {
         label: "Refresh",

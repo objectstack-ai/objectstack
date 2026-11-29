@@ -564,7 +564,8 @@ them. The object source's `split` key chooses how:
 split: {
   strategy: 'recursive', // 'whole' | 'recursive' | 'markdown'
   maxChars: 600,         // optional: longest passage, in characters
-  minChars: 200,         // optional: merge adjacent pieces shorter than this (default 200)
+  minChars: 200,         // optional: merge adjacent pieces shorter than this (default 200);
+                         // under 'markdown', only in a section that does not fit
 }
 ```
 
@@ -572,7 +573,7 @@ split: {
 |----------|-------------|
 | `whole` | One passage per document. |
 | `recursive` (the default) | At blank lines, then line breaks, then sentence ends, then semicolons, then characters — each next level only for a piece still too long. A Markdown table or list item is one unit while it fits; a table that does not fit is cut between rows, each piece repeating the header row. Adjacent pieces are merged while the merged piece is shorter than `minChars`; a short title block leads the text after it. |
-| `markdown` | One section per heading (a `#` inside a code fence is no heading), each cut as `recursive` cuts. Every passage begins with its heading path (`Policy > Transport > Air`), which counts toward its length and is embedded with it, and carries it as `headingPath`. A heading with no text of its own joins the next passage. |
+| `markdown` | One section per heading (a `#` inside a code fence is no heading); the text before the first heading, and a heading's text before its first sub-heading, are sections too. Every passage begins with its heading path (`Policy > Transport > Air`), which counts toward its length and is embedded with it, and carries it as `headingPath`. A section that fits — its text together with the heading path it is given (the whole path, or the innermost heading when the whole path is too long), within the effective `maxChars` and the token budget — is **one passage, whatever `minChars` is**; only a section that does not fit is cut as `recursive` cuts, its pieces merged up to `minChars`. A heading with no text of its own is named by the path of the section after it when it is that section's ancestor, and is a passage of its own otherwise. |
 
 **Sentence ends, for Chinese and English text.** `。？！` end a sentence
 wherever they stand. `. ? !` end one only before whitespace or the end of the
@@ -588,7 +589,9 @@ embedder's `maxInputTokens`, every passage's token estimate (the shared
 `estimateTokens` from `@objectstack/spec/shared`) also stays within **80%** of
 that limit. A passage keeps both bounds, so the effective length is the
 smaller one; with no limit known, only `maxChars` applies. A `minChars` above
-the effective `maxChars` reads as `maxChars`. The splitter never overlaps
+the effective `maxChars` reads as `maxChars`; under `markdown` it merges only
+the pieces of a section that does not fit, so `minChars: 0` still leaves a
+fitting section whole. The splitter never overlaps
 passages.
 
 **`whole` over the limit.** A `whole` document whose estimate is over the 80%

@@ -27,8 +27,9 @@
  *
  * - `contributor-member` — the area recipe `search:qa-contributor-bound-member`
  *   (`docs/qa/platform-checklist/areas/search.json`), steps 1–5 in order, against
- *   a RUNNING stock boot: invite, invited sign-up, the `showcase_contributor`
- *   position row, the subset proof (zero seeded invoices, INV-1003 not served)
+ *   a RUNNING stock boot: invite, invited sign-up, the admin's add-member (an
+ *   invited sign-up joins no organization until its address is verified, and the
+ *   fixture has no mailbox), the `showcase_contributor` position row, the subset proof (zero seeded invoices, INV-1003 not served)
  *   and an own-row invoice. `--position NAME` then binds one more position by
  *   the same `sys_user_position` POST step 3 sends, after the subset proof so a
  *   wider position cannot fail it — `--position showcase_finance` is the
@@ -256,6 +257,22 @@ async function contributorMember(flags) {
   const users = rowsOf(expectStatus('step 2: resolve sys_user', await call(base, 'GET', `/api/v1/data/sys_user?email=${encodeURIComponent(email)}`, { token: adminToken }), 200));
   if (users.length !== 1) throw new StepFailure(`step 2: sys_user by email answered ${users.length} rows, expected 1`);
   const userId = users[0].id ?? userIdFromSignUp;
+
+  // The membership step 3 needs. A sign-up admitted by its invitation alone is
+  // not bound into the organization while its address is unverified — it joins
+  // by accepting the invitation once verified (settleMembership,
+  // packages/plugins/plugin-auth/src/auth-manager-membership-admission.ts) — so
+  // without this the bind answers 400 VALIDATION_FAILED "is not a member of the
+  // organization". The fixture has no mailbox to verify, so the platform admin
+  // attaches the member through the admin-gated add-member door
+  // (packages/plugins/plugin-auth/src/organization-add-member.ts); the
+  // verification rule itself is not touched.
+  expectStatus('join the organization (POST /api/v1/auth/organization/add-member)', await call(base, 'POST', '/api/v1/auth/organization/add-member', {
+    token: adminToken, body: { userId, role: 'member', organizationId },
+  }), 200, 201);
+  const members = rowsOf(expectStatus('read the membership back', await call(base, 'GET',
+    `/api/v1/data/sys_member?user_id=${encodeURIComponent(userId)}&organization_id=${encodeURIComponent(organizationId)}`, { token: adminToken }), 200));
+  if (members.length !== 1) throw new StepFailure(`add-member answered 2xx but sys_member holds ${members.length} rows for the user in ${organizationId}, expected 1`);
 
   // Step 3: the position row that makes the persona a subset reader.
   const position = expectStatus('step 3: bind showcase_contributor', await call(base, 'POST', '/api/v1/data/sys_user_position', {
