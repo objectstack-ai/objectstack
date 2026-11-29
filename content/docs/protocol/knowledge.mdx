@@ -583,7 +583,7 @@ closing quote or bracket: 「他说：“好。”然后」 stays one sentence. 
 clause wherever it stands, `;` only before whitespace.
 
 **How long a passage may be.** `maxChars` is the source's `split.maxChars`,
-else the settings page's **Knowledge → Target chunk size**
+else the settings page's **Knowledge → Longest passage**
 (`knowledge.chunk_target`), else 800. And when the adapter reports its
 embedder's `maxInputTokens`, every passage's token estimate (the shared
 `estimateTokens` from `@objectstack/spec/shared`) also stays within **80%** of
@@ -593,6 +593,14 @@ the effective `maxChars` reads as `maxChars`; under `markdown` it merges only
 the pieces of a section that does not fit, so `minChars: 0` still leaves a
 fitting section whole. The splitter never overlaps
 passages.
+
+**One passage per unit.** Under `markdown`, text written with one heading
+per unit (an article, a numbered section, a question with its answer) gives
+one passage per unit that fits, and no passage ever holds two units; it
+needs no `minChars` setting. Text stored in another shape is indexed through a
+derived field on the same record that carries that rewrite, optionally under
+one top heading that names the document; the recipe is in
+[the knowledge guide](/docs/ai/knowledge-rag#one-passage-per-unit).
 
 **`whole` over the limit.** A `whole` document whose estimate is over the 80%
 budget is **removed from the index and reported, never truncated**:
