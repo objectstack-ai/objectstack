@@ -45,7 +45,12 @@ export interface UploadOptions {
   onProgress?: (ratio: number) => void;
   /** External abort signal — cancels the upload (and any retry attempts). */
   signal?: AbortSignal;
-  /** Number of retry attempts on network failure. @default 3 */
+  /**
+   * Number of retry attempts on a transient failure: no HTTP answer (a
+   * network error) or a status in `TRANSIENT_STATUS`. A definitive refusal
+   * (an expired signature, a file too large) and an abort are never retried.
+   * @default 3
+   */
   maxRetries?: number;
   /** Initial backoff in ms; exponential. @default 500 */
   retryDelayMs?: number;

@@ -273,9 +273,13 @@ describe('objectstack#35974 — a read-only package\'s view: no Delete, a read-o
     expect(panelProps.current?.readOnly).toBe(false);
   });
 
+  // objectstack#37444: the panel mounts the first time it is opened, so the
+  // cases below that read the open view's panel open it, through that view's
+  // own row (the door that opens the panel on a given view).
   it('the panel opens on the shipped view read-only', async () => {
     mount(SHIPPED.name);
     await settle();
+    await clickConfig(SHIPPED.name);
     await waitFor(() => expect(panelProps.current?.activeView?.id).toBe(SHIPPED.name));
     await waitFor(() => expect(panelProps.current?.readOnly).toBe(true));
   });
@@ -283,15 +287,18 @@ describe('objectstack#35974 — a read-only package\'s view: no Delete, a read-o
   it('the panel on a shared view saved into the customization package is not read-only', async () => {
     mount(CUSTOM.name);
     await settle();
+    await clickConfig(CUSTOM.name);
     await waitFor(() => expect(panelProps.current?.activeView?.id).toBe(CUSTOM.name));
     expect(panelProps.current?.readOnly).toBe(false);
   });
 
-  it('on the reader\'s own view the panel is not read-only and Manage views is unchanged', async () => {
+  it('on the reader\'s own view the closed panel is not mounted and Manage views is unchanged', async () => {
     mount(PERSONAL.id);
     await settle();
-    await waitFor(() => expect(panelProps.current?.activeView?.id).toBe(PERSONAL.id));
-    expect(panelProps.current?.readOnly).toBe(false);
+    // objectstack#37444: closed, the panel is not mounted at all (it used to be,
+    // and this case read the verdict a closed panel was handed). Its own view is
+    // no row of Manage views, so no row opens the panel on it.
+    expect(panelProps.current).toBeNull();
     // My views are no row of Manage views; the shared rows are judged as ever.
     expect(screen.queryByTestId(`manage-views-row-${PERSONAL.id}`)).toBeNull();
     await waitFor(async () => expect(await rowOffers(SHIPPED.name)).toEqual(FACTORY_OFFERS));
@@ -304,6 +311,8 @@ describe('objectstack#35974 — a read-only package\'s view: no Delete, a read-o
     await settle();
     await waitFor(() => expect(screen.getByTestId(`manage-views-row-${SHIPPED.name}`)).toBeTruthy());
     expect(await rowOffers(SHIPPED.name)).toEqual(OFFERED);
+    await clickConfig(SHIPPED.name);
+    await waitFor(() => expect(panelProps.current?.open).toBe(true));
     expect(panelProps.current?.readOnly).toBe(false);
   });
 
@@ -313,6 +322,8 @@ describe('objectstack#35974 — a read-only package\'s view: no Delete, a read-o
     await settle();
     await waitFor(() => expect(screen.getByTestId(`manage-views-row-${SHIPPED.name}`)).toBeTruthy());
     expect(await rowOffers(SHIPPED.name)).toEqual(OFFERED);
+    await clickConfig(SHIPPED.name);
+    await waitFor(() => expect(panelProps.current?.open).toBe(true));
     expect(panelProps.current?.readOnly).toBe(false);
   });
 });

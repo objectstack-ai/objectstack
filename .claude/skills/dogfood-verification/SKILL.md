@@ -31,37 +31,18 @@ dev 工作树、dev-server 端口、preview 浏览器全是**共享的**:并行�
 ⚠️ 环境事实的锚点是 `docs/qa/platform-checklist/RUNNER.md` —— 本节只写它没有的那
 几条,⛔ 不留第二份拷贝。
 
-- [ ] **自有端口**:挑一个空闲的非默认端口(不要 3000/3001/3210)。先查:
-      `lsof -nP -iTCP:<port> -sTCP:LISTEN`。在 `.claude/launch.json` 加一条指向**本**
-      工作目录的具名配置,例如
-      `pnpm -C <abs>/examples/app-showcase exec objectstack dev --ui --seed-admin -p <port> -d file:/tmp/<run>/data.db`。
-      工作树没了就**删掉自己那条** —— 死条目让 `preview_start` 挂在缺失的 `pnpm -C` 上。
-- [ ] **同时导出 `OS_PORT` —— 只给 `-p` 不够。** showcase 的自 ping 连接器读的是*环
-      境*(`SHOWCASE_SELF_URL`→`OS_PORT`→`PORT`→3000),于是 `fetch failed` 冒充出口被封。
-- [ ] **自有数据**:`--seed-admin` 在空 DB 上给出 `admin@objectos.ai / admin123`。持
-      久化 `-d file:/tmp/<run>/data.db` 重启后仍在(适合多步配置的运行);`--fresh`
-      给全新首跑(退出即清)。
-- [ ] **确认独占控制**:`preview_start` 后检查 `location.origin` === 你的
-      `http://localhost:<port>`。标签页不断漂到你没导航过的应用/路由、或出现你没写过
-      的草稿 → **有并行会话占着浏览器**。别跟它抢;把所有检查钉到你的绝对 origin,
-      靠 API + 源码(支柱 3)。
-- [ ] 还要开 PR 的话,在**基于 `origin/main` 的独立 git worktree** 里做(见 §5)——
-      永不从共享的脏分支提交。
+- [ ] **自有端口**:挑一个空闲端口 —— 不要 3000(`os dev` 的缺省端口、Console 开发代理的缺省目标),也不要 `.claude/launch.json` 入库条目已占的端口。先查:`lsof -nP -iTCP:<port> -sTCP:LISTEN`。在 `.claude/launch.json` 加一条指向**本**工作目录的具名配置(该文件入库、`.claude/**` 受治理:⛔ 不提交你的条目),例如 `pnpm -C <abs>/examples/app-showcase exec objectstack dev --ui --seed-admin -p <port> -d file:/tmp/<run>/data.db`。工作树没了就**删掉自己那条** —— 死条目让 `preview_start` 挂在缺失的 `pnpm -C` 上。
+- [ ] **`-p` 由 `os dev` 自己导出给编译**,缺省启动的自 ping 连接器拨的就是本端口;坑在 `--no-compile`(拨上次编译看到的端口,导出 `OS_PORT` 不是修复)与端口被占时的顺移 —— 两条都住 RUNNER 的连接器条;日志有 `server bound to port` 行即已顺移,照它发请求。
+- [ ] **自有数据**:`--seed-admin` 在空 DB 上给出 `admin@objectos.ai / admin123`。持久化 `-d file:/tmp/<run>/data.db` 重启后仍在(适合多步配置的运行);`--fresh` 给全新首跑(退出即清)。
+- [ ] **确认独占控制**:`preview_start` 后检查 `location.origin` === 你的 `http://localhost:<port>`。标签页不断漂到你没导航过的应用/路由、或出现你没写过的草稿 → **有并行会话占着浏览器**。别跟它抢;把所有检查钉到你的绝对 origin,靠 API + 源码(支柱 3)。
+- [ ] 要开 PR 就照 §5 在独立工作树里做 —— 永不从共享的脏分支提交。
 
 ## 1. 启动
 
 - [ ] `preview_start` 你在 `.claude/launch.json` 的具名配置;轮询就绪:
       `curl -s -m3 -o /dev/null -w '%{http_code}' http://localhost:<port>/api/v1/health` → 200。
-- [ ] Console UI 在 `/_console/`;应用在 `/_console/apps/<appId>`(如
-      `com.objectstack.setup`、`com.objectstack.studio`)。API 根 `/api/v1`,设置
-      `/api/settings`,合并后的应用/导航 `/api/v1/meta/app?id=<appName>`。
-- [ ] ⚠️ **`?id=` 键的是应用 `name`,不是包 id。** stock boot 的 name 是
-      `showcase_app` / `setup` / `account`(`studio` 不随 stock boot 装载,`?id=studio`
-      理应为空 —— 详见 RUNNER)—— 不是上一行那种 `com.objectstack.setup` /
-      `com.example.showcase`(那是包 id,只在 `/_console/apps/` 的路径段上成立)。传
-      包 id 得到的是 `{"items":[]}`,读起来和「应用元数据没了」一模一样 —— 最高价值
-      的假 P0 形状。**先不带 query 取一次 `/api/v1/meta/app`,读它真正返回的 name,
-      再去过滤。**
+- [ ] Console UI 在 `/_console/`;应用在 `/_console/apps/<包 id>`(如 `com.objectstack.setup`、`com.example.showcase`;应用 name 是别名);Studio 不是应用,在 `/_console/studio/<pkg>`。API 根 `/api/v1`,设置 `/api/settings`,合并后的应用/导航 `/api/v1/meta/app?id=<appName>`。
+- [ ] ⚠️ **`?id=` 键的是应用 `name`(`showcase_app` / `setup` / `account`),不是包 id。**传包 id 得到 `{"items":[]}`,读起来和「应用元数据没了」一模一样 —— 最高价值的假 P0 形状(RUNNER 同条)。**先不带 query 取一次 `/api/v1/meta/app`,读真名再过滤。**
 
 ## 2. 构建/运行时模型 —— 攒一批,然后一次重启
 
@@ -78,10 +59,10 @@ dev 工作树、dev-server 端口、preview 浏览器全是**共享的**:并行�
       `ui/` 下已合并的修复在 Console 重建之前**不会活在 :3000 上**:运行中的服务器继续
       提供旧构建产物。所以**在宣布 :3000/_console 上发现 console/Studio UI 缺陷之前,先
       对当前 `ui/` 源码或全新构建核一遍** —— 构建可能是旧的,缺陷可能已修。最快的权威
-      核验 = `ui/` 的 HMR console 指向你的服务器:
-      `VITE_SERVER_URL=http://localhost:<port> DEV_PROXY_TARGET=http://localhost:<port> pnpm --filter @object-ui/console dev`
-      (独立 origin → 需要它自己的 `admin@objectos.ai/admin123` 登录)。跳过这步曾在
-      一个上游已修掉的 action-create 死路上白付一整圈 spawn-a-fix。
+      核验 = `ui/` 的 HMR console 代理到你的服务器,浏览 `:5180`:
+      `DEV_PROXY_TARGET=http://localhost:<port> pnpm --filter @object-ui/console dev`
+      (⛔ 不设 `VITE_SERVER_URL`:调用跨 origin、绕过代理,认证路由答 401;独立 origin →
+      需要它自己的 `admin@objectos.ai/admin123` 登录)。
 - [ ] **构建新鲜度由你自核。** `pnpm console:build` 产出的 dist 不盖 SHA 章,`os dev`
       无从判定它是否陈旧,照常挂载 `/_console`;改过 `ui/` 就先在仓库根目录重建再观察。
 
@@ -118,21 +99,17 @@ dev 工作树、dev-server 端口、preview 浏览器全是**共享的**:并行�
 
 ## 5. 交付 —— 隔离的 PR(工作树共享/脏时)
 
-- [ ] 只捕获你自己的文件:`git diff -- <explicit paths…> > /tmp/fix.patch`
-      (用**显式路径**,不用多行 shell 变量 —— 后者会静默产出空 patch)。
-- [ ] `git fetch origin main && git worktree add --no-track -b <branch> /tmp/pr origin/main`
-      → `git -C /tmp/pr apply /tmp/fix.patch` → 确认 `git -C /tmp/pr status` *只*列你的文件。
+- [ ] 只捕获你自己的文件:`git diff -- <explicit paths…> > <scratchpad>/issue-<n>/fix.patch` (用**显式路径**,不用多行 shell 变量 —— 后者会静默产出空 patch)。
+- [ ] `bash scripts/pm/dev-worktree.sh --branch=claude/issue-<n>-<slug>` → `git -C <tree> apply` 该 patch → 确认 `git -C <tree> status` *只*列你的文件。
 - [ ] 加 **changeset**(`.changeset/<slug>.md`,`"@objectstack/<pkg>": patch`)——
       发布包的改动过不了 CI 的「Check Changeset」门。
-- [ ] 提交(信息末尾带 `Co-Authored-By:` trailer)、推送、开 **draft** PR(dev 容器走 REST 端点;
-      人手上 `gh pr create --draft`),PR 报给派发你的席位;ready / 入队 / 人工合并归该席位。
-- [ ] `git worktree remove /tmp/pr`:⛔ 不带 `--force`,被拒说明有东西没提交,先读 `git status`。
+- [ ] 提交(末尾带无模型 trailer 对 `Claude-Session:` + `Co-authored-by: Claude`)、推送、开 **draft** PR(dev 容器走中继 `pr_create`,`scripts/pm/fleet-write/dispatch.mjs`;人手上 `gh pr create --draft`),PR 报给派发你的席位;ready / 入队 / 人工合并归该席位。
+- [ ] `rm -rf <tree>/node_modules && git worktree remove <tree>`:⛔ 不带 `--force`,被拒说明有东西没提交,先读 `git status`。
 
 ## 6. Shell 卫生
 
 - glob 匹配不上时 zsh 会吃掉 `--include=*.ts` → 用专门的 **Grep 工具**,或给 glob
-  加引号。
-- 复合 `git` 命令里,显式参数优于多行 `VAR="a b c"`。
+  加引号;复合 `git` 命令同 §5,显式参数优于多行 `VAR="a b c"`。
 
 ---
 

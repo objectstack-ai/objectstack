@@ -3576,7 +3576,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "source.split.minChars": {
         label: "最短段落",
-        helpText: "以字符计。需要选择策略。短于此长度的相邻片段会被合并，直至达到此长度（默认 200）。仅适用于递归和 Markdown。"
+        helpText: "以字符计。需要选择策略。短于此长度的相邻片段会被合并，直至达到此长度（默认 200）。仅适用于递归和 Markdown；在 Markdown 下，放得下的小节整节为一个段落，因此只合并放不下的小节切出的片段。"
       },
       refresh: {
         label: "刷新",
