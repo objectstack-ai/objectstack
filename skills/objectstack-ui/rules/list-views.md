@@ -264,11 +264,11 @@ const board: ListView = {
   data: { provider: 'object', object: 'project_task' },
   columns: ['title', 'owner_id', 'priority'],
   kanban: {
-    groupByField: 'status',                // a select field
+    groupByField: 'status',
     lanes: ['todo', 'in_progress', 'review'],
     summary: { type: 'sum', field: 'estimate_hours' },  // each lane's foot statistic
-    showFieldLabels: false,                // optional, default true: cards name each field
-    hideEmptyFields: false,                // optional, default true: cards drop an empty field
+    showFieldLabels: false,  // optional, default true: cards name each field
+    hideEmptyFields: false,  // optional, default true: cards drop an empty field
     columns: ['title', 'owner_id', 'priority'],   // fields shown on each card
     cardFooter: { comments: true, attachments: true },  // optional foot counts
   },
@@ -276,13 +276,15 @@ const board: ListView = {
 };
 ```
 
+> Group by a single-valued `select`, boolean or lookup: any other field warns
+> `list-view-kanban-group-field-uncategorical`.
+
 > `lanes` chooses the lanes and their order, not the records: a record whose
 > value is unlisted lands in `Uncategorized`, so filter the view to keep records
 > off the board. Omit it to draw every option in its own order; a value that is
 > not one of the field's inline options, or listed twice, fails `os validate`.
 
-> `summary`, `showFieldLabels` and `hideEmptyFields` are optional. `summary.type`:
-> `none`, `count`, or `sum` / `avg` / `min` / `max` of a `field`, computed by the
+> `summary.type`: `none`, `count`, or `sum` / `avg` / `min` / `max` of a `field`, computed by the
 > query over every record of the lane, lanes over a lookup field included. Omit
 > `summary` to keep the older `summarizeField`'s sum, or no statistic without it.
 > `cardFooter` takes those two members only: `comments` counts the record's open
