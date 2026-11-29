@@ -2,11 +2,12 @@
 # The build of @objectstack/console: a copy of this workspace's own
 # @object-ui/console build. Nothing is cloned and nothing is pinned — the
 # Console source lives in ui/apps/console, its @objectstack/* dependencies are
-# `workspace:^`, and the root turbo.json makes `@objectstack/console#build`
+# `workspace:^`, and the root turbo.json makes `@objectstack/console#build:dist`
 # depend on `@object-ui/console#build`, so the dist copied here was built
 # against this tree's spec and client by construction. Run it through turbo
-# (`pnpm console:build`, or the root `pnpm build`), never directly: a direct
-# run copies whatever ui/apps/console/dist holds, however old.
+# with `pnpm console:build`, never directly: a direct run copies whatever
+# ui/apps/console/dist holds, however old. The root `pnpm build` does not run
+# it: this package declares `build:dist`, not `build`.
 #
 # What it ships: ui/apps/console/dist as-is, with the TRACKED repo-root
 # sdui.manifest.json copied over `dist/sdui.manifest.json` (ADR-0080; the CLI's

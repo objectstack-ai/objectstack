@@ -157,6 +157,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/mcp/src/mcp-knowledge-tools.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/mcp/src/mcp-stdio-tools.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -433,16 +438,6 @@
     },
     {
       "file": "packages/metadata-protocol/src/protocol.active-save-namespace-prefix.test.ts",
-      "verb": "update",
-      "pinned": 1
-    },
-    {
-      "file": "packages/metadata-protocol/src/protocol.adopt-orphans-owner-judges.test.ts",
-      "verb": "findOne",
-      "pinned": 1
-    },
-    {
-      "file": "packages/metadata-protocol/src/protocol.adopt-orphans-owner-judges.test.ts",
       "verb": "update",
       "pinned": 1
     },
@@ -1803,6 +1798,21 @@
     },
     {
       "file": "packages/metadata-protocol/src/protocol.publish-commit-capture-read-failure.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.publish-draft-schema-reparse.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.publish-draft-schema-reparse.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.publish-draft-schema-reparse.test.ts",
       "verb": "update",
       "pinned": 1
     },
@@ -5208,6 +5218,21 @@
     },
     {
       "file": "packages/rest/src/meta-published-overlay.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/rest/src/meta-save-translation-fault-35707.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/rest/src/meta-save-translation-fault-35707.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/rest/src/meta-save-translation-fault-35707.test.ts",
       "verb": "update",
       "pinned": 1
     },

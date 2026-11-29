@@ -42,6 +42,9 @@ import {
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC_DIR = resolve(HERE, '../src');
 const DOCS_ROOT = resolve(HERE, '../../../content/docs/references');
+// `qa` is one of the namespaces published as repo markdown (`lib/reference-placement.ts`):
+// its category page is the folder README there, and the site's root index row links to it.
+const REPO_DOCS_ROOT = resolve(HERE, '../docs/references');
 
 const moduleDirsOnDisk = () =>
   readdirSync(SRC_DIR)
@@ -130,40 +133,41 @@ describe('the committed landing sites', () => {
   // The three places the title is published, per #5853. Read from disk rather
   // than regenerated: this is the assertion that fails if the generator stops
   // using the table, or if someone hand-edits a generated page back.
-  const read = (rel: string) => {
-    const abs = join(DOCS_ROOT, rel);
+  const read = (rel: string, root = DOCS_ROOT) => {
+    const abs = join(root, rel);
     expect(existsSync(abs), `${rel} should exist`).toBe(true);
     return readFileSync(abs, 'utf-8');
   };
 
   it('gives the qa category page the title "QA Protocol"', () => {
-    expect(read('qa/index.mdx')).toContain('title: QA Protocol');
+    expect(read('qa/README.md', REPO_DOCS_ROOT)).toMatch(/^# QA Protocol\b/);
   });
 
-  it('gives the qa sidebar entry the label "QA Protocol"', () => {
-    expect(JSON.parse(read('qa/meta.json')).title).toBe('QA Protocol');
+  it('gives the qa entry of the repo references overview the label "QA Protocol"', () => {
+    expect(read('README.md', REPO_DOCS_ROOT)).toContain('| [QA Protocol](qa/README.md) |');
   });
 
   it('spells it "QA Protocol" in the root index nav row and section heading', () => {
     const index = read('index.mdx');
 
-    expect(index).toContain('[QA Protocol](/docs/references/qa)');
+    expect(index).toMatch(/\[QA Protocol\]\(https:\/\/github\.com\/[^)]+\/qa\)/);
     expect(index).toContain('## QA Protocol');
   });
 
-  it('leaves no "Qa Protocol" anywhere under content/docs/references', () => {
+  it('leaves no "Qa Protocol" anywhere under either generated references tree', () => {
     const offenders: string[] = [];
     const walk = (dir: string) => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
         const abs = join(dir, entry.name);
         if (entry.isDirectory()) {
           walk(abs);
-        } else if (entry.name.endsWith('.mdx') || entry.name.endsWith('.json')) {
+        } else if (/\.(mdx|md|json)$/.test(entry.name)) {
           if (readFileSync(abs, 'utf-8').includes('Qa Protocol')) offenders.push(abs);
         }
       }
     };
     walk(DOCS_ROOT);
+    walk(REPO_DOCS_ROOT);
 
     expect(offenders).toEqual([]);
   });

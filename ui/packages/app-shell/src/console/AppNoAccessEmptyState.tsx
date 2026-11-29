@@ -38,7 +38,8 @@
  * (the only one who can also fill the menu), the no-navigation answer first
  * reads the app's stored menu (`/layers`, the read the design mode's menu
  * editor makes); when it is empty too, the screen says the menu is empty and
- * opens the app's package in Studio. Everyone else, and a stored menu that
+ * opens the app's package in Studio, on its 概览 Overview, where every door
+ * into a package lands (objectstack#38392). Everyone else, and a stored menu that
  * holds entries this caller is not shown, keep the access answer.
  */
 
@@ -54,7 +55,7 @@ import { Button, DataEmptyState } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useServedAppLabel } from '../hooks/useServedAppLabel.js';
 import { useCanAuthorMetadata } from '../hooks/useCanAuthorMetadata.js';
-import { studioHomePath } from '../views/studio-design/studioAddress.js';
+import { studioPackageOverviewPath } from '../views/studio-design/studioOverviewAddress.js';
 import { createAuthenticatedFetch } from '@object-ui/auth';
 
 /** The console's authenticated fetch: the stored bearer token beside the session cookie. */
@@ -150,12 +151,12 @@ export function AppNoAccessEmptyState({ app, setupPath, reason = 'no-navigation'
             defaultValue: '{{app}} has nothing in its menu yet',
           })}
           description={t('empty.appMenuEmptyDescription', {
-            defaultValue: 'Create objects for this app in Studio and they join its menu, or add entries in Design layout.',
+            defaultValue: 'Create objects for this app in App Studio and they join its menu, or add entries in Design layout.',
           })}
           action={
             <Button asChild variant="outline">
-              <Link to={studioHomePath(packageId)} data-testid="app-empty-menu-open-studio">
-                {t('empty.openInStudio', { defaultValue: 'Open in Studio' })}
+              <Link to={studioPackageOverviewPath(packageId)} data-testid="app-empty-menu-open-studio">
+                {t('empty.openInStudio', { defaultValue: 'Open in App Studio' })}
               </Link>
             </Button>
           }

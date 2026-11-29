@@ -98,12 +98,11 @@ const FORM = {
 
 const PUBLIC_PAYLOAD = { slug: 'support', object: API_NAME, form: FORM, objectSchema: CASE_SCHEMA };
 
-const VIEW_ENVELOPE = {
+const FORM_ITEM = {
   name: 'support_case.intake',
   object: API_NAME,
-  viewKind: 'form',
   label: 'Support',
-  config: FORM,
+  ...FORM,
 };
 
 // ─── Harness ──────────────────────────────────────────────────────────────
@@ -136,7 +135,7 @@ function renderSurface(surface: Surface, lang: Lang) {
       surface === 'public'
         ? [{ match: '/forms/support', body: PUBLIC_PAYLOAD }]
         : [
-            { match: '/meta/view/', body: VIEW_ENVELOPE },
+            { match: '/meta/form/', body: FORM_ITEM },
             { match: '/meta/object/', body: CASE_SCHEMA },
             // The signed-in visitor's bundle, answered empty: the authored copy
             // is what renders.

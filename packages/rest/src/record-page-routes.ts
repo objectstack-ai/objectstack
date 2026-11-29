@@ -45,7 +45,7 @@ import {
 } from '@objectstack/spec/api';
 import { isMultiValueField, parseFilterAST, referenceTargetOf } from '@objectstack/spec/data';
 import { measureServerTiming } from '@objectstack/observability';
-import { sendError, sendOk } from '@objectstack/types';
+import { answerVariesByLanguage, LOCALIZED_ANSWER_VARY, sendError, sendOk } from '@objectstack/types';
 import { recordNotFoundError } from '@objectstack/core';
 import { refuseUnknownQueryParams } from './query-allowlist.js';
 import { logUnexpectedRouteError, mapDataError, nestedRefusalEnvelope } from './error-response.js';
@@ -520,6 +520,11 @@ export function registerRecordPageEndpoints(this: RecordPageRouteHost, basePath:
             } catch (error: any) {
                 const mapped = mapDataError(error, object);
                 logUnexpectedRouteError(error, mapped);
+                // [#38507] A refusal carrying a `userMessage` (the record read's
+                // localized `404 RECORD_NOT_FOUND`, a hook's own sentence) says it
+                // varies by `Accept-Language`, as the `/data` routes do
+                // (`answerVariesByLanguage`, `@objectstack/types`).
+                if (answerVariesByLanguage(mapped.body)) res.header('Vary', [LOCALIZED_ANSWER_VARY]);
                 res.status(mapped.status).json(mapped.body);
             }
         },

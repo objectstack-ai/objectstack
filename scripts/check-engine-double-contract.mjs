@@ -1848,8 +1848,9 @@ function censusReport() {
 //      property of one (`request.id`, `params.id`). An id read off a row this
 //      function just fetched (`row.id`, `existing.id`) cannot name a missing
 //      record -- it came from one. This conjunct removes 29 sites, and it is
-//      the one that keeps `reassignOrphanedMetadata` and `rebuildApproverIndex`
-//      out: both answer a receipt, both write by an id they just read.
+//      the one that keeps `rebuildApproverIndex` (and, until it retired with
+//      #38150, `reassignOrphanedMetadata`) out: it answers a receipt and writes
+//      by an id it just read.
 //
 //   3. and ANSWERS A RECEIPT                                           4 sites
 //      returns an object literal carrying `success` / `record` / `deleted` /
@@ -4476,8 +4477,8 @@ ${body}
     s.length === 1 && s[0].refusal === null);
 
   // Conjunct 2: an id read off a row this function already fetched cannot name
-  // a missing record. `reassignOrphanedMetadata` and `rebuildApproverIndex` are
-  // this shape and must stay out — they answer receipts and probe nothing.
+  // a missing record. `rebuildApproverIndex` is this shape and must stay out —
+  // it answers a receipt and probes nothing.
   const rowIdBody = `
     const row = await this.engine.findOne(request.object, {});
     await this.engine.update(request.object, request.data, { where: { id: row.id } });

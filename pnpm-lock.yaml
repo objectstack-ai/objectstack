@@ -2555,6 +2555,9 @@ importers:
         specifier: workspace:*
         version: link:../../verify
     devDependencies:
+      '@object-ui/data-objectstack':
+        specifier: workspace:*
+        version: link:../../../ui/packages/data-objectstack
       '@objectstack/account':
         specifier: workspace:*
         version: link:../../apps/account
@@ -2902,6 +2905,9 @@ importers:
       '@objectstack/service-job':
         specifier: workspace:*
         version: link:../services/service-job
+      '@objectstack/service-knowledge':
+        specifier: workspace:*
+        version: link:../services/service-knowledge
       '@objectstack/service-messaging':
         specifier: workspace:*
         version: link:../services/service-messaging
@@ -3253,6 +3259,9 @@ importers:
       '@objectstack/embedder-openai':
         specifier: workspace:*
         version: link:../../plugins/embedder-openai
+      '@objectstack/platform-objects':
+        specifier: workspace:*
+        version: link:../../platform-objects
       '@objectstack/service-settings':
         specifier: workspace:*
         version: link:../service-settings
@@ -3269,9 +3278,6 @@ importers:
       '@objectstack/objectql':
         specifier: workspace:*
         version: link:../../objectql
-      '@objectstack/platform-objects':
-        specifier: workspace:*
-        version: link:../../platform-objects
       '@objectstack/service-queue':
         specifier: workspace:*
         version: link:../service-queue
@@ -6078,6 +6084,9 @@ importers:
       '@object-ui/types':
         specifier: workspace:*
         version: link:../types
+      '@objectstack/spec':
+        specifier: workspace:^
+        version: link:../../../packages/spec
       exceljs:
         specifier: ^4.4.0
         version: 4.4.0
@@ -6094,9 +6103,6 @@ importers:
       '@object-ui/test-support':
         specifier: workspace:*
         version: link:../test-support
-      '@objectstack/spec':
-        specifier: workspace:^
-        version: link:../../../packages/spec
       '@types/node':
         specifier: ^26.6.5
         version: 26.6.5

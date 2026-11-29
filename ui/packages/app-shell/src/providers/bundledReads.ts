@@ -13,7 +13,8 @@
  * no-provider answer (a miss: every read reads its list).
  */
 
-import { createContext, useContext } from 'react';
+import { createContext, use, useCallback, useContext, useRef, useSyncExternalStore } from 'react';
+import { MetadataStoreCtx } from '@object-ui/react';
 
 /**
  * One bundle-first read: `pending` while the app bundle that may hold it has
@@ -62,15 +63,62 @@ export interface BundledReads {
 
 export const BundledReadsCtx = createContext<BundledReads | null>(null);
 
+/**
+ * objectstack#37903 — the same reads as {@link BundledReadsCtx}, behind ONE
+ * object for the provider's lifetime. `useBundledItem` reads it and is woken
+ * by the metadata store when the bundle changes, instead of re-rendering with
+ * every new {@link BundledReadsCtx} value (one per metadata change).
+ */
+export const BundledReadsStoreCtx = createContext<BundledReads | null>(null);
+
+/**
+ * The store key a change to what the bundle answers is recorded under: a
+ * bundle landing, an app it does not hold, no bundle at all. No metadata type
+ * is named this.
+ */
+export const BUNDLE_STORE_KEY = '#bundle';
+const BUNDLE_STORE_KEYS: readonly string[] = [BUNDLE_STORE_KEY];
+const NO_SUBSCRIBE = (): (() => void) => () => {};
+
+/** The same answer: the same state, and for a hit, the same item. */
+function sameBundledRead(a: BundledRead<unknown>, b: BundledRead<unknown>): boolean {
+  if (a.state !== b.state) return false;
+  return a.state !== 'hit' || (b.state === 'hit' && Object.is(a.value, b.value));
+}
+
 /** The provider's {@link BundledReads}, or `null` outside a `MetadataProvider` (every read then reads its list). */
 export function useBundledReads(): BundledReads | null {
   return useContext(BundledReadsCtx);
 }
 
-/** {@link BundledReads.item} as a hook; a miss outside a `MetadataProvider` or with no name. */
+/**
+ * {@link BundledReads.item} as a hook; a miss outside a `MetadataProvider` or
+ * with no name. Under a provider it re-renders when its read's answer changes
+ * (objectstack#37903): a bundle landing, an app it does not hold, a world
+ * switch, never another metadata type landing.
+ */
 export function useBundledItem(type: string, name: string | undefined | null, ownerPackageId?: unknown): BundledRead<any> {
-  const reads = useBundledReads();
-  return reads && name ? reads.item(type, name, ownerPackageId) : BUNDLE_MISS;
+  const stable = useContext(BundledReadsStoreCtx);
+  const store = useContext(MetadataStoreCtx);
+  const subscribed = stable !== null && store !== null;
+  // Without the provider's stable reads (a test that stands in for the
+  // provider), read the context as before. `use` reads it conditionally, so a
+  // reader under the provider never subscribes to its per-change value.
+  const legacy = subscribed ? null : use(BundledReadsCtx);
+  const subscribe = useCallback(
+    (listener: () => void) => (subscribed ? store.subscribe(listener, BUNDLE_STORE_KEYS) : NO_SUBSCRIBE()),
+    [subscribed, store],
+  );
+  const lastRef = useRef<BundledRead<any> | null>(null);
+  const getSnapshot = (): BundledRead<any> => {
+    const reads = subscribed ? stable : legacy;
+    const next = reads && name ? reads.item(type, name, ownerPackageId) : BUNDLE_MISS;
+    const last = lastRef.current;
+    if (last && sameBundledRead(last, next)) return last;
+    lastRef.current = next;
+    return next;
+  };
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
 /**

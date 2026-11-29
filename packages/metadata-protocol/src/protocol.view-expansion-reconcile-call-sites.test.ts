@@ -28,12 +28,10 @@
  *     call is pinned with its member in `protocol.register-item-call-sites.test.ts`,
  *     where the expansion's registration sits in the reconcile.
  *
- * Every write is routed; the census has no exception kind. The last one, the
- * orphan adoption's rebinding (`reassignOrphanedMetadata`,
- * `POST /packages/:id/adopt-orphans`), now writes each rebound view row
- * through, with the binding it left, so the reconcile moves the row's record
- * to its new binding at once. A new write with no route turns this red, and
- * the only way to green it is to route that write.
+ * Every write is routed; the census has no exception kind. (The orphan
+ * adoption's rebinding, `reassignOrphanedMetadata`, was the last one routed;
+ * it retired with its door, #38150.) A new write with no route turns this
+ * red, and the only way to green it is to route that write.
  *
  * [#29985] The population is read from `protocol.ts` and every `protocol-*.ts`
  * module of the split: the codemod split moved member bodies out of the class
@@ -170,7 +168,6 @@ const WRITES: ReadonlyArray<{ readonly member: string; readonly verb: string; re
     { member: 'rollbackMetaItemUnaudited', verb: 'repo.restoreVersion(', route: { sameMember: 'applyRegistryWriteThrough' } },
     { member: 'deleteMetaItemUnaudited', verb: 'repo.delete(', route: { sameMember: 'restoreArtifactRegistryView' } },
     { member: 'deleteMetaItemUnaudited', verb: 'this.engine.delete(\'sys_metadata\'', route: { sameMember: 'restoreArtifactRegistryView' } },
-    { member: 'reassignOrphanedMetadata', verb: 'this.engine.update(\'sys_metadata\'', route: { sameMember: 'applyRegistryWriteThrough' } },
     // [#30000] `os migrate packageless-overlays --apply`: the unbound row, once its pair's row reads back.
     { member: 'migratePackagelessOverlays', verb: 'repo.delete(', route: { sameMember: 'restoreArtifactRegistryView' } },
     // [#32396] A refused package publish on a runtime that cannot roll back undoes its promotions: the
@@ -178,6 +175,9 @@ const WRITES: ReadonlyArray<{ readonly member: string; readonly verb: string; re
     { member: 'undoLandedPromotions', verb: 'repo.restoreVersion(', route: { sameMember: 'restoreArtifactRegistryView' } },
     { member: 'undoLandedPromotions', verb: 'repo.delete(', route: { sameMember: 'restoreArtifactRegistryView' } },
     { member: 'undoLandedPromotions', verb: 'repo.put(', route: { sameMember: 'restoreArtifactRegistryView' } },
+    // [#38150] A refused move into a package puts back each loose row no transaction covered (the
+    // objects; every row on a runtime that cannot roll back), and writes the registry back through.
+    { member: 'undoLanded', verb: 'repo.put(', route: { sameMember: 'applyRegistryWriteThrough' } },
     // [ADR-0159 D5] A `form` save, publish or delete removes (or re-saves) the old-shape `view` row of
     // its name in the same transaction; each door heals the registry from the rows handed back.
     { member: 'applyOldShapeFormRowRemovals', verb: 'repo.delete(', route: { handedTo: 'module callers', then: 'healOldShapeFormRowRemovals' } },
@@ -287,6 +287,7 @@ describe('[#29985] the census reads the modules the split moved bodies to', () =
                 'protocol-form-writes.ts: applyOldShapeFormRowRemovals',
                 'protocol-form-writes.ts: applyOldShapeFormRowRemovals',
                 'protocol-form-writes.ts: restoreOldShapeFormRowRemovals',
+                'protocol-package-move-in.ts: undoLanded',
                 'protocol-packageless-overlay-migration.ts: migratePackagelessOverlays',
             ]);
     });

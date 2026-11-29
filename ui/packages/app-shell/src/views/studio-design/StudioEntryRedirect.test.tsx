@@ -10,6 +10,12 @@
  * open). The retired `/studio?new=package` bookmark lands on Setup's New
  * Package for the first, and on that same scope for the second.
  *
+ * objectstack#37958 — "opens the package" means its 概览 Overview
+ * (`/studio/<package>/overview`; ADR-0084, amended 2026-11-28), the one
+ * landing the switcher and the bare package address share. The cases below
+ * that pinned the bare address are re-pointed, and the landing has its own
+ * block.
+ *
  * The recent store and the list read are stubbed at their modules: what is
  * measured is where the entry SENDS the author, read off the router's
  * location.
@@ -31,6 +37,8 @@ vi.mock('./packages-io.js', () => ({
 }));
 
 import { StudioEntryRedirect } from './StudioEntryRedirect';
+import { studioPackageOverviewPath } from './studioOverviewAddress';
+import { studioPillarRedirect } from './studioPillarRedirectModel';
 import { newPackageDoorPath, studioEntryFallbackPath, studioNewPackageEntryPath } from './studioEntryPermissions';
 
 const SETUP_PACKAGES = '/apps/setup/component/developer/packages?face=admin';
@@ -72,14 +80,14 @@ describe("Studio's entry: the package last opened (objectstack#36908)", () => {
     recent.items = [{ type: 'object', name: 'account' }, pkg('com.acme.crm'), pkg('com.acme.hr')];
     listed.read = async () => new Set(['com.acme.crm', 'com.acme.hr']);
     renderEntry();
-    expect(await screen.findByTestId('where')).toHaveTextContent(/^\/studio\/com\.acme\.crm$/);
+    expect(await screen.findByTestId('where')).toHaveTextContent(/^\/studio\/com\.acme\.crm\/overview$/);
   });
 
   it('passes over a remembered package the list no longer names', async () => {
     recent.items = [pkg('com.acme.gone'), pkg('com.acme.hr')];
     listed.read = async () => new Set(['com.acme.hr']);
     renderEntry();
-    expect(await screen.findByTestId('where')).toHaveTextContent(/^\/studio\/com\.acme\.hr$/);
+    expect(await screen.findByTestId('where')).toHaveTextContent(/^\/studio\/com\.acme\.hr\/overview$/);
   });
 
   it('with no remembered package the list names, lands on the package list', async () => {
@@ -96,7 +104,7 @@ describe("Studio's entry: the package last opened (objectstack#36908)", () => {
     renderEntry();
     expect(screen.getByTestId('pending')).toBeInTheDocument();
     answer(new Set(['com.acme.crm']));
-    expect(await screen.findByTestId('where')).toHaveTextContent(/^\/studio\/com\.acme\.crm$/);
+    expect(await screen.findByTestId('where')).toHaveTextContent(/^\/studio\/com\.acme\.crm\/overview$/);
   });
 
   it('when the list cannot be read, opens the newest remembered package (Studio reports the read)', async () => {
@@ -105,7 +113,29 @@ describe("Studio's entry: the package last opened (objectstack#36908)", () => {
       throw new Error('503');
     };
     renderEntry();
-    expect(await screen.findByTestId('where')).toHaveTextContent(/^\/studio\/com\.acme\.crm$/);
+    expect(await screen.findByTestId('where')).toHaveTextContent(/^\/studio\/com\.acme\.crm\/overview$/);
+  });
+});
+
+describe("Studio's entry opens the last package on its 概览 Overview (objectstack#37958)", () => {
+  it('lands on `/studio/<package>/overview`, where the bare package address lands too', async () => {
+    recent.items = [pkg('com.acme.crm')];
+    listed.read = async () => new Set(['com.acme.crm']);
+    renderEntry();
+    const where = await screen.findByTestId('where');
+    expect(where).toHaveTextContent(/^\/studio\/com\.acme\.crm\/overview$/);
+    expect(where.textContent).toBe(studioPackageOverviewPath('com.acme.crm'));
+    // One landing: the route sends the bare address to the very same place.
+    expect(studioPillarRedirect('com.acme.crm', undefined, '')).toEqual({ kind: 'navigate', to: where.textContent });
+  });
+
+  it('the same landing when the list cannot be read', async () => {
+    recent.items = [pkg('com.acme.hr')];
+    listed.read = async () => {
+      throw new Error('503');
+    };
+    renderEntry();
+    expect(await screen.findByTestId('where')).toHaveTextContent(/^\/studio\/com\.acme\.hr\/overview$/);
   });
 });
 

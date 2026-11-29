@@ -32,6 +32,7 @@ import { useTrackRouteAsRecent } from '../hooks/useTrackRouteAsRecent.js';
 import { useHomePath } from '../hooks/useHomePath.js';
 import { readItemPreferLocal, useReadItemsByName } from '../hooks/useObjectPresence.js';
 import { useLauncherApps } from '../hooks/useLauncherApps.js';
+import { useOpenedOnce } from '../hooks/useOpenedOnce.js';
 import { recordFormFieldNames } from '../utils/recordFormFields.js';
 import { resolveRecordFormTarget, resolveRecordFormModalLayout, resolveRecordFormChrome, resolveNavigateCreateUrl, resolveNavigateEditUrl, resolvePostCreateTarget, recordFormCreateValues, readRecordFormCreateValues, RECORD_FORM_CREATE_VALUES_STATE } from '../utils/recordFormNavigation.js';
 import { deriveRecordSurface, deriveRecordFlowSurface } from '@object-ui/plugin-view/core';
@@ -167,7 +168,8 @@ const MetadataResourceHistoryPage = routeChunk.lazy(() => import('../views/metad
 // App authoring + dashboard editor pages — sourced from
 // @object-ui/plugin-designer so third-party hosts can opt out by not
 // registering these routes.
-const CreateAppPage = routeChunk.lazy(() => import('@object-ui/plugin-designer').then(m => m.CreateAppPage));
+// objectstack#38149 — the console's wrapper saves the new app into a package the author picks or creates.
+const CreateAppPage = routeChunk.lazy(() => import('./ConsoleCreateAppPage.js').then(m => m.ConsoleCreateAppPage));
 const EditAppPage = routeChunk.lazy(() => import('@object-ui/plugin-designer').then(m => m.EditAppPage));
 const DashboardDesignPage = routeChunk.lazy(() => import('@object-ui/plugin-designer').then(m => m.DashboardDesignPage));
 
@@ -1055,6 +1057,10 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
     isDialogOpen && !!formObjectDef && routeReadsSettled && routeSlotShown,
     recordDrawersOpening,
   );
+  // objectstack#37444: the record form mounts the first time it opens, not with
+  // every object page. Closed, it drew nothing, yet its lazy chunk (the whole of
+  // `@object-ui/plugin-form`) was fetched before a list's first screen.
+  const recordFormMounted = useOpenedOnce(recordFormShown);
 
   // objectstack#27138 — the record the overlay edits may be held by a pending
   // approval that locks it. The record's field projection leaves that lock out
@@ -1762,7 +1768,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
               </RouteFader>
             </Suspense>
           </ErrorBoundary>
-          {formObjectDef && (
+          {formObjectDef && recordFormMounted && (
             // objectstack#35403 — an edit draws the record's owner read-only,
             // with Change Owner beside it where the caller may transfer it.
             <ConsoleFormOwnerLine>

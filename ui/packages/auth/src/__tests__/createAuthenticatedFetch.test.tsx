@@ -113,6 +113,102 @@ describe('createAuthenticatedFetch', () => {
     expect(calls[0].headers.get('Authorization')).toBe('Bearer tok123');
   });
 
+  // ── trustedOrigin — one further origin, compared exactly ─────────────
+  //
+  // Under `sameOriginOnly`, a cross-origin URL gets the headers only when its
+  // parsed origin equals `trustedOrigin` (scheme, host and port). Each row
+  // below names a near miss that must stay untrusted.
+
+  describe('sameOriginOnly with a trustedOrigin', () => {
+    const SERVER = 'https://api.example.com';
+    const trusted = () => createAuthenticatedFetch({ sameOriginOnly: true, trustedOrigin: SERVER });
+
+    async function headersSentTo(url: string, fetcher = trusted()) {
+      vi.spyOn(TokenStorage, 'get').mockReturnValue('tok123');
+      ActiveOrganizationStorage.set('org-42');
+      document.documentElement.lang = 'zh-CN';
+      const calls = stubFetch();
+      await fetcher(url);
+      expect(calls).toHaveLength(1);
+      expect(calls[0].url).toBe(url);
+      return calls[0].headers;
+    }
+
+    function expectNone(headers: Headers) {
+      expect(headers.get('Authorization')).toBeNull();
+      expect(headers.get('X-Tenant-ID')).toBeNull();
+      expect(headers.get('Accept-Language')).toBeNull();
+    }
+
+    it('attaches the headers to an API URL on exactly the trusted origin', async () => {
+      const headers = await headersSentTo(`${SERVER}/api/v1/share-links`);
+      expect(headers.get('Authorization')).toBe('Bearer tok123');
+      expect(headers.get('X-Tenant-ID')).toBe('org-42');
+      expect(headers.get('Accept-Language')).toBe('zh-CN');
+    });
+
+    it('attaches them to a URL object and a Request on the trusted origin too', async () => {
+      vi.spyOn(TokenStorage, 'get').mockReturnValue('tok123');
+      const calls = stubFetch();
+      await trusted()(new URL(`${SERVER}/api/v1/ai/agents`));
+      await trusted()(new Request(`${SERVER}/api/v1/ai/models`));
+      expect(calls.map((c) => c.headers.get('Authorization'))).toEqual(['Bearer tok123', 'Bearer tok123']);
+    });
+
+    it('still attaches them on the page origin', async () => {
+      const headers = await headersSentTo('/api/v1/meta/object/account');
+      expect(headers.get('Authorization')).toBe('Bearer tok123');
+    });
+
+    it.each([
+      ['another domain', 'https://other.test/api/v1/share-links'],
+      ['the same host on another port', 'https://api.example.com:8443/api/v1/share-links'],
+      ['the same host on another scheme', 'http://api.example.com/api/v1/share-links'],
+      ['a host that has the server host as a prefix', 'https://api.example.com.other.test/api/v1/share-links'],
+      ['a host that has the server host as a suffix', 'https://otherapi.example.com/api/v1/share-links'],
+      ['a subdomain of the server host', 'https://x.api.example.com/api/v1/share-links'],
+      ['userinfo naming the server host', 'https://api.example.com@other.test/api/v1/share-links'],
+      ['a blob: URL whose inner origin is the server', 'blob:https://api.example.com/api/v1/share-links'],
+    ])('sends none of them to %s', async (_label, url) => {
+      expectNone(await headersSentTo(url));
+    });
+
+    it('treats a URL that does not parse as untrusted, and still sends it', async () => {
+      vi.spyOn(TokenStorage, 'get').mockReturnValue('tok123');
+      const calls = stubFetch();
+      await trusted()('https://api.example.com:99999/api/v1/x');
+      expect(calls).toHaveLength(1);
+      expect(calls[0].headers.get('Authorization')).toBeNull();
+    });
+
+    it('trusts nothing extra when the trustedOrigin is not an exact origin string', async () => {
+      // A value with a path or a trailing slash equals no `URL.origin`.
+      for (const spelled of [`${SERVER}/`, `${SERVER}/api`, 'api.example.com']) {
+        const headers = await headersSentTo(
+          `${SERVER}/api/v1/x`,
+          createAuthenticatedFetch({ sameOriginOnly: true, trustedOrigin: spelled }),
+        );
+        expect(headers.get('Authorization')).toBeNull();
+        vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('a 401 from the trusted origin reaches the session-ended check', async () => {
+      const heard = vi.fn();
+      const unsubscribe = sessionEndEvents.subscribe(heard);
+      vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 401 })));
+      await trusted()(`${SERVER}/api/v1/x`);
+      await trusted()('https://other.test/api/v1/x');
+      unsubscribe();
+      expect(heard).toHaveBeenCalledTimes(1);
+    });
+
+    it('CONTROL: without a trustedOrigin the configured server origin gets none (sameOriginOnly alone)', async () => {
+      expectNone(await headersSentTo(`${SERVER}/api/v1/share-links`, createAuthenticatedFetch({ sameOriginOnly: true })));
+    });
+  });
+
   // ── X-Tenant-ID: the edge contract, pinned (#5279) ────────────────────
   //
   // The header IS consumed — by the cloud edge, in a repository this one

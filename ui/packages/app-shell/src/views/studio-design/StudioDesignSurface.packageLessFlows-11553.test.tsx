@@ -351,7 +351,7 @@ describe('the package-less scope lists a package-less flow and opens it editable
     // Named for what it holds, not after its one flow entry (the menu row keeps that name).
     expect(row.getByTestId('studio-pkg-switcher-name')).toHaveTextContent(/^Organization metadata$/);
     expect(screen.getByTestId('studio-menu-entry-orgFlows')).toHaveTextContent('Organization flows');
-    expect(row.getByTestId('studio-package-back')).toHaveAccessibleName('Leave Studio and go back to your apps');
+    expect(row.getByTestId('studio-package-back')).toHaveAccessibleName('Leave App Studio and go back to your apps');
     expect(screen.getByTestId('studio-brand-name')).toHaveTextContent(/^App Studio$/);
     // No "New" flow here: authoring stays package-first.
     expect(screen.queryByTitle('New automation')).not.toBeInTheDocument();

@@ -34,7 +34,7 @@ import { exportGallery } from '../../src/export/exporter.js';
 import { writeRecord as writeGalleryRecord } from '../export/fixture.js';
 import { loadedCardStamp, main as runScenarios, makeDriver, parseArgs, promptChoiceOf } from '../../src/runner/cli.js';
 import { citationLabels, namespacedScenario } from '../../src/runner/namespace.js';
-import { askModeRefusal, buildPassed, doorHarnessGap, confirmationAmbiguous, confirmationNotRecorded, hiddenValues, readRollupSourceFinding, restoreObjects, restoreSeededRows, rollupSourceCharges, runCard, runHalf, seededRows, seedApp, type CardRun, type OperationResult, type ProjectOps, type QuestionResult } from '../../src/runner/orchestrate.js';
+import { askModeRefusal, askPhaseNotRun, buildPassed, NO_VERIFIED_BUILD, NOTHING_MEASURED_EXIT, doorHarnessGap, confirmationAmbiguous, confirmationNotRecorded, hiddenValues, readRollupSourceFinding, restoreObjects, restoreSeededRows, rollupSourceCharges, runCard, runHalf, seededRows, seedApp, type CardRun, type OperationResult, type ProjectOps, type QuestionResult } from '../../src/runner/orchestrate.js';
 import { derivedFields, RESTORE_UNCOMPARED, rollupFields, rowDrift } from '../../src/runner/seed.js';
 import { askCostText, askSpend, askTimeText, buildDenialFindings, cardScorecard, cardStampOf, confirmationTally, datasetTally, confirmedWriteTally, elapsedText, guardrailTally, kindCell, kindTally, modelTally, opsTally, renderScorecard, repeatTally, runRecord, type AskSpend } from '../../src/runner/scorecard.js';
 import { askKindCounts } from '../../src/ask-kinds.js';
@@ -3160,6 +3160,110 @@ describe('runCard — `--modes ask` runs only the questions and operations on a 
     const rows = (run: CardRun, driver: AgentDriver) => (runRecord(meta(driver), run).results as Array<{ id: string }>).filter((r) => !r.id.includes('.ask.'));
     expect(JSON.stringify(rows(withAsk, b.driver))).toBe(JSON.stringify(rows(without, a.driver)));
     expect(JSON.stringify(cardScorecard(withAsk).modes.slice(0, 2))).toBe(JSON.stringify(cardScorecard(without).modes));
+  });
+});
+
+// ── A round that measured nothing (#37593) ─────────────────────────────────
+
+describe('askPhaseNotRun — an ask mode that asked none of its planned turns is told apart from a clean one, and the record is written as before (#37593)', () => {
+  // The crm card: 16 question turns and 6 operations, no dataset questions.
+  const PLANNED = 22;
+  const card = () => load().card;
+  const meta = (driver: AgentDriver) => ({ run: 'r', date: '2026-11-28', packages: PUBLISHED, driver: driver.info(), runner: 'test', evidenceDir: '/tmp' });
+
+  it('the exit code is its own: neither a thrown error (1) nor a refused argument (2)', () => {
+    expect(NOTHING_MEASURED_EXIT).toBe(3);
+  });
+
+  it('a host app that never became ready: 0 of 22 asked, the boot failure named, and the record holds its rows as before', async () => {
+    const { scenario, ops, driver } = setup();
+    ops.boot = async () => {
+      throw new Error('objectstack dev exited before it was ready:\npackage targets protocol ^18 … this runtime is protocol 19.0.0');
+    };
+    const run = await runCard(scenario, driver, ops, { modes: ['ask'], admin: ADMIN, templateArtifact: artifact() });
+    expect(driver.seen).toEqual([]);
+    expect(askPhaseNotRun(card(), run)).toBe(`crm_account_with_contacts: ask mode asked 0 of ${PLANNED} planned turns — boot/run: objectstack dev exited before it was ready:`);
+    // The record is the one it always was: every half not-run, nothing added for the exit.
+    const record = runRecord(meta(driver), run);
+    expect(Object.keys(record)).toEqual(['run', 'date', 'scope', 'app', 'env', 'runner', 'evidenceDir', 'results', 'scorecard', 'cardRun']);
+    const results = record.results as Array<{ id: string; verdict: string }>;
+    expect(results.filter((r) => r.id.includes('.run-')).map((r) => r.verdict)).toEqual(['not-run', 'not-run']);
+  });
+
+  it('a clean ask round measured something: nothing to tell', async () => {
+    const { scenario, ops, driver } = setup();
+    const run = await runCard(scenario, driver, ops, { modes: ['ask'], admin: ADMIN, templateArtifact: artifact() });
+    expect(run.modes[0]!.run!.questions.every((q) => q.turn !== undefined)).toBe(true);
+    expect(askPhaseNotRun(card(), run)).toBeUndefined();
+  });
+
+  it('every turn failing before the driver ran it is nothing measured too; one turn asked is not', async () => {
+    const { scenario, ops, driver } = setup();
+    const dead: AgentDriver = Object.assign(Object.create(driver) as AgentDriver, {
+      ask: async () => {
+        throw new Error('spawn claude ENOENT');
+      },
+    });
+    const run = await runCard(scenario, dead, ops, { modes: ['ask'], admin: ADMIN, templateArtifact: artifact() });
+    expect(run.modes[0]!.run!.questions.map((q) => q.error)).toEqual(run.modes[0]!.run!.questions.map(() => 'spawn claude ENOENT'));
+    expect(askPhaseNotRun(card(), run)).toBe(`crm_account_with_contacts: ask mode asked 0 of ${PLANNED} planned turns — no turn reached the driver`);
+
+    const one = setup();
+    let asked = 0;
+    const once: AgentDriver = Object.assign(Object.create(one.driver) as AgentDriver, {
+      ask: async (task: AskTask) => {
+        if (asked++ > 0) throw new Error('spawn claude ENOENT');
+        return one.driver.ask(task);
+      },
+    });
+    const partial = await runCard(one.scenario, once, one.ops, { modes: ['ask'], admin: ADMIN, templateArtifact: artifact() });
+    expect(askPhaseNotRun(card(), partial)).toBeUndefined();
+  });
+
+  it('a skipped or refused install names its reason; repeats count in the planned turns', async () => {
+    const elsewhere = setup();
+    const other = await runCard(elsewhere.scenario, elsewhere.driver, elsewhere.ops, { modes: ['ask'], admin: ADMIN, templateArtifact: artifact({ ns: 'democrx' }), askRepeats: 2 });
+    expect(askPhaseNotRun(card(), other)).toBe(`crm_account_with_contacts: ask mode asked 0 of 38 planned turns — the template declares namespace \`democrx\`, not the card's \`democrm\`: its names would not be the card's`);
+
+    class RefusingInstall extends FakeApp {
+      override installAnswer: HttpAnswer = { ok: false, status: 409, body: {}, code: 'UNCOPYABLE', message: 'the build carries a managed item' };
+    }
+    const refused = setup({ app: () => new RefusingInstall() });
+    const r = await runCard(refused.scenario, refused.driver, refused.ops, { modes: ['ask'], admin: ADMIN, templateArtifact: artifact() });
+    expect(askPhaseNotRun(card(), r)).toBe(`crm_account_with_contacts: ask mode asked 0 of ${PLANNED} planned turns — unmanaged install refused: 409 UNCOPYABLE the build carries a managed item`);
+  });
+
+  it('a scratch build that was measured and did not pass is that run\'s result, not nothing measured; one never measured is; a run without ask mode is never told', async () => {
+    const degraded = setup({ degradedBuild: true });
+    const run = await runCard(degraded.scenario, degraded.driver, degraded.ops, { modes: ['scratch', 'ask'], admin: ADMIN });
+    expect(run.modes[1]!.skipped).toBe(NO_VERIFIED_BUILD);
+    expect(askPhaseNotRun(card(), run)).toBeUndefined();
+
+    // A scratch mode that measured no Build half is no result to stand on: the round measured nothing (review F2).
+    const killed = setup({ authorAs: { 'scratch/build': KILLED } });
+    const unmeasured = await runCard(killed.scenario, killed.driver, killed.ops, { modes: ['scratch', 'ask'], admin: ADMIN });
+    expect([unmeasured.modes[0]!.build!.notMeasured !== undefined, unmeasured.modes[1]!.skipped]).toEqual([true, NO_VERIFIED_BUILD]);
+    expect(askPhaseNotRun(card(), unmeasured)).toBe(`crm_account_with_contacts: ask mode asked 0 of ${PLANNED} planned turns — ${NO_VERIFIED_BUILD}`);
+    const noScaffold = setup();
+    noScaffold.ops.scaffold = async (name, under) => ({ dir: `${under}/${name}`, result: { command: `create-objectstack ${name}`, exit: 1, tail: 'npm ERR! 404', ms: 1 } });
+    const skipped = await runCard(noScaffold.scenario, noScaffold.driver, noScaffold.ops, { modes: ['scratch', 'ask'], admin: ADMIN });
+    expect([skipped.modes[0]!.skipped, skipped.modes[1]!.skipped]).toEqual(['scaffold failed: npm ERR! 404', NO_VERIFIED_BUILD]);
+    expect(askPhaseNotRun(card(), skipped)).toBe(`crm_account_with_contacts: ask mode asked 0 of ${PLANNED} planned turns — ${NO_VERIFIED_BUILD}`);
+
+    const scratchOnly = setup();
+    scratchOnly.ops.boot = async () => {
+      throw new Error('objectstack dev exited before it was ready');
+    };
+    const s = await runCard(scratchOnly.scenario, scratchOnly.driver, scratchOnly.ops, { modes: ['scratch'], admin: ADMIN });
+    expect(askPhaseNotRun(card(), s)).toBeUndefined();
+  });
+
+  it('dataset questions count in the planned turns, each as many times as the repeats', () => {
+    const base = load().card;
+    const withDatasets = { run: { ...base.run, datasetQuestions: [{}, {}] as unknown as NonNullable<typeof base.run.datasetQuestions> } };
+    const run: CardRun = { card: 'c', title: base.title, capabilities: [], counts: { questions: 1, questionTurns: 3, operations: 2, personas: 1 }, askRepeats: 2, modes: [{ mode: 'ask', findings: [] }] };
+    expect(askPhaseNotRun(withDatasets, run)).toBe('c: ask mode asked 0 of 12 planned turns — the host app never became ready');
+    expect(askPhaseNotRun({ run: { ...base.run, datasetQuestions: [] } }, { ...run, counts: { questions: 0, questionTurns: 0, operations: 0, personas: 0 } })).toBeUndefined();
   });
 });
 

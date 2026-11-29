@@ -43,8 +43,9 @@ import { MetadataPanel, useMetadataInspector } from './MetadataInspector.js';
 // objectstack#33293: the view config panel loads with the first list, not with
 // the console. Statically, it held the view-variant inspector, `SchemaForm` and
 // the Studio form widgets in the EAGER closure, so a dashboard route downloaded
-// them too. It is drawn on every list (closed, it draws nothing), so its chunk
-// is fetched as the list mounts, before any admin can open it.
+// them too. objectstack#37444: it mounts the first time it is opened, not with
+// every list, so the list's first screen no longer fetches it (see
+// `useOpenedOnce` below).
 const ViewConfigPanel = lazy(() =>
   import('./ViewConfigPanel.js').then((m) => ({ default: m.ViewConfigPanel })),
 );
@@ -53,9 +54,12 @@ import { dropPublishedViewList } from './metadata-admin/viewListDrop.js';
 // objectstack#33582: the create-view dialog loads with the first list, as the
 // view config panel above does. Statically, it held the dataset catalogue and,
 // through it, the Studio `en` string namespace in the EAGER closure.
+// objectstack#37444: like the panel, it mounts on its first opening.
 const CreateViewDialog = lazy(() =>
   import('./CreateViewDialog.js').then((m) => ({ default: m.CreateViewDialog })),
 );
+
+import { useOpenedOnce } from '../hooks/useOpenedOnce.js';
 import {
   usePreviewDrafts,
 } from '../preview/PreviewModeContext.js';
@@ -110,6 +114,7 @@ import { viewSaveRefusalText } from './viewSaveRefusal.js';
 import { listDraftPreference, listDraftScope, useListDraft } from './listDraftStore.js';
 import { useObjectViewViewCrud, useRuntimeCreateApp } from './objectViewViewCrud.js';
 import { mayManageViews, useViewSharing } from './objectViewViewSharing.js';
+import { sharedMappingDoors } from './objectViewSharedMapping.js';
 import { useCanAuthorMetadata } from '../hooks/useCanAuthorMetadata.js';
 import {
     PERSONAL_VIEW_OBJECT,
@@ -307,6 +312,8 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     // refuses with 403. `isAdmin` alone still gates what only reads.
     const canAuthorMetadata = useCanAuthorMetadata();
     const canManageViews = mayManageViews(isAdmin, canAuthorMetadata);
+    const viewConfigPanelMounted = useOpenedOnce(showViewConfigPanel && canManageViews);
+    const createViewDialogMounted = useOpenedOnce(showCreateViewDialog && canManageViews);
     
     // Get Object Definition. The outer ObjectView wrapper already guards the
     // missing-object case, so this always resolves while this component is
@@ -901,6 +908,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         handleReorderViews,
         handleConfigView,
         handleAddView,
+        packageAskDialog,
     } = useObjectViewViewCrud({
         dataSource,
         objects,
@@ -1203,7 +1211,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     // objectstack#36409 — only an administrator holding the shared view's write
     // capability (`canManageViews`, above) creates a shared view, and it is
     // published at once (`./objectViewViewSharing.ts`).
-    const sharingApp = useRuntimeCreateApp(t);
+    const sharingApp = useRuntimeCreateApp();
     const viewSharing = useViewSharing({
         objectName: objectDef.name,
         objectDef,
@@ -1615,6 +1623,22 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
                        <IdentityImportResultExtra serverResult={res?.serverResult} />
                      ),
                    } : {})}
+                   {...sharedMappingDoors({
+                     // objectstack#37359 — a shared mapping is metadata every
+                     // importer of the object picks: only the reader who may
+                     // share a view saves one, into a package of the app or
+                     // the one they pick when asked (a cancelled ask writes
+                     // nothing), and Manage opens the object's mapping list.
+                     canManageViews,
+                     identityImport: identityImportEnabled,
+                     metadataClient,
+                     dataSource,
+                     objectName: objectDef.name,
+                     app: sharingApp,
+                     t,
+                     navigate,
+                     closeWizard: () => setShowImport(false),
+                   })}
                    onComplete={(result) => {
                      refreshData();
                      const ok = result.importedRows;
@@ -1692,7 +1716,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
                         showViewConfigPanel && canManageViews ? 'max-w-[280px] opacity-100' : 'max-w-0 opacity-0'
                     }`}
                 >
-                    <Suspense fallback={null}>
+                    {viewConfigPanelMounted && <Suspense fallback={null}>
                         <ViewConfigPanel
                             open={showViewConfigPanel && canManageViews}
                             onClose={() => { setShowViewConfigPanel(false); setViewConfigPanelMode('edit'); }}
@@ -1707,9 +1731,9 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
                             onAfterChange={handleDraftBarChange}
                             readOnly={viewConfigPanelReadOnly}
                         />
-                    </Suspense>
+                    </Suspense>}
                 </div>
-                <Suspense fallback={null}>
+                {createViewDialogMounted && <Suspense fallback={null}>
                     <CreateViewDialog
                         open={showCreateViewDialog && canManageViews}
                         onOpenChange={setShowCreateViewDialog}
@@ -1717,7 +1741,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
                         objectDef={objectDef}
                         onCreate={(cfg) => handleViewCreate(cfg)}
                     />
-                </Suspense>
+                </Suspense>}
                 <PersonalViewNameDialog
                     open={!!personalViewDialog}
                     onOpenChange={(open) => { if (!open) setPersonalViewDialog(null); }}
@@ -1751,6 +1775,9 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     return (
         <ActionProvider {...actionRuntime.actionProviderProps}>
         <RelatedRecordActionsProvider value={listRecordActions}>
+        {/* objectstack#38149 — the package ask a view create opens. */}
+        {packageAskDialog}
+        {sharingApp.askDialog}
         {/* objectstack#25992 slice 10: the record pane moved to `./objectViewRecordOverlay.tsx`.
             On a phone no pane is mounted: a row opens the record's page
             (objectstack#27058). */}

@@ -111,7 +111,8 @@ export default defineStack({
   `derived` measure.
 - **Give every member its vocabulary.** `synonyms` are the words a person
   types, in their own language (a flat list, matched and never translated; one
-  word names one member), and `description` is a one-sentence business
+  word names one member; for a word with two readings see
+  [below](#a-word-with-two-readings)), and `description` is a one-sentence business
   definition. A measure or dimension with neither answers only to its own name
   and label, so a question asked in a user's own words misses the governed
   metric; validation and publish warn with `dataset-member-no-vocabulary`.
@@ -122,6 +123,89 @@ export default defineStack({
   measures by name only (`ratio` / `sum` / `difference` / `product`).
 - **RLS / tenant scoping is enforced by the runtime**, per joined object — never
   declared in the dataset. There is one place to reason about access.
+
+### A word with two readings
+
+Some business words mean two things in one app: "overdue" can be overdue
+invoices or overdue tasks, and "biggest client" can be by revenue or by number
+of orders. When a person asks the AI about such a word, it should ask which
+one they mean, not pick one. No key declares this. Where you put the word in
+the members' vocabulary decides it, in one of two ways:
+
+| Where the word is | What happens when someone asks about it |
+|:--|:--|
+| A synonym of a measure in each of **two datasets** | The AI asks which one is meant, and picks neither. |
+| Inside a longer label or synonym of each reading, in **one dataset** | The platform may offer those measures as possible readings, and the AI then asks. Not guaranteed. |
+
+**Two datasets: the question is asked.** The same word may name a measure in
+two different datasets. A word that equals more than one measure is never
+answered by picking one: the AI lists each measure's label, its dataset's label
+and its `description`, and asks.
+
+{/* os:check */}
+```ts
+import { defineDataset } from '@objectstack/spec/ui';
+
+export const InvoiceMetrics = defineDataset({
+  name: 'invoice_metrics',
+  label: 'Invoices',
+  object: 'invoice',
+  dimensions: [{ name: 'status', field: 'status', type: 'string' }],
+  measures: [
+    {
+      name: 'overdue_invoice_count', label: 'Overdue invoices',
+      aggregate: 'count', filter: { status: 'overdue' },
+      synonyms: ['overdue', '逾期'],
+      description: 'Invoices past their due date and not yet paid.',
+    },
+  ],
+});
+
+export const TaskMetrics = defineDataset({
+  name: 'task_metrics',
+  label: 'Tasks',
+  object: 'task',
+  dimensions: [{ name: 'status', field: 'status', type: 'string' }],
+  measures: [
+    {
+      name: 'overdue_task_count', label: 'Overdue tasks',
+      aggregate: 'count', filter: { status: 'overdue' },
+      synonyms: ['overdue', '逾期'],
+      description: 'Tasks past their due date and not done.',
+    },
+  ],
+});
+```
+
+Write a `description` on each reading: the question shows it, and it is what
+lets the person choose. A person who may read only one of the two datasets is
+not asked, because for them the word has one reading.
+
+**One dataset: the question may be asked.** Inside one dataset a word names one
+member, so the same synonym on two measures is refused (`DATASET_INVALID`).
+When both readings belong in one dataset, put the word inside each reading's
+own label or synonym, such as `overdue invoices` and `overdue tasks`, and give
+the bare word to neither. The bare word then equals no member. The platform
+may list the members whose name, label or synonym contains it as candidates,
+and with a measure among them the AI asks which is meant. Treat this as likely,
+not certain:
+
+- A candidate is offered only for a word that equals nothing. If any member the
+  person can read, in any dataset, has the bare word as its name, label or
+  synonym, that member is the match and no candidates are listed.
+- Which members are near enough to offer is the platform's own rule, and the
+  list is capped for each word.
+- A word whose candidates are all dimensions is read as a possible grouping,
+  and is not asked about.
+
+The AI chooses which words of a question to look up. When it looks up a longer
+phrase ("overdue deliverables") or Chinese text without word breaks
+(「逾期的交付物」) in place of the word itself, the phrase equals no synonym.
+The readings then reach it as candidates in the same way, the two-dataset ones
+included, and the same limits apply.
+
+When the word must be asked about, use two datasets: there the question is the
+rule each time the word itself is looked up.
 
 ### Duration measures
 

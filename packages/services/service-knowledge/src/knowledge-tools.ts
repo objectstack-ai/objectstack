@@ -111,9 +111,16 @@ export interface SearchKnowledgeInput {
   topK?: number;
   /** Search only inside these records, or inside the children of these parent records (ADR-0161 K8, item 17). */
   scope?: SearchKnowledgeScopeEntry[];
-  /** One hit per passage (`chunk`, the default) or per record (`record`) (ADR-0161 K1). */
+  /**
+   * One hit per passage (`chunk`, the default) or per record (`record`)
+   * (ADR-0161 K1); under `record`, for a source that declares `documentBy` (its document unit), one hit per parent record instead.
+   */
   granularity?: SearchKnowledgeGranularity;
-  /** One hit per value of this metadata field instead of per record; implies `granularity: 'record'`. */
+  /**
+   * One hit per value of this metadata field instead of per record (or per
+   * parent record, for a source that declares `documentBy`); implies
+   * `granularity: 'record'`.
+   */
   groupBy?: string;
 }
 
@@ -144,9 +151,20 @@ export interface SearchKnowledgeHit {
   /**
    * Under `groupBy`: the value of that field the hit's record holds — the
    * group the hit stands for — as the index stores it (a string, a number, a
-   * list for a `multiple` lookup).
+   * list for a `multiple` lookup). Under `granularity: "record"` with no
+   * `groupBy`, for a source that declares `documentBy`: the parent record the
+   * hit stands for (absent for a record with no parent, which stands for itself).
    */
   groupValue?: unknown;
+  /**
+   * For a hit of an indexed record: the values of the fields its source lists
+   * in `metadataFields` (the parent a child record links to, its status), as
+   * the index stores them, keyed by field name, in the order the source lists
+   * them. Only fields the source lists now are answered; a field it lists
+   * whose stored value is absent or null is left out, and so is the member
+   * when no listed field has a value.
+   */
+  metadata?: Record<string, unknown>;
 }
 
 /**
@@ -167,7 +185,9 @@ export interface SearchKnowledgeRefusedSource {
 export interface SearchKnowledgeOutput {
   /**
    * The hits, most relevant first, at most `topK`: passages, or one per
-   * record under `granularity: 'record'`, or one per group under `groupBy`.
+   * record under `granularity: 'record'` (one per parent record, for a source
+   * that declares `documentBy`, its document unit), or one per group under
+   * `groupBy`.
    * No count of what the permission re-check or the scope removed, and
    * nothing derived from one (ADR-0161 K9, rule 6).
    */
@@ -211,7 +231,10 @@ const SEARCH_KNOWLEDGE_DESCRIPTION =
   + 'being rebuilt, for example): its passages are missing, not absent, so say that this source could not be '
   + 'searched rather than that it holds nothing. '
   + 'To find which records match rather than which passages (which policies, not which clauses), send '
-  + '`granularity: "record"`: one hit per record, its best passage, and `topK` counts records. To group by a '
+  + '`granularity: "record"`: one hit per record, its best passage, and `topK` counts records; for a source that '
+  + 'declares a document unit (`documentBy`, the field linking each record to its parent, a clause to its policy), '
+  + 'one hit per parent instead, which the hit carries as `groupValue` (a record with no parent is its own hit). '
+  + 'To group by a '
   + 'field the source indexes with its passages instead (one hit per policy for a search over clauses, say), send '
   + '`groupBy` with that field\'s name: one hit per value, which the hit carries as `groupValue` (the value as the '
   + 'index stores it: a string, a number or a list). A source that does not index that field '
@@ -220,7 +243,10 @@ const SEARCH_KNOWLEDGE_DESCRIPTION =
   + `${SEARCH_KNOWLEDGE_MAX_SCOPE_ENTRIES} entries of at most ${SEARCH_KNOWLEDGE_MAX_SCOPE_IDS} ids. An entry naming `
   + 'the object a source indexes searches those records\' passages; an entry naming a parent object searches the '
   + 'passages of records that link to those parents (the clauses of a policy). A hit carries `headingPath`, the '
-  + 'headings its passage sits under, where its document has headings.';
+  + 'headings its passage sits under, where its document has headings. A hit of an indexed record also carries '
+  + '`metadata`: the values, by field name, of the fields its source indexes with its passages (for a clause, the '
+  + 'policy it belongs to), as the index stores them. Read the parent or the status a hit names there: it needs no '
+  + 'record read.';
 
 /** A caller's id or name, as the definition bounds it. */
 const NAME_SCHEMA = Object.freeze({ type: 'string', minLength: 1, maxLength: SEARCH_KNOWLEDGE_MAX_NAME_LENGTH });
@@ -243,7 +269,7 @@ const SEARCH_KNOWLEDGE_PARAMETERS: Record<string, unknown> = Object.freeze({
       type: 'integer',
       minimum: 1,
       maximum: SEARCH_KNOWLEDGE_MAX_TOP_K,
-      description: `At most this many hits (default ${SEARCH_KNOWLEDGE_DEFAULT_TOP_K}): passages, or records or groups under \`granularity: "record"\` or \`groupBy\``,
+      description: `At most this many hits (default ${SEARCH_KNOWLEDGE_DEFAULT_TOP_K}): passages, or records (parent records, for a source that declares \`documentBy\`, its document unit) or groups under \`granularity: "record"\` or \`groupBy\``,
     },
     scope: {
       type: 'array',
@@ -269,11 +295,11 @@ const SEARCH_KNOWLEDGE_PARAMETERS: Record<string, unknown> = Object.freeze({
     granularity: {
       type: 'string',
       enum: ['chunk', 'record'],
-      description: 'One hit per passage (`chunk`, the default) or per record (`record`)',
+      description: 'One hit per passage (`chunk`, the default) or per record (`record`); under `record`, for a source that declares `documentBy` (its document unit), one hit per parent record instead',
     },
     groupBy: {
       ...NAME_SCHEMA,
-      description: 'One hit per value of this indexed field instead of per record; not with `granularity: "chunk"`',
+      description: 'One hit per value of this indexed field instead of per record (or per parent record, for a source that declares `documentBy`); not with `granularity: "chunk"`',
     },
   },
   required: ['query'],
@@ -421,7 +447,7 @@ function parseInput(input: unknown): SearchKnowledgeInput {
   if (record.scope !== undefined) parsed.scope = parseScope(record.scope);
   if (record.granularity !== undefined) {
     if (record.granularity !== 'chunk' && record.granularity !== 'record') {
-      throw refusal('VALIDATION_ERROR', 400, '`granularity` is "chunk" (one hit per passage) or "record" (one hit per record).');
+      throw refusal('VALIDATION_ERROR', 400, '`granularity` is "chunk" (one hit per passage) or "record" (one hit per record, or per parent record for a source that declares `documentBy`).');
     }
     parsed.granularity = record.granularity;
   }
@@ -482,26 +508,61 @@ function summarize({ id, source }: NamedSource): SearchKnowledgeSourceSummary {
 }
 
 /**
+ * The values of the fields `objSource` lists in `metadataFields` that the
+ * stored `metadata` carries, in the order the source lists them: a field the
+ * source lists now, never a stored key it no longer lists. An own key only, so
+ * a listed name that is also an `Object.prototype` member never answers the
+ * prototype's value. Absent and null values are left out; `undefined` when
+ * none is left.
+ */
+function declaredMetadataOf(
+  stored: Record<string, unknown> | undefined,
+  listed: readonly string[] | undefined,
+): Record<string, unknown> | undefined {
+  if (!stored || !listed || listed.length === 0) return undefined;
+  const entries: Array<[string, unknown]> = [];
+  for (const field of new Set(listed)) {
+    if (!Object.prototype.hasOwnProperty.call(stored, field)) continue;
+    const value = stored[field];
+    if (value !== undefined && value !== null) entries.push([field, value]);
+  }
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+}
+
+/**
  * One hit as the answer carries it: a whitelist, member by member. Nothing
  * else of the service's hit reaches the agent — not its `chunkId`, not the
- * stored `docHash` the record-level freshness check compares, and not its
- * `metadata`, of which only the `groupBy` field's value is answered, and only
- * for a source that lists that field (source admission holds every
- * listed field queryable by the caller, ADR-0161 K8).
+ * stored `docHash` the record-level freshness check compares, and of its
+ * stored `metadata` only the fields its source lists in `metadataFields` now
+ * (`metadata`, {@link declaredMetadataOf}) and, under `groupBy`, that field's
+ * value (`groupValue`), only for a source that lists that field — or, under
+ * `granularity: 'record'` with no `groupBy`, the parent its source's
+ * `documentBy` names ({@link documentUnitValueOf}), likewise only for a source
+ * that lists that field. Neither
+ * serves a field the caller may not query: source admission holds every
+ * listed field queryable by the caller before the source is searched at all
+ * (ADR-0161 K8, `admitSourceFields`).
  */
 function hitOf(
   hit: KnowledgeHit,
   sources: ReadonlyMap<string, KnowledgeSource>,
   groupBy: string | undefined,
+  granularity: SearchKnowledgeInput['granularity'],
 ): SearchKnowledgeHit {
   const objSource = sources.get(hit.sourceId)?.source;
   const object = objSource?.object;
   const headingPath = Array.isArray(hit.headingPath) && hit.headingPath.every((h) => typeof h === 'string')
     ? [...hit.headingPath]
     : undefined;
-  const groupValue = groupBy !== undefined && objSource?.metadataFields?.includes(groupBy)
-    ? hit.metadata?.[groupBy]
-    : undefined;
+  // Under `groupBy`, that field's value; under `granularity: 'record'` alone,
+  // the parent the source's `documentBy` grouped the hit by, when it had one.
+  const groupValue = groupBy !== undefined
+    ? (objSource?.metadataFields?.includes(groupBy) ? hit.metadata?.[groupBy] : undefined)
+    : granularity === 'record' && objSource?.documentBy !== undefined
+        && objSource.metadataFields?.includes(objSource.documentBy)
+      ? documentUnitValueOf(hit.metadata, objSource.documentBy)
+      : undefined;
+  const metadata = declaredMetadataOf(hit.metadata, objSource?.metadataFields);
   return {
     sourceId: hit.sourceId,
     documentId: hit.documentId,
@@ -511,7 +572,25 @@ function hitOf(
     ...(object && hit.sourceRecordId ? { record: { object, id: hit.sourceRecordId } } : {}),
     ...(headingPath && headingPath.length > 0 ? { headingPath } : {}),
     ...(groupValue !== undefined && groupValue !== null ? { groupValue } : {}),
+    ...(metadata ? { metadata } : {}),
   };
+}
+
+/**
+ * [`source.documentBy`] The parent a hit's stored metadata names under its
+ * source's document unit: `metadata[documentBy]` when it is a non-empty string
+ * or a finite number, else `undefined` (the hit then stands for its own
+ * record). One answer for the service's default record grouping
+ * (`documentKeyOf`) and for the `groupValue` a hit carries ({@link hitOf}).
+ */
+export function documentUnitValueOf(
+  metadata: Record<string, unknown> | undefined,
+  documentBy: string,
+): string | number | undefined {
+  const parent = metadata?.[documentBy];
+  if (typeof parent === 'string' && parent !== '') return parent;
+  if (typeof parent === 'number' && Number.isFinite(parent)) return parent;
+  return undefined;
 }
 
 /** A knowledge service that also answers the sources that refused a search (`KnowledgeService.searchWithRefusals`). */
@@ -586,7 +665,7 @@ export function createKnowledgeTools(service: IKnowledgeService | (() => IKnowle
         .filter((r) => byId.has(r.sourceId))
         .map((r) => ({ sourceId: r.sourceId, code: r.code, message: r.message }));
       return {
-        hits: report.hits.filter((hit) => byId.has(hit.sourceId)).map((hit) => hitOf(hit, byId, groupBy)),
+        hits: report.hits.filter((hit) => byId.has(hit.sourceId)).map((hit) => hitOf(hit, byId, groupBy, granularity)),
         sources: summaries,
         ...(refused.length > 0 ? { refused } : {}),
       };

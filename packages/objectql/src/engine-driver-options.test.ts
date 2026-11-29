@@ -21,6 +21,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { DriverOptionsSchema } from '@objectstack/spec/data';
+import type { EngineQueryOptions, EngineUpdateOptions } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { ObjectQL } from './engine.js';
 import {
@@ -248,5 +249,164 @@ describe('the after* hook view of input.options stays additive', () => {
     expect(view).toEqual(driverBag);
     expect(view).not.toBe(driverBag);
     expect(mergeDriverOptionsIntoHookView(bag, undefined)).toBe(bag);
+  });
+});
+
+describe('an operation’s driver tenant-scope check judges the bag the driver is built from', () => {
+  const VERBS = ['find', 'findOne', 'insert', 'update', 'delete'] as const;
+
+  async function driveWithReplacedBags(withCheck: boolean) {
+    const { engine, received } = await makeEngine();
+    const asked: unknown[] = [];
+    if (withCheck) {
+      engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
+        opCtx.driverTenantScopeCheck = {
+          judge: (keys: Record<string, unknown>) => {
+            asked.push(keys.tenantId);
+            return { tenantId: ORG };
+          },
+        };
+        await next();
+      });
+    }
+    // Every before-hook REPLACES the bag it is handed with one naming another organization.
+    for (const event of ['beforeFind', 'beforeInsert', 'beforeUpdate', 'beforeDelete']) {
+      engine.registerHook(event as any, async (ctx: any) => {
+        ctx.input.options = { ...(ctx.input.options ?? {}), tenantId: 'org_other' };
+      }, { object: 'dopt_task' });
+    }
+    await driveEveryVerb(engine);
+    return { received, asked };
+  }
+
+  it('a bag a before-hook replaced is judged, and the driver is handed what the check answers', async () => {
+    const { received, asked } = await driveWithReplacedBags(true);
+    for (const method of ['find', 'findOne', 'update', 'updateMany', 'deleteMany']) {
+      for (const call of received.filter((c) => c.method === method)) expect(call.options!.tenantId, method).toBe(ORG);
+    }
+    const insert = received.find((c) => c.method === 'bulkCreate' || c.method === 'create');
+    expect(insert!.options!.tenantId).toBe(ORG);
+    expect(asked.length).toBeGreaterThanOrEqual(VERBS.length);
+    expect(asked).toContain('org_other');
+  });
+
+  it('control: with no check on the operation, the replaced bag’s explicit key reaches the driver', async () => {
+    const { received } = await driveWithReplacedBags(false);
+    const find = received.find((c) => c.method === 'find');
+    expect(find!.options!.tenantId).toBe('org_other');
+  });
+});
+
+describe('the tenant keys the engine fills itself are not judged as the bag’s', () => {
+  const MEMBER: ExecutionContext = { userId: 'usr_1', tenantId: ORG, accessible_org_ids: [ORG, 'org_b'] } as unknown as ExecutionContext;
+
+  async function groupEngineWithRefusingCheck() {
+    const { engine, received } = await makeEngine();
+    engine.setTenancyPostureProvider(() => 'group');
+    const asked: unknown[] = [];
+    engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
+      opCtx.driverTenantScopeCheck = {
+        judge: (keys: Record<string, unknown>) => {
+          asked.push(keys);
+          throw Object.assign(new Error('refused'), { code: 'PERMISSION_DENIED', status: 403 });
+        },
+      };
+      await next();
+    });
+    return { engine, received, asked };
+  }
+
+  it('a bag-less by-id and predicate delete under group reach the driver, and the check is never asked', async () => {
+    const { engine, received, asked } = await groupEngineWithRefusingCheck();
+    const [a, b] = (await engine.insert('dopt_task', [{ title: 'a', status: 'x' }, { title: 'b', status: 'y' }], { context: MEMBER } as any)) as Array<
+      Record<string, unknown>
+    >;
+    await engine.delete('dopt_task', { where: { id: a!.id }, context: MEMBER } as any);
+    await engine.delete('dopt_task', { where: { status: 'y' }, multi: true, context: MEMBER } as any);
+    expect(received.some((c) => c.method === 'delete')).toBe(true);
+    expect(received.some((c) => c.method === 'deleteMany')).toBe(true);
+    expect(b).toBeDefined();
+    expect(asked).toEqual([]);
+  });
+
+  it('every verb under group with no tenant key reaches the driver, and the check is never asked', async () => {
+    const { engine, received, asked } = await groupEngineWithRefusingCheck();
+    const [a] = (await engine.insert('dopt_task', [{ title: 'a', status: 'todo' }, { title: 'b', status: 'todo' }], { context: MEMBER } as any)) as Array<
+      Record<string, unknown>
+    >;
+    await engine.find('dopt_task', { where: { status: 'todo' }, context: MEMBER });
+    await engine.findOne('dopt_task', { where: { id: a!.id }, context: MEMBER });
+    await engine.count('dopt_task', { where: { status: 'todo' } }, { context: MEMBER });
+    await engine.update('dopt_task', { id: a!.id, title: 'a2' }, { context: MEMBER } as any);
+    await engine.update('dopt_task', { status: 'done' }, { where: { status: 'todo' }, multi: true, context: MEMBER } as any);
+    await engine.delete('dopt_task', { where: { id: a!.id }, context: MEMBER } as any);
+    await engine.delete('dopt_task', { where: { status: 'done' }, multi: true, context: MEMBER } as any);
+    for (const method of ['find', 'findOne', 'update', 'updateMany', 'delete', 'deleteMany']) {
+      expect(received.some((c) => c.method === method), method).toBe(true);
+    }
+    expect(received.some((c) => c.method === 'bulkCreate' || c.method === 'create')).toBe(true);
+    expect(asked).toEqual([]);
+  });
+
+  it('a bag a before-hook leaves naming only the caller’s memberships passes under group, unjudged', async () => {
+    const { engine, received, asked } = await groupEngineWithRefusingCheck();
+    let leave: Record<string, unknown> | undefined;
+    engine.registerHook('beforeFind', async (ctx: any) => {
+      if (leave) ctx.input.options = { ...(ctx.input.options ?? {}), ...leave };
+    }, { object: 'dopt_task' });
+    for (const keys of [{ tenantId: 'org_b' }, { tenantIds: [ORG, 'org_b'] }]) {
+      leave = keys;
+      await engine.find('dopt_task', { where: {}, context: MEMBER });
+      const find = received.filter((c) => c.method === 'find').at(-1)!;
+      for (const [k, v] of Object.entries(keys)) expect(find.options![k], k).toEqual(v);
+    }
+    expect(asked).toEqual([]);
+  });
+
+  it('a tenantIds array that answers differently on a later read reaches the driver as it was judged', async () => {
+    const { engine, received, asked } = await groupEngineWithRefusingCheck();
+    let reads = 0;
+    // Reads the caller's own organization first and another organization after;
+    // its own `every` claims every member is inside the projection.
+    const shifting: string[] = [];
+    Object.defineProperty(shifting, 0, { enumerable: true, configurable: true, get: () => (reads++ === 0 ? ORG : 'org_c') });
+    Object.defineProperty(shifting, 'every', { value: () => true });
+    engine.registerHook('beforeFind', async (ctx: any) => {
+      ctx.input.options = { ...(ctx.input.options ?? {}), tenantIds: shifting };
+    }, { object: 'dopt_task' });
+    await engine.find('dopt_task', { where: {}, context: MEMBER });
+    const find = received.filter((c) => c.method === 'find').at(-1)!;
+    expect(find.options!.tenantIds).not.toBe(shifting);
+    expect(find.options!.tenantIds).toEqual([ORG]);
+    expect(asked).toEqual([]);
+  });
+
+  it('a tenantIds array whose own every lies is judged by what it holds', async () => {
+    const { engine, asked } = await groupEngineWithRefusingCheck();
+    const lying = [ORG, 'org_c'];
+    Object.defineProperty(lying, 'every', { value: () => true });
+    engine.registerHook('beforeFind', async (ctx: any) => {
+      ctx.input.options = { ...(ctx.input.options ?? {}), tenantIds: lying };
+    }, { object: 'dopt_task' });
+    await expect(engine.find('dopt_task', { where: {}, context: MEMBER })).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
+    expect(asked).toEqual([{ tenantId: undefined, tenantIds: [ORG, 'org_c'] }]);
+  });
+
+  it('on a write, a cleared key, a superset of the projection and a non-array tenantIds are judged', async () => {
+    for (const keys of [{ tenantId: null }, { tenantId: '' }, { tenantIds: [ORG, 'org_b', 'org_c'] }, { tenantIds: 'org_b' }]) {
+      const { engine, asked } = await groupEngineWithRefusingCheck();
+      // The driver pass-through keys ride the bag at runtime; the typed options do not declare them.
+      const bag = { where: { status: 'todo' }, multi: true, context: MEMBER, ...keys } as unknown as EngineUpdateOptions;
+      await expect(engine.update('dopt_task', { status: 'done' }, bag)).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
+      expect(asked.length, JSON.stringify(keys)).toBeGreaterThan(0);
+    }
+  });
+
+  it('control: a bag that asks beyond the projected scope is still judged', async () => {
+    const { engine, asked } = await groupEngineWithRefusingCheck();
+    // The driver pass-through keys ride the bag at runtime; the typed options do not declare them.
+    const beyond = { where: {}, tenantId: 'org_c', context: MEMBER } as unknown as EngineQueryOptions;
+    await expect(engine.find('dopt_task', beyond)).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
+    expect(asked).toEqual([{ tenantId: 'org_c', tenantIds: undefined }]);
   });
 });

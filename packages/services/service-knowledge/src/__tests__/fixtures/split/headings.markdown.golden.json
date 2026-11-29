@@ -34,17 +34,17 @@
     "id": "doc#3",
     "documentId": "doc",
     "index": 3,
-    "content": "Travel policy > Meals\n\nLodging\n\nMeals are paid as a daily allowance.",
+    "content": "Travel policy > Lodging",
     "headingPath": [
       "Travel policy",
-      "Meals"
+      "Lodging"
     ]
   },
   {
     "id": "doc#4",
     "documentId": "doc",
     "index": 4,
-    "content": "Travel policy > Meals\n\n```\n# not a heading inside a code fence\n```",
+    "content": "Travel policy > Meals\n\nMeals are paid as a daily allowance.\n\n```\n# not a heading inside a code fence\n```",
     "headingPath": [
       "Travel policy",
       "Meals"

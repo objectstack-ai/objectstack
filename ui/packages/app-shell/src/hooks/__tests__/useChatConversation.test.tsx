@@ -1389,7 +1389,9 @@ describe('sanitizeChatMessagesForCache — a pending approval survives the cache
    * calls the decision made — an empty list means the affordance was dead.
    */
   async function pressApprove(messages: ReturnType<typeof hydratedMessagesToChatMessages>) {
-    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ status: 'executed' }));
+    // A fresh Response per call: the row read (objectstack#38250) would
+    // otherwise consume the one body the decision POST reads.
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => jsonResponse({ status: 'executed' }));
     vi.stubGlobal('fetch', fetchMock);
     const { result } = renderHook(() =>
       useHitlInChat({ messages, apiBase: API_BASE }),
@@ -1398,7 +1400,11 @@ describe('sanitizeChatMessagesForCache — a pending approval survives the cache
       await result.current.decide('tc-approve', true);
     });
     return {
-      urls: fetchMock.mock.calls.map((c) => String(c[0])),
+      // The decision POSTs only: since objectstack#38250 the hook also reads
+      // the restored card's row once (`GET …/pending-actions/:id`).
+      urls: fetchMock.mock.calls
+        .filter((c) => (c[1] as RequestInit | undefined)?.method === 'POST')
+        .map((c) => String(c[0])),
       decision: result.current.decisions['tc-approve'],
     };
   }
@@ -1446,6 +1452,65 @@ describe('sanitizeChatMessagesForCache — a pending approval survives the cache
   it('restores a message useHitlInChat can index, and Approve reaches the pending action', async () => {
     const restored = hydratedMessagesToChatMessages(cacheTheLiveApproval());
 
+    const { urls, decision } = await pressApprove(restored);
+    expect(urls).toEqual([`${API_BASE}/pending-actions/${PENDING_ACTION_ID}/approve`]);
+    expect(decision?.state).toBe('success');
+  });
+
+  it('restores a cached entry from the stored pending_approval envelope alone', async () => {
+    // The retired literal with `pendingActionId` in `output`, as the cache
+    // writer mints it and as a conversation stored before the answer moved
+    // carries it. The writer also writes the id as a part key; it is left out
+    // here on purpose, so what is proven is the one recogniser reading the
+    // stored answer, not the cache-side fallback beside it. Approve still
+    // reaches the item.
+    const oldEntry: HydratedUIMessage[] = [
+      {
+        id: 'a1',
+        role: 'assistant',
+        parts: [
+          { type: 'text', text: 'This needs your approval.' },
+          {
+            type: 'tool-action_delete_task',
+            toolCallId: 'tc-approve',
+            toolName: 'action_delete_task',
+            state: 'approval-requested',
+            output: { status: 'pending_approval', pendingActionId: PENDING_ACTION_ID },
+          },
+        ],
+      },
+    ];
+    const restored = hydratedMessagesToChatMessages(throughLocalStorage(oldEntry));
+    expect(restored[0]?.toolInvocations?.[0]?.pendingActionId).toBe(PENDING_ACTION_ID);
+
+    const { urls, decision } = await pressApprove(restored);
+    expect(urls).toEqual([`${API_BASE}/pending-actions/${PENDING_ACTION_ID}/approve`]);
+    expect(decision?.state).toBe('success');
+  });
+
+  it('round-trips a live pending_confirmation answer through the cache to Approve', async () => {
+    const live = uiMessageToChatMessage({
+      ...liveUiMessage,
+      parts: liveUiMessage.parts.map((p) =>
+        'output' in p
+          ? {
+              ...p,
+              output: {
+                status: 'pending_confirmation',
+                pendingId: PENDING_ACTION_ID,
+                message: 'A confirmation was sent to you.',
+                actionName: 'delete_task',
+              },
+            }
+          : p,
+      ),
+    });
+    expect(live.toolInvocations?.[0]?.pendingActionId).toBe(PENDING_ACTION_ID);
+    expect(live.toolInvocations?.[0]?.state).toBe('approval-requested');
+
+    const restored = hydratedMessagesToChatMessages(
+      throughLocalStorage(sanitizeChatMessagesForCache([live])),
+    );
     const { urls, decision } = await pressApprove(restored);
     expect(urls).toEqual([`${API_BASE}/pending-actions/${PENDING_ACTION_ID}/approve`]);
     expect(decision?.state).toBe('success');

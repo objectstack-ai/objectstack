@@ -259,12 +259,12 @@ describe('isApprovalsInboxLink (objectstack#35505)', () => {
 describe('appStudioDesignPath', () => {
   const crm = { name: 'crm', _packageId: 'com.acme.crm' };
 
-  it('resolves an admin viewing a packaged app to its design surface', () => {
-    expect(appStudioDesignPath(crm, true)).toBe('/studio/com.acme.crm/data');
+  it("resolves an admin viewing a packaged app to its package's 概览 Overview (objectstack#38392)", () => {
+    expect(appStudioDesignPath(crm, true)).toBe('/studio/com.acme.crm/overview');
   });
   it('URL-encodes the package id', () => {
     expect(appStudioDesignPath({ _packageId: 'com.acme/crm' }, true)).toBe(
-      '/studio/com.acme%2Fcrm/data',
+      '/studio/com.acme%2Fcrm/overview',
     );
   });
   it('returns null for non-admins', () => {
@@ -377,16 +377,16 @@ describe('appStudioRoutePath', () => {
     );
   });
 
-  it('falls back to the plain Data tab for the app root and the system area', () => {
-    // No route type at all (bare /apps/:pkg) → Data tab.
-    expect(appStudioRoutePath(crm, true, { type: undefined, name: undefined })).toBe('/studio/com.acme.crm/data');
+  it("falls back to the package's 概览 Overview for the app root and the system area (objectstack#38392)", () => {
+    // No route type at all (bare /apps/:pkg) → 概览.
+    expect(appStudioRoutePath(crm, true, { type: undefined, name: undefined })).toBe('/studio/com.acme.crm/overview');
     // The system settings area is not an object.
-    expect(appStudioRoutePath(crm, true, { type: 'system', name: 'members' })).toBe('/studio/com.acme.crm/data');
+    expect(appStudioRoutePath(crm, true, { type: 'system', name: 'members' })).toBe('/studio/com.acme.crm/overview');
   });
 
-  it('falls back to the Data tab for an interface list route (no surface name)', () => {
+  it("falls back to the package's 概览 Overview for an interface list route (no surface name)", () => {
     // e.g. /apps/:pkg/page with no specific page selected.
-    expect(appStudioRoutePath(crm, true, { type: 'page', name: undefined })).toBe('/studio/com.acme.crm/data');
+    expect(appStudioRoutePath(crm, true, { type: 'page', name: undefined })).toBe('/studio/com.acme.crm/overview');
   });
 
   it('returns null for non-admins (bridge hidden), for both surface and Data targets', () => {

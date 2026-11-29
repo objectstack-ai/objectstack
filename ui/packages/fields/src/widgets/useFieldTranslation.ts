@@ -324,7 +324,7 @@ const FIELD_DEFAULTS: Record<string, string> = {
   'capability.label.manage_platform_settings': 'Manage Platform Settings',
   'capability.label.setup_access': 'Setup Access',
   'capability.label.setup_write': 'Write Settings',
-  'capability.label.studio_access': 'Studio Access',
+  'capability.label.studio_access': 'App Studio Access',
   'capability.label.manage_sharing': 'Manage Sharing',
   'capability.label.view_all_audit_log': 'View All Audit Log',
   'capability.label.manage_mailboxes': 'Manage Mailboxes',

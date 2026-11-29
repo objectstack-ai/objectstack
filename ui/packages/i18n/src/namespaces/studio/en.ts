@@ -118,7 +118,7 @@ const STUDIO_EN: Record<string, string> = {
   'perm.subtitle.set': 'Permission set',
   'perm.field.systemCapabilities': 'System Features',
   'perm.field.systemCapabilitiesHelp':
-    'Platform / org capabilities granted to holders of this set (e.g. Studio access, user management). Designed here; Setup shows them read-only.',
+    'Platform / org capabilities granted to holders of this set (e.g. App Studio access, user management). Designed here; Setup shows them read-only.',
   'perm.rls.title': 'Record Scope Rules',
   'perm.rls.help': 'Row filters (CEL predicates) scoping which records holders may read/change.',
   'perm.rls.name': 'Policy name',
@@ -1219,7 +1219,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.refusal.publishUnlocated': 'Not published: the server refused this draft. Details say why.',
   'engine.studio.refusal.publishPlain': 'Not published: {reason}',
   // A leaf whose pending draft the server refused to read (403): Studio opens no buffer over it.
-  'engine.studio.refusal.draftUnreadable': 'This item has an unpublished draft you are not allowed to read, so Studio has not opened it: editing the published version here would overwrite that draft. Someone who holds the permissions the draft requires can edit or publish it. Details show what the server answered.',
+  'engine.studio.refusal.draftUnreadable': 'This item has an unpublished draft you are not allowed to read, so App Studio has not opened it: editing the published version here would overwrite that draft. Someone who holds the permissions the draft requires can edit or publish it. Details show what the server answered.',
   'engine.studio.publishRefused': 'Not published: {count} items need a change. Pending changes keeps each reason until it is fixed.',
   'engine.studio.publishRefusedOne': 'Not published: {count} item needs a change. Pending changes keeps the reason until it is fixed.',
   'engine.studio.publishRefusedBatch': 'Nothing went live: the package publishes as one batch, so its other drafts wait for this fix.',
@@ -1538,9 +1538,9 @@ const STUDIO_EN: Record<string, string> = {
   // card's title box when readers in the session language are served a
   // translation instead of the text saved there (`servedLabel.ts`).
   'engine.inspector.servedLabel.kept':
-    'Readers in this language see “{served}”: a translation of this name comes ahead of the text saved here. To change what they see, edit that translation in Studio › All metadata › Translation.',
+    'Readers in this language see “{served}”: a translation of this name comes ahead of the text saved here. To change what they see, edit that translation in App Studio › All metadata › Translation.',
   'engine.inspector.servedLabel.ifKept':
-    'Readers in this language now see the translation “{served}”. If it is kept in this environment’s own translations or in its customization package, they keep seeing it after you save. To change it, edit that translation in Studio › All metadata › Translation.',
+    'Readers in this language now see the translation “{served}”. If it is kept in this environment’s own translations or in its customization package, they keep seeing it after you save. To change it, edit that translation in App Studio › All metadata › Translation.',
   'engine.inspector.report.type': 'Report type',
   'engine.inspector.report.type.tabular': 'Tabular',
   'engine.inspector.report.type.summary': 'Summary',
@@ -1953,7 +1953,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.packages.empty': 'No packages',
   'engine.packages.emptyCreate': 'Create your first package to start authoring metadata.',
   'engine.packages.emptyFiltered': 'No packages match your filters.',
-  'engine.packages.admin.description': 'Turn the packages installed in this system on or off, or delete one. A new package opens in Studio, where it is designed.',
+  'engine.packages.admin.description': 'Turn the packages installed in this system on or off, or delete one. A new package opens in App Studio, where it is designed.',
   'engine.packages.installedApps.empty': 'No apps installed from the marketplace yet',
   'engine.packages.installedApps.emptyHint': 'Apps you install from the marketplace are listed here.',
   'engine.packages.installedApps.col.update': 'Update',
@@ -2045,14 +2045,14 @@ const STUDIO_EN: Record<string, string> = {
   'engine.packages.detail.type': 'Type',
   'engine.packages.detail.description': 'Description',
   'engine.packages.detail.browseMetadata': "Browse this package's metadata",
-  'engine.packages.detail.openInStudio': 'Open in Studio',
+  'engine.packages.detail.openInStudio': 'Open in App Studio',
   // objectstack#36908 — an installed app's "Customizations in this environment",
   // in its Setup → Packages detail (moved from the removed Studio home).
   // "Customized" counts the pair's overrides, extensions and arrangements
   // (objectstack#36833).
   'engine.packages.customizations.heading': 'Customizations in this environment',
-  'engine.packages.customizations.customize': 'Customize in Studio',
-  'engine.packages.customizations.customizeTitle': 'Open this app in Studio, where its items are customized',
+  'engine.packages.customizations.customize': 'Customize in App Studio',
+  'engine.packages.customizations.customizeTitle': 'Open this app in App Studio, where its items are customized',
   'engine.packages.customizations.loading': 'Reading customizations…',
   'engine.packages.customizations.failed': 'Couldn’t read customizations',
   'engine.packages.customizations.none': 'No changes in this environment yet',
@@ -2086,7 +2086,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.packages.customizations.type.dashboard': 'Dashboard',
   'engine.packages.customizations.type.report': 'Report',
   'engine.packages.customizations.type.action': 'Action',
-  'engine.packages.customizations.rowTitle': 'Open {name} in Studio',
+  'engine.packages.customizations.rowTitle': 'Open {name} in App Studio',
   'engine.packages.detail.pendingChanges': 'Pending changes',
   'engine.packages.detail.pendingHint': 'Drafted, not yet published. Publish the whole app, or review each below.',
   'engine.packages.detail.publishApp': 'Publish app ({count})',
@@ -2154,12 +2154,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.packages.detail.duplicate': 'Duplicate',
   'engine.packages.detail.duplicating': 'Duplicating…',
   'engine.packages.detail.duplicated': 'Package duplicated into a new base.',
-  'engine.packages.detail.adoptOrphans': 'Adopt loose items',
-  'engine.packages.detail.adopting': 'Adopting…',
-  'engine.packages.detail.adoptTitle': 'Adopt loose items into "{name}"?',
-  'engine.packages.detail.adoptDescription': 'Every package-less (loose) metadata item in this system moves into this base. Items that already belong to a package stay where they are.',
-  'engine.packages.detail.adoptedOne': '{count} item adopted into this base.',
-  'engine.packages.detail.adoptedOther': '{count} items adopted into this base.',
   // engine.studio.{access,if,data,auto,settings}, the data source pages
   // (engine.datasource, engine.externalDatasource, engine.datasourcePreview) and
   // the field types (engine.fieldType, engine.fieldTypeDesc, engine.fieldCategory)
@@ -2673,7 +2667,7 @@ const STUDIO_EN: Record<string, string> = {
   // objectstack#36748 — a new object joins its package's one app menu.
   'engine.studio.data.appMenu.failed': '“{object}” was created, but it could not be added to the menu of “{app}”: {reason} You can add it in the app’s Design layout.',
   'engine.studio.data.appMenu.failedNoApp': '“{object}” was created, but it could not be added to its app’s menu: {reason} You can add it in the app’s Design layout.',
-  'engine.studio.data.appMenu.pendingDraft': 'The app has unpublished changes in Studio.',
+  'engine.studio.data.appMenu.pendingDraft': 'The app has unpublished changes in App Studio.',
   'engine.studio.data.appMenu.unreadable': 'The app’s menu could not be read.',
   'engine.studio.data.fieldCount': '{count} fields',
   'engine.studio.data.fieldCountOne': '{count} field',
@@ -2703,6 +2697,60 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.data.tab.hooks': 'Hooks',
   'engine.studio.data.tab.actions': 'Actions',
   'engine.studio.data.tab.api': 'API',
+  // objectstack#36444, objectstack#37087 — Studio's `form` editor (ADR-0159 D9).
+  'engine.studio.publicForms.stateOn': 'On',
+  'engine.studio.publicForms.stateOff': 'Off',
+  'engine.studio.publicForms.switchInSetup': 'Switch a form on or off in Setup → Public forms.',
+  'engine.studio.publicForms.newTitle': 'New form',
+  'engine.studio.publicForms.newHint': 'The form starts with the fields its object requires. Add more, group them and save a draft; a public form takes submissions once published.',
+  'engine.studio.publicForms.create': 'Create',
+  'engine.studio.publicForms.cancel': 'Cancel',
+  'engine.studio.publicForms.unreadable': '“{name}” could not be read.',
+  'engine.studio.publicForms.readOnly': 'This app is installed and cannot be changed here.',
+  'engine.studio.publicForms.noVersion': 'The installed app states no version, so a change to its form cannot be saved.',
+  'engine.studio.publicForms.dismiss': 'Dismiss',
+  'engine.studio.publicForms.missingRequired': 'This form is missing fields the object requires: {fields}. Add them before saving.',
+  'engine.studio.publicForms.title': 'Title',
+  'engine.studio.publicForms.description': 'Description',
+  'engine.studio.publicForms.address': 'Address',
+  'engine.studio.publicForms.addressEmpty': 'Enter an address.',
+  'engine.studio.publicForms.addressShape': 'Use 2 to 64 lowercase letters, digits and hyphens, such as contact-us.',
+  'engine.studio.publicForms.addressTaken': 'Another form already uses this address. Choose a different one.',
+  'engine.studio.publicForms.addressTakenBy': 'The form “{form}” already uses this address. Choose a different one.',
+  'engine.studio.publicForms.fields': 'Fields',
+  'engine.studio.publicForms.addSection': 'Add section',
+  'engine.studio.publicForms.newSection': 'New section',
+  'engine.studio.publicForms.sectionUnnamed': 'Untitled section',
+  'engine.studio.publicForms.sectionName': 'Section name',
+  'engine.studio.publicForms.moveUp': 'Move up',
+  'engine.studio.publicForms.moveDown': 'Move down',
+  'engine.studio.publicForms.removeSection': 'Remove section',
+  'engine.studio.publicForms.removeSectionHint': 'Its fields move to the section next to it.',
+  'engine.studio.publicForms.required': 'Required',
+  'engine.studio.publicForms.requiredLockedHint': 'The object requires this field, so every form must keep it and it is always required.',
+  'engine.studio.publicForms.removeField': 'Remove field',
+  'engine.studio.publicForms.requiredByObject': '“{field}” cannot be removed: the object requires it, so a submission without it could not be saved.',
+  'engine.studio.publicForms.sectionEmpty': 'No fields in this section yet. Drag one here, or add one below.',
+  'engine.studio.publicForms.addField': 'Add field…',
+  'engine.studio.publicForms.afterSubmit': 'After submitting',
+  'engine.studio.publicForms.thankYouTitle': 'Heading',
+  'engine.studio.publicForms.thankYouMessage': 'Message',
+  'engine.studio.publicForms.deleteShipped': 'This form comes with the installed app and cannot be deleted. To stop it taking submissions, switch it off in Setup → Public forms.',
+  'engine.studio.publicForms.deleteConfirm': 'Delete “{name}”? Its address will stop working. Records already submitted are kept.',
+  'engine.studio.publicForms.delete': 'Delete form',
+  'engine.studio.publicForms.deleted': 'Deleted “{name}”.',
+  'engine.studio.publicForms.draftChip': 'Draft saved',
+  'engine.studio.publicForms.discard': 'Discard',
+  'engine.studio.publicForms.saveDraft': 'Save draft',
+  'engine.studio.publicForms.publish': 'Publish',
+  'engine.studio.publicForms.publishNeedsSave': 'Save the draft first.',
+  'engine.studio.publicForms.saved': 'Draft saved: “{name}”.',
+  'engine.studio.publicForms.published': 'Published “{name}”.',
+  'engine.studio.publicForms.draftConflict': 'Someone else has a draft of this form pending. Reopen the form to see it.',
+  'engine.studio.publicForms.preview': 'Preview',
+  'engine.studio.publicForms.object': 'Object',
+  'engine.studio.publicForms.pickObject': 'Choose the object each submission is saved to…',
+  'engine.studio.publicForms.noPackage': 'Open the form in a package to save it.',
   'engine.studio.data.addField': 'Add field',
   'engine.studio.data.addFieldCreate': 'Create',
   'engine.studio.data.addFieldNeedsLabel': 'Type a label first.',
@@ -3524,7 +3572,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.deselect': 'Clear selection',
   'engine.studio.toggleRail': 'Toggle sidebar',
   // objectui#11795 — the one line a phone shows under the Studio header.
-  'engine.studio.desktopHint': 'Studio is built for a desktop screen.',
+  'engine.studio.desktopHint': 'App Studio is built for a desktop screen.',
   // objectstack#26708 — the builder's not-found states: a package id the
   // package list does not hold, and a pillar segment Studio has no pillar for.
   'engine.studio.notFound.package': 'Package not found. No package with the id "{id}" is installed here, so there is nothing to build in.',
@@ -3535,7 +3583,7 @@ const STUDIO_EN: Record<string, string> = {
   // Setup → Packages: the organization's flows (`~org`), which every
   // principal who may enter Studio may open (objectstack#37565).
   'engine.studio.notFound.allMetadata': 'Open organization flows',
-  'engine.studio.notFound.pillar': 'This page does not exist. Studio has no "{pillar}" section; pick Data, Automations, Interfaces, Access or All metadata above.',
+  'engine.studio.notFound.pillar': 'This page does not exist. App Studio has no "{pillar}" section; pick Data, Automations, Interfaces, Access or All metadata above.',
   // objectui#12725 — the Studio right slot (the properties panel).
   'engine.studio.slot.label': 'Right panel',
   'engine.studio.slot.collapse': 'Hide the right panel',
@@ -3552,7 +3600,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.copilotChanges.itemSeparator': ', ',
   // objectstack#36899 — Studio's left menu (ADR-0084, amended): six groups,
   // named by the domain dictionary, and the entries that open no type's list.
-  'engine.studio.menu.label': 'Studio menu',
+  'engine.studio.menu.label': 'App Studio menu',
   'engine.studio.menu.search': 'Search the menu',
   'engine.studio.menu.noMatches': 'Nothing in the menu matches.',
   'engine.studio.menu.expand': 'Show the menu',
@@ -3562,7 +3610,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.menu.owd': 'Default sharing',
   'engine.studio.menu.diagnostics': 'Diagnostics',
   'engine.studio.menu.environment': 'Positions and permissions',
-  'engine.setup.accessDirectory.notAllowed': 'Opening this page needs the {capability} capability, the one Studio asks.',
+  'engine.setup.accessDirectory.notAllowed': 'Opening this page needs the {capability} capability, the one App Studio asks.',
   // objectstack#37201 — the 「高级」 fold (ADR-0084, amended 2026-11-25), and a 常用 type with no item yet.
   'engine.studio.menu.advanced': 'Advanced',
   'engine.studio.menu.emptyType': 'None yet: open the list to make the first',
@@ -3578,6 +3626,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.overview.chip.disabled': 'Disabled',
   'engine.studio.overview.tab.info': 'Info',
   'engine.studio.overview.tab.pending': 'Pending',
+  'engine.studio.overview.tab.history': 'Publish history',
   'engine.studio.overview.basics': 'Basic information',
   'engine.studio.overview.field.name': 'Name',
   'engine.studio.overview.field.description': 'Description',
@@ -3593,6 +3642,19 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.overview.pendingNote': 'Changes the AI assistant drafted wait here until you publish them. Your own saves go live at once.',
   'engine.studio.overview.loadFailed': 'Could not read this package: {error}',
   'engine.studio.overview.loading': 'Reading this package…',
+  // objectstack#37958 — the header's Export on a package with customizations,
+  // and the Publish history tab: the package's publishes, newest first.
+  'engine.studio.overview.exportCustomizations': 'Export customizations of {name}',
+  'engine.studio.overview.history.note': 'Every publish of this package, newest first.',
+  'engine.studio.overview.history.noteCustomizations': 'Every publish of the customizations of {name}, newest first.',
+  'engine.studio.overview.history.empty': 'Nothing has been published yet.',
+  'engine.studio.overview.history.loading': 'Reading the publish history…',
+  'engine.studio.overview.history.loadFailed': 'Could not read the publish history: {error}',
+  'engine.studio.overview.history.unreachable': 'The publish history could not be reached, so it is not known. Try again in a moment.',
+  'engine.studio.overview.history.published': 'Published',
+  'engine.studio.overview.history.undone': 'Undid an earlier publish',
+  'engine.studio.overview.history.items': '{count} items',
+  'engine.studio.overview.history.itemsOne': '{count} item',
   // objectstack#36502 — the notice on a retired Interfaces link's landing.
   'engine.studio.interfacesRetired.sentence': 'Interface edits have moved into the app.',
   'engine.studio.interfacesRetired.backToApp': 'Back to the app',
@@ -3602,8 +3664,8 @@ const STUDIO_EN: Record<string, string> = {
   // objectstack#36501 — the top bar's left end: 「‹ Back to app」, the app's
   // name, and the Studio mark. It returns to the app page the author came from.
   'engine.studio.backToApp': 'Back to app',
-  'engine.studio.backToAppTitle': 'Leave Studio and go back to {app}',
-  'engine.studio.backToAppTitleNoApp': 'Leave Studio and go back to your apps',
+  'engine.studio.backToAppTitle': 'Leave App Studio and go back to {app}',
+  'engine.studio.backToAppTitleNoApp': 'Leave App Studio and go back to your apps',
   // The Studio brand (ADR-0084): App Studio; a Chinese interface reads 应用搭建.
   'engine.studio.mark': 'App Studio',
   // objectstack#37456 — the package row of the top left (ADR-0084, amended
@@ -3663,7 +3725,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.customize.noVersion': 'The package list does not say which version of {package} is installed, so its items cannot be customized here.',
   // objectstack#36716 — the report builder's refusals at open.
   'engine.studio.customize.noPackage': 'This item cannot be saved here: no package it is in is one this account can save into or customize.',
-  'engine.studio.customize.pendingDraft': 'This item has unpublished changes in {package}. Publish or discard them in Studio, then edit it here.',
+  'engine.studio.customize.pendingDraft': 'This item has unpublished changes in {package}. Publish or discard them in App Studio, then edit it here.',
   'engine.studio.customize.overrides': 'Overrides {package}',
   'engine.studio.customize.overridesTitle': 'This item replaces {package}’s item of the same name on this deployment. It was taken from {package} {basedOn}.',
   'engine.studio.customize.draftFooter': 'Edits save as a draft of this deployment’s customization; Publish applies them.',
@@ -4000,6 +4062,13 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.owd.none': 'This package declares no objects.',
   'engine.studio.owd.loadFailed': 'Failed to load this package’s objects.',
   'engine.studio.owd.unsaved': 'Unsaved',
+  // objectstack#36660 — a row whose object holds the AI assistant's unpublished
+  // draft: a Save here publishes that whole draft, not only its sharing, and
+  // the row's discard drops all of it.
+  'engine.studio.owd.aiDraftNotice':
+    'This object has unpublished changes from the AI assistant. Saving this row makes all of them live too.',
+  'engine.studio.owd.aiDraftDiscardConfirmUnsaved':
+    'Discarding the AI’s changes drops all of this object’s unpublished changes, and this row’s change that you have not saved. Discard anyway?',
   'engine.studio.owd.byParent': 'Follows its {master}',
   'engine.studio.owd.cbpPrereqTitle': 'Make the relationship required?',
   'engine.studio.owd.cbpPrereqDesc':
@@ -4042,9 +4111,12 @@ const STUDIO_EN: Record<string, string> = {
   'engine.customizationMark.customizationOfTitle': 'An item of {pair}, the customization package of {baseName}',
   'engine.customizationMark.readFailed': 'Couldn’t read customizations: {message}',
   'engine.directory.customizations.total': '{customized} customized on {baseName}',
+  'engine.directory.customizations.totalSwitchedOff': '{customized} customized · {switchedOff} switched off on {baseName}',
   'engine.directory.customizations.tile': '{customized} customized',
   'engine.directory.customizations.tileTitle': 'Customized items of this type: {customized}',
   'engine.list.customizations.only': 'Only customizations ({marked})',
+  'engine.list.targetObject': 'Object: {object}',
+  'engine.list.targetObject.clear': 'Show every object (now {object})',
   'engine.home.recent': 'Recently viewed',
   'engine.diagnostics.title': 'Metadata Diagnostics',
   'engine.diagnostics.description':
@@ -4066,6 +4138,53 @@ const STUDIO_EN: Record<string, string> = {
   'engine.list.create': 'New',
   'engine.list.createNamed': 'New {type}',
   'engine.list.createInPairHint': '{package} is read-only. A new {type} is created in its customization package, {pair}.',
+  // objectstack#38149 — the create ask: a create that names no package asks
+  // the person to pick a package or create one (`PackageCreateAsk.tsx`).
+  'engine.packageAsk.title': 'Choose a package',
+  'engine.packageAsk.titleNamed': 'Which package should this {type} go in?',
+  'engine.packageAsk.description': 'Everything you create belongs to a package, so you can find it there and export or delete it with the package. Choose one of your packages, or create a new one.',
+  'engine.packageAsk.loading': 'Loading packages…',
+  'engine.packageAsk.loadFailed': 'The package list could not be read: {error}',
+  'engine.packageAsk.none': 'No package can hold it yet. Create a new package to continue.',
+  'engine.packageAsk.listLabel': 'Your packages',
+  'engine.packageAsk.createNew': 'New package…',
+  'engine.packageAsk.cancel': 'Cancel',
+  'engine.packageAsk.continue': 'Continue',
+  // objectstack#38149 — a create in an app that no package can take, said
+  // instead of saving it outside every package.
+  'engine.packageAsk.systemApp.view': 'A shared view can’t be saved in a system app: it ships with the platform and has no package for your changes. Save it to My views instead, or add the view in one of your business apps.',
+  'engine.packageAsk.systemApp.report': 'A report can’t be saved in a system app: it ships with the platform and has no package for your changes. Create the report in one of your business apps instead.',
+  'engine.packageAsk.callerRefused': 'This can’t be saved in the app’s package for you: {reason}',
+  // objectstack#38150 — the move door's console half: the "Loose" list's selection, the confirm step, the Packages page banner.
+  'engine.looseMove.col.select': 'Select',
+  'engine.looseMove.select': 'Select {name}',
+  'engine.looseMove.selectAll': 'Select all ({count})',
+  'engine.looseMove.selected': 'Selected: {count}',
+  'engine.looseMove.start': 'Move into package…',
+  'engine.looseMove.pick.title': 'Which package should the selected items move into?',
+  'engine.looseMove.pick.description': 'Loose items belong to no package. Moving puts each one in the package you choose, checked as a save into that package is. Choose one of your packages, or create a new one.',
+  'engine.looseMove.confirm.title': 'Move into {package}',
+  'engine.looseMove.confirm.description': 'Each item is checked as a save into the package is. The move is whole or nothing: if any item is refused, nothing moves.',
+  'engine.looseMove.confirm.checking': 'Checking what the move would do…',
+  'engine.looseMove.confirm.failed': 'The move could not be checked: {error}',
+  'engine.looseMove.confirm.draftOnly': '(draft only)',
+  'engine.looseMove.confirm.address': 'Address:',
+  'engine.looseMove.confirm.aiFace': 'Name AI clients see:',
+  'engine.looseMove.confirm.refused': 'These items can’t move, so nothing will move:',
+  'engine.looseMove.confirm.refusedOnMove': 'The move was refused, and nothing moved:',
+  'engine.looseMove.confirm.addReferences': 'Add the loose items they use and check again: {items}',
+  'engine.looseMove.confirm.dryRunNote': 'This is a check, not the move. Some save checks run only when the move is made, so an item can still be refused then; if one is, nothing moves.',
+  'engine.looseMove.confirm.undoNote': 'To undo the move later: reverting its package commit takes these items out of the package. It does not make them loose again.',
+  'engine.looseMove.confirm.cancel': 'Cancel',
+  'engine.looseMove.confirm.retry': 'Try again',
+  'engine.looseMove.confirm.moving': 'Moving…',
+  'engine.looseMove.confirm.move': 'Move',
+  'engine.looseMove.moved': 'Moved into {package}: {count}.',
+  'engine.looseItems.banner': '{count} items belong to no package',
+  'engine.looseItems.bannerOne': '1 item belongs to no package',
+  'engine.looseItems.bannerHint': 'Open a type to select its loose items and move them into a package.',
+  'engine.looseItems.typeCount': '{type} ({count})',
+  'engine.looseItems.unread': 'These types could not be counted: {types}',
   'engine.list.refresh': 'Refresh',
   'engine.list.search': 'Search name, label, description…',
   'engine.list.empty': 'No items yet.',
@@ -4103,10 +4222,13 @@ const STUDIO_EN: Record<string, string> = {
   'engine.list.sourceFilter.all': 'All sources ({count})',
   'engine.list.sourceFilter.changed': 'Modified and new ({count})',
   'engine.list.sourceFilter.system': 'System-shipped ({count})',
+  'engine.list.sourceFilter.loose': 'Loose ({count})',
   'engine.list.col.name': 'Name',
   'engine.list.col.label': 'Label',
   'engine.list.col.source': 'Source',
   'engine.list.col.object': 'Object',
+  'engine.list.col.publicAddress': 'Public address',
+  'engine.list.col.publicState': 'Status',
   // objectstack#29569 — an object_extension lists by the object it extends.
   'engine.list.col.extend': 'Object',
   'engine.list.col.type': 'Type',
@@ -4172,7 +4294,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.catalog.readOnly.single':
     'Read-only for your account. {type} items are defined by the platform administrator (the `manage_metadata` capability); your organization assigns them.',
   'engine.catalog.readOnly.walled':
-    'Read-only for organization administrators. On this deployment the platform operator defines {type} items for every organization in Studio; your organization assigns them.',
+    'Read-only for organization administrators. On this deployment the platform operator defines {type} items for every organization in App Studio; your organization assigns them.',
   // objectui#12982 — a declaration-only catalog (declared sharing rules). See
   // `sharing-rule-catalog.ts`.
   'engine.catalog.declaredOnly.hint.sharing_rule':
@@ -4927,7 +5049,7 @@ const STUDIO_EN: Record<string, string> = {
   // They ship in the released `@object-ui/i18n@18.6.0`, so they stay published,
   // unread: removing a published key is a narrowing a separate change decides.
   // (The home's four Manage / All packages keys never shipped and are gone.)
-  'engine.studio.landingHome': 'Studio home',
+  'engine.studio.landingHome': 'App Studio home',
   'engine.studio.landing.title': 'App Builder',
   'engine.studio.landing.description': 'Design objects, forms, automations and interfaces inside a writable package; edits save as drafts and the whole package publishes in one release. Code and installed packages are read-only: browse them here, and change their items with Customize or New similar, which save into the package’s .custom customization package.',
   'engine.studio.landing.mineHeading': 'My packages (writable)',
@@ -4944,7 +5066,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.landing.customizations.switchedOff': '{switchedOff} switched off',
   'engine.studio.landing.customizations.loading': 'Reading customizations…',
   'engine.studio.landing.customizations.failed': 'Couldn’t read customizations',
-  'engine.studio.landing.customizations.pairTitle': 'Open the customization package {pair} in Studio',
+  'engine.studio.landing.customizations.pairTitle': 'Open the customization package {pair} in App Studio',
   'engine.studio.landing.customizations.switchedOffTitle': 'Open this package’s Automations, where its items are switched on and off',
   'engine.studio.landing.customizations.switchedOffActionsLead': 'Actions: ',
   'engine.studio.landing.customizations.switchedOffActionsMore': '+{count} more',

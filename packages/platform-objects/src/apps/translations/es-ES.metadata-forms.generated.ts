@@ -425,6 +425,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Validaciones",
         helpText: "Reglas de validación a nivel de objeto — un array de objetos de regla, p. ej. [{ \"type\": \"script\", \"name\": \"amount_positive\", \"condition\": \"amount > 0\", \"message\": \"Amount must be positive\" }]. Las tablas de transición de máquinas de estado también se declaran aquí (ADR-0020)"
       },
+      uiReadonlyWhen: {
+        label: "Condición de solo lectura en la interfaz para todo el registro",
+        helpText: "Predicado CEL sobre el registro (p. ej. record.status in ['confirmed', 'done']): mientras sea TRUE, nadie puede editar ningún campo de un registro existente en la consola (el diálogo de edición, la página del registro, las cuadrículas, el kanban, el arrastre del calendario y del Gantt, la hoja de horas); el diálogo de creación de un registro nuevo no se evalúa. Un campo que declara su propio bloqueo manual (uiReadonly activado, o uiReadonlyWhen) se juzga por él, así que uiReadonlyWhen: false en un campo lo mantiene editable; uiReadonly desactivado no cuenta y el campo sigue este bloqueo. Las acciones, las importaciones, la API y los flujos siguen escribiendo todos los campos, juzgados por las validaciones del objeto. Lee las columnas propias del registro. El asistente integrado que actúa por una persona aún no lo respeta."
+      },
       activityMilestones: {
         label: "Hitos de actividad",
         helpText: "Entradas de la cronología que se disparan cuando un campo alcanza un valor (ADR-0052 §5b.2): cuando una actualización cambia el campo vigilado a ese valor, el plugin de auditoría escribe el resumen del hito en la cronología de actividad del registro en lugar de la entrada de cambio de campo. Gana el primer hito que coincide."
@@ -3490,6 +3494,102 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
     }
   },
   knowledge_source: {
-    label: "Fuente de conocimiento"
+    label: "Fuente de conocimiento",
+    sections: {
+      basics: {
+        label: "Datos básicos",
+        description: "La identidad de la fuente, si los agentes pueden buscar en ella y el almacén que guarda su índice."
+      },
+      records: {
+        label: "Registros",
+        description: "Qué registros de qué objeto se indexan, y cuáles de sus campos. Cada selector de campos ofrece los campos del objeto elegido aquí."
+      },
+      refresh: {
+        label: "Actualización",
+        description: "Cómo sigue el índice a los registros."
+      }
+    },
+    fields: {
+      name: {
+        label: "Nombre",
+        helpText: "Identificador único (snake_case). search_knowledge lista la fuente por él, y su argumento sourceIds nombra la fuente por él."
+      },
+      label: {
+        label: "Etiqueta",
+        helpText: "Nombre visible, que aparece en la lista de fuentes de una respuesta de search_knowledge."
+      },
+      description: {
+        label: "Descripción",
+        helpText: "Lo que contiene la fuente, que aparece junto a su nombre en la lista de fuentes de una respuesta de search_knowledge."
+      },
+      aiExposed: {
+        label: "Buscable por agentes de IA",
+        helpText: "Si search_knowledge puede buscar en esta fuente para los agentes de IA. Activado de forma predeterminada."
+      },
+      adapter: {
+        label: "Almacén",
+        helpText: "El almacén que guarda el índice, por su id de adaptador (pgvector, turso, memory). Déjelo en blanco para usar el almacén de la implementación: pgvector en PostgreSQL, turso en otro caso y, si no, el único almacén montado. Un almacén que esta implementación no monta se rechaza al guardar. El almacén memory no conserva nada tras un reinicio, así que cada arranque vuelve a construir su índice y envía de nuevo toda la fuente al proveedor de embeddings."
+      },
+      source: {
+        label: "Origen",
+        helpText: "Lo que indexa la fuente: los registros de un objeto."
+      },
+      "source.kind": {
+        label: "Tipo",
+        helpText: "Lo que indexa la fuente. Una fuente indexa los registros de un objeto.",
+        options: {
+          object: "Registros de un objeto"
+        }
+      },
+      "source.object": {
+        label: "Objeto",
+        helpText: "El objeto cuyos registros se indexan. Cada registro que coincide se convierte en un documento."
+      },
+      "source.content": {
+        label: "Campos de contenido",
+        helpText: "Los campos cuyo texto se indexa, en orden. Cada campo se nombra: no hay comodín. Generar embeddings es una salida de datos, y una construcción cuesta dinero: la primera construcción lee cada registro que coincide con el filtro y envía el texto de cada campo indicado a su proveedor de embeddings, que lo factura, y ese texto se guarda en un índice fuera del almacén de registros. Una reconstrucción tras cambiar el modelo de embeddings o la división lo envía todo de nuevo. Un campo que se añada al objeto más adelante no se indexa hasta que lo añada aquí. Los campos de credenciales e internos nunca se indexan, aunque se indiquen."
+      },
+      "source.metadataFields": {
+        label: "Campos de filtro",
+        helpText: "Campos que se guardan junto a cada pasaje, para que una búsqueda pueda filtrar por ellos (por ejemplo, un estado o un propietario). Cada uno debe ser un campo que usted pueda consultar."
+      },
+      "source.documentBy": {
+        label: "Unidad de documento",
+        helpText: "Opcional. El campo que vincula cada registro con el registro padre del que forma parte (una cláusula con su política): un campo de búsqueda o maestro-detalle, de un solo valor, que también figure en Campos de filtro. Una búsqueda por registros devuelve entonces un resultado por padre en lugar de uno por registro; un registro sin padre es su propio resultado. Definirlo no reconstruye nada; añadir el campo a Campos de filtro sí lo hace."
+      },
+      "source.where": {
+        label: "Registros que indexar",
+        helpText: "Un filtro ObjectQL sobre el objeto, por ejemplo {\"status\": {\"$ne\": \"done\"}}. Solo se indexan los registros que coinciden. En blanco: todos los registros."
+      },
+      "source.split": {
+        label: "Pasajes",
+        helpText: "Cómo se divide cada documento en pasajes. Deje todo el grupo en blanco para usar la estrategia recursiva con el tamaño de fragmento de la página de configuración (800 caracteres si no se ha cambiado). Para fijar una longitud de pasaje, elija también una estrategia: una longitud sin estrategia se rechaza al guardar."
+      },
+      "source.split.strategy": {
+        label: "Estrategia",
+        helpText: "Documento completo: un pasaje por documento. Recursiva: corta en las líneas en blanco, luego en los saltos de línea y luego en los finales de frase. Markdown: un pasaje por encabezado, con su ruta de encabezados.",
+        options: {
+          whole: "Documento completo",
+          recursive: "Recursiva",
+          markdown: "Secciones Markdown"
+        }
+      },
+      "source.split.maxChars": {
+        label: "Pasaje más largo",
+        helpText: "En caracteres. Requiere una estrategia. Prevalece sobre el tamaño de fragmento de la página de configuración; el límite de entrada del modelo de embeddings puede reducirlo. Documento completo no lo lee."
+      },
+      "source.split.minChars": {
+        label: "Pasaje más corto",
+        helpText: "En caracteres. Requiere una estrategia. Las piezas adyacentes más cortas que esto se fusionan, hasta esta longitud (200 de forma predeterminada). Solo Recursiva y Markdown; en Markdown una sección que cabe es un solo pasaje, así que solo se fusionan las piezas de una sección que no cabe."
+      },
+      refresh: {
+        label: "Actualización",
+        helpText: "Cómo se mantiene el índice al día con los registros."
+      },
+      "refresh.onRecordChange": {
+        label: "Sincronizar con los cambios de registros",
+        helpText: "Mantiene el índice al día a medida que se crean, cambian y eliminan registros (activado de forma predeterminada). Desactivado: un indexador externo mantiene el índice, y la plataforma ni lo sincroniza ni lo construye."
+      }
+    }
   }
 };

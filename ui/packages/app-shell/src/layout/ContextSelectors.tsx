@@ -45,6 +45,7 @@ import {
   SelectValue,
 } from '@object-ui/components';
 import { createAuthenticatedFetch } from '@object-ui/auth';
+import { CONFIGURED_SERVER_ORIGIN } from '../console/configuredServerOrigin.js';
 import { getIcon } from '../utils/getIcon.js';
 import { resolveKeyedI18nLabel } from '../utils/index.js';
 
@@ -213,8 +214,12 @@ function useSelectorOptions(def: ContextSelectorDef): { options: Option[]; refet
     try {
       // The console's authenticated fetch, built per call. The endpoint is
       // author-written (`optionsSource.endpoint`) and may name another host, so
-      // `sameOriginOnly` keeps the stored bearer token to this server's requests.
-      const res = await createAuthenticatedFetch({ sameOriginOnly: true })(endpoint, {
+      // `sameOriginOnly` keeps the stored bearer token to this server's requests:
+      // the page's origin and the configured server's (`trustedOrigin`).
+      const res = await createAuthenticatedFetch({
+        sameOriginOnly: true,
+        trustedOrigin: CONFIGURED_SERVER_ORIGIN,
+      })(endpoint, {
         credentials: 'include',
         headers: { Accept: 'application/json' },
       });

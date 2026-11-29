@@ -112,7 +112,7 @@ function StudioAccessRequired({ home }: { home: string }) {
         </div>
         <EmptyTitle>
           {t('console.studio.accessRequired', {
-            defaultValue: 'You need Studio access to open Studio. An administrator can grant it with a permission set in Setup → Permission Set Assignment.',
+            defaultValue: 'You need App Studio access to open App Studio. An administrator can grant it with a permission set in Setup → Permission Set Assignment.',
           })}
         </EmptyTitle>
         <div className="mt-4">
@@ -216,7 +216,7 @@ function StudioEntry() {
  * entry gate: a refused principal never mounts this element.
  *
  * The entry is the package's IDENTITY — its id, and `href` its bare route,
- * which lands on its object list — and no label: a reader labels it from the
+ * which lands on its 概览 Overview (`/studio/PKG/overview`) — and no label: a reader labels it from the
  * package list it loads (objectui#11678's shape). Keyed on the package, not the
  * page, so moving between pages of one package leaves the list as it is,
  * and the provider writes nothing. The package-less scope (`~org`) and the
@@ -282,7 +282,7 @@ function StudioPillarAddress({ children }: { children?: ReactNode }) {
  *   `/studio/~org`                    the package-less scope lands on its flow list
  *   `/studio/~all/*`                  lands on Setup's environment directory (objectstack#37565),
  *                                     or the cross-package area for one who may not open Setup
- *   `/studio/:packageId`              a package lands on its object list
+ *   `/studio/:packageId`              a package lands on its 概览 Overview (a pair's, its base's)
  *   `/studio/:packageId/metadata/*`   a package's "All metadata" area, in the builder
  *   `/studio/:packageId/:tab`         a retired pillar redirects; any other segment is
  *                                     the builder (the sharing overview, `owd`, or

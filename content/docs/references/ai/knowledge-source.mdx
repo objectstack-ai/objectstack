@@ -78,6 +78,7 @@ const result = KnowledgeRefreshPolicySchema.parse(data);
 | **content** | `string[]` | ✅ | Fields whose text is indexed, in order; every name is listed (no wildcard) |
 | **contentFields** | `never` | optional | [REMOVED] `knowledge_source.source.contentFields` was removed in @objectstack/spec 19.0.0 (ADR-0161 K6) — the key is spelled `content` now that a source is a metadata item; use `content`. Rename the key; the value (a list of field names) is unchanged, except that a `'*'` member is no longer accepted and is replaced by the field names it stood for. A source registered in code (`KnowledgeServicePlugin({ sources })`, `registerSource`) is in no stack collection, so `os migrate meta` lists no edit for it: make this edit in the registration itself. Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand. |
 | **metadataFields** | `string[]` | optional (default: `[]`) |  |
+| **documentBy** | `string` | optional | Field linking each record to its parent document (a lookup or master_detail listed in metadataFields); record-level search answers one hit per parent |
 | **where** | `Record<string, any>` | optional |  |
 | **split** | `{ strategy: Enum<'whole' \| 'recursive' \| 'markdown'>; maxChars?: integer; minChars?: integer }` | optional | How the service cuts this object's documents into passages; omitted means recursive |
 
@@ -99,7 +100,7 @@ const result = KnowledgeRefreshPolicySchema.parse(data);
 | :--- | :--- | :--- | :--- |
 | **strategy** | `Enum<'whole' \| 'recursive' \| 'markdown'>` | ✅ | Split strategy: whole, recursive or markdown |
 | **maxChars** | `integer` | optional | Longest passage in characters; wins over the settings default, the embedder limit can lower it |
-| **minChars** | `integer` | optional | Adjacent pieces shorter than this are merged up to it (default 200); a value above the effective maxChars reads as maxChars |
+| **minChars** | `integer` | optional | Adjacent pieces shorter than this are merged up to it (default 200); under markdown, only in a section that does not fit, since a section that fits is one passage; a value above the effective maxChars reads as maxChars |
 
 
 ---
@@ -126,6 +127,7 @@ const result = KnowledgeRefreshPolicySchema.parse(data);
 | **content** | `string[]` | ✅ | Fields whose text is indexed, in order; every name is listed (no wildcard) |
 | **contentFields** | `never` | optional | [REMOVED] `knowledge_source.source.contentFields` was removed in @objectstack/spec 19.0.0 (ADR-0161 K6) — the key is spelled `content` now that a source is a metadata item; use `content`. Rename the key; the value (a list of field names) is unchanged, except that a `'*'` member is no longer accepted and is replaced by the field names it stood for. A source registered in code (`KnowledgeServicePlugin({ sources })`, `registerSource`) is in no stack collection, so `os migrate meta` lists no edit for it: make this edit in the registration itself. Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand. |
 | **metadataFields** | `string[]` | optional (default: `[]`) |  |
+| **documentBy** | `string` | optional | Field linking each record to its parent document (a lookup or master_detail listed in metadataFields); record-level search answers one hit per parent |
 | **where** | `Record<string, any>` | optional |  |
 | **split** | `{ strategy: Enum<'whole' \| 'recursive' \| 'markdown'>; maxChars?: integer; minChars?: integer }` | optional | How the service cuts this object's documents into passages; omitted means recursive |
 
@@ -135,7 +137,7 @@ const result = KnowledgeRefreshPolicySchema.parse(data);
 | :--- | :--- | :--- | :--- |
 | **strategy** | `Enum<'whole' \| 'recursive' \| 'markdown'>` | ✅ | Split strategy: whole, recursive or markdown |
 | **maxChars** | `integer` | optional | Longest passage in characters; wins over the settings default, the embedder limit can lower it |
-| **minChars** | `integer` | optional | Adjacent pieces shorter than this are merged up to it (default 200); a value above the effective maxChars reads as maxChars |
+| **minChars** | `integer` | optional | Adjacent pieces shorter than this are merged up to it (default 200); under markdown, only in a section that does not fit, since a section that fits is one passage; a value above the effective maxChars reads as maxChars |
 
 
 ---

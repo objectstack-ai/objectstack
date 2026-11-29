@@ -273,7 +273,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'bare dates: the instant the proof reads is the instant git counts': 16,
   'touch: the provenance reading a shallow clone fabricates': 26,
   'piped stdout: the answer a pipe reads is the answer a file holds': 4,
-  'ancestor: the negative a shallow clone fabricates': 38,
+  'ancestor: the negative a shallow clone fabricates': 40,
 });
 
 // DELETING an entry silences that battery's floor exactly as effectively as
@@ -784,11 +784,16 @@ function commitShaOf(cwd, rev) {
  *
  * @param {string} cwd
  * @param {string} hex
- * @param {(cwd: string, hex: string) => string[]} [candidatesOf] injected by the self-test
+ * @param {(cwd: string, hex: string) => string[]|null} [candidatesOf] injected by the self-test; null = git failed
  * @returns {string|null}
  */
 export function hexPrefixProblem(cwd, hex, candidatesOf = disambiguate) {
   const candidates = candidatesOf(cwd, hex);
+  // A listing git could not give is not an empty one: "absent" read off a failed
+  // `rev-parse --disambiguate` would print the untrue receipt this guards against.
+  if (candidates === null) {
+    return 'could not be checked: git rev-parse --disambiguate failed here, so whether it is absent is unknown';
+  }
   if (candidates.length > 1) {
     return `is ambiguous here: ${candidates.length} objects begin with it (give more digits)`;
   }
@@ -796,10 +801,11 @@ export function hexPrefixProblem(cwd, hex, candidatesOf = disambiguate) {
   return null;
 }
 
-/** Every object id in this clone that begins with `hex`. */
+/** Every object id in this clone that begins with `hex`, or null when git could not list them. */
 function disambiguate(cwd, hex) {
   const out = git(['rev-parse', `--disambiguate=${hex}`], { cwd, allowFail: true });
-  return (out || '').split('\n').map((l) => l.trim()).filter(Boolean);
+  if (out === null) return null;
+  return out.split('\n').map((l) => l.trim()).filter(Boolean);
 }
 
 /** Committer date of `sha` in ms, or null when it cannot be read. */
@@ -1096,7 +1102,8 @@ function usage(msg) {
       '                                         [--deepen=<n>] [--no-fetch] [--no-unshallow]\n' +
       '  node scripts/pm/git-history.mjs --self-test\n\n' +
       'exit 0 answered · 2 refused (window, touch or negative not provably complete) · 1 usage/environment\n' +
-      'ancestor: exit 0 = yes · 3 = no, PROVEN (its control leg is in the receipt) · 2 refused · 1 usage\n',
+      'ancestor: exit 0 = yes · 3 = no, PROVEN (its control leg is in the receipt) · 2 refused · 1 usage\n' +
+      '          a no is proven against <ref> as last fetched: a commit that landed after that fetch reads no\n',
   );
   process.exit(1);
 }
@@ -2224,6 +2231,21 @@ function selfTest() {
       /ambiguous/.test(hexPrefixProblem(full, '0148abc', () => [c2, c38]) ?? '')
         && /not a commit/.test(hexPrefixProblem(full, '0148abc', () => [c2]) ?? '')
         && hexPrefixProblem(full, 'deadbeefdeadbeef') === null);
+    // Through the CLI: spawned from a directory that exists, asking about one that does not, so git's listing fails.
+    const unlistable = spawnSync(process.execPath, [self, 'ancestor', '--commit=deadbeefdeadbeef', `--cwd=${join(full, 'no-such-dir')}`], {
+      cwd: full,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    t('⛔ a listing git could not give is NOT an empty one: a failed `rev-parse --disambiguate` (injected, and real — '
+      + 'a cwd that does not exist) is a problem the CLI refuses as usage, exit 1 with empty stdout, never "absent"',
+      /could not be checked/.test(hexPrefixProblem(full, '0148abc', () => null) ?? '')
+        && /could not be checked/.test(hexPrefixProblem(join(full, 'no-such-dir'), 'deadbeefdeadbeef') ?? '')
+        && unlistable.status === 1 && unlistable.stdout === '' && /could not be checked/.test(unlistable.stderr),
+      JSON.stringify({ status: unlistable.status, stdout: unlistable.stdout, stderr: unlistable.stderr }));
+    const usageText = spawnSync(process.execPath, [self, 'ancestor'], { encoding: 'utf8' });
+    t('the usage line says a proven no is proven against the ref AS LAST FETCHED, so "PROVEN" is not read as "fresh"',
+      usageText.status === 1 && /a no is proven against <ref> as last fetched/.test(usageText.stderr), JSON.stringify(usageText.stderr));
     const blobSha = g(['rev-parse', 'origin/main:f.txt'], full).trim();
     const blobAsCommit = anc([`--commit=${blobSha}`], full);
     t('and the CLI refuses such a string as usage, exit 1 with empty stdout — on a complete clone, where it '

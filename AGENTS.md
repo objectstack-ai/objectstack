@@ -374,12 +374,12 @@ touched, unrepaired by a plain rebuild because that rebuild is a cache **HIT** �
 that package. Ablating a build tool is a sanctioned producer; `--force` writes the whole closure.
 
 **Doing reverse verification ("revert the fix, watch the diagnostics")? Commit the fix
-FIRST.** Committed, restoring is `git checkout <your-branch> -- <path>`, out of a commit
-that really exists ([why](docs/agents/multi-agent-discipline.md#reverse-verification-against-an-uncommitted-edit)).
+FIRST.** Committed, restoring is `git checkout <your-branch> -- <path>`, out of a real
+commit ([why](docs/agents/multi-agent-discipline.md#reverse-verification-against-an-uncommitted-edit)).
 Prove any retyped change identical
 with `git diff` against a saved patch or `git hash-object <path>` (a matching `--stat`
 insertion count is **not** byte-identity), then re-run from the committed state so your
-red/green numbers are trustworthy.
+red/green numbers hold.
 
 **⛔ And `git checkout <ref> -- <path>` STAGES what it retrieves — putting the file back
 with `cp` undoes only half of it**
@@ -387,14 +387,14 @@ with `cp` undoes only half of it**
 Restore with `git checkout HEAD -- <path>` or
 `git restore --source=HEAD --staged --worktree <path>` — both reset index *and* tree —
 read `git status --porcelain` before you commit, and ⛔ never trust `git diff HEAD` alone
-after a checkout-from-ref. Better still, don't stage it at all:
+after a checkout-from-ref. Better, stage nothing:
 `git restore --source=<ref> -- <path>` (no `--staged`) writes the tree only, a lone
 unstaged `M`.
 
-**A windowed history question ("how many commits on `<ref>` in `<window>`") goes through
-`scripts/pm/git-history.mjs` — answer, or REFUSE**
-([why](docs/agents/multi-agent-discipline.md#windowed-history-on-a-shallow-clone)). `historyHorizon()` is the
-read-only predicate for tools that answer their own question.
+**A windowed history question ("how many commits on `<ref>` in `<window>`"), or an `is-ancestor` containment
+one (`git-history.mjs ancestor`), goes through `scripts/pm/git-history.mjs` — answer, or REFUSE**
+([why](docs/agents/multi-agent-discipline.md#shallow-clone-history)). `historyHorizon()` is the
+read-only predicate for tools answering their own question.
 
 **Claim the issue BEFORE you write any code.** Every agent here shares one GitHub identity, so
 the assignee field is only a presence bit; the identity record is the `Claim:` comment — first
@@ -507,12 +507,12 @@ Even inside your own worktree, operate defensively:
 
    **Green means the gate-carrying jobs' `conclusion` is `success`** — not "no failure yet"; `in_progress` is not a
    pass, and arming a red PR hides it ([why](docs/agents/multi-agent-discipline.md#arming-a-red-pr-hides-it)). Always
-   read *two* things: the queue branch **and** `origin/main`. And **the queue enforces only the required set** —
-   eleven contexts block: `Lint & Repo Gates` (all `check:*` gates), `TypeScript Type Check`, `Test Core`, `Build Core`,
-   `Governed Surface Queue Guard`, `Lint UI`, `Type Check UI`, `Test UI`, `Build & E2E UI`, `Live E2E UI` and
-   `Dogfood Regression Gate`; a check outside those eleven is advisory ([why that
+   read *two* things: the queue branch **and** `origin/main`. And **the queue enforces only the required set**:
+   `Lint & Repo Gates` (all `check:*` gates), `TypeScript Type Check`, `Test Core`, `Build Core`,
+   `Governed Surface Queue Guard`, `Lint UI`, `Type Check UI`, `Test UI`, `Build & E2E UI`, `Live E2E UI`,
+   `Dogfood Regression Gate` and `Temporal Conformance (live PG + MySQL)`; any other check is advisory ([why that
    matters](docs/agents/multi-agent-discipline.md#advisory-checks-ride-through)). A required context is matched by
-   check-run name, so a rename detaches its gate silently — treat those eleven names as contract. **Two speeds** —
+   check-run name, so a rename detaches its gate silently — treat those names as contract. **Two speeds** —
    PR runs carry the fast set, queue runs add the dogfood shards; `main`'s scheduled runs carry the full battery, and a
    push run carries it by running the main-only jobs and borrowing the rest from the green queue runs of its commits
    ([detail](docs/agents/multi-agent-discipline.md#two-speeds-which-runs-carry-which-battery)). **Main-red:** a
@@ -806,7 +806,7 @@ skipping a check it could not run) is worse than no verifier, because it reports
 success. Prefer failing to falling back.
 
 **4. Machine-readable surfaces must not lie.** `/discovery` and friends are read by
-SDKs, codegen and AI clients. Advertise only what is actually mounted, and mount
+SDKs, codegen and AI clients. Advertise only what is mounted, and mount
 everything advertised (ADR-0076 D12) — a wrong answer here propagates into everything
 built on top of it.
 
@@ -946,7 +946,7 @@ no baseline and no verdict.
 ## Startup registry reads — never record a verdict the boot can still contradict
 
 A boot fills its registries incrementally. Asking a registry "is X there?" while it is
-still filling is fine — the answer is simply not final yet. Turning that not-yet into a
+still filling is fine — the answer is not final yet. Turning that not-yet into a
 **verdict and recording the verdict** is the defect, because the provider registers a
 moment later and nothing goes back to undo the record.
 

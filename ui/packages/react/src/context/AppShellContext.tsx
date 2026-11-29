@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, use, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { DataSource } from '@object-ui/types';
 
 // ---------------------------------------------------------------------------
@@ -184,11 +184,159 @@ export function useMetadata(): MetadataContextValue {
   return ctx ?? NO_METADATA_PROVIDER;
 }
 
+// ---------------------------------------------------------------------------
+// MetadataStore — selector subscriptions (objectstack#37903)
+// ---------------------------------------------------------------------------
+
+/**
+ * What a metadata provider publishes for readers that subscribe by selector
+ * instead of re-rendering with every change of {@link MetadataCtx}.
+ *
+ * `MetadataCtx`'s value is a new object each time the provider's cache
+ * changes, whatever changed, so every `useMetadata()` reader re-renders on
+ * every change: a reader of `dashboards` when the object list lands, a reader
+ * that only holds `getItem` when the app bundle lands. A store is ONE object
+ * for the provider's lifetime, published on {@link MetadataStoreCtx}; a reader
+ * of {@link useMetadataSelector} re-renders when its own selection changes.
+ *
+ * `useMetadata()` itself is unchanged: it still reads `MetadataCtx` and still
+ * re-renders on every change. Readers move to selectors family by family.
+ */
+export interface MetadataStore {
+  /**
+   * The value `useMetadata()` reads under the same provider, as of the
+   * provider's latest commit: the collections, the load flags and the same
+   * functions.
+   */
+  getValue(): MetadataContextValue;
+  /**
+   * Calls `listener` after each provider commit that changed what the store
+   * answers. With `types`, only when one of those metadata types changed, or
+   * the whole store did (a preview or organization switch). Returns the
+   * unsubscribe.
+   */
+  subscribe(listener: () => void, types?: readonly string[]): () => void;
+  /**
+   * How many times `type`'s answer has changed: its list landing, failing or
+   * being invalidated, and every change of the whole store. Diagnostic and
+   * test reading; a reader selects the answer itself.
+   */
+  getRevision(type: string): number;
+}
+
+/**
+ * The provider's {@link MetadataStore}, or `null` outside one. A host or test
+ * that puts a value into {@link MetadataCtx} by hand publishes no store, and
+ * the selector hooks then read that value, re-rendering with it as
+ * `useMetadata()` does.
+ */
+export const MetadataStoreCtx = createContext<MetadataStore | null>(null);
+
+const NO_STORE_SUBSCRIBE = (): (() => void) => () => {};
+/** Joins a reader's types into one dependency; no metadata type name holds it. */
+const TYPES_SEPARATOR = '\u0000';
+
+/**
+ * The last selection a reader made: the value it was read from, the selector
+ * it was read with, and what that selector answered. A cache only: a miss
+ * reads the value again, so nothing depends on these identities but speed.
+ */
+interface Selection<T> {
+  source: MetadataContextValue;
+  select: unknown;
+  value: T;
+}
+
+/**
+ * The subscription under {@link useMetadataSelector} and
+ * {@link useMetadataTypeSelection}. `types` narrows which store commits wake
+ * the reader; only a selection that reads exactly those types may narrow it.
+ */
+function useStoreSelection<T>(
+  select: (metadata: MetadataContextValue) => T,
+  isEqual: ((a: T, b: T) => boolean) | undefined,
+  types: readonly string[] | undefined,
+): T {
+  const store = useContext(MetadataStoreCtx);
+  // No store: read `MetadataCtx` as `useMetadata()` does. `use` reads a
+  // context conditionally, so a reader under a store never subscribes to
+  // `MetadataCtx`, whose value is new on every provider change.
+  const legacy = store ? null : (use(MetadataCtx) ?? NO_METADATA_PROVIDER);
+  // `types` is read through its joined key: a caller may pass a new array each render.
+  const typesKey = types ? types.join(TYPES_SEPARATOR) : null;
+  const subscribe = useCallback(
+    (listener: () => void) =>
+      store ? store.subscribe(listener, typesKey === null ? undefined : typesKey.split(TYPES_SEPARATOR)) : NO_STORE_SUBSCRIBE(),
+    [store, typesKey],
+  );
+  const lastRef = useRef<Selection<T> | null>(null);
+  const getSnapshot = (): T => {
+    const source = legacy ?? store!.getValue();
+    const last = lastRef.current;
+    if (last && last.source === source && last.select === select) return last.value;
+    const next = select(source);
+    const value = last && (isEqual ? isEqual(last.value, next) : Object.is(last.value, next)) ? last.value : next;
+    lastRef.current = { source, select, value };
+    return value;
+  };
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+/**
+ * Read one answer out of the metadata store, re-rendering only when that
+ * answer changes (objectstack#37903).
+ *
+ * `select` is called with the value `useMetadata()` returns and may be a new
+ * function each render. Its result is compared with the previous one by
+ * `isEqual`, `Object.is` by default: a selector that builds a new array or
+ * object each call passes an `isEqual` that compares what it reads, or the
+ * reader re-renders on every store commit as a `useMetadata()` reader does.
+ * The functions on the value (`getItem`, `ensureType`, `refresh`, …) keep
+ * their identity across commits, so selecting one re-renders nothing.
+ *
+ * Outside a {@link MetadataStore} (no provider, or a hand-rolled
+ * `MetadataCtx` value), it reads that value and re-renders with it.
+ */
+export function useMetadataSelector<T>(
+  select: (metadata: MetadataContextValue) => T,
+  isEqual?: (a: T, b: T) => boolean,
+): T {
+  return useStoreSelection(select, isEqual, undefined);
+}
+
+/**
+ * The items of one metadata type, re-rendering only when that type's list
+ * changes (objectstack#37903). The same list `getItemsByType(type)` returns,
+ * and like it, a first read of a type not yet asked starts its fetch.
+ */
+export function useMetadataTypeItems(type: string): any[] {
+  const select = useCallback((metadata: MetadataContextValue) => metadata.getItemsByType(type), [type]);
+  return useStoreSelection(select, undefined, [type]);
+}
+
+/**
+ * The load status of one metadata type, re-rendering only when it changes
+ * (objectstack#37903). `'ready'` outside a provider that reports statuses, as
+ * `getTypeStatus` documents. The object registry answers once its views have
+ * too, so `'object'` also listens to `'view'`.
+ */
+export function useMetadataTypeStatus(type: string): MetadataTypeStatus {
+  const select = useCallback(
+    (metadata: MetadataContextValue): MetadataTypeStatus => metadata.getTypeStatus?.(type) ?? 'ready',
+    [type],
+  );
+  return useStoreSelection(select, undefined, type === 'object' ? ['object', 'view'] : [type]);
+}
+
+const selectGetItem = (metadata: MetadataContextValue) => metadata.getItem;
+
 export function useMetadataItem(
   type: string,
   name: string | undefined | null,
 ): { item: any | null; loading: boolean; error: Error | null } {
-  const { getItem } = useMetadata();
+  // The function alone: it keeps its identity across store commits, so this
+  // reader re-renders for its own state, not for every metadata change.
+  const getItem = useMetadataSelector(selectGetItem);
   const [state, setState] = useState<{ item: any | null; loading: boolean; error: Error | null }>({
     item: null,
     loading: !!name,

@@ -16,9 +16,16 @@
  *   character, the next level only for a piece the level above left too long.
  *   A Markdown table or list item is one unit while it fits. Adjacent pieces
  *   are merged while the merged piece is shorter than `minChars`.
- * - `markdown` — one section per ATX heading (outside code fences); each
- *   section is cut as `recursive` cuts, and every passage begins with its
- *   heading path, which counts toward its length and is embedded with it.
+ * - `markdown` — one section per ATX heading (outside code fences); every
+ *   passage begins with its heading path, which counts toward its length and
+ *   is embedded with it. A section that fits — its text together with the
+ *   heading path it is given, within `maxChars` and the token budget — is one
+ *   passage, whatever `minChars` is; only a section that does not fit is cut
+ *   as `recursive` cuts, its pieces merged up to `minChars`. A parent heading's
+ *   text before its first child, and the text before the first heading, are
+ *   sections of their own. A heading with no text of its own is named by the
+ *   path of the section after it when it is that section's ancestor, and is a
+ *   passage of its own otherwise — never a line of another heading's section.
  *
  * ## The sentence end (the Chinese-aware part)
  *
@@ -55,21 +62,38 @@ export const DEFAULT_SPLIT_MIN_CHARS = 200;
 export const SPLIT_TOKEN_BUDGET_SHARE = 0.8;
 
 /**
- * The version of this splitter's algorithm — one of the index fingerprint's
- * components (ADR-0161 K7). Bump it in the change that makes the splitter
- * give different passages for the same text and the same resolved split:
- * every index built by an adapter that takes chunks then reads as built under
- * another fingerprint, and is rebuilt as a new generation rather than mixing
- * old passages with new ones.
+ * The version of this splitter's algorithm, per strategy. The index
+ * fingerprint's split algorithm version (ADR-0161 K7) is the entry for the
+ * source's RESOLVED strategy, which is part of the settings K7 names. Bump one
+ * entry in the change that makes that strategy give different passages for
+ * the same text and the same resolved split: every index of a source that
+ * resolves to it, built by an adapter that takes chunks, then reads as built
+ * under another fingerprint and is rebuilt as a new generation rather than
+ * mixing old passages with new ones. Sources of the other strategies keep
+ * their fingerprint and are not rebuilt.
+ *
+ * A change shared by several strategies (`markdown` cuts each section as
+ * `recursive` does) bumps every strategy whose passages it changes. Every
+ * entry started at 1, the one split version the fingerprint read before this
+ * table, so introducing it changed no fingerprint. Typed over every strategy,
+ * so a new strategy cannot reach the fingerprint without a version.
  */
-export const SPLIT_ALGORITHM_VERSION = 1;
+export const SPLIT_ALGORITHM_VERSION_BY_STRATEGY: Readonly<Record<KnowledgeSplitStrategy, number>> = Object.freeze({
+  whole: 1,
+  recursive: 1,
+  // 2: a heading with no text and no descendant after it is a passage of its
+  // own, under its own path; it was carried into the next section as a line.
+  // And a section that fits the bounds is one passage, whatever `minChars`
+  // is; it was cut as `recursive` cuts and its pieces merged up to `minChars`.
+  markdown: 2,
+});
 
 /** The split a source resolves to: what {@link splitDocument} cuts by. */
 export interface ResolvedSplit {
   strategy: KnowledgeSplitStrategy;
   /** Longest passage, in characters. Not read by `whole`. */
   maxChars: number;
-  /** Adjacent pieces shorter than this are merged. Never above `maxChars`. */
+  /** Adjacent pieces shorter than this are merged; under `markdown`, only in a section that does not fit. Never above `maxChars`. */
   minChars: number;
   /** Largest `estimateTokens` of a passage; absent when no limit is known. */
   maxTokens?: number;
@@ -351,7 +375,7 @@ function stripNewline(line: string): string {
 function splitTable(text: string, b: Bounds): string[] {
   const rows = splitKeepingNewlines(text);
   let headerRows = 1;
-  if (rows.length > 1 && /^[ \t]*\|?[ \t]*:?-{3,}/.test(rows[1])) headerRows = 2;
+  if (rows.length > 1 && isTableSeparatorRow(rows[1])) headerRows = 2;
   const header = rows.slice(0, headerRows).join('');
   const body = rows.slice(headerRows);
   if (body.length === 0 || !fits(header, b)) return splitDown(text, b, 0);
@@ -376,6 +400,31 @@ function splitTable(text: string, b: Bounds): string[] {
 
 function ensureNewline(s: string): string {
   return s.endsWith('\n') ? s : `${s}\n`;
+}
+
+/**
+ * Whether a table row is a separator row: optional spaces or tabs, an optional
+ * `|` and more optional spaces or tabs, an optional `:`, then at least three
+ * `-`. Read by one scan from the start, so a row of any length costs time
+ * linear in its length.
+ *
+ * @internal exported for its tests only.
+ */
+export function isTableSeparatorRow(row: string): boolean {
+  let at = skipSpacesAndTabs(row, 0);
+  if (row[at] === '|') at = skipSpacesAndTabs(row, at + 1);
+  if (row[at] === ':') at++;
+  return row.startsWith('---', at);
+}
+
+function isSpaceOrTab(c: string | undefined): boolean {
+  return c === ' ' || c === '\t';
+}
+
+function skipSpacesAndTabs(s: string, from: number): number {
+  let at = from;
+  while (isSpaceOrTab(s[at])) at++;
+  return at;
 }
 
 // ── Lines, sentences, clauses, characters ────────────────────────────
@@ -474,16 +523,49 @@ function countLeadingSpace(cps: string[], from: number): number {
 
 // ── markdown ─────────────────────────────────────────────────────────
 
-const HEADING = /^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$/;
 const FENCE = /^[ \t]*(```|~~~)/;
+/** A character that ends a line: a heading line holding one is no heading. */
+const LINE_END_CHAR = /[\n\r\u2028\u2029]/;
+
+/**
+ * An ATX heading line (without its line break), or `null`: one to six `#`,
+ * at least one space or tab, then the text. The text drops a closing run of
+ * `#` and the spaces and tabs around it, but always keeps its first
+ * character; a line of only `#` and spaces or tabs is a heading only when
+ * something follows the first space or tab. Read by scans from both ends, so a
+ * line of any length costs time linear in its length.
+ *
+ * @internal exported for its tests only.
+ */
+export function matchHeading(line: string): { level: number; text: string } | null {
+  let level = 0;
+  while (line[level] === '#') level++;
+  if (level < 1 || level > 6) return null;
+  const start = skipSpacesAndTabs(line, level);
+  if (start === level || LINE_END_CHAR.test(line)) return null;
+  if (start === line.length) {
+    // Spaces or tabs alone: the text is the last of them, and there is none
+    // when there is only one.
+    return start - level >= 2 ? { level, text: line[start - 1] } : null;
+  }
+  let end = line.length;
+  while (end > start && isSpaceOrTab(line[end - 1])) end--;
+  while (end > start && line[end - 1] === '#') end--;
+  while (end > start && isSpaceOrTab(line[end - 1])) end--;
+  return { level, text: line.slice(start, Math.max(end, start + 1)) };
+}
 
 /**
  * The `markdown` strategy: one section per ATX heading outside a code fence;
  * text before the first heading is a section with no path. A heading whose
- * section has no text joins the next section: as part of its path when it is
- * an ancestor, as a leading line otherwise (a trailing one is a passage of
- * its own). Each section is cut by {@link splitRecursive} within the bounds
- * left after its heading path, and every passage begins with that path.
+ * section has no text is named by the next section's path when it is that
+ * section's ancestor; otherwise it is a passage of its own, under its own path
+ * (its ancestors and itself). It never joins a section that is not its
+ * descendant, so no heading is filed under one that is not its ancestor, and
+ * every heading is in some passage's path. A section whose text, with its
+ * heading path, fits the bounds is one passage; any other is cut by
+ * {@link splitRecursive} within the bounds left after its heading path. Every
+ * passage begins with that path.
  */
 export function splitMarkdown(
   text: string,
@@ -501,38 +583,32 @@ export function splitMarkdown(
   for (const line of splitKeepingNewlines(text)) {
     const bare = stripNewline(line);
     if (FENCE.test(bare)) inFence = !inFence;
-    const m = inFence ? null : HEADING.exec(bare);
-    if (!m) {
+    const heading = inFence ? null : matchHeading(bare);
+    if (!heading) {
       body += line;
       continue;
     }
     flush();
-    const level = m[1].length;
-    while (stack.length > 0 && stack[stack.length - 1].level >= level) stack.pop();
-    stack.push({ level, text: m[2] });
+    while (stack.length > 0 && stack[stack.length - 1].level >= heading.level) stack.pop();
+    stack.push(heading);
   }
   flush();
 
   const out: Array<{ content: string; headingPath: string[] }> = [];
-  let carried: string[] = [];
   for (let s = 0; s < sections.length; s++) {
-    const { path } = sections[s];
-    let sectionBody = sections[s].body;
+    const { path, body: sectionBody } = sections[s];
     if (sectionBody.trim() === '') {
-      // An empty section's heading joins the next section — unless it is the
-      // next one's ancestor, whose path already names it.
+      if (path.length === 0) continue;
+      // An empty section's heading is named by the next section's path when
+      // it is that section's ancestor (the next heading was pushed onto a
+      // stack that still held this whole path). Otherwise it is a passage of
+      // its own: carried into the next section it would be filed under a
+      // heading that is not its ancestor, and at the end of the text lost.
       const next = sections[s + 1];
-      const own = path[path.length - 1];
-      if (own === undefined) continue;
       const isAncestor = next !== undefined && next.path.length > path.length
         && path.every((h, k) => next.path[k] === h);
-      if (next !== undefined && !isAncestor) carried.push(own);
-      if (next === undefined) out.push(...withPrefix(path, '', b, minChars));
+      if (!isAncestor) out.push(...withPrefix(path, '', b, minChars));
       continue;
-    }
-    if (carried.length > 0) {
-      sectionBody = `${carried.join('\n')}\n\n${sectionBody.replace(/^\s+/, '')}`;
-      carried = [];
     }
     out.push(...withPrefix(path, sectionBody, b, minChars));
   }
@@ -545,11 +621,35 @@ function withPrefix(
   b: Bounds,
   minChars: number,
 ): Array<{ content: string; headingPath: string[] }> {
-  if (path.length === 0) return splitRecursive(body, b, minChars).map((content) => ({ content, headingPath: [] }));
+  if (path.length === 0) {
+    // Text before the first heading: one passage when it fits.
+    const whole = body.trim();
+    if (whole !== '' && fits(whole, b)) return [{ content: whole, headingPath: [] }];
+    return splitRecursive(body, b, minChars).map((content) => ({ content, headingPath: [] }));
+  }
+  const own = path[path.length - 1];
+  if (body.trim() === '') {
+    // A heading with no text is a passage of its whole path, else of its
+    // innermost heading, whichever fits; a heading too long for the bounds on
+    // its own is cut by characters, so its text is never dropped.
+    for (const prefix of [path.join(' > '), own].map((p) => p.trim())) {
+      if (prefix !== '' && fits(prefix, b)) return [{ content: prefix, headingPath: path }];
+    }
+    return cutByCharacters(own, b)
+      .map((piece) => piece.trim())
+      .filter((piece) => piece !== '')
+      .map((content) => ({ content, headingPath: path }));
+  }
   // The heading path counts toward the passage's length; a path too long to
   // leave half the bounds for text shortens to its innermost heading, then to
-  // none (the passage still records the whole path).
-  for (const prefix of [path.join(' > '), path[path.length - 1], '']) {
+  // none (the passage still records the whole path). A section whose passage
+  // under the selected prefix fits the bounds is that one passage, whatever
+  // `minChars` is: fitting is judged on the passage as emitted (prefix and
+  // trimmed text together, by `fits`), because the token estimate rounds up per
+  // text and the prefix and text estimated apart can read one token over a
+  // passage that is within the budget. Only a section that does not fit is cut
+  // by `splitRecursive`, its pieces merged up to `minChars`.
+  for (const prefix of [path.join(' > '), own, '']) {
     const lead = prefix === '' ? '' : `${prefix}\n\n`;
     const left: Bounds = {
       maxChars: b.maxChars - lead.length,
@@ -557,7 +657,8 @@ function withPrefix(
     };
     const roomy = left.maxChars >= b.maxChars / 2 && (left.maxTokens === undefined || left.maxTokens >= (b.maxTokens ?? 0) / 2);
     if (!roomy && prefix !== '') continue;
-    if (body.trim() === '') return prefix === '' ? [] : [{ content: prefix, headingPath: path }];
+    const whole = `${lead}${body.trim()}`.trim();
+    if (fits(whole, b)) return [{ content: whole, headingPath: path }];
     return splitRecursive(body, left, Math.min(minChars, left.maxChars))
       .map((piece) => ({ content: `${lead}${piece}`.trim(), headingPath: path }));
   }

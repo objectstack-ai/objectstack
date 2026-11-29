@@ -109,13 +109,12 @@ const ROUTES = [
     render: () => {
       stubFetch([
         {
-          match: '/meta/view/',
+          match: '/meta/form/',
           body: {
             name: 'probe.form',
             object: 'probe',
-            viewKind: 'form',
             label: 'Probe',
-            config: { type: 'simple', sections: [{ label: 'Probe', fields: SECTION_FIELDS }] },
+            ...{ type: 'simple', sections: [{ label: 'Probe', fields: SECTION_FIELDS }] },
           },
         },
         { match: '/meta/object/', body: OBJECT_SCHEMA },

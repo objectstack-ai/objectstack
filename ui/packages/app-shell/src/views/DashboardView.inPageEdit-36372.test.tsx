@@ -355,7 +355,7 @@ describe('DashboardView in-page edit (objectstack#36372)', () => {
     await waitFor(() => expect(toasts.error).toHaveLength(1));
     expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
     expect(toasts.error).toHaveLength(1);
-    expect(String((toasts.error[0] as unknown[])[0])).toContain('unpublished changes in Studio');
+    expect(String((toasts.error[0] as unknown[])[0])).toContain('unpublished changes in App Studio');
     expect(client.value.save).not.toHaveBeenCalled();
   });
 

@@ -27,7 +27,7 @@
  *   protection: {
  *     lock: 'full',
  *     reason: 'Core admin UI shipped by @objectstack/platform-objects.',
- *     docsUrl: 'https://objectstack.ai/docs/references/shared/protection',
+ *     docsUrl: 'https://objectstack.ai/docs/permissions/locked-items',
  *   },
  *   // ...
  * };

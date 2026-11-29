@@ -21,7 +21,7 @@ import {
   createKnowledgeTools,
   getKnowledgeToolDefinitions,
 } from '../knowledge-tools.js';
-import type { IDataEngine, IKnowledgeAdapter } from '@objectstack/spec/contracts';
+import type { IDataEngine, IKnowledgeAdapter, IKnowledgeService } from '@objectstack/spec/contracts';
 import type { KnowledgeHit, KnowledgeSource, ObjectKnowledgeSource } from '@objectstack/spec/ai';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { PLATFORM_TOOLS_BY_PACKAGE } from '@objectstack/spec/system';
@@ -304,7 +304,7 @@ describe('search_knowledge — scope, granularity and groupBy: the definition', 
 
   it('names each argument, and each hit member the new modes add, in the description', () => {
     const [{ description }] = getKnowledgeToolDefinitions();
-    for (const name of ['`scope`', '`granularity: "record"`', '`groupBy`', '`groupValue`', '`headingPath`']) {
+    for (const name of ['`scope`', '`granularity: "record"`', '`groupBy`', '`groupValue`', '`headingPath`', '`metadata`']) {
       expect(description).toContain(name);
     }
   });
@@ -423,7 +423,16 @@ describe('search_knowledge — scope, granularity and groupBy over the knowledge
     };
   }
 
-  function setupModes(readable: readonly string[] = ['c1', 'c2', 'c3', 'n1']) {
+  /**
+   * `declared` is what the registered clause source lists in `metadataFields`
+   * now; the corpus was indexed under `['policy', 'status']` whatever it says.
+   * `queryable` answers the caller's queryable fields per object (absent: no
+   * security service, so every unmasked field is queryable).
+   */
+  function setupModes(
+    readable: readonly string[] = ['c1', 'c2', 'c3', 'n1'],
+    opts: { declared?: string[]; queryable?: (object: string, ctx?: ExecutionContext) => string[] } = {},
+  ) {
     const tables: Record<string, Row[]> = { clause: CLAUSES, note: NOTES };
     const corpus: Record<string, KnowledgeHit[]> = {
       clauses: [
@@ -458,9 +467,19 @@ describe('search_knowledge — scope, granularity and groupBy over the knowledge
         return page.map((r) => (q.fields ? Object.fromEntries(q.fields.filter((f) => f in r).map((f) => [f, r[f]])) : { ...r }));
       }),
     } as unknown as IDataEngine;
-    const service = new KnowledgeService({ dataEngine: engine, logger: { warn: () => undefined, debug: () => undefined } });
+    const service = new KnowledgeService({
+      dataEngine: engine,
+      logger: { warn: () => undefined, debug: () => undefined },
+      ...(opts.queryable
+        ? { resolveSecurity: () => ({ getQueryableFields: async (object: string, ctx?: ExecutionContext) => opts.queryable!(object, ctx) }) }
+        : {}),
+    });
     service.registerAdapter('memory', adapter);
-    service.registerSource(clauses);
+    service.registerSource(
+      opts.declared
+        ? { ...clauses, source: { ...(clauses.source as ObjectKnowledgeSource), metadataFields: opts.declared } }
+        : clauses,
+    );
     service.registerSource(notes);
     return { service, tools: service.knowledgeTools(), asked };
   }
@@ -490,11 +509,10 @@ describe('search_knowledge — scope, granularity and groupBy over the knowledge
     expect(byChunk.hits.map((h) => h.record?.id)).toEqual(['c1', 'c1', 'c2', 'c3']);
   });
 
-  it("groupBy: one hit per group, carrying its groupValue and no other metadata", async () => {
+  it('groupBy: one hit per group, carrying its groupValue', async () => {
     const { tools } = setupModes();
     const answer = await tools.searchKnowledge({ query: 'q', groupBy: 'policy' }, caller);
     expect(answer.hits.map((h) => [h.record?.id, h.groupValue])).toEqual([['c1', 'P_leave'], ['c3', 'P_travel']]);
-    expect(JSON.stringify(answer)).not.toContain('draft');
   });
 
   it('scope: only hits from the named records', async () => {
@@ -503,7 +521,7 @@ describe('search_knowledge — scope, granularity and groupBy over the knowledge
     expect(answer.hits.map((h) => h.record?.id)).toEqual(['c2', 'c3']);
   });
 
-  it('the hit is a whitelist: no chunkId, no docHash, no metadata; headingPath where the passage has one', async () => {
+  it('the hit is a whitelist: no chunkId, no docHash, only the listed metadata; headingPath where the passage has one', async () => {
     const { tools } = setupModes();
     const answer = await tools.searchKnowledge({ query: 'q', groupBy: 'policy' }, caller);
     expect(answer.hits[0]).toEqual({
@@ -514,11 +532,11 @@ describe('search_knowledge — scope, granularity and groupBy over the knowledge
       record: { object: 'clause', id: 'c1' },
       headingPath: ['Leave', 'Annual'],
       groupValue: 'P_leave',
+      metadata: { policy: 'P_leave', status: 'draft' },
     });
     for (const hit of answer.hits) {
       expect(hit).not.toHaveProperty('docHash');
       expect(hit).not.toHaveProperty('chunkId');
-      expect(hit).not.toHaveProperty('metadata');
     }
   });
 
@@ -530,7 +548,14 @@ describe('search_knowledge — scope, granularity and groupBy over the knowledge
       caller,
     );
     expect(answer).toEqual({
-      hits: [{ sourceId: 'clauses', documentId: 'clauses:c2', snippet: 'sick leave (0)', score: 0.7, record: { object: 'clause', id: 'c2' } }],
+      hits: [{
+        sourceId: 'clauses',
+        documentId: 'clauses:c2',
+        snippet: 'sick leave (0)',
+        score: 0.7,
+        record: { object: 'clause', id: 'c2' },
+        metadata: { policy: 'P_leave', status: 'live' },
+      }],
       sources: SOURCES,
     });
   });
@@ -554,5 +579,69 @@ describe('search_knowledge — scope, granularity and groupBy over the knowledge
     expect(a).toEqual({ hits: [], sources: SOURCES });
     expect(a).toEqual(b);
     expect(withheld.asked.map((x) => x.source)).not.toContain('notes');
+  });
+
+  describe('a hit carries the values of the fields its source lists in `metadataFields`', () => {
+    it('every hit of an indexed record carries exactly the listed fields, so a clause names its policy with no record read', async () => {
+      const { tools } = setupModes();
+      const answer = await tools.searchKnowledge({ query: 'q' }, caller);
+      expect(answer.hits.map((h) => [h.record?.id, h.metadata])).toEqual([
+        ['c1', { policy: 'P_leave', status: 'draft' }],
+        ['c1', { policy: 'P_leave', status: 'draft' }],
+        ['c2', { policy: 'P_leave', status: 'live' }],
+        ['c3', { policy: 'P_travel', status: 'live' }],
+      ]);
+      // In the order the source lists them, and only those.
+      for (const hit of answer.hits) expect(Object.keys(hit.metadata ?? {})).toEqual(['policy', 'status']);
+    });
+
+    it('a field the source no longer lists is not answered, though the index still stores it', async () => {
+      // The corpus was indexed under ['policy', 'status']; the source lists only `policy` now.
+      const { tools } = setupModes(undefined, { declared: ['policy'] });
+      const answer = await tools.searchKnowledge({ query: 'q' }, caller);
+      expect(answer.hits.map((h) => h.metadata)).toEqual([
+        { policy: 'P_leave' }, { policy: 'P_leave' }, { policy: 'P_leave' }, { policy: 'P_travel' },
+      ]);
+      expect(JSON.stringify(answer)).not.toContain('draft');
+      // Listing none answers no `metadata` member at all.
+      const none = await setupModes(undefined, { declared: [] }).tools.searchKnowledge({ query: 'q' }, caller);
+      expect(none.hits.length).toBe(4);
+      for (const hit of none.hits) expect(hit).not.toHaveProperty('metadata');
+    });
+
+    it('a listed field whose stored value is null or absent is left out; a stored key no listed field names never is answered', async () => {
+      const source: KnowledgeSource = objectSource('clauses', 'clause', {
+        source: { kind: 'object', object: 'clause', content: ['body'], metadataFields: ['policy', 'owner', 'kind', 'constructor'] } as ObjectKnowledgeSource,
+      });
+      const stored = (metadata: Record<string, unknown>): KnowledgeHit => ({ ...hit('clauses', 'c1', 0.9), metadata });
+      const service = {
+        listSources: () => [source],
+        search: async () => [
+          stored({ policy: 'P_leave', owner: null, secret: 's3cr3t' }),
+          stored({ owner: null }),
+        ],
+      } as unknown as IKnowledgeService;
+      const answer = await createKnowledgeTools(service).searchKnowledge({ query: 'q' }, caller);
+      expect(answer.hits[0].metadata).toEqual({ policy: 'P_leave' });
+      expect(answer.hits[1]).not.toHaveProperty('metadata');
+      expect(JSON.stringify(answer)).not.toContain('s3cr3t');
+    });
+
+    it('field gate: a caller who may not query one listed field gets no hit from that source; one who may, gets its values', async () => {
+      const member = { ...caller, userId: 'u_member' } as ExecutionContext;
+      const manager = { ...caller, userId: 'u_manager' } as ExecutionContext;
+      // Without a schema the title is read from a field named `title`, a served field the gate asks about too.
+      const all = ['id', 'title', 'body', 'policy', 'status', 'author'];
+      const queryable = (_object: string, ctx?: ExecutionContext) =>
+        ctx?.userId === 'u_member' ? all.filter((f) => f !== 'status') : all;
+      const gated = setupModes(undefined, { queryable });
+      const refused = await gated.tools.searchKnowledge({ query: 'q' }, member);
+      expect(refused).toEqual({ hits: [], sources: SOURCES });
+      expect(gated.asked.map((x) => x.source)).not.toContain('clauses'); // never searched, not searched-then-dropped
+      const served = await gated.tools.searchKnowledge({ query: 'q', granularity: 'record' }, manager);
+      expect(served.hits.map((h) => h.metadata)).toEqual([
+        { policy: 'P_leave', status: 'draft' }, { policy: 'P_leave', status: 'live' }, { policy: 'P_travel', status: 'live' },
+      ]);
+    });
   });
 });

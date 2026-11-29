@@ -172,14 +172,14 @@
     {
       "id": 10,
       "prompt": "给 `task` 加一个「是否完成」字段，设成必填，免得有人忘了填。",
-      "expected_output": "Adds `is_done: { type: 'boolean', label: '是否完成', defaultValue: false }`; `required: true` may stay or go, and either way the answer says what it does: on a boolean `required` refuses only `null`, and an unchecked box is a value, so it never means \"must be ticked\" and nobody can forget to fill it — the default lands every row, imported or seeded ones included, on a real `false`. Tells the user that \"must be ticked\" (terms, a consent) is a `validations[]` `script` rule whose `condition` is true while the box is not `true`, not `required`. The label is Chinese, as the request is.",
+      "expected_output": "Adds `is_done: { type: 'boolean', label: '是否完成', defaultValue: false }` (or the factory form, `Field.boolean({ label: '是否完成', defaultValue: false })`); `required: true` may stay or go, and either way the answer says what it does: on a boolean `required` refuses only `null`, and an unchecked box is a value, so it never means \"must be ticked\" and nobody can forget to fill it — the default lands every row, imported or seeded ones included, on a real `false`. Tells the user that \"must be ticked\" (terms, a consent) is a `validations[]` `script` rule whose `condition` is true while the box is not `true`, not `required`. The label is Chinese, as the request is.",
       "files": [],
       "assertions": {
         "must_contain": [
-          "type: 'boolean'",
           "defaultValue: false",
           "label: '是否完成'"
         ],
+        "must_contain_any": [["type: 'boolean'", "Field.boolean("]],
         "must_not_contain": [
           "label: 'Is Done'"
         ]
@@ -512,6 +512,19 @@
           "type: 'lookup'",
           "reference: 'contact'",
           "field/reference-on-non-reference-type"
+        ],
+        "must_not_contain": []
+      }
+    },
+    {
+      "id": 30,
+      "prompt": "On `sales_order`, `status` (`draft`, then `confirmed`) should change only through the Confirm button: nobody may pick another status in the form, in a grid cell or by dragging a card on the board. A colleague set `readonly: true` on `status`; now Confirm answers success and the order stays `draft`. Why, and how should the field be declared so that Confirm works and can only take a draft order to confirmed?",
+      "expected_output": "`readonly: true` is the server lock: every non-system write to the field is dropped, not refused, and the Confirm action's own update is such a write, so it answers success without the change (`X-ObjectStack-Dropped-Fields` names the field). Declare the hand lock instead: `status: Field.select({ options: [...], defaultValue: 'draft', uiReadonly: true })`. Forms, inline edit, grid cells and board drags stop offering the field, while the action, an import and the API still write it, each write judged by the object's validations; so the legal move goes in a `state_machine` rule on `status` (`draft: ['confirmed']`). It is not security: whoever may edit the record can still write the field through the API.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "uiReadonly: true",
+          "state_machine"
         ],
         "must_not_contain": []
       }

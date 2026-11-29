@@ -71,6 +71,14 @@ export interface ChatbotEnhancedMessage {
    * history rebuild does not carry it.
    */
   draftReview?: DraftReviewListParsed;
+  /**
+   * The turn the message belongs to: the id the server stored it under, which
+   * the answer's rating routes address. A live answer takes the id of the user
+   * message that started its turn (the `turnId` the chat transport sends); a
+   * restored message takes the `turnId` its history carried, and `null` when it
+   * carried none. Absent or `null` ⇒ the answer cannot be rated.
+   */
+  turnId?: string | null;
 }
 
 /**
@@ -156,10 +164,14 @@ export interface ChatbotEnhancedToolInvocation {
     signature?: string;
   };
   /**
-   * ObjectStack HITL extension. When the framework's `action-tools.ts`
-   * proposes a destructive action that requires human approval, the tool
-   * result carries `{ status: 'pending_approval', pendingActionId: 'pa_…' }`.
-   * `mapMessages.ts` lifts that id here so chat UIs can call the
+   * ObjectStack HITL extension. When the in-app assistant hands a gated call
+   * off for the person's confirmation, the tool result carries
+   * `{ status: 'pending_confirmation', pendingId: 'pa_…' }`; a conversation
+   * stored before that answer replaced the old one carries
+   * `{ status: 'pending_approval', pendingActionId: 'pa_…' }` instead. Both are
+   * read by the one recogniser, `detectPendingApproval` (`toolResultParsers.ts`),
+   * and `mapMessages.ts` lifts the item's id here, under this name whichever
+   * answer carried it, so chat UIs can call the
    * `POST /api/v1/ai/pending-actions/:id/{approve,reject}` REST endpoints
    * without parsing the tool result JSON themselves.
    */
@@ -321,10 +333,24 @@ export interface ChatbotEnhancedProps extends React.HTMLAttributes<HTMLDivElemen
    */
   readOnly?: boolean;
   /**
+   * Draw the member's rating control (thumbs up / down with an optional note)
+   * on each finished assistant answer of `conversationId`. Off by default: the
+   * host switches it on where the AI service serves the rating routes. Never
+   * drawn on a `readOnly` transcript, with no `conversationId`, or on an answer
+   * with no `turnId`.
+   */
+  rateAnswers?: boolean;
+  /**
+   * The AI service base the rating routes hang off
+   * (`{base}/conversations/:id/turns/:turnId/feedback`). Default `/api/v1/ai`.
+   */
+  answerFeedbackApiBase?: string;
+  /**
    * The id of the conversation shown. It keys the question card's skip marks
    * in localStorage (`QUESTION_SKIP_STORAGE_PREFIX`), so a question the user
    * skipped stays skipped when the conversation is opened again on this
-   * device. Without it a skip holds for the mounted view only.
+   * device. Without it a skip holds for the mounted view only. With
+   * `rateAnswers`, it is also the conversation the ratings are sent for.
    */
   conversationId?: string;
   /**
@@ -566,6 +592,15 @@ export interface ChatbotEnhancedProps extends React.HTMLAttributes<HTMLDivElemen
    */
   surfaceContextTitle?: string;
   /**
+   * objectstack#37861 — a row drawn INSIDE the input's frame, on its top edge
+   * at the start of the line (the right in a right-to-left language): the
+   * host's context chip for what the next message carries, such as the
+   * record a conversation is about with its own remove control. When given
+   * it takes the place of the {@link surfaceContextLabel} chip there.
+   * Absent = the frame draws that chip as before.
+   */
+  promptInputHeaderSlot?: React.ReactNode;
+  /**
    * Controls how agent internals are exposed. `summary` keeps end-user chat
    * readable by grouping repeated tool calls and hiding raw args/results.
    * Use `debug` for developer/admin trace views.
@@ -593,11 +628,19 @@ export interface ChatbotEnhancedProps extends React.HTMLAttributes<HTMLDivElemen
  * (the spec's `held` approve outcome). Both cards draw "waiting for
  * approval" for it, never success wording; `result` is what the host
  * answered about the hold.
+ *
+ * `expired`: the pending action lapsed before the decision reached it (nobody
+ * decided it in time, or the proposer lost access; the server answered `409`
+ * with `details.reason: 'pending_action_lapsed'`, objectstack#34255). Nothing
+ * was written and nobody rejected it, so both cards draw "Expired", never the
+ * rejection or the generic conflict error. `decision` is the button that was
+ * pressed.
  */
 export type ToolDecisionState =
   | { state: 'pending'; message?: string; decision?: 'approved' | 'rejected' }
   | { state: 'success'; message?: string; decision?: 'approved' | 'rejected'; result?: unknown }
   | { state: 'held'; message?: string; decision?: 'approved'; result?: unknown }
+  | { state: 'expired'; message?: string; decision?: 'approved' | 'rejected' }
   | { state: 'error'; message: string; decision?: 'approved' | 'rejected' };
 
 export interface ChatbotModelOption {

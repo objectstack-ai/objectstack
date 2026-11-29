@@ -10,6 +10,19 @@ reads the board back.
 | [`../topic-board.mjs`](../topic-board.mjs) | Builds the datasets. Read-only GitHub reads; header doc says what counts as a topic, a member, a parent, and the area table. |
 | [`page.html`](page.html) | The page template: a Data-type artifact page reading the datasets `epics`, `areas`, `epics_cloud`, `areas_cloud`. |
 
+## The columns
+
+Every topic row and area row carries one `<grade>_<state>` count per cell: grades `p1` (p0 included), `p2`, `p3`
+and `un` (no grade label); states `ready` (dispatchable: `pm:queue`, no assignee, no open `Blocked-by:` target),
+`queued` (`pm:queue` with an assignee, or only `pm:triage` / `pm:retriage`), `waitq` (`pm:queue` with an open
+`Blocked-by:` target, shown as blocked), `doing`, `merge`, `blocked`, `hold`, `decide`, `none`. A topic row also
+carries `closed_<grade>` and `unlinked_<grade>`, and every row a `cards` list of its open p1·p2 cards (number, title,
+grade, state, holding seat, what it waits on). The older columns (`open`, `p1`–`p3`, `doing`, `queue`, `blocked`,
+`hold`, `decide`, `merge`, `none`, `closed`, `unlinked`) keep their meaning and are sums of the cells; the script's
+header doc is the authority on each definition and on the reads they cost. The page's 全部 / p1 / p2 / p3 switch
+picks which grades every number sums, and its footnote gives each definition and the GitHub query for the
+dispatchable column. A dataset built by an older script has no cells: the page says so and asks for a rebuild.
+
 ## Duty and cadence
 
 The triage seat refreshes the board every 3 hours, on the patrol fires at UTC hours 0, 3, 6, 9, 12,
