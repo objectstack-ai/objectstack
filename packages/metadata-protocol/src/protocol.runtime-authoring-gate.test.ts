@@ -5809,7 +5809,7 @@ describe('runtime authoring gate on a subflow call to an unknown flow (#35143)',
         const protocol = new ObjectStackProtocolImplementation(engine, () => services as Map<string, any>, 'env_test');
         return { protocol: protocol as any, rows, namesReads };
     };
-    const publish = (protocol: any, item: { name: string }) =>
+    const publish = (protocol: any, item: { name: string; [key: string]: unknown }) =>
         protocol.saveMetaItem({ type: 'flow', name: item.name, item });
 
     it('refuses an active save calling a flow nothing in the deployment holds', async () => {
@@ -5862,7 +5862,7 @@ describe('runtime authoring gate on a subflow call to an unknown flow (#35143)',
             namesRead: async () => { throw new Error('connection reset'); },
         });
         expect((await publish(protocol, calling('parent', 'missing_child'))).success).toBe(true);
-        const said = warn.mock.calls.filter((c) => String(c[0]).includes('could not read the stored flows'));
+        const said = warn.mock.calls.filter((c: unknown[]) => String(c[0]).includes('could not read the stored flows'));
         expect(said).toHaveLength(1);
         expect(String(said[0]![0])).toContain('connection reset');
     });
@@ -5872,7 +5872,7 @@ describe('runtime authoring gate on a subflow call to an unknown flow (#35143)',
             listFlows: async () => { throw new Error('engine not ready'); },
         });
         expect((await publish(protocol, calling('parent', 'missing_child'))).success).toBe(true);
-        const said = warn.mock.calls.filter((c) => String(c[0]).includes("could not list the automation engine's flows"));
+        const said = warn.mock.calls.filter((c: unknown[]) => String(c[0]).includes("could not list the automation engine's flows"));
         expect(said).toHaveLength(1);
         expect(String(said[0]![0])).toContain('engine not ready');
     });
@@ -5885,7 +5885,7 @@ describe('runtime authoring gate on a subflow call to an unknown flow (#35143)',
         const err = await publish(protocol, calling('c', 'missing_child')).catch((e: any) => e);
         expect(err.status).toBe(422);
         expect(err.issues.map((i: { rule: string }) => i.rule)).toContain('flow-subflow-unknown');
-        expect(warn.mock.calls.filter((c) => String(c[0]).includes('could not read the stored flows'))).toEqual([]);
+        expect(warn.mock.calls.filter((c: unknown[]) => String(c[0]).includes('could not read the stored flows'))).toEqual([]);
     });
 
     it('a flow the same batch publishes resolves; without it the call is refused', () => {
