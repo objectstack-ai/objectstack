@@ -121,6 +121,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Entre pasos",
         help: "Nodos del flujo que están entre dos pasos de la aprobación a la que pertenece esta solicitud."
       },
+      unjudged_since: {
+        label: "Sin evaluar desde",
+        help: "Cuándo se decidió esta solicitud, mientras aún no se ha evaluado lo que sigue a la decisión."
+      },
       node_config_json: {
         label: "Node Config",
         help: "Snapshot of the Approval node config (approvers/behavior) for node-driven requests."

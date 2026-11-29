@@ -121,6 +121,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "단계 사이",
         help: "이 요청이 속한 승인에서 두 단계 사이에 있는 플로 노드입니다."
       },
+      unjudged_since: {
+        label: "미판정 시작 시각",
+        help: "이 요청이 결정된 시각으로, 그 결정 이후의 진행이 아직 판정되지 않은 동안 기록됩니다."
+      },
       node_config_json: {
         label: "노드 구성",
         help: "노드 기반 요청의 승인 노드 구성(승인자/동작) 스냅숏입니다."

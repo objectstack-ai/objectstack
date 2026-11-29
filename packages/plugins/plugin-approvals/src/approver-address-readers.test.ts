@@ -168,7 +168,7 @@ const SLOT_COLUMNS = new Set(['approver', 'acted_as', 'pending_approvers']);
 /** The person column of `sys_approval_action` (#21411). */
 const PERSON_COLUMN = 'actor_id';
 
-type PersonRole = 'caller-user-id' | 'display' | 'migration';
+type PersonRole = 'caller-user-id' | 'display' | 'migration' | 'attribution';
 
 /**
  * Every read of `actor_id` in this package, keyed `<file> · <enclosing
@@ -201,6 +201,12 @@ const PERSON_SITES: Readonly<Record<string, { count: number; role: PersonRole; w
     count: 1,
     role: 'display',
     why: 'resolves the step-taker\'s display name and avatar for the activity entry, no comparison',
+  },
+  'approval-service.ts · deciderOf · rows[0]?.actor_id': {
+    count: 1,
+    role: 'attribution',
+    why: 'the person a held-back outcome is written in the name of, read off the decision row as stored '
+      + '(ADR-0162 item 8): who decided, never compared with anything',
   },
   'approval-service.ts · localizeActionRows · row.actor_id': {
     count: 2,

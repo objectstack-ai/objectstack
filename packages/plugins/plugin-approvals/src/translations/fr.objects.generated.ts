@@ -121,6 +121,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Entre les étapes",
         help: "Nœuds du flux situés entre deux étapes de l'approbation à laquelle appartient cette demande."
       },
+      unjudged_since: {
+        label: "Non évaluée depuis",
+        help: "Date à laquelle cette demande a été décidée, tant que la suite de la décision n'a pas encore été évaluée."
+      },
       node_config_json: {
         label: "Configuration du nœud",
         help: "Instantané de la configuration du nœud d’approbation (approbateurs/comportement) pour les demandes pilotées par un nœud."

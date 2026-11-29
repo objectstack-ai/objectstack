@@ -274,7 +274,7 @@ describe('[ADR-0162 item 8] a refused write of the status mirror on a field the 
     });
   });
 
-  it("a later request's `pending` refused: the request stays open, the refusal is reported, and the field keeps `approved`", async () => {
+  it("a later request's `pending` refused: the request stays open, the refusal is reported, and the field keeps `pending`", async () => {
     await seed('crm_invoice', 'i_later');
     const first = await open('two_step', 'crm_invoice', 'i_later');
     hookRefuses.add('pending');
@@ -286,9 +286,10 @@ describe('[ADR-0162 item 8] a refused write of the status mirror on a field the 
       { id: first, step: 'first', status: 'approved' },
       { id: second.id, step: 'second', status: 'pending' },
     ]);
-    // The outcome is still written at each decision on this branch; holding it
-    // back until the approval is over is the next piece of the item.
-    expect(await field('crm_invoice', 'i_later'), 'the value the field keeps').toBe('approved');
+    // [ADR-0162 item 8, slice 3] The first step's decision is held back until
+    // the approval is over, so the field still holds the `pending` the first
+    // request wrote.
+    expect(await field('crm_invoice', 'i_later'), 'the value the field keeps').toBe('pending');
     await expectReported('crm_invoice', 'i_later', second.id, 'pending', HOOK_REFUSAL);
   });
 
