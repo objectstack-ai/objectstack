@@ -2231,10 +2231,18 @@ function selfTest() {
       /ambiguous/.test(hexPrefixProblem(full, '0148abc', () => [c2, c38]) ?? '')
         && /not a commit/.test(hexPrefixProblem(full, '0148abc', () => [c2]) ?? '')
         && hexPrefixProblem(full, 'deadbeefdeadbeef') === null);
+    // Through the CLI: spawned from a directory that exists, asking about one that does not, so git's listing fails.
+    const unlistable = spawnSync(process.execPath, [self, 'ancestor', '--commit=deadbeefdeadbeef', `--cwd=${join(full, 'no-such-dir')}`], {
+      cwd: full,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
     t('⛔ a listing git could not give is NOT an empty one: a failed `rev-parse --disambiguate` (injected, and real — '
-      + 'a cwd that does not exist) is a problem the CLI refuses as usage, never "absent"',
+      + 'a cwd that does not exist) is a problem the CLI refuses as usage, exit 1 with empty stdout, never "absent"',
       /could not be checked/.test(hexPrefixProblem(full, '0148abc', () => null) ?? '')
-        && /could not be checked/.test(hexPrefixProblem(join(full, 'no-such-dir'), 'deadbeefdeadbeef') ?? ''));
+        && /could not be checked/.test(hexPrefixProblem(join(full, 'no-such-dir'), 'deadbeefdeadbeef') ?? '')
+        && unlistable.status === 1 && unlistable.stdout === '' && /could not be checked/.test(unlistable.stderr),
+      JSON.stringify({ status: unlistable.status, stdout: unlistable.stdout, stderr: unlistable.stderr }));
     const usageText = spawnSync(process.execPath, [self, 'ancestor'], { encoding: 'utf8' });
     t('the usage line says a proven no is proven against the ref AS LAST FETCHED, so "PROVEN" is not read as "fresh"',
       usageText.status === 1 && /a no is proven against <ref> as last fetched/.test(usageText.stderr), JSON.stringify(usageText.stderr));
