@@ -216,6 +216,11 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
       // (AutomationEngine.creditChildRun). A failed or refused item's answer
       // carries none.
       const itemDrops: unknown[] = [];
+      // [ADR-0162 Execution item 8] The item runs THIS entry started, in order,
+      // on every exit: the engine copies them onto this entry's step
+      // (`childRunIds`), where a reader of the parent's log finds each one.
+      const startedRuns: string[] = [];
+      const rolledRuns = (): { childRunIds?: string[] } => (startedRuns.length > 0 ? { childRunIds: [...startedRuns] } : {});
       const rolledDrops = () => {
         const droppedFields = foldDropEvents(itemDrops);
         return droppedFields ? { droppedFields } : {};
@@ -260,6 +265,10 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
         delete childContext.saveNotice;
 
         const child = await engine.execute(flowName, childContext);
+        // A child that ended inside the call answers no `runId`: the engine
+        // names the run it started for this context.
+        const childRunId = child.runId ?? engine.runStartedFor(childContext);
+        if (childRunId) startedRuns.push(String(childRunId));
 
         if (child.status === 'paused') {
           if (!child.runId) {
@@ -276,6 +285,7 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
             // back (AutomationEngine.creditChildRun).
             metrics: { selected, acted, ...(unmeasured ? { unmeasuredEffect: true } : {}), ...rolledFailures() },
             ...rolledDrops(),
+            ...rolledRuns(),
           };
         }
         if (!child.success) {
@@ -306,6 +316,7 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
             // `try_catch` or `fault` edge that contains this failure lets the
             // run complete, and its answer folds this step.
             ...rolledDrops(),
+            ...rolledRuns(),
           };
         }
         if (child.status === 'refused') {
@@ -350,6 +361,7 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
                 : rolledFailures()),
             },
             ...rolledDrops(),
+            ...rolledRuns(),
           };
         }
         // Synchronous completion — record and advance.
@@ -401,6 +413,7 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
         output: { results: state.results, count: state.results.filter(r => !isMapItemCancelledMarker(r)).length },
         metrics: { selected, acted, ...(unmeasured ? { unmeasuredEffect: true } : {}), ...rolledFailures() },
         ...rolledDrops(),
+        ...rolledRuns(),
       };
     },
   });

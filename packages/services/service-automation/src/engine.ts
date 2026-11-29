@@ -472,6 +472,14 @@ export interface NodeExecutionResult {
      */
     correlation?: string;
     /**
+     * [ADR-0162 Execution item 8] The child runs this execution of the node
+     * started — a `subflow`'s one run, the item runs of a `map` — on every exit,
+     * paused, failed, refused or completed. The engine copies them onto the
+     * step's {@link StepLogEntry} (`childRunIds`), so a reader of the run's log
+     * reaches each child run without the parent's context.
+     */
+    childRunIds?: string[];
+    /**
      * Screen to render — set by a `screen` node that suspends to collect input.
      * Surfaced on the paused {@link AutomationResult} so a UI runner can render
      * the form and `resume()` with the values.
@@ -3810,6 +3818,33 @@ export class AutomationEngine implements IAutomationService {
     private nextRunId(): string {
         // The body lives in ./dispatch-claims.ts (#25222).
         return nextRunId();
+    }
+
+    /**
+     * [ADR-0162 Execution item 8] The run each context object handed to
+     * {@link execute} last started, keyed by that object. A run that completes,
+     * fails or refuses inside the call answers no `runId` (the contract sets it
+     * on a paused run only), so a delegating node that must record the child
+     * run it started asks {@link runStartedFor} with the context it passed.
+     * Weakly held: an entry lives as long as the caller keeps its context.
+     */
+    private readonly runsStartedByContext = new WeakMap<object, string>();
+
+    /** Note that `runId` was started for the caller's `context` ({@link runsStartedByContext}). */
+    private noteRunStarted(context: AutomationContext | undefined, runId: string): void {
+        if (context && typeof context === 'object') this.runsStartedByContext.set(context, runId);
+    }
+
+    /**
+     * [ADR-0162 Execution item 8] The id of the run the last {@link execute}
+     * call handed this very `context` object started, whatever it ended in;
+     * `undefined` where no run started (the flow was missing, disabled, or its
+     * start condition skipped it). Under `errorHandling.strategy: 'retry'` it
+     * is the last attempt's run. Read by the `subflow` and `map` nodes, which
+     * pass each child a context of its own.
+     */
+    runStartedFor(context: AutomationContext): string | undefined {
+        return this.runsStartedByContext.get(context);
     }
 
     /**
@@ -8370,6 +8405,7 @@ export class AutomationEngine implements IAutomationService {
         const runId = this.nextRunId();
         const startedAt = new Date().toISOString();
         const steps: StepLogEntry[] = [];
+        this.noteRunStarted(context, runId);
 
         // ADR-0049 / #1888 — establish the run's effective execution identity
         // from flow.runAs (a COPY, never mutating the caller's context, so the
@@ -12280,6 +12316,7 @@ export class AutomationEngine implements IAutomationService {
             isFlowEnabled: (...a) => this.isFlowEnabled(...a),
             describeDisabledFlow: (...a) => this.describeDisabledFlow(...a),
             nextRunId: (...a) => this.nextRunId(...a),
+            noteRunStarted: (...a) => this.noteRunStarted(...a),
             seedRunVariables: (...a) => this.seedRunVariables(...a),
             resolveRunContext: (...a) => this.resolveRunContext(...a),
             evaluateCondition: (...a) => this.evaluateCondition(...a),

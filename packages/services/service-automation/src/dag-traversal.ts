@@ -121,6 +121,19 @@ export function runUserOf(context: AutomationContext | undefined): EvalUserParse
  * nothing well-typed left is omitted, never `[]`. Total, never throwing: it
  * runs inside the step's `try`, where a throw would read as a node failure.
  */
+/**
+ * [ADR-0162 Execution item 8] The child runs a step started
+ * (`NodeExecutionResult.childRunIds`), copied onto the step: the non-empty
+ * strings only, the member omitted where none is left. Total, never throwing,
+ * for the reason {@link stepAdvisoriesOf} gives.
+ */
+function stepChildRunsOf(result: NodeExecutionResult): { childRunIds?: string[] } {
+    const raw: unknown = result.childRunIds;
+    if (!Array.isArray(raw)) return {};
+    const ids = raw.filter((id): id is string => typeof id === 'string' && id.length > 0);
+    return ids.length > 0 ? { childRunIds: ids } : {};
+}
+
 function stepAdvisoriesOf(result: NodeExecutionResult): { warnings?: string[]; droppedFields?: DroppedFieldsEvent[] } {
     const out: { warnings?: string[]; droppedFields?: DroppedFieldsEvent[] } = {};
     const rawWarnings: unknown = result.warnings;
@@ -179,6 +192,7 @@ export interface DagTraversalHost {
     readonly isFlowEnabled: AutomationEngine['isFlowEnabled'];
     readonly describeDisabledFlow: AutomationEngine['describeDisabledFlow'];
     readonly nextRunId: AutomationEngine['nextRunId'];
+    readonly noteRunStarted: AutomationEngine['noteRunStarted'];
     readonly seedRunVariables: AutomationEngine['seedRunVariables'];
     readonly resolveRunContext: AutomationEngine['resolveRunContext'];
     readonly validateNodeInputSchemas: AutomationEngine['validateNodeInputSchemas'];
@@ -496,6 +510,7 @@ export async function executeNode(
                 error: { code: 'NODE_FAILURE', message: errMsg },
                 // In the declared step-log shape only (`stepAdvisoriesOf`).
                 ...stepAdvisoriesOf(result),
+                ...stepChildRunsOf(result),
                 // #4354 — a node that failed PART WAY may still have written
                 // rows; dropping its counts would understate what the run did.
                 ...(result.metrics ? { metrics: result.metrics } : {}),
@@ -571,6 +586,7 @@ export async function executeNode(
             // (`dropEventsOf`). Both members are copied in the declared
             // step-log shape only (`stepAdvisoriesOf`).
             ...stepAdvisoriesOf(result),
+            ...stepChildRunsOf(result),
             ...(result.metrics ? { metrics: result.metrics } : {}),
         });
 
@@ -1355,7 +1371,7 @@ export function startConditionHolds(
 
 /** The body of {@link AutomationEngine.executeWithoutRetry}, moved unedited; that method's docblock is its contract. */
 export async function executeWithoutRetry(
-    this: Pick<DagTraversalHost, 'flows' | 'isFlowEnabled' | 'describeDisabledFlow' | 'nextRunId' | 'seedRunVariables' | 'resolveRunContext' | 'evaluateCondition' | 'validateNodeInputSchemas' | 'executeNode' | 'recordLog' | 'logger' | 'finishRefusedRun' | 'persistSuspendedRun' | 'flowChecksumOf' | 'renderFlowTerminalMessage' | 'flowSlotPackage'>,
+    this: Pick<DagTraversalHost, 'flows' | 'isFlowEnabled' | 'describeDisabledFlow' | 'nextRunId' | 'noteRunStarted' | 'seedRunVariables' | 'resolveRunContext' | 'evaluateCondition' | 'validateNodeInputSchemas' | 'executeNode' | 'recordLog' | 'logger' | 'finishRefusedRun' | 'persistSuspendedRun' | 'flowChecksumOf' | 'renderFlowTerminalMessage' | 'flowSlotPackage'>,
     flowName: string,
     context?: AutomationContext,
     dispatched?: { errorMessage: string | undefined },
@@ -1402,6 +1418,7 @@ export async function executeWithoutRetry(
     const runId = this.nextRunId();
     const startedAt = new Date().toISOString();
     const steps: StepLogEntry[] = [];
+    this.noteRunStarted(context, runId);
 
     // ADR-0049 / #1888 — establish the run's effective execution identity
     // from flow.runAs (see execute() / resolveRunContext); threaded below.

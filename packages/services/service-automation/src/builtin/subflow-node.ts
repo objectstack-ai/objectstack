@@ -123,6 +123,12 @@ export function registerSubflowNode(engine: AutomationEngine, ctx: PluginContext
       delete childContext.saveNotice;
 
       const child = await engine.execute(flowName, childContext);
+      // [ADR-0162 Execution item 8] The child run, on every exit below: the
+      // engine copies it onto this node's step (`childRunIds`).
+      // A child that ended inside the call answers no `runId`: the engine
+      // names the run it started for this context.
+      const childRunId = child.runId ?? engine.runStartedFor(childContext);
+      const childRuns = childRunId ? { childRunIds: [String(childRunId)] } : {};
 
       if (child.status === 'paused') {
         // Nested durable pause: the child's continuation is persisted under its
@@ -138,6 +144,7 @@ export function registerSubflowNode(engine: AutomationEngine, ctx: PluginContext
           suspend: true,
           correlation: `subflow:${child.runId}`,
           screen: child.screen,
+          ...childRuns,
         };
       }
       // #4354 — roll the child's totals up into this node's step. The child's
@@ -177,6 +184,7 @@ export function registerSubflowNode(engine: AutomationEngine, ctx: PluginContext
           // (`inner-refusal.ts`); `{}` for a child that met none.
           ...carriedRefusalOfResult(child),
           ...(rolled ? { metrics: rolled } : {}),
+          ...childRuns,
         };
       }
 
@@ -209,6 +217,7 @@ export function registerSubflowNode(engine: AutomationEngine, ctx: PluginContext
         success: true as const,
         output: { output: child.output ?? null },
         ...(metrics ? { metrics } : {}),
+        ...childRuns,
         // #32861 — the values the child's write steps did not store ride up
         // onto this step, so the parent's answer (`AutomationResult.droppedFields`)
         // tells the caller about a drop its delegated write met. Set by the
