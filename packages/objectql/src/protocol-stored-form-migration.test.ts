@@ -12,7 +12,10 @@
  *  - a body the projection cannot read holds the upgrade;
  *  - a base whose App declares no namespace holds it, the cause the App
  *    author's, the ensure door's refusal repeated;
- *  - an internal record form over an unlinked base is listed for removal.
+ *  - an internal record form over an unlinked base is listed for removal;
+ *  - beside a row bound to a base that ships no form of the name, the pair's
+ *    declared override is the only body the read serves, and the census
+ *    plans one move, the bound row behind it.
  *
  * The planner's every outcome on its own fixture is pinned in
  * `packages/metadata-protocol/src/protocol-stored-form-migration.test.ts`.
@@ -228,5 +231,34 @@ describe('[ADR-0159 D7] listStoredForms over the real protocol', () => {
         const plan = result.forms.find((f: any) => f.form === `${OBJECT}.form`);
         expect(plan).toMatchObject({ outcome: 'remove', object: OBJECT, address: { kind: 'base', packageId: BASE } });
         expect(result.precheck.canSwitch).toBe(true);
+    });
+
+    it('beside a row bound to a base that ships no form of the name, the read serves the pair\'s override alone, and the census plans one move with the bound row behind it (D7-d, ruling 7250977204)', async () => {
+        const { engine, protocol, snapshot } = await boot();
+        const name = `${OBJECT}.legacy`; // no package ships a form of this name
+        await storeRow(engine, name, { ...viewItem(name, OBJECT, sharing(true)), label: 'Bound to the base' }, BASE);
+        await storeRow(engine, name, {
+            ...viewItem(name, OBJECT, sharing(false)), label: 'Override in the pair', overrides: { package: BASE, basedOn: '1.2.0' },
+        }, PAIR);
+        const before = snapshot();
+        // The read today: the bound row seats the base's address, and the override is
+        // the body served there and at the pair's; the bound row's body is served nowhere.
+        const served = ((await protocol.getMetaItems({ type: 'form' })) as any).items.filter((item: any) => item?.name === name);
+        expect(served.map((item: any) => [item._packageId, item.label]).sort()).toEqual([
+            [BASE, 'Override in the pair'],
+            [PAIR, 'Override in the pair'],
+        ]);
+        // The plan: one, at the base's address. The override is the body kept, in the pair it stands in.
+        const result = await census(protocol);
+        expect(result.forms.filter((f: any) => f.form === name)).toEqual([expect.objectContaining({
+            address: { kind: 'base', packageId: BASE },
+            outcome: 'move',
+            destination: { kind: 'pair_form', base: BASE, pair: PAIR },
+            served: expect.objectContaining({ type: 'view', packageId: PAIR, overrideOf: BASE }),
+            behind: [expect.objectContaining({ type: 'view', packageId: BASE })],
+            newlyClosed: false,
+        })]);
+        expect(result.precheck.canSwitch).toBe(true);
+        expect(snapshot()).toBe(before);
     });
 });

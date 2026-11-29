@@ -18,6 +18,7 @@ import {
     planStoredForms,
     type PairFixReading,
     type ShippedForm,
+    type StoredFormAddressPlan,
     type StoredFormPlanInput,
 } from './protocol-stored-form-migration.js';
 
@@ -100,6 +101,9 @@ function input(places: StoredFormPlace[], over: Partial<StoredFormPlanInput> & {
         ...over,
     };
 }
+
+/** A plan's destination, where its outcome names one (a kept or moved form). */
+const destinationOf = (plan: StoredFormAddressPlan): unknown => ('destination' in plan ? plan.destination : undefined);
 
 const unlinkedBase = { [NAME]: [{ packageId: BASE, writable: false, form: { name: NAME, object: OBJECT } }] };
 const unlinkedContainerBase = { [`${OBJECT}.form`]: [{ packageId: BASE, writable: false, form: { name: `${OBJECT}.form`, object: OBJECT } }] };
@@ -312,6 +316,122 @@ describe('[ADR-0159 D7] planStoredForms — one outcome per form and address', (
             carries: expect.objectContaining({ slug: SLUG }),
         })]);
         expect(census.forms[0]!.behind[0]).not.toHaveProperty('packageId');
+    });
+
+    it.each([
+        ['switches the form off', () => viewFormRow(PAIR, { enabled: false, overrides: BASE }), 'move'],
+        ['carries no link', () => viewFormRow(PAIR, { enabled: null, overrides: BASE }), 'move'],
+        ['is already a stored `form` row', () => formRow(PAIR, { enabled: false, overrides: BASE }), 'keep'],
+    ] as const)('M3 (D7-d, ruling 7250977204): beside a row bound to a base that ships no form of the name, the pair\'s override is the served row at the base\'s address — it %s, the open bound row folds behind it, and nothing else moves', (_label, override, outcome) => {
+        const census = planStoredForms(input([viewFormRow(BASE, { enabled: true }), override()], {
+            ships: {},
+            pairFix: () => ({ ok: false, cause: 'administrator', refusal: 'refused' }),
+        }));
+        // One plan, at the base's address: no second address moves the bound row on its own.
+        expect(census.forms.map((f) => [f.address, f.outcome])).toEqual([[{ kind: 'base', packageId: BASE }, outcome]]);
+        const [plan] = census.forms;
+        expect(plan).toMatchObject({
+            destination: { kind: 'pair_form', base: BASE, pair: PAIR },
+            served: { packageId: PAIR, overrideOf: BASE },
+            behind: [{ packageId: BASE, link: SLUG }],
+            newlyClosed: false,
+        });
+        // The body the read does not serve today (the open bound row) lends the kept form nothing.
+        expect(plan).not.toHaveProperty('carries');
+        // The override already stands in its pair: the ensure door is not asked, so its refusal holds nothing.
+        expect(census.precheck).toMatchObject({ canSwitch: true, holds: [] });
+    });
+
+    it('M3: a withdrawal in the bound row is read today by the base\'s own layer, so the kept override carries it and nothing closes newly', () => {
+        const census = planStoredForms(input([viewFormRow(BASE, { enabled: false }), viewFormRow(PAIR, { enabled: true, overrides: BASE })], { ships: {} }));
+        expect(census.forms).toEqual([expect.objectContaining({
+            address: { kind: 'base', packageId: BASE },
+            outcome: 'move',
+            destination: { kind: 'pair_form', base: BASE, pair: PAIR },
+            carries: expect.objectContaining({ slug: SLUG, from: expect.objectContaining({ packageId: BASE }) }),
+            newlyClosed: false,
+        })]);
+    });
+
+    it('M3: every override the served pair holds at the name is read at the base with it — its `view` row folds behind its `form` row, and is not planned apart at the pair\'s own address', () => {
+        const census = planStoredForms(input([
+            viewFormRow(BASE, { enabled: true }),
+            viewFormRow(PAIR, { enabled: true, overrides: BASE }),
+            formRow(PAIR, { enabled: false, overrides: BASE }),
+        ], { ships: {} }));
+        expect(census.forms.map((f) => [f.address, f.outcome, destinationOf(f), f.served.type, f.behind.map((r) => [r.type, r.packageId])])).toEqual([
+            [{ kind: 'base', packageId: BASE }, 'keep', { kind: 'pair_form', base: BASE, pair: PAIR }, 'form', [['view', PAIR], ['view', BASE]]],
+        ]);
+    });
+
+    describe('M3, where the App\'s pair is not the per-package pair an earlier version created', () => {
+        const SUITE = 'com.acme.suite';
+        const SUITE_PAIR = 'com.acme.suite.custom';
+        // BASE is a member of the App SUITE, so its pair is the App's; PAIR, its own per-package pair, is still installed.
+        const manifests: Record<string, { type?: string; dependencies?: Record<string, string> }> = {
+            [SUITE]: { type: 'app' },
+            [BASE]: { type: 'module', dependencies: { [SUITE]: '*' } },
+            [PAIR]: {},
+        };
+        const over = {
+            ships: {},
+            installed: (id: string) => manifests[id],
+            isWritable: (pkg: string) => pkg === PAIR || pkg === SUITE_PAIR,
+            // The door would send a row bound to the base into the App's pair.
+            pairFix: (): PairFixReading => ({ ok: true, pair: SUITE_PAIR, basedOn: '1.0.0' }),
+        };
+
+        it('an override in the earlier per-package pair is the served row at the base\'s address: the bound row folds behind it, and is not a second form of the App\'s pair', () => {
+            const census = planStoredForms(input([viewFormRow(BASE, { enabled: true }), viewFormRow(PAIR, { enabled: false, overrides: BASE })], over));
+            expect(census.forms).toEqual([expect.objectContaining({
+                address: { kind: 'base', packageId: BASE },
+                outcome: 'move',
+                destination: { kind: 'pair_form', base: BASE, pair: PAIR },
+                served: expect.objectContaining({ packageId: PAIR, overrideOf: BASE }),
+                behind: [expect.objectContaining({ packageId: BASE })],
+            })]);
+        });
+
+        it('only the override the order serves at the base is read there: the App\'s pair\'s, and the earlier pair\'s stays at its own address, where the read serves it', () => {
+            const census = planStoredForms(input([
+                viewFormRow(SUITE_PAIR, { enabled: false, overrides: BASE }),
+                viewFormRow(PAIR, { enabled: true, overrides: BASE }),
+                viewFormRow(BASE, { enabled: true }),
+            ], over));
+            expect(census.forms.map((f) => [f.address, f.outcome, destinationOf(f), f.served.packageId, f.behind.map((r) => r.packageId)])).toEqual([
+                [{ kind: 'base', packageId: BASE }, 'move', { kind: 'pair_form', base: BASE, pair: SUITE_PAIR }, SUITE_PAIR, [BASE]],
+                [{ kind: 'package', packageId: PAIR }, 'move', { kind: 'pair_form', base: BASE, pair: PAIR }, PAIR, []],
+            ]);
+        });
+    });
+
+    it('S6: a row behind a removed form that is the served row at another address is not removed with it, and is not counted behind it', () => {
+        const name = `${OBJECT}.form`;
+        const ships = { [name]: [
+            { packageId: BASE, writable: false, form: { name, object: OBJECT } },
+            { packageId: OTHER, writable: false, form: { name, object: OBJECT, ...sharing(true) } },
+        ] };
+        const internal = (): StoredFormPlace => viewFormRow(BASE, { enabled: null, isDefault: true, name });
+        const census = planStoredForms(input([internal(), viewFormRow(undefined, { enabled: null, name })], {
+            ships,
+            pairFix: (base) => ({ ok: true, pair: `${base}.custom`, basedOn: '1.0.0' }),
+        }));
+        expect(census.forms.map((f) => [f.address, f.outcome])).toEqual([
+            [{ kind: 'base', packageId: BASE }, 'remove'],
+            [{ kind: 'base', packageId: OTHER }, 'move'],
+        ]);
+        const [removal, move] = census.forms;
+        // The package-less row stands over OTHER's linked form: it moves there, and no removal lists it.
+        expect(removal).toMatchObject({ served: { packageId: BASE }, behind: [] });
+        expect(removal).toHaveProperty('servedElsewhere', [expect.not.objectContaining({ packageId: expect.anything() })]);
+        expect(removal!.alsoReadAt).toEqual([expect.objectContaining({ address: { kind: 'base', packageId: OTHER }, outcome: 'move', served: true })]);
+        expect(move).toMatchObject({ destination: { kind: 'pair_override', base: OTHER, pair: `${OTHER}.custom` } });
+        expect(move!.served).not.toHaveProperty('packageId');
+
+        // The control: with no other address to serve it, the row behind goes with the removal.
+        const alone = planStoredForms(input([internal(), viewFormRow(undefined, { enabled: null, name })], { ships: { [name]: [ships[name]![0]!] } }));
+        expect(alone.forms).toEqual([expect.objectContaining({ outcome: 'remove', behind: [expect.objectContaining({ form: name })] })]);
+        expect(alone.forms[0]).not.toHaveProperty('servedElsewhere');
     });
 
     it('remove (ruling 7250977204, ruling 3): an internal record form bound to a package that ships no form of the name is removed, and needs no destination', () => {

@@ -33,12 +33,16 @@
  * package, the environment's own address. Each row is read at the one address
  * its binding names ({@link bindingOf}): a pair's declared override at its
  * base, a row bound to a package at that package, a package-less row at every
- * address of the name. The rows at an address are taken in the served-row
- * order (`orderedFormRowsAt`, the order the read serves): the first is the
- * served row; the form rows behind it fold into it, and a row behind that
- * holds no form at the name (a list) is left as stored (ruling 3). A plan
- * names every row of it another address reads too, with that address's
- * outcome (`alsoReadAt`).
+ * address of the name. A pair's declared override of a base that ships no
+ * form of the name is read at the pair's own address, unless a stored row of
+ * the name is bound to that base: the read then serves the override at the
+ * base's address, ahead of the bound row, which it serves nowhere, so the
+ * override is read there ({@link pairServedAtUnshippedBase}). The rows at
+ * an address are taken in the served-row order (`orderedFormRowsAt`, the
+ * order the read serves): the first is the served row; the form rows behind
+ * it fold into it, and a row behind that holds no form at the name (a list)
+ * is left as stored (ruling 3). A plan names every row of it another address
+ * reads too, with that address's outcome (`alsoReadAt`).
  *
  * What the address gets ({@link StoredFormAddressPlan}):
  *
@@ -55,14 +59,20 @@
  *    a read-only package that ships no form of the name, or a pair's override
  *    of a base that ships none, moves into that package's pair as the pair's
  *    own `form` item, declaring no `overrides` (maintainer ruling
- *    `7250977204`, `pair_form`).
+ *    `7250977204`, `pair_form`). Where both hold one name, the override is
+ *    the served row at the base's address and the bound row folds behind it
+ *    (D7-d): one move, into the pair the override stands in.
  *  - `remove` — the served row is an internal record form (ADR-0159 D7, all
  *    three parts: a record-form slot, no `sharing.publicLink`, no
  *    `type: 'form'` action target, and not over a base form that declares a
  *    link). A deletion is per row: a row read at several addresses is removed
  *    only when it is internal at every one of them, and moves at each of them
  *    otherwise. The upgrade removes it, in the run that switches (ruling 3),
- *    with the form rows behind it. Not counted.
+ *    with the form rows behind it. A row behind that is the served row at
+ *    another address is not one of them: it is not removed with the form in
+ *    front of it, and gets what that address gives it (`servedElsewhere`;
+ *    D7-e: a row that stands over a linked base is never listed for removal).
+ *    Not counted.
  *  - `hold` — the move needs the base's pair and the pair cannot be ensured
  *    (D7-c). Counted: the upgrade does not switch. The hold names the cause,
  *    repeats the ensure door's refusal, and gives the action for its cause.
@@ -200,7 +210,12 @@ interface StoredFormAddressPlanBase {
     readonly address: StoredFormAddress;
     /** The served row: the one whose body the ceremony keeps or removes. */
     readonly served: StoredFormRowRef;
-    /** The other rows of the name at the address that hold a form, in the served-row order: they fold into the served row, or go with its removal. */
+    /**
+     * The other rows of the name at the address that hold a form, in the
+     * served-row order: they fold into the served row, or go with its removal.
+     * A removal takes no row that is the served row at another address: such
+     * a row is listed apart (`servedElsewhere`), never here.
+     */
     readonly behind: readonly StoredFormRowRef[];
     /** The rows behind that hold no form at the name (a list, or a body the projection cannot read): the ceremony leaves each as stored (ruling 3). */
     readonly untouched: readonly StoredFormRowRef[];
@@ -226,6 +241,12 @@ export type StoredFormAddressPlan =
         readonly object?: string;
         /** Whether that object declares `fieldGroups` (New and Edit follow them after the removal). */
         readonly objectHasFieldGroups: boolean;
+        /**
+         * The form rows behind the removed form that are the served row at
+         * another address. None is removed with it: each gets what that
+         * address gives it, which `alsoReadAt` names (ADR-0159 D7-e).
+         */
+        readonly servedElsewhere?: readonly StoredFormRowRef[];
     })
     | (StoredFormAddressPlanBase & {
         readonly outcome: 'hold';
@@ -418,7 +439,9 @@ type Binding =
  * declared override of a base that ships none, is read at the package it is
  * bound to (the read seats a slot for every package a stored row is bound
  * to), and is marked `unshipped`: its destination is the pair's own `form`
- * item (maintainer ruling `7250977204`).
+ * item (maintainer ruling `7250977204`). One such override is read at its
+ * base instead, where a stored row seats that address
+ * ({@link pairServedAtUnshippedBase}, applied over the name's bindings).
  */
 function bindingOf(
     place: StoredFormPlace,
@@ -435,6 +458,43 @@ function bindingOf(
     return shipsReadOnly(place.packageId, name)
         ? { kind: 'at', packageId: place.packageId }
         : { kind: 'at', packageId: place.packageId, unshipped: { base: place.packageId } };
+}
+
+/**
+ * [ADR-0159 D7-d; maintainer ruling `7250977204`] A pair's declared override
+ * of a base that ships no form of the name, where a stored row of the name
+ * is bound to that base: THE one place this case is decided. It answers the
+ * pair whose overrides are read at the base's address, or `undefined` when
+ * none is.
+ *
+ * The read seats a slot for every package a stored row is bound to
+ * (`mergePackageAwareOverlay`), and at that slot the served-row order tries
+ * the pair's declared override first, whether or not the base ships the name
+ * (`isServedOverrideRowOf` does not ask). So the override is the row served
+ * at the base's address, and the row bound to the base is served nowhere.
+ * Read at the base's address, the override is the served row there, the
+ * bound row folds behind it, and one move goes to the pair's own `form`
+ * item. Read apart, at two addresses, each row would move there, and the
+ * ceremony would serve a body the read does not serve today (D7-d).
+ *
+ * Only the pair the order serves at the base's address is read there, with
+ * every override of the base it holds at the name (a `form` row ahead of a
+ * `view` row, as the order has them). The App's pair and an earlier
+ * per-package pair can each hold one: the second pair's is not served at the
+ * base, and stays at its own pair's address, where the read serves it. With
+ * no stored row bound to the base, nothing seats its address, and every such
+ * override stays at its own pair's.
+ */
+function pairServedAtUnshippedBase(
+    places: readonly StoredFormPlace[],
+    name: string,
+    base: string,
+    installed: InstalledManifestLookup,
+): string | undefined {
+    if (!places.some((place) => place.packageId === base && place.holds.has(name))) return undefined;
+    // The served-row order at the base's address, over every stored row: the read's own order.
+    const [first] = orderedFormRowsAt(places, name, base, installed);
+    return first !== undefined && first.overrideOf === base ? first.place.packageId : undefined;
 }
 
 /**
@@ -530,6 +590,24 @@ export function planStoredForms(input: StoredFormPlanInput): StoredFormCensus {
         const holding = input.places.filter((place) => place.holds.has(name));
         const bindings = new Map<StoredFormPlace, Binding>();
         for (const place of holding) bindings.set(place, bindingOf(place, name, input, shipsReadOnly));
+        // A pair's declared override of a base that ships no form of the name
+        // is read at that base's address where a stored row seats it: the
+        // read serves the override there, ahead of the row bound to the base.
+        const overriddenUnshipped = new Set<string>();
+        for (const binding of bindings.values()) {
+            if (binding.kind === 'at' && binding.unshipped !== undefined && binding.unshipped.base !== binding.packageId) {
+                overriddenUnshipped.add(binding.unshipped.base);
+            }
+        }
+        for (const base of overriddenUnshipped) {
+            const pair = pairServedAtUnshippedBase(input.places, name, base, input.installed);
+            if (pair === undefined) continue;
+            for (const [place, binding] of bindings) {
+                if (binding.kind === 'at' && binding.packageId === pair && binding.unshipped?.base === base) {
+                    bindings.set(place, { kind: 'at', packageId: base, unshipped: { base } });
+                }
+            }
+        }
 
         // The addresses of the name. The environment's own address is the
         // name's only when no stored row of it is bound to a package: a row
@@ -564,6 +642,9 @@ export function planStoredForms(input: StoredFormPlanInput): StoredFormCensus {
             rowsAt.set(addressKey(address), rows);
             for (const row of rows) readAt.set(row.place, [...(readAt.get(row.place) ?? []), address]);
         }
+        /** Whether `place` is the served row at an address of the name other than `here`. */
+        const servedAtAnother = (place: StoredFormPlace, here: StoredFormAddress): boolean =>
+            addresses.some((other) => other !== here && rowsAt.get(addressKey(other))?.[0]?.place === place);
 
         const plansOfName: { plan: StoredFormAddressPlan; rows: readonly OrderedFormRow[] }[] = [];
         for (const address of addresses) {
@@ -592,19 +673,22 @@ export function planStoredForms(input: StoredFormPlanInput): StoredFormCensus {
             // A row bound to a package that ships no form of the name moves
             // into that package's pair as the pair's own `form` item, declaring
             // no `overrides` (maintainer ruling 7250977204, ADR-0146's precedent).
+            // A pair's override read at such a base already stands in its pair.
             const firstBinding = bindings.get(first!.place);
             const unshipped = firstBinding?.kind === 'at' ? firstBinding.unshipped : undefined;
-            const destination: DestinationReading = ownOverride
-                ? keptDestination(address, first!)
-                : unshipped !== undefined
-                    ? pairFormDestination(address, unshipped.base, input)
+            const standsIn = unshipped !== undefined && first!.overrideOf !== undefined ? first!.place.packageId : undefined;
+            const destination: DestinationReading = unshipped !== undefined
+                ? pairFormDestination(address, unshipped.base, input, standsIn)
+                : ownOverride
+                    ? keptDestination(address, first!)
                     : destinationOf(address, input);
             const atDestination = first!.place.type === 'form' && (
-                address.kind === 'base'
-                    ? first!.overrideOf === address.packageId
-                    : address.kind === 'package'
-                        ? first!.place.packageId === address.packageId
-                        : first!.place.packageId === undefined);
+                standsIn !== undefined
+                    || (address.kind === 'base'
+                        ? first!.overrideOf === address.packageId
+                        : address.kind === 'package'
+                            ? first!.place.packageId === address.packageId
+                            : first!.place.packageId === undefined));
 
             if (!atDestination) {
                 const internal = isInternal(first!, name, address, input, shipped);
@@ -620,11 +704,18 @@ export function planStoredForms(input: StoredFormPlanInput): StoredFormCensus {
                     && (readAt.get(first!.place) ?? [address]).every((a) => isInternal(first!, name, a, input, shipped));
                 if (removable) {
                     const object = typeof body.object === 'string' && body.object !== '' ? body.object : undefined;
+                    // A row behind that is the served row at another address
+                    // is not removed with this form: it gets what that address
+                    // gives it, and a row that stands over a linked base there
+                    // is never listed for removal (D7-e).
+                    const elsewhere = formRows.filter((row) => servedAtAnother(row.place, address));
                     push({
                         ...base,
+                        behind: formRows.filter((row) => !elsewhere.includes(row)).map((row) => rowRef(row, name)),
                         outcome: 'remove',
                         ...(object !== undefined ? { object } : {}),
                         objectHasFieldGroups: object !== undefined && input.objectHasFieldGroups(object),
+                        ...(elsewhere.length > 0 ? { servedElsewhere: elsewhere.map((row) => rowRef(row, name)) } : {}),
                     });
                     continue;
                 }
@@ -721,9 +812,16 @@ function destinationOf(address: StoredFormAddress, input: Pick<StoredFormPlanInp
  * to a package that ships no form of the name: a row bound to the read-only
  * package needs that package's pair ensured (the ensure-door hold applies
  * when it cannot be); a pair's override of a base that ships none already
- * stands in the pair.
+ * stands in the pair, at the pair's own address or (`ownPair`) read at its
+ * base's, and the door is not asked.
  */
-function pairFormDestination(address: StoredFormAddress, base: string, input: Pick<StoredFormPlanInput, 'pairFix'>): DestinationReading {
+function pairFormDestination(
+    address: StoredFormAddress,
+    base: string,
+    input: Pick<StoredFormPlanInput, 'pairFix'>,
+    ownPair?: string,
+): DestinationReading {
+    if (ownPair !== undefined) return { kind: 'pair_form', base, pair: ownPair };
     if (address.kind === 'package') return { kind: 'pair_form', base, pair: address.packageId };
     const fix = input.pairFix(base);
     if (!fix.ok) return holdOf(fix);

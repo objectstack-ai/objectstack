@@ -91,6 +91,10 @@ function storedFormPlanSentence(plan: StoredFormAddressPlan): string {
     case 'remove':
       return `will be removed: ${storedFormRowText(plan.served)} is an internal record form (no public link, no action opens it)`
         + (plan.behind.length > 0 ? `, with the ${plan.behind.length} form row(s) behind it` : '')
+        // A row behind that another address serves is not part of the removal (ADR-0159 D7-e).
+        + (plan.servedElsewhere !== undefined && plan.servedElsewhere.length > 0
+          ? `; not removed with it, because another address serves it: ${plan.servedElsewhere.map(storedFormRowText).join('; ')}`
+          : '')
         + (plan.object !== undefined
           ? `. New and Edit of '${plan.object}' follow its field groups, ${plan.objectHasFieldGroups ? 'which it declares' : 'and it declares none'}`
           : '');
@@ -297,7 +301,8 @@ export default class MigrateStoredForms extends Command {
     if (precheck.canSwitch) {
       printSuccess(`The upgrade can switch: no stored row holds it ${chalk.dim(`(${timer.display()})`)}`);
     } else {
-      printWarning(`The upgrade would not switch: ${precheck.holds.length} row(s) hold it. Remove each cause above on this release, then run the upgrade again.`);
+      // Each hold prints the action for its own cause; not every cause can be removed on this release (ADR-0159 D7-c).
+      printWarning(`The upgrade would not switch: ${precheck.holds.length} row(s) hold it. Each is listed above with the action for its cause.`);
     }
     return 0;
   }

@@ -355,6 +355,7 @@ export type {
     StoredFormCarriedWithdrawal,
     StoredFormCensus,
     StoredFormDestination,
+    StoredFormDraft,
     StoredFormElsewhere,
     StoredFormHold,
     StoredFormHoldCause,
