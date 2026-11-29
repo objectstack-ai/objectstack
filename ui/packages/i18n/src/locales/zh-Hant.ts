@@ -4891,6 +4891,35 @@ const zhHant = {
       remove: '移除評價',
       saveFailed: '評價未能儲存，請重試。',
     },
+    // Keep an answer: a saved question, the member's view, or a report /
+    // dashboard widget draft (nothing is published from the chat).
+    answerSave: {
+      open: '儲存此回答',
+      saveQuestion: '儲存問題',
+      saveView: '儲存為我的檢視',
+      saveReport: '儲存為報表草稿',
+      saveWidget: '新增為儀表板元件草稿',
+      draftsNote: '報表和儀表板元件以草稿形式儲存，不會從對話中釋出任何內容。',
+      savedQuestion: '問題已儲存，可在"已儲存的問題"中找到。',
+      savedView: '已儲存為你的檢視"{{label}}"。',
+      savedReport: '報表草稿已儲存（{{names}}），尚未釋出。',
+      savedWidget: '儀表板元件草稿已儲存（{{names}}），尚未釋出。',
+      refusedManageMetadata: '儲存報表和儀表板草稿需要管理中繼資料的權限。',
+      failed: '無法儲存此回答，請重試。',
+    },
+    // The composer's Saved questions side panel: run again, delete.
+    savedQuestions: {
+      title: '已儲存的問題',
+      description: '你從回答中儲存的問題。執行即可看到最新結果。',
+      loading: '正在載入已儲存的問題…',
+      loadFailed: '無法載入已儲存的問題。',
+      empty: '還沒有已儲存的問題。可以從回答中儲存一個。',
+      run: '執行',
+      delete: '刪除',
+      deleteFailed: '無法刪除該問題，請重試。',
+      noQuery: '該問題儲存時沒有查詢，無法再次執行。',
+      runFailed: '無法再次執行該問題，請重試。',
+    },
     // The drafts an ask turn saved, with their verdicts and Studio review links.
     draftReview: {
       title: '本輪儲存的草稿',
