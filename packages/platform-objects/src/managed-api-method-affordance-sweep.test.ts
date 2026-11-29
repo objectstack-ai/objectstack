@@ -346,6 +346,8 @@ describe('#7934 — code-shipped managed objects declare only apiMethods their o
         .map((f) => `${SCAFFOLDING_TEMPLATES_DIR}${t}/src/objects/${f}`);
     });
     expect([...templates].sort()).toEqual([...listed].sort());
+    // The template object a path list once missed, named so a regression to one is red here.
+    expect(templates).toContain('packages/create-objectstack/src/templates/blank/src/objects/article.object.ts');
     // And the filter removes nothing outside the directory.
     expect(walked.length - sweptFiles().length).toBe(templates.length);
   });
