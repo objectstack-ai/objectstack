@@ -37,7 +37,8 @@ const split = splitFor('markdown');
  * The fingerprint of `source()` under `embedding`, per resolved strategy.
  * `whole`, `recursive` and no split stand as they did under one global split
  * version; `markdown` is at its version 2 (a heading with no body is a
- * passage of its own), and {@link MARKDOWN_V1} is the value it moved from.
+ * passage of its own, and a section that fits the bounds is one passage
+ * whatever `minChars` is), and {@link MARKDOWN_V1} is the value it moved from.
  */
 const PINNED = {
   whole: 'fp1:02171c5bcf94ff5d951de321a1a7206b059e684e094d329c9674309d7e472ce3',
