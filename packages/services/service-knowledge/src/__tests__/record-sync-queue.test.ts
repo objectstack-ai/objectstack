@@ -678,7 +678,7 @@ describe('record sync through the queue — batches (#38413)', () => {
 
   it('a poisoned record in a batch dead-letters alone; its neighbours are indexed', async () => {
     const t = await boot();
-    const write = t.adapter.upsert.getMockImplementation()!;
+    const write = vi.mocked(t.adapter.upsert).getMockImplementation()!;
     vi.mocked(t.adapter.upsert).mockImplementation(async (batch, ctx) => {
       if (batch.some((doc) => doc.content.includes('POISON'))) throw new Error('the embedding provider refused one input');
       return write(batch, ctx);
