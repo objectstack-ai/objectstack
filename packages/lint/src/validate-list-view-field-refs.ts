@@ -506,6 +506,7 @@ import {
   BOOLEAN_VALUE_TYPES,
   FieldType,
   REFERENCE_VALUE_TYPES,
+  STRUCTURED_JSON_TYPES,
   classifyDottedFilterHead,
   isAggregateCompatibleWithFieldType,
   isMultiValueField,
@@ -1471,6 +1472,20 @@ export function validateListViewFieldRefs(
     const { type, multiple } = verdict.meta;
     const multi = isMultiValueField({ type, multiple } as never);
     if (!multi && KANBAN_CATEGORICAL_TYPES.has(type)) return;
+    // The grid remedy is offered only where it holds. A list view `grouping`
+    // compiles to the group-header query the grid sends to `engine.aggregate`,
+    // which refuses a `groupBy` over a multi-value or structured-JSON field
+    // (`assertGroupByNamesNoJsonStoredField`) and over a virtual `formula`
+    // field (`assertGroupByTargetsAreStored`), `400 INVALID_FIELD`. Those three
+    // classes, read from the same spec predicates, get a grid column instead.
+    const ungroupable = multi
+      ? 'a multi-valued field'
+      : STRUCTURED_JSON_TYPES.has(type)
+        ? 'a JSON-stored field'
+        : isVirtualSearchField({ type } as never) ? 'a field computed on read' : null;
+    const gridRemedy = ungroupable === null
+      ? `show "${groupBy}" as a grid grouping`
+      : `show "${groupBy}" as a grid column (a list cannot be grouped by ${ungroupable})`;
     findings.push({
       severity: 'warning',
       rule: LIST_VIEW_KANBAN_GROUP_FIELD_UNCATEGORICAL,
@@ -1482,8 +1497,7 @@ export function validateListViewFieldRefs(
         : `"${object}.${groupBy}" is a \`${type}\` field: the board draws a lane per distinct value on its loaded ` +
           'cards, none for a value no card holds, and none on an empty list',
       hint:
-        `Group the board by a single-valued \`select\` (one lane per option), a boolean or a lookup, or show ` +
-        `"${groupBy}" as a grid grouping`,
+        `Group the board by a single-valued \`select\` (one lane per option), a boolean or a lookup, or ${gridRemedy}`,
     });
   };
 
