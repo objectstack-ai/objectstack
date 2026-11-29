@@ -1676,7 +1676,7 @@ export function enqueueFrontSizeLift({ verdict = null, headSha = null, comment =
   if (typeof signatureOf !== 'function') return { lifts: false, way: null, reading: `${earlier}; the approval_comment's lines were not judged for a seat signature` };
   // Every line is read, not only the first: a signature lower down is a seat's record all the same (header).
   const seat = String(c.body ?? '').split(/\r?\n/u).map((line) => signatureOf(line)).find(Boolean) ?? null;
-  if (seat) return { lifts: false, way: null, reading: `${earlier}; the approval_comment by ${author} holds the seat signature ${seat.lane}#${seat.seat} · ${seat.account} — a seat's comment is no carried approval` };
+  if (seat) return { lifts: false, way: null, reading: `${earlier}; the approval_comment by ${author} holds the seat signature ${seatOf(seat)} — a seat's comment is no carried approval` };
   const tokens = String(c.body ?? '').match(/\b[0-9a-f]{7,40}\b/giu) ?? [];
   const carries = head !== '' && tokens.some((tok) => tok.length >= CARRIED_HEAD_MIN_CHARS && head.startsWith(tok.toLowerCase()));
   if (!carries) return { lifts: false, way: null, reading: `${earlier}; the approval_comment by ${author} names no prefix of the current head` };
@@ -1704,11 +1704,15 @@ export const DEQUEUE_FAILED_ROLLUPS = Object.freeze(['FAILURE', 'ERROR']);
 export const MAX_DEQUEUE_REASON_BYTES = 1000;
 
 const entryOf = (c) => (c.queue?.entries ?? []).find((e) => e.number === c.number) ?? null;
-const seatOf = (sig) => `${sig.lane}#${sig.seat} · ${sig.account}`;
+/** A signature reading's seat and account as text; `seat` is the reader's seat mark — a number (`#N`) or `@account`. */
+function seatOf(sig) {
+  return `${sig.lane}${typeof sig.seat === 'string' ? sig.seat : `#${sig.seat}`} · ${sig.account}`;
+}
 
 /**
- * Is `signature` (a `readSignatureLine` reading) the pull's landing seat — the same lane, seat number and account
- * as `landing`, the reading of the pull body's signed trailer — under `session`? The `seat-asks` proof (header). Pure.
+ * Is `signature` (a `readSignatureLine` reading) the pull's landing seat — the same lane, seat mark (the number, or
+ * `@account` for a seat named by its account: the two never match each other) and account as `landing`, the
+ * reading of the pull body's signed trailer — under `session`? The `seat-asks` proof (header). Pure.
  */
 export function signedByLandingSeat(signature, landing, session) {
   return Boolean(signature && landing) && signature.session === session && signature.lane === landing.lane && signature.seat === landing.seat && signature.account === landing.account;
@@ -2243,14 +2247,15 @@ const publishes = (c) => c.to === ADVISORY_PUBLISHED_STATE;
 export const ADVISORY_NOTE_STAMP_SHAPE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 
 /**
- * A seat signature line in ANY lane — `LANE#N · ACCOUNT · SESSION`, the lane any word without a space. A superset of
+ * A seat signature line in ANY lane — `LANE#N · ACCOUNT · SESSION`, or `LANE@ACCOUNT` as its seat (the second
+ * accepted seat mark), the lane any word without a space. A superset of
  * `SEAT_SIGNATURE_LINE` (`check-half-states.mjs`): every line that check accepts, this one does too
  * (`validate.mjs --self-test` pins it). Looser on purpose: retiring a lane word from that list would let notes already
  * signed under it pass a fence that read the live list, so lane words are only ever added there, and this shape does
  * not depend on them. Public text carries no signature line (the rewrite's contract), so the extra reach refuses no
  * legitimate publish.
  */
-export const ADVISORY_SEAT_SIGNATURE_SHAPE = /^\S+#[1-9][0-9]* · [A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38} · session_[A-Za-z0-9]{6,}$/u;
+export const ADVISORY_SEAT_SIGNATURE_SHAPE = /^\S+(?:#[1-9][0-9]*|@[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}) · [A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38} · session_[A-Za-z0-9]{6,}$/u;
 
 /**
  * How many seat signature lines `description` carries (header: "The rows that write a security advisory", the
