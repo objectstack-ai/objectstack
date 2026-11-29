@@ -183,6 +183,10 @@ describe('ADR-0162 D5 — an abandoned approval never writes a closed value on i
     }
     logger = recordingLogger();
     svc = new ApprovalService({ engine: engine as any, logger });
+    // [#37766 slice B] The host runs the plugin's sweeps, as one with a `job`
+    // service does: an approval on a closing object does not open on a host
+    // that runs none (ADR-0162 item 7), which is not what this file pins.
+    svc.noteSweepClockScheduled();
     automation = new AutomationEngine(silent, new InMemorySuspendedRunStore());
     installBuiltinNodes(automation, { logger: silent, getService() { throw new Error('none'); } } as any);
     registerApprovalNode(automation as any, svc, silent);
@@ -426,8 +430,21 @@ describe('ADR-0162 D5 — an abandoned approval never writes a closed value on i
   // and the earlier step's `approved` stays on the field: the shape of an
   // approval its opening check did not judge (ADR-0162 Execution item 7).
   describe("an earlier step's outcome on the field: the approval wrote it, so the field goes down the order", () => {
+    // [#37766 slice B] The check would refuse this approval at its first
+    // request (the field declares no `pending`). An approval it did not judge
+    // is one opened before the object declared `closedStates`: the request
+    // opens on the object as it stood, and the declaration comes after.
+    const NO_PENDING = OBJECTS.find((o) => o.name === 'doc_no_pending')!;
+    const submitBeforeDeclared = async (...args: Parameters<typeof submit>) => {
+      const { closedStates: _later, ...undeclared } = NO_PENDING as typeof NO_PENDING & { closedStates?: unknown };
+      engine.registry.registerObject(undeclared as any, 'approvals-test', 'approvals-test');
+      try { return await submit(...args); } finally {
+        engine.registry.registerObject(NO_PENDING as any, 'approvals-test', 'approvals-test');
+      }
+    };
+
     it('that step in the same run', async () => {
-      const { id, request } = await submit('doc_no_pending', { atSubmit: 'approved', flow: 'two' });
+      const { id, request } = await submitBeforeDeclared('doc_no_pending', { atSubmit: 'approved', flow: 'two' });
       await approve(request, 'u_mgr');
       expect(await statusOf('doc_no_pending', id)).toBe('approved');
       const second = await pendingOn(id);
@@ -436,7 +453,7 @@ describe('ADR-0162 D5 — an abandoned approval never writes a closed value on i
     });
 
     it('that step in a child run', async () => {
-      const { id, request } = await submit('doc_no_pending', { atSubmit: 'draft', flow: 'child_first' });
+      const { id, request } = await submitBeforeDeclared('doc_no_pending', { atSubmit: 'draft', flow: 'child_first' });
       await approve(request, 'u_mgr');
       expect(await statusOf('doc_no_pending', id)).toBe('approved');
       const second = await pendingOn(id);
@@ -446,7 +463,7 @@ describe('ADR-0162 D5 — an abandoned approval never writes a closed value on i
     });
 
     it('that step in the parent of the run whose request is abandoned', async () => {
-      const { id, request } = await submit('doc_no_pending', { atSubmit: 'draft', flow: 'parent_first' });
+      const { id, request } = await submitBeforeDeclared('doc_no_pending', { atSubmit: 'draft', flow: 'parent_first' });
       await approve(request, 'u_mgr');
       expect(await statusOf('doc_no_pending', id)).toBe('approved');
       const second = await pendingOn(id);

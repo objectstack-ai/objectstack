@@ -1,5 +1,5 @@
 ---
-'@objectstack/plugin-approvals': minor
+'@objectstack/plugin-approvals': patch
 ---
 
 feat(approvals): an approval that cannot show itself in progress on a field its object closes on does not open (ADR-0162 Execution item 7, the check)
