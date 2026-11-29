@@ -6207,8 +6207,10 @@ export function selfTest({ tier = 'full' } = {}) {
   t('⭐ a key added to ChartAxisSchema derives BOTH chart normalizer pins, and a describe() inside it neither',
     (() => {
       const row = ksRow('ChartAxisSchema');
-      const io = fkIo(ksSchemaSrc(row, '  field: z.string(),\n  title: z.string(),\n  ticks: z.number(),'), ksSchemaSrc(row, '  field: z.string(),\n  title: z.string(),'));
-      const quiet = fkIo(ksSchemaSrc(row, "  field: z.string(),\n  title: z.string().describe('t'),"), ksSchemaSrc(row, '  field: z.string(),\n  title: z.string(),'));
+      // The rows declared beside it in chart.zod.ts (the chart type and aggregate enums) unchanged on both sides.
+      const sib = ksSiblings(row.path, row);
+      const io = fkIo(sib + ksSchemaSrc(row, '  field: z.string(),\n  title: z.string(),\n  ticks: z.number(),'), sib + ksSchemaSrc(row, '  field: z.string(),\n  title: z.string(),'));
+      const quiet = fkIo(sib + ksSchemaSrc(row, "  field: z.string(),\n  title: z.string().describe('t'),"), sib + ksSchemaSrc(row, '  field: z.string(),\n  title: z.string(),'));
       return ksFired(row.path, io).join() === 'chart-axis-key-set,chart-axis-presentation-key-set' && ksFired(row.path, quiet).length === 0;
     })());
   const INDEX_PIN = maskComments(readFileSync(nodePath.join(ROOT, 'ui/packages/app-shell/src/views/metadata-admin/EmbeddedItemEditor.indexFallback.test.tsx'), 'utf8'));
@@ -6262,7 +6264,12 @@ export function selfTest({ tier = 'full' } = {}) {
     const app = (base) => ksTypeSrc(ksRow('app'), '  name: z.string(),')
       + ksSchemaSrc(DOC_NAV, docSpreads ? '  type: z.string(),\n  ...BaseNavItemSchema.shape,' : '  type: z.string(),')
       + ksSchemaSrc(BASE_NAV, base);
-    return fkIo(app('  id: z.string(),\n  label: z.string(),'), app('  id: z.string(),'));
+    // Every other declaring file as `ksWorld` renders it, so a pin reading a spreader elsewhere reads that file.
+    const w = ksWorld(SPREADS_NOW);
+    return {
+      readHead: (p) => (p === DOC_NAV.path ? app('  id: z.string(),\n  label: z.string(),') : w.readHead(p)),
+      readBase: (p) => (p === DOC_NAV.path ? app('  id: z.string(),') : w.readBase(p)),
+    };
   };
   t('⭐ a key added to BaseNavItemSchema derives the doc nav pin once the doc arm spreads it, read from the arm\'s own members',
     ksFired(DOC_NAV.path, navWorld(true)).join() === 'nav-doc-arm-key-set');
