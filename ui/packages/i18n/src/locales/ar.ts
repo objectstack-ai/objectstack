@@ -4503,6 +4503,11 @@ const ar = {
     emptyTitle: "لا توجد مؤسسات بعد",
     emptyDescription: "أنشئ مؤسستك الأولى للبدء.",
     noMatches: "لا توجد مؤسسات تطابق بحثك.",
+    invitations: {
+      title: "دعوات معلّقة",
+      description: "تمت دعوتك للانضمام إلى هذه المؤسسات.",
+      open: "عرض الدعوة",
+    },
   },
   organization: {
     roles: {

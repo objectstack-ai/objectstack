@@ -4152,6 +4152,11 @@ const ko = {
     emptyTitle: "아직 조직이 없습니다",
     emptyDescription: "시작하려면 첫 번째 조직을 만드세요.",
     noMatches: "검색과 일치하는 조직이 없습니다.",
+    invitations: {
+      title: "대기 중인 초대",
+      description: "다음 조직에서 초대를 받았습니다.",
+      open: "초대 보기",
+    },
   },
   organization: {
     roles: {

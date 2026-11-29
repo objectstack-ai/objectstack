@@ -4236,6 +4236,11 @@ const pt = {
     emptyTitle: "Nenhuma organização ainda",
     emptyDescription: "Crie sua primeira organização para começar.",
     noMatches: "Nenhuma organização corresponde à sua pesquisa.",
+    invitations: {
+      title: "Convites pendentes",
+      description: "Você foi convidado para participar destas organizações.",
+      open: "Ver convite",
+    },
   },
   organization: {
     roles: {

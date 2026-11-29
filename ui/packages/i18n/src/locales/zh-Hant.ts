@@ -4407,6 +4407,11 @@ const zhHant = {
     emptyTitle: '尚無組織',
     emptyDescription: '建立您的第一個組織以開始使用。',
     noMatches: '沒有匹配的組織。',
+    invitations: {
+      title: '待處理的邀請',
+      description: '以下組織邀請您加入。',
+      open: '查看邀請',
+    },
   },
   organization: {
     roles: {

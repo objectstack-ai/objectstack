@@ -4153,6 +4153,11 @@ const de = {
     emptyTitle: "Noch keine Organisationen",
     emptyDescription: "Erstellen Sie Ihre erste Organisation, um loszulegen.",
     noMatches: "Keine Organisationen entsprechen Ihrer Suche.",
+    invitations: {
+      title: "Ausstehende Einladungen",
+      description: "Sie wurden eingeladen, diesen Organisationen beizutreten.",
+      open: "Einladung ansehen",
+    },
   },
   organization: {
     roles: {
