@@ -92,18 +92,18 @@ os migrate meta --from 16 --to 18 --json   # `applied` [] and no `replayedNothin
    other with the reason, and never writes a semantic change.
 2. **A green `validate` does not mean the chain has nothing left.** A
    migration-chain-only conversion (a default flip) has no tombstone, so the old
-   shape validates. Replay the range you ported, `os migrate meta --from
-   <authored-major> --to <target-major> --json`: `applied` must be `[]` and
-   `replayedNothing` absent. `--from <target-major>` names an empty range and
-   proves nothing.
+   shape validates. Replay the range you ported,
+   `os migrate meta --from <authored-major> --to <target-major> --json`:
+   `applied` must be `[]` and `replayedNothing` absent. `--from <target-major>`
+   names an empty range and proves nothing.
 3. **Stored `sys_metadata` rows are rewritten only at read**, by
    `applyConversionsToStoredItem`, and only while the installed release carries
    their conversions: 18.3 drops those retired at or below 16.x. ⛔ Before you
    move (on 18.2 or earlier for such a row) run `os migrate meta --stored`, a
    preview, then `os migrate meta --stored --apply --yes` — without `--yes` any
-   non-TTY is refused, `confirmation_required` — until `os migrate meta --stored
-   --json` exits 0. A release that dropped the conversions answers 0 whatever
-   the row holds. Never hand-edit `sys_metadata`.
+   non-TTY is refused, `confirmation_required` — until
+   `os migrate meta --stored --json` exits 0. A release that dropped the
+   conversions answers 0 whatever the row holds. Never hand-edit `sys_metadata`.
 4. **Data migrations are not metadata migrations.** The run names each
    per-deployment gate; nothing in the upgrade observes whether it ran. ⛔ Carry
    every gate it printed into the report as `pending`, by name.
