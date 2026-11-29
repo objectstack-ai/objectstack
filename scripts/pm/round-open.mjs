@@ -23,7 +23,7 @@
  * ## The readings — the rule text on `main`, pinned by the self-test (`LIFECYCLE_PHRASES`)
  *
  *   1. the seat post's NEWEST stand-down brief (`standDownBrief`: its headline, one of the measured spellings);
- *   2. the NEWEST comment after it signed by this seat (`LANE#N · ACCOUNT · SESSION`, `readSignatureLine`) — the
+ *   2. the NEWEST comment after it signed by this seat (`LANE@ACCOUNT · ACCOUNT · SESSION`, `readSignatureLine`) — the
  *      round-open marker is the one trace a running session leaves on the post, and any seat-signed comment is that
  *      session's trace, so the headline is printed, never required;
  *   3. every open `pm:dispatched` ∪ `pm:queue` card updated inside the window, on the intake or off it (a p0 or p1
@@ -108,7 +108,7 @@ export const LIFECYCLE_PATH = '.claude/skills/pm-dispatch/references/seat-lifecy
 export const LIFECYCLE_PHRASES = Object.freeze([
   '未收班活动任一未满一轮 ⇒ 自退',
   '读数一、二:最近的收班简报,与晚于它的最新开轮标记',
-  '读数三:本车道 `pm:dispatched` ∪ `pm:queue` 卡最新非本 session 同席号的 `Claim:` 评论',
+  '读数三:本车道 `pm:dispatched` ∪ `pm:queue` 卡最新非本 session 同席的 `Claim:` 评论',
   '推即认领',
   '读数四:本车道 `state=CLOSED`',
   '简报即最新事件 ⇒ 立即坐席',

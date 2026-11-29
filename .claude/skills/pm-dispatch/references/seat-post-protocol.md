@@ -4,7 +4,7 @@
 
 - 四段现值由在任座位在写侧刷新时收缩;⛔ 岗位说明 PR 不代改贴正文。
 - 标题即状态板,固定格式 `[PM seat] <座位名> — <状态>`;`label:pm:seat` 列表页即舰队状态板。
-- 多席车道每席一贴,座位名带席号后缀 `repo:X · seat N`;席 1 省略后缀,沿用现贴。
+- 座位名恒为 `LANE@ACCOUNT`,各车道同,`@` 前后无空格;一账号一车道一席一贴,席不过户。
 - 状态词表:`🟢 <github-login>` 在任、`🟢 Routine`、`⏳ vacant`、`⏸️ paused`。
 - assignee = 在任 PM 的 GitHub 账号,退场或回收时摘除;无 assignee = 空缺,与标题互校。
 - 例外:Routine 座位的 bot 通常不可 assign,以标题为准。
@@ -15,10 +15,12 @@
 - 班次叙事 ⛔ 不进贴正文:逐卡状态在卡与 PR 上必填,合计走轮次报告。
 - 存根四项:在座账号与项目 · 上任时刻 · 热文件串行队 · 指针行「姿态台账住项目」。
 - 加 `Patrol:` `Mailbox:`,可选撞墙注记(HH:MM 恢复);坐席、串行队/cron 改、撞墙、移交才刷存根。
-- 标题与说明段接卡行同写本席接的 `area:*` 与 epic,工具只读标题;接卡面变即重写,重述、接管、移席照抄。
-- 接管压缩:接任 PM 按四段模板重述新正文;旧账留上版 body revision,审计评论带版本指针。
+- 标题与说明段接卡行同写本席接的 `area:*` 与 epic,工具只读标题;接卡面变即重写,重述照抄。
+- 坐席压缩:继任会话按四段模板重述新正文;旧账留上版 body revision,审计评论带版本指针。
 - 热文件串行队收重叠检查(`area-lease.md`)排后的卡与车道章程点名的串行链,跨轮跨班次常设:文件或链 → 有序卡片清单 → 每张卡认领的区域。
-- 新增座位贴(加席)先查 `pm:seat` 索引再立贴,席号取本车道最大席号加一。
+- 新增座位贴先查 `pm:seat` 索引再立贴;离场账号的卡逐卡 `Release:` 回队。
+- 旧 `LANE#N` 记录恒可读、不重发,归其签名账号;在任贴原地改名,改名前仍签旧名。
+- 改名席先以 PR 在 `scripts/pm/seat-numbers.mjs` 落行(车道、旧号、账号),合并后才改名;首次切换实测新名不渲染成提及。
 
 ## 活性、写侧刷新与收班
 
@@ -26,15 +28,15 @@
 - 会话座位查最新产出评论的时间戳;回收 = 改正文 + 审计评论。
 - 可跑读法:本车道 `pm:dispatched` 卡按 `updated_at` 降序一搜,或读最新认领评论。
 - 写侧刷新三时刻:派发、收班、暂停或交接前;时间戳恒取自 `post-stamped.mjs`。
-- 帖与卡正文首行恒为署名 `LANE#N · ACCOUNT · SESSION`(读方亦认 `LANE@ACCOUNT`);缺即写工具拒发(`post-stamped.mjs` 头注)。
-- PR 正文末非空行署 `<!-- signed: LANE#N · ACCOUNT · SESSION -->`,整篇经 `dispatch.mjs` 的 `issue_patch`。
+- 帖与卡正文首行恒为署名 `LANE@ACCOUNT · ACCOUNT · SESSION`(读方亦认旧 `LANE#N`);缺或他号签 `LANE@X` 即写工具拒发(`post-stamped.mjs` 头注)。
+- PR 正文末非空行署 `<!-- signed: LANE@ACCOUNT · ACCOUNT · SESSION -->`,整篇经 `dispatch.mjs` 的 `issue_patch`。
 - 刷新前回执敲门;`--body` 拦截:评论晚于末次戳 ⇒ `--ack-through=ID`;空座欠账无卡号 ⇒ 拒写。
 - 耐久状态只住正文或以 App 写入;正文守中继上限 60,000 字节,超大贴由半状态巡查浮出。
 - 协议升级迁移状态或巡检发现正文不符时,当场改正文 + 审计评论。
 - Routine 座位的收尾简报也落本席座位贴,即下轮自退守卫的读数。
 - 留守写面 = 简报点名的 PR,残余定时器同界;留不了才热移交:收单注记 + 点名看护者。
 - 收单注记写评审判据、落地步骤与当前状态;看护只守落地,⛔ 评审判断不可外包。
-- 看护者默认下任座位;在跑云会话经 poke 触发器投递,⛔ 非 `SendMessage` 直投。
+- 看护者默认同车道在线兄弟席;在跑云会话经 poke 触发器投递,⛔ 非 `SendMessage` 直投。
 - 收班序列不看维护者措辞:`check-handover.mjs` 退出 0 → 刷正文与标题 → 简报最终一笔。
 - 末尾巴合并 ⇒ 贴上一条尾清注记;继任立即坐席,点名集作围栏。
 - 标题滞后是可修半状态,坐席时顺手修,⛔ 非阻塞;留守登记(谁、哪些尾巴)= 说明段一行。
@@ -47,13 +49,13 @@
 
 1. 立即停止新派发。
 2. 认领卡落地,或同笔 `Release:`+`Resume-from:`+清 assignee 交回 `pm:queue`;`needs_decision` 进决策箱。
-3. 全量枚举本车道队列、决策箱与 findings,成接任台账;等裁决的卡只挂 `needs-user-decision`。
+3. 全量枚举本车道队列、决策箱与 findings,成继承台账;等裁决的卡只挂 `needs-user-decision`。
 4. 台账义务逐条带卡号(条件型开 `pm:blocked`+`Blocked-by:`,定时型 `Restart-when:`),正文只放指针。
 5. 第 2、3 步由 `node scripts/pm/check-handover.mjs --session=ID --account=LOGIN` 核,退出 0 才写空座正文。
 6. 贴正文改 `⏳ vacant` + 台账:前任会话 ID、注销时间、队列快照、串行队、跨车道备忘。
-7. 收班简报与审计评论存档;接任指引 = `/pm-dispatch 接手` + 先读座位贴。
+7. 收班简报与审计评论存档;本账号再坐席先读座位贴。
 8. 在飞卡与留跑会话贴里点名(卡号+派发会话 ID);派出的会话离任 PM 自 `archive_session`。
-9. 关本席信箱(`mailbox-open.mjs --close N`),接任者坐席时按席重开;向维护者交最终报告。
+9. 关本席信箱(`mailbox-open.mjs --close N`),再坐席时重开;向维护者交最终报告。
 
 ## 座位 Routine 创建
 

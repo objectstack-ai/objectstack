@@ -1683,7 +1683,7 @@ export function readMailboxLine(text) {
   const toLine = MAILBOX_TO_LINE.exec(lines[toAt]);
   if (!toLine) return { state: 'refused', reason: 'the first line is not `To: <seat>` — a message names the seat it is for, then its key', line: quoteLine(lines[toAt]) };
   const to = seatKey(stripValueDecoration(toLine[1]).replace(/(?:[ \t]|\*\*|`)+$/, ''));
-  if (!to) return { state: 'refused', reason: '`To:` names no seat — spell it LANE#N, e.g. domain:ui#4; a login is not a seat', line: quoteLine(lines[toAt]) };
+  if (!to) return { state: 'refused', reason: '`To:` names no seat — spell it LANE@ACCOUNT, e.g. repo:objectstack@os-bill (an old LANE#N still reads); a login alone is not a seat', line: quoteLine(lines[toAt]) };
   const at = lines.findIndex((l, i) => i > toAt && l.trim() !== '');
   if (at < 0) return { state: 'refused', reason: 'no key line under `To:`', line: quoteLine(lines[toAt]) };
   const first = lines[at];
