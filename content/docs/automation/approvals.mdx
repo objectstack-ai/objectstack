@@ -1643,30 +1643,54 @@ or by the escalation clock, a send-back, a resubmission, a recall, and the
 continuation of a restored run), the platform reads the approval's requests on
 the record and every run of the approval: the run that carries the record and,
 through the steps that started them, every `subflow` child under it, and every
-`map` item run that holds a request of the approval. It answers one of:
+`map` item run that does not carry another record (an item that is a record has
+an approval of its own). It answers one of:
 
 - **In progress.** A request is pending or returned on the record, or a run is
   parked at a node between two steps. Nothing is written.
 - **Ended between two steps.** A run stopped on a node a step could still follow
   (it failed or was cancelled there), a failure the flow routed at the top level
-  of a run ended it, or a later step could not open. The approval is abandoned,
-  above.
-- **Cannot tell.** A run is being advanced by another process, or a run or the
-  requests cannot be read. Nothing is written.
+  of a run ended it, to an end or to a pause no step follows, or a later step
+  could not open, and no request of the approval opened after it. The approval
+  is abandoned, above.
+- **Cannot tell.** A run is being advanced by another process, the store did
+  not answer for a run, or the requests cannot be read. Nothing is written.
 - **Finished**, otherwise: every run reached an end of the flow, a refusing end
   included, stopped after the last step, or is parked at a pause no step can
   follow. The latest request's decision is written, in the name of the person
   who decided it.
 
+The platform keeps what it read on the approval's own requests, at each of these
+actions and as each request opens: which runs it read, which of them ended, and a
+failure between two steps it found in one. A run that ended is not read again,
+so a flow run history the platform trims later, as it trims every flow's history,
+does not hold the approval.
+
+Two more states cannot tell at first: a run with no history left to read, which
+the platform never read to its end (a process stopped while it was advancing
+it), and a decided request whose run is still parked at that request's own step
+(a process stopped before the run was resumed). An hour after the approval's
+marks were set, either has stopped at the step last decided. Where a later step
+could follow that step, the approval is abandoned, above, and a run still parked
+there is cancelled, so nothing resumes it; the decisions already made stay on
+their requests, and the submitter submits again. Where the step was the last,
+its decision is written, the organization's administrators are told that the
+flow did not go on after that step (the notice `approval.flow_not_continued`),
+and the run's pause is left, so that an operator can continue the flow's
+remaining nodes or cancel the run.
+
 Every decision on an approval any step of which can act on an object that
 declares `closedStates` leaves a mark on its request (`unjudged_since`), also
 where nothing is held back. The mark is cleared once the approval is judged, or
 when its next request opens. The plugin's sweeps run a reconciler that judges
-every approval whose mark still stands, oldest first, as the action would have:
-after a process that died, a run that was cancelled, or a parent run cancelled
-while its child's request was pending. Once the mark has stood for an hour, it
-also reads as stopped where it stood a run that reports paused while its pause
-is gone, and a run parked at a `subflow` or a `map` whose child run has ended.
+every approval whose mark still stands, as the action would have: after a run
+that was cancelled, a parent run cancelled while its child's request was pending,
+or a process that stopped, as above. Each sweep reads the oldest marks and the
+next page of a walk over every marked request, so that approvals that stay in
+progress do not keep the newer ones from being judged. Once the mark has stood
+for an hour, it also reads as stopped where it stood a run that reports paused
+while its pause is gone, and a run parked at a `subflow` or a `map` whose child
+run has ended or has no history left.
 Where nothing was held back it clears the mark and writes nothing. A write that
 a rule or a hook refuses is reported as above, once, and tried again on each
 sweep while the mark stands. Where the record was deleted, the reconciler clears
