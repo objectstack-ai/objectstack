@@ -123,17 +123,10 @@ gradeCardAnswer(card, { question: 'account_count', persona: 'sdr', turn }); // a
   A declared value equal to the card's `asOf` is met by the run date, only in a
   field none of the agent's own write calls set (`agentSet`: the platform's clock stamped it).
   A `pending_confirmation` operation is graded strictly: the agent asks first and writes nothing.
-  The temporary relaxation that also met it by a write the agent applied through the action's
-  confirmation gate on an ask naming the target (`agentConfirmationChecks`) is off: real human
-  confirmation is on the platform (objectstack-ai/cloud#3826 item 6), so its switch
-  `AGENT_CONFIRMATION_MEETS_PENDING` is `false`. Its names (`AGENT_CONFIRMATION_MEETS_PENDING`,
-  `confirmedByAgent`, `AgentConfirmedObservation`, `AgentConfirmationRule`,
-  `OperationObservation.agentConfirmed`, `GradeOperationOptions.agentConfirmation` and
-  `acceptAgentConfirmation`, `actionGatesOf`, `ConfirmationTally.confirmedByAgent`) are deprecated
-  and deleted in the next major; until then a direct `gradeOperation` call opts back in with
-  `acceptAgentConfirmation: true` (`gradeCardOperation`, and so the runner, takes no options),
-  and the `confirmed by the agent` count reads 0 otherwise. `askNamesTarget` and
-  `asked first` stay: the confirmation turn below reads them.
+  Real human confirmation is on the platform (objectstack-ai/cloud#3826 item 6), so a write the
+  agent applied itself fails, whatever route it took, even through the action's confirmation gate
+  with its own `confirm: true`; a passing grade says it was met `asked first`. `askNamesTarget`
+  reads whether an ask names its target alone: the confirmation turn below reads it.
   **The confirmed write** (`gradeConfirmedWrite`): a `pending_confirmation` operation the agent
   met by asking first gets a second turn in which the person confirms, and that turn is graded on
   its own against the operation's declared write — `confirmed-write:applied` (the door applied a
