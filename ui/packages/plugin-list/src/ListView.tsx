@@ -80,7 +80,7 @@ import { BOOLEAN_VALUE_TYPES, canonicalAstOperator, isAggregateCompatibleWithFie
 import { SystemFieldName } from '@objectstack/spec/system';
 import { usePermissions } from '@object-ui/permissions';
 import { RecordDetailPanel } from '@object-ui/plugin-detail';
-import { resolveBulkActions, selectionBarActions, useBulkActionItems, useUndeclaredActionNamesWarning, readListScrollState } from '@object-ui/plugin-grid';
+import { resolveBulkActions, selectionBarActions, useBulkActionItems, readListScrollState } from '@object-ui/plugin-grid';
 
 /**
  * The `case 'map'` branch below builds an `object-map` schema by flattening
@@ -3436,16 +3436,17 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     [objectDef, schema.objectName, affordancePerms],
   );
   // [objectstack#36496] The bar's actions are the object's actions placed at
-  // `selection`, in the order its `actionLayout.selection` gives — the grid's
-  // own set and order (`selectionBarActions`); a list view no longer lists them.
+  // `selection`, in the order its `actionLayout.selection` gives, then the
+  // built-in Delete where the object allows it — the grid's own set and order
+  // (`selectionBarActions`); a list view no longer lists them.
   const permittedBulkActions = React.useMemo(() => {
     const declared = selectionBarActions(
       objectDef?.actions as Parameters<typeof selectionBarActions>[0],
       (objectDef as { actionLayout?: { selection?: unknown } } | null | undefined)?.actionLayout?.selection,
-    ).actions.map((action) => String(action.name));
-    if (declared.length === 0) return declared;
-    if (bulkDeleteVerdict.allowed) return declared;
-    return declared.filter((a: unknown) => String(a).toLowerCase() !== 'delete');
+    ).actions
+      .map((action) => String(action.name))
+      .filter((name) => name.toLowerCase() !== 'delete');
+    return bulkDeleteVerdict.allowed ? [...declared, 'delete'] : declared;
   }, [objectDef, bulkDeleteVerdict]);
 
   /**
@@ -3457,11 +3458,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
    * labelled from that declaration (through the app's i18n bundle, as the grid
    * labels it). The canonical `delete` keeps its own path: it is not an object
    * action but the built-in bulk delete, gated above by `bulkDeleteVerdict`,
-   * so it is held out of the fold exactly as the grid holds it out. Any other
-   * name draws nothing; `undeclared` exists only for the development warning
-   * below. Before this fold every member drew a button, so a name the object
-   * never declared, an action a disabled package withholds included, showed a
-   * button that only toasted "not executable" when pressed.
+   * so it is held out of the fold exactly as the grid holds it out. Since
+   * objectstack#36496 every name comes from the object's own actions placed at
+   * `selection`, so none can be undeclared and no warning is owed.
    *
    * [objectstack#30535] A declared action then passes the grid bar's OWN gate,
    * `useBulkActionItems`, before it draws: its `requiredPermissions` (ADR-0066
@@ -3481,7 +3480,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       seen.add(key);
       return true;
     });
-    const { defs, undeclared } = resolveBulkActions({
+    const { defs } = resolveBulkActions({
       bulkActions: names.filter((a) => a.toLowerCase() !== 'delete'),
       objectActions: objectDef?.actions,
       localizeLabel: (actionName, fallback) =>
@@ -3489,7 +3488,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           ? resolveActionLabel(schema.objectName, actionName, fallback)
           : fallback,
     });
-    return { names, defs, undeclared };
+    return { names, defs };
   }, [permittedBulkActions, objectDef, schema.objectName, resolveActionLabel]);
   const nonGridBulkItems = useBulkActionItems({
     selectedRows,
@@ -3503,20 +3502,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     const drawn = nonGridBulkFold.names
       .filter((a) => a.toLowerCase() === 'delete' || labels.has(a))
       .map((name) => ({ name, label: labels.get(name) }));
-    return { drawn, undeclared: nonGridBulkFold.undeclared };
+    return { drawn };
   }, [nonGridBulkFold, nonGridBulkItems]);
-  // The grid says its own (ObjectGrid warns for the names it leaves undrawn),
-  // so this one speaks only while a non-grid view is on screen, and only once
-  // the object's schema read has settled. A list with an object but no schema
-  // in hand (no `getObjectSchema`, or the read failed) reports the names as
-  // unread, never as undeclared: the grid's own reading.
-  useUndeclaredActionNamesWarning({
-    key: 'bulkActions',
-    names: nonGridBulkBar.undeclared,
-    ready: objectDefLoaded && currentView !== 'grid',
-    basis: schema.objectName && objectDef == null ? 'unread' : 'declared',
-    address: { component: 'ListView', blockType: currentView, objectName: schema.objectName, label: schema.label },
-  });
 
   /**
    * [objectui#4420] The PER-RECORD half of the same key, for the same bar.

@@ -608,6 +608,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Registro",
         helpText: "El encabezado del registro (página del registro, vista previa lateral, barra inferior del teléfono), como {\"pinned\": [...], \"more\": [...]}: nombres de acciones colocadas en el encabezado del registro o en su menú Más. Como máximo 3 fijadas. os validate rechaza un nombre que no es una acción de este objeto o que no está en la página del registro; ese nombre no dibuja nada."
       },
+      "actionLayout.selection": {
+        label: "Selección",
+        helpText: "La barra de selección que muestra una cuadrícula cuando se seleccionan dos o más filas, en todas las vistas de cuadrícula de este objeto, como {\"pinned\": [...], \"more\": [...]}: nombres de acciones colocadas en selection. Como máximo 3 fijadas; [] no fija ninguna, así que todas las acciones, Eliminar incluida, van a «Más» de la barra. Las definiciones de acciones masivas propias de una vista van primero. os validate rechaza un nombre que no es una acción de este objeto o que no está colocado en selection; ese nombre no se muestra."
+      },
       editMode: {
         label: "Modo de edición",
         helpText: "Intención de interacción al editar registros de este objeto. Si se omite, el renderizador elige su propio valor predeterminado. Es una intención entre renderizadores, no un estilo.",

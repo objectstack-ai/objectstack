@@ -3066,8 +3066,14 @@ export interface NamedListView {
   /** Row action identifiers */
   rowActions?: string[];
 
-  /** Bulk action identifiers */
-  bulkActions?: string[];
+  /**
+   * @deprecated RETIRED in protocol 19 (objectstack#36496) — a list view no
+   * longer lists the actions a selection offers: an action placed at
+   * `selection` is drawn on the selection bar of every grid view of its
+   * object, in the order the object's `actionLayout.selection` gives. The spec
+   * refuses the key at parse; `os migrate meta --from 18` moves a stored list.
+   */
+  bulkActions?: never;
 
   /** Rich bulk action definitions — see BulkActionDef. */
   bulkActionDefs?: BulkActionDef[];

@@ -5024,6 +5024,13 @@ const GridOperationsSchema = lazySchema(() => strictObject({
 }));
 
 /**
+ * [#36496] The `object-grid` block's action-name list (`bulkActions` /
+ * `batchActions`), the accept set the list view's retired `bulkActions`
+ * declared, by value. One instance, so both spellings hold one def.
+ */
+const ObjectGridBulkActionNamesSchema = z.array(z.string());
+
+/**
  * `object-grid` (objectui's `ObjectGrid`; read points recorded in
  * `liveness/page.json`, row `regions`). Read points per key: `objectName`
  * (throughout), `columns`/`fields`, `filter` (lowered via `toFilterNode` to
@@ -5084,13 +5091,6 @@ const GridOperationsSchema = lazySchema(() => strictObject({
  * held at `z.unknown()` for a ruling, and takes the list view's own member by
  * reference since stage 5 — see the member.
  */
-/**
- * [#36496] The `object-grid` block's action-name list (`bulkActions` /
- * `batchActions`), the accept set the list view's retired `bulkActions`
- * declared, by value.
- */
-const OBJECT_GRID_BULK_ACTION_NAMES = () => z.array(z.string()).optional();
-
 export const ObjectGridPropsSchema = lazySchema(() => strictObject({
   surface: 'this `object-grid`',
   history: objectBlockHistory('object-grid'),
@@ -5455,7 +5455,7 @@ export const ObjectGridPropsSchema = lazySchema(() => strictObject({
    * declared here by value. Whether the block keeps it is its own
    * enforce-or-remove decision.
    */
-  bulkActions: OBJECT_GRID_BULK_ACTION_NAMES()
+  bulkActions: ObjectGridBulkActionNamesSchema.optional()
     .describe('Bulk action names shown on selection; a full def goes on `bulkActionDefs`'),
   /**
    * [#21464] The alternate spelling of `bulkActions`, read FIRST
@@ -5463,7 +5463,7 @@ export const ObjectGridPropsSchema = lazySchema(() => strictObject({
    * accept set. This second spelling is typed here, not retired — retiring it
    * is its own decision.
    */
-  batchActions: OBJECT_GRID_BULK_ACTION_NAMES()
+  batchActions: ObjectGridBulkActionNamesSchema.optional()
     .describe('Alternate spelling of `bulkActions` that the renderer reads FIRST (`batchActions ?? bulkActions`) — the same action-name list. Prefer `bulkActions`'),
   /**
    * [#21445] The list view's own bulk-action def, {@link BulkActionDefSchema},

@@ -64,6 +64,22 @@ describe('validateObjectActionLayout (objectstack#36366)', () => {
     ]);
   });
 
+  it('judges the `selection` arm against `selection` placement (objectstack#36496)', () => {
+    const selectionStack = {
+      objects: [{ ...LEAD, actions: [...LEAD.actions, { name: 'mark_hot', label: 'Mark hot', locations: ['selection'] }] }],
+    };
+    const withArm = (selection: unknown) => ({
+      objects: [{ ...selectionStack.objects[0], actionLayout: { selection } }],
+    });
+    expect(rules(withArm({ pinned: ['mark_hot'] }))).toEqual([]);
+    const [finding] = validateObjectActionLayout(withArm({ pinned: ['mark_hot'], more: ['mass_assign'] }));
+    expect(finding).toMatchObject({ rule: OBJECT_ACTION_LAYOUT_NOT_PLACED, path: 'objects[0].actionLayout.selection.more[0]' });
+    expect(finding.message).toBe(
+      '"crm_lead" names "mass_assign" for the selection bar\'s 「More」 menu, and that action is not placed in the ' +
+        'selection scope (locations \'selection\'), so it draws nothing there',
+    );
+  });
+
   it('refuses an unknown name in `more` too, naming the 「More」 menu', () => {
     const [finding] = validateObjectActionLayout(stack({}, { record: { pinned: [], more: ['gone_action'] } }));
     expect(finding).toMatchObject({ rule: OBJECT_ACTION_LAYOUT_UNKNOWN, path: 'objects[0].actionLayout.record.more[0]' });

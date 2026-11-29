@@ -3236,9 +3236,8 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
           appearance: currentNamedViewConfig?.appearance ?? activeView?.appearance,
           rowActions: currentNamedViewConfig?.rowActions ?? activeView?.rowActions ?? (schema as any).rowActions,
           rowActionDefs: (activeView as any)?.rowActionDefs ?? (schema as any).rowActionDefs,
-          // [objectstack#36496] A view no longer lists bulk actions: the grid draws the
-          // object's `selection` ones. The host's own composition key still relays.
-          bulkActions: (schema as any).bulkActions,
+          // [objectstack#36496] No `bulkActions`: a list view no longer lists
+          // them, and the grid draws the object's `selection` actions.
           bulkActionDefs: currentNamedViewConfig?.bulkActionDefs ?? activeView?.bulkActionDefs,
           sharing: currentNamedViewConfig?.sharing ?? activeView?.sharing ?? (schema as any).sharing,
           addRecord: currentNamedViewConfig?.addRecord ?? activeView?.addRecord ?? (schema as any).addRecord,

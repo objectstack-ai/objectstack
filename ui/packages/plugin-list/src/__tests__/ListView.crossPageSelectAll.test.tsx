@@ -305,7 +305,6 @@ describe('ListView-hosted grid — the escalation fans out with the HOST\'s real
             schema={listSchema({
               filter: [{ field: 'status', operator: 'equals', value: 'active' }],
               sort: [{ field: 'name', order: 'asc' }],
-              bulkActions: ['delete'],
             })}
             dataSource={ds}
             onBulkDelete={onBulkDelete}

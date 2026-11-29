@@ -198,7 +198,7 @@
  *  - **`chart`** (`dataset` / `dimensions` / `values`) — those are ADR-0021
  *    dataset, dimension and measure NAMES, not fields on the bound object;
  *    `validateChartBindings` and `validateDatasetReferences` own that axis.
- *  - **`rowActions` / `bulkActions` / `columns[].action`** — action names,
+ *  - **`rowActions` / `columns[].action`** — action names,
  *    owned by `validateActionNameRefs`.
  *  - **`conditionalFormatting[].condition`** — a CEL predicate, owned by the
  *    expression rules.

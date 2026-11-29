@@ -32,10 +32,10 @@
     },
     "actionLayout": {
       "status": "live",
-      "verifiedAt": "2026-11-26",
+      "verifiedAt": "2026-11-29",
       "evidenceScope": "in-repo",
-      "evidence": "ui/packages/types/src/ui-action.ts#arrangedHeaderActions (the header reader: an arm's `pinned` actions become the header's buttons in pin order, the ones `more` names lead the overflow in that order, every other placed action follows in its default order); ui/packages/plugin-grid/src/ObjectGrid.tsx#ObjectGrid (the grid reads `actionLayout.record` and ranks its row actions with `rankRowActionDefs`); ui/packages/plugin-grid/src/components/RowActionMenu.tsx#planRowActionMenu (a row's ⋮ menu, its right-click menu and the list page selection bar's one-record actions list the ranked actions first with `orderRowMenuActions`, `pinned` then `more`, then the rest as before; the row's inline button is unchanged); ui/packages/plugin-grid/src/components/SelectionBar.tsx#planExposedEntries (the selection bar draws the first three of that order as buttons); ui/packages/app-shell/src/views/RecordDetailView.tsx#RecordDetailView (the record header reads `actionLayout.record`, staged arrangement included; the side preview and the phone's bottom bar draw the same header); ui/packages/components/src/renderers/layout/containers.tsx#PageHeaderActions (an authored `page:header` with `placedActions: true` reads the same arm); ui/packages/app-shell/src/views/objectViewPageHeader.tsx#PinnedListHeaderActions (the list header reads `actionLayout.list`, `$import` and `$export` among the actions); packages/objectql/src/registry-custom-arrangement.ts#applyCustomArrangement (only the base's paired `.custom` extension writes it, applied last, each arm it writes replaced whole; any other package's is refused at publish, os validate, os build and install); ui/packages/app-shell/src/layout/DesignModeHeaderPins.tsx#DesignModeHeaderPins (the design mode writes it)",
-      "note": "objectstack#36366: the order of the object's actions and which are buttons, per action scope (`list`, `record`): `pinned` is at most three buttons in order, `more` orders the 「More」 menu, and an action named in neither follows at the end of 「More」 in its default order. Absent (or an arm absent): the scope draws as before. An installed object is arranged through its customization package's `object_extension`.",
+      "evidence": "ui/packages/types/src/ui-action.ts#arrangedHeaderActions (the header reader: an arm's `pinned` actions become the header's buttons in pin order, the ones `more` names lead the overflow in that order, every other placed action follows in its default order); ui/packages/plugin-grid/src/ObjectGrid.tsx#ObjectGrid (the grid reads `actionLayout.record` and ranks its row actions with `rankRowActionDefs`); ui/packages/plugin-grid/src/components/RowActionMenu.tsx#planRowActionMenu (a row's ⋮ menu, its right-click menu and the list page selection bar's one-record actions list the ranked actions first with `orderRowMenuActions`, `pinned` then `more`, then the rest as before; the row's inline button is unchanged); ui/packages/plugin-grid/src/components/SelectionBar.tsx#planExposedEntries (the selection bar draws the first three of that order as buttons); ui/packages/app-shell/src/views/RecordDetailView.tsx#RecordDetailView (the record header reads `actionLayout.record`, staged arrangement included; the side preview and the phone's bottom bar draw the same header); ui/packages/components/src/renderers/layout/containers.tsx#PageHeaderActions (an authored `page:header` with `placedActions: true` reads the same arm); ui/packages/app-shell/src/views/objectViewPageHeader.tsx#PinnedListHeaderActions (the list header reads `actionLayout.list`, `$import` and `$export` among the actions); packages/objectql/src/registry-custom-arrangement.ts#applyCustomArrangement (only the base's paired `.custom` extension writes it, applied last, each arm it writes replaced whole; any other package's is refused at publish, os validate, os build and install); ui/packages/app-shell/src/layout/DesignModeHeaderPins.tsx#DesignModeHeaderPins (the design mode writes it); ui/packages/plugin-grid/src/resolveBulkActions.ts#selectionBarActions (the grid reads `actionLayout.selection`: the actions placed at `selection`, the arm's names first, `pinned` then `more`, then the rest in their default order); ui/packages/plugin-grid/src/components/SelectionBar.tsx#planPinnedEntries (the selection bar draws the arm's `pinned` actions as its buttons, everything else in its 「More」)",
+      "note": "objectstack#36366: the order of the object's actions and which are buttons, per action scope (`list`, `record`, `selection`): `pinned` is at most three buttons in order, `more` orders the 「More」 menu, and an action named in neither follows at the end of 「More」 in its default order. Absent (or an arm absent): the scope draws as before. An installed object is arranged through its customization package's `object_extension`. objectstack#36496: the `selection` scope orders the selection bar a grid shows once two or more rows are selected, on every grid view of the object.",
       "children": {
         "list": {
           "status": "live",
@@ -80,6 +80,29 @@
               "evidenceScope": "in-repo",
               "evidence": "ui/packages/types/src/ui-action.ts#arrangedHeaderActions (an unpinned action is folded into the ⋯ with `component: 'action:menu'`, the ones `more` names first in that order); ui/packages/app-shell/src/views/RecordDetailView.tsx#RecordDetailView (the record header's ⋯ draws them)",
               "note": "objectstack#36366: the order of the record header's ⋯ menu."
+            }
+          }
+        },
+        "selection": {
+          "status": "live",
+          "verifiedAt": "2026-11-29",
+          "evidenceScope": "in-repo",
+          "evidence": "ui/packages/plugin-grid/src/ObjectGrid.tsx#ObjectGrid (the grid reads `actionLayout.selection` and passes the ordered actions and `pinned` to the bar); ui/packages/plugin-grid/src/resolveBulkActions.ts#selectionBarActions (the actions placed at `selection`, the arm's names first); ui/packages/plugin-grid/src/components/SelectionBar.tsx#planPinnedEntries (the bar draws the pinned actions as buttons)",
+          "note": "objectstack#36496: the selection scope, drawn on the selection bar of every grid view of the object. A view's own `bulkActionDefs` lead the bar.",
+          "children": {
+            "pinned": {
+              "status": "live",
+              "verifiedAt": "2026-11-29",
+              "evidenceScope": "in-repo",
+              "evidence": "ui/packages/plugin-grid/src/components/SelectionBar.tsx#planPinnedEntries (a pinned action is a bar button, in pin order; `[]` pins none, Delete included); ui/packages/plugin-grid/src/resolveBulkActions.ts#selectionBarActions (pinned names lead the bar's order)",
+              "note": "objectstack#36496: the selection bar's buttons, at most three, in order."
+            },
+            "more": {
+              "status": "live",
+              "verifiedAt": "2026-11-29",
+              "evidenceScope": "in-repo",
+              "evidence": "ui/packages/plugin-grid/src/resolveBulkActions.ts#selectionBarActions (the actions `more` names follow the pinned ones in that order, unnamed ones after); ui/packages/plugin-grid/src/components/SelectionBar.tsx#planPinnedEntries (draws every unpinned action in the bar's 「More」)",
+              "note": "objectstack#36496: the order of the selection bar's 「More」 menu."
             }
           }
         }
