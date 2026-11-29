@@ -689,7 +689,7 @@ Defaults are noop — zero overhead until you plug an adapter.
 ## Documentation
 
 - 📖 Docs: <https://objectstack.ai/docs>
-- 📚 API Reference: <https://objectstack.ai/docs/references/kernel>
+- 📚 API Reference: <https://github.com/objectstack-ai/objectstack/tree/main/packages/spec/docs/references/kernel>
 - 🛡️ Hardening: [`docs/HARDENING.md`](../../docs/HARDENING.md)
 - 📈 Observability: [`docs/OBSERVABILITY.md`](../../docs/OBSERVABILITY.md)
 

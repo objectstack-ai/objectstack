@@ -224,7 +224,7 @@ export function loadTestSuite(file: string): QA.TestSuite {
     throw new Error(
       `${file} is not a valid Quality Protocol suite (TestSuiteSchema):\n${issues}\n` +
         `  Expected shape: ${SUITE_SHAPE}\n` +
-        `  Reference: content/docs/references/qa/testing.mdx`,
+        `  Reference: https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/qa/testing.md`,
     );
   }
 
