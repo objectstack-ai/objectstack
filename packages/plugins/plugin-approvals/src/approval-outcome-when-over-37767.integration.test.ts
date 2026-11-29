@@ -137,6 +137,7 @@ describe('[ADR-0162 item 8] the outcome is written when the approval is over', (
   /** What each `read` node saw on the record's field. */
   let seen: unknown[];
   let notices: Array<{ topic: string; audience: string[] }>;
+  let infos: string[];
 
   afterEach(async () => {
     try { await kernel?.shutdown(); } catch { /* noop */ }
@@ -171,7 +172,9 @@ describe('[ADR-0162 item 8] the outcome is written when the approval is over', (
       await ql.insert('sys_member', { id: `mem_${id}`, user_id: id, organization_id: ORG, role: 'member' }, { context: SYS });
     }
     const quiet = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
-    svc = new ApprovalService({ engine: ql, logger: quiet as any });
+    infos = [];
+    const heard = { ...quiet, info: (m: unknown) => { infos.push(String(m)); } };
+    svc = new ApprovalService({ engine: ql, logger: heard as any });
     svc.noteSweepClockScheduled();
     svc.attachMessaging({ emit: async (n: any) => { notices.push({ topic: n.topic, audience: n.audience }); } } as any);
     svc.attachAutomation(automation as any);
@@ -213,6 +216,15 @@ describe('[ADR-0162 item 8] the outcome is written when the approval is over', (
 
   describe('the decision is held back, and written when the approval is over', () => {
     it('two steps approved: the field reads pending after the first and approved once the run ends; marks are set and cleared', async () => {
+      // Every value written to the field, in order: the second step's opening
+      // writes `pending` straight after the first decision, so the field read
+      // alone cannot tell a held-back decision from a written one.
+      const written: unknown[] = [];
+      const update = ql.update.bind(ql);
+      (ql as any).update = async (object: string, data: any, opts?: any) => {
+        if (object === 'crm_invoice' && data?.id === 'i_two' && 'approval_status' in data) written.push(data.approval_status);
+        return update(object, data, opts);
+      };
       expect((await start('two_step', 'crm_invoice', 'i_two')).status).toBe('paused');
       await decide('i_two', 'approve', 'approver');
       expect(await steps('i_two')).toEqual([['first', 'approved'], ['second', 'pending']]);
@@ -221,6 +233,7 @@ describe('[ADR-0162 item 8] the outcome is written when the approval is over', (
 
       await decide('i_two', 'approve', 'approver2');
       expect(await field('crm_invoice', 'i_two')).toBe('approved');
+      expect(written, 'the first decision was never written onto the record').toEqual(['pending', 'pending', 'approved']);
       expect(await marks('i_two'), 'judged: no mark stands').toEqual([false, false]);
     });
 
@@ -514,6 +527,9 @@ describe('[ADR-0162 item 8] the outcome is written when the approval is over', (
       await decide('i_busy', 'approve', 'approver2');
       expect(await field('crm_invoice', 'i_busy')).toBe('pending');
       expect(await marks('i_busy')).toEqual([false, true]);
+      // The reason names the advancing run, not only an unplaced status: the
+      // two answer alike, and only the reason tells them apart.
+      expect(infos.some((m) => m.includes('i_busy') && m.includes("is running, so another process may be advancing it"))).toBe(true);
     });
 
     it('a run that cannot be read: nothing is written, and the mark stays', async () => {
@@ -523,6 +539,7 @@ describe('[ADR-0162 item 8] the outcome is written when the approval is over', (
       await decide('i_unread', 'approve', 'approver2');
       expect(await field('crm_invoice', 'i_unread')).toBe('pending');
       expect(await marks('i_unread')).toEqual([false, true]);
+      expect(infos.some((m) => m.includes('i_unread') && m.includes('could not be read (store down)'))).toBe(true);
     });
   });
 });
