@@ -222,6 +222,13 @@ describe('[ADR-0159 D7] planStoredForms — one outcome per form and address', (
         expect(census.forms[0]!.behind.map((r) => r.packageId)).toEqual([BASE, undefined]);
     });
 
+    it('fold: the address a carried withdrawal closes is the kept body\'s own slug, not the folded row\'s', () => {
+        const kept = viewFormRow(BASE, { enabled: true });
+        (kept.holds.get(NAME) as { item: Record<string, unknown> }).item.sharing = { publicLink: '/forms/lead-intake-v2', enabled: true, allowAnonymous: true };
+        const census = planStoredForms(input([kept, viewFormRow(undefined, { enabled: false })]));
+        expect(census.forms[0]).toMatchObject({ outcome: 'move', carries: { slug: 'lead-intake-v2', from: { withdraws: SLUG } } });
+    });
+
     it('fold: the body kept is the served one — a bound row ahead of a package-less row (D7-d)', () => {
         const census = planStoredForms(input([viewFormRow(undefined, { enabled: true }), viewFormRow(BASE, { enabled: null })]));
         expect(census.forms[0]).toMatchObject({ outcome: 'move', served: { packageId: BASE }, behind: [{ link: SLUG }] });
@@ -243,6 +250,15 @@ describe('[ADR-0159 D7] planStoredForms — one outcome per form and address', (
         expect(census.precheck.holds[0]!.action.length).toBeGreaterThan(0);
     });
 
+    it('hold (administrator, the earlier per-package pair, ruling 7250982640): the action says no command on this release clears it', () => {
+        const census = planStoredForms(input([viewFormRow(undefined, { enabled: true })], {
+            pairFix: () => ({ ok: false, cause: 'administrator', refusal: 'held by the earlier pair', app: BASE, earlierPair: true }),
+        }));
+        expect(census.precheck.holds[0]).toMatchObject({ cause: 'administrator' });
+        expect(census.precheck.holds[0]!.action).toContain('no command on this release does that');
+        expect(census.precheck.holds[0]!.action).not.toContain('Remove the cause');
+    });
+
     it('hold (unreadable): a body the projection cannot read holds the upgrade wherever it stands (D7-c, rule 7)', () => {
         const census = planStoredForms(input([], {
             unreadable: [{ type: 'view', name: `${OBJECT}.broken`, reason: 'a `viewKind: \'form\'` item carries no `config` object', links: [SLUG] }],
@@ -250,11 +266,115 @@ describe('[ADR-0159 D7] planStoredForms — one outcome per form and address', (
         expect(census.precheck.canSwitch).toBe(false);
         expect(census.unreadable).toEqual([expect.objectContaining({ cause: 'unreadable', row: expect.objectContaining({ name: `${OBJECT}.broken` }) })]);
         expect(census.unreadable[0]!.refusal).toContain(`/forms/${SLUG}`);
+        expect(census.unreadable[0]!.refusal).toContain('as they do today');
+        expect(census.unreadable[0]!.refusal).not.toContain('are closed');
     });
 
-    it('unread: a row bound to a read-only package that ships no form of the name is left in place and named', () => {
-        const census = planStoredForms(input([viewFormRow(OTHER, { enabled: true })]));
-        expect(census.unread).toEqual([expect.objectContaining({ packageId: OTHER, form: NAME })]);
+    it('move (ruling 7250977204): a row bound to a read-only package that ships no form of the name moves into that package\'s pair as the pair\'s own form, declaring no override', () => {
+        const census = planStoredForms(input([viewFormRow(OTHER, { enabled: true })], { pairFix: (base) => ({ ok: true, pair: `${base}.custom`, basedOn: '2.0.0' }) }));
+        expect(census.forms).toEqual([expect.objectContaining({
+            address: { kind: 'base', packageId: OTHER },
+            outcome: 'move',
+            destination: { kind: 'pair_form', base: OTHER, pair: `${OTHER}.custom` },
+            served: expect.objectContaining({ packageId: OTHER, form: NAME }),
+        })]);
+        expect(census.precheck.canSwitch).toBe(true);
+    });
+
+    it('move (ruling 7250977204): the ensure-door hold applies when that package\'s pair cannot be ensured', () => {
+        const census = planStoredForms(input([viewFormRow(OTHER, { enabled: true })], {
+            pairFix: () => ({ ok: false, cause: 'administrator', refusal: 'refused' }),
+        }));
+        expect(census.forms[0]).toMatchObject({ outcome: 'hold', cause: 'administrator', address: { kind: 'base', packageId: OTHER } });
+        expect(census.precheck.canSwitch).toBe(false);
+    });
+
+    it('move (ruling 7250977204): a pair\'s declared override of a base that ships no form of the name becomes the pair\'s own form — the door is not asked', () => {
+        const census = planStoredForms(input([viewFormRow(PAIR, { enabled: true, overrides: BASE })], {
+            ships: {},
+            pairFix: () => ({ ok: false, cause: 'administrator', refusal: 'refused' }),
+        }));
+        expect(census.forms).toEqual([expect.objectContaining({
+            address: { kind: 'package', packageId: PAIR },
+            outcome: 'move',
+            destination: { kind: 'pair_form', base: BASE, pair: PAIR },
+        })]);
+        expect(census.precheck.canSwitch).toBe(true);
+    });
+
+    it('M1 (ruling 7250977204): a package-less row behind such a row folds into it, and the name has no environment address', () => {
+        const census = planStoredForms(input([viewFormRow(OTHER, { enabled: true }), viewFormRow(undefined, { enabled: false })], { ships: {} }));
+        expect(census.forms.some((f) => f.address.kind === 'environment')).toBe(false);
+        expect(census.forms).toEqual([expect.objectContaining({
+            address: { kind: 'base', packageId: OTHER },
+            outcome: 'move',
+            behind: [expect.objectContaining({ withdraws: SLUG })],
+            carries: expect.objectContaining({ slug: SLUG }),
+        })]);
+        expect(census.forms[0]!.behind[0]).not.toHaveProperty('packageId');
+    });
+
+    it('remove (ruling 7250977204, ruling 3): an internal record form bound to a package that ships no form of the name is removed, and needs no destination', () => {
+        const census = planStoredForms(input([viewFormRow(OTHER, { enabled: null, isDefault: true })], {
+            ships: {},
+            pairFix: () => ({ ok: false, cause: 'administrator', refusal: 'refused' }),
+        }));
+        expect(census.forms[0]).toMatchObject({ outcome: 'remove', address: { kind: 'base', packageId: OTHER } });
+        expect(census.precheck.canSwitch).toBe(true);
+    });
+
+    it('drafts (ruling 7250982640): a move names the drafts of the row it moves, left behind', () => {
+        const census = planStoredForms(input([viewFormRow(BASE, { enabled: true })], { drafts: [{ type: 'view', name: NAME, packageId: BASE }, { type: 'view', name: NAME }] }));
+        expect(census.forms[0]).toMatchObject({ outcome: 'move', draftsLeftBehind: [{ type: 'view', name: NAME, packageId: BASE }] });
+        expect(census.drafts).toHaveLength(2);
+    });
+
+    it('M2: a deletion is per row — a package-less internal row over an unlinked base and a linked base moves at both, and is removed at neither', () => {
+        const name = `${OBJECT}.form`;
+        const ships = { [name]: [
+            { packageId: BASE, writable: false, form: { name, object: OBJECT } },
+            { packageId: OTHER, writable: false, form: { name, object: OBJECT, ...sharing(true) } },
+        ] };
+        const census = planStoredForms(input([containerRow(undefined, null)], { ships }));
+        expect(census.forms.map((f) => [f.address, f.outcome])).toEqual([
+            [{ kind: 'base', packageId: BASE }, 'move'],
+            [{ kind: 'base', packageId: OTHER }, 'move'],
+        ]);
+        expect(census.forms[0]!.alsoReadAt).toEqual([expect.objectContaining({ address: { kind: 'base', packageId: OTHER }, outcome: 'move', served: true })]);
+    });
+
+    it('M2: the same row over two unlinked bases is removed at both, and each plan names the other', () => {
+        const name = `${OBJECT}.form`;
+        const ships = { [name]: [
+            { packageId: BASE, writable: false, form: { name, object: OBJECT } },
+            { packageId: OTHER, writable: false, form: { name, object: OBJECT } },
+        ] };
+        const census = planStoredForms(input([containerRow(undefined, null)], { ships }));
+        expect(census.forms.map((f) => f.outcome)).toEqual(['remove', 'remove']);
+        expect(census.forms[1]!.alsoReadAt).toEqual([expect.objectContaining({ address: { kind: 'base', packageId: BASE }, outcome: 'remove' })]);
+    });
+
+    it('S1: a pair\'s stored `view` override keeps its pair and `basedOn` — the pair door is not asked, and a refusal now holds nothing', () => {
+        const census = planStoredForms(input([viewFormRow(PAIR, { enabled: true, overrides: BASE })], {
+            pairFix: () => ({ ok: false, cause: 'administrator', refusal: 'refused' }),
+        }));
+        expect(census.forms[0]).toMatchObject({ outcome: 'move', destination: { kind: 'pair_override', base: BASE, pair: PAIR, basedOn: '1.0.0' } });
+        expect(census.precheck.canSwitch).toBe(true);
+    });
+
+    it('S2: a list row behind the served row is neither folded nor removed — it is named as left as stored', () => {
+        const census = planStoredForms(input([viewFormRow(BASE, { enabled: true }), listRow(undefined)]));
+        expect(census.forms[0]).toMatchObject({ outcome: 'move', behind: [], untouched: [{ holds: 'list' }] });
+    });
+
+    it('S3: a lone list row over a base that ships the form is reported left in place (D7-d)', () => {
+        const census = planStoredForms(input([listRow(BASE)]));
+        expect(census.forms).toEqual([expect.objectContaining({ address: { kind: 'base', packageId: BASE }, outcome: 'left_in_place', reason: 'served_no_form', served: expect.objectContaining({ holds: 'list' }) })]);
+        expect(census.precheck.canSwitch).toBe(true);
+    });
+
+    it('a list row at a name no package ships as a form is a list\'s, and is not reported', () => {
+        const census = planStoredForms(input([listRow(BASE)], { ships: {} }));
         expect(census.forms).toEqual([]);
     });
 

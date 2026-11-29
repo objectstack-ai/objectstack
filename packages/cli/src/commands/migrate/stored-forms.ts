@@ -32,7 +32,6 @@ import { describeOccupancy, JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-
 const EMPTY: StoredFormCensus = {
   forms: [],
   unreadable: [],
-  unread: [],
   drafts: [],
   sharedSlugs: [],
   precheck: { canSwitch: true, holds: [], counts: { keep: 0, move: 0, remove: 0, hold: 0, left_in_place: 0 } },
@@ -56,7 +55,21 @@ export function storedFormAddressText(address: StoredFormAddress): string {
 
 /** What the ceremony does at one address, in one sentence. */
 export function storedFormPlanText(plan: StoredFormAddressPlan): string {
-  const folded = plan.behind.length > 0 ? `; ${plan.behind.length} row(s) behind it fold into it` : '';
+  return storedFormPlanSentence(plan)
+    + (plan.untouched.length > 0 ? `; ${plan.untouched.length} row(s) behind it that hold no form at the name stay as stored` : '')
+    + plan.alsoReadAt.map((e) => `; ${storedFormRowText(e.row)} is also read ${storedFormAddressText(e.address)}, where it ${e.served ? 'is served and ' : 'stands behind, and the address '}${OUTCOME_WORD[e.outcome]}`).join('');
+}
+
+const OUTCOME_WORD: Record<StoredFormAddressPlan['outcome'], string> = {
+  keep: 'is kept',
+  move: 'moves',
+  remove: 'is removed',
+  hold: 'holds the upgrade',
+  left_in_place: 'is left in place',
+};
+
+function storedFormPlanSentence(plan: StoredFormAddressPlan): string {
+  const folded = plan.behind.length > 0 ? `; ${plan.behind.length} form row(s) behind it fold into it` : '';
   switch (plan.outcome) {
     case 'keep':
       return `kept: ${storedFormRowText(plan.served)} is already the form row${folded}`
@@ -65,16 +78,19 @@ export function storedFormPlanText(plan: StoredFormAddressPlan): string {
     case 'move': {
       const to = plan.destination.kind === 'pair_override'
         ? `the declared override in '${plan.destination.pair}' (overrides '${plan.destination.base}', basedOn ${plan.destination.basedOn})`
-        : plan.destination.kind === 'package_form'
-          ? `a form row of package '${plan.destination.packageId}'`
-          : 'a form row of the environment';
+        : plan.destination.kind === 'pair_form'
+          ? `a form of '${plan.destination.pair}' of its own, declaring no override ('${plan.destination.base}' ships no form of the name)`
+          : plan.destination.kind === 'package_form'
+            ? `a form row of package '${plan.destination.packageId}'`
+            : 'a form row of the environment';
       return `moves: ${storedFormRowText(plan.served)} → ${to}, its body as written${folded}`
         + (plan.carries ? `; it takes the withdrawal of ${storedFormRowText(plan.carries.from)}` : '')
+        + (plan.draftsLeftBehind && plan.draftsLeftBehind.length > 0 ? `; its draft is left behind as stored, and cannot be published after the upgrade` : '')
         + (plan.newlyClosed ? ` — NEWLY CLOSED: /forms/${plan.carries?.slug} is open today and answers 404 after the upgrade; switch it on again in Setup if it should stay open` : '');
     }
     case 'remove':
       return `will be removed: ${storedFormRowText(plan.served)} is an internal record form (no public link, no action opens it)`
-        + (plan.behind.length > 0 ? `, with the ${plan.behind.length} row(s) behind it` : '')
+        + (plan.behind.length > 0 ? `, with the ${plan.behind.length} form row(s) behind it` : '')
         + (plan.object !== undefined
           ? `. New and Edit of '${plan.object}' follow its field groups, ${plan.objectHasFieldGroups ? 'which it declares' : 'and it declares none'}`
           : '');
@@ -83,10 +99,10 @@ export function storedFormPlanText(plan: StoredFormAddressPlan): string {
     case 'left_in_place':
       switch (plan.reason) {
         case 'served_no_form':
-          return `left in place: ${storedFormRowText(plan.served)} carries no form at the name and is served ahead of every other row of it, so nothing is served for the name today and no row of it moves`
+          return `left in place: ${storedFormRowText(plan.served)} carries no form at the name and is the row served for it, so nothing is served for the name today and no row of it moves`
             + (plan.behind.length > 0 ? ` (${plan.behind.map(storedFormRowText).join('; ')})` : '');
         case 'internal_ahead_of_linked_row':
-          return `left in place: ${storedFormRowText(plan.served)} is an internal record form served ahead of ${plan.behind.filter((r) => r.link !== undefined).map(storedFormRowText).join('; ')}, which declares a public link; neither moves, and the address keeps answering 404`;
+          return `left in place: ${storedFormRowText(plan.served)} is an internal record form, and it is not removed because ${plan.behind.filter((r) => r.link !== undefined).map(storedFormRowText).join('; ')}, which declares a public link, stands behind it; both rows stay as stored, and the address keeps answering 404`;
         case 'served_unreadable':
           return `waits: ${storedFormRowText(plan.served)} cannot be read (listed below)`;
       }
@@ -243,7 +259,6 @@ export default class MigrateStoredForms extends Command {
         holds: precheck.holds,
         forms: census.forms,
         unreadable: census.unreadable,
-        unread: census.unread,
         drafts: census.drafts,
         sharedSlugs: census.sharedSlugs,
         duration: timer.elapsed(),
@@ -255,7 +270,7 @@ export default class MigrateStoredForms extends Command {
     if (stack.composition.hostConfigPath) printInfo(`Host config: ${chalk.white(stack.composition.hostConfigPath)}`);
     reads.notice(false);
     console.log('');
-    if (census.forms.length === 0 && census.unreadable.length === 0 && census.unread.length === 0 && census.drafts.length === 0) {
+    if (census.forms.length === 0 && census.unreadable.length === 0 && census.drafts.length === 0) {
       printSuccess(`No stored row holds a form in an old shape — nothing for the upgrade to move ${chalk.dim(`(${timer.display()})`)}`);
       return 0;
     }
@@ -269,13 +284,8 @@ export default class MigrateStoredForms extends Command {
       for (const hold of census.unreadable) console.log(`  • ${holdText(hold)}`);
       console.log('');
     }
-    if (census.unread.length > 0) {
-      console.log(chalk.bold(`${census.unread.length} row(s) no address reads (bound to a package that ships no form of the name), left in place:`));
-      for (const row of census.unread) console.log(`  • ${storedFormRowText(row)}`);
-      console.log('');
-    }
     if (census.drafts.length > 0) {
-      console.log(chalk.bold(`${census.drafts.length} draft row(s) with form content, left in place (no read serves a draft):`));
+      console.log(chalk.bold(`${census.drafts.length} draft view row(s) with form content in an old shape, neither moved nor deleted. After the upgrade an old-shape draft cannot be published: publish the ones you want to keep first.`));
       for (const d of census.drafts) console.log(`  • ${d.type} "${d.name}", ${d.packageId !== undefined ? `package '${d.packageId}'` : 'no package'}`);
       console.log('');
     }
