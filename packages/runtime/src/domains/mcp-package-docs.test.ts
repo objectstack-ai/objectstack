@@ -36,6 +36,7 @@ import { describe, expect, it } from 'vitest';
 import { MCP_AGENT_PERMISSION_SET_READ } from '@objectstack/spec/ai';
 import { HttpDispatcher } from '../http-dispatcher.js';
 import { resolveExecutionContext } from '../security/resolve-execution-context.js';
+import { PACKAGE_DOC_CONTENTS_DEFAULT_MAX } from './mcp-package-docs.js';
 import { bindCatalogFromTables } from '../security/security-catalog.testkit.js';
 // Paid at collection, not inside a case's clock: the dispatcher's reach loads it lazily.
 import '@objectstack/metadata';
@@ -542,6 +543,17 @@ describe('[#38445] a search that finds nothing lists the pages the caller may re
         expect(answer.contents[49].name).toBe('wiki_page_10');
     });
 
+    it('a call without maxContents is capped all the same, at the tool\'s cap', async () => {
+        // The same 50 as `PACKAGE_DOC_CONTENTS_MAX_ENTRIES` in `@objectstack/mcp`, pinned to 50 there too.
+        expect(PACKAGE_DOC_CONTENTS_DEFAULT_MAX).toBe(50);
+        const WIKI = 'com.example.wiki';
+        const many = Array.from({ length: 60 }, (_, i) => ({ name: `wiki_p${i}`, label: `P${i}`, _packageId: WIKI, content: `# P${i}\n` }));
+        const bridge = await bridgeFor('u1', { doc: many, book: [] });
+        const answer = await bridge.searchPackageDocs({ terms: MISS }, { maxResults: 10 });
+        expect(answer.contents).toHaveLength(PACKAGE_DOC_CONTENTS_DEFAULT_MAX);
+        expect(answer.contentsTruncated).toBe(true);
+    });
+
     it('manuals in display order, authored before implicit; pages with no package last', async () => {
         const OPS = 'com.example.ops';
         const books = [
@@ -558,6 +570,18 @@ describe('[#38445] a search that finds nothing lists the pages the caller may re
         const answer = await (await bridgeFor('u1', { doc: docs, book: books })).searchPackageDocs({ terms: MISS }, MAX);
         expect(names(answer)).toEqual(['ops_early_x', 'ops_late_a', 'ops_late_b', 'hr_leave', 'loose_note']);
         expect(answer.contents[4]).toStrictEqual({ name: 'loose_note', title: 'Loose note' });
+    });
+
+    it('a page no manual of its package claims is listed under that package\'s first manual, after its claimed pages', async () => {
+        const OPS = 'com.example.ops';
+        const books = [{ name: 'ops_manual', label: 'Ops', _packageId: OPS, groups: [{ key: 'g', label: 'G', pages: ['ops_b'] }] }];
+        const docs = [
+            { name: 'ops_a', label: 'A', _packageId: OPS, content: '# A\n' },
+            { name: 'ops_b', label: 'B', _packageId: OPS, content: '# B\n' },
+        ];
+        const answer = await (await bridgeFor('u1', { doc: docs, book: books })).searchPackageDocs({ terms: MISS }, MAX);
+        expect(names(answer)).toEqual(['ops_b', 'ops_a']);
+        expect(answer.contents[1]).toMatchObject({ name: 'ops_a', book: { name: 'ops_manual' }, url: `/_console/apps/${OPS}/docs/ops_manual/ops_a` });
     });
 
     it('titles and manual names follow the request\'s locale, as read serves them', async () => {

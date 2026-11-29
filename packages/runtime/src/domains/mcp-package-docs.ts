@@ -59,7 +59,8 @@
  * by `order`, then label as served in the request's locale; then each
  * package's implicit manual), and a manual's pages in the order its tree
  * lists them (`resolveBookTree`), each page under its home manual; pages
- * with no package come last. At most `maxContents` entries, cut whole from
+ * with no package come last. At most `maxContents` entries (absent:
+ * {@link PACKAGE_DOC_CONTENTS_DEFAULT_MAX}), cut whole from
  * the front of that order, and `contentsTruncated` says more exist. An
  * answer with a hit carries neither member: it is the answer it always was.
  *
@@ -117,6 +118,16 @@ export const CONSOLE_BASE_PATH = '/_console';
 
 /** How long an excerpt runs, in characters. */
 const EXCERPT_CHARS = 180;
+
+/**
+ * [#38445] The most `contents` entries when a caller sends no `maxContents`,
+ * so the list is never uncapped. It equals `@objectstack/mcp`'s
+ * `PACKAGE_DOC_CONTENTS_MAX_ENTRIES`, the cap the tool sends and its
+ * description states; this package carries no runtime dependency on
+ * `@objectstack/mcp` (`mcp.ts`), so each package's test pins its constant to
+ * 50 (`mcp-package-docs.test.ts`, `mcp-package-doc-tools-35442.test.ts`).
+ */
+export const PACKAGE_DOC_CONTENTS_DEFAULT_MAX = 50;
 
 const RESOURCE_NOT_FOUND: ErrorCode = 'RESOURCE_NOT_FOUND';
 const VALIDATION_ERROR: ErrorCode = 'VALIDATION_ERROR';
@@ -371,6 +382,13 @@ function cleanTerms(terms: unknown): string[] {
     return out;
 }
 
+/** The `contents` cap a call asked for: a whole number of zero or more, else {@link PACKAGE_DOC_CONTENTS_DEFAULT_MAX}. */
+function contentsCapOf(maxContents: unknown): number {
+    return typeof maxContents === 'number' && Number.isInteger(maxContents) && maxContents >= 0
+        ? maxContents
+        : PACKAGE_DOC_CONTENTS_DEFAULT_MAX;
+}
+
 /** A page's title in `locale`, as `readPackageDoc` would serve it. */
 function servedTitleOf(doc: any, locale: string | undefined): string {
     const served = resolveDocLocale(doc as Doc, locale);
@@ -426,8 +444,11 @@ function contentsOf(
                 }
             }
         }
-        // Home pages the tree does not list (none, by the home-manual rule):
-        // kept, after the listed ones, never dropped.
+        // A page no manual of its package claims has that package's first
+        // manual as its home, and that manual's tree, resolved here without
+        // its sibling manuals, lists it in its Uncategorized group, after the
+        // claimed pages. Anything the tree still does not list is kept here,
+        // after the listed pages, never dropped.
         ordered.push(...left);
     }
     ordered.push(...[...loose].sort((a, b) =>
@@ -446,7 +467,7 @@ export function createPackageDocMembers(getSources: () => Promise<PackageDocsSou
     return {
         async searchPackageDocs(
             input: { terms: string[]; package?: string },
-            opts: { maxResults: number; maxContents: number },
+            opts: { maxResults: number; maxContents?: number },
         ) {
             const terms = cleanTerms(input?.terms);
             if (terms.length === 0) throw refusal(VALIDATION_ERROR, 'Send at least one business word as `terms`.', 400);
@@ -493,7 +514,7 @@ export function createPackageDocMembers(getSources: () => Promise<PackageDocsSou
                     terms,
                     results: [],
                     truncated: false,
-                    ...contentsOf(scoped, books, corpus, labels, sources.locale, opts.maxContents),
+                    ...contentsOf(scoped, books, corpus, labels, sources.locale, contentsCapOf(opts.maxContents)),
                 };
             }
             return {

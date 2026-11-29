@@ -3611,8 +3611,8 @@ export function registerPackageDocTools(
         + 'and, where the page has one, the url to cite. Only pages this connection may read are searched; on an '
         + 'OAuth connection, those the person\'s own permission sets open, never more. '
         + `Read a page with ${READ_PACKAGE_DOC_TOOL_NAME}. When no page matches, the answer also carries contents: `
-        + 'the pages this connection may read (only that app\'s when package is sent), each with its name, title, '
-        + `manual and url, in the order the manuals list them, at most ${PACKAGE_DOC_CONTENTS_MAX_ENTRIES}; `
+        + 'the pages this connection may read (only that app\'s when package is sent), each with its name and title '
+        + `and, where the page has them, its manual and url, in the order the manuals list them, at most ${PACKAGE_DOC_CONTENTS_MAX_ENTRIES}; `
         + 'contentsTruncated: true means more pages exist, so search again with package to narrow. Pick the page '
         + `whose title fits the question and read it with ${READ_PACKAGE_DOC_TOOL_NAME}; when no title fits, the `
         + 'manuals do not cover it.',
