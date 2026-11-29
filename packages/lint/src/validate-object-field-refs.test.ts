@@ -1248,6 +1248,64 @@ describe('validateObjectFieldRefs — dependsOn (the gate on the OWNER, the filt
     expect(refusal!.path).toBe('objects.crm_invoice.fields.contact.dependsOn[0].param');
   });
 
+  // [#37936] The importer scopes an import cell by `dependsOn` on every type in
+  // `IMPORT_REFERENCE_TYPES`, not only the picker types: the filter half is
+  // judged on that set, which adds `tree` (a self-reference). `lookupColumns`
+  // and `lookupFilters` keep the picker set — the importer reads neither.
+  const treeOf = (over: Record<string, unknown>) => ({
+    objects: [invoice({
+      region_calc: { type: 'formula', expression: 'UPPER(region)' },
+      parent: { type: 'tree', reference: 'crm_invoice', ...over },
+    })],
+  });
+
+  it('REFUSES a tree field\'s filter key naming a formula of its own object', () => {
+    const findings = validateObjectFieldRefs(treeOf({ dependsOn: [{ field: 'region', param: 'region_calc' }] }));
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({
+      severity: 'error',
+      rule: OBJECT_FIELD_REF_UNKNOWN,
+      path: 'objects[0].fields.parent.dependsOn[0].param',
+    });
+    expect(findings[0]!.message).toContain('"region_calc" is a formula field of "crm_invoice", computed on read');
+
+    // The bare name is the filter key too.
+    expect(validateObjectFieldRefs(treeOf({ dependsOn: ['region_calc'] })).map((f) => f.path))
+      .toEqual(['objects[0].fields.parent.dependsOn[0]']);
+  });
+
+  it('REFUSES a tree field\'s misspelt filter key, and passes a stored one', () => {
+    const findings = validateObjectFieldRefs(treeOf({ dependsOn: [{ field: 'region', param: 'regon' }] }));
+    expect(findings.map((f) => f.path)).toEqual(['objects[0].fields.parent.dependsOn[0].param']);
+    expect(findings[0]!.message).toContain('object "crm_invoice"');
+
+    expect(validateObjectFieldRefs(treeOf({ dependsOn: ['region', { field: 'total', param: 'total' }] }))).toEqual([]);
+  });
+
+  it('keeps lookupColumns and lookupFilters unjudged on a tree field (the picker set is unchanged)', () => {
+    expect(validateObjectFieldRefs(treeOf({
+      lookupColumns: ['no_such_column'],
+      lookupFilters: [{ field: 'no_such_field', operator: 'eq', value: 'x' }],
+    }))).toEqual([]);
+  });
+
+  it('refuses a tree field\'s formula filter key at the runtime publish gate too', () => {
+    const stack = treeOf({ dependsOn: [{ field: 'region', param: 'region_calc' }] });
+    const result = runRuntimeAuthoringRules({ type: 'object', item: stack.objects[0], context: { objects: [] } });
+    const refusal = result.errors.find((f) => f.rule === OBJECT_FIELD_REF_UNKNOWN);
+    expect(refusal, JSON.stringify(result.errors)).toBeDefined();
+    expect(refusal!.path).toBe('objects.crm_invoice.fields.parent.dependsOn[0].param');
+  });
+
+  it('a legacy `reference` field names no target the graph can answer, so its filter key stays unjudged', () => {
+    // In the importer's set, but `referenceTargetOf` answers only the spec's
+    // reference types, and `FieldSchema` refuses the spelling at the door.
+    expect(FieldSchema.safeParse({ type: 'reference', reference: 'crm_account' }).success).toBe(false);
+    expect(validateObjectFieldRefs(twoObjects({
+      contact: { type: 'reference', reference: 'crm_account', dependsOn: [{ field: 'region', param: 'regon' }] },
+    }))).toEqual([]);
+  });
+
   it('a registry-injected column on the owner is a live gate (skip 3)', () => {
     expect(validateObjectFieldRefs({ objects: [invoice({
       note: { type: 'text', dependsOn: ['owner_id'] },
