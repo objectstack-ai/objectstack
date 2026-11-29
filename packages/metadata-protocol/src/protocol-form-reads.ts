@@ -276,10 +276,11 @@ export interface OrderedFormRow {
     readonly place: StoredFormPlace;
     readonly overrideOf?: string;
     /**
-     * [ADR-0159 D7, ruling record 7254350842] The row is served at this
-     * address from another package of the App (`suite-moved-overlay.ts`): a
-     * declared override of that package in the App's pair, or a row bound to
-     * it. Set only when the order is asked with `ships`.
+     * [ADR-0159 D7, ruling record 7254350842] The row is one the read serves
+     * at this address although it is stored against another package of the
+     * App (`suite-moved-overlay.ts`): `'override'`, a declared override of
+     * that package in the App's pair; `'base'`, a row bound to it. Set only
+     * when the order is asked with `ships`.
      */
     readonly moved?: 'override' | 'base';
 }
@@ -295,10 +296,11 @@ export interface OrderedFormRow {
  * environment's own address: the package-less rows alone.
  *
  * `admits`, when given, narrows the places the order is asked over (the
- * ceremony keeps each row to the one address its binding names). `ships`,
- * when given, asks the order the served reads take with it: a row a package
- * of the App stored before the item moved to `packageId` is a candidate too,
- * and a row bound to such a package only when it is the one such row, as the
+ * ceremony keeps each row to the addresses its binding names). `ships`, when
+ * given, asks the order the served reads take with it
+ * ({@link servedOverlayRowCandidates}): a row stored against another package
+ * of `packageId`'s App is a candidate too, each marked `moved`; a row bound
+ * to such a package only when it is the one such row among `places`, as the
  * list's merge serves it. The `form` read asks without it, as before.
  */
 export function orderedFormRowsAt(
@@ -321,7 +323,8 @@ export function orderedFormRowsAt(
             && (candidate.packageId === undefined || (place.packageId ?? null) === candidate.packageId)
             && holdsServedOverlayCandidate(candidate,
                 { type: place.entry.type, package_id: place.packageId ?? null, metadata: place.entry.data }, installed, ships));
-        // Two rows bound to former owners: the read serves neither (`mergePackageAwareOverlay`).
+        // Two rows that could each follow the item here: the read serves
+        // neither (`mergePackageAwareOverlay`), so neither is a row of this address.
         if (candidate.moved === 'base' && at.length > 1) continue;
         // A stored `form` row wins over a stored `view` row at the same place;
         // an item row over a container's expansion.

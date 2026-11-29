@@ -40,8 +40,10 @@
  * override is read there ({@link pairServedAtUnshippedBase}; where two pairs
  * of the base each hold one, only the pair the read serves there, and the
  * other pair's keeps its own address). A row the read serves at another
- * package's address than the one it is bound to is read there, and classed
- * by that base ({@link movedBindingOf}; ruling record `7254350842`). The rows at an address are taken in
+ * address than the package it is bound to is read at each address that
+ * serves it, and classed by the base it stands over there
+ * ({@link servedAtAnotherAddress}; ruling record `7254350842`). The rows at
+ * an address are taken in
  * the served-row order (`orderedFormRowsAt`, the order the read serves): the
  * first is the served row; the form rows behind it fold into it, and a row
  * behind that holds no form at the name (a list) is left as stored (ruling
@@ -129,7 +131,7 @@ import {
     type StoredFormPlace,
 } from './protocol-form-reads.js';
 import { protocolHost, type ProtocolHost } from './protocol-host.js';
-import { isMovedBaseRowOf, isMovedOverrideRowOf, type ShipsName } from './suite-moved-overlay.js';
+import type { ShipsName } from './suite-moved-overlay.js';
 import type { ObjectStackProtocolImplementation } from './protocol.js';
 
 // ── The report's shapes ─────────────────────────────────────────────────────
@@ -348,8 +350,8 @@ export interface StoredFormPlanInput {
     readonly drafts?: readonly StoredFormDraft[];
     /**
      * The packages that ship any item of `name`, a list or a form, in either
-     * type: the reading the served reads ask of a row's package
-     * ({@link movedBindingOf}). Absent, the packages that ship it as a form.
+     * type: what {@link servedAtAnotherAddress} asks of the package a row is
+     * stored against. Absent, the packages that ship it as a form.
      */
     readonly shipsName?: (name: string) => readonly string[];
 }
@@ -439,7 +441,9 @@ type Binding =
      * override of a base that ships none (`packageId` is the pair). Its
      * destination is the pair's own `form` item (maintainer ruling `7250977204`).
      */
-    | { readonly kind: 'at'; readonly packageId: string; readonly unshipped?: { readonly base: string } };
+    | { readonly kind: 'at'; readonly packageId: string; readonly unshipped?: { readonly base: string } }
+    /** Read at each of `at`, the addresses that serve the row today ({@link servedAtAnotherAddress}). */
+    | { readonly kind: 'elsewhere'; readonly at: readonly string[] };
 
 /**
  * The one address a row of `name` is read at (ADR-0159 D7-d): `packageless`
@@ -472,24 +476,39 @@ function bindingOf(
 }
 
 /**
- * [ADR-0159 D7; ruling record 7254350842 on #37111] The address of a row the
- * read serves at another package's address than the one it is bound to or
- * declares: that package, the first of the name's shippers whose served reads
- * take the row (`isMovedOverrideRowOf`, `isMovedBaseRowOf`). The row is
- * classed by that base (D7-b) and takes the destination D7 gives a row bound
- * to it, with D7-c's hold where its pair cannot be ensured; ruling
- * `7250977204` holds where its premise does. `undefined` for any other row.
+ * [ADR-0159 D7; ruling record 7254350842 on #37111] The rows of `name` the
+ * read serves at another address than the package each is bound to, with
+ * those addresses: THE one place this case is decided. A row is served at a
+ * package that ships the form when that package's served-row order takes it
+ * from another package of its App (`orderedFormRowsAt` asked with `ships`,
+ * the order the served reads take; `suite-moved-overlay.ts` has the rule).
+ * The order is asked at every such package, so a row two of them serve is
+ * read at both, and where the read serves neither of two rows that could
+ * each follow the name, neither is here: each keeps its own address.
+ *
+ * Such a row is classed by the base it stands over at each address (D7-b)
+ * and takes the destination D7 gives a row bound to that base, with D7-c's
+ * hold where its pair cannot be ensured; D7-e is unchanged, and ruling
+ * `7250977204` stands for every row its premise holds for.
+ *
+ * "Ships" is read over both types, as D6 rule 11 reads a base: the address's
+ * package ships the form in either type (`formShippers`), and the package
+ * the row is stored against ships nothing of the name in either (`ships`).
  */
-function movedBindingOf(
-    place: StoredFormPlace,
+function servedAtAnotherAddress(
+    holding: readonly StoredFormPlace[],
+    name: string,
+    formShippers: readonly string[],
     installed: InstalledManifestLookup,
     ships: ShipsName,
-    shippers: readonly string[],
-): Binding | undefined {
-    if (place.packageId === undefined) return undefined;
-    const row = { type: place.entry.type, package_id: place.packageId, metadata: place.entry.data };
-    const now = shippers.find((packageId) => isMovedOverrideRowOf(row, packageId, installed, ships) || isMovedBaseRowOf(row, packageId, installed, ships));
-    return now === undefined ? undefined : { kind: 'at', packageId: now };
+): Map<StoredFormPlace, string[]> {
+    const out = new Map<StoredFormPlace, string[]>();
+    for (const shipper of formShippers) {
+        for (const row of orderedFormRowsAt(holding, name, shipper, installed, undefined, ships)) {
+            if (row.moved !== undefined) out.set(row.place, [...(out.get(row.place) ?? []), shipper]);
+        }
+    }
+    return out;
 }
 
 /**
@@ -621,10 +640,13 @@ export function planStoredForms(input: StoredFormPlanInput): StoredFormCensus {
     for (const name of [...names].sort()) {
         const holding = input.places.filter((place) => place.holds.has(name));
         const bindings = new Map<StoredFormPlace, Binding>();
-        const shippers = [...(input.shipsName?.(name) ?? shipped(name).map((s) => s.packageId))].sort();
-        const shipsName: ShipsName = { item: (p) => shippers.includes(p), name: (p) => shippers.includes(p) };
+        const formShippers = shipped(name).map((s) => s.packageId).sort();
+        const nameShippers = input.shipsName?.(name) ?? formShippers;
+        const shipsName: ShipsName = { item: (p) => formShippers.includes(p), name: (p) => nameShippers.includes(p) };
+        const servedAt = servedAtAnotherAddress(holding, name, formShippers, input.installed, shipsName);
         for (const place of holding) {
-            bindings.set(place, movedBindingOf(place, input.installed, shipsName, shippers) ?? bindingOf(place, name, input, shipsReadOnly));
+            const at = servedAt.get(place);
+            bindings.set(place, at !== undefined ? { kind: 'elsewhere', at } : bindingOf(place, name, input, shipsReadOnly));
         }
         // A pair's declared override of a base that ships no form of the name
         // is read at that base's address where a stored row seats it: the
@@ -658,6 +680,7 @@ export function planStoredForms(input: StoredFormPlanInput): StoredFormCensus {
         };
         for (const s of shipped(name)) add(s.writable ? { kind: 'package', packageId: s.packageId } : { kind: 'base', packageId: s.packageId });
         for (const [, binding] of bindings) {
+            // A row served elsewhere is read at packages that ship the form: each is an address already.
             if (binding.kind !== 'at') continue;
             add(input.isWritable(binding.packageId) ? { kind: 'package', packageId: binding.packageId } : { kind: 'base', packageId: binding.packageId });
         }
@@ -673,7 +696,8 @@ export function planStoredForms(input: StoredFormPlanInput): StoredFormCensus {
                 const binding = bindings.get(place);
                 if (binding === undefined) return false;
                 if (binding.kind === 'packageless') return true;
-                return binding.kind === 'at' && binding.packageId === at;
+                if (binding.kind === 'elsewhere') return at !== null && binding.at.includes(at);
+                return binding.packageId === at;
             }, shipsName);
             rowsAt.set(addressKey(address), rows);
             for (const row of rows) readAt.set(row.place, [...(readAt.get(row.place) ?? []), address]);
@@ -705,9 +729,10 @@ export function planStoredForms(input: StoredFormPlanInput): StoredFormCensus {
             // A pair's stored `view` override keeps its package, its name and
             // its `overrides` declaration, `basedOn` unchanged (D7): nothing to
             // ensure, so the pair door is not asked.
-            // A row the read serves here from another package of the App
-            // declares, or is bound to, that package: it takes this base's
-            // own destination (ruling record 7254350842).
+            // A row the read serves here although it is stored against
+            // another package declares, or is bound to, that package, not
+            // this base: it takes the destination this base gives a row bound
+            // to it (ruling record 7254350842), and the pair door is asked.
             const ownOverride = address.kind === 'base' && first!.overrideOf === address.packageId && first!.moved === undefined;
             // A row bound to a package that ships no form of the name moves
             // into that package's pair as the pair's own `form` item, declaring
@@ -904,7 +929,10 @@ function isInternal(
  * whether it closes a form open today. The rows a layer reads today are the
  * served row and, at a read-only base, the first of the row bound to the base
  * and the package-less row (the base's per-package layer); a row behind them
- * is read by none.
+ * is read by none. A row served here although it is stored against another
+ * package ({@link servedAtAnotherAddress}) is read today in that package's
+ * own layer, whatever stands ahead of it, and a withdrawal closes its name
+ * in every package: carried from such a row, it closes nothing newly.
  */
 function foldOf(
     first: OrderedFormRow,
@@ -925,7 +953,7 @@ function foldOf(
     const forms = rest.filter((row) => row.holding.kind === 'form');
     let layer: StoredFormPlace | undefined;
     if (address.kind === 'base' && first.overrideOf !== undefined) layer = rest.find((row) => row.overrideOf === undefined && row.moved === undefined)?.place;
-    const closesToday = behind.some((row, i) => row.withdraws !== undefined && forms[i]?.place === layer);
+    const closesToday = behind.some((row, i) => row.withdraws !== undefined && (forms[i]?.place === layer || forms[i]?.moved !== undefined));
     // The address that closes is the kept body's: it keeps its own link and switches it off.
     return { carries: { slug: served.link, from }, newlyClosed: !closesToday };
 }

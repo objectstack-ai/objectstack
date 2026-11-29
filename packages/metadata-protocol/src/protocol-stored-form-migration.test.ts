@@ -516,23 +516,30 @@ describe('[ADR-0159 D7] planStoredForms — one outcome per form and address', (
     });
 });
 
-describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another package\'s address is classed by the base it stands over there', () => {
+describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another address than the package it is bound to is classed by the base it stands over there', () => {
     const SUITE = 'com.acme.suite';
     const MODULE = 'com.acme.suite.service';
+    const SECOND = 'com.acme.suite.sales';
+    const FORMER = 'com.acme.suite.legacy';
     const SUITE_PAIR = 'com.acme.suite.custom';
     // The App SUITE ships no form of the name; its module MODULE ships it, linked and open.
     const manifests: Record<string, { type?: string; dependencies?: Record<string, string> }> = {
         [SUITE]: { type: 'app' },
         [MODULE]: { type: 'module', dependencies: { [SUITE]: '*' } },
+        [SECOND]: { type: 'module', dependencies: { [SUITE]: '*' } },
+        [FORMER]: { type: 'module', dependencies: { [SUITE]: '*' } },
         [SUITE_PAIR]: {},
     };
+    const shippedBy = (packageId: string, enabled: boolean | null = true): ShippedForm =>
+        ({ packageId, writable: false, form: { name: NAME, object: OBJECT, ...sharing(enabled) } });
     const asked: string[] = [];
     const over = (pairFix: (base: string) => PairFixReading = (base) => { asked.push(base); return { ok: true, pair: SUITE_PAIR, basedOn: '2.0.0' }; }) => ({
-        ships: { [NAME]: [{ packageId: MODULE, writable: false, form: { name: NAME, object: OBJECT, ...sharing(true) } }] },
+        ships: { [NAME]: [shippedBy(MODULE)] },
         installed: (id: string) => manifests[id],
         isWritable: (pkg: string) => pkg === SUITE_PAIR,
         pairFix,
     });
+    const toPair = (base: string) => ({ kind: 'pair_override', base, pair: SUITE_PAIR, basedOn: '2.0.0' });
 
     it('a row bound to a package of the App that ships no form of the name moves into the pair of the package that ships it, as its declared override', () => {
         asked.length = 0;
@@ -540,7 +547,7 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another pack
         expect(census.forms).toEqual([expect.objectContaining({
             address: { kind: 'base', packageId: MODULE },
             outcome: 'move',
-            destination: { kind: 'pair_override', base: MODULE, pair: SUITE_PAIR, basedOn: '2.0.0' },
+            destination: toPair(MODULE),
             served: expect.objectContaining({ packageId: SUITE, link: SLUG, withdraws: SLUG }),
         })]);
         expect(asked).toEqual([MODULE]);
@@ -552,7 +559,7 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another pack
         expect(census.forms).toEqual([expect.objectContaining({
             address: { kind: 'base', packageId: MODULE },
             outcome: 'move',
-            destination: { kind: 'pair_override', base: MODULE, pair: SUITE_PAIR, basedOn: '2.0.0' },
+            destination: toPair(MODULE),
             served: expect.objectContaining({ packageId: SUITE_PAIR, overrideOf: MODULE }),
         })]);
     });
@@ -560,7 +567,7 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another pack
     it('both at one name: one plan at that address, the override served and the bound row behind it', () => {
         const census = planStoredForms(input([viewFormRow(SUITE, { enabled: true }), viewFormRow(SUITE_PAIR, { enabled: false, overrides: SUITE })], over()));
         expect(census.forms.map((f) => [f.address, f.outcome, destinationOf(f), f.served.packageId, f.behind.map((r) => r.packageId)])).toEqual([
-            [{ kind: 'base', packageId: MODULE }, 'move', { kind: 'pair_override', base: MODULE, pair: SUITE_PAIR, basedOn: '2.0.0' }, SUITE_PAIR, [SUITE]],
+            [{ kind: 'base', packageId: MODULE }, 'move', toPair(MODULE), SUITE_PAIR, [SUITE]],
         ]);
     });
 
@@ -570,12 +577,58 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another pack
         expect(census.precheck.canSwitch).toBe(false);
     });
 
+    it('a row with no link of its own, in a record-form slot, is never listed for removal over a linked base there (D7-b, D7-e); over a base with no link it is internal like its base', () => {
+        const row = (): StoredFormPlace => viewFormRow(SUITE, { enabled: null, isDefault: true });
+        const linked = planStoredForms(input([row()], over()));
+        expect(linked.forms.map((f) => [f.address, f.outcome, destinationOf(f)])).toEqual([[{ kind: 'base', packageId: MODULE }, 'move', toPair(MODULE)]]);
+        const unlinked = planStoredForms(input([row()], { ...over(), ships: { [NAME]: [shippedBy(MODULE, null)] } }));
+        expect(unlinked.forms.map((f) => [f.address, f.outcome])).toEqual([[{ kind: 'base', packageId: MODULE }, 'remove']]);
+    });
+
+    it('a row two packages serve is read at each of them: a move at each address, each naming the other', () => {
+        const ships = { [NAME]: [shippedBy(MODULE), shippedBy(SECOND)] };
+        for (const row of [viewFormRow(SUITE, { enabled: null }), viewFormRow(SUITE_PAIR, { enabled: null, overrides: SUITE })]) {
+            const census = planStoredForms(input([row], { ...over(), ships }));
+            expect(census.forms.map((f) => [f.address, f.outcome, destinationOf(f), f.alsoReadAt.map((e) => [e.address, e.outcome, e.served])])).toEqual([
+                [{ kind: 'base', packageId: MODULE }, 'move', toPair(MODULE), [[{ kind: 'base', packageId: SECOND }, 'move', true]]],
+                [{ kind: 'base', packageId: SECOND }, 'move', toPair(SECOND), [[{ kind: 'base', packageId: MODULE }, 'move', true]]],
+            ]);
+        }
+    });
+
+    it('two rows that could each follow the name there are served by neither read: neither is read at that address, and each is still named, at its own', () => {
+        const census = planStoredForms(input([viewFormRow(SUITE, { enabled: false }), viewFormRow(FORMER, { enabled: false })], over()));
+        expect(census.forms.map((f) => [f.address, f.served.packageId, f.outcome]).sort()).toEqual([
+            [{ kind: 'base', packageId: SUITE }, SUITE, 'move'],
+            [{ kind: 'base', packageId: FORMER }, FORMER, 'move'],
+        ].sort());
+        expect(census.forms.every((f) => 'destination' in f && f.destination.kind === 'pair_form')).toBe(true);
+    });
+
+    it('a withdrawal carried from such a row closes nothing newly: its own package\'s layer reads it today, whatever row is served ahead of it', () => {
+        const withdrawn = (): StoredFormPlace => viewFormRow(SUITE, { enabled: false });
+        // Behind the base's own declared override, and behind a package-less row.
+        for (const ahead of [viewFormRow(SUITE_PAIR, { enabled: true, overrides: MODULE }), viewFormRow(undefined, { enabled: true })]) {
+            const [plan] = planStoredForms(input([ahead, withdrawn()], over())).forms;
+            expect(plan!.served.packageId).toBe(ahead.packageId);
+            expect(plan).toMatchObject({
+                address: { kind: 'base', packageId: MODULE },
+                behind: [{ packageId: SUITE, withdraws: SLUG }],
+                carries: { slug: SLUG, from: { packageId: SUITE } },
+                newlyClosed: false,
+            });
+        }
+    });
+
     it('control: where the package the row is bound to still ships the name, the row stays at its own address', () => {
-        const ships = { [NAME]: [
-            { packageId: MODULE, writable: false, form: { name: NAME, object: OBJECT, ...sharing(true) } },
-            { packageId: SUITE, writable: false, form: { name: NAME, object: OBJECT, ...sharing(true) } },
-        ] };
-        const census = planStoredForms(input([viewFormRow(SUITE, { enabled: false })], { ...over(), ships }));
+        const census = planStoredForms(input([viewFormRow(SUITE, { enabled: false })], { ...over(), ships: { [NAME]: [shippedBy(MODULE), shippedBy(SUITE)] } }));
         expect(census.forms.map((f) => [f.address, f.outcome])).toEqual([[{ kind: 'base', packageId: SUITE }, 'move']]);
+    });
+
+    it('control: a package that ships a list at the name still holds it, so a row bound to it stays its own', () => {
+        const census = planStoredForms(input([viewFormRow(SUITE, { enabled: false })], { ...over(), shipsName: () => [MODULE, SUITE] }));
+        expect(census.forms.map((f) => [f.address, f.outcome, destinationOf(f)])).toEqual([
+            [{ kind: 'base', packageId: SUITE }, 'move', { kind: 'pair_form', base: SUITE, pair: SUITE_PAIR }],
+        ]);
     });
 });
