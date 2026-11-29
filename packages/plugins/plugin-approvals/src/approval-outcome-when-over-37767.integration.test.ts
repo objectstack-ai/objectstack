@@ -120,6 +120,14 @@ const FLOWS = [
   flow('second_revise_spent', [step('first', 'approver'), step('second', 'approver2', { maxRevisions: 0 }), { id: 'revise', type: APPROVAL_REVISE_NODE_TYPE, label: 'Revise' }],
     [edge('start', 'first'), ...decided('first', 'second'), ...decided('second', 'end'), edge('second', 'revise', 'revise'),
       { id: 'back', source: 'revise', target: 'second', label: 'resubmit', type: 'back' }]),
+  // The first step's reject edge to an `end` that refuses: the run ends `refused`, an `end` logging no step.
+  flow('refuse_on_reject', [step('first', 'approver'), step('second', 'approver2'),
+    { id: 'refuse', type: 'end', label: 'Refuse', config: { outcome: 'refused', message: 'Refused' } }],
+  [edge('start', 'first'), edge('first', 'second', 'approve'), edge('first', 'refuse', 'reject'), ...decided('second', 'end')]),
+  // A node before the first step fails and is routed on; the first step is in a `subflow` child, the second after it.
+  flow('child_one_step', [step('only', 'approver')], [edge('start', 'only'), edge('only', 'end', 'approve'), edge('only', 'end', 'reject')]),
+  flow('early_fault_then_sub', [mark('early'), { id: 'sub', type: 'subflow', label: 'Approval', config: { flowName: 'child_one_step' } }, step('second', 'approver2')],
+    [edge('start', 'early'), edge('early', 'sub'), edge('early', 'sub', undefined, 'fault'), edge('sub', 'second'), ...decided('second', 'end')]),
   // A batch whose items are records, each approved in its own run of `item_step`.
   flow('item_step', [step('only', 'approver'), mark('after')], [edge('start', 'only'), edge('only', 'after', 'approve'), edge('only', 'end', 'reject'), edge('after', 'end')]),
   { name: 'batch', label: 'batch', type: 'autolaunched', variables: [{ name: 'items', type: 'list', isInput: true }],
@@ -515,6 +523,32 @@ describe('[ADR-0162 item 8] the outcome is written when the approval is over', (
       expect(rows.map((r) => r.unjudged_since ?? null)).toEqual([null, null]);
       expect(seen).toEqual(['approved']);
       expect(await field('crm_memo', 'm_two')).toBe('approved');
+    });
+  });
+
+  describe('where a run stopped', () => {
+    it('a run that ends on a refusing end is finished: the rejection is written, not abandoned', async () => {
+      await start('refuse_on_reject', 'crm_invoice', 'i_refused');
+      await decide('i_refused', 'reject', 'approver');
+      const [only] = await requestsOn('i_refused');
+      expect((await automation.getRun(String(only.record_run_id)))?.status).toBe('refused');
+      expect(await field('crm_invoice', 'i_refused')).toBe('rejected');
+      expect(await marks('i_refused')).toEqual([false]);
+      expect(notices.some((n) => n.topic === 'approval.abandoned')).toBe(false);
+      expect(notices.filter((n) => n.topic === 'approval.rejected').map((n) => n.audience)).toEqual([['owner']]);
+    });
+
+    it('a cancelled run stopped where it stood, not at an earlier failure the flow routed on: abandoned', async () => {
+      throwOn.add('early');
+      await start('early_fault_then_sub', 'crm_invoice', 'i_cancel');
+      const [child] = await requestsOn('i_cancel');
+      expect(child.flow_run_id, 'the request is the child run\'s').not.toBe(child.record_run_id);
+      await automation.cancelRun(String(child.record_run_id));
+      await settle(decide('i_cancel', 'approve', 'approver'));
+      expect((await automation.getRun(String(child.record_run_id)))?.status).toBe('cancelled');
+      expect(await steps('i_cancel'), 'the second step was never asked').toEqual([['only', 'approved']]);
+      expect(await field('crm_invoice', 'i_cancel'), 'stopped at the subflow, between two steps').toBe('recalled');
+      expect(await marks('i_cancel')).toEqual([false]);
     });
   });
 

@@ -1870,6 +1870,33 @@ const LATER_STEP_NOT_OPENED_KEY = '__laterStepNotOpened';
 const ADVANCING_RUN_STATUSES: ReadonlySet<string> = new Set(['pending', 'running', 'retrying']);
 
 /**
+ * [ADR-0162 Execution item 8] The terminal statuses of a run that reached an
+ * `end` the flow declares: `completed`, and `refused` (an `end` with
+ * `outcome: 'refused'`, a successful evaluation that said no). Such a run
+ * stopped nowhere between two steps, so the door reads it as finished, a
+ * failure it routed on the way apart. An `end` logs no step of its own, so
+ * the last step of a refused run is the node before it, often the approval
+ * that was just decided, and must not be read as where the run stopped.
+ */
+const REACHED_AN_END: ReadonlySet<string> = new Set(['completed', 'refused']);
+
+/**
+ * [ADR-0162 Execution item 8] Where a terminal run stopped, read off its step
+ * log: the last step at the top level of the run (one that ran in no
+ * `loop`, `parallel` or `try_catch` region), else the last step. An
+ * unrouted failure is the last step a run logs, and a run that was cancelled,
+ * failed by a child's failure or settled as unresumable logs nothing after
+ * the node it stood on, so the last step names the node in every case; an
+ * earlier failure that the flow routed on is not where the run stopped.
+ * `undefined` for a run that reached an `end` ({@link REACHED_AN_END}).
+ */
+function stopOf(log: ReadonlyArray<{ nodeId?: unknown; parentNodeId?: unknown }>, status: string): string | undefined {
+  if (REACHED_AN_END.has(status)) return undefined;
+  const last = [...log].reverse().find((s) => !s?.parentNodeId) ?? log[log.length - 1];
+  return last && typeof last.nodeId === 'string' ? last.nodeId : undefined;
+}
+
+/**
  * [ADR-0162 Execution item 8] What the door answered for an approval after it
  * resumed or cancelled one of its runs (`ApprovalService.judgeApprovalAfterDoor`).
  * `unstamped`: the approval was not stamped, and nothing is judged. `judged`:
@@ -5302,9 +5329,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
       const approval: any[] = (await this.engine.find('sys_approval_request', {
         where: { root_run_id: row.root_run_id, object_name: row.object_name, record_id: row.record_id },
-        orderBy: [{ field: 'created_at', order: 'asc' }],
+        orderBy: [{ field: 'created_at', order: 'desc' }],
         limit: 500, context: SYSTEM_CTX,
       })) ?? [];
+      // Newest first, so the latest is in the window however many requests
+      // the approval has; read oldest first below.
+      approval.reverse();
       // Open: a pending request, or a returned one in its revise window, which
       // is the approval's latest (a resubmitted round stays `returned`).
       const latest = approval[approval.length - 1] ?? row;
@@ -5426,10 +5456,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       if (standsBetweenSteps(stamp, parked.flowName ?? flow, parked.nodeId)) return { answer: 'in_progress' };
     } else if (!TERMINAL_RUN_STATUSES.has(status)) {
       return { answer: 'undetermined', why: `the run '${runId}' reports the status '${status}', which the plugin does not place.`, runId };
-    } else if (status !== 'completed') {
-      const failed = [...steps].reverse().find((s) => s?.status === 'failure' && !s.parentNodeId);
-      const last = failed ?? steps[steps.length - 1];
-      stoppedAt = last && typeof last.nodeId === 'string' ? last.nodeId : undefined;
+    } else {
+      stoppedAt = stopOf(steps, status);
     }
 
     const config = parseJson<Record<string, unknown>>(latest.node_config_json, {});
@@ -5463,7 +5491,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         && standsBetweenSteps(stamp, logFlow, s.nodeId)
         && !(instant(s.startedAt) < lastOpened));
       if (routed) return `its node '${String(routed.nodeId)}' failed between two steps, and the flow went on to its end without asking the next step.`;
-      if (logStatus === 'paused' || logStatus === 'completed') return undefined;
+      if (logStatus === 'paused' || REACHED_AN_END.has(logStatus)) return undefined;
       if (!stop) return `its run ended ${logStatus}, at a node the plugin cannot place.`;
       if (standsBetweenSteps(stamp, logFlow, stop)) return `its run ended ${logStatus} at node '${stop}', between two steps.`;
       return undefined;
@@ -5477,9 +5505,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       const ownStatus = typeof own?.status === 'string' ? own.status : '';
       if (own && TERMINAL_RUN_STATUSES.has(ownStatus)) {
         const ownSteps = (Array.isArray(own.steps) ? own.steps : []) as typeof steps;
-        const failed = ownStatus === 'completed' ? undefined
-          : ([...ownSteps].reverse().find((s) => s?.status === 'failure' && !s.parentNodeId) ?? ownSteps[ownSteps.length - 1]);
-        const ownStop = failed && typeof failed.nodeId === 'string' ? failed.nodeId : undefined;
+        const ownStop = stopOf(ownSteps, ownStatus);
         const inChild = endedBetween(ownSteps, typeof own.flowName === 'string' ? own.flowName : undefined, ownStatus, ownStop);
         if (inChild) return { answer: 'abandoned', why: inChild };
       }
@@ -9047,8 +9073,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         resumeError = outcome.resumeError;
       }
       // [ADR-0162 Execution item 8] The auto-rejection is a decision: the door judges the approval.
-      await this.judgeApprovalAfterDoor(raw, 'the auto-rejection', { requestId: String(requestId), actorId: actingUserId(context) });
-      if (raw.submitter_id) {
+      // An abandoned approval has told its submitter already, on its own topic.
+      const judged = await this.judgeApprovalAfterDoor(raw, 'the auto-rejection', { requestId: String(requestId), actorId: actingUserId(context) });
+      if (raw.submitter_id && judged !== 'abandoned') {
         await this.notify({
           topic: 'approval.returned',
           organizationId: raw.organization_id,
