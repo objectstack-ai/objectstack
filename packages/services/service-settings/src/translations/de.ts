@@ -722,8 +722,8 @@ export const de: PlatformTranslationData = {
       },
       keys: {
         chunk_target: {
-          label: 'Ziel-Chunkgröße (Zeichen)',
-          help: 'Längste Passage in Zeichen, wenn der Wissensdienst ein Dokument aufteilt. Eine an der Wissensquelle selbst gesetzte Größe hat Vorrang; das Eingabelimit des Embedding-Modells kann den Wert senken.',
+          label: 'Längste Passage (Zeichen)',
+          help: 'Längste Passage in Zeichen, wenn der Wissensdienst ein Dokument aufteilt; Passagen können kürzer sein. Eine an der Wissensquelle selbst gesetzte Größe hat Vorrang; das Eingabelimit des Embedding-Modells kann den Wert senken.',
         },
       },
     },

@@ -422,8 +422,8 @@ export const en: PlatformTranslationData = {
           description: 'A value set on a knowledge source itself wins over these defaults.' },
       },
       keys: {
-        chunk_target: { label: 'Target chunk size (chars)',
-          help: 'Longest passage, in characters, when the knowledge service splits a document. A size set on a knowledge source itself wins; the embedding model\'s input limit can lower it.' },
+        chunk_target: { label: 'Longest passage (characters)',
+          help: 'The longest a passage can be, in characters, when the knowledge service splits a document; passages can be shorter. A size set on a knowledge source itself wins; the embedding model\'s input limit can lower it.' },
       },
     },
   },

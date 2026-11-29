@@ -697,6 +697,28 @@ describe('record sync through the queue — batches (#38413)', () => {
     expect(t.logger.error.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('is now a dead letter'))).toHaveLength(1);
   }, 30_000);
 
+  it('a held service syncs nothing on the batch path: every waiting message completes and no store is called', async () => {
+    const t = await boot();
+    expect(t.logger.info.mock.calls.map((c) => String(c[0])).some((l) => l.includes('in batches of up to 100 messages'))).toBe(true);
+    await backlog(t, 30);
+    // Messages published while enabled, then a boot reads the service as not
+    // enabled (ADR-0161 K8, ruling 7248214179): the worker still drains them.
+    t.service.settleEnablement({ embedder: 'no embedder provider is saved' });
+    t.queue.start();
+    await t.drained(30);
+
+    const statuses = (await t.queueRows()).map((r) => r.status);
+    expect(statuses.filter((s) => s === 'completed')).toHaveLength(30);
+    expect(await t.queue.listFailed(KNOWLEDGE_RECORD_SYNC_QUEUE)).toEqual([]);
+    expect(t.adapter.upsert).not.toHaveBeenCalled();
+    expect(t.adapter.delete).not.toHaveBeenCalled();
+    expect(t.embedCalls).toHaveLength(0);
+    expect(t.docs.size).toBe(0);
+    await expect(
+      t.service.processRecordSyncBatch([{ data: { source: 'kb', object: 'kb_article', recordId: 'r1', reason: 'upsert' } }]),
+    ).resolves.toEqual([{ ok: true, outcome: 'not-synced' }]);
+  }, 30_000);
+
   /** Deletes, a row moved out of `where`, an edit, a new draft and a new row, all in one batch: the index's contents after. */
   async function mixedBatch(t: Awaited<ReturnType<typeof boot>>): Promise<string[]> {
     const [a, b, c] = [
