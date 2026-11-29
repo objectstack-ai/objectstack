@@ -14,9 +14,9 @@
  * Bookkeeping shapes, pinned below:
  *   1. One `retiredKey()` text on all three members. The authoring doors never
  *      declared the key; their `guidance` names the retirement.
- *   2. D2 conversion `view-column-state-removed` (step 18), one family on both
+ *   2. D2 conversion `view-column-state-removed` (step 19), one family on both
  *      spellings, reaching `views` and `viewItems`, leaving containers alone.
- *   3. `RETIRED_KEYS_BY_MAJOR[18]` carries `ui/ViewItemWire:columnState` and
+ *   3. `RETIRED_KEYS_BY_MAJOR[19]` carries `ui/ViewItemWire:columnState` and
  *      `ui/ViewMetadata:columnState` — declared, not judged (neither def emits
  *      top-level `properties`).
  *   4. One D3 semantic entry, `view-column-state-retired`.
@@ -214,15 +214,15 @@ describe('columnState retirement — the column-state-only residue', () => {
 });
 
 describe('columnState retirement — ADR-0087 registration', () => {
-  it('declares the key on both doors under major 18, with the D2 entry in the step-18 chain', () => {
+  it('declares the key on both doors under major 19, with the D2 entry in the step-19 chain', () => {
     for (const key of ['ui/ViewItemWire:columnState', 'ui/ViewMetadata:columnState']) {
-      expect(RETIRED_KEYS_BY_MAJOR[18], key).toContain(key);
+      expect(RETIRED_KEYS_BY_MAJOR[19], key).toContain(key);
     }
-    expect(MIGRATIONS_BY_MAJOR[18]!.conversionIds).toContain('view-column-state-removed');
+    expect(MIGRATIONS_BY_MAJOR[19]!.conversionIds).toContain('view-column-state-removed');
   });
 
   it('carries ONE D3 semantic entry, naming its D2 conversion, the measured zero and the unmeasured population', () => {
-    const semantic = MIGRATIONS_BY_MAJOR[18]!.semantic;
+    const semantic = MIGRATIONS_BY_MAJOR[19]!.semantic;
     const family = semantic.filter((s) => s.id === 'view-column-state-retired');
     expect(family).toHaveLength(1);
     const entry = family[0]!;

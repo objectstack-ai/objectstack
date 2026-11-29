@@ -5,7 +5,7 @@ import { mapPageComponents } from '../../walk.js';
 import { isDict, stripKeys } from '../shared.js';
 
 /**
- * `object-grid`'s single-click edit switch leaves the contract (protocol 18,
+ * `object-grid`'s single-click edit switch leaves the contract (protocol 19,
  * #36270, ADR-0049 enforce-or-remove; the maintainer's ruling A, one editing
  * model).
  *
@@ -25,7 +25,7 @@ import { isDict, stripKeys } from '../shared.js';
  */
 const objectGridSingleClickEditRemoved: MetadataConversion = {
   id: 'object-grid-single-click-edit-removed',
-  toMajor: 18,
+  toMajor: 19,
   retiredFromLoadPath: true,
   retiredAfter: '18.6.0',
   surface: 'page.component.object-grid.singleClickEdit',

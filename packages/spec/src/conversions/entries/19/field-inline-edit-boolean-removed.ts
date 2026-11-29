@@ -6,7 +6,7 @@ import { type Dict, isDict } from '../shared.js';
 
 /**
  * A relationship field's boolean `inlineEdit` leaves the contract (protocol
- * 18, #35926, ADR-0049 enforce-or-remove; the field-group ruling of #35889,
+ * 19, #35926, ADR-0049 enforce-or-remove; the field-group ruling of #35889,
  * 「一律只看分组」).
  *
  * A field group of the PARENT decides whether the parent's form inlines a
@@ -22,11 +22,11 @@ import { type Dict, isDict } from '../shared.js';
  * nothing. Only `objects[]` and `objectExtensions[]` field maps are walked,
  * the two places a field definition is authored. Retired from the load path:
  * a live author is refused at the parse with the prescription, while stored
- * rows, built artifacts and `os migrate meta --from 17` replay the delete.
+ * rows, built artifacts and `os migrate meta --from 18` replay the delete.
  */
 const fieldInlineEditBooleanRemoved: MetadataConversion = {
   id: 'field-inline-edit-boolean-removed',
-  toMajor: 18,
+  toMajor: 19,
   retiredFromLoadPath: true,
   retiredAfter: '18.6.0',
   surface: 'object.fields.<name>.inlineEdit: true | false / objectExtensions[].fields.<name>.inlineEdit: true | false',
