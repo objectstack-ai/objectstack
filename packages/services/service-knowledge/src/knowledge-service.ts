@@ -28,7 +28,7 @@ import {
 } from '@objectstack/core';
 import { postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/security';
 import { resolveInjectedSystemColumns } from '@objectstack/spec/data';
-import { createKnowledgeTools, refusal, type KnowledgeTools } from './knowledge-tools.js';
+import { createKnowledgeTools, documentUnitValueOf, refusal, type KnowledgeTools } from './knowledge-tools.js';
 import { resolveSplit, splitDocument, type ResolvedSplit } from './split/index.js';
 import { indexExpectation } from './knowledge-index-fingerprint.js';
 import {
@@ -50,17 +50,20 @@ import {
   mayServeEarlierRuleTitle,
   declaredFields,
   documentTitleField,
+  documentUnitRefusalText,
   type KnowledgeAdmissionDeps,
   type KnowledgeFieldSecurity,
   type KnowledgeSourceAdmission,
   type ObjectAdmission,
 } from './knowledge-source-admission.js';
 import {
+  documentUnitOf,
   narrowToVisible,
   readSearchScope,
   scopeCheck,
   scopeTermsFor,
   SEARCH_VISIBLE_IDS_MAX,
+  type DocumentUnitVerdict,
   type SearchScopeEntry,
 } from './knowledge-search-scope.js';
 import {
@@ -2604,10 +2607,11 @@ export class KnowledgeService implements IKnowledgeService {
   /**
    * The group a hit falls in under record granularity: with `groupBy`, the
    * hit's `metadata[groupBy]` value (`undefined` — no group, never answered —
-   * when the hit carries none); without it, the hit's record.
+   * when the hit carries none); without it, the parent record its source's
+   * `documentBy` names, else the hit's record ({@link documentKeyOf}).
    */
   private groupKeyOf(hit: KnowledgeHit, groupBy: string | undefined): string | undefined {
-    if (groupBy === undefined) return recordKeyOf(hit);
+    if (groupBy === undefined) return documentKeyOf(hit, this.handed(hit.sourceId)?.source.documentBy);
     const value = hit.metadata?.[groupBy];
     if (value === undefined || value === null || value === '') return undefined;
     return `value:${stableJson(value)}`;
@@ -3827,7 +3831,12 @@ export class KnowledgeService implements IKnowledgeService {
    * naming it and the rule `os validate` reports
    * (`knowledge-source-object-unknown`, `knowledge-source-field-unknown`),
    * decided from the object's definition alone ({@link absentSourceReference}),
-   * so no answer about an object or a field that exists changes. A source whose `adapter` names no
+   * so no answer about an object or a field that exists changes. Next, still
+   * ahead of every permission arm, a `source.documentBy` that `metadataFields`
+   * lists and that is not a single-valued parent link of the object
+   * (`documentUnitOf`: a `lookup` or `master_detail` field, not `multiple`,
+   * neither credential-class nor `internal`) is refused `400
+   * VALIDATION_ERROR`, naming the field and the fix. A source whose `adapter` names no
    * adapter this deployment mounts is refused `400 VALIDATION_ERROR`, naming
    * the source, the adapter and the mounted ones; an omitted `adapter` is not
    * (it is placed by {@link adapterIdFor}). That check is this door's only:
@@ -3932,6 +3941,30 @@ export class KnowledgeService implements IKnowledgeService {
           `(check the spelling), or remove it from \`${absent.key}\`${wording.thenAgain}.`,
         absent.field,
       );
+    }
+
+    // [`source.documentBy`] A document unit that is no single-valued parent
+    // link is a permanent mistake too, judged on the object's definition alone
+    // by the parent-link rule the search scope reads. One not listed in
+    // `metadataFields` is left to the parse, which names that fix.
+    const documentBy = (declared as { documentBy?: unknown }).documentBy;
+    if (typeof documentBy === 'string' && objSource.metadataFields?.includes(documentBy)) {
+      let unit: DocumentUnitVerdict | undefined;
+      try {
+        const deps = this.admissionDeps(engine);
+        unit = deps.isObjectPackageDisabled(object) ? undefined : documentUnitOf(documentBy, deps.readSchema(object));
+      } catch (err) {
+        this.reportGateFailure(object, err instanceof Error ? err : new Error(String(err)));
+        return unavailable(operatorText(err));
+      }
+      if (unit !== undefined && !unit.unit) {
+        return refuse(
+          400,
+          'VALIDATION_ERROR',
+          `${named}: ${documentUnitRefusalText(object, documentBy, unit)}${wording.thenAgain}.`,
+          documentBy,
+        );
+      }
     }
 
     let admission: ObjectAdmission;
@@ -4864,6 +4897,23 @@ function distinctGroups(hits: KnowledgeHit[], groupOf: (hit: KnowledgeHit) => st
     if (key !== undefined) keys.add(key);
   }
   return keys.size;
+}
+
+/**
+ * [`source.documentBy`] A hit's group under record granularity with no
+ * `groupBy`: the parent record its source's document unit names, keyed with
+ * the hit's source, so two sources never share a group however equal their
+ * parent ids. The parent is read from the hit itself, `metadata[documentBy]`,
+ * the value assembly stored beside the passage (the parse holds `documentBy`
+ * in `metadataFields`), so grouping reads no record: it runs over the hits the
+ * adapters already answered. A hit with no parent to group by — its source
+ * declares no `documentBy`, or the value is absent, null, empty, or not a
+ * string or a number — is its own record ({@link recordKeyOf}), never dropped.
+ * Values are compared as strings, as a scope term compares them.
+ */
+function documentKeyOf(hit: KnowledgeHit, documentBy: string | undefined): string {
+  const parent = documentBy === undefined ? undefined : documentUnitValueOf(hit.metadata, documentBy);
+  return parent === undefined ? recordKeyOf(hit) : `parent:${hit.sourceId}#${String(parent)}`;
 }
 
 /** A hit's record: its source and record id; a hit that names no record is its document. */

@@ -144,7 +144,9 @@ export interface SearchKnowledgeHit {
   /**
    * Under `groupBy`: the value of that field the hit's record holds — the
    * group the hit stands for — as the index stores it (a string, a number, a
-   * list for a `multiple` lookup).
+   * list for a `multiple` lookup). Under `granularity: "record"` with no
+   * `groupBy`, for a source that declares `documentBy`: the parent record the
+   * hit stands for (absent for a record with no parent, which stands for itself).
    */
   groupValue?: unknown;
   /**
@@ -521,7 +523,10 @@ function declaredMetadataOf(
  * stored `docHash` the record-level freshness check compares, and of its
  * stored `metadata` only the fields its source lists in `metadataFields` now
  * (`metadata`, {@link declaredMetadataOf}) and, under `groupBy`, that field's
- * value (`groupValue`), only for a source that lists that field. Neither
+ * value (`groupValue`), only for a source that lists that field — or, under
+ * `granularity: 'record'` with no `groupBy`, the parent its source's
+ * `documentBy` names ({@link documentUnitValueOf}), a field the parse holds in
+ * `metadataFields`. Neither
  * serves a field the caller may not query: source admission holds every
  * listed field queryable by the caller before the source is searched at all
  * (ADR-0161 K8, `admitSourceFields`).
@@ -530,15 +535,20 @@ function hitOf(
   hit: KnowledgeHit,
   sources: ReadonlyMap<string, KnowledgeSource>,
   groupBy: string | undefined,
+  granularity: SearchKnowledgeInput['granularity'],
 ): SearchKnowledgeHit {
   const objSource = sources.get(hit.sourceId)?.source;
   const object = objSource?.object;
   const headingPath = Array.isArray(hit.headingPath) && hit.headingPath.every((h) => typeof h === 'string')
     ? [...hit.headingPath]
     : undefined;
-  const groupValue = groupBy !== undefined && objSource?.metadataFields?.includes(groupBy)
-    ? hit.metadata?.[groupBy]
-    : undefined;
+  // Under `groupBy`, that field's value; under `granularity: 'record'` alone,
+  // the parent the source's `documentBy` grouped the hit by, when it had one.
+  const groupValue = groupBy !== undefined
+    ? (objSource?.metadataFields?.includes(groupBy) ? hit.metadata?.[groupBy] : undefined)
+    : granularity === 'record' && objSource?.documentBy !== undefined
+      ? documentUnitValueOf(hit.metadata, objSource.documentBy)
+      : undefined;
   const metadata = declaredMetadataOf(hit.metadata, objSource?.metadataFields);
   return {
     sourceId: hit.sourceId,
@@ -551,6 +561,23 @@ function hitOf(
     ...(groupValue !== undefined && groupValue !== null ? { groupValue } : {}),
     ...(metadata ? { metadata } : {}),
   };
+}
+
+/**
+ * [`source.documentBy`] The parent a hit's stored metadata names under its
+ * source's document unit: `metadata[documentBy]` when it is a non-empty string
+ * or a finite number, else `undefined` (the hit then stands for its own
+ * record). One answer for the service's default record grouping
+ * (`documentKeyOf`) and for the `groupValue` a hit carries ({@link hitOf}).
+ */
+export function documentUnitValueOf(
+  metadata: Record<string, unknown> | undefined,
+  documentBy: string,
+): string | number | undefined {
+  const parent = metadata?.[documentBy];
+  if (typeof parent === 'string' && parent !== '') return parent;
+  if (typeof parent === 'number' && Number.isFinite(parent)) return parent;
+  return undefined;
 }
 
 /** A knowledge service that also answers the sources that refused a search (`KnowledgeService.searchWithRefusals`). */
@@ -625,7 +652,7 @@ export function createKnowledgeTools(service: IKnowledgeService | (() => IKnowle
         .filter((r) => byId.has(r.sourceId))
         .map((r) => ({ sourceId: r.sourceId, code: r.code, message: r.message }));
       return {
-        hits: report.hits.filter((hit) => byId.has(hit.sourceId)).map((hit) => hitOf(hit, byId, groupBy)),
+        hits: report.hits.filter((hit) => byId.has(hit.sourceId)).map((hit) => hitOf(hit, byId, groupBy, granularity)),
         sources: summaries,
         ...(refused.length > 0 ? { refused } : {}),
       };
