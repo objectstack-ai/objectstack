@@ -105,7 +105,7 @@ export const CEILINGS = new Map([
   ['.claude/skills/pm-dispatch/references/true-green.md', 2068],
   ['.claude/skills/pm-dispatch/references/compile-surfaces.md', 2488],
   ['.claude/skills/pm-dispatch/references/seat-lifecycle.md', 9070], // raised 9070 → 9076 (+6) by ruling record 7075909669 (#36203 items 1-5: 「同意五条都改」): card-pick --why every patrol round; lowered 9076 → 9070 by the PR that moved the tier and effort values to the one home
-  ['.claude/skills/pm-dispatch/references/area-lease.md', 6586], // raised 6401 → 6586 by the ruled text (one seat per lane by default; a new `area:*` is a partition of that seat), ruling record 7030459053
+  ['.claude/skills/pm-dispatch/references/area-lease.md', 6990], // raised 6401 → 6586 by the ruled text (one seat per lane by default; a new `area:*` is a partition of that seat), ruling record 7030459053; raised 6586 → 6990 (+404, the landed bytes) by the ruled text (a zone boundary change is the seat's routing call, and a card outside the lease goes to the seat, which picks one of three routes), the maintainer's ruling quoted in the body of the rule card and recorded by triage record 7247665159 (「座位可以自己决定，立卡更新skills」)
   ['.claude/skills/pm-dispatch/references/coordinator.md', 4427], // raised 3781 → 4265 by the ruled text (one seat per lane by default; a new `area:*` is a partition of that seat), ruling record 7030459053; lowered 4265 → 4230 by the PR that moved the tier and effort values to the one home; raised 4230 → 4427 (+197) by ruling record 7076315104 (Q13, the decision card 「定一下：五条新增规则要不要写进技能」: 「五条都写」): the coordinator returns an underived ceiling order before a thread opens
   ['.claude/skills/pm-dispatch/references/untrusted-text.md', 3280],
   ['.claude/skills/pm-dispatch/references/security-findings.md', 3934],
@@ -141,7 +141,7 @@ export const CEILINGS = new Map([
   ['.claude/skills/checklist-test/references/closure.md', 4553], // new row, landed size, headroom 0
   ['.claude/skills/checklist-test/references/standing-regression.md', 1261], // new row, landed size, headroom 0
   ['.claude/skills/checklist-author/SKILL.md', 3574],
-  ['.claude/skills/dogfood-verification/SKILL.md', 9526],
+  ['.claude/skills/dogfood-verification/SKILL.md', 9513],
   ['.claude/skills/spec-property-retirement/SKILL.md', 26922],
   ['AGENTS.md', 78712], // raised 78401 → 78712 (+311 B, the volatile-counts rule less the counts it deleted) by ruling records 7233980615 「没用的统计数字直接删，不同步」 and 7234354812 (option A 「上调上限并删无用计数」) under ruling record 6184799323, letter B; raised 78106 → 78401 (+295 B, the merge-queue speed-budget sentence; 1050 → 1053 lines) by ruling record 7044162186 「抬到 1053,整句写进去」 under ruling record 6184799323, letter B
   ['CLAUDE.md', 273],
