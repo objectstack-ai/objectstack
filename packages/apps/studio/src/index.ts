@@ -21,7 +21,7 @@
  * `@objectstack/setup` and `@objectstack/account`, and `plugin-auth`'s
  * manifest no longer registers Studio either (ADR-0048; see that plugin's own
  * header note). All three carry the same reason: the console ships a
- * dedicated Studio surface at `/_console/studio/<pkg>/<pillar>`, so Studio no
+ * dedicated Studio surface at `/_console/studio/<pkg>`, so Studio no
  * longer needs to exist as a navigable app tile in a stock boot.
  */
 
