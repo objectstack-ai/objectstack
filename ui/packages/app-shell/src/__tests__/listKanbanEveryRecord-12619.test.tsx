@@ -1022,3 +1022,123 @@ describe('a lookup-laned board under a list view counts and totals each whole la
     expect(headerTotal('acc-b')).toBe('0.7');
   });
 });
+
+/**
+ * objectstack#38558 — the footer of a board handed the list's window counts
+ * what its lanes count: the whole query. Each lane badge of a data-laned
+ * board counts its whole lane (objectstack#37327), so a footer that counted
+ * the window ("25 records" plus "Showing first 25 records") read against
+ * lanes adding up to 70. The footer now states the query's total; the
+ * "Showing first N" line goes only where the board reaches every record
+ * itself (a lookup or text lane field, flat lanes, the grouped door), and
+ * stays where it draws the page's lanes only.
+ */
+describe('a data-laned board under a list view: the footer counts the whole query, as the lanes do (objectstack#38558)', () => {
+  const DEAL = 'crm_deal';
+  const ACCOUNT = 'crm_account';
+  /** 70 deals: 30 + 30 on the first pages, the last 10 in a third lane past page one. */
+  const DEALS: Row[] = Array.from({ length: 70 }, (_, i) => ({
+    id: `deal-${String(i).padStart(2, '0')}`,
+    name: `Deal ${String(i).padStart(2, '0')}`,
+    account: i >= 60 ? 'acc-c' : i % 2 === 0 ? 'acc-a' : 'acc-b',
+    tier: i >= 60 ? 'bronze' : i % 2 === 0 ? 'gold' : 'silver',
+    rank: i >= 60 ? 3 : i % 2 === 0 ? 1 : 2,
+  }));
+  const DEFS: Record<string, unknown> = {
+    [DEAL]: {
+      name: DEAL,
+      label: 'Deal',
+      fields: {
+        name: { type: 'text', label: 'Deal Name' },
+        account: { type: 'lookup', label: 'Account', reference: ACCOUNT },
+        tier: { type: 'text', label: 'Tier' },
+        rank: { type: 'number', label: 'Rank' },
+      },
+    },
+    [ACCOUNT]: { name: ACCOUNT, label: 'Account', nameField: 'name', fields: { name: { type: 'text', label: 'Name' } } },
+  };
+  const ACCOUNTS: Row[] = [
+    { id: 'acc-a', name: 'Amber Ltd' },
+    { id: 'acc-b', name: 'Birch Inc' },
+    { id: 'acc-c', name: 'Cyan Corp' },
+  ];
+  const boardView = (groupByField: string) => ({
+    type: 'list-view',
+    objectName: DEAL,
+    viewType: 'kanban',
+    columns: [{ field: 'name' }, { field: groupByField }],
+    pagination: { pageSize: 25 },
+    kanban: { groupByField, titleField: 'name' },
+  });
+
+  /** A source answering `total`, with (or without) the grouped door counting each group. */
+  function countSource(door = true) {
+    const stores: Record<string, ValueDataSource<Row>> = {
+      [DEAL]: new ValueDataSource<Row>({ items: DEALS }),
+      [ACCOUNT]: new ValueDataSource<Row>({ items: ACCOUNTS }),
+    };
+    const queryGroupHeaders = vi.fn(async (object: string, query: any) => {
+      const kept = (await stores[object].find(object, { ...(query.where ? { $filter: query.where } : {}), $top: 100000 } as any)) as any;
+      const rows: Row[] = Array.isArray(kept) ? kept : kept.data ?? kept.records ?? [];
+      const key = query.groupBy[0];
+      const groups = new Map<unknown, number>();
+      for (const row of rows) groups.set(row[key] ?? null, (groups.get(row[key] ?? null) ?? 0) + 1);
+      return [...groups].map(([k, n]) => {
+        const out: Row = { [key]: k };
+        for (const agg of query.aggregations) out[agg.alias] = agg.function === 'count' ? n : null;
+        return out;
+      });
+    });
+    return {
+      find: vi.fn(async (object: string, params: any) => stores[object].find(object, params)),
+      findOne: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+      delete: vi.fn(),
+      getObjectSchema: vi.fn(async (object: string) => DEFS[object]),
+      ...(door ? { queryGroupHeaders } : {}),
+    } as any;
+  }
+
+  const laneBadge = (title: string) =>
+    (within(lane(title)).getByRole('heading').parentElement!.querySelector('span')!.textContent ?? '').trim();
+  const footer = () => screen.getByTestId('record-count-bar');
+
+  it('a text-laned board: the footer reads 70 records, the sum of its lanes 30 + 30 + 10, and no "Showing first 25"', async () => {
+    mountBoard(countSource(), boardView('tier'));
+
+    await waitFor(() => expect(cards()).toHaveLength(25));
+    await waitFor(() => expect(laneBadge('bronze')).toBe('10'));
+    const laneSum = Number(laneBadge('gold')) + Number(laneBadge('silver')) + Number(laneBadge('bronze'));
+    expect(laneSum).toBe(DEALS.length);
+    await waitFor(() => expect(footer()).toHaveTextContent(`${laneSum} records`));
+    expect(screen.queryByTestId('data-limit-warning')).not.toBeInTheDocument();
+  });
+
+  it('a lookup-laned board: the footer reads 70 records and no "Showing first 25"', async () => {
+    mountBoard(countSource(), boardView('account'));
+
+    await waitFor(() => expect(cards()).toHaveLength(25));
+    await waitFor(() => expect(screen.getByRole('group', { name: 'Cyan Corp' })).toBeInTheDocument());
+    await waitFor(() => expect(footer()).toHaveTextContent('70 records'));
+    expect(screen.queryByTestId('data-limit-warning')).not.toBeInTheDocument();
+  });
+
+  it('CONTROL: a number-laned board draws the page\'s lanes only, so the footer reads 70 records and keeps "Showing first 25"', async () => {
+    mountBoard(countSource(), boardView('rank'));
+
+    await waitFor(() => expect(cards()).toHaveLength(25));
+    await waitFor(() => expect(laneBadge('1')).toBe('30'));
+    expect(screen.queryByRole('group', { name: '3' })).toBeNull();
+    await waitFor(() => expect(footer()).toHaveTextContent('70 records'));
+    expect(screen.getByTestId('data-limit-warning')).toHaveTextContent('Showing first 25 records');
+  });
+
+  it('CONTROL: over a source with no grouped door the board reaches no lane past the page, so "Showing first 25" stays', async () => {
+    mountBoard(countSource(false), boardView('tier'));
+
+    await waitFor(() => expect(cards()).toHaveLength(25));
+    await waitFor(() => expect(footer()).toHaveTextContent('70 records'));
+    expect(screen.getByTestId('data-limit-warning')).toHaveTextContent('Showing first 25 records');
+  });
+});
