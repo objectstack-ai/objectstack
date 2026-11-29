@@ -146,9 +146,8 @@ import { App } from '../App';
 const INTERNAL_VIEW = {
   name: 'showcase_task.edit',
   object: 'showcase_task',
-  viewKind: 'form',
   label: 'Log Time',
-  config: { type: 'simple', sections: [{ fields: ['title'] }] },
+  ...{ type: 'simple', sections: [{ fields: ['title'] }] },
 };
 const OBJECT_SCHEMA = { name: 'showcase_task', fields: { title: { type: 'text', label: 'Title' } } };
 const PUBLIC_FORM = {
@@ -163,7 +162,7 @@ beforeEach(() => {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) => {
-      const body = String(url).includes('/meta/view/')
+      const body = String(url).includes('/meta/form/')
         ? INTERNAL_VIEW
         : String(url).includes('/meta/object/')
           ? OBJECT_SCHEMA

@@ -99,6 +99,7 @@ import { ComposerGate } from './chat/composerGate';
 import { QuestionMessage } from './chat/questionMessage';
 import { findPendingQuestion, findQuestions, type ChatQuestion } from './chat/pendingQuestion';
 import { useQuestionSkips } from './chat/questionSkip';
+import { AnswerRating } from './chat/AnswerRating';
 
 export type {
   ChatbotEnhancedMessage,
@@ -217,6 +218,8 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
       onUpgrade,
       disabled = false,
       readOnly = false,
+      rateAnswers = false,
+      answerFeedbackApiBase,
       conversationId,
       isLoading = false,
       error,
@@ -719,6 +722,90 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
       recordHandoffOpenLabel,
     };
 
+    // The answer each turn is rated on: its LAST assistant message, so a turn
+    // stored as several assistant rows draws one rating control, not one per
+    // row. Empty unless the host switched rating on for an interactive view of
+    // a conversation it named.
+    const ratedAnswerOfTurn = React.useMemo(() => {
+      const byTurn = new Map<string, string>();
+      if (!rateAnswers || readOnly || !conversationId) return byTurn;
+      for (const message of messages) {
+        if (message.role === 'assistant' && message.turnId) byTurn.set(message.turnId, message.id);
+      }
+      return byTurn;
+    }, [messages, rateAnswers, readOnly, conversationId]);
+
+    // The copy / regenerate bar of an answer with prose, with the rating
+    // thumbs when the answer is its turn's rated one (`ratedAnswerOfTurn`) and
+    // has finished streaming; the rating form, when open, sits under the bar.
+    const renderActionBar = (message: ChatbotEnhancedMessage, questionPending: boolean) => {
+      const drawBar = (thumbs: React.ReactNode, keepVisible: boolean) => (
+        <MessageActions
+          className={cn(
+            'transition-opacity group-focus-within:opacity-100 group-hover:opacity-100',
+            !keepVisible && 'opacity-0',
+          )}
+        >
+          <MessageAction
+            label={copiedId === message.id ? L.copied : L.copy}
+            tooltip={copiedId === message.id ? L.copied : L.copy}
+            onClick={() => handleCopy(message)}
+          >
+            {copiedId === message.id ? (
+              <Check className="size-3.5" />
+            ) : (
+              <Copy className="size-3.5" />
+            )}
+          </MessageAction>
+          {/* A pending question is answered, not regenerated. */}
+          {onReload && !questionPending ? (
+            <MessageAction
+              label={L.regenerate}
+              tooltip={L.regenerate}
+              onClick={onReload}
+            >
+              <RefreshCw className="size-3.5" />
+            </MessageAction>
+          ) : null}
+          {thumbs}
+          {processVisibility === 'debug' && message.traceId ? (
+            <a
+              href={`#trace/${message.traceId}`}
+              data-trace-id={message.traceId}
+              className="text-[10px] text-muted-foreground hover:text-foreground ml-1 underline"
+              title={L.viewTrace}
+            >
+              {L.trace}
+            </a>
+          ) : null}
+        </MessageActions>
+      );
+      const turnId = message.turnId;
+      if (
+        !conversationId ||
+        !turnId ||
+        message.streaming ||
+        ratedAnswerOfTurn.get(turnId) !== message.id
+      ) {
+        return drawBar(null, false);
+      }
+      return (
+        <AnswerRating
+          key={`${conversationId}:${turnId}`}
+          conversationId={conversationId}
+          turnId={turnId}
+          apiBase={answerFeedbackApiBase}
+        >
+          {({ thumbs, form, keepVisible }) => (
+            <>
+              {drawBar(thumbs, keepVisible)}
+              {form}
+            </>
+          )}
+        </AnswerRating>
+      );
+    };
+
     // One message of the conversation. `answerSources` is what its
     // 「计算方式」 block draws: its own sources, or — inside a step group
     // (objectstack#38457) — none on the earlier steps and the whole group's on
@@ -947,39 +1034,7 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                         height, which is the blank gap a reloaded build showed
                         under every step. */}
                     {!isUser && !isEmptyAssistantStreaming && hasVisibleProse ? (
-                      <MessageActions className="opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
-                        <MessageAction
-                          label={copiedId === message.id ? L.copied : L.copy}
-                          tooltip={copiedId === message.id ? L.copied : L.copy}
-                          onClick={() => handleCopy(message)}
-                        >
-                          {copiedId === message.id ? (
-                            <Check className="size-3.5" />
-                          ) : (
-                            <Copy className="size-3.5" />
-                          )}
-                        </MessageAction>
-                        {/* A pending question is answered, not regenerated. */}
-                        {onReload && !questionPending ? (
-                          <MessageAction
-                            label={L.regenerate}
-                            tooltip={L.regenerate}
-                            onClick={onReload}
-                          >
-                            <RefreshCw className="size-3.5" />
-                          </MessageAction>
-                        ) : null}
-                        {processVisibility === 'debug' && message.traceId ? (
-                          <a
-                            href={`#trace/${message.traceId}`}
-                            data-trace-id={message.traceId}
-                            className="text-[10px] text-muted-foreground hover:text-foreground ml-1 underline"
-                            title={L.viewTrace}
-                          >
-                            {L.trace}
-                          </a>
-                        ) : null}
-                      </MessageActions>
+                      renderActionBar(message, questionPending)
                     ) : null}
                       </div>
                     </div>

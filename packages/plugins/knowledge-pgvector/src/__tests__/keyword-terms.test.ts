@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import type { KnowledgeSource } from '@objectstack/spec/ai';
 import { PgvectorKnowledgeAdapter, type PgPoolLike } from '../index.js';
-import { containsOperator, isWordTerm, keywordTerms } from '../sql.js';
+import { KEYWORD_SEPARATORS, containsOperator, isWordTerm, keywordTerms } from '../sql.js';
 import { FakeEmbedder } from './live-pg.testkit.js';
 
 describe('knowledge-pgvector keywordTerms', () => {
@@ -41,11 +41,34 @@ describe('knowledge-pgvector keywordTerms', () => {
   });
 
   it('keeps 々, 〆 and 〇 inside a run, and still splits at 、 and 。', () => {
-    // The three marks sit in the CJK symbols block, whose other characters are punctuation.
+    // The three marks sit in the CJK symbols block, beside its punctuation.
     expect(keywordTerms('人々')).toEqual(['人々']);
     expect(keywordTerms('二〇二四年')).toEqual(['二〇二', '〇二四', '二四年', '二〇', '〇二', '二四', '四年']);
     expect(keywordTerms('〆切日')).toEqual(['〆切日', '〆切', '切日']);
     expect(keywordTerms('出差、住宿。审批')).toEqual(['出差', '住宿', '审批']);
+  });
+
+  it('splits at the punctuation of the CJK symbols block and at none of its letters or numbers', () => {
+    // Derived from the runtime's own Unicode tables, not from a list: a member of
+    // U+3000–303F separates terms exactly when it is neither a letter nor a number.
+    const block = Array.from({ length: 0x40 }, (_, i) => String.fromCodePoint(0x3000 + i));
+    const letterOrNumber = (c: string): boolean => /[\p{L}\p{N}]/u.test(c);
+    const separates = (c: string): boolean => `a${c}b`.split(KEYWORD_SEPARATORS).length === 2;
+    expect(block.filter(separates)).toEqual(block.filter((c) => !letterOrNumber(c)));
+    const letters = block.filter(letterOrNumber);
+    expect(letters).toEqual(expect.arrayContaining(['々', '〆', '〇', '〡', '〩', '〱', '〵', '〸', '〺', '〻', '〼']));
+    // Each of them, three in a row, is a term or yields pieces: none is dropped as punctuation.
+    for (const c of letters) expect(keywordTerms(c.repeat(3)).join('')).toContain(c);
+    // The vertical iteration mark and the Hangzhou numerals are Han: they stay inside a run.
+    expect(keywordTerms('人〻')).toEqual(['人〻']);
+    expect(keywordTerms('第〢〣号')).toEqual(['第〢〣', '〢〣号', '第〢', '〢〣', '〣号']);
+    // 、, 。 and the corner brackets still separate.
+    expect(keywordTerms('出差、住宿。「审批」')).toEqual(['出差', '住宿', '审批']);
+  });
+
+  it('splits with the same class as the libSQL store', () => {
+    // The libSQL store's test pins the same literal against its own class: keep the two pins, and so the two classes, identical.
+    expect(KEYWORD_SEPARATORS).toEqual(/[\s,;:!?()[\]{}<>"'`|\\=*~^$%&\u3000-\u3004\u3008-\u3020\u302a-\u3030\u3036\u3037\u303d-\u303f\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65\u2018-\u201f\u2026]+/u);
   });
 
   it('matches a piece as a substring and a figure or a code of three characters or more on the tsvector', () => {

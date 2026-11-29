@@ -1921,11 +1921,12 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
           locale={locale}
           onClose={() => setLooseMove(null)}
           onMoved={(answer) => {
+            // The answer names the package as the confirm's title did: the
+            // label the dialog was opened on, the id only when no name was read.
+            const pkgLabel = looseMove?.target.label ?? answer.targetPackageId;
             setLooseMove(null);
             setLooseSelected(new Map());
-            toast.success(
-              tFormat('engine.looseMove.moved', locale, { count: answer.moved.length, package: answer.targetPackageId }),
-            );
+            toast.success(tFormat('engine.looseMove.moved', locale, { count: answer.moved.length, package: pkgLabel }));
             refresh();
           }}
         />

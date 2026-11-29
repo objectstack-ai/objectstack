@@ -15,11 +15,15 @@
  * (`StudioPackageOverview-37454.test.tsx`); case 5 still holds both to the
  * development face's one copy.
  *
+ * objectstack#38150 — "Adopt loose items" retired with its door
+ * (`POST /packages/:id/adopt-orphans`), so the menu holds three rows; loose
+ * items move by an explicit selection now (`POST /packages/:id/move-in`).
+ *
  *  1. A `manage_metadata` holder on a package's overview sees it, at the end
- *     of the header, with its four items in their order, in en and zh-CN.
- *  2. Each item's greyed state: on a read-only package Edit package info,
- *     Duplicate and Adopt are greyed (the server refuses each there). Manage
- *     in Setup… is never greyed.
+ *     of the header, with its three items in their order, in en and zh-CN.
+ *  2. Each item's greyed state: on a read-only package Edit package info and
+ *     Duplicate are greyed (the server refuses each there). Manage in Setup…
+ *     is never greyed.
  *  3. No 「⋯」 on `~org` or `~all` (no current package): its one home, a
  *     package's overview, is not drawn there at its own address. None for a
  *     user without `manage_metadata`.
@@ -145,7 +149,6 @@ beforeEach(() => {
       const method = (init?.method ?? 'GET').toUpperCase();
       if (method !== 'GET') {
         srv.writes.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : null });
-        if (path.endsWith('/adopt-orphans')) return json({ success: true, data: { success: true, reassignedCount: 3, reassigned: [] } });
         if (path.endsWith('/duplicate')) return json({ success: true, data: { success: true, copiedCount: 2, failedCount: 0 } });
         return json({ success: true, data: {} });
       }
@@ -245,11 +248,11 @@ async function pendingRead(count: number) {
 // ---------------------------------------------------------------------------
 
 const LABELS: Record<'en-US' | 'zh-CN', string[]> = {
-  'en-US': ['Edit package info', 'Duplicate as a new package', 'Adopt loose items', 'Manage in Setup…'],
-  'zh-CN': ['编辑软件包信息', '复制为新软件包', '收编散落项', '在设置中管理…'],
+  'en-US': ['Edit package info', 'Duplicate as a new package', 'Manage in Setup…'],
+  'zh-CN': ['编辑软件包信息', '复制为新软件包', '在设置中管理…'],
 };
 
-describe('the 「⋯」 package menu: in the overview header, four items in their order (objectstack#37139, objectstack#37454, objectstack#37958)', () => {
+describe('the 「⋯」 package menu: in the overview header, three items in their order (objectstack#37139, objectstack#37454, objectstack#37958, objectstack#38150)', () => {
   it.each(['en-US', 'zh-CN'] as const)('%s: a manage_metadata holder sees it in the overview header, and not in the left column', async (locale) => {
     localeFixture = locale;
     renderAt(`/studio/${OWN}/overview`);
@@ -271,7 +274,7 @@ describe('the 「⋯」 package menu: in the overview header, four items in thei
     );
     expect(items.map((i) => i.textContent?.trim())).toEqual(LABELS[locale]);
     // objectstack#37958 — Export and the revert are the page's own now.
-    expect(STUDIO_PACKAGE_MENU_ITEMS).toEqual(['edit', 'duplicate', 'adopt', 'manage']);
+    expect(STUDIO_PACKAGE_MENU_ITEMS).toEqual(['edit', 'duplicate', 'manage']);
     // No 「发布全部草稿」: the top bar's Changes / Publish already do it.
     expect(content.textContent).not.toMatch(locale === 'zh-CN' ? /发布全部|草稿/ : /Publish all|draft/i);
   });
@@ -291,7 +294,7 @@ describe('which items are greyed (objectstack#37139)', () => {
     for (const id of STUDIO_PACKAGE_MENU_ITEMS) expect(isGreyed(id), id).toBe(false);
   });
 
-  it.each(['en-US', 'zh-CN'] as const)('%s: a read-only installed package greys Edit, Duplicate and Adopt, and says why', async (locale) => {
+  it.each(['en-US', 'zh-CN'] as const)('%s: a read-only installed package greys Edit and Duplicate, and says why', async (locale) => {
     localeFixture = locale;
     renderAt(`/studio/${INSTALLED}/overview`);
     await settledOn('Vendor CRM');
@@ -302,11 +305,10 @@ describe('which items are greyed (objectstack#37139)', () => {
     expect({
       edit: isGreyed('edit'),
       duplicate: isGreyed('duplicate'),
-      adopt: isGreyed('adopt'),
       manage: isGreyed('manage'),
-    }).toEqual({ edit: true, duplicate: true, adopt: true, manage: false });
+    }).toEqual({ edit: true, duplicate: true, manage: false });
     const reason = t('engine.studio.pkg.readonlyHint', locale);
-    for (const id of ['edit', 'duplicate', 'adopt']) {
+    for (const id of ['edit', 'duplicate']) {
       expect(menuItem(id)).toHaveAttribute('data-disabled-reason', reason);
     }
   });
@@ -382,20 +384,6 @@ describe('no 「⋯」 without a current package or without manage_metadata (obj
 // ---------------------------------------------------------------------------
 
 describe('each item runs the development face’s action (objectstack#37139)', () => {
-  it('Adopt loose items asks first, then adopts and says how many moved', async () => {
-    renderAt(`/studio/${OWN}/overview`);
-    await settledOn('Sales');
-    await openMenu();
-    fireEvent.click(menuItem('adopt'));
-    const dialog = await screen.findByTestId('pkg-detail-adopt-dialog');
-    expect(srv.writes).toEqual([]);
-    fireEvent.click(within(dialog).getByTestId('pkg-detail-adopt-confirm'));
-    await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith(tFormat('engine.packages.detail.adoptedOther', 'en-US', { count: 3 })),
-    );
-    expect(srv.writes.map((w) => `${w.method} ${w.path}`)).toEqual([`POST /api/v1/packages/${OWN}/adopt-orphans`]);
-  });
-
   it('Duplicate opens the development face’s form on 「Copy of NAME」 and `<id>-copy`, and sends the duplicate', async () => {
     renderAt(`/studio/${OWN}/overview`);
     await settledOn('Sales');
@@ -454,8 +442,6 @@ describe('the menu, the overview page and the development face share one copy of
   const shared: Array<[string, string]> = [
     ['revertPackage', overview],
     ['exportPackageFile', overview],
-    ['adoptLooseItems', menu],
-    ['AdoptLooseItemsDialog', menu],
     ['DuplicatePackageForm', menu],
     ['EditPackageDialog', menu],
   ];
@@ -467,7 +453,7 @@ describe('the menu, the overview page and the development face share one copy of
     }
   });
 
-  it('no surface spells the revert or adopt door itself, and Studio does not spell the export door', () => {
+  it('no surface spells the revert door, nor the retired adopt door (objectstack#38150), itself, and Studio does not spell the export door', () => {
     for (const source of [menu, overview, page]) {
       // A request spelled in place: `${…}/revert` in a template literal.
       expect(source).not.toMatch(/\}\/revert`|\}\/adopt-orphans`/);

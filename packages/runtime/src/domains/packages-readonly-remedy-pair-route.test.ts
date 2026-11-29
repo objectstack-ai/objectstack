@@ -39,6 +39,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SchemaRegistry } from '@objectstack/objectql';
 import { HttpDispatcher } from '../http-dispatcher.js';
+// Pay the source's dynamic `@objectstack/metadata` load during collection, never inside a clocked case.
+import '@objectstack/metadata';
 
 /** A code-booted package (registered into `engine.manifests`), as the showcase is. */
 const CODE_LOADED = 'com.acme.helpdesk';
@@ -95,7 +97,8 @@ const WRITABLE_DOORS: Array<{ verb: string; call: (d: HttpDispatcher, id: string
     { verb: 'disable', call: (d, id) => d.handlePackages(`/${id}/disable`, 'PATCH', {}, {}, admin()) },
     { verb: 'publish', call: (d, id) => d.handlePackages(`/${id}/publish`, 'POST', {}, {}, admin()) },
     { verb: 'revert', call: (d, id) => d.handlePackages(`/${id}/revert`, 'POST', {}, {}, admin()) },
-    { verb: 'adopt items into', call: (d, id) => d.handlePackages(`/${id}/adopt-orphans`, 'POST', {}, {}, admin()) },
+    // [#38150] The move door replaced `adopt-orphans` (retired).
+    { verb: 'move items into', call: (d, id) => d.handlePackages(`/${id}/move-in`, 'POST', { items: [{ type: 'flow', name: 'f1' }] }, {}, admin()) },
     { verb: 'edit', call: (d, id) => d.handlePackages(`/${id}`, 'PATCH', { name: 'Renamed' }, {}, admin()) },
     {
         verb: 'overwrite',

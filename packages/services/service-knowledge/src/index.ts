@@ -94,6 +94,8 @@ export type {
 } from './knowledge-settings-contribution.js';
 export { KNOWLEDGE_RECORD_SYNC_QUEUE, RECORD_SYNC_RETRY_DEFAULTS } from './knowledge-record-sync-queue.js';
 export type {
+  KnowledgeRecordSyncBatchItem,
+  KnowledgeRecordSyncBatchResult,
   KnowledgeRecordSyncMessage,
   KnowledgeRecordSyncOutcome,
   KnowledgeRecordSyncReason,

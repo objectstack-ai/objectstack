@@ -578,14 +578,14 @@ describe('Export is a button of the overview header, and has left the ⋯ menu w
     expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
   });
 
-  it('the ⋯ menu holds edit info, duplicate, adopt loose items and Manage in Setup: no export row, no revert row', async () => {
+  // objectstack#38150 — the adopt row retired with its door (`POST /packages/:id/adopt-orphans`).
+  it('the ⋯ menu holds edit info, duplicate and Manage in Setup: no export row, no revert row, no adopt row', async () => {
     renderAt(`/studio/${OWN}/overview`);
     await overviewRead('Sales');
     const content = await openMenu();
     expect(within(content).getAllByRole('menuitem').map((i) => i.getAttribute('data-testid'))).toEqual([
       'studio-package-menu-edit',
       'studio-package-menu-duplicate',
-      'studio-package-menu-adopt',
       'studio-package-menu-manage',
     ]);
     expect(within(content).queryByText(t('engine.packages.detail.export', 'en-US'))).toBeNull();

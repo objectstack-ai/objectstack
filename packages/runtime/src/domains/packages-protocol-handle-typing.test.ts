@@ -171,6 +171,9 @@ describe('#13598 · 1 · the compile-time pins are type-level only', () => {
     });
 });
 
+/** The move door parses its body before it probes the protocol, so it is driven with a body it admits. */
+const MOVE_IN_BODY = { items: [{ type: 'flow', name: 'f1' }] };
+
 describe('#13598 · 2 · a PARTIAL protocol host is still answered, never crashed', () => {
     const cases: Array<[string, string, string, string]> = [
         ['publish-drafts', '/crm/publish-drafts', 'POST', 'Draft publishing not supported'],
@@ -178,15 +181,15 @@ describe('#13598 · 2 · a PARTIAL protocol host is still answered, never crashe
         ['commits', '/crm/commits', 'GET', 'Commit history not supported'],
         ['commit revert', '/crm/commits/c1/revert', 'POST', 'Commit revert not supported'],
         ['rollback', '/crm/rollback', 'POST', 'Commit rollback not supported'],
-        ['adopt-orphans', '/crm/adopt-orphans', 'POST', 'Orphan adoption not supported'],
+        // [#38150] `adopt-orphans` retired; the move door that replaced it probes the same way.
+        ['move-in', '/crm/move-in', 'POST', 'Moving loose items into a package is not supported'],
         ['duplicate', '/crm/duplicate', 'POST', 'Package duplication not supported'],
     ];
 
     for (const [label, path, method, message] of cases) {
         it(`${label} answers 501 from the capability probe`, async () => {
-            const result = await partialProtocolDoor().handlePackages(
-                path, method, { commitId: 'c1', targetPackageId: 'crm_copy' }, {}, PKG_ADMIN(),
-            );
+            const body = path.endsWith('/move-in') ? MOVE_IN_BODY : { commitId: 'c1', targetPackageId: 'crm_copy' };
+            const result = await partialProtocolDoor().handlePackages(path, method, body, {}, PKG_ADMIN());
             expect(result.response?.status).toBe(501);
             expect(JSON.stringify(result.response?.body)).toContain(message);
         });
@@ -217,14 +220,15 @@ describe('[#37811] each probe 501 follows the request\'s language', () => {
         ['/crm/commits', 'GET', 'packages_commit_history_unsupported'],
         ['/crm/commits/c1/revert', 'POST', 'packages_commit_revert_unsupported'],
         ['/crm/rollback', 'POST', 'packages_commit_rollback_unsupported'],
-        ['/crm/adopt-orphans', 'POST', 'packages_orphan_adoption_unsupported'],
+        ['/crm/move-in', 'POST', 'packages_move_in_unsupported'],
         ['/crm/duplicate', 'POST', 'packages_duplication_unsupported'],
         ['/crm/ensure-customization', 'POST', 'packages_customization_ensure_unsupported'],
     ];
     for (const [path, method, key] of cases) {
         it(key, async () => {
             for (const [locale, extra] of LANGS_37811) {
-                const body = path.endsWith('/ensure-customization') ? undefined : { commitId: 'c1', targetPackageId: 'crm_copy' };
+                const body = path.endsWith('/ensure-customization') ? undefined
+                    : path.endsWith('/move-in') ? MOVE_IN_BODY : { commitId: 'c1', targetPackageId: 'crm_copy' };
                 const result = await partialProtocolDoor().handlePackages(path, method, body, {}, { ...PKG_ADMIN(), ...extra });
                 expect(result.response?.status).toBe(501);
                 expect(result.response?.body?.error?.message).toBe(sentence37811(locale, key));

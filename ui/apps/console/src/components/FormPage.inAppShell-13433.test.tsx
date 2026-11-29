@@ -32,15 +32,13 @@ import { appRoutes } from '../AppContent';
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 /** A container's default form: no view label, no form `title` — what Log Time opens. */
-const UNLABELLED_VIEW = {
-  name: 'showcase_task.form',
-  object: 'showcase_task',
-  viewKind: 'form',
-  config: {
-    type: 'simple',
-    sections: [{ name: 'task', label: 'Task details', fields: ['title'] }],
-  },
+const UNLABELLED_BODY = {
+  type: 'simple',
+  sections: [{ name: 'task', label: 'Task details', fields: ['title'] }],
 };
+
+/** A `form` item that names itself nowhere: no `label`, no `title`. */
+const UNLABELLED_VIEW = { name: 'showcase_task.form', object: 'showcase_task', ...UNLABELLED_BODY };
 
 const OBJECT_SCHEMA = {
   name: 'showcase_task',
@@ -65,7 +63,7 @@ function stubFetch(view: unknown = UNLABELLED_VIEW) {
     const method = (init?.method ?? 'GET').toUpperCase();
     const u = String(url);
     let body: unknown;
-    if (u.includes('/meta/view/')) body = view;
+    if (u.includes('/meta/form/')) body = view;
     else if (u.includes('/meta/object/')) body = OBJECT_SCHEMA;
     else if (method === 'GET' && u.includes('/data/showcase_task/task-42')) body = GET_RESPONSE;
     else if (method === 'POST' && u.includes('/data/showcase_task')) body = POST_RESPONSE;
@@ -127,14 +125,14 @@ describe('the heading of an internal form (objectui#13433)', () => {
   });
 
   it('an authored form `title` heads the form', async () => {
-    vi.stubGlobal('fetch', stubFetch({ ...UNLABELLED_VIEW, config: { ...UNLABELLED_VIEW.config, title: 'Log time' } }));
+    vi.stubGlobal('fetch', stubFetch({ ...UNLABELLED_VIEW, title: 'Log time' }));
     renderInternal({ url: '/forms/showcase_task.form' });
 
     expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(/^Log time$/);
   });
 
   it('control: the view’s own label still wins', async () => {
-    vi.stubGlobal('fetch', stubFetch({ ...UNLABELLED_VIEW, label: 'Quick edit', config: { ...UNLABELLED_VIEW.config, title: 'Log time' } }));
+    vi.stubGlobal('fetch', stubFetch({ ...UNLABELLED_VIEW, label: 'Quick edit', title: 'Log time' }));
     renderInternal({ url: '/forms/showcase_task.form' });
 
     expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(/^Quick edit$/);
@@ -191,7 +189,7 @@ describe('Cancel on an internal form (objectui#13433)', () => {
         ok: true,
         status: 200,
         statusText: 'OK',
-        json: async () => ({ object: 'showcase_task', form: UNLABELLED_VIEW.config, objectSchema: OBJECT_SCHEMA }),
+        json: async () => ({ object: 'showcase_task', form: UNLABELLED_BODY, objectSchema: OBJECT_SCHEMA }),
         text: async () => '',
       }) as unknown as Response),
     );

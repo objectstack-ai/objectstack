@@ -98,13 +98,12 @@ let writes: Array<{ method: string; body: Record<string, unknown> }> = [];
 function stubFetch() {
   const routes: Array<{ match: string; body: unknown }> = [
     {
-      match: '/meta/view/',
+      match: '/meta/form/',
       body: {
         name: 'showcase_order.intake',
         object: 'showcase_order',
-        viewKind: 'form',
         label: 'Order intake',
-        config: { type: 'simple', sections: [{ label: 'Order', fields: FIELD_NAMES }] },
+        ...{ type: 'simple', sections: [{ label: 'Order', fields: FIELD_NAMES }] },
       },
     },
     { match: '/meta/object/', body: OBJECT_SCHEMA },

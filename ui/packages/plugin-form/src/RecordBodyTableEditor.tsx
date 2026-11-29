@@ -45,11 +45,12 @@ import {
   extractFieldErrors,
   extractWriteErrorMessage,
   useInlineEdit,
+  usePredicateScope,
   useRecordContext,
 } from '@object-ui/react';
 import { buildMasterDetailEditBatch, idOf, isBlankRow, type ChildSchema } from './masterDetailTx';
 import { applyColumnPermissions } from './fieldWriteGate';
-import { deriveDetail } from './deriveMasterDetail';
+import { deriveDetail, lockColumnsByParentHandLock, parentHandLockHolds } from './deriveMasterDetail';
 import { schemaDefaultValues } from './schemaDefaults';
 import { currencyFieldDefsOf, followedColumnCurrencies, parentCurrencyFieldsOf } from './parentCurrencyColumns';
 import { useFormChromeTranslation } from './formChrome';
@@ -323,6 +324,24 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
     [childSchema],
   );
 
+  // objectstack#38521 — the record's whole-record hand lock (its object's
+  // `uiReadonlyWhen`, from the record context's served definition) covers
+  // these lines as it covers the edit form's (objectstack#38249). The record
+  // page keeps Edit live on a locked document when some field could still
+  // open, so the edit state can open over locked lines. Judged as the edit
+  // form judges it: over the record as the user has it in the open edit, the
+  // stored row as `previous` (`parentHandLockHolds`). While it holds, no line
+  // is added, duplicated, removed or reordered, and every cell whose child
+  // field owns no hand lock is locked (`lockColumnsByParentHandLock`); a child
+  // field's own `uiReadonlyWhen` / `uiReadonly: true` judges its cell instead.
+  // Declared writes are untouched: nothing on the server reads either key.
+  const predicateScope = usePredicateScope();
+  const parentSchema = record?.objectSchema as { uiReadonlyWhen?: unknown; fields?: unknown } | undefined;
+  const parentHandLocked = useMemo(
+    () => parentHandLockHolds(parentSchema, headerRow, { previous: savedRow, scope: predicateScope, parentObjectName: parentObject }),
+    [parentSchema, headerRow, savedRow, predicateScope, parentObject],
+  );
+
   const snapshotRef = useRef<BodyTableSnapshot | null>(null);
   snapshotRef.current = rows && derived
     ? { childObject: objectName, relationshipField, rows, original, childSchema }
@@ -384,11 +403,17 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
           // server stays the judge of what is missing.
           newRowRequiredShown={rowErrors !== null || tableErrors !== null}
           field={({
-            columns: applyColumnPermissions(derived.columns as GridColumn[], { perms, objectName, mode: 'edit' }),
+            columns: applyColumnPermissions(
+              parentHandLocked ? lockColumnsByParentHandLock(derived.columns as GridColumn[]) : (derived.columns as GridColumn[]),
+              { perms, objectName, mode: 'edit' },
+            ),
             totalField: derived.amountField,
             sortField: derived.sortField,
-            allowAdd: resolveAffordance('relatedNew', lineSource).allowed,
-            allowDelete: resolveAffordance('relatedRowDelete', lineSource).allowed,
+            // The record's hand lock withholds add (and Duplicate), remove and
+            // reorder (objectstack#38521).
+            allowAdd: !parentHandLocked && resolveAffordance('relatedNew', lineSource).allowed,
+            allowDelete: !parentHandLocked && resolveAffordance('relatedRowDelete', lineSource).allowed,
+            ...(parentHandLocked ? { allowReorder: false } : {}),
           } satisfies Partial<GridFieldMetadata>) as GridFieldMetadata}
         />
       )}
