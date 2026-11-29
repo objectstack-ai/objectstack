@@ -51,13 +51,12 @@ import { FormPage } from './FormPage';
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-/** The FormView metadata `/meta/view/:name` serves — `showcase_task.edit`. */
-const VIEW_ENVELOPE = {
+/** The FormView metadata `/meta/form/:name` serves — `showcase_task.edit`. */
+const FORM_ITEM = {
   name: 'showcase_task.edit',
   object: 'showcase_task',
-  viewKind: 'form',
   label: 'Log Time',
-  config: {
+  ...{
     type: 'simple',
     sections: [{ label: 'Task', fields: ['title', 'hours'] }],
   },
@@ -158,7 +157,7 @@ function renderInternal(query = '') {
 /** The happy-path route table: metadata + object schema + the record read. */
 function editRoutes(extra: Parameters<typeof stubFetch>[0] = []) {
   return stubFetch([
-    { match: '/meta/view/', body: VIEW_ENVELOPE },
+    { match: '/meta/form/', body: FORM_ITEM },
     { match: '/meta/object/', body: OBJECT_SCHEMA },
     { match: '/data/showcase_task/task-42', body: GET_RESPONSE },
     { method: 'PATCH', match: '/data/showcase_task/task-42', body: PATCH_RESPONSE },
@@ -239,7 +238,7 @@ describe('?recordId= makes the internal form an EDIT (ruling point 1)', () => {
     vi.stubGlobal(
       'fetch',
       stubFetch([
-        { match: '/meta/view/', body: VIEW_ENVELOPE },
+        { match: '/meta/form/', body: FORM_ITEM },
         { match: '/meta/object/', body: OBJECT_SCHEMA },
         { match: '/data/showcase_task/task-42', body: GET_RESPONSE },
         {
@@ -280,7 +279,7 @@ describe('a recordId this route cannot honour FAILS CLOSED (ruling point 2)', ()
     vi.stubGlobal(
       'fetch',
       stubFetch([
-        { match: '/meta/view/', body: VIEW_ENVELOPE },
+        { match: '/meta/form/', body: FORM_ITEM },
         { match: '/meta/object/', body: OBJECT_SCHEMA },
         { match: '/data/showcase_task/', status: 404, statusText: 'Not Found' },
       ]),
@@ -299,7 +298,7 @@ describe('a recordId this route cannot honour FAILS CLOSED (ruling point 2)', ()
     vi.stubGlobal(
       'fetch',
       stubFetch([
-        { match: '/meta/view/', body: VIEW_ENVELOPE },
+        { match: '/meta/form/', body: FORM_ITEM },
         { match: '/meta/object/', body: OBJECT_SCHEMA },
         { match: '/data/showcase_task/', status: 403, statusText: 'Forbidden' },
       ]),
@@ -312,7 +311,7 @@ describe('a recordId this route cannot honour FAILS CLOSED (ruling point 2)', ()
     vi.stubGlobal(
       'fetch',
       stubFetch([
-        { match: '/meta/view/', body: VIEW_ENVELOPE },
+        { match: '/meta/form/', body: FORM_ITEM },
         { match: '/meta/object/', body: OBJECT_SCHEMA },
         {
           match: '/data/showcase_task/',
@@ -336,7 +335,7 @@ describe('a recordId this route cannot honour FAILS CLOSED (ruling point 2)', ()
     vi.stubGlobal(
       'fetch',
       stubFetch([
-        { match: '/meta/view/', body: VIEW_ENVELOPE },
+        { match: '/meta/form/', body: FORM_ITEM },
         { match: '/meta/object/', body: OBJECT_SCHEMA },
         { match: '/data/showcase_task/', status: 404, statusText: 'Not Found' },
       ]),
@@ -383,7 +382,7 @@ describe('control: no recordId ⇒ the create path is unchanged', () => {
     vi.stubGlobal(
       'fetch',
       stubFetch([
-        { match: '/meta/view/', body: VIEW_ENVELOPE },
+        { match: '/meta/form/', body: FORM_ITEM },
         { match: '/meta/object/', body: OBJECT_SCHEMA },
         {
           method: 'POST',

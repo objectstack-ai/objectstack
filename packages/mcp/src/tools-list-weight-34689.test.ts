@@ -5,9 +5,9 @@
  * in the client's own tokens, before any work starts.
  *
  * The surface is the one a self-hosted app serves an API key (no scope list):
- * object CRUD with `aggregate_records`, the action trio, the file pair and the
+ * object CRUD with `aggregate_records`, the action trio, the file pair, the
  * dataset pair — the dataset descriptions are the service-analytics
- * definitions the runtime hands the bridge. It is read through the real
+ * definitions the runtime hands the bridge — and `get_current_user`. It is read through the real
  * registration path (a `tools/list` round-trip), never from a list of names.
  *
  * The run prints one row per tool (description bytes, input-schema bytes) and
@@ -16,8 +16,9 @@
  *
  *   pnpm --filter @objectstack/mcp exec vitest run src/tools-list-weight-34689.test.ts
  *
- * The ceiling is the slimmed total with headroom for one more tool's worth of
- * text. Teaching prose belongs in the served SKILL.md (`skill-md.ts`), which a
+ * The ceiling is the measured total plus a small margin, not room for another
+ * tool: a PR that adds a tool or description text raises it beside its own
+ * before/after table. Teaching prose belongs in the served SKILL.md (`skill-md.ts`), which a
  * client reads when it needs it; a description carries what the call needs.
  */
 
@@ -57,6 +58,9 @@ function makeFullBridge(): McpDataBridge & McpActionBridge & McpFileBridge {
     async listDatasets() { return { datasets: [] }; },
     async queryDataset() { throw new Error('not called'); },
     datasetToolDefinitions() { return getDatasetToolDefinitions(); },
+    // The runtime bridge resolves its caller on every key, session and data:read
+    // token, so `get_current_user` is on this surface too.
+    async currentUser() { return {}; },
   };
 }
 
@@ -84,10 +88,12 @@ async function measureToolsList(): Promise<{ total: number; rows: ToolRow[] }> {
 }
 
 /**
- * The slimmed total (36,481 bytes, from 47,712) plus room for one more tool. A PR
- * that needs more raises it beside its own before/after table.
+ * The slimmed total (36,481 bytes, from 47,712), raised to 39,000 when
+ * `get_current_user` joined the surface (38,569 bytes measured). It leaves no
+ * room for another tool: a PR that needs more raises it beside its own
+ * before/after table.
  */
-const TOOLS_LIST_BYTE_CEILING = 38_000;
+const TOOLS_LIST_BYTE_CEILING = 39_000;
 
 describe('[#34689] the open door tools/list weight', () => {
   it('prints the per-tool table and stays under the ceiling', async () => {
@@ -97,7 +103,7 @@ describe('[#34689] the open door tools/list weight', () => {
       'list_objects', 'describe_object', 'validate_expression', 'query_records', 'aggregate_records',
       'get_record', 'create_record', 'update_record', 'delete_record', 'delete_records',
       'list_actions', 'run_action', 'resume_run', 'read_file', 'create_upload_link',
-      'list_datasets', 'query_dataset',
+      'list_datasets', 'query_dataset', 'get_current_user',
     ]));
 
     const sorted = [...rows].sort((a, b) => (b.description + b.inputSchema) - (a.description + a.inputSchema));

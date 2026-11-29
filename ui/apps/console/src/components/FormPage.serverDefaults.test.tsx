@@ -107,13 +107,12 @@ const OBJECT_SCHEMA = {
 
 const FIELD_NAMES = ['title', 'status', 'owner', 'remind_at', 'priority', 'stage'];
 
-function viewEnvelope() {
+function formItem() {
   return {
     name: 'showcase_task.edit',
     object: 'showcase_task',
-    viewKind: 'form',
     label: 'Task',
-    config: { type: 'simple', sections: [{ label: 'Task', fields: FIELD_NAMES }] },
+    ...{ type: 'simple', sections: [{ label: 'Task', fields: FIELD_NAMES }] },
   };
 }
 
@@ -184,7 +183,7 @@ function renderPublic() {
 }
 
 const CREATE_ROUTES = {
-  '/meta/view/': viewEnvelope(),
+  '/meta/form/': formItem(),
   '/meta/object/': OBJECT_SCHEMA,
   '/data/showcase_task': CREATE_RESPONSE,
 };
@@ -338,7 +337,7 @@ describe('counter-probes — what the filter must NOT eat', () => {
     vi.stubGlobal(
       'fetch',
       stubFetch({
-        '/meta/view/': viewEnvelope(),
+        '/meta/form/': formItem(),
         '/meta/object/': OBJECT_SCHEMA,
         '/data/showcase_task/task-7': STORED_RECORD,
       }),
