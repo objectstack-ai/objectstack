@@ -121,6 +121,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "步骤之间",
         help: "审批中位于两个步骤之间的流程节点。"
       },
+      unjudged_since: {
+        label: "待判定起始时间",
+        help: "此请求被决定的时间；在此决定之后的流程尚未判定时记录。"
+      },
       node_config_json: {
         label: "Node Config",
         help: "Snapshot of the Approval node config (approvers/behavior) for node-driven requests."
