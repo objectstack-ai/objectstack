@@ -551,11 +551,12 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'A host-scoped table chains against the table its destinations are served by': 5,
   'A repository destination resolves against the checkout, and only this repository\'s': 8,
   'The generator and the docs app spell the repo reference folder alike': 4,
+  'The reference table refuses a missing or empty folder instead of serving nothing': 4,
 });
 
 // DELETING an entry silences that battery's floor exactly as effectively as
 // zeroing it, so the roster's own size is pinned too.
-const SELF_TEST_BATTERY_FLOOR = 8;
+const SELF_TEST_BATTERY_FLOOR = 9;
 
 // The key an assertion is filed under when no battery is open. It is not a
 // declared battery, so it reds by the same set difference rather than silently
@@ -917,6 +918,42 @@ async function selfTest() {
     plant(placementAt('packages/x/docs', 'https://site.example'), false);
     const partDrift = await placementSpellingDrift(spelling);
     assert(partDrift.length === 1 && partDrift[0].includes('continuation-file pattern'), `a table that skips other files is named -- got ${JSON.stringify(partDrift)}`);
+
+    battery('The reference table refuses a missing or empty folder instead of serving nothing');
+    // The real module, its folder-reading half pointed at fixture roots. An
+    // empty table builds a site that serves none of the moved pages' redirects
+    // and says nothing, so the read throws and names the generator.
+    const { repoReferencePages, REPO_REFERENCES_REL: referencesRel } = await import(
+      pathToFileURL(join(scriptRepoRoot(), 'apps/docs/reference-redirects.mjs')).href
+    );
+    const throwsOn = (root) => {
+      try {
+        repoReferencePages(root);
+        return null;
+      } catch (error) {
+        return String(error?.message ?? error);
+      }
+    };
+    const absent = throwsOn(join(dir, 'pages-absent'));
+    assert(
+      absent !== null && absent.includes('does not exist') && absent.includes('gen:docs'),
+      `a missing folder throws and names the generator -- got ${JSON.stringify(absent)}`,
+    );
+    mkdirSync(join(dir, 'pages-empty', referencesRel), { recursive: true });
+    const empty = throwsOn(join(dir, 'pages-empty'));
+    assert(
+      empty !== null && empty.includes('no category folder') && empty.includes('gen:docs'),
+      `a folder with no category throws and names the generator -- got ${JSON.stringify(empty)}`,
+    );
+    write(`pages-one/${referencesRel}/api/batch.md`, '# Batch\n');
+    write(`pages-one/${referencesRel}/api/protocol.part-2.md`, '# Part 2\n');
+    write(`pages-one/${referencesRel}/api/README.md`, '# Api\n');
+    const one = repoReferencePages(join(dir, 'pages-one'));
+    assert(
+      JSON.stringify([...one]) === JSON.stringify([['api', ['batch']]]),
+      `control: one category reads as its pages, without README or continuation parts -- got ${JSON.stringify([...one])}`,
+    );
+    assert(throwsOn(join(dir, 'pages-one')) === null, 'control: a populated folder does not throw');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

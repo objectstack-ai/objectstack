@@ -29,7 +29,7 @@ function createMockClient(overrides: Partial<AuthClient> = {}): AuthClient {
     getSession: vi.fn().mockResolvedValue(null),
     forgotPassword: vi.fn().mockResolvedValue(undefined),
     resetPassword: vi.fn().mockResolvedValue(undefined),
-    updateUser: vi.fn().mockResolvedValue({ id: '1', name: 'Updated', email: 'test@test.com' }),
+    updateUser: vi.fn().mockResolvedValue(undefined),
     ...overrides,
     // `AuthClient` declares ~38 methods; this double implements the eight the
     // provider reaches on the paths under test, which is the same shape (and

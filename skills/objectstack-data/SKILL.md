@@ -82,9 +82,9 @@ over `record.*` (`P\`record.status == 'paid'\``), so every form and
 API write honours them.
 
 - **`readonlyWhen` and `readonly: true` drop the value; they do not refuse the
-  write.** `readonly: true` binds non-system writes only; a `runAs:'system'`
-  flow, system hook or seed does write it
-  ([objectstack-automation → Failure routing & `runAs`](../objectstack-automation/SKILL.md#failure-routing--runas)).
+  write**, a declarative action's included. A field that only actions, imports
+  and the API change is `uiReadonly`
+  ([Locking a Field](./rules/validation.md#locking-a-field)).
 - **`requiredWhen` is a transition gate, not an invariant**: it judges the
   write, not the stored row. A fact true of every stored record is a
   `validations[]` `script` rule.
