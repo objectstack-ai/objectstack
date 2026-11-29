@@ -160,7 +160,7 @@ describe('the move door facet (#38150)', () => {
         expect(saves.map((x: any) => `${x.name}:${x.mode}@${x.packageId}`)).toEqual([`d1:draft@${TARGET}`]);
         expect(host.facade.deleteMetaItem.mock.calls.map((c: any[]) => `${c[0].name}:${c[0].state}`)).toEqual(['d1:draft']);
         // The commit lists the items it publishes; a draft-only item publishes nothing.
-        expect(host.recordPackageCommit.mock.calls[0][0].items).toEqual([]);
+        expect(host.recordPackageCommit.mock.calls.map((c: any[]) => c[0].items)).toEqual([[]]);
     });
 
     it('a draft beside an active row: the active body is published, the draft saved as a draft, states [active, draft]', async () => {
