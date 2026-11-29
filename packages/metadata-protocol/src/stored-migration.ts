@@ -235,6 +235,56 @@ export interface StoredMigrationReport {
    * and no verdict. See {@link StoredDecisionModeReview}.
    */
   decisionModeReview: StoredDecisionModeReview[];
+  /**
+   * Stored permission-set `objects` entries whose View All / Modify All stopped
+   * reading fields at protocol 19 and that carry no `viewAllFields` (ruling A
+   * on #36055) — in scan order, whatever each row's outcome, on a preview and
+   * an apply run alike. REPORT ONLY, like {@link decisionModeReview}: nothing
+   * in this list is ever written, and it moves no count and no verdict. See
+   * {@link StoredViewAllFieldsReview}.
+   */
+  viewAllFieldsReview: StoredViewAllFieldsReview[];
+}
+
+/**
+ * One `objects` entry of one stored permission set whose field reach changed
+ * at protocol 19 — LISTED for an operator to review, never rewritten.
+ *
+ * The shape: an entry (the `'*'` entry included) carrying
+ * `viewAllRecords: true` or `modifyAllRecords: true` and no `viewAllFields`
+ * key. Before protocol 19 the two bits cast a vote on every field of the
+ * object, so such a set read (and, under Modify All, edited) a field another
+ * set hid; from 19 they widen records only. By maintainer ruling (option A on
+ * #36055) a stored set takes that new meaning on upgrade: `os migrate meta
+ * --from 18` writes `viewAllFields: true` beside the bit in a SOURCE, whose age
+ * the operator asserts, and no pass writes it onto a stored row, since Studio
+ * saves sets today and nothing says a row predates the flip. So the row is on
+ * protocol as it stands — this entry is not residue, it does not make the row
+ * `pending`, and it never flips {@link storedMigrationClean}. The fix, where the
+ * set's holders should still read every field of the object, is adding
+ * `viewAllFields: true` to the entry through the metadata API (Studio's
+ * permission matrix has no control for it).
+ *
+ * The predicate is not restated here: {@link collectViewAllFieldsReview} runs
+ * the ADR-0087 D2 entry `permission-view-all-fields-beside-record-bypass`
+ * itself over the stored body and keeps only where it would write — so this
+ * list is, by construction, the set of entries the `--from 18` chain rewrites
+ * in a source.
+ */
+export interface StoredViewAllFieldsReview {
+  /** `sys_metadata.id` of the permission-set row. */
+  id: string;
+  /** The permission set's name. */
+  name: string;
+  /** `null` = the env-wide overlay bucket. */
+  organizationId: string | null;
+  /** `null` = a package-less (global) overlay row. */
+  packageId: string | null;
+  state: 'active' | 'draft';
+  /** The `objects` key of the entry: an object name, or `'*'` for the wildcard entry. */
+  object: string;
+  /** The record-bypass bits the entry carries, in this order: `viewAllRecords`, then `modifyAllRecords`. */
+  bits: Array<'viewAllRecords' | 'modifyAllRecords'>;
 }
 
 /**
@@ -271,7 +321,9 @@ export interface StoredMigrationReport {
  * The decision review list ({@link StoredMigrationReport.decisionModeReview})
  * is not a skip class and never moves this verdict either: a row it names is ON
  * protocol — by ruling it takes the protocol-18 meaning as stored — so there is
- * nothing for any run of this pass to do about it.
+ * nothing for any run of this pass to do about it. The same holds for the
+ * View All Fields review list ({@link StoredMigrationReport.viewAllFieldsReview}),
+ * whose rows take the protocol-19 meaning as stored.
  */
 export function storedMigrationClean(report: StoredMigrationReport): boolean {
   return report.pending === 0 && report.failed === 0;
@@ -338,6 +390,73 @@ export function collectDecisionModeReview(
     const node = readAtPath(body, nodePath) as { id?: unknown; label?: unknown } | undefined;
     const label = typeof node?.label === 'string' && node.label.trim() !== '' ? node.label : undefined;
     return { nodeId: String(node?.id ?? ''), ...(label ? { nodeLabel: label } : {}), path: nodePath };
+  });
+}
+
+/**
+ * The ADR-0087 D2 entry whose predicate {@link collectViewAllFieldsReview} runs
+ * (ruling A on #36055): the conversion `os migrate meta --from 18` replays over
+ * authored sources to write `viewAllFields: true` beside View All / Modify All.
+ */
+export const VIEW_ALL_FIELDS_REVIEW_CONVERSION_ID = 'permission-view-all-fields-beside-record-bypass';
+
+/**
+ * The `objects` entries of ONE stored permission-set body that the review list
+ * names — see {@link StoredViewAllFieldsReview} for what they are and why a
+ * stored row keeps them as they are (ruling A on #36055).
+ *
+ * **One predicate, not two**, as {@link collectDecisionModeReview}: the D2
+ * entry's own `apply` runs over `{ permissions: [body] }` and only the paths it
+ * WOULD write `viewAllFields` at are kept; the stack it returns is discarded
+ * unread and the entry is copy-on-write, so nothing here reaches a write or
+ * touches the body. No earlier conversion writes `viewAllRecords`,
+ * `modifyAllRecords` or `viewAllFields`, so the stored body and the canonical
+ * one give the same answer.
+ *
+ * ⛔ Throws when the entry is gone from the registry, or names a path of a
+ * shape this reader does not know: a list that silently came back empty would
+ * tell every deployment "no permission set to review". The entry leaves the
+ * registry only when the chain floor passes protocol 18; the upgrade this list
+ * serves is then outside the supported window, and the list goes with it.
+ */
+export function collectViewAllFieldsReview(
+  body: unknown,
+): Array<{ object: string; bits: Array<'viewAllRecords' | 'modifyAllRecords'> }> {
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) return [];
+  const entry = ALL_CONVERSIONS.find((c) => c.id === VIEW_ALL_FIELDS_REVIEW_CONVERSION_ID);
+  if (!entry) {
+    throw new Error(
+      `the View All Fields review list runs the conversion '${VIEW_ALL_FIELDS_REVIEW_CONVERSION_ID}', and the ` +
+        'registry no longer carries it. Remove the review list together with the conversion.',
+    );
+  }
+  const paths: string[] = [];
+  entry.apply({ permissions: [body as Record<string, unknown>] }, (detail) => {
+    paths.push(detail.path);
+  });
+  const objects = (body as { objects?: Record<string, Record<string, unknown>> }).objects ?? {};
+  // The object name is read off the entry's OWN key, never parsed back out of
+  // the path: `objects` is a record of arbitrary strings, so a stored key can
+  // hold a dot or a line terminator, and a pattern over the path would reject
+  // a path the conversion legitimately emitted, throwing for a stored row
+  // rather than for registry drift. Each key's path is spelled exactly as the
+  // conversion spells it, and only a path no key produces is an unknown shape.
+  const objectByPath = new Map<string, string>(
+    Object.keys(objects).map((name): [string, string] => [`permissions[0].objects.${name}.viewAllFields`, name]),
+  );
+  return paths.map((path) => {
+    const object = objectByPath.get(path);
+    if (object === undefined) {
+      throw new Error(
+        `the conversion '${VIEW_ALL_FIELDS_REVIEW_CONVERSION_ID}' reported a path of an unknown shape ` +
+          `('${path}'), so the View All Fields review list cannot name the entry it is about.`,
+      );
+    }
+    const objectEntry = objects[object] ?? {};
+    const bits: Array<'viewAllRecords' | 'modifyAllRecords'> = [];
+    if (objectEntry.viewAllRecords === true) bits.push('viewAllRecords');
+    if (objectEntry.modifyAllRecords === true) bits.push('modifyAllRecords');
+    return { object, bits };
   });
 }
 
@@ -436,6 +555,30 @@ export function formatStoredMigrationReport(report: StoredMigrationReport): stri
         'EVERY out-edge whose condition held; it now takes only the first one that holds, in the order ' +
         "the flow declares its edges. Where a node meant every branch, declare `mode: 'inclusive'` on " +
         'it; declaring `mode` either way takes it off this list. No run of this pass writes it.',
+    );
+  }
+
+  // The same posture as the decision list above, for protocol 19's flip: these
+  // rows ARE on protocol (a stored set takes the 19 meaning as it stands, by
+  // ruling), so the section sits beside the verdict without contradicting it.
+  const viewAll = report.viewAllFieldsReview;
+  if (viewAll.length > 0) {
+    const setRows = new Set(viewAll.map((r) => r.id)).size;
+    lines.push(
+      `◆ ${viewAll.length} object entry(ies) in ${setRows} stored permission set row(s) hold View All or Modify All ` +
+        'and no `viewAllFields` — since protocol 19 they read no field another set hides; listed for review, ' +
+        'never rewritten:',
+    );
+    for (const r of viewAll) {
+      lines.push(`  • permission/${r.name} ${describeScope(r)} — objects entry '${r.object}' (${r.bits.join(', ')})`);
+    }
+    lines.push(
+      '  Before protocol 19 View All and Modify All also opened every field of the object; they now widen ' +
+        'records only. Where the set\'s holders should still read every field of that object, add ' +
+        '`viewAllFields: true` to the entry through the metadata API (Studio\'s permission matrix has no ' +
+        'control for it). Beside Modify All the set\'s own `readable: false` rows now bind and no edit is ' +
+        'restored: grant one with an explicit `editable: true` field row. Declaring `viewAllFields` either ' +
+        'way takes the entry off this list. No run of this pass writes it.',
     );
   }
 

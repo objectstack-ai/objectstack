@@ -71,13 +71,12 @@ vi.mock('@object-ui/fields', async (importOriginal) => {
 function renderForm(objectFields: Record<string, unknown>, viewFields: unknown[]) {
   const routes: Array<{ match: string; body: unknown }> = [
     {
-      match: '/meta/view/',
+      match: '/meta/form/',
       body: {
         name: 'probe.form',
         object: 'probe',
-        viewKind: 'form',
         label: 'Probe',
-        config: { type: 'simple', sections: [{ label: 'Probe', fields: viewFields }] },
+        ...{ type: 'simple', sections: [{ label: 'Probe', fields: viewFields }] },
       },
     },
     { match: '/meta/object/', body: { name: 'probe', label: 'Probe', fields: objectFields } },

@@ -76,14 +76,13 @@ function withRules(rules: Record<string, Record<string, unknown>>) {
   return { ...BASE_SCHEMA, fields };
 }
 
-/** Wrap sections in the `/meta/view/:name` envelope the internal route reads. */
-function viewEnvelope(sections: unknown[]) {
+/** Wrap sections in the `/meta/form/:name` item the internal route reads. */
+function formItem(sections: unknown[]) {
   return {
     name: 'showcase_task.edit',
     object: 'showcase_task',
-    viewKind: 'form',
     label: 'Task',
-    config: { type: 'simple', sections },
+    ...{ type: 'simple', sections },
   };
 }
 
@@ -134,7 +133,7 @@ function renderInternal(sections: unknown[], opts: RenderOpts = {}) {
   vi.stubGlobal(
     'fetch',
     stubFetch([
-      { match: '/meta/view/', body: viewEnvelope(sections) },
+      { match: '/meta/form/', body: formItem(sections) },
       { match: '/meta/object/', body: opts.objectSchema ?? BASE_SCHEMA },
       ...(opts.extraRoutes ?? []),
     ]),

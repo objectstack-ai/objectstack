@@ -1457,8 +1457,9 @@ export const SaveMetaItemResponseSchema = lazySchema(() => z.object({
  */
 export const FieldStillShownBySchema = lazySchema(() => z.object({
   type: z.string().describe(
-    'The metadata type of the item: `view` (a list view or a form), `dataset`, `dashboard`, `page`, '
-    + '`flow`, `report`, or `object` (another object, or the saved object\'s own body).',
+    'The metadata type of the item: `view` (a list view, or a form in an old-shape view), `form` (an '
+    + 'authored form item), `dataset`, `dashboard`, `page`, `flow`, `report`, or `object` (another '
+    + 'object, or the saved object\'s own body).',
   ),
   name: z.string().describe(
     'The item\'s name, as the served list names it. One item can appear in more than one entry: a '
@@ -1468,8 +1469,9 @@ export const FieldStillShownBySchema = lazySchema(() => z.object({
     'Each position inside the item that names the field, as a path relative to the item as the '
     + 'served listing presents it: `config.columns[1]` or `config.sections[0].fields[2]` on a view '
     + 'item (the served listing never presents a `{ list, form, listViews }` container, only the '
-    + 'view items it expands into), `columns[1]` on a flattened list overlay, `widgets[3]` on a '
-    + 'dashboard. The literal `(root)` when the finding sits on the item itself.',
+    + 'view items it expands into), `columns[1]` on a flattened list overlay, `sections[0].fields[1]` '
+    + 'on a `form` item, `widgets[3]` on a dashboard. The literal `(root)` when the finding sits on '
+    + 'the item itself.',
   ),
   via: z.string().optional().describe(
     'A dashboard widget shows the field through this dataset: it names a dimension or measure of '
@@ -1505,11 +1507,13 @@ export const DestructiveChangeIssueSchema = lazySchema(() => z.object({
     + 'absent when it could not be computed: a listing could not be read, a judge threw or could not '
     + 'be loaded, or the retyped field\'s new definition carries no readable `type` (absent is "not '
     + 'computed", `[]` is "computed, none"). '
-    + 'On `field_removed`: the `object`, `view`, `dataset`, `dashboard`, `page`, `flow` and `report` '
-    + 'items in which the platform\'s reference-integrity suite, form-layout check and widget-binding '
-    + 'check (`@objectstack/lint`, the judges `os validate` runs) find a reference that resolves with '
-    + 'the field and dangles without it, the saved body taken as the save would write it; plus each '
-    + 'dashboard widget bound to a dataset dimension or measure that dangles (`via`). A position '
+    + 'On `field_removed`: the `object`, `view`, `dataset`, `dashboard`, `page`, `flow`, `report` and '
+    + '`form` items in which the platform\'s reference-integrity suite, form-layout check and '
+    + 'widget-binding check (`@objectstack/lint`, the judges `os validate` runs) find a reference that '
+    + 'resolves with the field and dangles without it, the saved body taken as the save would write it; '
+    + 'an authored `form` item is judged in the form view item shape the form-layout check reads, and '
+    + 'a form the served `form` listing projects from an old-shape `view` is named once, as that view; '
+    + 'plus each dashboard widget bound to a dataset dimension or measure that dangles (`via`). A position '
     + 'those judges do not read is not seen, nor is an item of any other type (an app, an action, a '
     + 'permission set), nor code outside the metadata. On `field_type_change`: each filter rule of a '
     + 'served `view` item bound to the saved object that names the field by its bare name and whose '

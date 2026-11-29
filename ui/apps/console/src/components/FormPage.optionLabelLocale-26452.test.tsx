@@ -46,12 +46,11 @@ import { FormPage } from './FormPage';
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-const VIEW_ENVELOPE = {
+const FORM_ITEM = {
   name: 'showcase_task.form',
   object: 'showcase_task',
-  viewKind: 'form',
   label: 'Task',
-  config: {
+  ...{
     type: 'simple',
     sections: [{ label: 'Task', fields: ['title', 'status', 'priority'] }],
   },
@@ -106,7 +105,7 @@ function json(body: unknown): Response {
 function stubServer(record: Record<string, unknown>) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
-    if (url.includes('/meta/view/')) return json(VIEW_ENVELOPE);
+    if (url.includes('/meta/form/')) return json(FORM_ITEM);
     if (url.includes('/meta/object/')) {
       const lang = new Headers(init?.headers).get('Accept-Language');
       seenLanguages.push(lang);

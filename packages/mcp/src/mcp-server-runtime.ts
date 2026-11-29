@@ -24,7 +24,7 @@ import {
   type McpCallerExecutionContext,
 } from './tool-call-interceptor.js';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import { wireBridgeTools, datasetToolsServed, packageDocToolsServed, grantsAuthoringTools, thrownRefusalEnvelope, dataDoorAnswerOf, dataDoorRefusalEnvelope } from './mcp-http-tools.js';
+import { wireBridgeTools, datasetToolsServed, packageDocToolsServed, currentUserToolServed, grantsAuthoringTools, thrownRefusalEnvelope, dataDoorAnswerOf, dataDoorRefusalEnvelope } from './mcp-http-tools.js';
 import { FLOW_RUNTIME_STATE_KEY, isServerFault, logServerFault } from '@objectstack/types';
 import type {
   McpDataBridge,
@@ -2036,12 +2036,27 @@ function definitionReaderServed(
 }
 
 /**
+ * [#38363] Where the open server tells its client who is asking: the tool
+ * that reads the signed-in user's own facts, named in the few lines
+ * `initialize` carries because a client reads a tool's description only after
+ * it has chosen that tool (#34659 ruling D5 = A). The facts themselves are
+ * never in this text: it is the same sentence for every caller, so nothing
+ * about one user rides a text another connection could be handed. Sent only
+ * where the tool registers ({@link currentUserToolServed}).
+ */
+const ASKER_TOOL_LINE =
+  'Who is asking: call get_current_user for the signed-in user, their organization and their business unit with '
+  + 'its parent units before you answer a question that depends on who asks (whose company or unit, "my" '
+  + 'records); do not ask the user for what it answers.';
+
+/**
  * [#34686] The open server's own `initialize` text for one HTTP request: the
  * default sentence, [#34774] the authoring contract line when it registers
  * authoring tools, the selection rule when this request's grant registers
  * both dataset tools, [#35442] the answer-order rule when it registers both
- * doc tools, [#34766] the drafts line when it registers authoring tools, and
- * the skills install line. Read only when neither the
+ * doc tools, [#38363] the asker line when it registers get_current_user,
+ * [#34766] the drafts line when it registers authoring tools, and the skills
+ * install line. Read only when neither the
  * host (`hostInstructions`) nor the runtime's configured `instructions`
  * answers: both are whole texts their author owns, and the configured one is
  * the same string for every grant, so nothing is appended to either.
@@ -2050,12 +2065,14 @@ function openServerInstructions(
   datasetRule: boolean,
   authoringServed = false,
   docRule: { served: boolean; definitionReader?: string } = { served: false },
+  askerServed = false,
 ): string {
   return [
     DEFAULT_HTTP_INSTRUCTIONS,
     authoringServed ? AUTHORING_CONTRACT_LINE : undefined,
     datasetRule ? DATASET_SELECTION_RULE : undefined,
     docRule.served ? packageDocAnswerRule(docRule.definitionReader) : undefined,
+    askerServed ? ASKER_TOOL_LINE : undefined,
     authoringServed ? AUTHORING_DRAFTS_LINE : undefined,
     skillsInstallLine(PACKAGE_VERSION),
   ]
@@ -3078,6 +3095,8 @@ export class MCPServerRuntime {
               served: packageDocToolsServed(opts.bridge, opts.toolOptions),
               definitionReader: definitionReaderServed(opts.authoring, opts.toolOptions?.grantedScopes),
             },
+            // [#38363] The pointer to get_current_user, where it registers.
+            currentUserToolServed(opts.bridge, opts.toolOptions),
           ),
       },
     );

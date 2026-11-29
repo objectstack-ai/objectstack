@@ -53,13 +53,12 @@ function stubFetch(form: Record<string, unknown>, objectSchema: unknown = OBJECT
     if (init?.method === 'POST') {
       submits.push({ url: path, body: JSON.parse(String(init.body)) });
     }
-    const body = path.includes('/meta/view/')
+    const body = path.includes('/meta/form/')
       ? {
           name: 'showcase_ticket.intake',
           object: 'showcase_ticket',
-          viewKind: 'form',
           label: 'Intake',
-          config: { type: 'wizard', sections: THREE_SECTIONS, ...form },
+          ...{ type: 'wizard', sections: THREE_SECTIONS, ...form },
         }
       : path.includes('/meta/object/')
         ? objectSchema
