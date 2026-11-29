@@ -180,7 +180,7 @@ import { consolePageLink, type ConsolePageComposer } from './public-base-url.js'
 import { APPROVAL_EMAIL_CHANNELS, EMAILED_APPROVAL_TOPICS } from './approval-email-templates.js';
 import { enMessages } from './translations/messages.js';
 import { closedValuesOf, judgeApprovalOpening, type OpeningFlow } from './approval-opening-check.js';
-import { openingRefusalText } from './approval-opening-refusal.js';
+import { gapsAreAboutTheField, openingRefusalText } from './approval-opening-refusal.js';
 import {
   approvalMessageKey,
   approvalNotificationText,
@@ -5252,7 +5252,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     });
     if (judgement.gaps.length > 0) {
       const locale = input.locale ?? (context as { locale?: string } | undefined)?.locale;
-      this.logger?.warn?.('[approvals] an approval was refused at its first request: the record\'s object closes on its approval field and the approval cannot show it in progress (ADR-0162 D5)', {
+      this.logger?.warn?.(gapsAreAboutTheField(judgement.gaps)
+        ? '[approvals] an approval was refused at its first request: the record\'s object closes on its approval field and the approval cannot show it in progress (ADR-0162 D5)'
+        : '[approvals] an approval was refused at its first request: it can act on an object that declares closedStates, and this host runs no job service or a flow it runs could not be read (ADR-0162 D5)', {
         object: input.object, record: input.recordId, run: input.runId, rootRun: rootRun.runId,
         gaps: judgement.gaps.map((g) => g.kind),
       });
