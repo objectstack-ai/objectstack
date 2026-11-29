@@ -9,6 +9,7 @@
  * reach: the engine does not trust its caller's judgement of the names.
  */
 import { describe, expect, it } from 'vitest';
+import { FormSchema } from '@objectstack/spec/ui';
 import {
     METADATA_ITEM_NAME_STORAGE_LIMIT,
     OBJECT_TABLE_IDENTIFIER_LIMIT,
@@ -92,6 +93,50 @@ describe('planNamespaceRename — the one rename engine (#30794)', () => {
         expect(rename.rewrite('translation', 'crm_en', items[2]!.body)).toEqual({
             item: { name: 'acme_en', locale: 'en', objects: { acme_lead: { label: 'Lead' } } },
         });
+    });
+});
+
+describe('planNamespaceRename — a `form` item\'s OBJECT.KEY name follows its object (ADR-0159 D3)', () => {
+    const ticketForm = {
+        name: 'ticket.entry', object: 'ticket', type: 'simple', sections: [{ fields: [{ field: 'title' }] }],
+    };
+    const leadForm = {
+        name: 'crm_lead.entry', object: 'crm_lead', type: 'simple', sections: [{ fields: [{ field: 'title' }] }],
+    };
+    const formItems: NamespaceRenameItem[] = [
+        ...items,
+        { type: 'object', name: 'ticket', body: { name: 'ticket', fields: { title: { name: 'title', type: 'text' } } } },
+        { type: 'form', name: 'ticket.entry', body: ticketForm },
+        { type: 'form', name: 'crm_lead.entry', body: leadForm },
+        { type: 'action', name: 'open_entry', body: { name: 'open_entry', type: 'form', target: 'ticket.entry' } },
+    ];
+    const plan = () => planNamespaceRename({
+        sourcePackageId: 'com.example.crm', sourceNamespace: 'crm', targetNamespace: 'acme', items: formItems, retryVerb: 'install',
+    });
+
+    it('a bare object\'s form takes the object\'s copy name as its prefix, and the copy parses as a `form`', () => {
+        const rename = plan();
+        expect(rename.copyName('form', 'ticket.entry')).toBe('acme_ticket.entry');
+        expect(rename.copyName('forms', 'ticket.entry')).toBe('acme_ticket.entry');
+        const out = rename.rewrite('form', 'ticket.entry', ticketForm) as { item: Record<string, unknown> };
+        expect(out.item).toMatchObject({ name: 'acme_ticket.entry', object: 'acme_ticket' });
+        expect(FormSchema.safeParse(out.item).success).toBe(true);
+    });
+
+    it('a form action\'s `target` naming the form follows it, as one naming a view item does', () => {
+        const out = plan().rewrite('action', 'open_entry', formItems[6]!.body) as { item: Record<string, unknown> };
+        expect(out.item.target).toBe('acme_ticket.entry');
+    });
+
+    it('CONTROL: a prefixed object\'s form takes the same name the prefix swap gives it', () => {
+        const rename = plan();
+        expect(rename.copyName('form', 'crm_lead.entry')).toBe('acme_lead.entry');
+        const out = rename.rewrite('form', 'crm_lead.entry', leadForm) as { item: Record<string, unknown> };
+        expect(FormSchema.safeParse(out.item).success).toBe(true);
+    });
+
+    it('CONTROL: a form of an object the copy does not rename keeps its name', () => {
+        expect(plan().copyName('form', 'other_case.entry')).toBe('other_case.entry');
     });
 });
 
