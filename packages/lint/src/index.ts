@@ -214,6 +214,13 @@ export type {
 } from './validate-readonly-flow-writes.js';
 
 export {
+  validateApprovalClosedStates,
+  approvalRootObjectsOf,
+  APPROVAL_CLOSED_STATE_GAP,
+} from './validate-approval-closed-states.js';
+export type { ApprovalClosedStateFinding } from './validate-approval-closed-states.js';
+
+export {
   validateReadonlyHookWrites,
   HOOK_API_UPDATE_READONLY_FIELD,
   HOOK_API_UPDATE_READONLY_WHEN_FIELD,

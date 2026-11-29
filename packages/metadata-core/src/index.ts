@@ -158,6 +158,11 @@ export * from './extension-field-patch-targets.js';
 // engine refuses to register no longer reads valid and publishes.
 export * from './flow-cycle.js';
 
+// [ADR-0162 D5, #37766] The ONE judge of the conditions an approval opens on:
+// the approvals plugin asks it at an approval's first request, and the lint
+// rule `validateApprovalClosedStates` asks it at every authoring door.
+export * from './approval-opening.js';
+
 // [epic cloud#3652 Q3] The package upgrade plan — one comparison of an installed
 // package version with the incoming one, read by `os diff`, the marketplace
 // install door's dry run and the `manifest` service's `planUpgrade`, so the
