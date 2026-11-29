@@ -571,6 +571,21 @@ export const SysApprovalRequest = ObjectSchema.create({
       group: 'State',
     }),
 
+    // [ADR-0162 D5, Execution item 8] The mark: when the request was decided,
+    // while what follows that decision has not been judged yet. Set in the
+    // update that records an approve or a reject on a request of an approval
+    // the check stamped (`between_steps_json`), and cleared when the plugin
+    // has judged the approval: finished, abandoned, or moved on to its next
+    // request on the record. The store filters on it, oldest first, so that
+    // whatever no door judged can be found; null on every other request.
+    unjudged_since: Field.datetime({
+      label: 'Unjudged Since',
+      required: false,
+      readonly: true,
+      description: 'When this request was decided, while what follows the decision has not been judged yet.',
+      group: 'State',
+    }),
+
     node_config_json: Field.textarea({
       label: 'Node Config',
       required: false,
@@ -639,6 +654,8 @@ export const SysApprovalRequest = ObjectSchema.create({
     { fields: ['root_run_id', 'object_name', 'record_id'] },
     // Every request on the record one run carries.
     { fields: ['record_run_id'] },
+    // [ADR-0162 Execution item 8] The decided requests whose approval is not judged yet, oldest first.
+    { fields: ['unjudged_since'] },
   ],
 
   // Server-declared decision actions (objectui#2678 P2-4). The console's

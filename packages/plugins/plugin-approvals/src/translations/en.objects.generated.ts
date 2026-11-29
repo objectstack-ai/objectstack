@@ -121,6 +121,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Between Steps",
         help: "Flow nodes that stand between two steps of the approval this request belongs to."
       },
+      unjudged_since: {
+        label: "Unjudged Since",
+        help: "When this request was decided, while what follows the decision has not been judged yet."
+      },
       node_config_json: {
         label: "Node Config",
         help: "Snapshot of the Approval node config (approvers/behavior) for node-driven requests."
