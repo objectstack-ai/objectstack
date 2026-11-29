@@ -425,6 +425,21 @@ export interface ExplainEngineDeps {
     context: any,
   ) => Promise<Set<string>>;
   /**
+   * The computed fields the step 2.5 write gate refuses when a payload names
+   * them — the ones the caller is not served WHOLE (withheld for what they
+   * read, hidden, or served only through their masking rule):
+   * `computedFieldsNotServedWhole` over `computeQueryGuardFieldPerms`, the
+   * gate's own composition (`computeForbiddenFieldWrites`), never a
+   * re-derivation. The `fls` layer closes their edit channel. Absent → none
+   * are closed this way; the plugin's own wiring passes it.
+   */
+  getComputedFieldsNotServedWhole?: (
+    sets: PermissionSet[],
+    object: string,
+    delegatorSets: PermissionSet[] | null,
+    context: any,
+  ) => Promise<Set<string>>;
+  /**
    * Configured additive baseline set NAMES (default `['member_default']`), for
    * attribution.
    *
@@ -1220,13 +1235,18 @@ type FieldChannelEntry = NonNullable<ExplainLayer['fieldChannels']>[number];
  * own sets, `PermissionEvaluator.fieldVoteSources`) only names who cast the
  * vote the mask kept. A field the mask closes gets no channel on that axis,
  * and a partially masked field gets no read channel: its value is not served
- * whole, so no vote opened it. `hidden` closes the READ axis only: every
- * source in it that blocks a write already closes `mask.editable` (a field
- * capability gate folds to `{ readable: false, editable: false }`, the D10
- * intersection ANDs the delegator's edit bit), and the rest — a row's
- * `readable: false`, a computed field withheld for what it reads — gate the
- * response, not the write (`FieldMasker.detectForbiddenWrites` reads the edit
- * bit alone). So a write-only row reports an edit channel and no read channel.
+ * whole, so no vote opened it.
+ *
+ * The edit axis follows the step 2.5 write gate (`computeForbiddenFieldWrites`),
+ * which refuses on two arms. Its edit-bit arm is `mask.editable`: a field
+ * capability gate folds to `{ readable: false, editable: false }` and the D10
+ * intersection ANDs the delegator's edit bit. Its second arm refuses a payload
+ * naming a computed field the caller is not served whole —
+ * `computedNotWhole`, the gate's own set (`deps.getComputedFieldsNotServedWhole`):
+ * a computed field withheld for what it reads, hidden, or served only through
+ * its masking rule. Nothing else in `hidden` blocks a write, so a row's
+ * `readable: false` on a stored field closes the read axis only: a write-only
+ * row reports an edit channel and no read channel.
  *
  * A row vote outranks the `viewAllFields` vote in the naming (the explicit
  * row is the more specific answer); `other_set_row` is a row vote while
@@ -1239,6 +1259,7 @@ function fieldChannelsOf(
   mask: Record<string, { readable?: boolean; editable?: boolean }>,
   hidden: ReadonlySet<string>,
   partial: ReadonlySet<string>,
+  computedNotWhole: ReadonlySet<string>,
   schemaFields: readonly string[],
 ): FieldChannelEntry[] {
   const names = [
@@ -1257,7 +1278,7 @@ function fieldChannelsOf(
           ? { channel: src.hiders.length > 0 ? 'other_set_row' : 'own_row', sets: src.readers }
           : { channel: 'view_all_fields', sets: src.viewAllFields };
     }
-    if (mask[field]?.editable !== false) {
+    if (mask[field]?.editable !== false && !computedNotWhole.has(field)) {
       entry.edit = !src
         ? { channel: 'default' }
         : { channel: src.lockers.length > 0 ? 'other_set_row' : 'own_row', sets: src.editors };
@@ -3416,11 +3437,15 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
   const listFields = (fields: string[], label: (f: string) => string): string =>
     `[${fields.slice(0, 25).map(label).join(', ')}${fields.length > 25 ? ', …' : ''}]`;
   const maskNarrows = hidden.length > 0 || partial.length > 0;
+  const computedNotWhole = deps.getComputedFieldsNotServedWhole
+    ? await deps.getComputedFieldsNotServedWhole(sets, object, delegatorSets, context)
+    : new Set<string>();
   const fieldChannels = fieldChannelsOf(
     deps.evaluator.fieldVoteSources(object, sets),
     mask,
     new Set(hidden),
     new Set(partial),
+    computedNotWhole,
     Object.keys(schema?.fields ?? {}),
   );
   const reopened = fieldChannels.filter(

@@ -2387,6 +2387,19 @@ describe('explainAccess — fls names the channel that opened each field', () =>
     expect(byField.f).toEqual({ field: 'f', edit: { channel: 'own_row', sets: ['intake'] } });
   });
 
+  it('a computed field the write gate refuses (not served whole) gets no edit channel, whatever row opens it', async () => {
+    const opener = PermissionSetSchema.parse({
+      name: 'finance',
+      objects: { [OBJ]: { allowRead: true, allowEdit: true } },
+      fields: { [`${OBJ}.f`]: { readable: true, editable: true } },
+    });
+    const { byField } = await channelsOf([opener], {
+      getComputedFieldsNotServedWhole: async () => new Set(['f']),
+    });
+    expect(byField.f).toEqual({ field: 'f', read: { channel: 'own_row', sets: ['finance'] } });
+    expect(byField.notes).toEqual({ field: 'notes', read: { channel: 'default' }, edit: { channel: 'default' } });
+  });
+
   it('a field capability gate the principal lacks closes the field: the opening row is not reported', async () => {
     const opener = PermissionSetSchema.parse({
       name: 'finance',
