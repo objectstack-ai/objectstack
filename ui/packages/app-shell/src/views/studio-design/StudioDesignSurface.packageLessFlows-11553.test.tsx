@@ -519,15 +519,20 @@ describe('a package-less flow is edited, and its draft published or discarded, f
   // objectstack#38150 — the retired scope's page opened the clone in the flow designer, editable, and an
   // edit there saved a draft bound to no package. The item page is that door now (the ruling keeps an
   // in-place save of a loose row open: comment 7184753035, question 2), so the same two facts are pinned on it.
-  it('the item page opens writable, and an edit saved there writes a draft naming no package', async () => {
+  // The second entry is a read-only package's address that names the clone: the surface that opened on that
+  // package redirects to the clone's page, which must not take the package's read-only state with it.
+  it.each([
+    ['its own address', CLONE_PAGE],
+    ['a read-only package’s address that names it', `/studio/${SHOWCASE}/metadata/flow/qa_urgent_alert_clone`],
+  ])('the item page opens writable, and an edit saved there writes a draft naming no package (%s)', async (_entry, url) => {
     // No draft of the clone is pending in this case: the plain edit of a live loose row.
     server.drafts = server.drafts.filter((d) => d.name !== 'qa_urgent_alert_clone');
-    renderAt(CLONE_PAGE);
+    renderAt(url);
+    await waitFor(() => expect(location()).toBe(CLONE_PAGE), { timeout: 8000 });
     const save = await screen.findByTestId('resource-save', undefined, { timeout: 8000 });
     // Writable: the designer's add controls are drawn, and Save waits only for an edit.
     expect(screen.getAllByRole('button', { name: 'Add connected node' }).length).toBeGreaterThan(0);
     expect(save).toBeDisabled();
-    expect(location()).toBe(CLONE_PAGE);
 
     const label = await waitFor(() => {
       const input = document.getElementById('mdf-label') as HTMLInputElement | null;
