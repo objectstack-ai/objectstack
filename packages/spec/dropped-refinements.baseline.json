@@ -77,6 +77,16 @@
         "runtimeFilter.lazy"
       ]
     },
+    "ai/KnowledgeSource": {
+      "sites": [
+        "source"
+      ]
+    },
+    "ai/ObjectKnowledgeSource": {
+      "sites": [
+        ""
+      ]
+    },
     "ai/ObjectQuerySource": {
       "sites": [
         "filter.lazy"
@@ -188,6 +198,7 @@
         "manifest.hooks.element.texts.valueType",
         "manifest.jobs.element",
         "manifest.jobs.element.schedule.options[0].timezone",
+        "manifest.knowledgeSources.element.source",
         "manifest.mappings.element",
         "manifest.mappings.element.connectorSource.paging",
         "manifest.navigationContributions.element.items.element.lazy",
@@ -387,6 +398,7 @@
         "data.options[1].manifest.hooks.element.texts.valueType",
         "data.options[1].manifest.jobs.element",
         "data.options[1].manifest.jobs.element.schedule.options[0].timezone",
+        "data.options[1].manifest.knowledgeSources.element.source",
         "data.options[1].manifest.mappings.element",
         "data.options[1].manifest.mappings.element.connectorSource.paging",
         "data.options[1].manifest.objectExtensions.element",
@@ -571,6 +583,7 @@
         "options[1].manifest.hooks.element.texts.valueType",
         "options[1].manifest.jobs.element",
         "options[1].manifest.jobs.element.schedule.options[0].timezone",
+        "options[1].manifest.knowledgeSources.element.source",
         "options[1].manifest.mappings.element",
         "options[1].manifest.mappings.element.connectorSource.paging",
         "options[1].manifest.objectExtensions.element",
@@ -679,6 +692,7 @@
         "data.packages.element.options[1].manifest.hooks.element.texts.valueType",
         "data.packages.element.options[1].manifest.jobs.element",
         "data.packages.element.options[1].manifest.jobs.element.schedule.options[0].timezone",
+        "data.packages.element.options[1].manifest.knowledgeSources.element.source",
         "data.packages.element.options[1].manifest.mappings.element",
         "data.packages.element.options[1].manifest.mappings.element.connectorSource.paging",
         "data.packages.element.options[1].manifest.objectExtensions.element",

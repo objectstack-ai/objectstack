@@ -382,6 +382,7 @@
     "ai/ModelSelectionCriteria:tags",
     "ai/ObjectKnowledgeSource:content",
     "ai/ObjectKnowledgeSource:contentFields [RETIRED]",
+    "ai/ObjectKnowledgeSource:documentBy",
     "ai/ObjectKnowledgeSource:kind",
     "ai/ObjectKnowledgeSource:metadataFields",
     "ai/ObjectKnowledgeSource:object",
