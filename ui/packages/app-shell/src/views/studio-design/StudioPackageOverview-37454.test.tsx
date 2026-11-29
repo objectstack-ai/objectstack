@@ -17,8 +17,8 @@
  *  4. A read-only package keeps its posture: 系统自带 with a lock, no Publish
  *     from either door.
  *  5. The overview's branch order: an unknown package lands on the surface's
- *     not-found state, not on an overview; the package-less scope's
- *     `~org/overview` redirects to its area; inside the page, the row read's
+ *     not-found state, not on an overview; the retired package-less scope's
+ *     `~org/overview` redirects to the Loose list of flows; inside the page, the row read's
  *     loading state (announced) comes before its failure, which comes before
  *     the fields.
  *

@@ -14,8 +14,7 @@
  *  - a `409` (name taken) is the server's sentence, verbatim, the dialog stays
  *    open on the names typed, and nothing opens;
  *  - an answer that names no package opens nothing and says so;
- *  - without `manage_metadata` the item draws disabled, and nothing is sent;
- *  - the package-less scope draws no menu (no pair, no package to name).
+ *  - without `manage_metadata` the item draws disabled, and nothing is sent.
  *
  * The harness is `AutomationsPillar.deleteFlow-27356`'s: the metadata server
  * doubled at the client, the `/automation` doors doubled at `fetch`, and the

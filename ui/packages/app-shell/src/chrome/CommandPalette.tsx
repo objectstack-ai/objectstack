@@ -154,7 +154,7 @@ export interface StudioPaletteSurface {
   /**
    * Whether the page is one package's. Its groups then list that package's
    * items, so the palette does not also list every package's objects and
-   * flows; the package-less scope and the cross-package leg keep them.
+   * flows; the cross-package leg keeps them.
    */
   packageScope: boolean;
   /** The page's groups for the query, drawn above the packages; mounted only while the palette is open. */

@@ -24,7 +24,7 @@
  *  2. Each item's greyed state: on a read-only package Edit package info and
  *     Duplicate are greyed (the server refuses each there). Manage in Setup…
  *     is never greyed.
- *  3. No 「⋯」 on `~org` or `~all` (no current package): its one home, a
+ *  3. No 「⋯」 on `~all` (no current package), where the retired `~org` lands too: its one home, a
  *     package's overview, is not drawn there at its own address. None for a
  *     user without `manage_metadata`.
  *  4. Each item does what the development face's action does: the same door,
