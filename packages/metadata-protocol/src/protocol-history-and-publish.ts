@@ -1473,6 +1473,8 @@ export class ProtocolHistoryAndPublishFacet {
                 body: storedFlowVerdictBody(singularType, draftForGate.body),
                 ...(request.userTextLocales !== undefined ? { userTextLocales: request.userTextLocales } : {}),
                 ...(request.packageId !== undefined ? { packageId: request.packageId } : {}),
+                // The batch's other drafts: an added gate judges the batch as it will be live.
+                ...(request.pending !== undefined ? { pending: request.pending } : {}),
             });
         }
 

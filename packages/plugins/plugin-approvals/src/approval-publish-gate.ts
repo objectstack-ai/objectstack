@@ -30,6 +30,8 @@ export interface ApprovalPublishGateContext {
   state: 'draft' | 'active';
   body: unknown;
   userTextLocales?: readonly string[];
+  /** A package publish's other `object` and `flow` drafts, which go `active` with this one. */
+  pending?: { objects?: readonly unknown[]; flows?: readonly unknown[] };
 }
 
 /** The publish of a flow or an object that an approval could not open on is refused. */
@@ -72,7 +74,7 @@ export function registerApprovalPublishGates(
       if (ctx.state !== 'active') return;
       let judgement: PublishJudgement;
       try {
-        judgement = await judge({ type, name: ctx.name, body: ctx.body });
+        judgement = await judge({ type, name: ctx.name, body: ctx.body, ...(ctx.pending ? { pending: ctx.pending } : {}) });
       } catch (err: any) {
         logger?.warn?.('[approvals] the publish check could not judge a write; it is not refused, and the approval\'s first request still judges it (ADR-0162 item 7)', {
           type, name: ctx.name, error: err?.message ?? String(err),

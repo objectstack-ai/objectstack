@@ -51,6 +51,15 @@ export interface MetadataAuthoringGateContext {
      * the same name.
      */
     packageId?: string | null;
+    /**
+     * [#37766, ADR-0162 item 7] At a package publish's promotion of a draft:
+     * the `object` and `flow` bodies of the batch's drafts, which go `active`
+     * with this one. A gate that reads other items reads these in place of the
+     * live ones of the same name, so a batch is judged as it will be live, not
+     * draft by draft against the engine as it stood before the batch. Absent
+     * on a save, a restore and a single publish.
+     */
+    pending?: { objects: readonly unknown[]; flows: readonly unknown[] };
 }
 
 export type MetadataAuthoringGate = (ctx: MetadataAuthoringGateContext) => void | Promise<void>;

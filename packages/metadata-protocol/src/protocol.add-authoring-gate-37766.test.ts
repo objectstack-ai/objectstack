@@ -108,7 +108,7 @@ function makeStubEngine() {
         async find(table: string, opts: { where: Record<string, unknown>; limit?: number }) {
             // Every stated key of the `where` is matched (`$in` or equality), then the bound.
             const matched = Array.from(tableOf(table).values()).filter((r) =>
-                Object.entries(opts.where).every(([k, v]) => v === undefined || whereValueMatches(r[k], v)));
+                Object.entries(opts.where).every(([k, v]) => v === undefined || whereValueMatches((r as unknown as Record<string, unknown>)[k], v)));
             return typeof opts?.limit === 'number' ? matched.slice(0, opts.limit) : matched;
         },
         async insert(table: string, data: Record<string, unknown>) {
@@ -272,6 +272,17 @@ describe('addAuthoringGate through the save and publish doors (#37766)', () => {
         const err = await protocol.publishMetaItem({ type: 'flow', name: 'leave_approval' }).catch((e: any) => e);
         expect(err).toMatchObject({ code: 'VALIDATION_FAILED', status: 400 });
         expect(flowRows(rows).map((r) => r.state), 'no active row').not.toContain('active');
+    });
+
+    it('hands the gates a package publish\'s other object and flow drafts, and nothing on a write that has none', async () => {
+        const { protocol } = makeProtocolOn();
+        const seen: any[] = [];
+        protocol.addAuthoringGate('object', (ctx: any) => { seen.push(ctx); });
+        const pending = { objects: [{ name: 'crm_account' }], flows: [{ name: 'f1', nodes: [] }], permissions: [{ name: 'p' }] };
+        await protocol.runAuthoringGate(gateEvent({ pending }));
+        await protocol.runAuthoringGate(gateEvent());
+        expect(seen[0].pending).toEqual({ objects: pending.objects, flows: pending.flows });
+        expect(seen[1]).not.toHaveProperty('pending');
     });
 
     it('a declared package-author channel runs no added gate, at save or at promotion', async () => {

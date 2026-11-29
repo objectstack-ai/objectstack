@@ -88,6 +88,12 @@ describe('[ADR-0162 item 7, N45] the opening check reported at publish', () => {
     await ql.syncSchemas();
   }
 
+  /** An authored package the batch tests save their drafts into, as `POST /packages` installs one. */
+  const PKG = 'app.crm';
+  function installPackage() {
+    (ql.registry as any).installPackage({ id: PKG, name: PKG, version: '1.0.0', type: 'app', namespace: 'crm' }, 'authored');
+  }
+
   const flowRows = async (name: string) =>
     (await ql.find('sys_metadata', { where: { type: 'flow', name }, context: { isSystem: true } })) as any[];
 
@@ -160,5 +166,37 @@ describe('[ADR-0162 item 7, N45] the opening check reported at publish', () => {
     expect(err.code).toBe('VALIDATION_FAILED');
     expect(err.message).toContain('object crm_note was not published');
     expect(err.message).toContain('Node hold (wait) of flow note_wait can pause the run between two approval steps of crm_note');
+  });
+
+  it('judges a package publish as it will be live: the object that starts to close and the flow it repairs, in one batch', async () => {
+    await boot();
+    installPackage();
+    const authored = { name: 'crm_note', label: 'Note', sharingModel: 'private', fields };
+    expect((await protocol.saveMetaItem({ type: 'object', name: 'crm_note', item: authored, packageId: PKG })).success).toBe(true);
+    automation.registerFlow('note_wait', approvalFlow('note_wait', 'crm_note', true) as any);
+    // Both orders: the object promoted before the flow it repairs, and after.
+    await protocol.saveMetaItem({
+      type: 'object', name: 'crm_note', packageId: PKG, mode: 'draft',
+      item: { ...authored, closedStates: { approval_status: ['approved', 'rejected'] } },
+    });
+    await protocol.saveMetaItem({ type: 'flow', name: 'note_wait', packageId: PKG, mode: 'draft', item: approvalFlow('note_wait', 'crm_note', false) });
+    const out = await protocol.publishPackageDrafts({ packageId: PKG });
+    expect(out.failed ?? []).toEqual([]);
+    expect(out.success).toBe(true);
+  });
+
+  it('refuses a package publish whose object starts to close while the batch leaves the held flow pausing', async () => {
+    await boot();
+    installPackage();
+    const authored = { name: 'crm_note', label: 'Note', sharingModel: 'private', fields };
+    expect((await protocol.saveMetaItem({ type: 'object', name: 'crm_note', item: authored, packageId: PKG })).success).toBe(true);
+    automation.registerFlow('note_wait', approvalFlow('note_wait', 'crm_note', true) as any);
+    await protocol.saveMetaItem({
+      type: 'object', name: 'crm_note', packageId: PKG, mode: 'draft',
+      item: { ...authored, closedStates: { approval_status: ['approved', 'rejected'] } },
+    });
+    const out = await protocol.publishPackageDrafts({ packageId: PKG });
+    expect(out.success).toBe(false);
+    expect(JSON.stringify(out.failed)).toContain('Node hold (wait) of flow note_wait can pause the run between two approval steps of crm_note');
   });
 });

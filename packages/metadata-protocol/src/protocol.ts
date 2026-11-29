@@ -1766,7 +1766,7 @@ export class ObjectStackProtocolImplementation implements
      *  and the packaged declaration body (the baseline an overlay customizes) for the gate. */
     private runAuthoringGate(evt: {
         type: string; name: string; state: 'draft' | 'active'; body: unknown; addedOnly?: boolean;
-        userTextLocales?: readonly (string | undefined)[]; packageId?: string | null;
+        userTextLocales?: readonly (string | undefined)[]; packageId?: string | null; pending?: RuntimePendingDeclarations;
     }): Promise<void> {
         // [#25467 cut 8] The body moved to `protocol-authoring-gate.ts` (see `AuthoringGateHost`).
         const readAuthoringGates = () => this.authoringGates;

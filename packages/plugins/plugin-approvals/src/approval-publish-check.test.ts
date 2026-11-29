@@ -188,6 +188,38 @@ describe('the publish check: an object', () => {
   });
 });
 
+describe('the publish check: a package publish', () => {
+  // The batch adds `closedStates` to invoice and repairs the held flow F (the wait goes) in one publish.
+  const heldF = chain('invoice', step('a1'), n('w', 'wait'), step('a2'));
+  const fixedF = { name: 'F', ...chain('invoice', step('a1'), n('d', 'decision'), step('a2')) };
+
+  it('judges the object against the batch\'s repaired flow when the object is promoted first', async () => {
+    const item: PublishedItem = { ...objectWrite(invoice()), pending: { objects: [invoice()], flows: [fixedF] } };
+    const out = await judgeApprovalPublish(item, source({ flows: { F: heldF }, objects: { invoice: openInvoice() } }));
+    expect(out.gaps).toEqual([]);
+  });
+
+  it('judges the flow against the batch\'s closing object when the flow is promoted first', async () => {
+    const pausing = { name: 'F', ...heldF };
+    const item: PublishedItem = { ...flowWrite('F', heldF), pending: { objects: [invoice()], flows: [pausing] } };
+    const out = await judgeApprovalPublish(item, source({ flows: { F: heldF }, objects: { invoice: openInvoice() } }));
+    expect(out.gaps).toEqual([{ kind: 'pause_between_steps', flow: 'F', node: 'w', type: 'wait', object: 'invoice' }]);
+  });
+
+  it('still refuses the object where the batch leaves the held flow pausing', async () => {
+    const item: PublishedItem = { ...objectWrite(invoice()), pending: { objects: [invoice()], flows: [] } };
+    const out = await judgeApprovalPublish(item, source({ flows: { F: heldF }, objects: { invoice: openInvoice() } }));
+    expect(kinds(out.gaps)).toEqual(['pause_between_steps']);
+  });
+
+  it('judges a flow the batch adds and the engine does not hold yet', async () => {
+    const newG = { name: 'G', ...chain('invoice', step('a1'), n('w', 'wait'), step('a2')) };
+    const item: PublishedItem = { ...objectWrite(invoice()), pending: { objects: [invoice()], flows: [newG] } };
+    const out = await judgeApprovalPublish(item, source({ flows: {}, objects: { invoice: openInvoice() } }));
+    expect(out.gaps).toEqual([{ kind: 'pause_between_steps', flow: 'G', node: 'w', type: 'wait', object: 'invoice' }]);
+  });
+});
+
 describe('the publish check: what it does not refuse', () => {
   it('does not refuse a callee it cannot read', async () => {
     const out = await judgeApprovalPublish(flowWrite('F', chain('invoice', step('a1'), sub('s', 'missing'))), source({}));
@@ -291,5 +323,15 @@ describe('the publish gates', () => {
     const body = { name: 'invoice' };
     await p.gates.get('object')![0]!(ctx({ type: 'object', name: 'invoice', body }));
     expect(judge).toHaveBeenCalledWith({ type: 'object', name: 'invoice', body });
+  });
+
+  it('hands the judge a package publish\'s other drafts', async () => {
+    const p = protocolDouble();
+    const judge = vi.fn(async () => ({ gaps: [], capped: false }));
+    registerApprovalPublishGates(p, judge);
+    const body = { name: 'invoice' };
+    const pending = { objects: [body], flows: [{ name: 'F', nodes: [] }] };
+    await p.gates.get('object')![0]!(ctx({ type: 'object', name: 'invoice', body, pending }));
+    expect(judge).toHaveBeenCalledWith({ type: 'object', name: 'invoice', body, pending });
   });
 });

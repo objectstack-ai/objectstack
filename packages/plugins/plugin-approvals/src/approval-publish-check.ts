@@ -26,6 +26,10 @@
  *    a root, with the written object in place of the held one. Only gaps on
  *    the written object are reported: the publish of one object is not
  *    refused for another's.
+ *  - **A package publish.** The batch's other `object` and `flow` drafts are
+ *    read in place of the held items of their names, so a package that
+ *    declares `closedStates` and repairs the flow it closes on in one publish
+ *    is judged as it will be live, whichever draft is promoted first.
  *
  * What is not judged at publish, each a reading pinned by a test:
  *
@@ -62,6 +66,12 @@ export interface PublishedItem {
   type: 'flow' | 'object';
   name: string;
   body: unknown;
+  /**
+   * A package publish's other `object` and `flow` drafts, which go `active`
+   * with this write: each is read in place of the held item of its name, so a
+   * batch is judged as it will be live, in any order.
+   */
+  pending?: { objects?: readonly unknown[]; flows?: readonly unknown[] };
 }
 
 /** The readers the publish check needs, as the engine holds things before the write. Every one answers, never throws. */
@@ -94,16 +104,33 @@ export async function judgeApprovalPublish(item: PublishedItem, source: PublishC
   const writtenFlow = item.type === 'flow' && isFlowBody(item.body) ? item.body : undefined;
   if (item.type === 'flow' && !writtenFlow) return none;
 
-  // The engine as it will hold things once the write lands.
+  // The engine as it will hold things once the write (and its batch) lands:
+  // the written item, then the batch's other drafts, then what the engine holds.
+  const batchObjects = new Map<string, unknown>();
+  for (const o of item.pending?.objects ?? []) {
+    const name = nameOf(o);
+    if (name && !(item.type === 'object' && name === item.name)) batchObjects.set(name, o);
+  }
+  const batchFlows = new Map<string, OpeningFlowBody>();
+  for (const f of item.pending?.flows ?? []) {
+    const name = nameOf(f);
+    if (name && isFlowBody(f) && !(item.type === 'flow' && name === item.name)) batchFlows.set(name, f);
+  }
   const objectSchema = (name: string): unknown =>
-    (item.type === 'object' && name === item.name ? item.body : source.objectSchema(name));
-  const flow = async (name: string): Promise<OpeningFlow | null> =>
-    (writtenFlow && name === item.name ? { key: item.name, body: writtenFlow } : source.flow(name));
+    (item.type === 'object' && name === item.name ? item.body
+      : batchObjects.has(name) ? batchObjects.get(name) : source.objectSchema(name));
+  const overlay = (name: string): OpeningFlow | undefined =>
+    (writtenFlow && name === item.name ? { key: item.name, body: writtenFlow }
+      : batchFlows.has(name) ? { key: name, body: batchFlows.get(name)! } : undefined);
+  const flow = async (name: string): Promise<OpeningFlow | null> => overlay(name) ?? source.flow(name);
   const calleeFlow = async (name: string, callerKey: string): Promise<OpeningFlow | null> =>
-    (writtenFlow && name === item.name ? { key: item.name, body: writtenFlow } : source.calleeFlow(name, callerKey));
+    overlay(name) ?? source.calleeFlow(name, callerKey);
 
   // Nothing is read in an application where no object declares the key.
-  const listed = source.allObjects();
+  const heldObjects = source.allObjects();
+  const listed = Array.isArray(heldObjects) || batchObjects.size > 0
+    ? [...(heldObjects ?? []).filter((o) => !batchObjects.has(nameOf(o) ?? '')), ...batchObjects.values()]
+    : undefined;
   const declares = (schema: unknown): boolean => closedValuesOf(schema) !== undefined;
   const appDeclares = item.type === 'object' && declares(item.body)
     ? true
@@ -112,7 +139,7 @@ export async function judgeApprovalPublish(item: PublishedItem, source: PublishC
       : false;
   if (!appDeclares) return none;
 
-  const names = (await source.flowNames()) ?? [];
+  const names = [...((await source.flowNames()) ?? []), ...batchFlows.keys()];
   const roots: string[] = [];
   let capped = false;
   if (item.type === 'flow') {

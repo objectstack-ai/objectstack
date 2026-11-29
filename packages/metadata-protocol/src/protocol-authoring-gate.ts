@@ -214,6 +214,8 @@ type AuthoringGateEvent = {
     /** [#37766] Run the gates added beside the owner (`addAuthoringGate`) alone: a draft's promotion, which the owner gate does not run on. */
     addedOnly?: boolean;
     userTextLocales?: readonly (string | undefined)[]; packageId?: string | null;
+    /** [#37766] A package publish's other drafts, handed to the gates as {@link MetadataAuthoringGateContext.pending}. */
+    pending?: RuntimePendingDeclarations;
 };
 
 /** The body of `ObjectStackProtocolImplementation#runAuthoringGate`; the method's docblock there is its contract. */
@@ -246,6 +248,10 @@ export async function runAuthoringGate(
             : {}),
         // [ADR-0150 D2, #34226] The package the write is addressed to.
         ...(typeof evt.packageId === 'string' && evt.packageId !== '' ? { packageId: evt.packageId } : {}),
+        // [#37766] A package publish's other drafts, as the batch will leave them live.
+        ...(evt.pending?.objects !== undefined || evt.pending?.flows !== undefined
+            ? { pending: { objects: evt.pending.objects ?? [], flows: evt.pending.flows ?? [] } }
+            : {}),
     };
     if (gate) await gate(ctx);
     for (const extra of added) await extra(ctx);
