@@ -91,14 +91,13 @@ function makeProtocol() {
             assertEngineFindOnePredicate(table, opts);
             return findRow(table, opts.where)?.row ?? null;
         },
-        async find(table: string, opts: { where: Record<string, unknown> }) {
-            return Array.from(tableOf(table).values()).filter((r) => {
-                if (opts.where.type && !whereValueMatches(r.type, opts.where.type)) return false;
-                if (opts.where.name !== undefined && r.name !== opts.where.name) return false;
-                if (opts.where.organization_id !== undefined && r.organization_id !== opts.where.organization_id) return false;
-                if (opts.where.state && r.state !== opts.where.state) return false;
-                return true;
-            });
+        async find(table: string, opts: { where: Record<string, unknown>; limit?: number }) {
+            // Every `where` key is honoured (equality, or the by-name read's `$in`).
+            const rows = Array.from(tableOf(table).values()).filter((r) =>
+                Object.entries(opts.where ?? {}).every(([key, want]) =>
+                    want === undefined || whereValueMatches((r as unknown as Record<string, unknown>)[key], want)));
+            // The caller's bound, applied after the filter, by presence.
+            return typeof opts?.limit === 'number' ? rows.slice(0, opts.limit) : rows;
         },
         async insert(table: string, data: Record<string, unknown>) {
             nextId += 1;
