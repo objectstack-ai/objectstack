@@ -2771,6 +2771,87 @@
       ]
     },
     {
+      "id": "cli.stored-forms-census-and-precheck",
+      "title": "`os migrate stored-forms` lists, read-only, what the upgrade to the next protocol major does with each stored old-shape form row — kept, moved, folded, removed as an internal record form, left in place, or holding the upgrade — and whether the upgrade can switch",
+      "since": "v18",
+      "status": "active",
+      "revision": 1,
+      "priority": "P1",
+      "surface": "cli",
+      "personas": [
+        "operator (runs the CLI against the deployment's database before upgrading)"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a showcase database of the run's own (dogfood §0); the CLI from this tree (`os` / `node packages/cli/bin/run.js`)",
+          "the stock read-only base com.example.showcase (examples/app-showcase/objectstack.config.ts) and a form it ships in an old shape or as a `form` item, named FORM"
+        ],
+        "knownGaps": [
+          "The rows the census classifies are rows an older release left: a run stages them with the server stopped, as the command's integration test does (packages/cli/src/commands/migrate/stored-forms.integration.test.ts): insert into sys_metadata a row with type 'view', state 'active', version 1 and an old-shape form body (a `viewKind: 'form'` item named FORM, or a container with a `form` or `formViews` entry) bound to no package or to com.example.showcase. Without one, only acceptance[0] runs"
+        ]
+      },
+      "steps": [
+        "empty census: on a fresh showcase DB, run `os migrate stored-forms --json`; record the exit code, canSwitch and that nothing was written",
+        "stage a package-less `viewKind: 'form'` row named FORM with a sharing.publicLink (fixtures.knownGaps[0]); run `os migrate stored-forms --json` again and read the plan for FORM at com.example.showcase",
+        "stage a second row whose form content cannot be read (a `viewKind: 'form'` item with no `config`); run the census again; boot the server and read its start-up log",
+        "run `os migrate stored-forms` (text) and read the summary line and each row's sentence"
+      ],
+      "acceptance": [
+        {
+          "clause": "the census is read-only: with nothing stored it lists nothing, says the upgrade can switch, and exits 0",
+          "oracle": "build",
+          "verify": "step 1: exit 0, canSwitch true, forms []; the sys_metadata and sys_packages contents are unchanged",
+          "evidence": "the JSON output + exit code + the before/after store reads"
+        },
+        {
+          "clause": "a linked package-less form row over a shipped form is listed as moving into the base's .custom pair as a declared override, and nothing is written",
+          "oracle": "build",
+          "verify": "step 2: FORM at base com.example.showcase reads outcome move, destination pair_override com.example.showcase.custom with basedOn the base's version; canSwitch true; the store is unchanged",
+          "evidence": "the census JSON + the store read"
+        },
+        {
+          "clause": "a body the projection cannot read holds the upgrade, and the start-up message names this command",
+          "oracle": "build",
+          "verify": "step 3: unreadable lists the row with cause unreadable and the repair action; canSwitch false; the boot log's error line for the row ends naming `os migrate stored-forms`",
+          "evidence": "the census JSON + the boot log line"
+        },
+        {
+          "clause": "the text report names each row with its outcome and ends with the counts and the switch verdict",
+          "oracle": "build",
+          "verify": "step 4: one line per form and address; the last lines read the counts and 'The upgrade would not switch: 1 row(s) hold it'",
+          "evidence": "the text output"
+        }
+      ],
+      "negative": [
+        "a census that writes a row, creates a .custom package or offers deletion for a row that declares a public link is the FAIL: the command is read-only, and deleting a switched-off form's row switches it back on (ADR-0159 D7-e)"
+      ],
+      "traps": [
+        "destructive-in-place",
+        "silent-coercion"
+      ],
+      "automated": {
+        "kind": "unit",
+        "ref": "packages/metadata-protocol/src/protocol-stored-form-migration.test.ts (the planner: each outcome and hold cause on its seed fixture) + packages/objectql/src/protocol-stored-form-migration.test.ts (the census over the real protocol: acceptance[1]–[2]) + packages/cli/src/commands/migrate/stored-forms.integration.test.ts (the CLI over a seeded database: acceptance[0]–[2]; integration tier) + packages/rest/src/public-form-two-type-withdrawal.test.ts pin 6 (the start-up message names the command)"
+      },
+      "source": [
+        "packages/cli/src/commands/migrate/stored-forms.ts#storedFormPlanText (the command; --json, --database-url, --preset, --dev)",
+        "packages/metadata-protocol/src/protocol-stored-form-migration.ts#planStoredForms (keep, move, remove, hold, left_in_place)",
+        "packages/metadata-protocol/src/protocol-stored-form-migration.ts#INTERNAL_AHEAD_OF_LINKED_ROW (the one place the internal-ahead-of-linked case is decided)",
+        "packages/metadata-protocol/src/protocol-form-reads.ts#readUnreadableFormBodies (the start-up message)",
+        "docs/adr/0159-forms-are-their-own-metadata-type-public-forms-are-form-items-view-is-lists-only.md D7 (the ceremony, D7-a to D7-e)",
+        "#37111 (ADR-0159 card ⑤a)"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-11-29",
+          "change": "new item (ADR-0159 card ⑤a #37111, PR 1): the read-only census and precheck of the stored-form ceremony. Read from source at base 5df10ecc",
+          "ref": "#37111"
+        }
+      ]
+    },
+    {
       "id": "cli.address-grammar-reserved-names",
       "title": "The address grammar reserves its segments: a bucket 2/3 name led by _ is refused at defineStack and os validate; a namespace that spells a grammar literal is refused by os validate and os build (exit 1, no artifact) and at the running install door, while a package the boot registers keeps booting with a warning; and lint's namespace-prefix rule judges only capabilities and positions",
       "since": "v18.4",

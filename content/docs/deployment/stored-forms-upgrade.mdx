@@ -1,0 +1,73 @@
+---
+title: Check stored forms before the next major
+navTitle: Stored Forms Check
+description: What `os migrate stored-forms` reports about the forms your database still stores as views, what the upgrade to the next protocol major will do with each, and how to clear a row that holds the upgrade.
+---
+
+A form used to be stored as a view: a view container's `form`, a `formViews`
+entry, or a view item with `viewKind: 'form'`. Forms are now their own
+metadata type, and the next protocol major stops reading those three shapes.
+Whatever your database still stores in them is moved by the major's upgrade
+command, in the same run that switches to the major. The move and the switch
+are all or nothing: if one stored row cannot be moved, the upgrade does not
+switch, and the deployment stays on the release it is running.
+
+`os migrate stored-forms` shows you that outcome before you upgrade. It writes
+nothing, and it has no `--apply`: the move is reached only from the upgrade
+command.
+
+```bash
+os migrate stored-forms
+os migrate stored-forms --json
+```
+
+It composes the deployment the way `os serve` does, so pass the `--preset`
+and `--dev` flags the deployment boots with, and `--database-url` (or
+`$OS_DATABASE_URL`) for the database. The boot is read-only. The command exits
+`0` whenever the check ran; `canSwitch` in the `--json` output says whether
+the upgrade would switch.
+
+## What it reports, per form
+
+A form is reported at each package that can serve it: a read-only package
+that ships it (an installed app, or a package your code provides), a writable
+package of your own, or the environment itself when no package ships it.
+
+| Outcome | What the upgrade does |
+|---|---|
+| **kept** | The form is already stored as a form. Older rows of the same form fold into it. |
+| **moves** | The row moves to a form row, with its body as written: into the package's paired `.custom` package as a declared override for a read-only package, into the package itself for a writable one, or into the environment. Older rows of the same form fold into it. |
+| **will be removed** | The row is an internal record form: a create or edit form with no public link that no action opens, over nothing that has a link. New and Edit follow the object's field groups instead, and the report says whether the object declares any. |
+| **left in place** | Nothing moves and nothing holds the upgrade. The row served for the name carries no form (a list stored over it), or an internal record form is served ahead of a row with a public link. Every row of the name stays as stored, and the address keeps answering as it does today. |
+| **holds the upgrade** | The row cannot be moved. The report repeats the reason and the action. |
+
+When several rows of one form are stored (an override in the `.custom`
+package, a row bound to the package, a row bound to no package), the body
+kept is the one served today. A folded row carries one thing: if it switched
+the form off (its link kept, `enabled` or `allowAnonymous` set to `false`), the
+kept form keeps its link and is switched off too. When the folded row was one
+that nothing reads today, that closes a form that is open today. The report
+marks it **NEWLY CLOSED**, with its address. Switch it on again in Setup after
+the upgrade if it should stay open.
+
+A row that declares a public link, or that stands over a form that declares
+one, is never offered for deletion. Deleting such a row would open a form
+that is closed today.
+
+## Clearing a row that holds the upgrade
+
+| Cause | Who can clear it | What to do |
+|---|---|---|
+| The paired `.custom` package cannot be created: another package sits under its id or holds its namespace, the app that carries the package is not installed, or a per-package pair from an earlier version holds the namespace | The administrator | Make the fix the quoted refusal names on the release you are running, then run the check again. For the per-package pair, run `os migrate packageless-overlays` first. |
+| The app declares no namespace, or an invalid one; its version is not SemVer; or the package belongs to several apps and its namespace picks none | The app's author | The deployment stays on the release it is running until the app ships a version without the cause. The row keeps working as it does today meanwhile. |
+| The package is a kernel package, which has no `.custom` package in this version | The platform maintainers | Report it before upgrading. No package the platform ships stores a form in an old shape today. |
+| The stored view's form content cannot be read | The administrator | Save the view again with its form content repaired (a `form` or `formViews` entry that is an object), then run the check again. The server's start-up log names each such row and points to this command. |
+
+## Also listed
+
+- **Rows nothing reads**: a row bound to a package that ships no form of its
+  name. It stays as stored.
+- **Drafts**: a draft row with form content stays as stored. No read serves a
+  draft.
+- **Shared addresses**: a public address that two form names declare, such as
+  a retired form and the one that replaced it.

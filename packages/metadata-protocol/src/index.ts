@@ -347,6 +347,19 @@ export { isServedOverrideRowOf } from './served-override.js';
 export type { ServedOverrideRow } from './served-override.js';
 export type { ServedOverrideEntry } from './protocol-served-overrides.js';
 export type { PackagelessOverlayCensus, PackagelessOverlayMigration } from './protocol-packageless-overlay-migration.js';
+// [ADR-0159 D7, card ⑤a] The stored-form ceremony's census and precheck: `os migrate stored-forms` prints them.
+export type {
+    StoredFormAddress,
+    StoredFormAddressPlan,
+    StoredFormCarriedWithdrawal,
+    StoredFormCensus,
+    StoredFormDestination,
+    StoredFormHold,
+    StoredFormHoldCause,
+    StoredFormLeftReason,
+    StoredFormPrecheck,
+    StoredFormRowRef,
+} from './protocol-stored-form-migration.js';
 
 // [#28412, ADR-0146 D9 item 1] The `package_id` column of the stored row a
 // registry body was hydrated from, recorded by the protocol's hydration and

@@ -2,6 +2,7 @@
 
 import { formTypeWriteRefusal } from './protocol-form-writes.js';
 import { readInFormRequest, readUnreadableFormBodies } from './protocol-form-reads.js';
+import { listStoredForms, type StoredFormCensus } from './protocol-stored-form-migration.js';
 import type {
     DataProtocol,
     FlowRegistration,
@@ -3601,6 +3602,23 @@ export class ObjectStackProtocolImplementation implements
             isWritablePackage: (...a) => this.isWritablePackage(...a),
         };
         return listPackagelessOverlays.call(host);
+    }
+
+    /**
+     * [ADR-0159 D7, card ⑤a] The census `os migrate stored-forms` prints: what
+     * the stored-form ceremony would do with every active stored row that holds
+     * a form in an old shape, per form name and package address (keep, move,
+     * fold, remove an internal record form, hold, or leave in place), and the
+     * precheck — whether the upgrade to the next protocol major may switch,
+     * naming each row that holds it (D7-c) with its cause and action. Writes
+     * nothing; the body and its rules are `protocol-stored-form-migration.ts`'s.
+     *
+     * @throws the `sys_metadata` read failure, classified by
+     *         {@link rethrowUnlessMetadataStoreUnprovisioned}; an unprovisioned
+     *         table answers an empty census.
+     */
+    async listStoredForms(): Promise<StoredFormCensus> {
+        return listStoredForms(protocolHost(this));
     }
 
     /**

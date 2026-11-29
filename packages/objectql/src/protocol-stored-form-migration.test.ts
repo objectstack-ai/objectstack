@@ -1,0 +1,232 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [ADR-0159 D7, card ⑤a] The stored-form ceremony's census over the real
+ * protocol and the real `ObjectQL` engine (the harness of
+ * `protocol-packageless-overlay-migration.test.ts`): `listStoredForms`, the
+ * read-only half `os migrate stored-forms` prints.
+ *
+ *  - a package-less old-shape row over a base's linked form is listed as
+ *    moving into the base's pair as a declared override, `basedOn` the base's
+ *    version, and the census writes nothing (no row, no pair);
+ *  - a body the projection cannot read holds the upgrade;
+ *  - a base whose App declares no namespace holds it, the cause the App
+ *    author's, the ensure door's refusal repeated;
+ *  - an internal record form over an unlinked base is listed for removal.
+ *
+ * The planner's every outcome on its own fixture is pinned in
+ * `packages/metadata-protocol/src/protocol-stored-form-migration.test.ts`.
+ *
+ * Test-path resolution: the protocol is `@objectstack/metadata-protocol`'s
+ * `dist/`, so a change there is read here after that package is rebuilt.
+ */
+// Pays the lint root's first load at collection, never inside a clocked case.
+import './__fixtures__/lint-root-preload.testkit.js';
+import { describe, expect, it } from 'vitest';
+import type { ServiceObject } from '@objectstack/spec/data';
+import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
+import { SysMetadataAuditObject, SysMetadataCommitObject, SysMetadataHistoryObject } from '@objectstack/metadata-core';
+import { ObjectQL } from './engine.js';
+
+const BASE = 'com.example.forms';
+const PAIR = 'com.example.forms.custom';
+const NO_NAMESPACE = 'com.example.nonamespace';
+const OBJECT = 'forms_inquiry';
+const NAME = `${OBJECT}.contact`;
+const SLUG = 'contact-37111';
+const LONE_OBJECT = 'lone_inquiry';
+
+const sysMetadataObject: ServiceObject = {
+    name: 'sys_metadata',
+    label: 'System Metadata',
+    fields: {
+        id: { name: 'id', label: 'ID', type: 'text' as const },
+        type: { name: 'type', label: 'Type', type: 'text' as const, required: true },
+        name: { name: 'name', label: 'Name', type: 'text' as const, required: true },
+        organization_id: { name: 'organization_id', label: 'Org', type: 'text' as const },
+        package_id: { name: 'package_id', label: 'Package', type: 'text' as const },
+        bundle_member: { name: 'bundle_member', label: 'Bundle Member', type: 'text' as const, maxLength: 100 },
+        metadata: { name: 'metadata', label: 'Body', type: 'textarea' as const },
+        draft_changes: { name: 'draft_changes', label: 'Draft Changes', type: 'textarea' as const },
+        checksum: { name: 'checksum', label: 'Checksum', type: 'text' as const, maxLength: 71 },
+        state: { name: 'state', label: 'State', type: 'text' as const },
+        version: { name: 'version', label: 'Version', type: 'number' as const },
+        created_at: { name: 'created_at', label: 'Created', type: 'datetime' as const },
+        updated_at: { name: 'updated_at', label: 'Updated', type: 'datetime' as const },
+    },
+};
+
+function makeMemoryDriver() {
+    const stores = new Map<string, Map<string, Record<string, unknown>>>();
+    const storeFor = (obj: string) => {
+        let s = stores.get(obj);
+        if (!s) { s = new Map(); stores.set(obj, s); }
+        return s;
+    };
+    let nextId = 0;
+    const matchesWhere = (row: Record<string, unknown>, where: any): boolean => {
+        if (!where || typeof where !== 'object') return true;
+        for (const [k, v] of Object.entries(where)) {
+            if (k === '$and' && Array.isArray(v)) {
+                if (!v.every((w: any) => matchesWhere(row, w))) return false;
+                continue;
+            }
+            if (k === '$or' && Array.isArray(v)) {
+                if (!v.some((w: any) => matchesWhere(row, w))) return false;
+                continue;
+            }
+            if (k.startsWith('$')) continue;
+            const rowVal = row[k];
+            if (v && typeof v === 'object' && Array.isArray((v as any).$in)) {
+                if (!(v as any).$in.includes(rowVal === undefined ? null : rowVal)) return false;
+                continue;
+            }
+            const expected = (v && typeof v === 'object' && '$eq' in (v as any)) ? (v as any).$eq : v;
+            const a = rowVal === undefined ? null : rowVal;
+            const b = expected === undefined ? null : expected;
+            if (a !== b) return false;
+        }
+        return true;
+    };
+    const driver: any = {
+        name: 'memory', version: '0.0.0', supports: {} as any,
+        async connect() {}, async disconnect() {}, async checkHealth() { return true; },
+        async execute() { return null; },
+        async find(object: string, ast: any) {
+            const rows = Array.from(storeFor(object).values()).filter((r) => matchesWhere(r, ast?.where));
+            return typeof ast?.limit === 'number' ? rows.slice(0, ast.limit) : rows;
+        },
+        async findOne(object: string, ast: any) {
+            for (const r of storeFor(object).values()) if (matchesWhere(r, ast?.where)) return r;
+            return null;
+        },
+        async create(object: string, data: Record<string, unknown>) {
+            nextId += 1;
+            const id = (data.id as string) ?? `r_${nextId}`;
+            const row = { ...data, id };
+            storeFor(object).set(id, row);
+            return row;
+        },
+        async update(object: string, id: string, data: Record<string, unknown>) {
+            const s = storeFor(object);
+            const cur = s.get(id);
+            if (!cur) throw new Error(`not found: ${object}/${id}`);
+            const updated = { ...cur, ...data, id };
+            s.set(id, updated);
+            return updated;
+        },
+        async upsert(object: string, data: Record<string, unknown>) {
+            const id = data.id as string | undefined;
+            if (id && storeFor(object).has(id)) return this.update(object, id, data);
+            return this.create(object, data);
+        },
+        async delete(object: string, id: string) { return storeFor(object).delete(id); },
+        async count(object: string, ast: any) { return (await this.find(object, ast)).length; },
+        async bulkCreate(object: string, rows: Record<string, unknown>[]) {
+            return Promise.all(rows.map((r) => this.create(object, r)));
+        },
+        async bulkUpdate() { return []; }, async bulkDelete() {},
+        async beginTransaction() { return { commit: async () => {}, rollback: async () => {} }; },
+        async commit() {}, async rollback() {},
+    };
+    return { driver, stores };
+}
+
+const sharing = (enabled: boolean) => ({ sharing: { publicLink: `/forms/${SLUG}`, enabled, allowAnonymous: true } });
+const formBody = (object: string, extra: Record<string, unknown> = {}) => ({
+    type: 'simple', sections: [{ fields: ['name'] }], data: { provider: 'object', object }, ...extra,
+});
+const objectOf = (name: string) => ({
+    name, label: name, sharingModel: 'private',
+    fields: { name: { name: 'name', label: 'Name', type: 'text' } },
+});
+
+async function boot() {
+    const engine = new ObjectQL();
+    const { driver, stores } = makeMemoryDriver();
+    engine.registerDriver(driver, true);
+    await engine.init();
+    engine.registry.registerObject(sysMetadataObject, 'test-package');
+    for (const o of [SysMetadataHistoryObject, SysMetadataAuditObject, SysMetadataCommitObject]) {
+        engine.registry.registerObject(o as any, 'test-package');
+    }
+    // The base ships a linked form `NAME` (formViews.contact) and an unlinked default record form.
+    engine.registerApp({
+        id: BASE, name: 'forms', version: '1.2.0', namespace: 'forms',
+        objects: [objectOf(OBJECT)],
+        views: [{ object: OBJECT, form: formBody(OBJECT), formViews: { contact: formBody(OBJECT, sharing(true)) } }],
+    });
+    // An App with no namespace: its pair cannot be ensured, and only its author can fix that.
+    engine.registerApp({
+        id: NO_NAMESPACE, name: 'lone', version: '1.0.0',
+        objects: [objectOf(LONE_OBJECT)],
+        views: [{ object: LONE_OBJECT, formViews: { contact: formBody(LONE_OBJECT, sharing(true)) } }],
+    } as any);
+    const protocol = new ObjectStackProtocolImplementation(engine, () => new Map());
+    const snapshot = () => JSON.stringify([...(stores.get('sys_metadata')?.values() ?? [])]);
+    return { engine, protocol, snapshot };
+}
+
+const storeRow = (engine: ObjectQL, name: string, body: Record<string, unknown>, packageId: string | null = null) =>
+    engine.insert('sys_metadata', {
+        type: 'view', name, organization_id: null, package_id: packageId,
+        metadata: JSON.stringify(body), state: 'active', version: 1,
+    }, { context: { isSystem: true } });
+
+const viewItem = (name: string, object: string, extra: Record<string, unknown> = {}) => ({
+    name, object, viewKind: 'form', label: 'Contact us', config: formBody(object, extra),
+});
+
+const census = (protocol: ObjectStackProtocolImplementation): Promise<any> => (protocol as any).listStoredForms();
+
+describe('[ADR-0159 D7] listStoredForms over the real protocol', () => {
+    it('lists a package-less old-shape row over the base\'s linked form as moving into the pair, and writes nothing', async () => {
+        const { engine, protocol, snapshot } = await boot();
+        await storeRow(engine, NAME, viewItem(NAME, OBJECT, sharing(false)));
+        const before = snapshot();
+        const result = await census(protocol);
+        const plan = result.forms.find((f: any) => f.form === NAME && f.address.kind === 'base' && f.address.packageId === BASE);
+        expect(plan).toMatchObject({
+            outcome: 'move',
+            destination: { kind: 'pair_override', base: BASE, pair: PAIR, basedOn: '1.2.0' },
+            served: { type: 'view', name: NAME, holds: 'form', link: SLUG, withdraws: SLUG },
+        });
+        expect(result.precheck.canSwitch).toBe(true);
+        expect(snapshot()).toBe(before);
+        expect((engine.registry as any).getPackage(PAIR)).toBeUndefined();
+    });
+
+    it('a body the projection cannot read holds the upgrade, its links named', async () => {
+        const { engine, protocol } = await boot();
+        await storeRow(engine, `${OBJECT}.broken`, { name: `${OBJECT}.broken`, viewKind: 'form', ...sharing(true) });
+        const result = await census(protocol);
+        expect(result.precheck.canSwitch).toBe(false);
+        expect(result.unreadable).toEqual([expect.objectContaining({
+            cause: 'unreadable',
+            row: expect.objectContaining({ name: `${OBJECT}.broken` }),
+        })]);
+        expect(result.unreadable[0].refusal).toContain(`/forms/${SLUG}`);
+    });
+
+    it('a base whose App declares no namespace holds the upgrade: the App author\'s cause, the ensure door\'s refusal repeated', async () => {
+        const { engine, protocol } = await boot();
+        const lone = `${LONE_OBJECT}.contact`;
+        await storeRow(engine, lone, viewItem(lone, LONE_OBJECT, sharing(false)));
+        const result = await census(protocol);
+        const plan = result.forms.find((f: any) => f.form === lone);
+        expect(plan).toMatchObject({ outcome: 'hold', cause: 'app_author', address: { kind: 'base', packageId: NO_NAMESPACE } });
+        expect(plan.refusal).toContain('com.example.nonamespace.custom');
+        expect(result.precheck.canSwitch).toBe(false);
+        expect(result.precheck.holds).toEqual([expect.objectContaining({ base: NO_NAMESPACE, cause: 'app_author' })]);
+    });
+
+    it('an internal record form over the base\'s unlinked default form is listed for removal, and does not hold the upgrade', async () => {
+        const { engine, protocol } = await boot();
+        // The base's container copied as stored (its own name, the object's), its default form edited.
+        await storeRow(engine, OBJECT, { name: OBJECT, object: OBJECT, form: formBody(OBJECT, { label: 'Edited' }), formViews: { contact: formBody(OBJECT, sharing(true)) } });
+        const result = await census(protocol);
+        const plan = result.forms.find((f: any) => f.form === `${OBJECT}.form`);
+        expect(plan).toMatchObject({ outcome: 'remove', object: OBJECT, address: { kind: 'base', packageId: BASE } });
+        expect(result.precheck.canSwitch).toBe(true);
+    });
+});

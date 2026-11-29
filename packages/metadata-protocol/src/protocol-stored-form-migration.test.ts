@@ -1,0 +1,266 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [ADR-0159 D7, card ⑤a] The stored-form ceremony's planner, pure over its
+ * input: each outcome and each hold cause on its own seed fixture. The rows
+ * are built as the `form` read builds them (`storedViewRowHoldings`, the one
+ * naming of a stored row's forms), so the planner reads the order the read
+ * serves. The census over a live protocol is pinned in
+ * `packages/objectql/src/protocol-stored-form-migration.test.ts`.
+ */
+import { describe, expect, it } from 'vitest';
+import { installedManifestsOf } from '@objectstack/metadata-core';
+import { expandViewContainer } from '@objectstack/spec';
+import { deriveViewContainerObject } from '@objectstack/spec';
+import { storedViewRowHoldings, type StoredFormPlace } from './protocol-form-reads.js';
+import {
+    INTERNAL_AHEAD_OF_LINKED_ROW,
+    planStoredForms,
+    type PairFixReading,
+    type ShippedForm,
+    type StoredFormPlanInput,
+} from './protocol-stored-form-migration.js';
+
+const BASE = 'com.acme.crm';
+const PAIR = 'com.acme.crm.custom';
+const WORKSPACE = 'com.acme.workspace';
+const OTHER = 'com.acme.other';
+const OBJECT = 'crm_lead';
+const NAME = `${OBJECT}.intake`;
+const SLUG = 'lead-intake';
+
+const NOTHING_INSTALLED = installedManifestsOf(undefined);
+
+const expandHost = {
+    expandStoredViewContainers: (_type: string, entries: readonly { data: unknown; packageId: string | undefined }[]) =>
+        entries.flatMap((container) => {
+            const object = deriveViewContainerObject(container.data) ?? '';
+            return expandViewContainer(object, container.data).map((item) => ({ item: item as unknown as Record<string, unknown>, container }));
+        }),
+} as never;
+
+function sharing(enabled: boolean | null): Record<string, unknown> {
+    return enabled === null ? {} : { sharing: { publicLink: `/forms/${SLUG}`, enabled, allowAnonymous: true } };
+}
+
+/** A stored `viewKind: 'form'` row. */
+function viewFormRow(packageId: string | undefined, opts: { enabled?: boolean | null; overrides?: string; isDefault?: boolean; name?: string } = {}): StoredFormPlace {
+    const name = opts.name ?? NAME;
+    const data = {
+        name,
+        object: OBJECT,
+        viewKind: 'form',
+        ...(opts.isDefault ? { isDefault: true } : {}),
+        ...(opts.overrides ? { overrides: { package: opts.overrides, basedOn: '1.0.0' } } : {}),
+        config: { object: OBJECT, sections: [{ fields: ['name'] }], ...sharing(opts.enabled ?? null) },
+    };
+    const entry = { name, data, packageId, organizationId: null, type: 'view' };
+    return { type: 'view', packageId, entry, grain: 'item', holds: storedViewRowHoldings(expandHost, entry) };
+}
+
+/** A stored list `view` row at the name. */
+function listRow(packageId: string | undefined, name = NAME): StoredFormPlace {
+    const data = { name, object: OBJECT, viewKind: 'list', columns: ['name'] };
+    const entry = { name, data, packageId, organizationId: null, type: 'view' };
+    return { type: 'view', packageId, entry, grain: 'item', holds: storedViewRowHoldings(expandHost, entry) };
+}
+
+/** A stored container whose default `form` expands to `OBJECT.form`. */
+function containerRow(packageId: string | undefined, enabled: boolean | null): StoredFormPlace {
+    const data = { object: OBJECT, list: { columns: ['name'] }, form: { sections: [{ fields: ['name'] }], ...sharing(enabled) } };
+    const entry = { name: `${OBJECT}`, data, packageId, organizationId: null, type: 'view' };
+    return { type: 'view', packageId, entry, grain: 'expansion', holds: storedViewRowHoldings(expandHost, entry) };
+}
+
+/** A stored `form` row: a pair's declared override when `overrides` names a base. */
+function formRow(packageId: string | undefined, opts: { enabled?: boolean | null; overrides?: string } = {}): StoredFormPlace {
+    const data = {
+        name: NAME,
+        object: OBJECT,
+        ...(opts.overrides ? { overrides: { package: opts.overrides, basedOn: '1.0.0' } } : {}),
+        ...sharing(opts.enabled ?? null),
+    };
+    const entry = { name: NAME, data, packageId, organizationId: null, type: 'form' };
+    return { type: 'form', packageId, entry, grain: 'item', holds: new Map([[NAME, { kind: 'form', item: data }]]) };
+}
+
+const PAIR_OK: PairFixReading = { ok: true, pair: PAIR, basedOn: '1.0.0' };
+
+function input(places: StoredFormPlace[], over: Partial<StoredFormPlanInput> & { ships?: Record<string, ShippedForm[]> } = {}): StoredFormPlanInput {
+    const ships = over.ships ?? { [NAME]: [{ packageId: BASE, writable: false, form: { name: NAME, object: OBJECT, ...sharing(true) } }] };
+    return {
+        places,
+        installed: NOTHING_INSTALLED,
+        shippedForms: (name) => ships[name] ?? [],
+        isWritable: (pkg) => pkg === WORKSPACE || pkg === PAIR,
+        actionTargets: new Set(),
+        pairFix: () => PAIR_OK,
+        objectHasFieldGroups: () => true,
+        unreadable: [],
+        ...over,
+    };
+}
+
+const unlinkedBase = { [NAME]: [{ packageId: BASE, writable: false, form: { name: NAME, object: OBJECT } }] };
+const unlinkedContainerBase = { [`${OBJECT}.form`]: [{ packageId: BASE, writable: false, form: { name: `${OBJECT}.form`, object: OBJECT } }] };
+
+describe('[ADR-0159 D7] planStoredForms — one outcome per form and address', () => {
+    it('move: a package-less old-shape row over a read-only base moves to the pair as a declared override (D7-a, D7-b)', () => {
+        const census = planStoredForms(input([viewFormRow(undefined, { enabled: true })]));
+        expect(census.forms).toHaveLength(1);
+        const [plan] = census.forms;
+        expect(plan).toMatchObject({
+            form: NAME,
+            address: { kind: 'base', packageId: BASE },
+            outcome: 'move',
+            destination: { kind: 'pair_override', base: BASE, pair: PAIR, basedOn: '1.0.0' },
+            served: { type: 'view', holds: 'form', link: SLUG },
+            newlyClosed: false,
+        });
+        expect(census.precheck).toMatchObject({ canSwitch: true, holds: [] });
+    });
+
+    it('move: a row bound to the read-only base takes the same destination; a link-less body over a linked base is never internal (D7-b)', () => {
+        const census = planStoredForms(input([viewFormRow(BASE, { enabled: null, isDefault: true })]));
+        expect(census.forms[0]).toMatchObject({ outcome: 'move', destination: { kind: 'pair_override', pair: PAIR } });
+    });
+
+    it('move: at a writable package the destination is that package\'s own form row', () => {
+        const ships = { [NAME]: [{ packageId: WORKSPACE, writable: true, form: undefined }] };
+        const census = planStoredForms(input([viewFormRow(WORKSPACE, { enabled: true })], { ships }));
+        expect(census.forms[0]).toMatchObject({ address: { kind: 'package', packageId: WORKSPACE }, outcome: 'move', destination: { kind: 'package_form', packageId: WORKSPACE } });
+    });
+
+    it('move: a form no package ships is the environment\'s own: a package-less form row', () => {
+        const census = planStoredForms(input([viewFormRow(undefined, { enabled: true })], { ships: {} }));
+        expect(census.forms[0]).toMatchObject({ address: { kind: 'environment' }, outcome: 'move', destination: { kind: 'environment_form' } });
+    });
+
+    it('keep: a declared `form` override already in the pair is kept, and an old-shape row behind it folds into it', () => {
+        const census = planStoredForms(input([formRow(PAIR, { enabled: true, overrides: BASE }), viewFormRow(undefined, { enabled: true })]));
+        expect(census.forms[0]).toMatchObject({ outcome: 'keep', served: { type: 'form', overrideOf: BASE }, behind: [{ type: 'view' }] });
+    });
+
+    it('keep: a stored override in the pair stays kept when the pair door refuses an ensure now (nothing to create)', () => {
+        const census = planStoredForms(input([formRow(PAIR, { enabled: true, overrides: BASE })], {
+            pairFix: () => ({ ok: false, cause: 'administrator', refusal: 'refused' }),
+        }));
+        expect(census.forms[0]).toMatchObject({ outcome: 'keep' });
+        expect(census.precheck.canSwitch).toBe(true);
+    });
+
+    it('remove: an internal record form (record-form slot, no link, no action target, over an unlinked base) will be removed, and is not counted', () => {
+        const census = planStoredForms(input([containerRow(undefined, null)], { ships: unlinkedContainerBase, objectHasFieldGroups: () => false }));
+        expect(census.forms[0]).toMatchObject({ form: `${OBJECT}.form`, outcome: 'remove', object: OBJECT, objectHasFieldGroups: false });
+        expect(census.precheck).toMatchObject({ canSwitch: true, holds: [] });
+    });
+
+    it('not internal: an action that opens the form keeps it (it moves)', () => {
+        const census = planStoredForms(input([containerRow(undefined, null)], { ships: unlinkedContainerBase, actionTargets: new Set([`${OBJECT}.form`]) }));
+        expect(census.forms[0]).toMatchObject({ outcome: 'move' });
+    });
+
+    it('not internal: a switched-off link is still a link (D7-a)', () => {
+        const census = planStoredForms(input([viewFormRow(undefined, { enabled: false, isDefault: true })], { ships: unlinkedBase }));
+        expect(census.forms[0]).toMatchObject({ outcome: 'move', served: { withdraws: SLUG } });
+    });
+
+    it('not internal: a named form outside the record-form slots moves', () => {
+        const census = planStoredForms(input([viewFormRow(undefined, { enabled: null })], { ships: unlinkedBase }));
+        expect(census.forms[0]).toMatchObject({ outcome: 'move' });
+    });
+
+    it('left in place: a list served at the name ahead of a form row moves no row of it, and holds nothing (D7-d)', () => {
+        const census = planStoredForms(input([listRow(BASE), viewFormRow(undefined, { enabled: true })]));
+        expect(census.forms[0]).toMatchObject({ outcome: 'left_in_place', reason: 'served_no_form', served: { holds: 'list' }, behind: [{ holds: 'form' }] });
+        expect(census.precheck.canSwitch).toBe(true);
+    });
+
+    it('left in place: a writable package\'s own list ahead of a package-less form row (D7-d, by name)', () => {
+        const ships = { [NAME]: [{ packageId: WORKSPACE, writable: true, form: undefined }] };
+        const census = planStoredForms(input([listRow(WORKSPACE), viewFormRow(undefined, { enabled: true })], { ships }));
+        expect(census.forms[0]).toMatchObject({ address: { kind: 'package', packageId: WORKSPACE }, outcome: 'left_in_place', reason: 'served_no_form' });
+    });
+
+    it(`left in place (option D, ${INTERNAL_AHEAD_OF_LINKED_ROW.reason}): a served internal row ahead of a linked row moves neither, removes nothing, and is not counted`, () => {
+        const ships = { [NAME]: [{ packageId: WORKSPACE, writable: true, form: undefined }] };
+        const census = planStoredForms(input([viewFormRow(WORKSPACE, { enabled: null, isDefault: true }), viewFormRow(undefined, { enabled: true })], { ships }));
+        expect(census.forms[0]).toMatchObject({
+            outcome: INTERNAL_AHEAD_OF_LINKED_ROW.outcome,
+            reason: INTERNAL_AHEAD_OF_LINKED_ROW.reason,
+            served: { packageId: WORKSPACE },
+            behind: [{ link: SLUG }],
+        });
+        expect(census.precheck).toMatchObject({ canSwitch: true, holds: [] });
+        expect(census.forms.some((f) => f.outcome === 'remove')).toBe(false);
+    });
+
+    it('fold: a withdrawal the base\'s layer reads today is carried and closes nothing newly', () => {
+        const census = planStoredForms(input([formRow(PAIR, { enabled: true, overrides: BASE }), viewFormRow(undefined, { enabled: false })]));
+        expect(census.forms[0]).toMatchObject({ outcome: 'keep', carries: { slug: SLUG, from: { type: 'view' } }, newlyClosed: false });
+    });
+
+    it('fold: a withdrawal no layer reads today (behind the row bound to the base) is carried and named newly closed', () => {
+        const census = planStoredForms(input([
+            formRow(PAIR, { enabled: true, overrides: BASE }),
+            viewFormRow(BASE, { enabled: true }),
+            viewFormRow(undefined, { enabled: false }),
+        ]));
+        expect(census.forms[0]).toMatchObject({ outcome: 'keep', carries: { slug: SLUG, from: { withdraws: SLUG } }, newlyClosed: true });
+        expect(census.forms[0]).toHaveProperty('carries.from', expect.not.objectContaining({ packageId: expect.anything() }));
+        expect(census.forms[0]!.behind.map((r) => r.packageId)).toEqual([BASE, undefined]);
+    });
+
+    it('fold: the body kept is the served one — a bound row ahead of a package-less row (D7-d)', () => {
+        const census = planStoredForms(input([viewFormRow(undefined, { enabled: true }), viewFormRow(BASE, { enabled: null })]));
+        expect(census.forms[0]).toMatchObject({ outcome: 'move', served: { packageId: BASE }, behind: [{ link: SLUG }] });
+        expect(census.forms[0]!.behind[0]).not.toHaveProperty('packageId');
+        expect(census.forms[0]).not.toHaveProperty('carries');
+    });
+
+    it.each([
+        ['administrator', 'the namespace is owned by another package'],
+        ['app_author', 'the App declares no namespace'],
+        ['kernel', 'a kernel package'],
+    ] as const)('hold (%s): the pair cannot be ensured, the row holds the upgrade with the door\'s refusal and its action (D7-c)', (cause, refusal) => {
+        const census = planStoredForms(input([viewFormRow(undefined, { enabled: true })], {
+            pairFix: () => ({ ok: false, cause, refusal, app: BASE }),
+        }));
+        expect(census.forms[0]).toMatchObject({ outcome: 'hold', cause, refusal });
+        expect(census.precheck.canSwitch).toBe(false);
+        expect(census.precheck.holds).toEqual([expect.objectContaining({ base: BASE, cause, refusal, row: expect.objectContaining({ form: NAME }) })]);
+        expect(census.precheck.holds[0]!.action.length).toBeGreaterThan(0);
+    });
+
+    it('hold (unreadable): a body the projection cannot read holds the upgrade wherever it stands (D7-c, rule 7)', () => {
+        const census = planStoredForms(input([], {
+            unreadable: [{ type: 'view', name: `${OBJECT}.broken`, reason: 'a `viewKind: \'form\'` item carries no `config` object', links: [SLUG] }],
+        }));
+        expect(census.precheck.canSwitch).toBe(false);
+        expect(census.unreadable).toEqual([expect.objectContaining({ cause: 'unreadable', row: expect.objectContaining({ name: `${OBJECT}.broken` }) })]);
+        expect(census.unreadable[0]!.refusal).toContain(`/forms/${SLUG}`);
+    });
+
+    it('unread: a row bound to a read-only package that ships no form of the name is left in place and named', () => {
+        const census = planStoredForms(input([viewFormRow(OTHER, { enabled: true })]));
+        expect(census.unread).toEqual([expect.objectContaining({ packageId: OTHER, form: NAME })]);
+        expect(census.forms).toEqual([]);
+    });
+
+    it('a package-less row is read at every address of its name, and the pair\'s override only at its base', () => {
+        const ships = { [NAME]: [
+            { packageId: BASE, writable: false, form: { name: NAME, object: OBJECT, ...sharing(true) } },
+            { packageId: WORKSPACE, writable: true, form: undefined },
+        ] };
+        const census = planStoredForms(input([formRow(PAIR, { enabled: true, overrides: BASE }), viewFormRow(undefined, { enabled: true })], { ships }));
+        expect(census.forms.map((f) => [f.address, f.outcome, f.served.packageId ?? null])).toEqual([
+            [{ kind: 'base', packageId: BASE }, 'keep', PAIR],
+            [{ kind: 'package', packageId: WORKSPACE }, 'move', null],
+        ]);
+    });
+
+    it('names a public slug two form names declare', () => {
+        const census = planStoredForms(input([viewFormRow(undefined, { enabled: true }), viewFormRow(undefined, { enabled: true, name: `${OBJECT}.intake_v2` })]));
+        expect(census.sharedSlugs).toEqual([{ slug: SLUG, forms: [NAME, `${OBJECT}.intake_v2`] }]);
+    });
+});
