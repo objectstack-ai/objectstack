@@ -292,3 +292,39 @@ describe('KnowledgeSource — the compiler is the third channel (ADR-0161 K6 ite
     expect([viaId, viaContentFields, viaFileKind]).toHaveLength(3);
   });
 });
+
+describe('KnowledgeSourceSchema — `source.documentBy`, the document unit, is one of `metadataFields`', () => {
+  const CLAUSES: KnowledgeSource = {
+    name: 'policy_clauses',
+    label: 'Policy clauses',
+    source: { kind: 'object', object: 'policy_clause', content: ['body'], metadataFields: ['policy', 'clause_hash'] },
+  };
+
+  it('positive control: a `documentBy` listed in `metadataFields` parses and is kept as written', () => {
+    const parsed = KnowledgeSourceSchema.parse({ ...CLAUSES, source: { ...CLAUSES.source, documentBy: 'policy' } });
+    expect(parsed.source.documentBy).toBe('policy');
+    // Absent stays absent: no default is stated for it.
+    expect('documentBy' in KnowledgeSourceSchema.parse(CLAUSES).source).toBe(false);
+  });
+
+  it('refuses a `documentBy` that `metadataFields` does not list, naming the field and the fix', () => {
+    const issues = issuesOf({ ...CLAUSES, source: { ...CLAUSES.source, documentBy: 'owner' } });
+    expect(issues.map(([code, path]) => [code, path])).toEqual([['custom', 'source.documentBy']]);
+    const message = issues[0]![2];
+    expect(message).toMatch(/^`knowledge_source\.source\.documentBy` names 'owner', which is not one of `source\.metadataFields`/);
+    expect(message).toContain("Add 'owner' to `metadataFields`");
+  });
+
+  it('refuses a `documentBy` when `metadataFields` is omitted, and says the list is empty', () => {
+    const { metadataFields: _listed, ...bare } = CLAUSES.source;
+    const issues = issuesOf({ ...CLAUSES, source: { ...bare, documentBy: 'policy' } });
+    expect(issues.map(([code, path]) => [code, path])).toEqual([['custom', 'source.documentBy']]);
+    expect(issues[0]![2]).toContain('the list is empty');
+  });
+
+  it('refuses a value that is not a string by its type', () => {
+    expect(
+      issuesOf({ ...CLAUSES, source: { ...CLAUSES.source, documentBy: ['policy'] } }).map(([code, path]) => [code, path]),
+    ).toEqual([['invalid_type', 'source.documentBy']]);
+  });
+});

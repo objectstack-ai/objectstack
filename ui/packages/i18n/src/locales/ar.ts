@@ -4998,6 +4998,48 @@ const ar = {
     recordCitations: {
       title: 'مقتبس من السجلات',
     },
+    // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
+    answerFeedback: {
+      groupLabel: 'قيّم هذه الإجابة',
+      rateUp: 'إجابة جيدة',
+      rateDown: 'إجابة سيئة',
+      consent: 'يشارك التقييم السلبي هذا السؤال وملاحظتك مع مسؤولي مؤسستك',
+      noteLabel: 'ملاحظة (اختيارية)',
+      notePlaceholder: 'أضف ملاحظة (اختيارية)',
+      send: 'إرسال',
+      cancel: 'إلغاء',
+      remove: 'إزالة التقييم',
+      saveFailed: 'تعذّر حفظ تقييمك. حاول مرة أخرى.',
+    },
+    // Keep an answer: a saved question, the member's view, or a report /
+    // dashboard widget draft (nothing is published from the chat).
+    answerSave: {
+      open: 'حفظ هذه الإجابة',
+      saveQuestion: 'حفظ السؤال',
+      saveView: 'حفظ كطريقة عرض خاصة بي',
+      saveReport: 'حفظ كمسودة تقرير',
+      saveWidget: 'إضافة كمسودة عنصر في لوحة المعلومات',
+      draftsNote: 'تُحفظ التقارير وعناصر لوحات المعلومات كمسودات. لا يُنشر أي شيء من المحادثة.',
+      savedQuestion: 'تم حفظ السؤال. ستجده ضمن الأسئلة المحفوظة.',
+      savedView: 'تم الحفظ كطريقة العرض الخاصة بك "{{label}}".',
+      savedReport: 'تم حفظ مسودة التقرير ({{names}}). لم تُنشر.',
+      savedWidget: 'تم حفظ مسودة عنصر لوحة المعلومات ({{names}}). لم تُنشر.',
+      refusedManageMetadata: 'يتطلب حفظ مسودات التقارير ولوحات المعلومات صلاحية إدارة البيانات الوصفية.',
+      failed: 'تعذّر حفظ هذه الإجابة. حاول مرة أخرى.',
+    },
+    // The composer's Saved questions side panel: run again, delete.
+    savedQuestions: {
+      title: 'الأسئلة المحفوظة',
+      description: 'الأسئلة التي حفظتها من الإجابات. شغّل سؤالًا لترى نتيجة محدّثة.',
+      loading: 'جارٍ تحميل الأسئلة المحفوظة…',
+      loadFailed: 'تعذّر تحميل الأسئلة المحفوظة.',
+      empty: 'لا توجد أسئلة محفوظة بعد. احفظ سؤالًا من إحدى الإجابات.',
+      run: 'تشغيل',
+      delete: 'حذف',
+      deleteFailed: 'تعذّر حذف السؤال. حاول مرة أخرى.',
+      noQuery: 'حُفظ هذا السؤال بلا استعلام، لذا لا يمكن تشغيله مرة أخرى.',
+      runFailed: 'تعذّر تشغيل السؤال مرة أخرى. حاول مرة أخرى.',
+    },
     // The drafts an ask turn saved, with their verdicts and Studio review links.
     draftReview: {
       title: 'المسودات المحفوظة في هذا الدور',

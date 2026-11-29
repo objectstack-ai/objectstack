@@ -4623,6 +4623,48 @@ const ko = {
     recordCitations: {
       title: '레코드에서 인용',
     },
+    // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
+    answerFeedback: {
+      groupLabel: '이 답변 평가',
+      rateUp: '좋은 답변',
+      rateDown: '좋지 않은 답변',
+      consent: '싫어요를 보내면 이 질문과 메모가 조직 관리자와 공유됩니다',
+      noteLabel: '메모(선택)',
+      notePlaceholder: '메모 추가(선택)',
+      send: '보내기',
+      cancel: '취소',
+      remove: '평가 삭제',
+      saveFailed: '평가를 저장하지 못했습니다. 다시 시도하세요.',
+    },
+    // Keep an answer: a saved question, the member's view, or a report /
+    // dashboard widget draft (nothing is published from the chat).
+    answerSave: {
+      open: '이 답변 저장',
+      saveQuestion: '질문 저장',
+      saveView: '내 보기로 저장',
+      saveReport: '보고서 초안으로 저장',
+      saveWidget: '대시보드 위젯 초안으로 추가',
+      draftsNote: '보고서와 대시보드 위젯은 초안으로 저장됩니다. 채팅에서는 아무것도 게시되지 않습니다.',
+      savedQuestion: '질문을 저장했습니다. 저장된 질문에서 찾을 수 있습니다.',
+      savedView: '내 보기 "{{label}}"(으)로 저장했습니다.',
+      savedReport: '보고서 초안을 저장했습니다({{names}}). 게시되지 않았습니다.',
+      savedWidget: '대시보드 위젯 초안을 저장했습니다({{names}}). 게시되지 않았습니다.',
+      refusedManageMetadata: '보고서와 대시보드 초안을 저장하려면 메타데이터 관리 권한이 필요합니다.',
+      failed: '이 답변을 저장하지 못했습니다. 다시 시도하세요.',
+    },
+    // The composer's Saved questions side panel: run again, delete.
+    savedQuestions: {
+      title: '저장된 질문',
+      description: '답변에서 저장한 질문입니다. 실행하면 최신 결과를 볼 수 있습니다.',
+      loading: '저장된 질문을 불러오는 중…',
+      loadFailed: '저장된 질문을 불러오지 못했습니다.',
+      empty: '저장된 질문이 아직 없습니다. 답변에서 질문을 저장하세요.',
+      run: '실행',
+      delete: '삭제',
+      deleteFailed: '질문을 삭제하지 못했습니다. 다시 시도하세요.',
+      noQuery: '이 질문은 쿼리 없이 저장되어 다시 실행할 수 없습니다.',
+      runFailed: '질문을 다시 실행하지 못했습니다. 다시 시도하세요.',
+    },
     // The drafts an ask turn saved, with their verdicts and Studio review links.
     draftReview: {
       title: '이번 턴에 저장된 초안',

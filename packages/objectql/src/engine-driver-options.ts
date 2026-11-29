@@ -83,6 +83,7 @@ import {
 import { isFederatedObject } from './federated-object.js';
 import { LockRowsRefusedError } from './lock-rows-refusal-error.js';
 import type { ObjectQL } from './engine.js';
+import type { DriverTenantScopeCheck } from './engine-top-level.js';
 
 /**
  * The `ObjectQL` members the functions below read — every one of them, and no
@@ -199,6 +200,42 @@ export function mergeDriverOptionsIntoHookView(
 }
 
 /**
+ * Does a bag's explicit `tenantId` / `tenantIds` ask for any organization the
+ * engine's own projection for the call (`tenantScope`) does not already
+ * scope to — or clear a key (`null`, `''`, a non-array `tenantIds`)? Where the
+ * engine projects no tenant scope for the call — an object outside the
+ * driver's tenant scope, a verdict with no wall, a denied caller with no
+ * active organization — any explicit key asks beyond it. `tenantIds` is read
+ * as the caller hands it in {@link copyTenantIds}'s plain copy, never through
+ * the bag's own array methods.
+ */
+function asksBeyondProjectedScope(
+  declared: Record<string, unknown>,
+  tenantScope: { tenantId: string; tenantIds?: string[] } | undefined,
+): boolean {
+  if (tenantScope === undefined) return true;
+  const projected = new Set<string>([tenantScope.tenantId, ...(tenantScope.tenantIds ?? [])]);
+  const inProjection = (id: unknown): boolean => typeof id === 'string' && projected.has(id);
+  const { tenantId, tenantIds } = declared;
+  if (tenantId !== undefined && !inProjection(tenantId)) return true;
+  if (tenantIds !== undefined && !(Array.isArray(tenantIds) && Array.prototype.every.call(tenantIds, inProjection))) return true;
+  return false;
+}
+
+/**
+ * A bag's `tenantIds`, read once by index into a plain array: what the check
+ * judges is then exactly what the driver is handed, whatever the caller's
+ * array does on a later read. A value that is not an array is returned as is.
+ */
+function copyTenantIds(tenantIds: unknown): unknown {
+  if (!Array.isArray(tenantIds)) return tenantIds;
+  const length = tenantIds.length;
+  const copy: unknown[] = [];
+  for (let i = 0; i < length; i++) copy.push(tenantIds[i]);
+  return copy;
+}
+
+/**
  * Build the DriverOptions blob passed to every IDataDriver call.
  *
  * # The tenant read scope is the wall's verdict (ADR-0131 D8)
@@ -293,7 +330,7 @@ export function buildDriverOptions(
   object: string,
   execCtx?: ExecutionContext,
   base?: any,
-  scope: { writeTarget?: boolean; recordedVerdict?: unknown } = {},
+  scope: { writeTarget?: boolean; recordedVerdict?: unknown; tenantScopeCheck?: DriverTenantScopeCheck } = {},
 ): any {
   // The open transaction may arrive explicitly via the context, or ambiently
   // via txStore when an internal query runs during a transactional write
@@ -358,6 +395,33 @@ export function buildDriverOptions(
   // `bypassTenantAudit` / `transaction` still win below), never the rest of
   // the bag it rode in on. See {@link pickDeclaredDriverOptions}.
   const declared = pickDeclaredDriverOptions(base);
+  // [ADR-0095 D1] An explicit tenant key is the caller's intent and wins below,
+  // so where the operation carries a bound on it (an enforcement layer's
+  // {@link OperationContext.driverTenantScopeCheck}), the bound judges the keys
+  // the bag carries NOW — after every before-hook, whatever bag it left. Keys
+  // that ask for nothing beyond the scope the engine projects for this very
+  // call (its active organization; under `group`, its memberships) are not
+  // judged, whoever set them: the engine's own projection already scopes the
+  // driver to them — which is also what lets a later build of the operation
+  // read back the keys the engine itself filled into the hooks' view
+  // (`mergeDriverOptionsIntoHookView`). A key beyond that scope, or one that
+  // clears it, is judged. `tenantIds` is copied once, so the judged value and
+  // the driver's are the same array.
+  if (scope.tenantScopeCheck && declared && declared.tenantIds !== undefined) {
+    declared.tenantIds = copyTenantIds(declared.tenantIds);
+  }
+  if (
+    scope.tenantScopeCheck &&
+    declared &&
+    (declared.tenantId !== undefined || declared.tenantIds !== undefined) &&
+    asksBeyondProjectedScope(declared, tenantScope)
+  ) {
+    const judged = scope.tenantScopeCheck.judge({ tenantId: declared.tenantId, tenantIds: declared.tenantIds });
+    delete declared.tenantId;
+    delete declared.tenantIds;
+    if (judged.tenantId !== undefined) declared.tenantId = judged.tenantId;
+    if (judged.tenantIds !== undefined) declared.tenantIds = judged.tenantIds;
+  }
   // [#34373] A caller's `lockRows` is a promise it will act on, so it reaches a
   // driver only where it holds: the object's driver declares
   // `supports.lockRows`, and a transaction reaches that driver for the call

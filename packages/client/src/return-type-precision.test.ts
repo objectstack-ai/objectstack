@@ -113,7 +113,6 @@ import type {
     RevertPackageCommitResponse,
     RollbackToPackageCommitResponse,
     PackageExportManifest,
-    ReassignOrphanedMetadataResponse,
     MoveIntoPackageResponse,
     DuplicatePackageResponse,
     EnsureCustomizationPackageResponse,
@@ -448,7 +447,6 @@ export async function returnTypePrecisionPins12038(): Promise<void> {
     expectTypeOf(await client.packages.revertCommit('com.acme.crm', 'cmt_1')).toEqualTypeOf<RevertPackageCommitResponse>();
     expectTypeOf(await client.packages.rollback('com.acme.crm', 'cmt_1')).toEqualTypeOf<RollbackToPackageCommitResponse>();
     expectTypeOf(await client.packages.export('com.acme.crm')).toEqualTypeOf<PackageExportManifest>();
-    expectTypeOf(await client.packages.adoptOrphans('com.acme.crm')).toEqualTypeOf<ReassignOrphanedMetadataResponse>();
     expectTypeOf(await client.packages.moveIn('com.acme.crm', { items: [{ type: 'flow', name: 'f' }] })).toEqualTypeOf<MoveIntoPackageResponse>();
     expectTypeOf(await client.packages.duplicate('com.acme.crm', 'com.acme.copy')).toEqualTypeOf<DuplicatePackageResponse>();
     expectTypeOf(await client.packages.ensureCustomization('com.acme.crm')).toEqualTypeOf<EnsureCustomizationPackageResponse>();

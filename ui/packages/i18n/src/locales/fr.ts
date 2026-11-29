@@ -4714,6 +4714,48 @@ const fr = {
     recordCitations: {
       title: 'Cité depuis les enregistrements',
     },
+    // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
+    answerFeedback: {
+      groupLabel: 'Évaluer cette réponse',
+      rateUp: 'Bonne réponse',
+      rateDown: 'Mauvaise réponse',
+      consent: 'Un pouce vers le bas partage cette question et votre note avec les administrateurs de votre organisation',
+      noteLabel: 'Note (facultative)',
+      notePlaceholder: 'Ajouter une note (facultative)',
+      send: 'Envoyer',
+      cancel: 'Annuler',
+      remove: 'Retirer l’évaluation',
+      saveFailed: 'Votre évaluation n’a pas pu être enregistrée. Réessayez.',
+    },
+    // Keep an answer: a saved question, the member's view, or a report /
+    // dashboard widget draft (nothing is published from the chat).
+    answerSave: {
+      open: 'Enregistrer cette réponse',
+      saveQuestion: 'Enregistrer la question',
+      saveView: 'Enregistrer comme ma vue',
+      saveReport: 'Enregistrer comme brouillon de rapport',
+      saveWidget: 'Ajouter comme brouillon de widget de tableau de bord',
+      draftsNote: 'Les rapports et les widgets de tableau de bord sont enregistrés comme brouillons. Rien n’est publié depuis le chat.',
+      savedQuestion: 'Question enregistrée. Retrouvez-la dans Questions enregistrées.',
+      savedView: 'Enregistrée comme votre vue « {{label}} ».',
+      savedReport: 'Brouillon de rapport enregistré ({{names}}). Il n’est pas publié.',
+      savedWidget: 'Brouillon de widget de tableau de bord enregistré ({{names}}). Il n’est pas publié.',
+      refusedManageMetadata: 'Enregistrer des brouillons de rapports et de tableaux de bord nécessite l’autorisation de gérer les métadonnées.',
+      failed: 'Impossible d’enregistrer cette réponse. Réessayez.',
+    },
+    // The composer's Saved questions side panel: run again, delete.
+    savedQuestions: {
+      title: 'Questions enregistrées',
+      description: 'Les questions que vous avez enregistrées depuis des réponses. Exécutez-en une pour voir un résultat à jour.',
+      loading: 'Chargement des questions enregistrées…',
+      loadFailed: 'Impossible de charger les questions enregistrées.',
+      empty: 'Aucune question enregistrée pour l’instant. Enregistrez-en une depuis une réponse.',
+      run: 'Exécuter',
+      delete: 'Supprimer',
+      deleteFailed: 'Impossible de supprimer la question. Réessayez.',
+      noQuery: 'Cette question a été enregistrée sans requête : elle ne peut pas être réexécutée.',
+      runFailed: 'Impossible de réexécuter la question. Réessayez.',
+    },
     // The drafts an ask turn saved, with their verdicts and Studio review links.
     draftReview: {
       title: 'Brouillons enregistrés pendant ce tour',

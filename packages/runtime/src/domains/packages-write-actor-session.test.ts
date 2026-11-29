@@ -54,8 +54,8 @@ function boot(caller: Record<string, unknown>) {
         discardPackageDrafts: vi.fn(async (_r: any) => ({ success: true, discardedCount: 1, failedCount: 0, discarded: [], failed: [] })),
         revertCommit: vi.fn(async (_r: any) => ({ success: true })),
         rollbackToPackageCommit: vi.fn(async (_r: any) => ({ success: true, revertedCommits: [], failed: [] })),
-        reassignOrphanedMetadata: vi.fn(async (r: any) => ({ success: true, reassignedCount: 0, reassigned: [], targetPackageId: r.targetPackageId })),
         duplicatePackage: vi.fn(async (r: any) => ({ success: true, copiedCount: 0, failedCount: 0, targetPackageId: r.targetPackageId, copied: [], failed: [] })),
+        moveIntoPackage: vi.fn(async (r: any) => ({ outcome: 'moved', targetPackageId: r.targetPackageId, moved: [], refused: [] })),
         // [#31023] Its outcome names the runtime's disable-record cleanup, so the
         // door leaves the record to the verb and writes no state file here.
         deletePackage: vi.fn(async (_r: any) => ({
@@ -86,7 +86,9 @@ const DOORS: Door[] = [
     { door: 'POST /packages/:id/discard-drafts', path: `/packages/${PKG}/discard-drafts`, body: {}, act: 'discardPackageDrafts' },
     { door: 'POST /packages/:id/commits/:c/revert', path: `/packages/${PKG}/commits/c_1/revert`, body: {}, act: 'revertCommit' },
     { door: 'POST /packages/:id/rollback', path: `/packages/${PKG}/rollback`, body: { commitId: 'c_1' }, act: 'rollbackToPackageCommit' },
-    { door: 'POST /packages/:id/adopt-orphans', path: `/packages/${PKG}/adopt-orphans`, body: {}, act: 'reassignOrphanedMetadata' },
+    // [#38150] `adopt-orphans` retired. The move door that replaced it records the
+    // session user too, but its strict body refuses an `actor` key outright (400):
+    // its own describe below.
     { door: 'POST /packages/:id/duplicate', path: `/packages/${PKG}/duplicate`, body: { targetPackageId: 'com.acme.copy' }, act: 'duplicatePackage' },
 ];
 
@@ -116,6 +118,57 @@ describe.each(DOORS)('[#28414] $door records the session user, never a body acto
         expect(plain).not.toHaveProperty('actor');
         const named = await post(SYSTEM, door, { ...door.body, actor: SPOOFED });
         expect(named).not.toHaveProperty('actor');
+    });
+});
+
+/**
+ * [#28414, #38150] `POST /packages/:id/move-in`, the door that replaced
+ * `adopt-orphans`, hands the protocol the session user as the move's actor:
+ * the package commit and each history row the move writes are credited to the
+ * caller. Its body is strict (`MoveIntoPackageRequestSchema`), so where the
+ * other doors IGNORE a body `actor`, this one REFUSES it: 400, and the
+ * protocol is never called.
+ */
+describe('[#28414] POST /packages/:id/move-in records the session user, and refuses a body actor', () => {
+    const PATH = `/packages/${PKG}/move-in`;
+    const ITEMS = [{ type: 'flow', name: 'loose_flow' }];
+
+    async function move(caller: Record<string, unknown>, body: Record<string, unknown>) {
+        const { dispatcher, protocol } = boot(caller);
+        const res = await dispatcher.dispatch('POST', PATH, body, {}, { request: { headers: {} } } as any);
+        return { res, protocol, status: res.response?.status ?? (res.handled ? 200 : 0) };
+    }
+
+    it('a signed-in caller\'s move hands the protocol the session user as its actor', async () => {
+        const { status, protocol, res } = await move(AUTHOR, { items: ITEMS });
+        expect(status, JSON.stringify(res.response)).toBe(200);
+        expect(protocol.moveIntoPackage).toHaveBeenCalledTimes(1);
+        expect(protocol.moveIntoPackage.mock.calls[0][0]).toEqual({ targetPackageId: PKG, items: ITEMS, actor: SESSION_USER });
+    });
+
+    it('so does a dry run', async () => {
+        const { status, protocol } = await move(AUTHOR, { items: ITEMS, dryRun: true });
+        expect(status).toBe(200);
+        expect(protocol.moveIntoPackage.mock.calls[0][0]).toEqual({ targetPackageId: PKG, items: ITEMS, dryRun: true, actor: SESSION_USER });
+    });
+
+    it('CONTROL: a system context sends no actor — none is invented', async () => {
+        const { status, protocol } = await move(SYSTEM, { items: ITEMS });
+        expect(status).toBe(200);
+        expect(protocol.moveIntoPackage.mock.calls[0][0]).toEqual({ targetPackageId: PKG, items: ITEMS });
+        expect(protocol.moveIntoPackage.mock.calls[0][0]).not.toHaveProperty('actor');
+    });
+
+    it.each([
+        ['another user', SPOOFED],
+        ['the session user itself', SESSION_USER],
+    ])('a body actor naming %s answers 400, located at the key, and the protocol is never called', async (_label, actor) => {
+        const { status, protocol, res } = await move(AUTHOR, { items: ITEMS, actor });
+        expect(status).toBe(400);
+        const error = (res.response as any)?.body?.error;
+        expect(error?.message).toMatch(/^Invalid move-in body — /);
+        expect(error?.message).toContain('actor');
+        expect(protocol.moveIntoPackage).not.toHaveBeenCalled();
     });
 });
 

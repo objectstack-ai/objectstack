@@ -236,7 +236,7 @@ The `enable` object controls which features are active:
 ```yaml
 enable:
   # Data Management
-  trackHistory: true         # Show the audit ledger's field changes (who changed what, when)
+  trackHistory: true         # Add the audit ledger's field changes to the record timeline (Changes filter)
   searchable: true           # Index for global search
   # API & Integration
   apiEnabled: true           # Generate REST endpoints
@@ -251,11 +251,11 @@ enable:
 ```
 
 **Performance Impact:**
-- `trackHistory: true` adds no write overhead: the audit ledger records every write either way, and the flag only shows its field changes on the record page
+- `trackHistory: true` adds no write overhead: the audit ledger records every write either way, and the flag only reads it, to add its field changes to the record page's timeline and to expose the derived `history` API verb
 - `searchable: true` adds search indexes (storage overhead)
 
 **When to enable:**
-- **trackHistory:** Users must read who changed which field, and when, on the record page (regulated industries, compliance reviews)
+- **trackHistory:** The record page's timeline must also show the audit ledger's field changes, under its Changes filter, or API clients need the `history` verb (regulated industries, compliance reviews). Not needed just to show who changed which field, and when: the default timeline already shows that through `activities`, with each changed field's old and new values (`fieldHistory`), both on by default
 - **searchable:** User-facing search features
 
 ## Field Definition

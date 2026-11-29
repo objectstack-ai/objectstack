@@ -11,7 +11,8 @@
  * door moves them") and its ruling: a loose item stays where it is unless an
  * author moves it, and the move "runs each item through the save door's judges,
  * judging the selection as a set for the ADR-0150 D3 (a) cross-boundary rule".
- * The old all-at-once adoption (`reassignOrphanedMetadata`) rebound rows with a
+ * The old all-at-once adoption (`reassignOrphanedMetadata`, retired by #38150's
+ * PR-B1) rebound rows with a
  * bare `engine.update` and asked none of the save door's questions, which let it
  * adopt into a package nothing installed, adopt an object its target's namespace
  * prefix refuses, and leave the runtime serving the old address until a restart.

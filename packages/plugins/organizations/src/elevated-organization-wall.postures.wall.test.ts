@@ -33,6 +33,8 @@ const TASK = 'eop_task';
 const NOTE = 'eop_note';
 const PING = 'eop_ping';
 const SWEEP_PING = 'eop_sweep_ping';
+const PARENT = 'eop_parent';
+const CHILD = 'eop_child';
 
 const APP = {
   manifest: { id: 'com.example.eop', namespace: 'eop', version: '0.0.1', type: 'app', name: 'Elevated Org Wall Postures Fixture' },
@@ -43,6 +45,16 @@ const APP = {
       label: 'Task',
       sharingModel: 'public_read_write',
       fields: { name: { type: 'text', label: 'Name' }, touched: { type: 'text', label: 'Touched' } },
+    },
+    { name: PARENT, label: 'Parent', sharingModel: 'public_read_write', fields: { name: { type: 'text', label: 'Name' } } },
+    {
+      name: CHILD,
+      label: 'Child',
+      sharingModel: 'public_read_write',
+      fields: {
+        name: { type: 'text', label: 'Name' },
+        parent: { type: 'lookup', reference: PARENT, deleteBehavior: 'cascade', label: 'Parent' },
+      },
     },
     {
       // Outside tenancy: a caller-less run's decided segment writes it.
@@ -70,6 +82,11 @@ const APP = {
     { name: 'eop_flow_read', label: 'Flow read', objectName: TASK, type: 'flow', target: 'eop_sys_read' },
     { name: 'eop_flow_write', label: 'Flow write', objectName: TASK, type: 'flow', target: 'eop_sys_write' },
     { name: 'eop_flow_held_read', label: 'Flow held read', objectName: TASK, type: 'flow', target: 'eop_sys_held_read' },
+    { name: 'eop_delete_by_id', label: 'Delete by id', objectName: TASK, type: 'script', target: 'eopDeleteById' },
+    { name: 'eop_purge_by_id', label: 'Purge by id', objectName: TASK, type: 'script', target: 'eopPurgeById' },
+    { name: 'eop_delete_parents', label: 'Delete parents', objectName: TASK, type: 'script', target: 'eopDeleteParents' },
+    { name: 'eop_hook_bag_read', label: 'Hook bag read', objectName: TASK, type: 'script', target: 'eopHookBagRead' },
+    { name: 'eop_hook_bag_write', label: 'Hook bag write', objectName: TASK, type: 'script', target: 'eopHookBagWrite' },
   ],
   flows: [
     {
@@ -357,6 +374,7 @@ describe('group: a system flow run for a member of two organizations reads exact
   let ql: any;
   let alice: string;
   let orgA: string;
+  let orgs: { A: string; B: string; C: string };
 
   const noteSeen = async (name: string): Promise<unknown> => {
     const [row] = await ql.find(NOTE, { where: { name }, limit: 1 }, SYS);
@@ -394,6 +412,61 @@ describe('group: a system flow run for a member of two organizations reads exact
     for (const [org, name] of [[orgA, 'A1'], [orgB, 'B1'], [orgC, 'C1']] as const) {
       await ql.insert(TASK, { name }, { context: { isSystem: true, tenantId: org } });
     }
+    orgs = { A: orgA, B: orgB, C: orgC };
+    ql.registerAction(TASK, 'eopDeleteById', async (ctx: any) => {
+      await ctx.engine.delete(TASK, String(ctx.params?.target));
+      return { removed: 1 };
+    });
+    ql.registerAction(TASK, 'eopPurgeById', async (ctx: any) => {
+      await ctx.api.object(TASK).delete({ where: { id: String(ctx.params?.target) }, permanent: true });
+      return { purged: 1 };
+    });
+    // A before-hook that leaves the read's bag naming the organization the next
+    // handler names.
+    let hookBagOrg: string | undefined;
+    ql.registerHook(
+      'beforeFind',
+      async (ctx: any) => {
+        if (hookBagOrg !== undefined) ctx.input.options = { ...(ctx.input.options ?? {}), tenantIds: [hookBagOrg] };
+      },
+      { object: TASK },
+    );
+    ql.registerAction(TASK, 'eopHookBagRead', async (ctx: any) => {
+      hookBagOrg = String(ctx.params?.org);
+      try {
+        const rows = await ctx.api.object(TASK).find({ where: {} });
+        return { seen: rows.map((r: any) => r.name).sort() };
+      } finally {
+        hookBagOrg = undefined;
+      }
+    });
+    // Before-hooks that leave a write's bag as the next handler names it.
+    let hookWriteBag: Record<string, unknown> | undefined;
+    for (const event of ['beforeInsert', 'beforeUpdate', 'beforeDelete']) {
+      ql.registerHook(
+        event,
+        async (ctx: any) => {
+          if (hookWriteBag !== undefined) ctx.input.options = { ...(ctx.input.options ?? {}), ...hookWriteBag };
+        },
+        { object: TASK },
+      );
+    }
+    ql.registerAction(TASK, 'eopHookBagWrite', async (ctx: any) => {
+      const { verb, names, name, bag } = ctx.params ?? {};
+      hookWriteBag = bag;
+      try {
+        if (verb === 'insert') await ctx.engine.insert(TASK, { name });
+        else if (verb === 'update') await ctx.api.object(TASK).update({ touched: 'hook-bag' }, { where: { name: { $in: names } }, multi: true });
+        else await ctx.api.object(TASK).delete({ where: { name: { $in: names } }, multi: true });
+        return { done: verb };
+      } finally {
+        hookWriteBag = undefined;
+      }
+    });
+    ql.registerAction(TASK, 'eopDeleteParents', async (ctx: any) => {
+      await ctx.api.object(PARENT).delete({ where: { name: String(ctx.params?.name) }, multi: true });
+      return { removed: 1 };
+    });
   }, 180_000);
 
   afterAll(async () => {
@@ -418,6 +491,94 @@ describe('group: a system flow run for a member of two organizations reads exact
       expect(await noteSeen('seen-flow')).toBe('2');
     });
   }
+
+  describe('an elevated delete that names no tenant key keeps the member’s reach', () => {
+    const seed = async (object: string, org: string, name: string, extra: Record<string, unknown> = {}) =>
+      (await ql.insert(object, { name, ...extra }, { context: { isSystem: true, tenantId: org } })) as { id: string };
+    const rowNamed = async (object: string, name: string) => (await ql.find(object, { where: { name }, limit: 1 }, SYS))[0];
+    const run = async (action: string, params: Record<string, unknown>) =>
+      answer(await stack.apiAs(alice, 'POST', `/actions/${TASK}/${action}`, { params }));
+
+    beforeAll(async () => {
+      expect((await stack.apiAs(alice, 'POST', '/auth/organization/set-active', { organizationId: orgs.A })).status).toBe(200);
+    });
+
+    for (const key of ['A', 'B'] as const) {
+      it(`a by-id delete and a by-id purge of a row of the member’s organization ${key} succeed`, async () => {
+        const removed = await seed(TASK, orgs[key], `DEL-${key}`);
+        const r = await run('eop_delete_by_id', { target: removed.id });
+        expect(r.status, JSON.stringify(r.body)).toBe(200);
+        expect(await rowNamed(TASK, `DEL-${key}`)).toBeUndefined();
+        const purged = await seed(TASK, orgs[key], `PURGE-${key}`);
+        const p = await run('eop_purge_by_id', { target: purged.id });
+        expect(p.status, JSON.stringify(p.body)).toBe(200);
+        expect(await rowNamed(TASK, `PURGE-${key}`)).toBeUndefined();
+      });
+    }
+
+    it('a predicate delete on an object a cascade lookup points at succeeds, its children with it', async () => {
+      const parent = await seed(PARENT, orgs.A, 'P-A');
+      await seed(CHILD, orgs.A, 'K-A', { parent: parent.id });
+      const r = await run('eop_delete_parents', { name: 'P-A' });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(await rowNamed(PARENT, 'P-A')).toBeUndefined();
+      expect(await rowNamed(CHILD, 'K-A')).toBeUndefined();
+    });
+
+    it('a bag a before-hook leaves naming another of the member’s organizations reads there', async () => {
+      const r = await run('eop_hook_bag_read', { org: orgs.B });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(r.body.data.seen).toEqual(['B1']);
+      // control: one naming an organization the member does not hold reads nothing there.
+      const outside = await run('eop_hook_bag_read', { org: orgs.C });
+      expect(outside.status, JSON.stringify(outside.body)).toBe(200);
+      expect(outside.body.data.seen).not.toContain('C1');
+    });
+
+    it('a bag a before-hook leaves naming another of the member’s organizations is admitted on a write', async () => {
+      try {
+        await seed(TASK, orgs.A, 'UPD-A');
+        await seed(TASK, orgs.B, 'UPD-B');
+        await seed(TASK, orgs.C, 'UPD-C');
+        // A predicate update and delete keep the member's reach: both of its rows, and never another organization's.
+        const updated = await run('eop_hook_bag_write', { verb: 'update', names: ['UPD-A', 'UPD-B', 'UPD-C'], bag: { tenantIds: [orgs.B] } });
+        expect(updated.status, JSON.stringify(updated.body)).toBe(200);
+        expect((await rowNamed(TASK, 'UPD-A'))?.touched).toBe('hook-bag');
+        expect((await rowNamed(TASK, 'UPD-B'))?.touched).toBe('hook-bag');
+        expect((await rowNamed(TASK, 'UPD-C'))?.touched ?? null).toBeNull();
+        const removed = await run('eop_hook_bag_write', { verb: 'delete', names: ['UPD-A', 'UPD-B', 'UPD-C'], bag: { tenantIds: [orgs.B] } });
+        expect(removed.status, JSON.stringify(removed.body)).toBe(200);
+        expect(await rowNamed(TASK, 'UPD-A')).toBeUndefined();
+        expect(await rowNamed(TASK, 'UPD-B')).toBeUndefined();
+        expect(await rowNamed(TASK, 'UPD-C')).toBeDefined();
+        // An insert lands in the organization the bag names.
+        const inserted = await run('eop_hook_bag_write', { verb: 'insert', name: 'INS-B', bag: { tenantId: orgs.B } });
+        expect(inserted.status, JSON.stringify(inserted.body)).toBe(200);
+        expect((await rowNamed(TASK, 'INS-B'))?.organization_id).toBe(orgs.B);
+      } finally {
+        for (const name of ['UPD-A', 'UPD-B', 'UPD-C', 'INS-B']) {
+          const row = await rowNamed(TASK, name);
+          if (row) await ql.delete(TASK, { where: { id: row.id }, context: { isSystem: true, tenantId: row.organization_id } });
+        }
+      }
+    });
+
+    it('control: a bag a before-hook leaves naming an organization the member does not hold is refused on a write', async () => {
+      const r = await run('eop_hook_bag_write', { verb: 'insert', name: 'INS-C', bag: { tenantId: orgs.C } });
+      expect(r.status, JSON.stringify(r.body)).toBe(403);
+      expect(r.body.error.code).toBe('PERMISSION_DENIED');
+      expect(await rowNamed(TASK, 'INS-C')).toBeUndefined();
+    });
+
+    it('control: a row of an organization the member does not hold answers as a row that is not there', async () => {
+      const foreign = await seed(TASK, orgs.C, 'DEL-C');
+      const r = await run('eop_delete_by_id', { target: foreign.id });
+      expect(r.status, JSON.stringify(r.body)).toBe(404);
+      expect(r.body.error.code).toBe('RECORD_NOT_FOUND');
+      expect(await rowNamed(TASK, 'DEL-C')).toBeDefined();
+      await ql.delete(TASK, { where: { id: foreign.id }, context: { isSystem: true, tenantId: orgs.C } });
+    });
+  });
 
   it('a system run the member’s own write starts reads the union of the member’s organizations', async () => {
     await clearNotes(orgA);
