@@ -376,11 +376,11 @@ the scope and names the cause (`Task: "Design review" could not be looked up wit
 "Gemini": the target field this lookup's dependsOn filters by cannot be filtered on, …`),
 never `reference_out_of_scope`. Point `param` at a stored field of the target. `os validate`
 and the runtime publish gate refuse such an entry at authoring (`object-field-ref-unknown`,
-naming the target field). That check judges a `lookup`, `master_detail`, `user` or `tree` field,
-against the objects it can see, so an import still meets this sentence in three cases: on metadata
-stored before the check; on a legacy `reference` field, which the import scopes by `dependsOn` too
-but whose type names no target the check can read (author it as `lookup`); and after an
-`os validate` of a stack that does not hold both objects, such as a target object from another package, or a target field turned into a
+naming the target field). That check judges every field the import scopes, a `lookup`,
+`master_detail`, `user` or `tree` field (a `tree` against its own object, with or without a
+`reference`), against the objects it can see, so an import still meets this sentence in two
+cases: on metadata stored before the check; and after an `os validate` of a stack that does not
+hold both objects, such as a target object from another package, or a target field turned into a
 formula in a package validated without the object whose lookup filters by it. The runtime publish
 gate judges against every object the environment serves, so a publish that turns such a target
 field into a formula is refused there.
