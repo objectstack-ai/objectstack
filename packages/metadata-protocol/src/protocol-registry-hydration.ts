@@ -920,10 +920,20 @@ export class ProtocolRegistryHydrationFacet {
         const envelopePackage = pairHolder !== NOT_A_PAIR_ROW
             ? pairHolder
             : options.packageId ?? (scoped ? soleHolderOf(registry, canonicalType, rowName) : undefined);
+        // [#34417, ruling 6942962369] …and a package-less `doc` row of a name
+        // two or more packages ship wears none either: it is the environment's
+        // own item, which answers first on every read naming no package, and
+        // never one holder's. A `doc` is no type the registry reads by package,
+        // so the lookup naming no package grafted the FIRST registered
+        // holder's envelope onto it, and that holder's exact address then
+        // served the environment's row under its name while the bare doors
+        // refused naming both.
+        const environmentDoc = canonicalType === 'doc' && !options.packageId
+            && [...shippingPackageIds(host.shippedArtifactsOf(type, rowName))].length > 1;
         // [ADR-0150 D2] A stored permission row wears its own package's
         // envelope only ({@link ownPermissionEnvelope}), never the envelope of
         // another namespace's set the lookup falls back to.
-        const artifact = envelopePackage === null ? undefined : ownPermissionEnvelope(registry, canonicalType, boundPackageOf(options.packageId), host.lookupArtifactItem(
+        const artifact = envelopePackage === null || environmentDoc ? undefined : ownPermissionEnvelope(registry, canonicalType, boundPackageOf(options.packageId), host.lookupArtifactItem(
             type, (data as any).name, envelopePackage ?? undefined, bundleMemberOf(type, data),
         ));
         // [#29600] See the header: a dashboard, report or email-template row
