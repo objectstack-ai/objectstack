@@ -27,7 +27,7 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 /** Answers the `/meta/view` read with `status`; nothing else is reachable. */
 function stubViewRead(status: number) {
   return vi.fn(async (url: string) => {
-    if (!String(url).includes('/meta/view/no_such_form')) throw new Error(`unstubbed fetch: ${url}`);
+    if (!String(url).includes('/meta/form/no_such_form')) throw new Error(`unstubbed fetch: ${url}`);
     const body = { error: { code: 'RESOURCE_NOT_FOUND', message: 'Metadata item not found or access denied.' } };
     return {
       ok: status >= 200 && status < 300,

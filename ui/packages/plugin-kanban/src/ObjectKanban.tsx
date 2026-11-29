@@ -1985,21 +1985,27 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
    * those cards is on the page (`keepUncolumned` below, objectstack#37516,
    * objectstack#38120).
    *
-   * Only over a lane field that names the object it references
+   * Over a lane field that names the object it references
    * (`laneTargetObject`): a reference's group key is its foreign key, the
-   * value `laneKeyOf` keys a card by. Any other lane field without options (a
-   * text, number, boolean or date field) draws the page's lanes only, since
-   * the aggregate need not spell its key as a `find` row spells the value.
-   * A board drawn in swimlanes draws the page's lanes only (objectstack#37326):
-   * a lane past the page would be an empty column in every swimlane.
+   * value `laneKeyOf` keys a card by. And over a text lane field
+   * (`laneIsText`, objectstack#38506): a text value is its own group key, so
+   * the lane is titled by the key itself and no title is read. Any other lane
+   * field without options (a number, boolean or date field) draws the page's
+   * lanes only, since the aggregate need not spell its key as a `find` row
+   * spells the value. A board drawn in swimlanes draws the page's lanes only
+   * (objectstack#37326): a lane past the page would be an empty column in
+   * every swimlane. A partial or refused read names no key, and no lane is
+   * drawn from it.
    */
   const lanesFromData = JSON.parse(statisticLanesKey).ids === null;
+  const laneIsText = laneFieldDef?.type === 'text';
+  const pastPageLanes = hostLaneRead && flatLanes && lanesFromData && (!!laneTargetObject || laneIsText);
   const extraLaneIds = useMemo((): string[] => {
     const keys = laneReadHeld?.keys;
-    if (!hostLaneRead || !flatLanes || !lanesFromData || !keys || !laneTargetObject) return [];
+    if (!pastPageLanes || !keys) return [];
     const drawn = new Set((effectiveColumns as Array<{ id: unknown }>).map((col) => String(col.id)));
     return keys.filter((key) => !drawn.has(key));
-  }, [hostLaneRead, flatLanes, lanesFromData, laneReadHeld, effectiveColumns, laneTargetObject]);
+  }, [pastPageLanes, laneReadHeld, effectiveColumns]);
   /**
    * objectstack#37516 — the trailing "Uncategorized" lane past the page. The
    * lane read counts the records whose lane value is empty under
@@ -2010,13 +2016,10 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
    *
    * objectstack#38120 — the same over a text lane field (`laneIsText`), with
    * "Load more" below: a text value is its own lane key, so `field = key`
-   * reads a lane's records as a find row spells them. A lane whose records all
-   * sit past the page is still not drawn there (`extraLaneIds`). A board laned
-   * by a field's options pages each lane itself under a list view
-   * (`lanePaging`), its "Uncategorized" lane included.
+   * reads a lane's records as a find row spells them. A board laned by a
+   * field's options pages each lane itself under a list view (`lanePaging`),
+   * its "Uncategorized" lane included.
    */
-  const laneIsText = laneFieldDef?.type === 'text';
-  const pastPageLanes = hostLaneRead && flatLanes && lanesFromData && (!!laneTargetObject || laneIsText);
   const keepUncolumned = pastPageLanes && (hostLaneCounts?.[KANBAN_UNCOLUMNED_ID] ?? 0) > 0;
   /**
    * objectstack#37517 — "Load more" on a lane of the board handed one page:
