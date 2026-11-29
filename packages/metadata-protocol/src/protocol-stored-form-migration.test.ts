@@ -195,6 +195,17 @@ describe('[ADR-0159 D7] planStoredForms — one outcome per form and address', (
         expect(census.forms.some((f) => f.outcome === 'remove')).toBe(false);
     });
 
+    it(`left in place (${INTERNAL_AHEAD_OF_LINKED_ROW.reason}, the twin): the row behind keeps its link with the switch off — both rows stay`, () => {
+        const ships = { [NAME]: [{ packageId: WORKSPACE, writable: true, form: undefined }] };
+        const census = planStoredForms(input([viewFormRow(WORKSPACE, { enabled: null, isDefault: true }), viewFormRow(undefined, { enabled: false })], { ships }));
+        expect(census.forms[0]).toMatchObject({
+            outcome: 'left_in_place',
+            reason: 'internal_ahead_of_linked_row',
+            behind: [{ link: SLUG, withdraws: SLUG }],
+        });
+        expect(census.precheck).toMatchObject({ canSwitch: true, holds: [] });
+    });
+
     it('fold: a withdrawal the base\'s layer reads today is carried and closes nothing newly', () => {
         const census = planStoredForms(input([formRow(PAIR, { enabled: true, overrides: BASE }), viewFormRow(undefined, { enabled: false })]));
         expect(census.forms[0]).toMatchObject({ outcome: 'keep', carries: { slug: SLUG, from: { type: 'view' } }, newlyClosed: false });

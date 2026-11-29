@@ -363,14 +363,14 @@ function bindingOf(
 }
 
 /**
- * [ADR-0159 D7-d; the seat's ruling on 7155769725 item 2, pending the
- * maintainer] An internal record form is the served row, and a row behind it
- * at the same address declares a `sharing.publicLink`: THE one place this
- * case is decided. The answer built here is option D of the decision put to
- * the maintainer — neither row moves, the report names both as left in place,
- * the upgrade is not held, and the internal row is not removed in this shape.
- * Flipping the ruling changes this function's answer and the outcome it
- * names, and nothing else.
+ * [ADR-0159 D7-d; maintainer ruling 「两行都不动,写进报告」, ruling record
+ * 7249158572 on #37111] An internal record form is the served row, and a row
+ * behind it at the same address declares a `sharing.publicLink`, switched on
+ * or off: THE one place this case is decided. Neither row moves and no row of
+ * the name is deleted; the report names both as left in place (the internal
+ * form is not removed because a row with a public link stands behind it), and
+ * the upgrade is not held — a "not counted" kind beside the two of ruling
+ * 7136809727 and the one ADR-0159 adds, on the same whole-name-left branch.
  *
  * Whatever the answer, the address answers `404` on both doors before and
  * after the ceremony: the served internal row serves no link, and a body not
