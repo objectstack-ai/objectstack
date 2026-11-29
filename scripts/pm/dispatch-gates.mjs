@@ -12256,6 +12256,39 @@ export function readBySpecMigrationEntryConsumers(path, roots = SPEC_MIGRATION_E
   return triggerListCovers(roots, path.replace(/^\.\//, '')) !== null;
 }
 
+/** The script whose self-test holds its routing table equal to the `merge=os-regen` lines of `.gitattributes`. */
+export const OS_REGEN_MERGE_SCRIPT = 'scripts/pm/os-regen-merge.sh';
+const GITATTRIBUTES_PATH = '.gitattributes';
+
+/**
+ * The patterns `.gitattributes` routes to the generated-artifact merge driver, sorted: the first field of every
+ * non-comment line carrying the `merge=os-regen` attribute, the same reading `os-regen-merge.sh` makes of the file.
+ */
+export function osRegenRoutedPatterns(text) {
+  return String(text)
+    .split('\n')
+    .filter((line) => !/^[ \t]*#/.test(line) && /(^|[ \t])merge=os-regen([ \t]|$)/.test(line))
+    .map((line) => line.trim().split(/[ \t]+/)[0])
+    .sort();
+}
+
+/**
+ * Does this path move what `os-regen-merge.sh --self-test` holds? The script itself, on any edit; `.gitattributes`
+ * when its routed patterns differ between the merge base and the working tree (read from the DIFF, as the key-set
+ * readers are), so an edit to some other attribute line derives nothing. A `.gitattributes` the diff leaves unchanged
+ * (a surface named before its code) or cannot read on one side derives the self-test: it is a seconds-long run with
+ * no build, so reading wide costs nothing worth saving, and a quiet answer here is the miss this row exists for.
+ */
+export function changesOsRegenRouting(path, { readHead = readTrackedSource, readBase = readReadmeNetBase } = {}) {
+  const rel = path.replace(/^\.\//, '');
+  if (rel === OS_REGEN_MERGE_SCRIPT) return true;
+  if (rel !== GITATTRIBUTES_PATH) return false;
+  const head = readHead(rel) ?? null;
+  const base = readBase(rel) ?? null;
+  if (head === base || head === null || base === null) return true;
+  return JSON.stringify(osRegenRoutedPatterns(head)) !== JSON.stringify(osRegenRoutedPatterns(base));
+}
+
 // The member readers' sticky lookaheads: each is anchored at the offset `stickyAt` sets before every exec.
 const MEMBER_BARE_SPREAD = /\.\.\.\s*([A-Za-z_$][\w$.]*)\s*(?=[,}])/y;
 const MEMBER_NAMED = /(?:(?:get|set|async)\s+)?\*?\s*([A-Za-z_$][\w$]*)\s*\??\s*[:(,}<]/y;
@@ -12439,8 +12472,53 @@ export function declaredKeySet(source, { declares, call = null, argument = 0, wi
     if (open !== null && open >= span.end) return null;
   }
   if (open === null) return null;
-  const members = objectLiteralMembers(source, open, masked);
+  const members = masked[open] === '[' ? arrayLiteralElements(source, open, masked) : objectLiteralMembers(source, open, masked);
   return members === null ? null : [...members].sort();
+}
+
+/**
+ * The elements an array literal lists at its own depth, in source order: a quoted string by its content, anything
+ * else (a spread, a name, a call) by its own comment-masked source text with whitespace collapsed. It is the VALUE
+ * set of a `z.enum([...])` row, read the way `objectLiteralMembers` reads a key set: a value added, removed or
+ * renamed moves the set, a comment or a `.describe()` beside the literal does not, and a spread (`...BASE_VALUES`)
+ * is one element, so its arrival is a change and the census over the members can name it. `open` is the offset of
+ * the opening bracket in `source`. Null when the literal does not close where the brackets say it does, so a reader
+ * that lost its place says so instead of answering a short list.
+ */
+export function arrayLiteralElements(source, open, masked = maskCommentsAndLiterals(source)) {
+  if (masked[open] !== '[') return null;
+  const elements = [];
+  let depth = 0;
+  let start = open + 1;
+  let commentMasked = null;
+  const close = (end) => {
+    const text = masked.slice(start, end).trim();
+    if (text === '') return;
+    const lead = start + masked.slice(start, end).search(/\S/);
+    // The mask blanks a literal's content and keeps its delimiters, so a whole-string element is a quote, blanks, the quote.
+    if (/^(['"`])[^'"`]*\1$/.test(text)) {
+      elements.push(source.slice(lead + 1, lead + text.length - 1));
+      return;
+    }
+    commentMasked ??= maskComments(source);
+    elements.push(commentMasked.slice(start, end).replace(/\s+/g, ' ').trim());
+  };
+  for (let k = open + 1; k < masked.length; k++) {
+    const c = masked[k];
+    if (c === '{' || c === '[' || c === '(') depth++;
+    else if (c === '}' || c === ']' || c === ')') {
+      if (depth === 0) {
+        if (c !== ']') return null;
+        close(k);
+        return elements;
+      }
+      depth--;
+    } else if (c === ',' && depth === 0) {
+      close(k);
+      start = k + 1;
+    }
+  }
+  return null;
 }
 
 /**
@@ -12618,6 +12696,7 @@ const CHANGE_KIND_PREDICATES = Object.freeze({
   'adr-anchored-file': (path) => breaksAnAdrAnchor(path),
   'ui-scripts-suite-input': (path) => readByUiScriptsSuite(path),
   'spec-migration-entry': (path) => readBySpecMigrationEntryConsumers(path),
+  'os-regen-merge-input': (path) => changesOsRegenRouting(path),
   // One per served key-set pin, each bound to the types and nested schemas its test holds.
   ...servedKeySetPredicates(),
   // One per population net (#31257), each bound to its own net.
