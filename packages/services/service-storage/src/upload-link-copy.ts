@@ -56,8 +56,9 @@ export interface UploadLinkRefusalCopy {
   /**
    * [ADR-0162 D8] The page's sentence for a record in one of its object's
    * closed states. A closed-state refusal reaches this page with the engine's
-   * declared catalog sentence (`record_closed*`, in the request's language)
-   * as its `userMessage`, and the page shows that sentence. Choosing this
+   * declared catalog sentence (`record_closed*`, worded in the link user's
+   * resolved context, `record-file-access.ts` `consumeUploadLinkFiles`) as
+   * its `userMessage`, and the page shows that sentence. Choosing this
    * entry by the lock read's reason stays with ADR-0162 Execution item 2.
    */
   recordClosed: string;

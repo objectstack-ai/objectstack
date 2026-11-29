@@ -272,9 +272,11 @@ function objectLabelOf(host: WordingHost, object: string, messages: ValidationMe
  * text and that the generic read returns, so the arbiter's answer gives no
  * title when it is:
  *  - the id;
- *  - a field the generic read withholds: `internal`, or a credential type
- *    (`collectInternalReadFields`, `collectCredentialFields`, the two sets
- *    `engine-find.ts` leaves out of every row it returns);
+ *  - a field the generic read withholds: `internal`
+ *    (`collectInternalReadFields`, left out of every row `engine-find.ts`
+ *    returns) or a credential type (`collectCredentialFields`, served masked
+ *    in those rows); `engine-find.ts`'s search scan skips the union of the
+ *    two;
  *  - a reference field (`REFERENCE_VALUE_TYPES`): its value is a record id;
  *  - a field the object's `closedStates` names: its value is an option code.
  */
@@ -295,6 +297,31 @@ function titleFieldOf(host: Pick<ClosedStateLockHost, '_registry'>, object: stri
 }
 
 /**
+ * [D8] The engine slot `ObjectQLPlugin` fills, beside
+ * `SECURITY_SERVICE_SOURCE_SLOT`, with a probe answering whether a `security`
+ * service is registered at all, read without building one (`false`: nothing
+ * is registered under the name). Read only by {@link titleFieldIsServed}, and
+ * only when the security source throws; no other reader of the source slot
+ * consults it. Not public surface.
+ */
+export const SECURITY_SERVICE_REGISTERED_SLOT: unique symbol = Symbol.for('objectstack.objectql.securityServiceRegistered');
+
+/**
+ * [D8] True only when the host's registration probe answers that no
+ * `security` service is registered. A missing probe, a probe that throws, and
+ * any answer but `false` mean a service may be registered: no title.
+ */
+async function noSecurityServiceRegistered(facade: unknown): Promise<boolean> {
+  const probe = (facade as Record<symbol, unknown>)[SECURITY_SERVICE_REGISTERED_SLOT];
+  if (typeof probe !== 'function') return false;
+  try {
+    return (await probe()) === false;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * [D8] May the writer be served `field` of `object`? The rule the pending lock
  * picks its title by (`plugin-approvals` `resolveReadableSnapshotFields`): the
  * field is readable for the writer AND not served masked to it (the security
@@ -304,11 +331,14 @@ function titleFieldOf(host: Pick<ClosedStateLockHost, '_registry'>, object: stri
  *
  * With no security service registered (the slot empty, or its source
  * answering `null` or nothing) there is no field-level security: a read serves
- * every field, so the stored title is the served one. Every other answer short
- * of a clear yes names no title: a host that lends no engine, a slot that
- * holds no function, a source that throws (the slot's own rule:
- * `SECURITY_SERVICE_SOURCE_SLOT`), a service without either member, a
- * question that throws or answers nothing.
+ * every field, so the stored title is the served one. So it is when the
+ * source throws and the host's registration probe
+ * (`SECURITY_SERVICE_REGISTERED_SLOT`) answers that no `security` service is
+ * registered: the in-repo kernels throw on a name nothing registered. Every
+ * other answer short of a clear yes names no title: a host that lends no
+ * engine, a slot that holds no function, a source that throws for a service
+ * that is registered (or with no probe to say it is not), a service without
+ * either member, a question that throws or answers nothing.
  */
 async function titleFieldIsServed(host: WordingHost, object: string, field: string, context: ExecutionContext | undefined): Promise<boolean> {
   if (!host.facade) return false;
@@ -320,8 +350,9 @@ async function titleFieldIsServed(host: WordingHost, object: string, field: stri
   try {
     svc = source() as typeof svc;
   } catch {
-    // A source that throws is no answer: no title (fail closed).
-    return false;
+    // A source that throws names no title, unless the host's registration
+    // probe answers that no `security` service is registered at all.
+    return noSecurityServiceRegistered(host.facade);
   }
   if (svc === undefined || svc === null) return true;
   if (typeof svc.getReadableFields !== 'function' || typeof svc.getQueryableFields !== 'function') return false;

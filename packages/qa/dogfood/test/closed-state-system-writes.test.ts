@@ -149,10 +149,10 @@ describe('[ADR-0162 D5, D7] the platform\'s own writes on a record in a closed s
     (await ql.find('sys_approval_request', { where: { record_id: id, status: 'pending' }, context: SYS }) as any[]).map((r) => String(r.id));
   /**
    * The caller's own write, refused by the closed-state lock with its sentence.
-   * This kernel registers no `security` service, so the engine's security
-   * source cannot answer and the sentence names the object's label only.
+   * This kernel registers no `security` service, so there is no field-level
+   * security and the sentence names the record's title.
    */
-  async function expectCallerRefused(object: string, id: string, label: string): Promise<void> {
+  async function expectCallerRefused(object: string, id: string, label: string, title: string): Promise<void> {
     let caught: any;
     try {
       await ql.update(object, { id, note: 'edited by hand' }, { context: asPerson('owner') });
@@ -162,7 +162,7 @@ describe('[ADR-0162 D5, D7] the platform\'s own writes on a record in a closed s
     expect(caught, 'the caller\'s write is refused').toBeDefined();
     expect(caught.code).toBe('RECORD_LOCKED');
     expect(caught.status ?? caught.statusCode).toBe(409);
-    expect(caught.userMessage).toBe(fill(en.record_closed_untitled, { object: label }));
+    expect(caught.userMessage).toBe(fill(en.record_closed, { object: label, title }));
     expect((await read(object, id)).note ?? null, 'nothing of the refused write landed').toBeNull();
   }
 
@@ -174,7 +174,7 @@ describe('[ADR-0162 D5, D7] the platform\'s own writes on a record in a closed s
     const opened = await read(INVOICE, 'inv1');
     expect(opened.approval_status, 'the mirror\'s `pending` landed on the closed record').toBe('pending');
     expect(opened.status).toBe('settled');
-    await expectCallerRefused(INVOICE, 'inv1', 'Invoice');
+    await expectCallerRefused(INVOICE, 'inv1', 'Invoice', 'Northwind March');
 
     const [request] = await pendingRequest('inv1');
     expect(request).toBeTruthy();
@@ -182,14 +182,14 @@ describe('[ADR-0162 D5, D7] the platform\'s own writes on a record in a closed s
     const decided = await read(INVOICE, 'inv1');
     expect(decided.approval_status, 'the mirror\'s `approved` landed on the closed record').toBe('approved');
     expect(decided.status).toBe('settled');
-    await expectCallerRefused(INVOICE, 'inv1', 'Invoice');
+    await expectCallerRefused(INVOICE, 'inv1', 'Invoice', 'Northwind March');
   });
 
   it('an assignment rule routes a row a caller inserts already closed, and the insert lands; the rule never writes it again, and the caller\'s write is refused', async () => {
     const row = (await ql.insert(TICKET, { id: 't1', name: 'Quarter close', status: 'done', organization_id: ORG }, { context: asPerson('owner') })) as any;
     expect(row.owner_id, 'the rule routed the row it was inserting').toBe('lead');
     expect((await read(TICKET, 't1')).owner_id).toBe('lead');
-    await expectCallerRefused(TICKET, 't1', 'Ticket');
+    await expectCallerRefused(TICKET, 't1', 'Ticket', 'Quarter close');
     expect((await read(TICKET, 't1')).owner_id, 'an update evaluates no rule').toBe('lead');
   });
 });

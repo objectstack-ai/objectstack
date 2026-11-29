@@ -307,10 +307,13 @@ export function operationMessageTranslationKey(messageKey: string): string {
  *     locale) and `{{title}}` (the record's title as the WRITER would be
  *     served it under its own field permissions, never the title as stored);
  *   - `record_closed_untitled` takes `{{object}}` alone: for a record whose
- *     title the writer may not be served, for a write that matched rows by a
- *     predicate, and for a line write, where `{{object}}` is the MASTER's
- *     label (the engine reads the master's state to judge and reads nothing
- *     of it to word the refusal);
+ *     title the writer may not be served (its title field is one the
+ *     writer's generic read does not return, or the security service is
+ *     registered but cannot be resolved), for a title field whose value is
+ *     not display text (a reference, or a field the object's `closedStates`
+ *     names), for a write that matched rows by a predicate, and for a line
+ *     write, where `{{object}}` is the MASTER's label (the engine reads the
+ *     master's state to judge and reads nothing of it to word the refusal);
  *   - `record_closed_unlabeled` takes `{{title}}` alone, for an object with no
  *     label;
  *   - `record_closed_opaque` names nothing.
@@ -326,8 +329,10 @@ export function operationMessageTranslationKey(messageKey: string): string {
  *     record asked to be deleted, its title as the caller is served it) and
  *     `{{blockingObject}}` (the label of the object in the way);
  *   - `record_closed_delete_blocked_untitled` drops `{{title}}`: where the
- *     caller is served no title for that record, and where the delete names
- *     many records;
+ *     caller is served no title for that record (its title field is one the
+ *     caller's generic read does not return or is not display text, or the
+ *     security service is registered but cannot be resolved), and where the
+ *     delete names many records or names its rows by a predicate;
  *   - `record_closed_delete_blocked_opaque` names nothing, where either
  *     object has no label.
  *
