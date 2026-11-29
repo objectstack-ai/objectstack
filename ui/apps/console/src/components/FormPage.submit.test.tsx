@@ -36,14 +36,13 @@ import { FormPage } from './FormPage';
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-/** The FormView metadata `/meta/view/:name` serves for the internal path. */
-function viewEnvelope(submitBehavior?: unknown) {
+/** The FormView metadata `/meta/form/:name` serves for the internal path. */
+function formItem(submitBehavior?: unknown) {
   return {
     name: 'showcase_task.edit',
     object: 'showcase_task',
-    viewKind: 'form',
     label: 'Log Time',
-    config: {
+    ...{
       type: 'simple',
       sections: [{ label: 'Task', fields: ['title'] }],
       ...(submitBehavior ? { submitBehavior } : {}),
@@ -158,7 +157,7 @@ describe('internal submit — default behaviour (ruling point 2)', () => {
     vi.stubGlobal(
       'fetch',
       stubFetch({
-        '/meta/view/': viewEnvelope(),
+        '/meta/form/': formItem(),
         '/meta/object/': OBJECT_SCHEMA,
         '/data/showcase_task': CREATE_RESPONSE,
       }),
@@ -192,7 +191,7 @@ describe('internal submit — default behaviour (ruling point 2)', () => {
     vi.stubGlobal(
       'fetch',
       stubFetch({
-        '/meta/view/': viewEnvelope(),
+        '/meta/form/': formItem(),
         '/meta/object/': OBJECT_SCHEMA,
         '/data/showcase_task': { object: 'showcase_task', record: { title: 'x' } },
       }),
@@ -212,7 +211,7 @@ describe('an explicitly declared submitBehavior still wins (ruling point 3)', ()
     vi.stubGlobal(
       'fetch',
       stubFetch({
-        '/meta/view/': viewEnvelope({ kind: 'thank-you', title: 'Logged', message: 'Time saved.' }),
+        '/meta/form/': formItem({ kind: 'thank-you', title: 'Logged', message: 'Time saved.' }),
         '/meta/object/': OBJECT_SCHEMA,
         '/data/showcase_task': CREATE_RESPONSE,
       }),

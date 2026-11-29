@@ -152,9 +152,9 @@ export function formContainerContractPins(): void {
 
   // ── PIN G — `label` did not follow the form contract. It was on this file's
   // removed `FormViewSpec`, and `@objectstack/spec`'s `FormViewSchema` REJECTS
-  // it (`unrecognized_keys` — a form config is titled, not labelled). It is view
-  // IDENTITY: it arrives on the `ExpandedViewItem` envelope, or beside the
-  // config on a flattened runtime overlay. So it lives on `FormPage.tsx`'s own
+  // it (`unrecognized_keys` — a form body is titled, not labelled). It is form
+  // IDENTITY: a `form` item carries it beside its body at the top level
+  // (ADR-0159 D2). So it lives on `FormPage.tsx`'s own
   // `FormViewBody`, which is what `resolveInternalForm` returns — NOT on the
   // contract shared with `packages/app-shell`.
   type ResolvedBody = ReturnType<typeof resolveInternalForm>['form'];
@@ -200,29 +200,15 @@ describe('objectui#5596 — the console renders the shared container specs', () 
     expect(asString[0].columns).toBe(3);
   });
 
-  it('reads the view label off the body, not off the form config', () => {
-    // Envelope branch: identity sits beside `config` (objectui#2208).
-    const envelope = resolveInternalForm('contact_form', {
-      name: 'contact_form',
+  it('reads the form label off the `form` item, beside its body', () => {
+    const item = resolveInternalForm('contact.contact_form', {
+      name: 'contact.contact_form',
       object: 'contact',
-      viewKind: 'form',
       label: 'Contact us',
-      config: { type: 'simple', sections: [{ fields: ['name'] }] },
-    });
-    expect(envelope.label).toBe('Contact us');
-    expect(envelope.object).toBe('contact');
-
-    // Flattened-overlay branch: no envelope at all, so the identity keys and the
-    // form config share one object — the shape `@objectstack/spec` publishes as
-    // `VIEW_METADATA_MEMBERS.formOverlay`. This is the branch the removed
-    // `FormViewSpec.label` key was really describing.
-    const flattened = resolveInternalForm('contact_form', {
       type: 'simple',
-      label: 'Contact us',
-      data: { provider: 'object', object: 'contact' },
       sections: [{ fields: ['name'] }],
     });
-    expect(flattened.label).toBe('Contact us');
-    expect(flattened.object).toBe('contact');
+    expect(item.label).toBe('Contact us');
+    expect(item.object).toBe('contact');
   });
 });
