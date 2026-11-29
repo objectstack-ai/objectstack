@@ -4155,11 +4155,6 @@ const ja = {
     emptyTitle: "まだ組織がありません",
     emptyDescription: "最初の組織を作成して開始してください。",
     noMatches: "検索条件に一致する組織がありません。",
-    invitations: {
-      title: "保留中の招待",
-      description: "次の組織から招待されています。",
-      open: "招待を表示",
-    },
   },
   organization: {
     roles: {
@@ -4207,6 +4202,11 @@ const ja = {
       roleUpdateFailed: "ロールの更新に失敗しました",
       memberActions: 'メンバーの操作',
       loadFailed: 'メンバーの読み込みに失敗しました',
+    },
+    pendingInvitations: {
+      title: "保留中の招待",
+      description: "次の組織から招待されています。",
+      open: "招待を表示",
     },
     invitations: {
       title: "招待",

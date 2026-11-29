@@ -294,10 +294,10 @@ export function OrganizationsPage() {
           data-testid="organizations-pending-invitations"
         >
           <h2 id="organizations-pending-invitations-title" className="text-lg font-semibold">
-            {t('organizations.invitations.title', { defaultValue: 'Pending invitations' })}
+            {t('organization.pendingInvitations.title', { defaultValue: 'Pending invitations' })}
           </h2>
           <p className="text-sm text-muted-foreground mt-1">
-            {t('organizations.invitations.description', {
+            {t('organization.pendingInvitations.description', {
               defaultValue: 'You have been invited to join these organizations.',
             })}
           </p>
@@ -335,7 +335,7 @@ export function OrganizationsPage() {
                   onClick={() => navigate(`/accept-invitation/${encodeURIComponent(inv.id)}`)}
                   data-testid={`pending-invitation-open-${inv.id}`}
                 >
-                  {t('organizations.invitations.open', { defaultValue: 'View invitation' })}
+                  {t('organization.pendingInvitations.open', { defaultValue: 'View invitation' })}
                 </Button>
               </li>
             ))}

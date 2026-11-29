@@ -4236,11 +4236,6 @@ const pt = {
     emptyTitle: "Nenhuma organização ainda",
     emptyDescription: "Crie sua primeira organização para começar.",
     noMatches: "Nenhuma organização corresponde à sua pesquisa.",
-    invitations: {
-      title: "Convites pendentes",
-      description: "Você foi convidado para participar destas organizações.",
-      open: "Ver convite",
-    },
   },
   organization: {
     roles: {
@@ -4288,6 +4283,11 @@ const pt = {
       roleUpdateFailed: "Falha ao atualizar a função",
       memberActions: 'Ações do membro',
       loadFailed: 'Falha ao carregar os membros',
+    },
+    pendingInvitations: {
+      title: "Convites pendentes",
+      description: "Você foi convidado para participar destas organizações.",
+      open: "Ver convite",
     },
     invitations: {
       title: "Convites",

@@ -4407,11 +4407,6 @@ const zh = {
     emptyTitle: '尚无组织',
     emptyDescription: '创建您的第一个组织以开始使用。',
     noMatches: '没有匹配的组织。',
-    invitations: {
-      title: '待处理的邀请',
-      description: '以下组织邀请您加入。',
-      open: '查看邀请',
-    },
   },
   organization: {
     roles: {
@@ -4459,6 +4454,11 @@ const zh = {
       roleUpdateFailed: '更新角色失败',
       memberActions: '成员操作',
       loadFailed: '加载成员失败',
+    },
+    pendingInvitations: {
+      title: '待处理的邀请',
+      description: '以下组织邀请您加入。',
+      open: '查看邀请',
     },
     invitations: {
       title: '邀请',

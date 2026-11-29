@@ -4241,11 +4241,6 @@ const es = {
     emptyTitle: "Aún no hay organizaciones",
     emptyDescription: "Crea tu primera organización para empezar.",
     noMatches: "Ninguna organización coincide con tu búsqueda.",
-    invitations: {
-      title: "Invitaciones pendientes",
-      description: "Te han invitado a unirte a estas organizaciones.",
-      open: "Ver invitación",
-    },
   },
   organization: {
     roles: {
@@ -4293,6 +4288,11 @@ const es = {
       roleUpdateFailed: "No se pudo actualizar el rol",
       memberActions: 'Acciones del miembro',
       loadFailed: 'No se pudieron cargar los miembros',
+    },
+    pendingInvitations: {
+      title: "Invitaciones pendientes",
+      description: "Te han invitado a unirte a estas organizaciones.",
+      open: "Ver invitación",
     },
     invitations: {
       title: "Invitaciones",

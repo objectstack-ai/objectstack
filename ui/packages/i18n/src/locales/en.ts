@@ -5045,11 +5045,6 @@ const en = {
     emptyTitle: 'No organizations yet',
     emptyDescription: 'Create your first organization to get started.',
     noMatches: 'No organizations match your search.',
-    invitations: {
-      title: 'Pending invitations',
-      description: 'You have been invited to join these organizations.',
-      open: 'View invitation',
-    },
   },
   // Organization MANAGEMENT (packages/app-shell/src/console/organizations/**
   // plus the workspace switcher). Distinct from `organizations` above, which
@@ -5101,6 +5096,11 @@ const en = {
       roleUpdateFailed: 'Failed to update role',
       memberActions: 'Member actions',
       loadFailed: 'Failed to load members',
+    },
+    pendingInvitations: {
+      title: 'Pending invitations',
+      description: 'You have been invited to join these organizations.',
+      open: 'View invitation',
     },
     invitations: {
       title: 'Invitations',
