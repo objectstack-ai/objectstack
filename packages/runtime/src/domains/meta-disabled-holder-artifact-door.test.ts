@@ -493,6 +493,25 @@ describe.each([
         await expectExactReadsOwnDoc();
     });
 
+    // [#34190, ADR-0150 D3/D5] In process, the layered read naming no package
+    // refuses as the plain read does, naming both holders with candidates.
+    // FROM (origin/main 7213177e, measured on this rig, both orders):
+    // `getMetaItemLayered({ type: 'doc', name })` answered 200 with the layers
+    // of the holder the metadata service registered last while `getMetaItem`
+    // refused 409; the doors refused only because they ask the plain read.
+    it('[#34190] in process: getMetaItemLayered naming no package refuses 409 naming both, as getMetaItem does; naming each holder reads its own layers', async () => {
+        const protocol = booted!.kernel.getService<any>('protocol');
+        for (const read of [() => protocol.getMetaItem({ type: 'doc', name: 'shared_doc' }), () => protocol.getMetaItemLayered({ type: 'doc', name: 'shared_doc' })]) {
+            const refusal = await read().then((resolved: unknown) => ({ resolved }), (error: unknown) => error as any);
+            expect([refusal?.code, refusal?.status], JSON.stringify(refusal?.resolved ?? String(refusal?.message))).toEqual(['RESOURCE_CONFLICT', 409]);
+            expect((refusal?.refusal?.candidates ?? []).map((c: { packageId?: string }) => c.packageId).sort()).toEqual([ALPHA, BETA].sort());
+        }
+        for (const [packageId, label] of [[ALPHA, 'alpha doc'], [BETA, 'beta doc']] as const) {
+            const layers = await protocol.getMetaItemLayered({ type: 'doc', name: 'shared_doc', packageId });
+            expect([layers?.code?.label, layers?.effective?.label]).toEqual([label, label]);
+        }
+    });
+
     /** Each bare door's answer: the plain read and `/published` the item, `/layers` its code, overlay and effective layers. */
     const expectBareDoorsServe = async (expected: { item: string; code: string | undefined; overlay: string | undefined }) => {
         for (const answer of await bareDoors(booted!, 'doc', 'shared_doc')) {

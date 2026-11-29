@@ -319,16 +319,16 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
     // [#34248, #34452, ruling 6893582352] …and a bare doc read of a name one
     // or more enabled packages hold, beside the environment's own entry, reads that entry as
     // {@link getMetaItem} serves it ({@link refuseAmbiguousBareDocRead}): as
-    // its code layer, never the package copy the service kept. Its refusal
-    // without such an entry stays the door's, as before.
-    let bareDocEnvironmentEntry: unknown;
-    if (!request.packageId && request.type === 'doc') {
-        try {
-            bareDocEnvironmentEntry = refuseAmbiguousBareDocRead(host, request.name, member);
-        } catch (error) {
-            if (packageScopedRefusalOf(error) === undefined) throw error;
-        }
-    }
+    // its code layer, never the package copy the service kept.
+    // [#34190, ADR-0150 D3/D5] Without such an entry, a name two or more
+    // enabled packages hold is refused here as the plain read refuses it
+    // (`409 RESOURCE_CONFLICT` naming each holder), before any layer is read.
+    // The refusal was dropped and left to the doors, so an in-process caller
+    // (`getMetaItemLayered` naming no package) read the layers of the holder
+    // the metadata service registered last while `getMetaItem` refused.
+    const bareDocEnvironmentEntry: unknown = !request.packageId && request.type === 'doc'
+        ? refuseAmbiguousBareDocRead(host, request.name, member)
+        : undefined;
     // [ADR-0150 D3, #32914] …and, naming no package, a type addressed by
     // package is judged by the registry's package-scoped resolver, as the
     // plain read judges it ({@link getMetaItem}, its `packagelessScopedRead`):
