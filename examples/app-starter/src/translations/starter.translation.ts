@@ -54,7 +54,7 @@ export const StarterTranslationBundle = defineTranslationBundle({
     apps: {
       biz_app: {
         label: 'Starter',
-        description: 'Companies and contacts, with tasks and notes',
+        description: 'Companies, contacts and help articles, with tasks and notes',
       },
     },
   },
@@ -62,7 +62,7 @@ export const StarterTranslationBundle = defineTranslationBundle({
   'zh-CN': {
     // The package's own name, keyed by its manifest id (objectstack#35513).
     packages: {
-      'com.example.starter': { name: '入门示例', description: '公司与联系人，菜单中附带平台的任务和备注。' },
+      'com.example.starter': { name: '入门示例', description: '公司、联系人与知识文章，菜单中附带平台的任务和备注。' },
     },
     objects: {
       biz_company: {
@@ -176,7 +176,7 @@ export const StarterTranslationBundle = defineTranslationBundle({
     apps: {
       biz_app: {
         label: '起步应用',
-        description: '公司和联系人，以及任务和备忘',
+        description: '公司、联系人与知识文章，菜单中附带平台的任务和备注。',
       },
     },
     datasets: {

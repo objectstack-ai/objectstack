@@ -4639,6 +4639,35 @@ const ja = {
       remove: '評価を取り消す',
       saveFailed: '評価を保存できませんでした。もう一度お試しください。',
     },
+    // Keep an answer: a saved question, the member's view, or a report /
+    // dashboard widget draft (nothing is published from the chat).
+    answerSave: {
+      open: 'この回答を保存',
+      saveQuestion: '質問を保存',
+      saveView: 'マイビューとして保存',
+      saveReport: 'レポートの下書きとして保存',
+      saveWidget: 'ダッシュボードウィジェットの下書きとして追加',
+      draftsNote: 'レポートとダッシュボードウィジェットは下書きとして保存されます。チャットから公開されるものはありません。',
+      savedQuestion: '質問を保存しました。「保存した質問」から開けます。',
+      savedView: 'ビュー「{{label}}」として保存しました。',
+      savedReport: 'レポートの下書きを保存しました（{{names}}）。公開はされていません。',
+      savedWidget: 'ダッシュボードウィジェットの下書きを保存しました（{{names}}）。公開はされていません。',
+      refusedManageMetadata: 'レポートとダッシュボードの下書きを保存するには、メタデータの管理権限が必要です。',
+      failed: 'この回答を保存できませんでした。もう一度お試しください。',
+    },
+    // The composer's Saved questions side panel: run again, delete.
+    savedQuestions: {
+      title: '保存した質問',
+      description: '回答から保存した質問です。実行すると最新の結果が表示されます。',
+      loading: '保存した質問を読み込んでいます…',
+      loadFailed: '保存した質問を読み込めませんでした。',
+      empty: '保存した質問はまだありません。回答から保存してください。',
+      run: '実行',
+      delete: '削除',
+      deleteFailed: '質問を削除できませんでした。もう一度お試しください。',
+      noQuery: 'この質問はクエリなしで保存されたため、再実行できません。',
+      runFailed: '質問を再実行できませんでした。もう一度お試しください。',
+    },
     // The drafts an ask turn saved, with their verdicts and Studio review links.
     draftReview: {
       title: 'このターンで保存された下書き',

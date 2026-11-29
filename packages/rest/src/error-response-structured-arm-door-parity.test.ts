@@ -95,6 +95,8 @@ function through(send: (res: any, error: any, object?: string) => void) {
         let body: Record<string, unknown> = {};
         const res = {
             status(s: number) { status = s; return this; },
+            // [#38542] The shared exit says `Vary` on a body carrying a `userMessage`.
+            header() { return this; },
             json(b: Record<string, unknown>) { body = b; return this; },
         };
         send(res, error, object);

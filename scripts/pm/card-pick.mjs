@@ -107,7 +107,10 @@ import {
   readSignatureLine,
   seatIdOf,
   seatMark,
+  seatNameId,
+  signedSeatId,
   subIssueParentPath,
+  withSeatNumbers,
 } from './check-half-states.mjs';
 import { ghApi, readAllPages } from './gh-pages.mjs';
 
@@ -312,9 +315,10 @@ export function claimReason(comments, seat) {
   if (own === null || own.kind === 'release') return null;
   const sig = own.signature;
   if (!sig) return 'Claim: (unsigned) — another session holds it unless the claim names you';
-  // Lane AND mark: a `#N` claim is that numbered seat's, an `@ACCOUNT` claim that account's — never each other's.
-  const who = seatIdOf(sig.lane, sig.seat);
-  if (seat && seat.name === who) return `Claim: by this seat (${who}) — already yours, not a new pick`;
+  // Lane AND mark: a `#N` claim is that numbered seat's, an `@ACCOUNT` claim that account's — never each other's,
+  // except through the retired-number table: a renamed seat's earlier `#N` claim, signed by its account, is its own.
+  const who = signedSeatId(sig);
+  if (seat && seatNameId(seat.lane, seat.seat) === who) return `Claim: by this seat (${who}) — already yours, not a new pick`;
   return `Claim: by ${who}`;
 }
 
@@ -592,7 +596,7 @@ export function fixtureGet(fixture, repo) {
 const USAGE = [
   'card-pick — which ready cards a seat takes next (read-only; the claim re-read still arbitrates).',
   '',
-  '  node scripts/pm/card-pick.mjs --order epic:#N,area:NAME,… [--seat LANE#N|LANE@ACCOUNT] [--repo OWNER/NAME]',
+  '  node scripts/pm/card-pick.mjs --order epic:#N,area:NAME,… [--seat LANE@ACCOUNT] [--repo OWNER/NAME]   (an old LANE#N still reads)',
   '                                [--limit N] [--why] [--json] [--fixture FILE] [--now ISO]',
   '  node scripts/pm/card-pick.mjs --self-test',
   '',
@@ -624,7 +628,7 @@ export function parseArgs(argv) {
     } else if (flag === '--seat') {
       const v = take();
       opts.seat = parseSeat(v);
-      if (!opts.seat) return { error: `--seat must be LANE#N or LANE@ACCOUNT (a seat signature's first part), got \`${v}\`` };
+      if (!opts.seat) return { error: `--seat must be LANE@ACCOUNT (a seat signature's first part; an old LANE#N still reads), got \`${v}\`` };
     } else if (flag === '--limit') {
       const v = take();
       if (!/^[1-9][0-9]*$/.test(String(v ?? ''))) return { error: `--limit must be a positive integer, got \`${v}\`` };
@@ -686,7 +690,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   "p3: an area's close-out after every p2 of that item; an epic's children keep their child order": 7,
   'Blocked-by: an open target holds, a closed-unmerged PR holds, a merged PR and a closed issue release, cross-repo is read': 7,
   'the same-grade order and the epic child order': 5,
-  'the candidate definition: label reasons, claims and the triage audit': 12,
+  'the candidate definition: label reasons, claims and the triage audit': 14,
   'the walk: every page, the count checked, the limit and --why': 11,
   'the CLI: usage, exits and the footer': 14,
 });
@@ -868,6 +872,11 @@ export async function selfTest() {
     t('⭐ a claim signed `LANE@ACCOUNT` reads as that account\'s seat: already yours for it, another seat\'s for everyone else', [claimReason([claim(ACC)], parseSeat('repo:objectstack@os-bill')), claimReason([claim(ACC)], parseSeat('repo:objectstack@OS-Bill')), claimReason([claim(ACC)], parseSeat('repo:objectstack#5'))], ['Claim: by this seat (repo:objectstack@os-bill) — already yours, not a new pick', 'Claim: by this seat (repo:objectstack@os-bill) — already yours, not a new pick', 'Claim: by repo:objectstack@os-bill']);
     t('⛔ account X\'s claim is not read as account Y\'s seat of the same lane — and X signing Y\'s seat is no signature at all', [claimReason([claim(ACC)], parseSeat('repo:objectstack@os-warren')), claimReason([claim('repo:objectstack@os-bill · os-warren · session_01ABCDEFGH')], parseSeat('repo:objectstack@os-bill'))], ['Claim: by repo:objectstack@os-bill', 'Claim: (unsigned) — another session holds it unless the claim names you']);
     t('⭐ CONTROL — a `#1` claim by a vacant seat still reads as seat 1\'s: ⛔ not as the account seat of the login on it, nor of any other account', [claimReason([claim(SIG)], parseSeat('repo:objectstack@os-warren')), claimReason([claim(SIG)], parseSeat('repo:objectstack@os-bill')), claimReason([claim(SIG)], parseSeat('repo:objectstack#1'))], ['Claim: by repo:objectstack#1', 'Claim: by repo:objectstack#1', 'Claim: by this seat (repo:objectstack#1) — already yours, not a new pick']);
+    // A retired number and the account seat it became (`seat-numbers.mjs`): seat 5's post is renamed to os-bill's.
+    const T5 = [{ lane: 'repo:objectstack', number: 5, account: 'os-bill' }];
+    const OLD5 = 'repo:objectstack#5 · os-bill · session_01ABCDEFGH';
+    t('⭐ after a rename the seat\'s old `#5` claim, signed by its account, is already its own — under `--seat LANE@ACCOUNT` and under the old `--seat LANE#5` alike', withSeatNumbers(T5, () => [claimReason([claim(OLD5)], parseSeat('repo:objectstack@os-bill')), claimReason([claim(ACC)], parseSeat('repo:objectstack#5'))]), ['Claim: by this seat (repo:objectstack@os-bill) — already yours, not a new pick', 'Claim: by this seat (repo:objectstack@os-bill) — already yours, not a new pick']);
+    t('⛔ …an EARLIER holder\'s `#5` claim is not the renamed account\'s, a vacant seat\'s `#1` claim is no account\'s, and with no row the old claim is the numbered seat\'s', [withSeatNumbers(T5, () => claimReason([claim('repo:objectstack#5 · os-old · session_01ABCDEFGH')], parseSeat('repo:objectstack@os-bill'))), withSeatNumbers(T5, () => claimReason([claim('repo:objectstack#1 · os-bill · session_01ABCDEFGH')], parseSeat('repo:objectstack@os-bill'))), withSeatNumbers([], () => claimReason([claim(OLD5)], parseSeat('repo:objectstack@os-bill')))], ['Claim: by repo:objectstack#5', 'Claim: by repo:objectstack#1', 'Claim: by repo:objectstack#5']);
     const fleetCard = card(['area:ux', 'priority:p2'], { user: APP });
     const r = await run({ issues: [fleetCard], comments: { [fleetCard.number]: [{ body: 'just a note' }] } });
     t('⭐ a fleet card with no triage audit record is not a candidate', r.others[0]?.reasons, ['no triage audit — knock triage']);
@@ -911,7 +920,7 @@ export async function selfTest() {
     t('both spellings of an option are read', [parseArgs(['--order=area:ux', '--limit=2']).opts.limit, parseArgs(['--order', 'epic:#7']).opts.order[0].number], [2, 7]);
     t('--order as the last argument with no value is a usage error; --order "" is the p0/p1-only order', [Boolean(parseArgs(['--order']).error), parseArgs(['--order', '']).opts?.order], [true, []]);
     t('--seat reads every lane a seat signature carries, an epic seat\'s epic:#N included', [parseSeat('epic:#35205#1')?.name, parseSeat('domain:ui#2')?.name, parseSeat('area:ux#1'), parseSeat('repo:objectstack#5 x')], ['epic:#35205#1', 'domain:ui#2', null, null]);
-    t('--seat reads both seat marks: `LANE@ACCOUNT` names the seat by its account, lower-cased, an epic seat\'s included; `LANE@` and both marks at once are refused', [parseSeat('repo:objectstack@OS-Bill'), parseSeat('epic:#35205@os-bill')?.name, parseSeat('repo:objectstack#5')?.seat, parseSeat('repo:objectstack@'), parseSeat('repo:objectstack#5@os-bill'), Boolean(parseArgs(['--order', 'area:ux', '--seat', 'repo:objectstack@os-bill']).opts?.seat), parseArgs(['--order', 'area:ux', '--seat', 'os-bill']).error?.includes('LANE#N or LANE@ACCOUNT')], [{ lane: 'repo:objectstack', seat: '@os-bill', name: 'repo:objectstack@os-bill' }, 'epic:#35205@os-bill', 5, null, null, true, true]);
+    t('--seat reads both seat marks: `LANE@ACCOUNT` names the seat by its account, lower-cased, an epic seat\'s included; `LANE@` and both marks at once are refused', [parseSeat('repo:objectstack@OS-Bill'), parseSeat('epic:#35205@os-bill')?.name, parseSeat('repo:objectstack#5')?.seat, parseSeat('repo:objectstack@'), parseSeat('repo:objectstack#5@os-bill'), Boolean(parseArgs(['--order', 'area:ux', '--seat', 'repo:objectstack@os-bill']).opts?.seat), parseArgs(['--order', 'area:ux', '--seat', 'os-bill']).error?.includes('must be LANE@ACCOUNT')], [{ lane: 'repo:objectstack', seat: '@os-bill', name: 'repo:objectstack@os-bill' }, 'epic:#35205@os-bill', 5, null, null, true, true]);
     t('⭐ the footer names lane ownership and the sub-epic an area item holds, beside the five legs it named before', [UNREAD_LEGS.length, UNREAD_LEGS.some((l) => l.startsWith('lane ownership — ')), UNREAD_LEGS.some((l) => l.startsWith('an area item that holds a sub-epic — '))], [7, true, true]);
     t('⛔ the lane-ownership leg reads `domain:*` as file ownership, never as the seat\'s lane: lanes are seats and epics', [UNREAD_LEGS.some((l) => /outside this seat's lane|against your lane/.test(l)), UNREAD_LEGS.some((l) => l.startsWith('lane ownership — ') && l.includes('file ownership only'))], [false, true]);
     const c = card(['area:ux', 'priority:p2', 'domain:ui']);

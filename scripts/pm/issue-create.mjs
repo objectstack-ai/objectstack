@@ -36,7 +36,7 @@
  *   - a body carrying `{{NOW}}` / `{{WAS:…}}` — those are `post-stamped.mjs`'s
  *     contract for comments and body EDITS; a new card is dated by the platform;
  *   - a body whose first non-empty line is not the seat's signature,
- *     `LANE#N · ACCOUNT · SESSION` (#27113) — read by `signatureRefusal`
+ *     `LANE@ACCOUNT · ACCOUNT · SESSION` (#27113) — read by `signatureRefusal`
  *     (`check-half-states.mjs`, whose banner carries the shape and the ruling),
  *     listed beside the token refusal when both apply. Every card this door
  *     creates is seat-authored: the workflow-generated cards are written by
@@ -540,7 +540,7 @@ export async function selfTest() {
     const plan = (file) => planFrom(parseArgs(['--title', 'x', '--body-file', file]), { read, env });
     const unsigned = plan('unsigned.md');
     t('an unsigned body is refused — the plan is not ok', unsigned.ok, false);
-    t('…and the refusal names the shape to write and the line it read', unsigned.errors.some((e) => e.includes('no signature line') && e.includes('LANE#N · ACCOUNT · SESSION') && e.includes('`Evidence: a repro.`')));
+    t('…and the refusal names the shape to write and the line it read', unsigned.errors.some((e) => e.includes('no signature line') && e.includes('LANE@ACCOUNT · ACCOUNT · SESSION') && e.includes('`Evidence: a repro.`')));
     t('a signed body plans, and the signature is SENT as written — nothing stripped, nothing inserted', [plan('body.md').ok, plan('body.md').payload.body.split('\n')[0]], [true, SIG]);
     t('a near miss (hyphens for the ` · ` separator) is refused, and named as one', plan('near-miss.md').errors.some((e) => e.includes('reads like a signature and is not one')));
     t('⭐ both seat marks are accepted: a body signed `LANE@ACCOUNT` plans as one signed `LANE#N` does, sent as written', [plan('account-seat.md').ok, plan('account-seat.md').payload.body.split('\n')[0], plan('body.md').ok], [true, 'repo:objectstack@os-justin · os-justin · session_01ABCDEFGHJKMNPQRSTVWXYZ', true]);

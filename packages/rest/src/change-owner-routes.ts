@@ -175,9 +175,12 @@ function sendBodyRefusal(res: any, refusal: BodyRefusal): void {
  * `handleRouteError` through a sink, so it logs exactly as that door does.
  */
 function classifiedAnswer(err: unknown, object: string): { status: number; body: Record<string, unknown> } {
-    const sink: { httpStatus: number; body?: Record<string, unknown>; status(httpStatus: number): typeof sink; json(body: Record<string, unknown>): typeof sink } = {
+    // [#38542] `header()` too: the door says `Vary: Accept-Language` on a body
+    // carrying a `userMessage`, and a row's answer has no response to vary.
+    const sink: { httpStatus: number; body?: Record<string, unknown>; status(httpStatus: number): typeof sink; header(name: string, value: string | string[]): typeof sink; json(body: Record<string, unknown>): typeof sink } = {
         httpStatus: 500,
         status(httpStatus) { sink.httpStatus = httpStatus; return sink; },
+        header() { return sink; },
         json(body) { sink.body = body; return sink; },
     };
     handleRouteError(sink, err, object);
