@@ -66,7 +66,7 @@ describe('an empty stored menu is said as such, not as missing access (objectsta
     expect(status).toHaveAttribute('data-reason', 'empty-menu');
     expect(status).toHaveTextContent('has nothing in its menu yet');
     expect(status).not.toHaveTextContent(/grant access/i);
-    expect(screen.getByTestId('app-empty-menu-open-studio')).toHaveAttribute('href', `/studio/${PKG}/data`);
+    expect(screen.getByTestId('app-empty-menu-open-studio')).toHaveAttribute('href', `/studio/${PKG}/overview`);
     expect(screen.queryByTestId('app-no-access-open-setup')).toBeNull();
     expect(String(fetchMock.mock.calls[0]?.[0])).toBe(`/api/v1/meta/app/visits/layers?package=${encodeURIComponent(PKG)}`);
   });
