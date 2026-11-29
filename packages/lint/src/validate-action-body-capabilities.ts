@@ -1,8 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * An L2 action body that calls a write method of `ctx.api` without granting
- * itself `api.write` (#35143, Seeds and actions family).
+ * An L2 action or hook body that calls a member the sandbox gates without
+ * granting itself the member's token: a `ctx.api` write without `api.write`
+ * (#35143, Seeds and actions family), and every other gate (#37815).
  *
  * ## Why
  *
@@ -51,9 +52,45 @@
  * the sandbox, so a body that reaches the call fails every time. The one
  * reading under which the body works is that the call is never reached, and a
  * write the author wrote and never runs is no reason to publish it.
+ *
+ * ## Every gate, on action and hook bodies (#37815)
+ *
+ * `installCtx` gates more than the writes, and a hook body runs in the same
+ * sandbox with the same `body.capabilities`. {@link SANDBOX_CAPABILITY_GATES}
+ * is the runner's census, token by token, pinned to the runner's source by
+ * this rule's test so a gate the runner adds or drops turns the pin red. Each
+ * gate is read the way the writes are (blanked source, the receiver itself or
+ * a local bound once to it):
+ *
+ *   - `api.read`: a read leaf on `ctx.api.object(…)`, and on a hook body
+ *     `ctx.title(FIELD)` with an argument (the related-record form; the action
+ *     face installs no `ctx.title`, and `ctx.title()` needs no token);
+ *   - `api.transaction`: `ctx.api.transaction(…)`;
+ *   - `log`: `ctx.log.debug|info|warn|error(…)`;
+ *   - `crypto.uuid`: `ctx.crypto.randomUUID(…)`;
+ *   - `email.send`: `ctx.email.send(…)`; `activity.append`:
+ *     `ctx.activity.append(…)`.
+ *
+ * Ids: an action body's missing `api.write` keeps its own id and words
+ * ({@link ACTION_BODY_WRITE_CAPABILITY_UNDECLARED}); every other token on an
+ * action body is {@link ACTION_BODY_CAPABILITY_UNDECLARED}; every token on a
+ * hook body is {@link HOOK_BODY_CAPABILITY_UNDECLARED}. One finding per body
+ * and token, since each token is its own grant.
+ *
+ * A hook body is never granted `email.send` (the hook's parse refuses the
+ * grant: a message cannot be taken back if the write that runs the hook rolls
+ * back), so a hook's `ctx.email.send` call is refused with the remedy that
+ * works: remove the call and send the mail from an action, a job or a flow.
+ *
+ * A hook `os build` / `os validate` lowered from an inline handler is
+ * reported at `hooks[i].handler`, the key the author wrote
+ * (`hookBodyFindingLocation`); its grant is the build's inference, so the hint
+ * names the body the author can write instead.
  */
 
 import { collectActionBodies } from './validate-action-body-writes.js';
+import { hookBodyFindingLocation } from './validate-hook-body-writes.js';
+import { recordsOf } from './object-graph.js';
 
 type AnyRec = Record<string, unknown>;
 
@@ -81,6 +118,56 @@ export interface ActionBodyCapabilityFinding {
   message: string;
   hint: string;
 }
+
+/** [#37815] A token other than `api.write` an action body calls without being granted. */
+export const ACTION_BODY_CAPABILITY_UNDECLARED = 'action-body-capability-undeclared';
+/** [#37815] Any token a hook body calls without being granted. */
+export const HOOK_BODY_CAPABILITY_UNDECLARED = 'hook-body-capability-undeclared';
+
+/** The read leaves the sandbox installs on `ctx.api.object(name)` behind `api.read` — `READ` in `installCtx`. */
+export const SANDBOX_API_READ_METHODS: readonly string[] = ['find', 'findOne', 'count', 'aggregate'];
+
+/** The levels the sandbox installs on `ctx.log` behind `log`. */
+export const SANDBOX_LOG_LEVELS: readonly string[] = ['debug', 'info', 'warn', 'error'];
+
+/** Which kinds of body a gate is installed on. */
+export type BodyKind = 'action' | 'hook';
+
+/**
+ * One capability gate of the sandbox: the token, the `ctx` member it sits on
+ * and how the gated call is spelled.
+ *
+ *   - `object-leaf`: `ctx.MEMBER.object(…).LEAF(…)`;
+ *   - `member-leaf`: `ctx.MEMBER.LEAF(…)`;
+ *   - `called-with-argument`: `ctx.MEMBER(ARG)`, gated only when an argument
+ *     is passed.
+ */
+export interface SandboxCapabilityGate {
+  token: string;
+  member: string;
+  shape: 'object-leaf' | 'member-leaf' | 'called-with-argument';
+  leaves: readonly string[];
+  /** The bodies the gated member is installed on. */
+  kinds: readonly BodyKind[];
+}
+
+/**
+ * Every capability gate `installCtx` (`packages/runtime/src/sandbox/
+ * quickjs-runner.ts`) puts on a body's `ctx`, in the runner's order. Pinned to
+ * the runner's source by this rule's test: the token set, the read and write
+ * leaves, the log levels and the two doors.
+ */
+export const SANDBOX_CAPABILITY_GATES: readonly SandboxCapabilityGate[] = [
+  { token: 'api.read', member: 'api', shape: 'object-leaf', leaves: SANDBOX_API_READ_METHODS, kinds: ['action', 'hook'] },
+  { token: 'api.write', member: 'api', shape: 'object-leaf', leaves: SANDBOX_API_WRITE_METHODS, kinds: ['action', 'hook'] },
+  { token: 'api.transaction', member: 'api', shape: 'member-leaf', leaves: ['transaction'], kinds: ['action', 'hook'] },
+  { token: 'log', member: 'log', shape: 'member-leaf', leaves: SANDBOX_LOG_LEVELS, kinds: ['action', 'hook'] },
+  { token: 'crypto.uuid', member: 'crypto', shape: 'member-leaf', leaves: ['randomUUID'], kinds: ['action', 'hook'] },
+  { token: 'email.send', member: 'email', shape: 'member-leaf', leaves: ['send'], kinds: ['action', 'hook'] },
+  { token: 'activity.append', member: 'activity', shape: 'member-leaf', leaves: ['append'], kinds: ['action', 'hook'] },
+  // `ctx.title` is built only where the host builds its seam: hook bodies.
+  { token: 'api.read', member: 'title', shape: 'called-with-argument', leaves: [], kinds: ['hook'] },
+];
 
 /** Blank string, template-literal and comment contents, keeping every offset. */
 export function maskBodySource(source: string): string {
@@ -118,9 +205,11 @@ export function maskBodySource(source: string): string {
 }
 
 const IDENT = String.raw`[A-Za-z_$][\w$]*`;
-const WRITE_ALT = [...SANDBOX_API_WRITE_METHODS].sort((a, b) => b.length - a.length).join('|');
-/** `.update(` / `?.insert(` — a write leaf called on what precedes it. */
-const WRITE_CALL = new RegExp(String.raw`^\s*\??\.\s*(${WRITE_ALT})(?![\w$])\s*\(`);
+
+/** The leaves as one alternation, longest first so `update` never shadows `updateMany`. */
+function leafAlternation(leaves: readonly string[]): string {
+  return [...leaves].sort((a, b) => b.length - a.length).join('|');
+}
 
 function escapeIdentifier(name: string): string {
   return name.replace(/\$/g, '\\$');
@@ -153,27 +242,30 @@ function boundOnce(masked: string, name: string, declarations: number): boolean 
 }
 
 /**
- * The write methods a body calls through `ctx.api` (see the header for the
- * three shapes), in first-seen order.
+ * The receivers that are `ctx.MEMBER`: the expression itself (`?.` allowed),
+ * a local bound once to it (`const api = ctx.api`) and a local destructured
+ * once from `ctx` (`const { api } = ctx`, `const { api: a } = ctx`).
  */
-export function bodyApiWriteCalls(source: string): string[] {
-  if (!/\bapi\b/.test(source)) return [];
-  const masked = maskBodySource(source);
-
-  // Receivers that are `ctx.api`: the expression itself, and locals bound to it.
-  const receivers: string[] = [String.raw`(?<![\w$.])ctx\s*\??\.\s*api(?![\w$])`];
-  for (const m of masked.matchAll(new RegExp(String.raw`\b(?:const|let|var)\s+(${IDENT})\s*=\s*ctx\s*\.\s*api(?![\w$])(?!\s*(?:\?|\.|\[|\())`, 'g'))) {
+function memberReceivers(masked: string, member: string): string[] {
+  const receivers: string[] = [String.raw`(?<![\w$.])ctx\s*\??\.\s*${member}(?![\w$])`];
+  for (const m of masked.matchAll(new RegExp(String.raw`\b(?:const|let|var)\s+(${IDENT})\s*=\s*ctx\s*\.\s*${member}(?![\w$])(?!\s*(?:\?|\.|\[|\())`, 'g'))) {
     if (boundOnce(masked, m[1], 1)) receivers.push(String.raw`(?<![\w$.])${escapeIdentifier(m[1])}(?![\w$])`);
   }
   for (const m of masked.matchAll(new RegExp(String.raw`\b(?:const|let|var)\s*\{([^}]*)\}\s*=\s*ctx(?![\w$])(?!\s*(?:\?|\.|\[|\())`, 'g'))) {
     for (const part of m[1].split(',')) {
-      const member = /^\s*api\s*(?::\s*([A-Za-z_$][\w$]*)\s*)?$/.exec(part);
-      if (!member) continue;
-      const local = member[1] ?? 'api';
+      const bound = new RegExp(String.raw`^\s*${member}\s*(?::\s*([A-Za-z_$][\w$]*)\s*)?$`).exec(part);
+      if (!bound) continue;
+      const local = bound[1] ?? member;
       if (boundOnce(masked, local, 0)) receivers.push(String.raw`(?<![\w$.])${escapeIdentifier(local)}(?![\w$])`);
     }
   }
+  return receivers;
+}
 
+/** The leaves called on `RECEIVER.object(…)`, directly or through a handle bound once to it. */
+function objectLeafCalls(masked: string, receivers: readonly string[], leaves: readonly string[]): string[] {
+  const alt = leafAlternation(leaves);
+  const chained = new RegExp(String.raw`^\s*\??\.\s*(${alt})(?![\w$])\s*\(`);
   const calls: string[] = [];
   const handles: string[] = [];
   for (const receiver of receivers) {
@@ -182,9 +274,9 @@ export function bodyApiWriteCalls(source: string): string[] {
       const open = (m.index ?? 0) + m[0].length - 1;
       const close = closeParen(masked, open);
       if (close < 0) continue;
-      const write = WRITE_CALL.exec(masked.slice(close));
-      if (write) {
-        calls.push(write[1]);
+      const leaf = chained.exec(masked.slice(close));
+      if (leaf) {
+        calls.push(leaf[1]);
         continue;
       }
       // `const repo = <receiver>.object(…)` with nothing chained after it.
@@ -194,31 +286,159 @@ export function bodyApiWriteCalls(source: string): string[] {
     }
   }
   for (const name of handles) {
-    const call = new RegExp(String.raw`(?<![\w$.])${escapeIdentifier(name)}\s*\??\.\s*(${WRITE_ALT})(?![\w$])\s*\(`, 'g');
+    const call = new RegExp(String.raw`(?<![\w$.])${escapeIdentifier(name)}\s*\??\.\s*(${alt})(?![\w$])\s*\(`, 'g');
     for (const m of masked.matchAll(call)) calls.push(m[1]);
   }
   return [...new Set(calls)];
 }
 
-/** Every L2 action body that calls a `ctx.api` write without granting `api.write`. */
-export function validateActionBodyCapabilities(stack: AnyRec): ActionBodyCapabilityFinding[] {
+/** The leaves called on a receiver itself: `RECEIVER.LEAF(…)`. */
+function memberLeafCalls(masked: string, receivers: readonly string[], leaves: readonly string[]): string[] {
+  const alt = leafAlternation(leaves);
+  const calls: string[] = [];
+  for (const receiver of receivers) {
+    for (const m of masked.matchAll(new RegExp(receiver + String.raw`\s*\??\.\s*(${alt})(?![\w$])\s*(?:\?\.\s*)?\(`, 'g'))) {
+      calls.push(m[1]);
+    }
+  }
+  return [...new Set(calls)];
+}
+
+/** Whether a receiver is called with an argument: `RECEIVER(ARG)`. */
+function calledWithArgument(masked: string, receivers: readonly string[]): boolean {
+  return receivers.some((receiver) => new RegExp(receiver + String.raw`\s*(?:\?\.\s*)?\(\s*[^)\s]`).test(masked));
+}
+
+/**
+ * The write methods a body calls through `ctx.api` (see the header for the
+ * three shapes), in first-seen order.
+ */
+export function bodyApiWriteCalls(source: string): string[] {
+  if (!/\bapi\b/.test(source)) return [];
+  const masked = maskBodySource(source);
+  return objectLeafCalls(masked, memberReceivers(masked, 'api'), SANDBOX_API_WRITE_METHODS);
+}
+
+/** The gated calls of one token that a body makes, spelled the way a message names them. */
+export interface GatedCalls {
+  token: string;
+  calls: string[];
+}
+
+/**
+ * Every gated call a body of `kind` makes, grouped by token in the order of
+ * {@link SANDBOX_CAPABILITY_GATES}, whether or not the body is granted it.
+ */
+export function bodyGatedCalls(source: string, kind: BodyKind): GatedCalls[] {
+  const gates = SANDBOX_CAPABILITY_GATES.filter((g) => g.kinds.includes(kind) && new RegExp(String.raw`\b${g.member}\b`).test(source));
+  if (gates.length === 0) return [];
+  const masked = maskBodySource(source);
+  const byToken = new Map<string, string[]>();
+  const receiversOf = new Map<string, string[]>();
+  for (const gate of gates) {
+    let receivers = receiversOf.get(gate.member);
+    if (!receivers) {
+      receivers = memberReceivers(masked, gate.member);
+      receiversOf.set(gate.member, receivers);
+    }
+    let calls: string[];
+    if (gate.shape === 'object-leaf') {
+      calls = objectLeafCalls(masked, receivers, gate.leaves).map((leaf) => `ctx.${gate.member}.object(…).${leaf}(…)`);
+    } else if (gate.shape === 'member-leaf') {
+      calls = memberLeafCalls(masked, receivers, gate.leaves).map((leaf) => `ctx.${gate.member}.${leaf}(…)`);
+    } else {
+      calls = calledWithArgument(masked, receivers) ? [`ctx.${gate.member}(FIELD)`] : [];
+    }
+    if (calls.length === 0) continue;
+    byToken.set(gate.token, [...(byToken.get(gate.token) ?? []), ...calls]);
+  }
+  return [...byToken].map(([token, calls]) => ({ token, calls }));
+}
+
+function isRecord(v: unknown): v is AnyRec {
+  return !!v && typeof v === 'object' && !Array.isArray(v);
+}
+
+/** The sandbox's answer to an ungranted call, and what is lost with it. */
+function refusalClause(token: string, kind: BodyKind): string {
+  const lost =
+    token === 'api.write' ? ', and nothing is written' : token === 'email.send' ? ', and no mail is sent' : '';
+  return `so the sandbox refuses the call (403 INSUFFICIENT_PRIVILEGES) every time the ${kind} reaches it${lost}.`;
+}
+
+/**
+ * Every L2 action body, and every L2 hook body, that calls a member the
+ * sandbox gates without granting itself the member's token (the header lists
+ * the gates and the ids). `ctx.loweredHookRefs` locates a hook the build
+ * lowered from an inline `handler` at `hooks[i].handler`.
+ */
+export function validateActionBodyCapabilities(
+  stack: AnyRec,
+  ctx?: { loweredHookRefs?: ReadonlySet<string> },
+): ActionBodyCapabilityFinding[] {
   const findings: ActionBodyCapabilityFinding[] = [];
   if (!stack || typeof stack !== 'object') return findings;
   for (const site of collectActionBodies(stack)) {
-    if (site.capabilities.includes('api.write')) continue;
-    const calls = bodyApiWriteCalls(site.source);
-    if (calls.length === 0) continue;
-    const listed = calls.map((c) => `${c}(…)`).join(', ');
-    findings.push({
-      severity: 'error',
-      rule: ACTION_BODY_WRITE_CAPABILITY_UNDECLARED,
-      where: `action "${site.name}" › body`,
-      path: site.path.replace(/\.source$/, '.capabilities'),
-      message:
-        `body calls ctx.api.object(…).${listed} but its capabilities do not grant 'api.write', so the sandbox ` +
-        'refuses the call (403 INSUFFICIENT_PRIVILEGES) every time the action reaches it, and nothing is written.',
-      hint: "Add 'api.write' to the action's body.capabilities, or remove the write.",
-    });
+    for (const { token, calls } of bodyGatedCalls(site.source, 'action')) {
+      if (site.capabilities.includes(token)) continue;
+      const path = site.path.replace(/\.source$/, '.capabilities');
+      const where = `action "${site.name}" › body`;
+      if (token === 'api.write') {
+        const listed = calls.map((c) => c.replace(/^ctx\.api\.object\(…\)\./, '')).join(', ');
+        findings.push({
+          severity: 'error',
+          rule: ACTION_BODY_WRITE_CAPABILITY_UNDECLARED,
+          where,
+          path,
+          message:
+            `body calls ctx.api.object(…).${listed} but its capabilities do not grant 'api.write', so the sandbox ` +
+            'refuses the call (403 INSUFFICIENT_PRIVILEGES) every time the action reaches it, and nothing is written.',
+          hint: "Add 'api.write' to the action's body.capabilities, or remove the write.",
+        });
+        continue;
+      }
+      findings.push({
+        severity: 'error',
+        rule: ACTION_BODY_CAPABILITY_UNDECLARED,
+        where,
+        path,
+        message: `body calls ${calls.join(', ')} but its capabilities do not grant '${token}', ${refusalClause(token, 'action')}`,
+        hint: `Add '${token}' to the action's body.capabilities, or remove the call.`,
+      });
+    }
   }
+  recordsOf(stack.hooks).forEach((hook, index) => {
+    const body = hook.body;
+    if (!isRecord(body) || body.language !== 'js') return;
+    const source = body.source;
+    if (typeof source !== 'string' || source.trim() === '') return;
+    const granted: readonly unknown[] = Array.isArray(body.capabilities) ? body.capabilities : [];
+    const name = typeof hook.name === 'string' && hook.name ? hook.name : `#${index}`;
+    const loc = hookBodyFindingLocation(hook, index, ctx);
+    const lowered = loc.path !== `hooks[${index}].body.source`;
+    for (const { token, calls } of bodyGatedCalls(source, 'hook')) {
+      if (granted.includes(token)) continue;
+      const listed = calls.join(', ');
+      const mail = token === 'email.send';
+      findings.push({
+        severity: 'error',
+        rule: HOOK_BODY_CAPABILITY_UNDECLARED,
+        where: `hook "${name}" › body`,
+        path: lowered ? loc.path : `hooks[${index}].body.capabilities`,
+        message:
+          (mail
+            ? `body calls ${listed}, and a hook body is never granted 'email.send' (a message cannot be taken back ` +
+              "if the write that runs the hook rolls back), so the sandbox refuses the call every time the hook reaches it, and no mail is sent."
+            : `body calls ${listed} but its capabilities do not grant '${token}', ${refusalClause(token, 'hook')}`) +
+          loc.messageSuffix,
+        hint: mail
+          ? 'Remove the ctx.email.send call, and send mail on a record change from an action, a job or a flow.'
+          : lowered
+            ? `The build grants a handler only the tokens it infers from the handler's calls, and it did not infer '${token}' ` +
+              `here: write the hook's body with '${token}' in body.capabilities instead of the handler, or remove the call.`
+            : `Add '${token}' to the hook's body.capabilities, or remove the call.`,
+      });
+    }
+  });
   return findings;
 }
