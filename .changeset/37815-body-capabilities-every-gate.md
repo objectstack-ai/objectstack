@@ -1,14 +1,16 @@
 ---
 '@objectstack/lint': minor
+'@objectstack/spec': patch
+'@objectstack/cli': patch
 ---
 
 feat(lint)!: a hook body's gated calls, and an action body's calls to every gate besides `api.write`, are refused at publish when the body is not granted the token
 
 Clause-②: no (narrowing)
 Metadata-protocol: narrowed
-Skills-docs: follow-up owed — skills/objectstack-ui/rules/actions.md, skills/objectstack-data/references/data-hooks.md (the two new ids and the tokens they judge; `skills/**` is outside this change)
+Skills-docs: follow-up owed — skills/objectstack-ui/rules/actions.md, skills/objectstack-data/references/data-hooks.md
 
-<!-- adr-0087: not-required (already-registered publish-refuses-seeds-and-actions-that-save-and-do-not-work) the entry for action bodies that publish and are refused by the sandbox at every call; its text names the api.write arm only, and no registered entry names a hook body -->
+<!-- adr-0087: registered hook-and-action-bodies-calling-an-ungranted-gate-refused -->
 
 **BREAKING** for the publish of an action, an object or a hook whose L2 body calls a member the QuickJS sandbox gates without that member's token in `body.capabilities`. Such a body saved and published before; the sandbox refused the call with `403 INSUFFICIENT_PRIVILEGES` every time the body reached it, so it never worked. It is refused now, at the runtime publish door and in `os validate` / `lint` / `compile` / `build`, with the token named. The schema is unchanged and stored metadata is not rewritten or refused at boot; the refusal comes at the next publish.
 
@@ -24,4 +26,6 @@ The gates are the sandbox runner's own, token by token, and the rule's list is p
 - Action body, other tokens (arm b). FROM: `body: { language: 'js', source: 'await ctx.api.transaction(async () => { … })', capabilities: ['api.write'] }` saved and threw at every run. TO: declare the token, `capabilities: ['api.write', 'api.transaction']` (likewise `log`, `crypto.uuid`, `email.send`, `activity.append`, `api.read` for the call the finding names).
 - Hook body calling `ctx.email.send(…)`. FROM: saved and threw at every run. TO: remove the call and send the mail from an action, a job or a flow.
 
-`os explain hook-body-capability-undeclared` and `os explain action-body-capability-undeclared` carry an entry for each. No export of the package changes.
+`os build` now infers `api.transaction` for a handler that calls `ctx.api.transaction(…)` (directly or through an alias of `ctx.api`). Before, such a handler was lowered without the grant and the sandbox refused the transaction at every run.
+
+`os explain hook-body-capability-undeclared` and `os explain action-body-capability-undeclared` carry an entry for each. `@objectstack/lint` exports the two rule id constants, `ACTION_BODY_CAPABILITY_UNDECLARED` and `HOOK_BODY_CAPABILITY_UNDECLARED`. `@objectstack/spec` adds only the upgrade-guide entry `hook-and-action-bodies-calling-an-ungranted-gate-refused`.

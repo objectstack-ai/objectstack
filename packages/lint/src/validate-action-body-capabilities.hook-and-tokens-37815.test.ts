@@ -147,11 +147,13 @@ describe('arm (a): a hook body is judged like an action body (#37815)', () => {
   });
 
   it('a hook the build lowered from a handler is reported at handler, with the remedy the author can write', () => {
-    const lowered = { ...hook("await ctx.api.transaction(async () => {});", ['api.write']), handler: 'cb_stamp_fn' };
+    // A read through a bound handle: a shape the build's inference does not read.
+    const source = "const repo = ctx.api.object('cb_ticket');\nreturn repo.findOne({});";
+    const lowered = { ...hook(source, []), handler: 'cb_stamp_fn' };
     const fs = validateActionBodyCapabilities({ hooks: [lowered] }, { loweredHookRefs: new Set(['cb_stamp_fn']) });
     expect(fs.map((f) => [f.rule, f.path])).toEqual([[HOOK_BODY_CAPABILITY_UNDECLARED, 'hooks[0].handler']]);
     expect(fs[0].message).toContain('lowered from the inline handler');
-    expect(fs[0].hint).toContain("write the hook's body with 'api.transaction'");
+    expect(fs[0].hint).toContain("write the hook's body with 'api.read'");
   });
 
   it('a hook body’s ctx.email.send is refused with the remedy that works: no grant can fix it', () => {

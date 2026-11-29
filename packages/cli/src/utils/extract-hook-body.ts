@@ -505,7 +505,7 @@ const FORBIDDEN_PATTERNS: Array<{ rx: RegExp; reason: string; face?: LoweringFac
   },
 ];
 
-const CAPABILITY_PATTERNS: Array<{ rx: RegExp; cap: 'api.read' | 'api.write' | 'crypto.uuid' | 'log' | 'email.send' | 'activity.append' }> = [
+const CAPABILITY_PATTERNS: Array<{ rx: RegExp; cap: 'api.read' | 'api.write' | 'api.transaction' | 'crypto.uuid' | 'log' | 'email.send' | 'activity.append' }> = [
   // Match `ctx.api.object(...)` directly OR a local alias like
   // `const api = ctx.api;` then `api.object(...)`. We accept any
   // identifier (or chain) ending in `.object(...)` followed by a known
@@ -523,6 +523,12 @@ const CAPABILITY_PATTERNS: Array<{ rx: RegExp; cap: 'api.read' | 'api.write' | '
   // capability from a call that always threw is what let `os build` bless a
   // dead body — the inference was the amplifier, not the safety net.
   { rx: /ctx\.log\.(?:info|warn|error|debug)\b/, cap: 'log' },
+  // [#37815] `ctx.api.transaction(fn)`, the body's transaction route, behind
+  // `api.transaction`. Receiver-loose like the `.object(…)` patterns: an alias
+  // of `ctx.api` or a rebound context reaches it as `api.transaction(…)`. With
+  // no pattern a handler calling it lowered without the grant, and the sandbox
+  // refused the transaction at every run.
+  { rx: /\.\s*transaction\s*(?:\?\.\s*)?\(/, cap: 'api.transaction' },
   // [#11293] `ctx.title(field)` — the RELATED-record form, and only that form.
   // `ctx.title()` resolves this record's title (formula included) from the
   // state the hook is already firing on — no read over its own columns, and
@@ -609,7 +615,7 @@ export interface ExtractedBody {
    * is retired (see this file's header). An author whose needs differ from what
    * inference derives writes `body.capabilities` on the hook instead.
    */
-  capabilities: Array<'api.read' | 'api.write' | 'crypto.uuid' | 'log' | 'email.send' | 'activity.append'>;
+  capabilities: Array<'api.read' | 'api.write' | 'api.transaction' | 'crypto.uuid' | 'log' | 'email.send' | 'activity.append'>;
   /** True when source is a single expression (arrow with implicit return). */
   isExpression: boolean;
 }
