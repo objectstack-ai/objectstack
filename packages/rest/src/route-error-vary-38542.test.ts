@@ -35,6 +35,10 @@ import { describe, it, expect, vi } from 'vitest';
 import { LOCALIZED_ANSWER_VARY } from '@objectstack/types';
 import { recordNotFoundError } from '@objectstack/core';
 import { OWNER_FIELD_DEF } from '@objectstack/spec/data';
+import { assertEngineUpdateDispatch } from '@objectstack/metadata-core';
+// The first load of the engine is paid at collection, not inside a test's clock:
+// the server under test reaches it through dynamic imports.
+import '@objectstack/objectql';
 import { RestServer } from './rest-server';
 
 const OBJECT = 'ticket_38542';
@@ -194,9 +198,14 @@ describe('[#38542] the sinks that word a refused row through the exit', () => {
     const engine = {
       getConfigs: () => ({ ticket: { name: 'ticket', fields: { owner_id: { type: 'lookup', reference: 'sys_user' } } } }),
       count: async () => rows.length,
-      find: async (o: string, q: any) => (o === 'sys_user' ? users : rows)
-        .filter((r: any) => Object.entries(q.where).every(([k, v]) => r[k] === v)),
-      update: vi.fn(async () => { throw refusalWithSentence(); }),
+      find: async (o: string, q: any) => {
+        const matched = (o === 'sys_user' ? users : rows).filter((r: any) => Object.entries(q.where ?? {}).every(([k, v]) => {
+          if (k.startsWith('$')) throw new Error(`fake engine: the ${k} combinator is not implemented`);
+          return r[k] === v;
+        }));
+        return typeof q?.limit === 'number' ? matched.slice(0, q.limit) : matched;
+      },
+      update: vi.fn(async (_object: string, data: any, options: any) => { assertEngineUpdateDispatch(data, options); throw refusalWithSentence(); }),
     };
     const rest = engineServer(engine, { userId: 'u_admin', tenantId: 'org_1' });
     const res = makeHeaderRes();
@@ -218,9 +227,14 @@ describe('[#38542] the sinks that word a refused row through the exit', () => {
       registry: { isObjectPackageDisabled: () => false },
       getConfigs: () => schemas,
       count: async (o: string) => tableOf(o).length,
-      find: async (o: string, q: any) => tableOf(o).filter((r: any) => Object.entries(q.where ?? {}).every(([k, v]) =>
-        v !== null && typeof v === 'object' && Array.isArray((v as any).$in) ? (v as any).$in.includes(r[k]) : r[k] === v)),
-      update: vi.fn(async () => { throw refusalWithSentence(); }),
+      find: async (o: string, q: any) => {
+        const matched = tableOf(o).filter((r: any) => Object.entries(q.where ?? {}).every(([k, v]) => {
+          if (k.startsWith('$')) throw new Error(`fake engine: the ${k} combinator is not implemented`);
+          return v !== null && typeof v === 'object' && Array.isArray((v as any).$in) ? (v as any).$in.includes(r[k]) : r[k] === v;
+        }));
+        return typeof q?.limit === 'number' ? matched.slice(0, q.limit) : matched;
+      },
+      update: vi.fn(async (_object: string, data: any, options: any) => { assertEngineUpdateDispatch(data, options); throw refusalWithSentence(); }),
     };
     const rest = engineServer(engine, { userId: 'u_manager', tenantId: 'org_1' });
     const res = makeHeaderRes();
