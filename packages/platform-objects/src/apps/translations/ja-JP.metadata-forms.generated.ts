@@ -3553,6 +3553,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "フィルターフィールド",
         helpText: "各パッセージの横に保持されるフィールドで、検索でこれらによる絞り込みができます（例：ステータスや所有者）。それぞれ、あなたがクエリできるフィールドである必要があります。"
       },
+      "source.documentBy": {
+        label: "Document unit",
+        helpText: "Optional. The field that links each record to the parent record it is a part of (a clause to its policy): a lookup or master-detail field, single-valued, also listed in Filter fields. A record-level search then answers one hit per parent instead of one per record; a record with no parent is its own hit. The index is unchanged and nothing is rebuilt."
+      },
       "source.where": {
         label: "インデックス化するレコード",
         helpText: "オブジェクトに対する ObjectQL フィルター。例：{\"status\": {\"$ne\": \"done\"}}。一致するレコードだけがインデックス化されます。空欄：すべてのレコード。"
