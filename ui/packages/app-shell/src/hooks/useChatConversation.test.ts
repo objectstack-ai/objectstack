@@ -320,3 +320,21 @@ describe('aiMessageRowsToServerMessages — flat share rows → ModelMessage sha
     ]);
   });
 });
+
+describe('toUIMessages — the turn the server stamped (objectstack#31865)', () => {
+  it('carries each row\'s turnId, null included, and adds none to a row without one', () => {
+    const out = toUIMessages([
+      { id: 'row-1', role: 'user', content: 'How many open deals?', turnId: 'turn-9' },
+      { id: 'row-2', role: 'assistant', content: 'There are 12 open deals.', turnId: 'turn-9' },
+      { id: 'row-3', role: 'assistant', content: 'Stored with no turn.', turnId: null },
+      { id: 'row-4', role: 'assistant', content: 'Written before turns existed.' },
+    ]);
+    expect(out.map((m) => [m.id, m.turnId])).toEqual([
+      ['row-1', 'turn-9'],
+      ['row-2', 'turn-9'],
+      ['row-3', null],
+      ['row-4', undefined],
+    ]);
+    expect('turnId' in out[3]).toBe(false);
+  });
+});

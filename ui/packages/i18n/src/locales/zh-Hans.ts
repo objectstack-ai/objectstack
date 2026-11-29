@@ -4878,6 +4878,19 @@ const zh = {
     recordCitations: {
       title: '引自记录',
     },
+    // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
+    answerFeedback: {
+      groupLabel: '评价这条回答',
+      rateUp: '回答有帮助',
+      rateDown: '回答没有帮助',
+      consent: '点踩会把这个问题和你的备注分享给你所在组织的管理员',
+      noteLabel: '备注（可选）',
+      notePlaceholder: '添加备注（可选）',
+      send: '发送',
+      cancel: '取消',
+      remove: '移除评价',
+      saveFailed: '评价未能保存，请重试。',
+    },
     // The drafts an ask turn saved, with their verdicts and Studio review links.
     draftReview: {
       title: '本轮保存的草稿',
