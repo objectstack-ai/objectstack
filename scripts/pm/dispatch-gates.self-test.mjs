@@ -5710,16 +5710,32 @@ export function selfTest({ tier = 'full' } = {}) {
     'chart-aggregate-value-set': 'pnpm --dir ui exec vitest run packages/plugin-dashboard/src/__tests__/pivot-aggregation-spec-parity.test.tsx',
     'notification-position-value-set': 'pnpm --dir ui exec vitest run packages/components/src/__tests__/toaster-position-spec-parity.test.tsx',
     'notification-hook-value-set': 'pnpm --dir ui exec vitest run packages/react/src/hooks/__tests__/animation-notification-spec-parity.test.tsx',
+    // The value-set census (measured by run): the holders a value added reds, beyond the ones rowed above.
+    'field-type-string-width-value-set': 'pnpm --filter @objectstack/cli exec vitest run src/commands/generate-string-family-width.pin.test.ts',
+    'chart-aggregate-lint-value-set': 'pnpm --filter @objectstack/lint exec vitest run src/validate-react-page-props.test.ts',
+    'field-type-blank-arm-value-set': 'pnpm --filter @objectstack/objectql exec vitest run src/validation/record-validator.single-value-blank.test.ts',
+    'field-type-audit-chain-value-set': 'pnpm --filter @objectstack/plugin-audit exec vitest run src/audit-seal/audit-seal-chain-field-34164.test.ts',
+    'field-type-audit-rules-value-set': 'pnpm --filter @objectstack/plugin-audit exec vitest run src/audit-seal/audit-seal-rules.test.ts',
+    'field-type-aggregate-refusal-value-set': 'pnpm --filter @objectstack/service-analytics exec vitest run src/__tests__/aggregate-nontemporal-measure-refusal.test.ts',
+    'chart-type-declared-families-value-set': 'pnpm --dir ui exec vitest run packages/plugin-charts/src/__tests__/object-chart-declared-families-11513.test.tsx',
+    'chart-type-routing-value-set': 'pnpm --dir ui exec vitest run packages/plugin-charts/src/__tests__/object-chart-spectype-routing-11520.test.tsx',
+    'field-type-inline-edit-value-set': 'pnpm --dir ui exec vitest run packages/plugin-detail/src/__tests__/inlineEditTypeCoverage.test.tsx',
+    'notification-surfaces-value-set': 'pnpm --dir ui exec vitest run packages/components/src/notifications/__tests__/notification-surfaces.test.tsx',
+    'chart-type-widget-picker-value-set': 'pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/previews/AddWidgetPicker.oneRegistry-26745.test.tsx',
   });
   // The pins outside the metadata types' nesting, and the enum value sets, by the package their test runs in.
   const KS_CORE_PKG = Object.freeze({
     'template-manifest-key-set': 'cli', 'email-config-key-set': 'plugin-email', 'clone-flow-request-key-set': 'runtime', 'engine-option-key-set': 'objectql',
     'explain-verb-rows-value-set': 'plugin-security', 'explain-verb-class-value-set': 'plugin-security', 'explain-door-value-set': 'plugin-security',
     'field-type-measure-value-set': 'service-analytics', 'field-type-vocabulary-value-set': 'cli',
+    'field-type-string-width-value-set': 'cli', 'chart-aggregate-lint-value-set': 'lint', 'field-type-blank-arm-value-set': 'objectql',
+    'field-type-audit-chain-value-set': 'plugin-audit', 'field-type-audit-rules-value-set': 'plugin-audit', 'field-type-aggregate-refusal-value-set': 'service-analytics',
   });
   const KS_NEW_UI = Object.freeze(['registry-inputs-key-set', 'nav-doc-arm-key-set', 'nav-target-key-set', 'translation-groups-key-set', 'bulk-operation-value-set', 'column-summary-value-set',
     'column-summary-symbol-value-set', 'field-type-value-set', 'chart-type-dispatch-value-set', 'chart-type-renderer-value-set', 'chart-type-families-value-set',
-    'report-chart-value-set', 'chart-aggregate-value-set', 'notification-position-value-set', 'notification-hook-value-set']);
+    'report-chart-value-set', 'chart-aggregate-value-set', 'notification-position-value-set', 'notification-hook-value-set',
+    'chart-type-declared-families-value-set', 'chart-type-routing-value-set', 'field-type-inline-edit-value-set', 'notification-surfaces-value-set',
+    'chart-type-widget-picker-value-set']);
   const KS_JOB = Object.freeze({
     'field-schema-key-set': 'Test Core', 'object-reference-key-set': 'Test Core', 'served-type-key-set': 'Test Core', 'report-inspector-key-set': 'Test UI',
     'served-row-key-set': 'Test Core', 'dashboard-widget-options-key-set': 'Test UI', 'datasource-pool-key-set': 'Test Core',
@@ -5732,7 +5748,7 @@ export function selfTest({ tier = 'full' } = {}) {
   const ksRows = CHANGE_KIND_ROWS.filter((r) => r.gates.some((g) => KS_NAMES.includes(g.name)));
   t('⭐ the pins table and the rows agree: one row per pin, named by the pin\'s key, each carrying exactly its one test, bound to its CI job',
     JSON.stringify(Object.keys(SERVED_KEY_SET_PINS)) === JSON.stringify(Object.keys(KS_GATES))
-      && ksRows.length === 34 && ksEntry.length === 34
+      && ksRows.length === 45 && ksEntry.length === 45
       && ksRows.every((r) => r.gates.length === 1 && KS_GATES[r.matches] === r.gates[0].name && KS_JOB[r.matches] === r.gates[0].ciJob));
   t('…and no pin names a type or a nested schema the reader has no row for (the load-time refusal\'s input is empty)', servedKeySetPinGaps().length === 0);
   t('CONTROL: a pin naming an undeclared type IS a gap, by pin and type',
@@ -5778,6 +5794,12 @@ export function selfTest({ tier = 'full' } = {}) {
       && SERVED_KEY_SET_PINS['notification-position-value-set'].schemas.join() === 'NotificationPositionSchema'
       && SERVED_KEY_SET_PINS['notification-hook-value-set'].schemas.join() === 'NotificationTypeSchema,NotificationPositionSchema'
       && [...Object.keys(KS_CORE_PKG), ...KS_NEW_UI].every((k) => SERVED_KEY_SET_PINS[k].types.length === 0));
+  t('…and the census holders: five FieldType holders, two ChartTypeSchema pins and the picker, the lint aggregate list, the notification surfaces table',
+    ['field-type-string-width-value-set', 'field-type-blank-arm-value-set', 'field-type-audit-chain-value-set', 'field-type-audit-rules-value-set', 'field-type-aggregate-refusal-value-set',
+      'field-type-inline-edit-value-set'].every((k) => SERVED_KEY_SET_PINS[k].schemas.join() === 'FieldType')
+      && ['chart-type-declared-families-value-set', 'chart-type-routing-value-set', 'chart-type-widget-picker-value-set'].every((k) => SERVED_KEY_SET_PINS[k].schemas.join() === 'ChartTypeSchema')
+      && SERVED_KEY_SET_PINS['chart-aggregate-lint-value-set'].schemas.join() === 'ChartAggregateFunctionSchema'
+      && SERVED_KEY_SET_PINS['notification-surfaces-value-set'].schemas.join() === 'NotificationTypeSchema');
   // The member reader, pure.
   const olm = (src) => objectLiteralMembers(src, src.indexOf('{'));
   t('the member reader reads names, quoted keys, methods, shorthands and spreads at its own depth',
@@ -6092,7 +6114,7 @@ export function selfTest({ tier = 'full' } = {}) {
     'TemplateManifestSchema', 'EmailServiceConfigSchema', 'CloneFlowRequestSchema', 'BaseEngineOptionsSchema', 'ExplainOperationSchema', 'ColumnSummarySchema',
     'ListViewPageProps', 'DocNavItemSchema', 'BulkActionOperationSchema', 'NotificationPositionSchema', 'appTranslationDataShape'].map((n) => ksRow(n).path)];
   const ksLines = changeKindLines(ksPaths, ksResolved, ksBound);
-  t('a key or value added in each declaring file renders all thirty-four pins runnably, anchored on the delimiter', KS_NAMES.every((n) => ksLines.some((l) => l.includes(`- ${n}   —`))));
+  t('a key or value added in each declaring file renders all forty-five pins runnably, anchored on the delimiter', KS_NAMES.every((n) => ksLines.some((l) => l.includes(`- ${n}   —`))));
   t('…each line states its build prerequisite as measured: none for driver-sql, the closure build for the four that read the spec dist, the job\'s seven-package build for the five ui tests',
     ksLines.some((l) => l.includes(KS_GATES['field-schema-key-set']) && /needs NO build/.test(l))
       && ksLines.some((l) => l.includes(KS_GATES['object-reference-key-set']) && l.includes("pnpm --filter '@objectstack/metadata-core^...' build"))
@@ -6100,19 +6122,19 @@ export function selfTest({ tier = 'full' } = {}) {
       && ksLines.some((l) => l.includes(KS_GATES['served-row-key-set']) && l.includes("pnpm --filter '@objectstack/metadata-protocol^...' build"))
       && ksLines.some((l) => l.includes(KS_GATES['datasource-pool-key-set']) && l.includes("pnpm --filter '@objectstack/service-datasource^...' build"))
       && ['report-inspector-key-set', 'dashboard-widget-options-key-set', 'chart-axis-key-set', 'chart-axis-presentation-key-set', 'index-console-key-set'].every((k) => ksLines.some((l) => l.includes(KS_GATES[k]) && /seven @objectstack packages/.test(l) && l.includes('--filter=@objectstack/sdui-parser...'))));
-  t('…and the new pins state theirs: the package closure build for the nine package tests, the job\'s seven-package build for the fifteen ui tests',
+  t('…and the new pins state theirs: the package closure build for the fifteen package tests, the job\'s seven-package build for the twenty ui tests',
     Object.entries(KS_CORE_PKG).every(([k, pkg]) => ksLines.some((l) => l.includes(KS_GATES[k]) && l.includes(`pnpm --filter '@objectstack/${pkg}^...' build`)))
       && KS_NEW_UI.every((k) => ksLines.some((l) => l.includes(KS_GATES[k]) && /seven @objectstack packages/.test(l) && l.includes('--filter=@objectstack/sdui-parser...'))));
-  t('…and carries no tracker number in the text a dev is shown', ksLines.length === 68 && ksLines.every((l) => !/#\d{4,5}\b/.test(l)));
+  t('…and carries no tracker number in the text a dev is shown', ksLines.length === 90 && ksLines.every((l) => !/#\d{4,5}\b/.test(l)));
   const ksDerived = commandsFor({ kindGroups: changeKindGates(ksPaths, ksResolved, ksBound) });
-  t('the runnable union carries all thirty-four', KS_NAMES.every((n) => ksDerived.includes(n)));
+  t('the runnable union carries all forty-five', KS_NAMES.every((n) => ksDerived.includes(n)));
   t('CONTROL: a describe-only edit renders none of them',
     changeKindLines([FK_PATH], ksResolved, ksEntry.map((k) => ({ ...k, matches: (p) => changesServedKeySet(p, PIN[ksRows.find((r) => r.kind === k.kind).matches], fkIo(FK_EDITS['a describe() reworded'][0], FK_BASE)) }))).length === 0);
   for (const gate of KS_NAMES) {
     const without = runReconciliation({ derived: ksDerived, record: parseRunRecord(ksDerived.filter((c) => c !== gate).map((c) => `${c} :: exit 0`).join('\n')) });
     t(`⭐ a run record carrying every derived command BUT ${gate.split(' ')[2]}'s pin is NOT ok, and names it unrun`, !without.ok && without.unrun.some((u) => u.command === gate));
   }
-  t('CONTROL: the same record WITH all thirty-four is ok', runReconciliation({ derived: ksDerived, record: parseRunRecord(ksDerived.map((c) => `${c} :: exit 0`).join('\n')) }).ok);
+  t('CONTROL: the same record WITH all forty-five is ok', runReconciliation({ derived: ksDerived, record: parseRunRecord(ksDerived.map((c) => `${c} :: exit 0`).join('\n')) }).ok);
   const ksStale = changeKindLines(ksPaths, () => null, ksBound);
   t('an unresolvable binding renders each pin STALE, naming the job and what it lost (the file for a Test Core subset, the runner for the ui one)',
     ksEntry.every((k) => k.gates.every((g) => ksStale.filter((l) => l.includes(`⚠ ${g.name}: STALE`) && l.includes(`job named '${g.ciJob}…'`)
@@ -6270,9 +6292,20 @@ export function selfTest({ tier = 'full' } = {}) {
     'report-chart-value-set': /enumOptions\(ChartTypeSchema\)[\s\S]*enumOptions\(ReportType\)[\s\S]*specChartTypes\.filter\(\(name\) => planReportChart\(name\)\.kind === 'unsupported'\)[\s\S]*specReportTypes\.map\(\(name\) => \[name, resolveReportPresentation\(name\)\]\)/,
     'chart-aggregate-value-set': /enumOptions\(ChartAggregateFunctionSchema\)[\s\S]*specNames\.filter\(\(name\) => !PIVOT_AGGREGATIONS\.has\(name\)\)/,
     'notification-position-value-set': /enumOptions\(NotificationPositionSchema\)[\s\S]*specNames\.filter\(\(name\) => !\(name in TOASTER_POSITIONS\)\)/,
+    'field-type-string-width-value-set': /const REAL_FIELD_TYPES: ReadonlySet<string> = new Set\(FieldType\.options\)[\s\S]*\[\.\.\.REAL_FIELD_TYPES\]\.filter\(\(t\) => !cased\.has\(t\)/,
+    'chart-aggregate-lint-value-set': /expect\(\[\.\.\.ChartAggregateFunctionSchema\.options\]\)\.toEqual\(\[\.\.\.FUNCTIONS\]\)/,
+    'field-type-blank-arm-value-set': /const nullOnlyUntyped = FieldType\.options\.filter\([\s\S]*expect\(classes, `\$\{t\}: exactly one storage class`\)\.toHaveLength\(1\)/,
+    'field-type-audit-chain-value-set': /it\.each\(FieldType\.options\.filter\(\(t\) => AUDIT_SEAL_TYPE_RULES\[t\] !== null\)\)/,
+    'field-type-audit-rules-value-set': /expect\(Object\.keys\(AUDIT_SEAL_TYPE_RULES\)\.sort\(\)\)\.toEqual\(\[\.\.\.FieldType\.options\]\.sort\(\)\)/,
+    'field-type-aggregate-refusal-value-set': /for \(const ft of FieldType\.options\) \{[\s\S]*isAggregateCompatibleWithFieldType\(a, ft\)[\s\S]*expect\(refusedByTable\)\.toBe\(\d+\)/,
+    'chart-type-declared-families-value-set': /const SPEC_FAMILIES: string\[\] = enumOptions\(ChartTypeSchema\)[\s\S]*it\.each\(SPEC_FAMILIES\.map\(/,
+    'chart-type-routing-value-set': /const SPEC_FAMILIES: string\[\] = enumOptions\(ChartTypeSchema\)[\s\S]*for \(const family of SPEC_FAMILIES\) expect\(routedForm\(family\), family\)\.not\.toBe\('advanced-chart-unknown-type'\)/,
+    'field-type-inline-edit-value-set': /const specTypes: string\[\] = enumOptions\(FieldType\)[\s\S]*expect\(undecided\)\.toEqual\(\[\]\)/,
+    'notification-surfaces-value-set': /enumOptions\(NotificationTypeSchema\)[\s\S]*expect\(\[\.\.\.spec\]\.sort\(\)\)\.toEqual\(Object\.keys\(NOTIFICATION_PRESENTATIONS\)\.sort\(\)\)/,
+    'chart-type-widget-picker-value-set': /const specTypes: string\[\] = enumOptions\(ChartTypeSchema\)[\s\S]*expect\(\(await addMenuTypes\(\)\)\.sort\(\)\)\.toEqual\(\[\.\.\.specTypes\]\.sort\(\)\)/,
     'notification-hook-value-set': /specNames\.filter\(\(name\) => !implemented\.has\(name\)\)[\s\S]*assertParity\(enumOptions\(NotificationTypeSchema\)[\s\S]*assertParity\(enumOptions\(NotificationPositionSchema\)/,
   });
-  t('the live-spelling table covers exactly the twenty-four pins outside the metadata types\' nesting', JSON.stringify(Object.keys(KS_LIVE_SPELLINGS).sort()) === JSON.stringify([...Object.keys(KS_CORE_PKG), ...KS_NEW_UI].sort()));
+  t('the live-spelling table covers exactly the thirty-five pins outside the metadata types\' nesting', JSON.stringify(Object.keys(KS_LIVE_SPELLINGS).sort()) === JSON.stringify([...Object.keys(KS_CORE_PKG), ...KS_NEW_UI].sort()));
   for (const [k, spelling] of Object.entries(KS_LIVE_SPELLINGS)) {
     t(`⭐ LIVE: ${k}'s test still reads its schema from the spec, and every schema the pin holds reads a non-empty set`, spelling.test(ksPinText(k)) && PIN[k].schemas.every((n) => liveSet(n).length > 0));
   }
