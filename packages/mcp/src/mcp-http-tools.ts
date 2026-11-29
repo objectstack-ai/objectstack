@@ -3873,11 +3873,10 @@ export function registerCurrentUserTool(
     GET_CURRENT_USER_TOOL_NAME,
     {
       description:
-        'Who is signed in on this connection: your user id and name, your active organization, and your primary '
-        + 'business unit followed by each parent unit up to the top (businessUnits; kind says which is the company). '
-        + 'Read with your own permissions: a unit you may not read is left out, and businessUnitNote says where the '
-        + 'chain stops or why there is none. Call it before answering a question that depends on who is asking '
-        + '(whose company or unit, "my" records) instead of asking the user.',
+        'Who is signed in here: your user id and name, active organization, and primary business unit then each '
+        + 'parent up to the top (businessUnits). Read with your own permissions: a unit you may not read is left '
+        + 'out, and businessUnitNote says why the chain stops. Call it instead of asking the user who they are or '
+        + 'which company or unit they are in.',
       inputSchema: strictToolInput({ surface: `this ${GET_CURRENT_USER_TOOL_NAME} call` }, {}),
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
