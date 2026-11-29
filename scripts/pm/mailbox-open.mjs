@@ -55,6 +55,15 @@
  * lane may be named `triage`, `director`, `security`, `l2-review`, `review`, `qa`, `eval`, `queue`, `repo-…` or `epic-…` — `seatKey`
  * refuses one — which keeps the slug one-to-one.
  *
+ * `LANE@ACCOUNT` is the second accepted spelling (ruling record 7249169754; the
+ * grammar's banner is `check-half-states.mjs`'s): a seat named by the account
+ * that holds it, `repo:objectstack@os-bill`. Its key keeps that spelling,
+ * lower-cased, and is its own seat: never the numbered seat its account sits,
+ * and never another account's. Its slug is the lane's, `_`, the account, then
+ * `-0` (`repo-objectstack_os-bill-0`): a login carries no `_`, so the last one
+ * splits lane from account, and no numbered slug ends in `-0`. Such a seat's
+ * mailbox opens only under its own `--login`.
+ *
  * ## What it does, in order (open)
  *
  *   ① READ the open pulls and REFUSE (exit 4) when one already carries
@@ -214,7 +223,7 @@ export const L2_REVIEW_LANE_WORDS = Object.freeze([L2_REVIEW_LANE, 'review']);
 export const isL2ReviewLane = (lane) => L2_REVIEW_LANE_WORDS.includes(String(lane ?? '').trim().toLowerCase());
 /** The epic lane's kind: `epic:#<parent>` names the `pm:epic` parent card's number, never a word (`epic:#27293#1`). */
 export const SEAT_EPIC_KIND = 'epic';
-const SEAT_SHAPE = new RegExp(`^((?:${SEAT_LANE_KINDS.join('|')}):[a-z0-9._-]+|${SEAT_EPIC_KIND}:#[1-9][0-9]*|${SEAT_BARE_LANES.join('|')})(?:#([1-9][0-9]*))?$`);
+const SEAT_SHAPE = new RegExp(`^((?:${SEAT_LANE_KINDS.join('|')}):[a-z0-9._-]+|${SEAT_EPIC_KIND}:#[1-9][0-9]*|${SEAT_BARE_LANES.join('|')})(?:#([1-9][0-9]*)|@(${LOGIN_SHAPE.source.slice(1, -1).replace(/A-Z/g, '')}))?$`);
 // What a `domain:` lane may NOT be named, so the slug stays one-to-one (header): a bare lane word (`domain:triage`
 // would slug to `triage-1`, the triage seat's), or another kind's name with its colon turned into the hyphen the slug
 // uses (`domain:repo-cloud` would slug to `repo-cloud-1`, `repo:cloud#1`'s; `domain:epic-12` to `epic-12-1`, `epic:#12#1`'s).
@@ -229,14 +238,17 @@ const LEGACY_OWNER_LINE = /^(?:To|Mailbox-of):[ \t]*(\S+)$/;
  * number always spelled (`triage` → `triage#1`); `slug` is the key as one ref segment (header). A `domain:` lane
  * named after a reserved lane word (`domain:triage`, `domain:repo-cloud`) is not a seat either: its slug would be
  * another seat's, and the header's one-to-one promise is kept here, not assumed. This is the fleet's ONE seat
- * grammar — the mailbox `To:` line and the doorbell keys' `LANE#N` fields read with it, never a second shape. Pure.
+ * grammar — the mailbox `To:` line and the doorbell keys' `LANE#N` fields read with it, never a second shape. A
+ * seat spelled `LANE@ACCOUNT` (header) reads `{ key, slug, account }`, the account lower-cased. Pure.
  */
 export function seatKey(text) {
   const m = SEAT_SHAPE.exec(String(text ?? '').trim().toLowerCase());
   if (!m) return null;
   if (m[1].startsWith('domain:') && RESERVED_DOMAIN_LANE.test(m[1].slice('domain:'.length))) return null;
+  const lane = m[1].replace(/^domain:/, '').replace(/:#?/g, '-');
+  if (m[3] !== undefined) return { key: `${m[1]}@${m[3]}`, slug: `${lane}_${m[3]}-0`, account: m[3] };
   const n = m[2] ?? '1';
-  return { key: `${m[1]}#${n}`, slug: `${m[1].replace(/^domain:/, '').replace(/:#?/g, '-')}-${n}` };
+  return { key: `${m[1]}#${n}`, slug: `${lane}-${n}` };
 }
 
 /** `mailbox/<login>/<seat-slug>`; `seat` is a `seatKey` reading. */
@@ -286,6 +298,7 @@ export function parseArgs(argv) {
     else if (!seat) opts.errors.push(`--seat ${JSON.stringify(opts.seat)} is not a seat — spell it LANE#N, e.g. domain:ui#4 or epic:#27293#1`);
     if (!opts.login) opts.errors.push('--login <login> is required to open a mailbox');
     else if (!LOGIN_SHAPE.test(opts.login)) opts.errors.push(`--login ${JSON.stringify(opts.login)} is not a GitHub login`);
+    else if (seat?.account !== undefined && seat.account !== opts.login.toLowerCase()) opts.errors.push(`--seat ${JSON.stringify(opts.seat)} is named by another account than --login ${JSON.stringify(opts.login)} — a seat named by an account opens under that account only`);
     else if (seat && opts.head === null && !BRANCH_SHAPE.test(mailboxBranch(opts.login, seat))) opts.errors.push(`the seat's branch ${JSON.stringify(mailboxBranch(opts.login, seat))} is not a legal ref`);
     if (opts.head !== null && !BRANCH_SHAPE.test(opts.head)) opts.errors.push(`--head ${JSON.stringify(opts.head)} is not a branch name`);
     if (opts.base !== null && !BRANCH_SHAPE.test(opts.base)) opts.errors.push(`--base ${JSON.stringify(opts.base)} is not a branch name`);
@@ -377,7 +390,9 @@ export function mailboxOwner(pr) {
   if (!labelNames(pr).includes(MAILBOX_LABEL)) return null;
   const first = firstLine(pr?.body);
   const perSeat = MAILBOX_OF_LINE.exec(first);
-  const seat = perSeat && LOGIN_SHAPE.test(perSeat[2]) ? seatKey(perSeat[1]) : null;
+  const named = perSeat && LOGIN_SHAPE.test(perSeat[2]) ? seatKey(perSeat[1]) : null;
+  // A seat named by an account is that account's alone: under another login the line names no seat.
+  const seat = named && (named.account === undefined || named.account === perSeat[2].toLowerCase()) ? named : null;
   if (seat) return { seat: seat.key, slug: seat.slug, login: perSeat[2] };
   const ref = String(pr?.head?.ref ?? '');
   const parts = ref.startsWith(MAILBOX_BRANCH_PREFIX) ? ref.slice(MAILBOX_BRANCH_PREFIX.length).split('/') : [];
