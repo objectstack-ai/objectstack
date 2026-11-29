@@ -15,7 +15,11 @@
  *  - an internal record form over an unlinked base is listed for removal;
  *  - beside a row bound to a base that ships no form of the name, the pair's
  *    declared override is the only body the read serves, and the census
- *    plans one move, the bound row behind it.
+ *    plans one move, the bound row behind it;
+ *  - a row the read serves at another address than the package it is bound
+ *    to is planned where it is served, as that base's declared override: at
+ *    each address when two serve it, and with a withdrawal it holds read
+ *    today in its own package's layer (ruling record 7254350842).
  *
  * The planner's every outcome on its own fixture is pinned in
  * `packages/metadata-protocol/src/protocol-stored-form-migration.test.ts`.
@@ -170,14 +174,15 @@ async function boot() {
     return { engine, protocol, snapshot };
 }
 
-/** An App that ships no form, and its module that ships `SUITE_NAME`, linked and open. */
+/** An App that ships no form, and its module that ships `SUITE_NAME`, linked and open; `second`, a second module that ships it too. */
 const SUITE = 'com.example.suite';
 const MODULE = 'com.example.suite.service';
+const SECOND = 'com.example.suite.sales';
 const SUITE_PAIR = 'com.example.suite.custom';
 const SUITE_OBJECT = 'suite_ticket';
 const SUITE_NAME = `${SUITE_OBJECT}.contact`;
 
-async function bootSuite() {
+async function bootSuite(second = false) {
     const engine = new ObjectQL();
     const { driver, stores } = makeMemoryDriver();
     engine.registerDriver(driver, true);
@@ -193,6 +198,13 @@ async function bootSuite() {
         objects: [objectOf(SUITE_OBJECT)],
         views: [{ object: SUITE_OBJECT, formViews: { contact: formBody(SUITE_OBJECT, sharing(true)) } }],
     } as any);
+    if (second) {
+        engine.registerApp({
+            id: SECOND, name: 'suite-sales', version: '3.2.0', type: 'module', namespace: 'suite',
+            dependencies: { [SUITE]: '^3.0.0' },
+            views: [{ object: SUITE_OBJECT, formViews: { contact: formBody(SUITE_OBJECT, sharing(true)) } }],
+        } as any);
+    }
     const protocol = new ObjectStackProtocolImplementation(engine, () => new Map());
     const snapshot = () => JSON.stringify([...(stores.get('sys_metadata')?.values() ?? [])]);
     return { engine, protocol, snapshot };
@@ -291,17 +303,25 @@ describe('[ADR-0159 D7] listStoredForms over the real protocol', () => {
     });
 });
 
-describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another package\'s address, over the real protocol', () => {
+describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another address than the package it is bound to, over the real protocol', () => {
+    /** The effective `form` items of the name: the package each is served under, and its label. */
+    const servedForms = async (protocol: ObjectStackProtocolImplementation): Promise<Array<[string, string]>> =>
+        ((await protocol.getMetaItems({ type: 'form' })) as any).items
+            .filter((item: any) => item?.name === SUITE_NAME)
+            .map((item: any) => [item._packageId, item.label] as [string, string]);
+    const switchedOff = { ...viewItem(SUITE_NAME, SUITE_OBJECT, sharing(false)), label: 'Switched off' };
+    const declaring = (base: string) => ({ overrides: { package: base, basedOn: '3.0.0' } });
+    const plansOf = async (protocol: ObjectStackProtocolImplementation): Promise<any[]> =>
+        (await census(protocol)).forms.filter((f: any) => f.form === SUITE_NAME);
+
     for (const shape of ['bound to the App', 'a pair\'s override declaring the App'] as const) {
         it(`${shape}: the read serves it at the module, and the census moves it into that module's pair as its declared override, writing nothing`, async () => {
             const { engine, protocol, snapshot } = await bootSuite();
-            const body = { ...viewItem(SUITE_NAME, SUITE_OBJECT, sharing(false)), label: 'Switched off' };
-            if (shape === 'bound to the App') await storeRow(engine, SUITE_NAME, body, SUITE);
-            else await storeRow(engine, SUITE_NAME, { ...body, overrides: { package: SUITE, basedOn: '3.0.0' } }, SUITE_PAIR);
+            if (shape === 'bound to the App') await storeRow(engine, SUITE_NAME, switchedOff, SUITE);
+            else await storeRow(engine, SUITE_NAME, { ...switchedOff, ...declaring(SUITE) }, SUITE_PAIR);
             const before = snapshot();
             // The read today: the stored body is the one served at the module's address.
-            const served = ((await protocol.getMetaItems({ type: 'form' })) as any).items.filter((item: any) => item?.name === SUITE_NAME);
-            expect(served.filter((item: any) => item._packageId === MODULE).map((item: any) => item.label)).toEqual(['Switched off']);
+            expect(await servedForms(protocol)).toEqual([[MODULE, 'Switched off']]);
             const result = await census(protocol);
             expect(result.forms.filter((f: any) => f.form === SUITE_NAME)).toEqual([expect.objectContaining({
                 address: { kind: 'base', packageId: MODULE },
@@ -312,4 +332,33 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another pack
             expect(snapshot()).toBe(before);
         });
     }
+
+    it('served at two modules: the read serves the stored body at each, and the census plans a move at each address, into that module\'s pair', async () => {
+        const { engine, protocol } = await bootSuite(true);
+        // No link of its own: at each address the row stands over that module's linked form.
+        await storeRow(engine, SUITE_NAME, { ...viewItem(SUITE_NAME, SUITE_OBJECT), label: 'No link' }, SUITE);
+        expect((await servedForms(protocol)).sort()).toEqual([[SECOND, 'No link'], [MODULE, 'No link']]);
+        expect((await plansOf(protocol)).map((f) => [f.address.packageId, f.outcome, f.destination]).sort()).toEqual([
+            [SECOND, 'move', { kind: 'pair_override', base: SECOND, pair: SUITE_PAIR, basedOn: '3.2.0' }],
+            [MODULE, 'move', { kind: 'pair_override', base: MODULE, pair: SUITE_PAIR, basedOn: '3.1.0' }],
+        ]);
+    });
+
+    it('a withdrawal it holds behind the module\'s own open override is read today in its own package\'s layer: the census carries it and does not name the form newly closed', async () => {
+        const { engine, protocol } = await bootSuite();
+        await storeRow(engine, SUITE_NAME, { ...viewItem(SUITE_NAME, SUITE_OBJECT, sharing(true)), label: 'Open override', ...declaring(MODULE) }, SUITE_PAIR);
+        await storeRow(engine, SUITE_NAME, switchedOff, SUITE);
+        // The read today: the override is the body served, and the per-package layer the doors
+        // judge a withdrawal against holds the bound row's switched-off body under the App.
+        expect(await servedForms(protocol)).toEqual([[MODULE, 'Open override']]);
+        const layer = ((await protocol.getMetaItemsPerPackage({ type: 'form' })) as any).items.filter((item: any) => item?.name === SUITE_NAME);
+        expect(layer.filter((item: any) => item._packageId === SUITE).map((item: any) => [item.label, item.sharing?.enabled])).toEqual([['Switched off', false]]);
+        expect(await plansOf(protocol)).toEqual([expect.objectContaining({
+            address: { kind: 'base', packageId: MODULE },
+            served: expect.objectContaining({ packageId: SUITE_PAIR, overrideOf: MODULE }),
+            behind: [expect.objectContaining({ packageId: SUITE, withdraws: SLUG })],
+            carries: expect.objectContaining({ slug: SLUG }),
+            newlyClosed: false,
+        })]);
+    });
 });
