@@ -14,8 +14,8 @@ export const entry: SemanticMigration = {
   id: 'hook-action-body-system-identity-assignment-write-refused',
   surface:
     'a hook declaring runAs system, or an action of type script, whose sandboxed js body source calls '
-    + 'insert, update, delete, updateMany, deleteMany or upsert on ctx.api.object of sys_user_position, '
-    + 'sys_user_permission_set, sys_invitation or sys_member',
+    + 'insert, update, updateById, delete, updateMany, deleteMany or upsert on ctx.api.object of '
+    + 'sys_user_position, sys_user_permission_set, sys_invitation or sys_member',
   replacement:
     'For position holdings and permission-set grants, set the hook\'s `runAs` to `\'user\'`, or, for an '
     + 'action, make the grant from a flow whose `runAs` is `\'user\'` (an action of `type: \'flow\'` runs it '
@@ -32,7 +32,8 @@ export const entry: SemanticMigration = {
     + 'landed; but every authoring door still accepted the body, and the author learned otherwise only '
     + 'from a failed write. The parse now refuses it too: `HookSchema` refuses a hook that declares '
     + '`runAs: \'system\'`, and `ActionSchema` a `type: \'script\'` action, whose sandboxed JS (`language: '
-    + '\'js\'`) `body.source` calls `insert`, `update`, `delete`, `updateMany`, `deleteMany` or `upsert` '
+    + '\'js\'`) `body.source` calls `insert`, `update`, `updateById`, `delete`, `updateMany`, `deleteMany` '
+    + 'or `upsert` '
     + 'on `ctx.api.object(...)` named with one of the four as a literal, on the handle or on a name the '
     + 'body bound it to, with one issue per object at `body.source`, at `objectstack validate`, at '
     + '`defineStack` and at the metadata save door (a 422). Unchanged: reads of the four objects, writes '
