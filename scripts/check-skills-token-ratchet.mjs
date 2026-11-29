@@ -1135,7 +1135,15 @@ export const CEILINGS = new Map([
   // tokens; the ceiling follows the file down to the measurement, which also pins the 9 KB
   // budget from here on.
   //   ceil(($(wc -c < skills/objectstack-platform/SKILL.md) - 27) / 4) == ceil(8964 / 4)
-  ['skills/objectstack-platform/SKILL.md', 2241],
+  // 2241 -> 2250 (#34770, the parity round): trap 1 names again the package the CLI resolves
+  // for a SQL database URL (`@objectstack/driver-sql`), the literal the entry's driver table
+  // carried before the split; without it a deployment plan described the driver and did not
+  // name it. Nothing else in the entry is cut to pay for it, on the owning seat's choice: the
+  // file is 8991 -> 9027 bytes (8964 -> 9000 priced), +36, 27 bytes over the 9 KB target the
+  // row above pinned, -> 2250 tokens, pinned AT the measurement. The row still falls 3908 from
+  // the 6158 before this change, so no raise path is spent.
+  //   ceil(($(wc -c < skills/objectstack-platform/SKILL.md) - 27) / 4) == ceil(9000 / 4)
+  ['skills/objectstack-platform/SKILL.md', 2250],
   // `skills/objectstack-pm-dispatch/SKILL.md` (9708) and its
   // `rules/dev-template.md` (1838) left this table on 2026-09-10 with the files:
   // the maintainer deleted the published PM skill whole (verbatim:
@@ -2435,9 +2443,9 @@ export const CEILINGS = new Map([
   // raised because text MOVED between files is accepted when each raised row equals the
   // measured bytes moved in, with zero headroom, and the sum of ceilings does not rise. Both
   // hold: the four objectstack-platform rows this change moves are each pinned AT their
-  // measurement and sum to 13489, under the 14014 before it (-3917 entry, +3049 here, +630
+  // measurement and sum to 13498, under the 14014 before it (-3908 entry, +3049 here, +630
   // `references/operations.md`, -287 `references/plugin-development.md`); the sum of all
-  // ceilings goes 200510 -> 199985.
+  // ceilings goes 200510 -> 199994.
   //   ceil(($(wc -c < skills/objectstack-platform/references/bootstrap.md) - 65) / 4) == ceil(17556 / 4)
   ['skills/objectstack-platform/references/bootstrap.md', 4389],
   // 3108 -> 3287: `os deploy`, the managed-package dev loop — when to deploy
