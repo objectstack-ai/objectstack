@@ -87,7 +87,7 @@ describe('[ADR-0149 D2] the MCP bridge\'s knowledge members', () => {
         expect(bridge.knowledgeToolDefinitions()).toEqual([]);
         const enabled = serviceOf();
         enabled.settleEnablement(undefined);
-        expect(buildMcpBridge(deps, ctx, { knowledgeTools: enabled }).knowledgeToolDefinitions().map((d) => d.name)).toEqual([
+        expect(buildMcpBridge(deps, ctx, { knowledgeTools: enabled }).knowledgeToolDefinitions().map((d: { name: string }) => d.name)).toEqual([
             'search_knowledge',
         ]);
     });

@@ -782,13 +782,13 @@ describe('[ADR-0161 K8, note on item 12] a runtime-composed knowledge service is
     version = '1.0.0';
     type = 'standard' as const;
     dependencies = ['com.objectstack.service.knowledge'];
-    constructor(private readonly id: string, private readonly calls: StoreCalls) {}
+    constructor(private readonly storeId: string, private readonly calls: StoreCalls) {}
     async init(): Promise<void> {}
     async start(ctx: PluginContext): Promise<void> {
       const calls = this.calls;
       const embedder = () => ctx.getService<IEmbedder>(EMBEDDER_SERVICE);
       const adapter: IKnowledgeAdapter = {
-        id: this.id,
+        id: this.storeId,
         async upsert(docs) {
           calls.push('upsert');
           await embedder().embed(docs.map((d) => d.content));
@@ -806,7 +806,7 @@ describe('[ADR-0161 K8, note on item 12] a runtime-composed knowledge service is
         },
       };
       // Registered in start(), as a store plugin registers its adapter.
-      ctx.getService<KnowledgeService>(KNOWLEDGE_SERVICE).registerAdapter(this.id, adapter);
+      ctx.getService<KnowledgeService>(KNOWLEDGE_SERVICE).registerAdapter(this.storeId, adapter);
     }
   }
 
