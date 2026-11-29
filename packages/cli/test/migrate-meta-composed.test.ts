@@ -295,7 +295,9 @@ describe('a composed project migrates, and the package body’s conversion is ap
 
     const text = await runMeta(dir, ['--from', '17', '--write']);
     const lines = text.stdout.split('\n');
-    const at = lines.findIndex((l) => l.includes(`${appSite}:`));
+    // The `--write` group's bullet — the LAST one naming the site: the
+    // applied-edits group above it prints the same line.
+    const at = lines.reduce((hit, l, i) => (l.includes(`• ${appSite}:`) ? i : hit), -1);
     expect(at, text.stdout).toBeGreaterThanOrEqual(0);
     const where = lines.slice(at + 1, at + 3).join('\n');
     expect(where).toContain('packages[1] is `com.probe.app`');
