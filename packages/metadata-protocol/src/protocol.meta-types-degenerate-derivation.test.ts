@@ -416,9 +416,11 @@ describe('#17501 — /meta/types serves a real schema for `action`, and moves no
     // from (ADR-0160 D8), which gives its MCP prompt a record argument.
     // [#37402] `object` 52 → 53: `uiReadonlyWhen`, the whole-record hand lock
     // (no person edits a field of the record at the console; writes keep it).
+    // [ADR-0162 D1] `object` 53 → 54: `closedStates`, the states in which a
+    // record and its master-detail lines are closed to change.
     const CARD_PROPERTY_COUNTS: Record<string, number> = {
         agent: 24, app: 24, dashboard: 21, dataset: 17, field: 89, flow: 24,
-        hook: 24, object: 53, page: 28, position: 14, report: 24, skill: 18, tool: 14,
+        hook: 24, object: 54, page: 28, position: 14, report: 24, skill: 18, tool: 14,
     };
 
     it.each(Object.entries(CARD_PROPERTY_COUNTS))(
