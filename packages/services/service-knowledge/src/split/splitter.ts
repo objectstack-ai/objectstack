@@ -79,6 +79,8 @@ export const SPLIT_ALGORITHM_VERSION_BY_STRATEGY: Readonly<Record<KnowledgeSplit
   recursive: 1,
   // 2: a heading with no text and no descendant after it is a passage of its
   // own, under its own path; it was carried into the next section as a line.
+  // And a section that fits the bounds is one passage, whatever `minChars`
+  // is; it was cut as `recursive` cuts and its pieces merged up to `minChars`.
   markdown: 2,
 });
 
