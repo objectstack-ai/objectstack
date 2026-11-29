@@ -1791,6 +1791,14 @@ export const SPEC_MIGRATION_ENTRY_ROOTS = Object.freeze([
  * further than any row reads is outside this table, and a change there derives
  * nothing: the rows are the measured population (`SERVED_KEY_SET_PINS` says how it was found), never every schema.
  *
+ * The same rows read schemas no metadata type nests (a publish manifest, a service config, a request body, the
+ * engine's option bags) and the VALUE sets of enums. Nothing new addresses them: a `call` of `extend` or `omit` names
+ * one literal of a chained declaration (the template manifest is the create-package request less an omit list plus an
+ * extension, so it is three rows: the request's own literal, the `.omit()` literal, whose KEYS are the keys dropped,
+ * and the `.extend()` literal), and a `call` of `z.enum` reads its array literal's elements (`arrayLiteralElements`),
+ * so a value added, removed or renamed moves the row exactly as a key does. A base the declaration names but does not
+ * spread (`Base.extend({ … })`) is its own row, held by the same pin, never followed.
+ *
  * Fourteen types, the thirteen `CARD_PROPERTY_COUNTS` counts in the metadata-protocol test plus `action`, whose count
  * the same file pins in a case of its own; the self-test holds each type's expanded key count equal to the number its
  * pin spells, so a type that joins the pin without a row here reds it. Field's history, measured at a73edb3c: over the
@@ -1914,6 +1922,23 @@ export const SERVED_KEY_SET_DECLARATIONS = Object.freeze([
  * config, the flow clone request, the engine option schemas, the explain operation enum's values); and the TOMBSTONE
  * sets the unauthorable-columns test holds whole (a key retired in place moves no key set, so no row here can derive
  * it).
+ *
+ * The pins OUTSIDE that class, measured at e4a02bee: the non-metadata whole-set pins are read (each test's assertion
+ * compares the schema's keys or the enum's options whole, so a key or a value added reds it): the cli publish
+ * partition (the template manifest), plugin-email's config parity, the runtime clone route, objectql's engine option
+ * drift pin, and the three plugin-security tests that hold the explain verbs to a table each. The ui spec-parity half
+ * was PROBED, not read: one key (or value) added to each of 43 spec schemas the 37 `*spec-parity*` files and the two
+ * named app-shell censuses import, the spec dist rebuilt, and those files run; a row is here for each file that went
+ * red on a probe: the console registry-inputs parity (the list view, record picker and text input props), the
+ * navigation mirror's doc arm, and nine enum value-set holders (bulk operations, column summaries, field types, chart
+ * types three times, the report types, chart aggregates, notification positions twice, notification types). ⚠ What a
+ * green there means is narrow: green FOR THE KEY PROBED, mostly because the ui mirror derives from the spec schema and
+ * follows a new key by construction; a schema a file reads that took no probe is unmeasured. NOT in this table: the
+ * two dogfood tests that hold the explain verbs (they run only in the queue's dogfood shards, and no gate binding here
+ * names that job), the rest of ComponentPropsMap's props schemas the registry-inputs parity walks, the two parity
+ * files whose suite reads the spec's DECLARATION files (`page-nav-misc`, `report-chart-query`: not measured, the
+ * probe dist was built without them), and the export-NAME parities (`auth`, `share-filter-sort`, `offline-nav`),
+ * which compare spec export names, not a key set.
  */
 export const SERVED_KEY_SET_PINS = Object.freeze({
   'field-schema-key-set': Object.freeze({ types: Object.freeze(['field']), throughSpreads: true }),

@@ -12452,6 +12452,9 @@ function callArgumentStart(masked, at, call, argument, end = masked.length) {
  * takes no step, an inline one names its path (`FieldSchema`'s `lookupAutofill` member, the `strictObject` call in
  * it, its second argument). A descent never leaves the member's own value, so a `call` that appears only after the
  * member is not taken for it, and an edit to a sibling member moves nothing the step reads.
+ *
+ * A literal that opens with a bracket instead of a brace is an enum's value list (`z.enum([...])`), read by
+ * `arrayLiteralElements`: the set answered is then the VALUES, compared exactly as a key set is.
  */
 export function declaredKeySet(source, { declares, call = null, argument = 0, within = [] }) {
   const masked = maskCommentsAndLiterals(source);
