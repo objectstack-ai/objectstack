@@ -715,7 +715,7 @@ describe('record sync through the queue — batches (#38413)', () => {
     expect(t.embedCalls).toHaveLength(0);
     expect(t.docs.size).toBe(0);
     await expect(
-      t.service.processRecordSyncBatch([{ data: { source: 'kb', object: 'kb_article', recordId: 'r1', reason: 'upsert' } }]),
+      t.service.processRecordSyncBatch([{ data: { source: 'kb', object: 'kb_article', recordId: 'r1', reason: 'event' } }]),
     ).resolves.toEqual([{ ok: true, outcome: 'not-synced' }]);
   }, 30_000);
 
