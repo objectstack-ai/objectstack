@@ -471,7 +471,7 @@ npx @objectstack/scenarios help                                      # the comma
 | Mode | Steps |
 |:---|:---|
 | `scratch` | `create-objectstack` → the agent builds from the card prompt and the runner's data contract (`prompts.ts`) → `objectstack validate` / `build` / `verify` (proofs chosen from the tags) → score → `objectstack dev --fresh` → seed, one user + permission-set grant + API key per persona → every question as every persona it names and every operation as its persona, over the app's MCP → the iterate change → rebuild, re-score, re-run |
-| `template` | a blank host project (`host<code>`) → boot → install the card's verified build **unmanaged** (`/api/v1/marketplace/install-local`, `installMode: 'unmanaged'`) → the agent applies the iterate change to the installed copy → score → seed → Run. A refused install is a finding in the record |
+| `template` | a blank host project (`host<code>`) → boot → install the card's verified build **unmanaged** (`/api/v1/marketplace/install-local`, `installMode: 'unmanaged'`) → the agent applies the iterate change to the installed copy → score → seed → Run. A refused install is a finding in the record. With `--template-sample-data` (the gallery's run) the install carries the card's seed rows as the package's sample data, exactly as the gallery exports them, with the door's seed copy on (`seedSampleData: true`, `template.seedSampleData` in the record), and the Run half seeds nothing: it reads the card's rows back from the copy (one not there is refused by name, so what reads it is not measured), binds the copied rows to the persona users it creates after the copy (`owner_id`, a persona record's `user` field, a user-handle field, one update each; `seed.bound`), and asks over them. The scorecard's Seed cell reads `N/M copied by the install` |
 | `ask` | the same install of the same verified build as `template`, into a blank host of its own → seed → Run, and nothing else: no authoring turn, no score, no iterate. Ask mode edits nothing, so a build the unmanaged door refuses `UNMANAGED_INSTALL_UNCOPYABLE` (it carries an item no environment row can hold, such as a `capability`) is installed unchanged through the same door with `installMode: 'managed'`; the record's `template.installMode` says which mode the run used, and `template.unmanagedRefusal` keeps the refusal it fell back from. No other refusal falls back, and template mode never does. Off by default (`--modes ask`, or `--modes scratch,ask`) |
 
 - **Ask mode** (`orchestrate.ts`, `scorecard.ts`): `--modes ask` runs only the Run half — every question (with
@@ -798,16 +798,21 @@ that version, it prints one `skip: …` line and exits 0, having run nothing. It
 `export/<version>` branch exists: that refresh was pushed and awaits review. Otherwise it:
 
 1. runs every card the gallery may show (origin `generic`, tier `starter` or `delivery`; `--debut`: the first of them
-   by id) with `run-scenarios --modes scratch --packages published --create-version <version>`, so the apps are built
-   on exactly that release, the turns recorded;
-2. exports with screenshots into the checkout (`export-gallery`'s rules: only a run that passed every half). Each
+   by id) with `run-scenarios --modes scratch,template --template-sample-data --packages published --create-version
+   <version>`, so the apps are built on exactly that release, the turns recorded, and each passing scratch build is
+   installed as a trial user installs it: unmanaged, the card's seed rows copied by the install, the iterate change
+   applied to the copy and the questions asked over the copied rows;
+2. exports with screenshots into the checkout (`export-gallery`'s rules: only a run that passed every half, scratch
+   mode's and template mode's; a record without the template mode run so, a refused install or a failed template half
+   keeps the card out, its reason in the PR body under `Refused`; the scorecard shows both columns). Each
    app's `source/` is written as a package a customer installs to try, after scoring so the build is never graded on
    it (`src/export/trial-package.ts`): `objectstack.manifest.json` carries the card's English title and one-sentence
    requirement as `displayName` and `description`, the Chinese pair under `translations.zh`, and the card's
    `businessFunctions`; `src/sample-data.json` carries the card's seed rows as stack `data:` datasets (namespaced
    objects, `externalId: 'id'`, a user-handle field left out), which `objectstack.config.ts` imports into its `data:`.
-   `installModes` and `solutionType` are not written: `installModes: ['unmanaged']` makes `defineStack` refuse an app
-   that carries code `plugins` or `capability` items, which an app on the standard scaffold does;
+   The config's `manifest` gains `installModes: ['unmanaged']` and the listing `solutionType: 'template'`, so the
+   package installs as the customer's own editable copy; a build that carries code `plugins` is refused, since
+   `defineStack` refuses that install mode beside code;
 3. creates the branch `export/<version>`, commits `apps/` and `index.json` under the checkout's own git identity, and
    prints the branch, the commit and a ready PR body.
 
@@ -875,7 +880,9 @@ tree: `index.json` that does not validate (absent is an empty gallery); an entry
 (README, run record, scorecard and transcript in JSON and Markdown, `source/objectstack.config.ts`, at least one
 screenshot, every listed screenshot on disk and none unlisted); an app whose package arrives with no sample data (no
 `source/src/sample-data.json`, one that is not a non-empty list of stack `data:` datasets the spec's `SeedSchema`
-accepts, each with a record, or a `source/objectstack.config.ts` that does not import it); a directory under `apps/` no entry lists; a
+accepts, each with a record, or a `source/objectstack.config.ts` that does not import it); an app whose package does
+not install as an editable copy (`app-install-modes`: the `manifest:` literal of `source/objectstack.config.ts`, read as
+written, declares no `installModes` containing `'unmanaged'`); a directory under `apps/` no entry lists; a
 `framework.version` that is not a stable release published for `@objectstack/cli` (read with `npm view … versions`,
 only when the index lists an app); and anywhere in the tree a `.env*` name, a `node_modules` directory, a symbolic link
 or a text file naming a local absolute path.
