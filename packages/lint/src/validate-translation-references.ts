@@ -262,6 +262,41 @@
  * errors, on the per-package leg exactly as on the union one. See
  * {@link contributedNavItemsByApp} and the object-extension note above
  * {@link artifactProvidedRecords} for the fold facts each rests on, and this rule's test file for the lit controls.
+ *
+ * ── At the metadata save door (#38623) ───────────────────────────────────
+ *
+ * A `translation` item saved over the metadata API (Studio, REST `/meta`, an
+ * MCP/AI author) reaches this rule through the runtime publish gate, which
+ * hands it a per-write snapshot: the written item as `translations[0]`, beside
+ * the live `objects` / `permissions` / `books` / `datasets` and nothing else
+ * (`RuntimeStackContext`). {@link TranslationReferenceOptions.atSaveDoor} is
+ * that reading, and it changes three things:
+ *
+ *  1. **The entry is an ITEM, not a bundle.** `TranslationItemSchema` is one
+ *     bundle entry plus its `locale`, so the entry is read as
+ *     `{ [item.locale]: item }` and its paths carry no locale segment
+ *     (`translations[0].objects.<o>.fields.<f>`). An entry with no `locale`
+ *     is judged as nothing, never as a bundle.
+ *  2. **Only the families the snapshot can answer are judged**:
+ *     `objects.<name>` (and only when the gate did NOT narrow `objects` to a
+ *     package closure: the i18n layer is process-wide, so a translation may
+ *     name an object outside the written package's closure),
+ *     `objects.<name>.fields.<field>` with its `options` (only for a field that
+ *     declares them inline: a picklist-bound field's served options are not in
+ *     the snapshot), `._validations`, `._milestones` and `permissions.<name>`.
+ *     Every other family resolves into a collection the snapshot does not
+ *     carry — views, pages, forms, stack-level actions, apps and their
+ *     navigation (platform contributions included), dashboards, flows, hooks,
+ *     picklists, positions, reports, mappings, books (whose implicit
+ *     per-package book is named by a package id the snapshot never sees) —
+ *     and is skipped wholly. Measured on `examples/app-showcase`'s bundle:
+ *     the full rule on that snapshot reports 85 orphans the whole stack does
+ *     not; the judged families report 0 of 287 keys. ⛔ Never widen this set
+ *     without carrying the collection the family resolves into.
+ *  3. **Every finding is a `warning`.** The door reports it on the save and
+ *     publish answer (`advisories`) and never refuses: a published item that
+ *     names a key an upgrade removed must still load and save. `os validate`
+ *     keeps `error` for the same key.
  */
 
 import { AUDIENCE_ANCHOR_POSITIONS, expandViewContainer } from '@objectstack/spec';
@@ -369,6 +404,56 @@ export interface TranslationRefFinding {
   message: string;
   /** How to fix it. */
   hint: string;
+}
+
+/** How the rule reads the stack it is handed. */
+export interface TranslationReferenceOptions {
+  /**
+   * `true` at the runtime publish door (`AuthoringRuleContext.runtimeWriteType`
+   * is `translation`): `translations[]` holds the written ITEM, only the
+   * families the per-write snapshot can answer are judged, and every finding
+   * is a `warning` (see the module's "At the metadata save door" note).
+   * Absent or `false` (the CLI commands), the whole rule runs at its own
+   * severities.
+   */
+  atSaveDoor?: boolean;
+  /**
+   * `true` when the gate narrowed `objects` to the written package's closure
+   * (`AuthoringRuleContext.packageScope` stated). An object name the snapshot
+   * does not carry may then exist outside the closure, so it is not judged.
+   * Read only with {@link atSaveDoor}.
+   */
+  objectsNarrowed?: boolean;
+}
+
+/** [#38623] The groups the save door judges; see the module's save-door note. */
+const DOOR_JUDGED_GROUPS: ReadonlySet<string> = new Set(['objects', 'permissions']);
+/** [#38623] The sub-keys of `objects.<name>` the save door judges. */
+const DOOR_JUDGED_OBJECT_KEYS: ReadonlySet<string> = new Set(['fields', '_validations', '_milestones']);
+
+/**
+ * [#38623] One locale's data reduced to the families the save door judges:
+ * `objects.<name>.(fields | _validations | _milestones)` and `permissions`.
+ * Every other group and object sub-key is dropped, so no rung below reads it.
+ */
+function doorJudgedSubset(data: AnyRec): AnyRec {
+  const out: AnyRec = {};
+  for (const group of DOOR_JUDGED_GROUPS) {
+    if (!(group in data)) continue;
+    if (group !== 'objects') {
+      out[group] = data[group];
+      continue;
+    }
+    const objects: AnyRec = {};
+    for (const [objectName, node] of Object.entries(asRecord(data.objects))) {
+      if (!isRec(node)) continue;
+      const kept: AnyRec = {};
+      for (const key of DOOR_JUDGED_OBJECT_KEYS) if (key in node) kept[key] = node[key];
+      objects[objectName] = kept;
+    }
+    out.objects = objects;
+  }
+  return out;
 }
 
 type AnyRec = Record<string, unknown>;
@@ -1972,9 +2057,13 @@ function localePath(bundleIndex: number, locale: string): string {
  * Validate every reference a translation bundle makes against the metadata it
  * claims to translate. Returns findings (empty = clean).
  */
-export function validateTranslationReferences(stack: AnyRec): TranslationRefFinding[] {
+export function validateTranslationReferences(
+  stack: AnyRec,
+  options: TranslationReferenceOptions = {},
+): TranslationRefFinding[] {
   const findings: TranslationRefFinding[] = [];
   if (!isRec(stack)) return findings;
+  const atSaveDoor = options.atSaveDoor === true;
 
   const bundles = Array.isArray(stack.translations) ? stack.translations : [];
   if (bundles.length === 0) return findings;
@@ -2002,9 +2091,14 @@ export function validateTranslationReferences(stack: AnyRec): TranslationRefFind
     const bundle = bundles[bi];
     if (!isRec(bundle)) continue;
 
-    for (const [locale, rawData] of Object.entries(bundle)) {
+    // [#38623] At the save door the entry is one ITEM (its own `locale`), and
+    // only the families the snapshot answers survive into the walk below.
+    const localeEntries: Array<[string, unknown]> = atSaveDoor
+      ? (typeof bundle.locale === 'string' ? [[bundle.locale, doorJudgedSubset(bundle)]] : [])
+      : Object.entries(bundle);
+    for (const [locale, rawData] of localeEntries) {
       if (!isRec(rawData)) continue;
-      const base = localePath(bi, locale);
+      const base = atSaveDoor ? `translations[${bi}]` : localePath(bi, locale);
       const inLocale = `locale "${locale}"`;
 
       // ── objects.<name>.… ──────────────────────────────────────────────
@@ -2014,6 +2108,9 @@ export function validateTranslationReferences(stack: AnyRec): TranslationRefFind
         const facts = universe.objects.get(objectName);
 
         if (!facts) {
+          // [#38623] Under a package closure the snapshot's objects are that
+          // closure, and a translation may name an object outside it.
+          if (atSaveDoor && options.objectsNarrowed === true) continue;
           // Not this stack's object. Platform objects are translated by their
           // owning package but a stack may override them, so a registered
           // platform name is legitimate — and unreadable from here, which is
@@ -2066,6 +2163,9 @@ export function validateTranslationReferences(stack: AnyRec): TranslationRefFind
             continue;
           }
           if (!isRec(rawField)) continue;
+          // [#38623] A field with no inline options may be picklist-bound, and
+          // its served options are not in the door's snapshot.
+          if (atSaveDoor && !readOptions(field)) continue;
           checkOptionKeys(findings, {
             optionMap: rawField.options,
             field,
@@ -2908,6 +3008,9 @@ export function validateTranslationReferences(stack: AnyRec): TranslationRefFind
     }
   }
 
+  // [#38623] The save door advises and never refuses: an item naming a key an
+  // upgrade removed must still load and save.
+  if (atSaveDoor) return findings.map((f) => (f.severity === 'warning' ? f : { ...f, severity: 'warning' }));
   return findings;
 }
 

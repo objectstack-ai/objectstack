@@ -1445,8 +1445,19 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     // (`sortable: false`, a `formula`, and since #30093 a field the object
     // does not have, as `page-field-unknown`) is refused at publish rather
     // than at its first fetch. Every other member keeps its declaration.
+    // [#38623] `translation` joins, NARROW by the same mechanism and ADVISORY
+    // by the member's own save-door reading: a translation write reaches
+    // exactly `validateTranslationReferences`, which at this door judges only
+    // the families the snapshot carries (objects, their fields, validation
+    // rules and milestones, permission sets) and reports at `warning`, so an
+    // orphan key is an advisory on the save answer and never a 422 — a
+    // published item naming a key an upgrade removed still loads and saves.
+    // This is the `translation` reading the ADR-0049 group B line deferred the
+    // wiring to (measured: 85 phantom orphans on the showcase bundle with the
+    // rule unrestricted, 0 of 287 keys restricted). Apps and their navigation
+    // stay unjudged at this door: the snapshot carries no apps.
     surfaces: CLI_AND_RUNTIME,
-    runtimeTypes: ['flow', 'view', 'object', 'dataset', 'report', 'page', 'action'],
+    runtimeTypes: ['flow', 'view', 'object', 'dataset', 'report', 'page', 'action', 'translation'],
     run: (stack, ctx) => validateReferenceIntegrity(stack, ctx),
   },
   // ADR-0078 / #5068 — the SDUI component-props gate. `PageComponent.properties`
