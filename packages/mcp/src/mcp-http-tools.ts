@@ -432,7 +432,9 @@ export interface McpDataBridge {
   /**
    * [#35442] `search_package_docs`: the installed apps' manual pages (their
    * `doc` items) whose title, a heading or text contains one of
-   * `input.terms`, ranked and capped at `opts.maxResults`. Runs AS the
+   * `input.terms`, ranked and capped at `opts.maxResults`; [#38445] with no
+   * hit, the pages the caller may read as `contents`, capped at
+   * `opts.maxContents`. Runs AS the
    * principal: the host reads the docs through the ADR-0046 §6.7 docs-audience
    * gate, so a page the caller may not read is never searched. On an OAuth
    * grant the audience is the delegating person's own permission sets.
@@ -442,7 +444,10 @@ export interface McpDataBridge {
    * doc tool registers. The pair registers only when both are present
    * (`registerPackageDocTools`).
    */
-  searchPackageDocs?(input: SearchPackageDocsInput, opts: { maxResults: number }): Promise<SearchPackageDocsOutput>;
+  searchPackageDocs?(
+    input: SearchPackageDocsInput,
+    opts: { maxResults: number; maxContents: number },
+  ): Promise<SearchPackageDocsOutput>;
   /**
    * [#35442] `read_package_doc`: one manual page by name, as this caller may
    * read it, or a coded refusal (a page the caller may not read answers as
@@ -535,6 +540,15 @@ export interface SearchPackageDocsOutput {
   results: McpPackageDocHit[];
   /** More pages matched than `results` carries. */
   truncated: boolean;
+  /**
+   * [#38445] Only when `results` is empty: the manual pages this caller may
+   * read (within `package` when it was sent), in the order the manuals list
+   * them, at most {@link PACKAGE_DOC_CONTENTS_MAX_ENTRIES}, so the model can
+   * pick one by its title. Absent when there are hits.
+   */
+  contents?: McpPackageDocAddress[];
+  /** [#38445] Beside `contents`: more readable pages exist than it lists. Absent when there are hits. */
+  contentsTruncated?: boolean;
 }
 
 /** [#35442] `read_package_doc` input. */
@@ -3517,6 +3531,13 @@ export const READ_PACKAGE_DOC_TOOL_NAME = 'read_package_doc';
 export const PACKAGE_DOC_SEARCH_MAX_RESULTS = 10;
 
 /**
+ * [#38445] The most pages the `contents` of a `search_package_docs` answer
+ * with no hit lists; its description states it, and `contentsTruncated` says
+ * when more exist.
+ */
+export const PACKAGE_DOC_CONTENTS_MAX_ENTRIES = 50;
+
+/**
  * [#35442] The most characters of a page `read_package_doc` returns. A longer
  * page answers its first part and says it was cut, rather than an answer no
  * client can hold.
@@ -3563,6 +3584,11 @@ export function packageDocToolsServed(
  * - **An answer carries the page's console address** where the page has one
  *   (a page with no package has none), so the client can cite a source the
  *   user can open.
+ * - [#38445] **An answer with no hit carries `contents`**: the pages the
+ *   caller may read, as addresses, capped at
+ *   {@link PACKAGE_DOC_CONTENTS_MAX_ENTRIES}, so a paraphrase of a word the
+ *   manual uses can still reach its page by title. The member builds it from
+ *   the same gated read, so it adds no second gate either.
  */
 export function registerPackageDocTools(
   server: McpServer,
@@ -3584,7 +3610,12 @@ export function registerPackageDocTools(
         + `then heading, then text), then by title; at most ${PACKAGE_DOC_SEARCH_MAX_RESULTS}, each with an excerpt `
         + 'and, where the page has one, the url to cite. Only pages this connection may read are searched; on an '
         + 'OAuth connection, those the person\'s own permission sets open, never more. '
-        + `Read a page with ${READ_PACKAGE_DOC_TOOL_NAME}.`,
+        + `Read a page with ${READ_PACKAGE_DOC_TOOL_NAME}. When no page matches, the answer also carries contents: `
+        + 'the pages this connection may read (only that app\'s when package is sent), each with its name, title, '
+        + `manual and url, in the order the manuals list them, at most ${PACKAGE_DOC_CONTENTS_MAX_ENTRIES}; `
+        + 'contentsTruncated: true means more pages exist, so search again with package to narrow. Pick the page '
+        + `whose title fits the question and read it with ${READ_PACKAGE_DOC_TOOL_NAME}; when no title fits, the `
+        + 'manuals do not cover it.',
       inputSchema: strictToolInput(
         {
           surface: `this ${SEARCH_PACKAGE_DOCS_TOOL_NAME} call`,
@@ -3602,7 +3633,7 @@ export function registerPackageDocTools(
       try {
         return textResult(await search(
           { terms, ...(pkg !== undefined ? { package: pkg } : {}) },
-          { maxResults: PACKAGE_DOC_SEARCH_MAX_RESULTS },
+          { maxResults: PACKAGE_DOC_SEARCH_MAX_RESULTS, maxContents: PACKAGE_DOC_CONTENTS_MAX_ENTRIES },
         ));
       } catch (err) {
         return errorResultWithCode(err);

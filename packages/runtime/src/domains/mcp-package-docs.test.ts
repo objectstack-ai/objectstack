@@ -24,6 +24,11 @@
  * - [#36854] A cited manual's name is served in the request's locale, as the
  *   `/meta/book` door serves it (`books.<name>.label`), its authored label
  *   when the bundle carries none.
+ * - [#38445] A search that finds nothing answers `contents`: exactly the pages
+ *   the caller may read, in the Console's manual order, each as a hit's
+ *   address, within `package`, capped with `contentsTruncated`; the answer is
+ *   the same with or without a page the caller cannot read. A search with a
+ *   hit answers as it always did.
  * - The door's twin for the tool layer is `packages/mcp/src/mcp-package-doc-tools-35442.test.ts`.
  */
 
@@ -204,7 +209,8 @@ async function bridgeFor(caller: string | Record<string, unknown>, items?: { doc
     return (await servedFor(caller, items)).bridge;
 }
 
-const MAX = { maxResults: 10 };
+/** The caps the tool layer sends (`PACKAGE_DOC_SEARCH_MAX_RESULTS`, `PACKAGE_DOC_CONTENTS_MAX_ENTRIES`). */
+const MAX = { maxResults: 10, maxContents: 50 };
 
 describe('[#35442] the maintainer\'s two questions reach the right manual pages', () => {
     it('「什么是回款」: 回款 finds the order-and-payment manual, with the address it opens at', async () => {
@@ -404,7 +410,7 @@ describe('[#35442] search and read details', () => {
 
     it('the cap holds and says more matched; no term at all is refused', async () => {
         const bridge = await bridgeFor('u1');
-        const capped = await bridge.searchPackageDocs({ terms: ['商机', '回款'] }, { maxResults: 1 });
+        const capped = await bridge.searchPackageDocs({ terms: ['商机', '回款'] }, { ...MAX, maxResults: 1 });
         expect(capped.results).toHaveLength(1);
         expect(capped.truncated).toBe(true);
         await expect(bridge.searchPackageDocs({ terms: ['  '] }, MAX)).rejects.toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
@@ -475,5 +481,111 @@ describe('[#36854] a cited manual\'s name is served in the request\'s locale', (
         const asked = (await servedFor('u1', undefined, zh)).bridge;
         const page = await asked.readPackageDoc({ name: 'crm_order_payment', locale: 'en' });
         expect(page).toMatchObject({ title: 'Orders and payments', locale: 'en', book: { name: 'crm_sales', label: 'Sales manuals' } });
+    });
+});
+
+describe('[#38445] a search that finds nothing lists the pages the caller may read', () => {
+    /** A term no page contains, in any text or translation. */
+    const MISS = ['潜在客户'];
+    const names = (answer: any) => answer.contents.map((c: any) => c.name);
+
+    it('contents are exactly the readable pages, in manual order, each as the address a hit carries', async () => {
+        const bridge = await bridgeFor('u1');
+        const answer = await bridge.searchPackageDocs({ terms: MISS }, MAX);
+        expect(answer).toMatchObject({ terms: MISS, results: [], truncated: false, contentsTruncated: false });
+        // The sales manual (order 1) in its groups' order, then HR's implicit
+        // manual; the admin manual's page is behind a set u1 does not hold.
+        expect(names(answer)).toEqual(['crm_order_payment', 'crm_opportunity_stages', 'hr_leave']);
+        for (const [entry, term] of [[answer.contents[0], '回款'], [answer.contents[2], 'Leave']] as const) {
+            const hit = (await bridge.searchPackageDocs({ terms: [term] }, MAX)).results.find((r: any) => r.name === entry.name);
+            const { matchedOn: _on, matchedTerms: _terms, heading: _heading, excerpt: _excerpt, locale: _locale, ...address } = hit;
+            expect(entry).toStrictEqual(address);
+        }
+        expect(answer.contents[2]).toStrictEqual({
+            name: 'hr_leave', package: HR, title: 'Leave', book: { name: HR, label: HR }, url: `/_console/apps/${HR}/docs/${HR}/hr_leave`,
+        });
+    });
+
+    it('gate first: the answer is the same with and without a page the caller cannot read', async () => {
+        const hidden = DOCS.find((d) => d.name === 'crm_commission_rules')!;
+        const without = { doc: DOCS.filter((d) => d !== hidden), book: BOOKS };
+        const tight = { ...MAX, maxContents: 3 };
+        for (const opts of [MAX, tight]) {
+            const withIt = await (await bridgeFor('u1')).searchPackageDocs({ terms: MISS }, opts);
+            const withoutIt = await (await bridgeFor('u1', without)).searchPackageDocs({ terms: MISS }, opts);
+            expect(withIt).toEqual(withoutIt);
+            expect(withIt.contentsTruncated).toBe(false);
+        }
+        // Control: the hidden page is a real page, listed (and counted) for its holder.
+        const admin = await (await bridgeFor('admin')).searchPackageDocs({ terms: MISS }, tight);
+        expect(names(admin)).toEqual(['crm_order_payment', 'crm_opportunity_stages', 'crm_commission_rules']);
+        expect(admin.contentsTruncated).toBe(true);
+    });
+
+    it('package scopes the contents', async () => {
+        const answer = await (await bridgeFor('u1')).searchPackageDocs({ terms: MISS, package: HR }, MAX);
+        expect(names(answer)).toEqual(['hr_leave']);
+        const none = await (await bridgeFor('u1')).searchPackageDocs({ terms: MISS, package: 'com.example.none' }, MAX);
+        expect(none).toEqual({ terms: MISS, results: [], truncated: false, contents: [], contentsTruncated: false });
+    });
+
+    it('over the cap: the first maxContents pages in manual order, and contentsTruncated', async () => {
+        const WIKI = 'com.example.wiki';
+        const many = Array.from({ length: 60 }, (_, i) => ({
+            name: `wiki_page_${String(i).padStart(2, '0')}`, label: `Page ${i}`, order: 60 - i, _packageId: WIKI, content: `# Page ${i}\n`,
+        }));
+        const answer = await (await bridgeFor('u1', { doc: many, book: [] })).searchPackageDocs({ terms: MISS }, MAX);
+        expect(answer.contents).toHaveLength(50);
+        expect(answer.contentsTruncated).toBe(true);
+        // The implicit manual lists its pages by `order`: page 59 (order 1) first.
+        expect(answer.contents[0].name).toBe('wiki_page_59');
+        expect(answer.contents[49].name).toBe('wiki_page_10');
+    });
+
+    it('manuals in display order, authored before implicit; pages with no package last', async () => {
+        const OPS = 'com.example.ops';
+        const books = [
+            { name: 'ops_late', label: 'Alpha manual', order: 2, _packageId: OPS, groups: [{ key: 'g', label: 'G', include: 'ops_late_*' }] },
+            { name: 'ops_early', label: 'Zulu manual', order: 1, _packageId: OPS, groups: [{ key: 'g', label: 'G', include: 'ops_early_*' }] },
+        ];
+        const docs = [
+            { name: 'loose_note', label: 'Loose note', content: '# Loose note\n' },
+            { name: 'ops_late_b', label: 'B', order: 2, _packageId: OPS, content: '# B\n' },
+            { name: 'ops_late_a', label: 'A', order: 1, _packageId: OPS, content: '# A\n' },
+            { name: 'ops_early_x', label: 'X', _packageId: OPS, content: '# X\n' },
+            { name: 'hr_leave', label: 'Leave', _packageId: HR, content: '# Leave\n' },
+        ];
+        const answer = await (await bridgeFor('u1', { doc: docs, book: books })).searchPackageDocs({ terms: MISS }, MAX);
+        expect(names(answer)).toEqual(['ops_early_x', 'ops_late_a', 'ops_late_b', 'hr_leave', 'loose_note']);
+        expect(answer.contents[4]).toStrictEqual({ name: 'loose_note', title: 'Loose note' });
+    });
+
+    it('titles and manual names follow the request\'s locale, as read serves them', async () => {
+        const bridge = (await servedFor('u1', undefined, { 'accept-language': 'zh-CN' })).bridge;
+        const zh = await bridge.searchPackageDocs({ terms: ['不存在的词'] }, MAX);
+        expect(zh.contents[0]).toMatchObject({ name: 'crm_order_payment', title: '订单与回款手册', book: { name: 'crm_sales', label: '销售手册' } });
+        const en = (await servedFor('u1', undefined, { 'accept-language': 'en' })).bridge;
+        const page = (await en.searchPackageDocs({ terms: ['不存在的词'] }, MAX)).contents[0];
+        expect(page).toMatchObject({ name: 'crm_order_payment', title: 'Orders and payments' });
+        expect(page.title).toBe((await en.readPackageDoc({ name: 'crm_order_payment' })).title);
+    });
+
+    it('a search with a hit answers exactly as before: no contents, no contentsTruncated', async () => {
+        const answer = await (await bridgeFor('u1')).searchPackageDocs({ terms: ['回款'] }, MAX);
+        expect(Object.keys(answer)).toEqual(['terms', 'results', 'truncated']);
+        expect(answer).toStrictEqual({
+            terms: ['回款'],
+            results: [{
+                name: 'crm_order_payment',
+                package: CRM,
+                title: '订单与回款手册',
+                book: { name: 'crm_sales', label: 'Sales manuals' },
+                url: `/_console/apps/${CRM}/docs/sales/crm_order_payment`,
+                matchedOn: 'title',
+                matchedTerms: ['回款'],
+                excerpt: '从下单到回款的全过程。',
+            }],
+            truncated: false,
+        });
     });
 });
