@@ -3102,6 +3102,10 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.aiDraft.discardTitle': '丢弃这一项未发布的草稿，回到已生效的版本',
   'engine.studio.aiDraft.discardConfirmUnsaved': '放弃 AI 的改动会一并丢掉本页还没保存的改动。仍要放弃吗？',
   'engine.studio.aiDraft.discardFailed': '没有放弃 AI 的改动：{reason}',
+  // objectstack#38302 — 见英文条目。
+  'engine.studio.aiDraft.discardTitleUnpublished': '这一项从未发布过，丢弃它的草稿会删除它',
+  'engine.studio.aiDraft.discardConfirmUnsavedUnpublished':
+    '这一项从未发布过，放弃 AI 的改动会删除它，并一并丢掉本页还没保存的改动。仍要放弃吗？',
   // objectstack#36511 — 见英文条目。
   'engine.studio.createLive': '创建',
   'engine.studio.held.lineExplicit': '还不能保存：{clause}。改动已保留在此处，补全后再点保存。',

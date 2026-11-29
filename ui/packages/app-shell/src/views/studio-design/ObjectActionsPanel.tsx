@@ -829,6 +829,7 @@ export function ObjectActionsPanel({
             {selRow?.aiDraft && (
               <StudioAiDraftNotice
                 locale={locale}
+                published={selRow.published}
                 onDiscard={editable(sel.name) ? () => added.discardAiDraft(selRow.name) : undefined}
                 busy={added.discardingAiDraft !== null || added.saving}
                 className="m-2 mb-0"

@@ -64,6 +64,7 @@ import {
 } from '@object-ui/data-objectstack';
 import { useMetadataClient } from '../metadata-admin/useMetadata.js';
 import { t as tStudio, tFormat, useMetadataLocale } from '../metadata-admin/i18n.js';
+import { aiDraftDiscardConfirmUnsaved } from './StudioAiDraftNotice.js';
 import {
   draftReceiptVersion,
   publishedPinOf,
@@ -416,10 +417,11 @@ export function usePairObjectActions(
   const discardAiDraft = React.useCallback(
     (name: string) => {
       if (doorRef.current?.walled) return;
-      if (!allRef.current.find((r) => r.name === name)?.aiDraft) return;
+      const row = allRef.current.find((r) => r.name === name);
+      if (!row?.aiDraft) return;
       if (
         pendingRef.current.edited.has(name) &&
-        !window.confirm(tStudio('engine.studio.aiDraft.discardConfirmUnsaved', localeRef.current))
+        !window.confirm(aiDraftDiscardConfirmUnsaved(localeRef.current, row.published))
       ) {
         return;
       }

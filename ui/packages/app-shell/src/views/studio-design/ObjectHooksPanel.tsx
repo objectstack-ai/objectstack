@@ -82,6 +82,7 @@ export function ObjectHooksPanel({
     addHook,
     reportCel,
     aiDraft,
+    aiDraftPublished,
     discardAiDraft,
     discardingAiDraft,
   } = buffer;
@@ -213,6 +214,7 @@ export function ObjectHooksPanel({
             {aiDraft && (
               <StudioAiDraftNotice
                 locale={locale}
+                published={aiDraftPublished}
                 onDiscard={disabled ? undefined : discardAiDraft}
                 busy={discardingAiDraft || saving}
                 className="m-3 mb-0"

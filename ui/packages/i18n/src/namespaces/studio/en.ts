@@ -3490,6 +3490,12 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.aiDraft.discardConfirmUnsaved':
     'Discarding the AI’s changes also drops the changes on this page that you have not saved. Discard anyway?',
   'engine.studio.aiDraft.discardFailed': 'The AI’s changes were not discarded: {reason}',
+  // objectstack#38302 — an item never published has no live version: dropping
+  // its draft deletes it, so the button's title and the unsaved-edit confirm say so.
+  'engine.studio.aiDraft.discardTitleUnpublished':
+    'This item has never been published, so dropping its draft deletes it',
+  'engine.studio.aiDraft.discardConfirmUnsavedUnpublished':
+    'This item has never been published, so discarding the AI’s changes deletes it, together with the changes on this page that you have not saved. Discard anyway?',
   // objectstack#36511 — the create dialogs of the editors whose Save is live
   // (objects, automations, permission sets): the item is created and live at
   // once, so the confirm says Create, never Save as draft.

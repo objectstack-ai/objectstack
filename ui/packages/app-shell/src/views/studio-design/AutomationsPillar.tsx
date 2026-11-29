@@ -30,7 +30,7 @@ import { AUTOMATIONS_CONFIG_FOLD_WIDTH, useIsNarrowerThan } from './wideViewport
 import { STUDIO_FOLD_LABEL } from './studio-tokens.js';
 import { StudioInspector } from './StudioInspector.js';
 import { isAgentDraftSurface } from './StudioDraftMark.js';
-import { StudioAiDraftNotice } from './StudioAiDraftNotice.js';
+import { StudioAiDraftNotice, aiDraftDiscardConfirmUnsaved } from './StudioAiDraftNotice.js';
 import { StudioTab } from './StudioItemHeader.js';
 import { ResourceDetailHeader, detailListHref } from '../metadata-admin/ResourceDetailHeader.js';
 import { ItemToolTabPanel, ItemToolTabStrip } from '../item-tools/ItemToolTabs.js';
@@ -801,10 +801,14 @@ export function AutomationsPillar({
   // read at), back to the live version. Edits not yet saved go with it, asked first.
   const flowAiDraft =
     flowLoaded && hasDraft && (flowDraftChanges ?? []).some((change) => isAgentDraftSurface(change.by));
+  // objectstack#38302 — a flow the published list does not hold has no live
+  // version: its discard deletes it, and the line and the confirm say so.
+  // `undefined` while that list is unread or its read failed.
+  const flowPublished = current && publishedFlowNames ? publishedFlowNames.has(current.name) : undefined;
   const [discardingFlowDraft, setDiscardingFlowDraft] = React.useState(false);
   const discardFlowDraft = React.useCallback(async () => {
     if (!current) return;
-    if (autoDirty && !window.confirm(t('engine.studio.aiDraft.discardConfirmUnsaved', locale))) return;
+    if (autoDirty && !window.confirm(aiDraftDiscardConfirmUnsaved(locale, flowPublished))) return;
     const at = flowReadAtRef.current?.key === `flow:${current.name}` ? flowReadAtRef.current.at : draftPackageId;
     setDiscardingFlowDraft(true);
     setError(null);
@@ -823,7 +827,7 @@ export function AutomationsPillar({
     } finally {
       setDiscardingFlowDraft(false);
     }
-  }, [autoDirty, client, current, draftPackageId, locale, reloadFlowDraft]);
+  }, [autoDirty, client, current, draftPackageId, flowPublished, locale, reloadFlowDraft]);
   // objectui#12725 — the header's draft line reads the badge's ledger.
   const flowDraftStatus = useStudioItemDraftStatus(
     current ? { type: 'flow', name: current.name } : null,
@@ -1499,6 +1503,7 @@ export function AutomationsPillar({
                 {flowAiDraft && (
                   <StudioAiDraftNotice
                     locale={locale}
+                    published={flowPublished}
                     onDiscard={!editLocked ? () => void discardFlowDraft() : undefined}
                     busy={discardingFlowDraft || saving !== false}
                   />
