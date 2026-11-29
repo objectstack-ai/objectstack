@@ -12,7 +12,7 @@ export const ContactViews = defineView({
   list: {
     label: 'All Contacts',
     type: 'grid',
-    data: { provider: 'object', object: 'starter_contact' },
+    data: { provider: 'object', object: 'biz_contact' },
     columns: [
       { field: 'name' },
       { field: 'company' },
@@ -26,7 +26,7 @@ export const ContactViews = defineView({
     all: {
       label: 'All Contacts',
       type: 'grid',
-      data: { provider: 'object', object: 'starter_contact' },
+      data: { provider: 'object', object: 'biz_contact' },
       columns: [
         { field: 'name' },
         { field: 'company' },
@@ -39,7 +39,7 @@ export const ContactViews = defineView({
     by_influence: {
       label: 'Contacts by Influence',
       type: 'kanban',
-      data: { provider: 'object', object: 'starter_contact' },
+      data: { provider: 'object', object: 'biz_contact' },
       columns: ['name', 'company', 'title'],
       kanban: {
         groupByField: 'influence',

@@ -10,7 +10,7 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * company (`company`), and the company's record page lists its contacts.
  */
 export const Contact = ObjectSchema.create({
-  name: 'starter_contact',
+  name: 'biz_contact',
   // Shared inside the organization, as the companies are.
   sharingModel: 'public_read_write',
   label: 'Contact',
@@ -28,7 +28,7 @@ export const Contact = ObjectSchema.create({
       searchable: true,
       maxLength: 120,
     }),
-    company: Field.lookup('starter_company', {
+    company: Field.lookup('biz_company', {
       label: 'Company',
     }),
     title: Field.text({

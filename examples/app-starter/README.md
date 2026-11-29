@@ -3,8 +3,8 @@
 A small, complete app an organization installs and then makes its own:
 companies, the people at them, and the platform's tasks and notes in one menu.
 
-- `src/objects/` — `starter_company` (name, type, industry, website, phone,
-  address) and `starter_contact` (name, company, job title, influence, email,
+- `src/objects/` — `biz_company` (name, type, industry, website, phone,
+  address) and `biz_contact` (name, company, job title, influence, email,
   phone). A contact is a person outside the organization, never a user.
 - `src/views/` — a grid and a board for each object. The create and edit form
   is each object's `fieldGroups`; the company's record page lists its contacts.
@@ -15,7 +15,7 @@ companies, the people at them, and the platform's tasks and notes in one menu.
 - `src/data/` — five sample companies and six sample contacts.
 - `src/translations/` — English and Simplified Chinese.
 
-The API names carry the `starter_` namespace, so a tenant can install this
+The API names carry the `biz_` namespace, so a tenant can install this
 starter beside a CRM package without a name clash. Uninstalling the package
 removes companies and contacts; tasks and notes stay.
 
