@@ -6057,7 +6057,7 @@ const fr = {
     refusalShippedOff: "son application le livre désactivé, il ne peut donc pas être activé ici.",
     refusalForbidden: "vous n'avez pas l'autorisation de modifier la configuration de l'application.",
     refusalServer: "le serveur a refusé la modification. Réessayez ou contactez un administrateur.",
-    refusalAddressTaken: "{{holder}} utilise déjà la même adresse. Donnez une autre adresse à l'un des deux formulaires dans App Studio.",
+    refusalAddressTaken: "le formulaire « {{holder}} » utilise déjà la même adresse. Donnez une autre adresse à l'un des deux formulaires dans App Studio.",
     refusalAddressTakenUnknown: "un autre formulaire utilise déjà la même adresse. Donnez une autre adresse à l'un des deux formulaires dans App Studio.",
     switchedOnEarlierVersion: "{{name}} est activé. Il reste sur la version antérieure {{version}} de l'application, que cet environnement a personnalisée ; pour utiliser le formulaire actuel de l'application, restaurez l'original dans App Studio.",
     noSwitchPermission: "Activer ou désactiver des formulaires nécessite l'autorisation de modifier la configuration de l'application, que vous n'avez pas.",

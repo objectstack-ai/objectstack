@@ -5906,7 +5906,7 @@ const ko = {
     refusalShippedOff: "소속 앱이 꺼진 상태로 제공하므로 여기서 켤 수 없습니다.",
     refusalForbidden: "앱 구성을 변경할 권한이 없습니다.",
     refusalServer: "서버가 변경을 거부했습니다. 다시 시도하거나 관리자에게 문의하세요.",
-    refusalAddressTaken: "{{holder}}이(가) 이미 같은 주소를 사용하고 있습니다. App Studio에서 두 양식 중 하나의 주소를 바꾸세요.",
+    refusalAddressTaken: "양식 “{{holder}}”이(가) 이미 같은 주소를 사용하고 있습니다. App Studio에서 두 양식 중 하나의 주소를 바꾸세요.",
     refusalAddressTakenUnknown: "다른 양식이 이미 같은 주소를 사용하고 있습니다. App Studio에서 두 양식 중 하나의 주소를 바꾸세요.",
     switchedOnEarlierVersion: "{{name}}을(를) 켰습니다. 이 환경에서 사용자 지정한 앱의 이전 버전 {{version}}이(가) 계속 사용됩니다. 앱의 현재 양식을 사용하려면 App Studio에서 원본으로 복원하세요.",
     noSwitchPermission: "양식을 켜거나 끄려면 앱 구성을 변경할 권한이 필요하지만 권한이 없습니다.",

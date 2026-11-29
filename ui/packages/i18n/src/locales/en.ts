@@ -6819,7 +6819,7 @@ const en = {
     refusalShippedOff: "its app ships it switched off, so it cannot be switched on here.",
     refusalForbidden: "you don't have permission to change app configuration.",
     refusalServer: "the server refused the change. Try again, or ask an administrator.",
-    refusalAddressTaken: "{{holder}} already uses the same address. Give one of the two forms another address in App Studio.",
+    refusalAddressTaken: "the form “{{holder}}” already uses the same address. Give one of the two forms another address in App Studio.",
     refusalAddressTakenUnknown: "another form already uses the same address. Give one of the two forms another address in App Studio.",
     switchedOnEarlierVersion: "{{name}} is on. It stays on the app's earlier version {{version}}, which this environment customized; to take the app's current form, restore the original in App Studio.",
     noSwitchPermission: "Switching forms on or off needs permission to change app configuration, which you don't have.",
