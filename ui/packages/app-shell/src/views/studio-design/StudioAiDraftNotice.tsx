@@ -35,6 +35,17 @@ export function aiDraftDiscardConfirmUnsaved(locale: string, published: boolean 
   );
 }
 
+/**
+ * The discard button's title: the live-version wording when the item has a
+ * published version (or the host cannot tell), the delete wording when it has none.
+ */
+export function aiDraftDiscardTitle(locale: string, published: boolean | undefined): string {
+  return t(
+    published === false ? 'engine.studio.aiDraft.discardTitleUnpublished' : 'engine.studio.aiDraft.discardTitle',
+    locale,
+  );
+}
+
 export function StudioAiDraftNotice({
   locale,
   text,
@@ -75,10 +86,7 @@ export function StudioAiDraftNotice({
           data-testid="studio-ai-draft-discard"
           onClick={onDiscard}
           disabled={busy}
-          title={t(
-            published === false ? 'engine.studio.aiDraft.discardTitleUnpublished' : 'engine.studio.aiDraft.discardTitle',
-            locale,
-          )}
+          title={aiDraftDiscardTitle(locale, published)}
           className="ml-auto font-medium text-amber-700 hover:underline disabled:opacity-50 dark:text-amber-300"
         >
           {t('engine.studio.aiDraft.discard', locale)}
