@@ -733,7 +733,7 @@ describe('DbQueueAdapter — batch consumption (subscribeBatch)', () => {
     for (let i = 0; i < 3; i++) await adapter.publish('kb', { i });
     const second = rowsOf(engine, 'kb')[1]!.id;
     const inner = engine.update.bind(engine);
-    engine.update = async (table: string, patch: any, opts?: any) => {
+    engine.update = async (table: string, patch: any) => {
       if (patch?.status === 'completed' && patch.id === second) throw new Error('write refused');
       return inner(table, patch);
     };
