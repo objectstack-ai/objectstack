@@ -1678,12 +1678,14 @@ that step succeeded, and the flow reached an end or went on to a later step.
 Such a run does not hold the approval. A step that failed does not count, also
 where the flow routed the failure and went on.
 
-Two more states cannot tell at first: a run with no history left to read, which
-the platform never read and which no run it read went on past (a process
-stopped while it was advancing it), and a decided request whose run is still
-parked at that request's own step (a process stopped before the run was
-resumed), in the run that carries the record or in a `subflow` or `map` run
-below it. An hour after the approval's marks were set, either has stopped at
+Three more states cannot tell at first: a run with no history left to read,
+which the platform never read and which no run it read went on past (a process
+stopped while it was advancing it); a run whose history does not list every run
+its steps started (a `map` step that started more than 200 item runs, or a step
+history that was cut to fit when it was stored); and a decided request whose
+run is still parked at that request's own step (a process stopped before the
+run was resumed), in the run that carries the record or in a `subflow` or `map`
+run below it. An hour after the approval's marks were set, each has stopped at
 the step last decided. Where a later step could follow that step, the approval
 is abandoned, above, and a run still parked there is cancelled, with the runs
 that wait on it, so nothing resumes it; the decisions already made stay on
