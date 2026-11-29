@@ -31,7 +31,7 @@ export {
   sectionedGridLayout,
 } from './autoLayout';
 export type { SectionedGridLayout } from './autoLayout';
-export { resolveInlineMode } from './deriveMasterDetail';
+export { childLinesOpenUnderParentHandLock, resolveInlineMode } from './deriveMasterDetail';
 export type { InlineMode } from './deriveMasterDetail';
 export { omitServerResolvedDefaults, optionListDefault } from './schemaDefaults';
 export type { FieldDefaultsSchemaLike, OptionListFieldLike } from './schemaDefaults';

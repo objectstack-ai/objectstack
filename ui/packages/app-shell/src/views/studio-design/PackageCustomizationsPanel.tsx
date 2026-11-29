@@ -23,7 +23,8 @@
  * gives one), what kind of item it is and how it changed, and opens the item
  * in Studio. Tabs narrow by kind and a search by text; the first rows show,
  * the rest behind "Show all". A read that fails says so, never "0".
- * "Customize in Studio" opens the app there, the home card's Customize door.
+ * "Customize in Studio" opens the app there, on its 概览 Overview, where every
+ * door into a package lands (objectstack#38392).
  */
 
 import * as React from 'react';
@@ -39,7 +40,7 @@ import {
   loadCustomizationLabels,
   type CustomizationRow,
 } from './packageCustomizationRows.js';
-import { studioHomePath } from './studioAddress.js';
+import { studioPackageOverviewPath } from './studioOverviewAddress.js';
 
 /** How many rows the section shows before "Show all". */
 export const PACKAGE_CUSTOMIZATION_ROWS_SHOWN = 6;
@@ -163,7 +164,7 @@ export function PackageCustomizationsPanel({
       <div className="flex items-baseline justify-between gap-2">
         <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t(`${K}.heading`, locale)}</p>
         <Link
-          to={studioHomePath(packageId)}
+          to={studioPackageOverviewPath(packageId)}
           onClick={onNavigate}
           title={t(`${K}.customizeTitle`, locale)}
           data-testid="pkg-detail-customize"

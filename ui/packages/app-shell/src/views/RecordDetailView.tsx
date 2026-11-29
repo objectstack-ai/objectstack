@@ -3108,8 +3108,16 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // goes off exactly when the form would open with no control.
   const predicateScope = usePredicateScope();
   const editLockedByState = useMemo(
-    () => editFormLockedByState(objectDef as any, pageRecord as Record<string, unknown> | null | undefined, predicateScope),
-    [objectDef, pageRecord, predicateScope],
+    () => editFormLockedByState(
+      objectDef as any,
+      pageRecord as Record<string, unknown> | null | undefined,
+      predicateScope,
+      // The placed child objects' definitions: a parent's whole-record hand
+      // lock locks its inline lines too, unless a child field owns a lock
+      // that could open one (objectstack#38249).
+      (name) => objects.find((o: any) => o?.name === name),
+    ),
+    [objectDef, pageRecord, predicateScope, objects],
   );
 
   // ── Audit history fetch ────────────────────────────────────────────
