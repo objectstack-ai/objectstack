@@ -23,7 +23,7 @@ import {
   RecordHistoryProps,
   RecordQuickActionsProps,
 } from './component.zod';
-import { ACTION_LOCATIONS, RecordQuickActionsLocationSchema } from './action.zod';
+import { ACTION_LOCATIONS, ActionLocationSchema, RecordQuickActionsLocationSchema } from './action.zod';
 import { PageComponentType } from './page.zod';
 import { RECORD_CONTEXT_BLOCK_TAGS, reactBlockTagFor } from './react-blocks';
 
@@ -282,12 +282,32 @@ describe('record:quick_actions `location` — single places only, never `record`
     expect(ACTION_LOCATIONS as readonly string[]).toContain('record');
   });
 
-  // The narrowed copy rides the shared enum: the retired page-part words keep
-  // their own prescriptions, not the `record` one.
-  it('keeps the retired words\' own prescriptions on the bar', () => {
-    const message = messagesOf(RecordQuickActionsProps.safeParse({ location: 'record_header' }));
-    expect(message).toContain('`record_header` became `record_page`');
-    expect(message).not.toContain('is not a place a `record:quick_actions` bar');
+  // The retired words get a prescription written for a BAR: it names the
+  // one place to write and never offers `record`, which the bar refuses (the
+  // shared prescriptions are written for an action, and offer it).
+  it('answers each retired word on the bar with a single place, never `record`', () => {
+    const expected: Record<string, string> = {
+      list_toolbar: "location: 'list'",
+      list_item: "location: 'record_row'",
+      record_header: "location: 'record_page'",
+      record_more: '`record_page`',
+      global_nav: '`record_page`',
+    };
+    for (const [word, place] of Object.entries(expected)) {
+      const result = RecordQuickActionsProps.safeParse({ location: word });
+      expect(result.success, word).toBe(false);
+      const issues = result.error!.issues;
+      expect(issues, word).toHaveLength(1);
+      expect(issues[0], word).toMatchObject({ code: 'invalid_value', path: ['location'] });
+      const message = issues[0]!.message;
+      expect(message, word).toMatch(new RegExp(`^\`${word}\``));
+      expect(message, word).toContain(place);
+      expect(message, word).not.toMatch(/`record`/);
+      expect(message, word).not.toContain('is not a place a `record:quick_actions` bar');
+    }
+    // …while the shared enum keeps its action-side prescription, `record` offer included.
+    const shared = messagesOf(ActionLocationSchema.safeParse('record_header'));
+    expect(shared).toContain('or `record`');
   });
 });
 
