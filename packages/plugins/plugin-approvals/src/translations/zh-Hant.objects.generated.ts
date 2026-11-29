@@ -121,6 +121,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "步驟之間",
         help: "審批中位於兩個步驟之間的流程節點。"
       },
+      unjudged_since: {
+        label: "待判定起始時間",
+        help: "此請求被決定的時間；在此決定之後的流程尚未判定時記錄。"
+      },
       node_config_json: {
         label: "節點設定",
         help: "由節點驅動之請求的核准節點設定（核准人／行為）快照。"

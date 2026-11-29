@@ -5305,10 +5305,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         orderBy: [{ field: 'created_at', order: 'asc' }],
         limit: 500, context: SYSTEM_CTX,
       })) ?? [];
-      if (approval.some((r) => r.status === 'pending' || r.status === 'returned')) return 'in_progress';
+      // Open: a pending request, or a returned one in its revise window, which
+      // is the approval's latest (a resubmitted round stays `returned`).
+      const latest = approval[approval.length - 1] ?? row;
+      if (approval.some((r) => r.status === 'pending') || latest.status === 'returned') return 'in_progress';
       const marked = approval.filter(isMarked);
       if (marked.length === 0) return 'judged';
-      const latest = approval[approval.length - 1] ?? row;
       if (latest.status !== 'approved' && latest.status !== 'rejected') {
         await this.clearMarks(marked);
         return 'judged';
@@ -5505,9 +5507,24 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         where: { object_name: object, record_id: recordId, status: { $in: ['pending', 'returned'] } },
         limit: 50, context: SYSTEM_CTX,
       });
-      other = (Array.isArray(open) ? open : []).find((r: any) =>
-        String(r?.root_run_id ?? '') !== String(latest.root_run_id ?? '')
-        && parseJson<ApprovalNodeConfig>(r?.node_config_json, { approvers: [] } as any).approvalStatusField === field);
+      for (const r of Array.isArray(open) ? open : []) {
+        if (String(r?.root_run_id ?? '') === String(latest.root_run_id ?? '')) continue;
+        if (parseJson<ApprovalNodeConfig>(r?.node_config_json, { approvers: [] } as any).approvalStatusField !== field) continue;
+        // A returned request is open only in its revise window: no later
+        // request of its approval on the record (a resubmitted round stays
+        // `returned`).
+        if (r.status === 'returned') {
+          const later = await this.engine.find('sys_approval_request', {
+            where: r.root_run_id
+              ? { root_run_id: r.root_run_id, object_name: object, record_id: recordId, created_at: { $gt: r.created_at } }
+              : { flow_run_id: r.flow_run_id, object_name: object, record_id: recordId, created_at: { $gt: r.created_at } },
+            fields: ['id'], limit: 1, context: SYSTEM_CTX,
+          });
+          if (Array.isArray(later) && later.length > 0) continue;
+        }
+        other = r;
+        break;
+      }
     } catch (err: any) {
       this.logger?.warn?.('[approvals] could not read whether another approval is open on the record of an abandoned one; the put-back goes ahead', {
         request: latest.id, object, record: recordId, error: err?.message ?? String(err),
