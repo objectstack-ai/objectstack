@@ -71,6 +71,14 @@ export interface ChatbotEnhancedMessage {
    * history rebuild does not carry it.
    */
   draftReview?: DraftReviewListParsed;
+  /**
+   * The turn the message belongs to: the id the server stored it under, which
+   * the answer's rating routes address. A live answer takes the id of the user
+   * message that started its turn (the `turnId` the chat transport sends); a
+   * restored message takes the `turnId` its history carried, and `null` when it
+   * carried none. Absent or `null` ⇒ the answer cannot be rated.
+   */
+  turnId?: string | null;
 }
 
 /**
@@ -325,10 +333,24 @@ export interface ChatbotEnhancedProps extends React.HTMLAttributes<HTMLDivElemen
    */
   readOnly?: boolean;
   /**
+   * Draw the member's rating control (thumbs up / down with an optional note)
+   * on each finished assistant answer of `conversationId`. Off by default: the
+   * host switches it on where the AI service serves the rating routes. Never
+   * drawn on a `readOnly` transcript, with no `conversationId`, or on an answer
+   * with no `turnId`.
+   */
+  rateAnswers?: boolean;
+  /**
+   * The AI service base the rating routes hang off
+   * (`{base}/conversations/:id/turns/:turnId/feedback`). Default `/api/v1/ai`.
+   */
+  answerFeedbackApiBase?: string;
+  /**
    * The id of the conversation shown. It keys the question card's skip marks
    * in localStorage (`QUESTION_SKIP_STORAGE_PREFIX`), so a question the user
    * skipped stays skipped when the conversation is opened again on this
-   * device. Without it a skip holds for the mounted view only.
+   * device. Without it a skip holds for the mounted view only. With
+   * `rateAnswers`, it is also the conversation the ratings are sent for.
    */
   conversationId?: string;
   /**

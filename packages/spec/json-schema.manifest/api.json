@@ -399,7 +399,6 @@
     "api/RealtimeSubscribeResponse",
     "api/RealtimeUnsubscribeRequest",
     "api/RealtimeUnsubscribeResponse",
-    "api/ReassignOrphanedMetadataResponse",
     "api/RecordData",
     "api/RecordPageActivityRequest",
     "api/RecordPageApprovals",

@@ -2154,12 +2154,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.packages.detail.duplicate': 'Duplicate',
   'engine.packages.detail.duplicating': 'Duplicating…',
   'engine.packages.detail.duplicated': 'Package duplicated into a new base.',
-  'engine.packages.detail.adoptOrphans': 'Adopt loose items',
-  'engine.packages.detail.adopting': 'Adopting…',
-  'engine.packages.detail.adoptTitle': 'Adopt loose items into "{name}"?',
-  'engine.packages.detail.adoptDescription': 'Every package-less (loose) metadata item in this system moves into this base. Items that already belong to a package stay where they are.',
-  'engine.packages.detail.adoptedOne': '{count} item adopted into this base.',
-  'engine.packages.detail.adoptedOther': '{count} items adopted into this base.',
   // engine.studio.{access,if,data,auto,settings}, the data source pages
   // (engine.datasource, engine.externalDatasource, engine.datasourcePreview) and
   // the field types (engine.fieldType, engine.fieldTypeDesc, engine.fieldCategory)

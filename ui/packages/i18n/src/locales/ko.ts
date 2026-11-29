@@ -4623,6 +4623,19 @@ const ko = {
     recordCitations: {
       title: '레코드에서 인용',
     },
+    // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
+    answerFeedback: {
+      groupLabel: '이 답변 평가',
+      rateUp: '좋은 답변',
+      rateDown: '좋지 않은 답변',
+      consent: '싫어요를 보내면 이 질문과 메모가 조직 관리자와 공유됩니다',
+      noteLabel: '메모(선택)',
+      notePlaceholder: '메모 추가(선택)',
+      send: '보내기',
+      cancel: '취소',
+      remove: '평가 삭제',
+      saveFailed: '평가를 저장하지 못했습니다. 다시 시도하세요.',
+    },
     // The drafts an ask turn saved, with their verdicts and Studio review links.
     draftReview: {
       title: '이번 턴에 저장된 초안',

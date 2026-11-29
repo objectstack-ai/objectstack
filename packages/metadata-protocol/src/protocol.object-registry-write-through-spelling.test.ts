@@ -38,7 +38,8 @@
 // The trace, measured on `origin/main` — all four routes fold at the producer
 // ---------------------------------------------------------------------------
 // `applyObjectRegistryMutation` has exactly ONE caller
-// (`applyRegistryWriteThrough`), which has exactly TEN:
+// (`applyRegistryWriteThrough`), which has exactly NINE (the orphan
+// adoption's, `reassignOrphanedMetadata`, retired with its door, #38150):
 //
 //   1. `saveMetaItem`            passes `singularTypeForRepo`, and the method
 //                                already ran `canonicalizeMetaRequestType`.
@@ -60,30 +61,22 @@
 //                                so this caller folds rather than trusting
 //                                the wire, even though every in-tree
 //                                publisher emits the already-folded singular.
-//   6. `reassignOrphanedMetadata` (#23198) folds the STORED row type at the
-//                                call site through `canonicalMetaType`, and
-//                                writes through only a row that folds to
-//                                `'view'` or [#23646] `'object'` — the latter
-//                                once `releaseAdoptedObjectOwner` has handed
-//                                the adopted row the name. A legacy row stored
-//                                as `'objects'` therefore reaches
-//                                `applyObjectRegistryMutation` as `'object'`.
-//   7. `restoreArtifactRegistryView` (#23297) folds at the call site through
+//   6. `restoreArtifactRegistryView` (#23297) folds at the call site through
 //                                `canonicalMetaType`, the key it also reads
 //                                the stored rows under, and registers a row
 //                                still stored after a delete (another
 //                                package's, or the package-less one), so the
 //                                registry keeps serving what the store serves.
-//   8. `healOldShapeFormRowRemovals` (ADR-0159 D5) passes the literal
+//   7. `healOldShapeFormRowRemovals` (ADR-0159 D5) passes the literal
 //                                `'view'`: it heals the old-shape `view` row a
 //                                `form` save, publish or delete re-saved, so no
 //                                stored spelling reaches it.
-//   9. `restoreAfterRollback` (#38150) passes the item's type as the move-in
+//   8. `restoreAfterRollback` (#38150) passes the item's type as the move-in
 //                                door folded it through `canonicalMetaType`
 //                                when it judged the selection: it puts each
 //                                moved item back at its package-less address
 //                                after a rolled-back move.
-//  10. `undoLanded` (#38150) passes the same folded type: it writes back
+//   9. `undoLanded` (#38150) passes the same folded type: it writes back
 //                                through each loose row a refused move put
 //                                back with no transaction to cover it.
 //
@@ -561,29 +554,6 @@ describe('[#8862] every object registry write-through registers under the singul
             expect.objectContaining({ type: 'objects' }),
         );
     });
-
-    // [#23646] The orphaned object used to be rebound in storage only, and
-    // this case pinned that (`registeredObjects` empty). It now pins the fold
-    // the adoption's object limb applies: a stored `objects` row registers
-    // under `object`, never under the plural it is stored as.
-    it('the orphan adoption writes a stored `views` row through as `view`, and a stored `objects` row as `object`', async () => {
-        // An unscoped kernel: the only one on which a view row is written through.
-        const h = makeStubEngine();
-        const protocol = new ObjectStackProtocolImplementation(h.engine, () => new Map()) as any;
-        await seedRowVerbatim(protocol, { type: 'objects', name: 'ticket', body: objectBody('ticket'), state: 'active' });
-        await seedRowVerbatim(protocol, {
-            type: 'views', name: 'ticket_grid', state: 'active',
-            body: { name: 'ticket_grid', label: 'Tickets', type: 'grid', data: { provider: 'object', object: 'ticket' } },
-        });
-        h.registeredItems.length = 0;
-
-        const res = await protocol.reassignOrphanedMetadata({ targetPackageId: PKG });
-
-        expect(res.reassigned).toEqual([{ type: 'objects', name: 'ticket' }, { type: 'views', name: 'ticket_grid' }]);
-        expect(h.registeredItems).toEqual([{ type: 'object', name: 'ticket' }, { type: 'view', name: 'ticket_grid' }]);
-        expect(h.registeredItems).not.toContainEqual(expect.objectContaining({ type: 'objects' }));
-        expect(h.registeredObjects).toEqual(['ticket']);
-    });
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -618,9 +588,9 @@ describe('[#8862] the `applyRegistryWriteThrough` caller set stays closed', () =
     const sources = [source, ...SPLIT_MODULES.map((file) => readFileSync(fileURLToPath(new URL(`./${file}`, import.meta.url)), 'utf8'))];
     const sitesOf = (pattern: RegExp) => sources.flatMap((text) => text.match(pattern) ?? []);
 
-    it('has exactly ten call sites, all traced in this file’s header', () => {
+    it('has exactly nine call sites, all traced in this file’s header', () => {
         const callSites = sitesOf(/\b(?:this|host)\.applyRegistryWriteThrough\(/g);
-        expect(callSites).toHaveLength(10);
+        expect(callSites).toHaveLength(9);
     });
 
     it('`applyObjectRegistryMutation` is reached only through the write-through', () => {

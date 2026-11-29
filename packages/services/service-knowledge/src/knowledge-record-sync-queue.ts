@@ -209,12 +209,29 @@ export const RECORD_SYNC_BACKLOG_READ_INTERVAL_MS = 30_000;
 
 /**
  * How much earlier than a build's start a message must have been published
- * for that build to cover it (`covered`). The publish time is stamped by the
- * publishing node's queue and the build's start by the building node's clock;
- * the margin absorbs the skew between two nodes' clocks. A message inside the
- * margin is synced as usual.
+ * for that build to cover it (`covered`). A message inside the margin is
+ * synced as usual; that normal sync is the margin's only cost. It guards two
+ * things:
+ *
+ * - clock skew: the publish time is stamped by the publishing node's queue
+ *   and the build's start by the building node's clock;
+ * - a sync still in flight: a sync that re-read the record before a later
+ *   write, and whose store write lands after the build's walk wrote the
+ *   record (or after its listing, for a record created and then deleted),
+ *   leaves the older document in the index. The later write's message must
+ *   then be synced, not covered, and it is whenever the build began within
+ *   the margin of that write.
+ *
+ * The margin is the queue adapter's default message lease
+ * (`DbQueueAdapterOptions.leaseMs`, 30 s), which a batch is sized to settle
+ * well inside (`QueueBatchSubscribeOptions.maxBatch`). What stays uncovered:
+ * a sync in flight for longer than the margin (a live handler keeps renewing
+ * its lease, so the lease does not bound it; a slow embedding provider is the
+ * way there), plus skew beyond what the sync's own time leaves of the margin.
+ * Such a stale document stays until the next build that purges, which is
+ * where ADR-0161 K1 puts an index's correctness.
  */
-export const RECORD_SYNC_COVER_MARGIN_MS = 5_000;
+export const RECORD_SYNC_COVER_MARGIN_MS = 30_000;
 
 /** One message handed to `KnowledgeService.processRecordSyncBatch`: its payload, and when the queue says it was published (epoch ms). */
 export interface KnowledgeRecordSyncBatchItem {

@@ -4998,6 +4998,19 @@ const ar = {
     recordCitations: {
       title: 'مقتبس من السجلات',
     },
+    // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
+    answerFeedback: {
+      groupLabel: 'قيّم هذه الإجابة',
+      rateUp: 'إجابة جيدة',
+      rateDown: 'إجابة سيئة',
+      consent: 'يشارك التقييم السلبي هذا السؤال وملاحظتك مع مسؤولي مؤسستك',
+      noteLabel: 'ملاحظة (اختيارية)',
+      notePlaceholder: 'أضف ملاحظة (اختيارية)',
+      send: 'إرسال',
+      cancel: 'إلغاء',
+      remove: 'إزالة التقييم',
+      saveFailed: 'تعذّر حفظ تقييمك. حاول مرة أخرى.',
+    },
     // The drafts an ask turn saved, with their verdicts and Studio review links.
     draftReview: {
       title: 'المسودات المحفوظة في هذا الدور',

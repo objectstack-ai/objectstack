@@ -856,6 +856,10 @@ export function ChatPane({
         messages={shownMessages}
         // Keys the question card's skip marks to this conversation.
         conversationId={conversationId}
+        // objectstack#31865 — the member rates each answer of their own
+        // conversation, on the same AI service the conversation is read from.
+        rateAnswers
+        answerFeedbackApiBase={apiBase}
         placeholder={
           activeAgent
             ? agentRouteName(activeAgent) === 'ask'
