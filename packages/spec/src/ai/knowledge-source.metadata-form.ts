@@ -22,6 +22,9 @@ import { defineMetadataForm } from '../ui/view.zod';
  * - `source.where` is the JSON editor (the `report.metadata-form.ts`
  *   `runtimeFilter` precedent): a `where` is an ObjectQL filter object, which
  *   the `filter-builder` widget does not write (it writes a view's rule list).
+ * - `source.affinity` is the JSON editor too: a list of `{ field, caller,
+ *   mode, places? }` entries whose cross-key rules (a `field` listed in
+ *   `metadataFields`, `places` on a `boost` alone) no list widget states.
  *
  * ADR-0161 K5 and K10 rule 5: embedding is egress, so `content` offers named
  * fields only, and its help says beside it what a build sends and to whom.

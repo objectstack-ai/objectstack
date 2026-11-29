@@ -1023,12 +1023,17 @@ source: {
 - **The caller facts** are a closed list of two. `user` is the caller's user
   id, for a field that points at `sys_user` (a `user` field, or a lookup to
   it). `business_unit` is the caller's primary business unit, then each parent
-  unit up to the root, for a lookup to `sys_business_unit`. Both are read by
-  the one resolver that also answers the MCP door's `get_current_user`, every
+  unit up to the root, for a lookup to `sys_business_unit`. A fact is
+  resolved at most once per search, only when a hit in the list belongs to a
+  source that declares an entry, and only if such an entry reads it. `user`
+  is the search's own user id and reads no row. `business_unit` is read by
+  the one resolver that also answers the MCP door's `get_current_user`: the
+  caller's user row for the primary unit, then each unit up the chain, every
   read as the caller, so a unit the caller may not read ends the chain below
-  it. They are resolved at most once per search, and only when a searched
-  source declares an entry. A fact is never a tool argument, a `search`
-  option, or a value a client or a model supplies. The system identity has no
+  it. No organization row is read. A fault reading the units, other than a
+  refusal, leaves them out for that search and keeps the `user` fact. A fact
+  is never a tool argument, a `search` option, or a value a client or a model
+  supplies. The system identity has no
   facts, and a caller with no primary unit has no chain: an entry that finds
   no fact matches nothing.
 - **`nearest`** parts the source's hits into tiers: the caller's own unit
@@ -1067,9 +1072,10 @@ source: {
   visibility is sharing), a caller fact outside the two, a second `nearest`,
   `nearest` with `caller: 'user'`, `places` missing on a `boost`, present on a
   `nearest`, or not a whole number from 1 to 20. Saving a source also refuses
-  a `field` that does not point at the object its `caller` names. A resolve
-  that fails for a reason other than a refusal answers in the stores' order,
-  logged once at `warn`.
+  a `field` that does not point at the object its `caller` names. A unit
+  read that fails for a reason other than a refusal leaves the units out of
+  that search, logged once at `warn`; its `business_unit` entries then match
+  nothing, and its `user` entries still apply.
 
 ### Source admission: exposure and field-level rules
 

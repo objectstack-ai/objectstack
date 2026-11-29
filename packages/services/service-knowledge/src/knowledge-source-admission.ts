@@ -438,16 +438,18 @@ export const AFFINITY_CALLER_TARGETS: Readonly<Record<'user' | 'business_unit', 
  * id, so it would match nothing. Judged on the object's definition alone,
  * through the spec's one answer for a field's target (`referenceTargetOf`).
  * Answers `undefined` when the entry is sound, or when the object or the
- * field is not declared (the "does not exist" arm judges that). The sentence
- * ends without its full stop, so the door can add its own remedy.
+ * field is not declared (the "does not exist" arm judges that). The remedy
+ * it offers is one the parse admits: a `nearest` entry is pointed at a
+ * `boost`, since `nearest` takes `caller: 'business_unit'` alone. The
+ * sentence ends without its full stop, so the door can add its own remedy.
  */
 export function affinityTargetRefusalText(
   object: string,
   schema: unknown,
-  entry: { field?: unknown; caller?: unknown },
+  entry: { field?: unknown; caller?: unknown; mode?: unknown },
   index: number,
 ): string | undefined {
-  const { field, caller } = entry;
+  const { field, caller, mode } = entry;
   if (typeof field !== 'string' || (caller !== 'user' && caller !== 'business_unit')) return undefined;
   const def = declaredFields(schema)?.find(([name]) => name === field)?.[1];
   if (def === undefined) return undefined;
@@ -469,5 +471,8 @@ export function affinityTargetRefusalText(
     `(${caller === 'user' ? "a `user` field, or a lookup to 'sys_user'" : "a lookup to 'sys_business_unit'"}), ` +
     `also listed in \`metadataFields\`, or ${caller === 'user'
       ? "write `caller: 'business_unit'` for a field that points at 'sys_business_unit'"
-      : "write `caller: 'user'` for a field that points at 'sys_user'"}`;
+      : mode === 'nearest'
+        ? "write a `boost` entry with `caller: 'user'` and `places` for a field that points at 'sys_user' " +
+          '(`nearest` orders by business unit only)'
+        : "write `caller: 'user'` for a field that points at 'sys_user'"}`;
 }

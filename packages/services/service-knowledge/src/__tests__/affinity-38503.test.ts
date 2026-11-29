@@ -203,9 +203,11 @@ function orgEngine(policies: Row[], opts: EngineOptions = {}) {
   return { engine: { find } as unknown as IDataEngine, identityReads };
 }
 
-function searchSetup(sources: KnowledgeSource[], engineOpts: EngineOptions = {}) {
+function searchSetup(sources: KnowledgeSource[], engineOpts: EngineOptions = {}, answerless: readonly string[] = []) {
   const table = POLICIES();
-  const corpus = Object.fromEntries(sources.map((s) => [s.name, table.map((r, i) => indexHit(s, r, 0, 1 - i / 20))]));
+  const corpus = Object.fromEntries(
+    sources.map((s) => [s.name, answerless.includes(s.name) ? [] : table.map((r, i) => indexHit(s, r, 0, 1 - i / 20))]),
+  );
   const adapter = {
     id: 'memory',
     upsert: vi.fn(async () => undefined),
@@ -231,17 +233,31 @@ describe('KnowledgeService.search — a declared affinity re-orders before the c
     expect(records(out)).toEqual(['p8', 'p9', 'p4', 'p2', 'p1']);
     // A hit keeps the score its adapter answered: the answer is no longer in descending score.
     expect(out.map((h) => h.score)).toEqual([1 - 7 / 20, 1 - 8 / 20, 1 - 3 / 20, 1 - 1 / 20, 1]);
-    // The facts were read once, as the caller: their user, organization and each unit of their chain.
+    // The facts were read once, as the caller: their user row (for the primary unit) and each unit of their
+    // chain. No organization row: no entry reads it.
     expect(identityReads.map((r) => `${r.object}:${String(r.id)}`)).toEqual([
-      'sys_user:u_ada', 'sys_organization:org_1', 'sys_business_unit:bu_team', 'sys_business_unit:bu_dept', 'sys_business_unit:bu_root',
+      'sys_user:u_ada', 'sys_business_unit:bu_team', 'sys_business_unit:bu_dept', 'sys_business_unit:bu_root',
     ]);
     expect(identityReads.every((r) => r.context === ADA)).toBe(true);
   });
 
-  it('boost by the caller\'s user: a match passes at most `places` hits', async () => {
-    const { svc } = searchSetup([policySource('policies', [{ field: 'owner', caller: 'user', mode: 'boost', places: 3 }])]);
+  it('boost by the caller\'s user: a match passes at most `places` hits, and a user-only source reads no row', async () => {
+    const { svc, identityReads } = searchSetup([policySource('policies', [{ field: 'owner', caller: 'user', mode: 'boost', places: 3 }])]);
     // p7 is number 7, key 4: it passes p4, p5 and p6, and stops behind p3 (key 3).
     expect(records(await svc.search('q', { topK: 5, executionContext: ADA }))).toEqual(['p1', 'p2', 'p3', 'p7', 'p4']);
+    // `user` is the search's own userId: no sys_user, sys_organization or sys_business_unit row is read.
+    expect(identityReads).toEqual([]);
+  });
+
+  it('no hit of a declaring source in the list: no fact is read', async () => {
+    const { svc, identityReads } = searchSetup(
+      [policySource('policies'), policySource('ordered', [{ field: 'bu', caller: 'business_unit', mode: 'nearest' }])],
+      {},
+      ['ordered'],
+    );
+    const out = await svc.search('q', { topK: 5, sourceIds: ['policies', 'ordered'], executionContext: ADA });
+    expect(records(out)).toEqual(['p1', 'p2', 'p3', 'p4', 'p5']);
+    expect(identityReads).toEqual([]);
   });
 
   it('record granularity: each record stands as one unit, re-ordered before the cut', async () => {
@@ -274,11 +290,18 @@ describe('KnowledgeService.search — a declared affinity re-orders before the c
     expect(records(await svc.search('q', { topK: 5, executionContext: ADA }))).toEqual(['p8', 'p9', 'p1', 'p2', 'p3']);
   });
 
-  it('a resolve that fails for another reason answers in the stores\' order and says so once at warn', async () => {
-    const { svc, warn } = searchSetup([policySource('policies', [{ field: 'bu', caller: 'business_unit', mode: 'nearest' }])], { refuse: { u_ada: 500 } });
-    expect(records(await svc.search('q', { topK: 5, executionContext: ADA }))).toEqual(['p1', 'p2', 'p3', 'p4', 'p5']);
+  it('a unit read that fails for another reason leaves the units out, keeps the user boost, and says so once at warn', async () => {
+    const { svc, warn } = searchSetup(
+      [policySource('policies', [
+        { field: 'bu', caller: 'business_unit', mode: 'nearest' },
+        { field: 'owner', caller: 'user', mode: 'boost', places: 3 },
+      ])],
+      { refuse: { u_ada: 500 } },
+    );
+    // No chain: every hit sits in the last nearest tier, where the user boost still lifts p7 as in the boost-only case.
+    expect(records(await svc.search('q', { topK: 5, executionContext: ADA }))).toEqual(['p1', 'p2', 'p3', 'p7', 'p4']);
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(String(warn.mock.calls[0]![0])).toContain("could not resolve the caller's user and business units for the affinity of 'policies'");
+    expect(String(warn.mock.calls[0]![0])).toContain("could not resolve the caller's business units for the affinity of 'policies'");
   });
 
   it('nothing is dropped: a hit outside the caller\'s units is ordered later, never removed', async () => {
@@ -326,7 +349,7 @@ describe('the save door refuses an affinity field that does not point at its cal
     } as unknown as IDataEngine;
     const svc = new KnowledgeService({ dataEngine: engine, logger: { warn: () => undefined, error: () => undefined } });
     svc.registerAdapter('memory', { id: 'memory', upsert: async () => undefined, delete: async () => undefined, search: async () => [] });
-    return svc;
+    return Object.assign(svc, { find: (engine as unknown as { find: ReturnType<typeof vi.fn> }).find });
   }
   const item = (affinity: unknown[], metadataFields = ['owner', 'approver', 'bu', 'bus', 'project', 'title']) => ({
     name: 'policies',
@@ -339,11 +362,15 @@ describe('the save door refuses an affinity field that does not point at its cal
   it.each([
     ['business_unit on a lookup to project', { field: 'project', caller: 'business_unit', mode: 'nearest' }, "a field that points at 'project'", "points at 'sys_business_unit'"],
     ['business_unit on a user field', { field: 'owner', caller: 'business_unit', mode: 'boost', places: 2 }, "a field that points at 'sys_user'", "write `caller: 'user'`"],
+    ['a nearest on a user field: pointed at a boost, never at nearest with caller user', { field: 'owner', caller: 'business_unit', mode: 'nearest' }, "a field that points at 'sys_user'", "write a `boost` entry with `caller: 'user'` and `places`"],
     ['user on a lookup to sys_business_unit', { field: 'bu', caller: 'user', mode: 'boost', places: 2 }, "a field that points at 'sys_business_unit'", "write `caller: 'business_unit'`"],
     ['user on a text field', { field: 'title', caller: 'user', mode: 'boost', places: 1 }, 'a `text` field that points at no object', "points at 'sys_user'"],
   ])('refuses %s, 400 VALIDATION_ERROR, naming the field and the fix', async (_what, entry, why, fix) => {
-    const verdict = (await saveSetup().admitAuthoredSource(item([entry]), ADA)) as Refusal;
+    const svc = saveSetup();
+    const verdict = (await svc.admitAuthoredSource(item([entry]), ADA)) as Refusal;
     expect(verdict).toMatchObject({ admitted: false, status: 400, code: 'VALIDATION_ERROR', field: entry.field });
+    // The door compares the target's name with its caller's object: it reads no record of the target.
+    expect(svc.find).not.toHaveBeenCalled();
     expect(verdict.message).toContain(`\`source.affinity[0]\` compares field '${entry.field}' of object 'policy'`);
     expect(verdict.message).toContain(why);
     expect(verdict.message).toContain(fix);

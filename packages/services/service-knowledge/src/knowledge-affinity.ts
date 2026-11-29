@@ -8,8 +8,10 @@
  *
  * - {@link resolveAffinityFacts} — the caller facts an entry may read, a
  *   closed list of two: `user` (the caller's user id) and `business_unit`
- *   (their primary business unit, then each parent up to the root). Both come
- *   from the one resolver of the caller's identity (`resolveCallerIdentity`,
+ *   (their primary business unit, then each parent up to the root). Each is
+ *   resolved only when a declared entry reads it, at most once per search: `user` is
+ *   the search's own `userId` (no read), and the chain comes from the one
+ *   resolver of the caller's identity (`resolveCallerIdentity`,
  *   `@objectstack/core`), whose every read runs AS the caller, so a unit the
  *   caller may not read ends the chain below it. The system identity is no
  *   caller in this sense and has no facts; a caller with no primary unit has
@@ -52,27 +54,60 @@ export interface AffinityCallerFacts {
 /** No facts: the system identity, a caller with no user, or a resolve that failed. */
 export const NO_AFFINITY_FACTS: AffinityCallerFacts = Object.freeze({ businessUnits: Object.freeze([]) as readonly string[] });
 
-/** The caller context the resolver reads (a subset of `ExecutionContext`). */
+/** The caller context the facts are read from (a subset of `ExecutionContext`). */
 export interface AffinityCaller {
   userId?: unknown;
-  tenantId?: unknown;
   isSystem?: unknown;
 }
 
+/** Which caller facts a search's declared entries read: only those are resolved. */
+export interface AffinityFactNeeds {
+  /** An entry reads `caller: 'user'`: the search's own `userId`, no read. */
+  user: boolean;
+  /** An entry reads `caller: 'business_unit'`: the user row's primary unit, then each unit up the chain. */
+  businessUnit: boolean;
+}
+
+/** The facts the given entries read (the declared entries of the sources with a hit in the list). */
+export function affinityFactNeeds(entries: Iterable<KnowledgeAffinityEntry>): AffinityFactNeeds {
+  const needs: AffinityFactNeeds = { user: false, businessUnit: false };
+  for (const entry of entries) {
+    if (entry.caller === 'user') needs.user = true;
+    else if (entry.caller === 'business_unit') needs.businessUnit = true;
+  }
+  return needs;
+}
+
 /**
- * The caller's facts, from the one resolver: one call per search, made only
- * when a searched source declares an entry. The system identity has none.
+ * The caller's facts, at most one resolve per search, and only those `needs`
+ * names. `user` is the caller's own `userId`, read from the context and never
+ * from a row. `business_unit` is the one resolver's chain (`resolveCallerIdentity`),
+ * handed the user id alone so it reads no organization row: the user row for
+ * the primary unit, then each unit up the chain, every read AS the caller. A
+ * fault on those reads other than a refusal is handed to `onUnitFault` and
+ * leaves the chain empty, keeping the `user` fact; with no `onUnitFault` it
+ * is thrown. The system identity, and a caller with no user, have no facts.
  */
 export async function resolveAffinityFacts(
   caller: AffinityCaller | undefined,
   read: CallerRecordReader,
+  needs: AffinityFactNeeds,
+  onUnitFault?: (err: unknown) => void,
 ): Promise<AffinityCallerFacts> {
   if (!caller || caller.isSystem === true) return NO_AFFINITY_FACTS;
-  const identity = await resolveCallerIdentity(caller, read);
-  return {
-    ...(identity.user?.id ? { user: identity.user.id } : {}),
-    businessUnits: (identity.businessUnits ?? []).map((unit) => unit.id),
-  };
+  const userId = typeof caller.userId === 'string' && caller.userId !== '' ? caller.userId : undefined;
+  if (userId === undefined) return NO_AFFINITY_FACTS;
+  let businessUnits: readonly string[] = [];
+  if (needs.businessUnit) {
+    try {
+      const identity = await resolveCallerIdentity({ userId }, read);
+      businessUnits = (identity.businessUnits ?? []).map((unit) => unit.id);
+    } catch (err) {
+      if (onUnitFault === undefined) throw err;
+      onUnitFault(err);
+    }
+  }
+  return { ...(needs.user ? { user: userId } : {}), businessUnits };
 }
 
 /** The elements of a stored value a fact is compared with: strings and numbers, as `String(value)`. */
