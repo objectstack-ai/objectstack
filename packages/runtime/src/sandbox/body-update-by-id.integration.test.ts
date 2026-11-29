@@ -73,7 +73,7 @@ describe('a sandboxed body writes through ctx.api.object(X).updateById(id, patch
   }
 
   async function stages(e: ObjectQL): Promise<Record<string, string>> {
-    const rows = (await e.find('ubi_deal', SYS as any)) as Array<{ name: string; stage: string }>;
+    const rows = (await e.find('ubi_deal', { context: { isSystem: true } })) as Array<{ name: string; stage: string }>;
     return Object.fromEntries(rows.map((r) => [r.name, r.stage]));
   }
 
