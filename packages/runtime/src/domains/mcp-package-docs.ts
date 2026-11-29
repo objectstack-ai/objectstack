@@ -46,6 +46,24 @@
  * A page with no package carries no address (`url`), since the Console
  * route needs one.
  *
+ * ## When nothing matches: the contents
+ *
+ * [#38445] A word the manual does not use finds nothing, however close its
+ * meaning ("潜在客户" for a manual that says "线索"). So an answer with no hit
+ * also carries `contents`: the pages this caller may read, within `package`
+ * when it is sent, each as the address a hit carries and with no excerpt, so
+ * the model can pick a page by its title and read it. ⛔ Gate first: the
+ * list is built from the very pages and manuals the gate passed for the
+ * search, so no entry, count or flag depends on a page the caller cannot
+ * read. The order is the Console's: manuals in display order (authored ones
+ * by `order`, then label as served in the request's locale; then each
+ * package's implicit manual), and a manual's pages in the order its tree
+ * lists them (`resolveBookTree`), each page under its home manual; pages
+ * with no package come last. At most `maxContents` entries (absent:
+ * {@link PACKAGE_DOC_CONTENTS_DEFAULT_MAX}), cut whole from
+ * the front of that order, and `contentsTruncated` says more exist. An
+ * answer with a hit carries neither member: it is the answer it always was.
+ *
  * ## The address
  *
  * Each page carries the console address it opens at,
@@ -65,6 +83,7 @@ import {
 import {
     deriveImplicitPackageBook,
     resolveBookClaimedDocs,
+    resolveBookTree,
     resolveDocLocale,
     type Book,
     type Doc,
@@ -99,6 +118,16 @@ export const CONSOLE_BASE_PATH = '/_console';
 
 /** How long an excerpt runs, in characters. */
 const EXCERPT_CHARS = 180;
+
+/**
+ * [#38445] The most `contents` entries when a caller sends no `maxContents`,
+ * so the list is never uncapped. It equals `@objectstack/mcp`'s
+ * `PACKAGE_DOC_CONTENTS_MAX_ENTRIES`, the cap the tool sends and its
+ * description states; this package carries no runtime dependency on
+ * `@objectstack/mcp` (`mcp.ts`), so each package's test pins its constant to
+ * 50 (`mcp-package-docs.test.ts`, `mcp-package-doc-tools-35442.test.ts`).
+ */
+export const PACKAGE_DOC_CONTENTS_DEFAULT_MAX = 50;
 
 const RESOURCE_NOT_FOUND: ErrorCode = 'RESOURCE_NOT_FOUND';
 const VALIDATION_ERROR: ErrorCode = 'VALIDATION_ERROR';
@@ -141,13 +170,19 @@ function corpusOf(docs: readonly any[]): ResolverDoc[] {
     }));
 }
 
-/** The Console's display order of manuals: `order`, then title, then as listed. */
-function sortBooks(books: readonly any[]): any[] {
+/**
+ * The Console's display order of manuals: `order`, then title, then as listed.
+ * The title is the authored label unless `labels` carries the manual's label
+ * in the served locale ({@link bookLabelsIn}), which is how the Console, reading
+ * the `/meta/book` door in the session's language, sorts its list.
+ */
+function sortBooks(books: readonly any[], labels?: ReadonlyMap<string, string>): any[] {
+    const titleOf = (b: any) => String(labels?.get(b.name) ?? b.label ?? b.name);
     return books
         .map((b, i) => ({ b, i }))
         .sort((x, y) =>
             (x.b.order ?? 0) - (y.b.order ?? 0)
-            || String(x.b.label ?? x.b.name).localeCompare(String(y.b.label ?? y.b.name))
+            || titleOf(x.b).localeCompare(titleOf(y.b))
             || x.i - y.i)
         .map((x) => x.b);
 }
@@ -347,13 +382,93 @@ function cleanTerms(terms: unknown): string[] {
     return out;
 }
 
+/** The `contents` cap a call asked for: a whole number of zero or more, else {@link PACKAGE_DOC_CONTENTS_DEFAULT_MAX}. */
+function contentsCapOf(maxContents: unknown): number {
+    return typeof maxContents === 'number' && Number.isInteger(maxContents) && maxContents >= 0
+        ? maxContents
+        : PACKAGE_DOC_CONTENTS_DEFAULT_MAX;
+}
+
+/** A page's title in `locale`, as `readPackageDoc` would serve it. */
+function servedTitleOf(doc: any, locale: string | undefined): string {
+    const served = resolveDocLocale(doc as Doc, locale);
+    return titleOf(served.label, typeof served.content === 'string' ? headingsOf(served.content) : [], doc.name);
+}
+
+/**
+ * [#38445] The contents a zero-hit answer carries (the module header,
+ * "When nothing matches"): `scoped` (pages the gate passed, within
+ * `package`) in the Console's order, each as {@link addressOf} answers it, at
+ * most `max`. `books` and `corpus` are the gate-passed manuals and pages, so
+ * nothing here reads a page the caller cannot.
+ */
+function contentsOf(
+    scoped: readonly any[],
+    books: readonly any[],
+    corpus: ResolverDoc[],
+    labels: ReadonlyMap<string, string> | undefined,
+    locale: string | undefined,
+    max: number,
+): { contents: ReturnType<typeof addressOf>[]; contentsTruncated: boolean } {
+    // Each page under its home manual, the one its address names.
+    const homes = new Map<string, { book: any; pkg: string; pages: any[] }>();
+    const loose: any[] = [];
+    for (const doc of scoped) {
+        const pkg = packageOf(doc);
+        if (!pkg) {
+            loose.push(doc);
+            continue;
+        }
+        const book = homeBookOf(doc, books, corpus);
+        const key = JSON.stringify([pkg, book.name]);
+        const home = homes.get(key) ?? { book, pkg, pages: [] };
+        home.pages.push(doc);
+        homes.set(key, home);
+    }
+    // Manuals in display order: the authored ones, then the implicit ones,
+    // as the Console's portal lists them.
+    const byBook = new Map([...homes.values()].map((h) => [h.book, h] as const));
+    const authored = [...byBook.keys()].filter((b) => books.includes(b));
+    const implicit = [...byBook.keys()].filter((b) => !books.includes(b));
+    const ordered: any[] = [];
+    for (const book of [...sortBooks(authored, labels), ...sortBooks(implicit, labels)]) {
+        const home = byBook.get(book)!;
+        const left = new Set(home.pages);
+        for (const group of resolveBookTree(book as Book, corpus, home.pkg).groups) {
+            for (const entry of group.entries) {
+                if (!entry.doc) continue;
+                for (const page of left) {
+                    if (page.name !== entry.doc) continue;
+                    ordered.push(page);
+                    left.delete(page);
+                }
+            }
+        }
+        // A page no manual of its package claims has that package's first
+        // manual as its home, and that manual's tree, resolved here without
+        // its sibling manuals, lists it in its Uncategorized group, after the
+        // claimed pages. Anything the tree still does not list is kept here,
+        // after the listed pages, never dropped.
+        ordered.push(...left);
+    }
+    ordered.push(...[...loose].sort((a, b) =>
+        (a.order ?? 0) - (b.order ?? 0) || servedTitleOf(a, locale).localeCompare(servedTitleOf(b, locale))));
+    return {
+        contents: ordered.slice(0, max).map((doc) => addressOf(doc, books, corpus, servedTitleOf(doc, locale), labels)),
+        contentsTruncated: ordered.length > max,
+    };
+}
+
 /**
  * The two doc members over one request's sources. `getSources` is read per
  * call, so each call reads the pages as they are at that moment.
  */
 export function createPackageDocMembers(getSources: () => Promise<PackageDocsSources>) {
     return {
-        async searchPackageDocs(input: { terms: string[]; package?: string }, opts: { maxResults: number }) {
+        async searchPackageDocs(
+            input: { terms: string[]; package?: string },
+            opts: { maxResults: number; maxContents?: number },
+        ) {
             const terms = cleanTerms(input?.terms);
             if (terms.length === 0) throw refusal(VALIDATION_ERROR, 'Send at least one business word as `terms`.', 400);
             const sources = await getSources();
@@ -393,6 +508,15 @@ export function createPackageDocMembers(getSources: () => Promise<PackageDocsSou
                 });
             }
             hits.sort((a, b) => b.score - a.score || String(a.hit.title).localeCompare(String(b.hit.title)));
+            if (hits.length === 0) {
+                // [#38445] Nothing matched: the readable pages, to pick one by title.
+                return {
+                    terms,
+                    results: [],
+                    truncated: false,
+                    ...contentsOf(scoped, books, corpus, labels, sources.locale, contentsCapOf(opts.maxContents)),
+                };
+            }
             return {
                 terms,
                 results: hits.slice(0, opts.maxResults).map((h) => h.hit),

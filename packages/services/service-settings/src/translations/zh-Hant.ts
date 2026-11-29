@@ -503,7 +503,7 @@ export const zhHant: PlatformTranslationData = {
         indexing: { title: '索引預設值', description: '在知識來源本身設定的值優先於這些預設值。' },
       },
       keys: {
-        chunk_target: { label: '目標區塊大小（字元）', help: '知識服務切分文件時每個片段的最大字元數。知識來源自身設定的大小優先；嵌入模型的輸入上限可能將其調低。' },
+        chunk_target: { label: '片段最大長度（字元）', help: '知識服務切分文件時每個片段的最大字元數，片段可以更短。知識來源自身設定的大小優先；嵌入模型的輸入上限可能將其調低。' },
       },
     },
     lifecycle: {
