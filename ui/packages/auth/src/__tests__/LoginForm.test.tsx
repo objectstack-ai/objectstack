@@ -30,7 +30,7 @@ function createMockClient(
     getSession: vi.fn().mockResolvedValue(null),
     forgotPassword: vi.fn().mockResolvedValue(undefined),
     resetPassword: vi.fn().mockResolvedValue(undefined),
-    updateUser: vi.fn().mockResolvedValue({ id: '1', name: 'Updated', email: 'test@test.com' }),
+    updateUser: vi.fn().mockResolvedValue(undefined),
     getConfig: vi.fn().mockResolvedValue(config),
     ...overrides,
   } as unknown as AuthClient;
