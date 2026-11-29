@@ -3660,8 +3660,8 @@ export class SchemaRegistry {
    * the owner's keys — takes back the case #8037 filed. A tenant overlay and an
    * extension of tenant provenance (`_provenance: 'org'`) add nothing here:
    * their fields stay authored after the fact. Nor does a disabled package's
-   * extension, which the served fold withholds. (The rule half, `packagedRules`,
-   * still reads every code extender, disabled ones included.)
+   * extension, which the served fold withholds: neither its fields nor its rules
+   * (a disabled later extender's same-name rule leaves the enabled one packaged).
    *
    * Returns the owner's definition BY REFERENCE when no code extender ships a
    * rule, adds a field or places a list, and `undefined` exactly where
