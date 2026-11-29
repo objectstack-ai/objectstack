@@ -27,6 +27,7 @@ import {
   registryObjectPackageDisabled,
 } from '@objectstack/core';
 import { postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/security';
+import { resolveInjectedSystemColumns } from '@objectstack/spec/data';
 import { createKnowledgeTools, refusal, type KnowledgeTools } from './knowledge-tools.js';
 import { resolveSplit, splitDocument, type ResolvedSplit } from './split/index.js';
 import { indexExpectation } from './knowledge-index-fingerprint.js';
@@ -3721,7 +3722,12 @@ export class KnowledgeService implements IKnowledgeService {
    * the protocol's parse refuses it with the schema's own prescription.
    *
    * A refusal is coded (ADR-0112) and names the object, and the field for the
-   * field gate: `403 PERMISSION_DENIED`. A source whose `adapter` names no
+   * field gate: `403 PERMISSION_DENIED`. Ahead of every gate, a source whose
+   * object or listed field does not exist is refused `400 VALIDATION_ERROR`,
+   * naming it and the rule `os validate` reports
+   * (`knowledge-source-object-unknown`, `knowledge-source-field-unknown`),
+   * decided from the object's definition alone ({@link absentSourceReference}),
+   * so no answer about an object or a field that exists changes. A source whose `adapter` names no
    * adapter this deployment mounts is refused `400 VALIDATION_ERROR`, naming
    * the source, the adapter and the mounted ones; an omitted `adapter` is not
    * (it is placed by {@link adapterIdFor}). That check is this door's only:
@@ -3796,6 +3802,37 @@ export class KnowledgeService implements IKnowledgeService {
     }
     const engine = this.options.dataEngine;
     if (!engine) return unavailable('the knowledge service has no data engine');
+
+    // [ADR-0161 K4, row 4] A reference to nothing is a permanent mistake, named
+    // by the rule `os validate` reports, ahead of every permission arm.
+    let absent: AbsentSourceReference | undefined;
+    try {
+      absent = absentSourceReference(objSource, listed, engine, this.admissionDeps(engine));
+    } catch (err) {
+      this.reportGateFailure(object, err instanceof Error ? err : new Error(String(err)));
+      return unavailable(operatorText(err));
+    }
+    if (absent?.kind === 'object') {
+      return refuse(
+        400,
+        'VALIDATION_ERROR',
+        `${named}: \`source.object\` names '${object}', which is not an object of this organization (neither one it ` +
+          'authored nor one an installed package registers), so the source indexes nothing ' +
+          `(\`${KNOWLEDGE_SOURCE_OBJECT_UNKNOWN}\`, the rule \`os validate\` reports). Name an object the organization ` +
+          `has (check the spelling), or install the package that provides '${object}' first${wording.thenAgain}.`,
+      );
+    }
+    if (absent?.kind === 'field') {
+      return refuse(
+        400,
+        'VALIDATION_ERROR',
+        `${named}: \`source.${absent.key}\` names field '${absent.field}', which object '${object}' does not define, ` +
+          'so the index reads nothing for it on any record ' +
+          `(\`${KNOWLEDGE_SOURCE_FIELD_UNKNOWN}\`, the rule \`os validate\` reports). Name a field of '${object}' ` +
+          `(check the spelling), or remove it from \`${absent.key}\`${wording.thenAgain}.`,
+        absent.field,
+      );
+    }
 
     let admission: ObjectAdmission;
     try {
@@ -4085,6 +4122,59 @@ const AUTHORED_SOURCE_DOOR_WORDING: Readonly<
     byWhoMay: 'duplicate the package',
   },
 };
+
+/** The `os validate` rule ids the save door's "does not exist" arm reports (`@objectstack/lint`, `validate-knowledge-source.ts`). */
+const KNOWLEDGE_SOURCE_OBJECT_UNKNOWN = 'knowledge-source-object-unknown';
+const KNOWLEDGE_SOURCE_FIELD_UNKNOWN = 'knowledge-source-field-unknown';
+
+/** A saved source's reference to nothing: its object, or a member naming no field of it. */
+type AbsentSourceReference =
+  | { kind: 'object' }
+  | { kind: 'field'; field: string; key: 'content' | 'contentFields' | 'metadataFields' };
+
+/**
+ * [ADR-0161 K4, row 4] What a saved source names that does not exist, judged
+ * as `os validate` judges it (`knowledge-source-object-unknown`,
+ * `knowledge-source-field-unknown`): its `source.object` is no object the
+ * registry defines, or a `content` / `contentFields` / `metadataFields`
+ * member is neither a field the object declares nor `id` or a system column
+ * the registry injects on it (`resolveInjectedSystemColumns`). The fields a
+ * `where` reads are not judged here (the CLI rule does not judge them either).
+ *
+ * Decided from the object's registered DEFINITION alone, never from a
+ * permission answer: every door that asks this verdict admits only a
+ * `manage_metadata` holder, who is served every object definition whole on
+ * the metadata plane (ADR-0106 D4), so the verdict tells the author nothing
+ * they could not read. An object or a field that exists is never reported
+ * here, so every permission answer about it is the one it was.
+ *
+ * No verdict where none can be drawn: an engine with no schema registry (no
+ * registry is not no object), an object of a disabled package (that gate
+ * answers it, its definition may be withheld), and an object whose fields
+ * cannot be enumerated. Throws when a lookup throws; the caller refuses `503`.
+ */
+function absentSourceReference(
+  objSource: ObjectKnowledgeSource,
+  listed: { content?: unknown; contentFields?: unknown; metadataFields?: unknown },
+  engine: IDataEngine,
+  deps: KnowledgeAdmissionDeps,
+): AbsentSourceReference | undefined {
+  if (typeof (engine as { getSchema?: unknown }).getSchema !== 'function') return undefined;
+  const schema = deps.readSchema(objSource.object);
+  if (deps.isObjectPackageDisabled(objSource.object) === true) return undefined;
+  if (schema === undefined || schema === null) return { kind: 'object' };
+  const declared = declaredFields(schema);
+  if (!declared) return undefined;
+  const known = new Set<string>([...declared.map(([name]) => name), ...resolveInjectedSystemColumns(schema).names]);
+  for (const key of ['content', 'contentFields', 'metadataFields'] as const) {
+    const members = listed[key];
+    if (!Array.isArray(members)) continue;
+    for (const member of members) {
+      if (typeof member === 'string' && member !== '' && !known.has(member)) return { kind: 'field', field: member, key };
+    }
+  }
+  return undefined;
+}
 
 function describeName(input: unknown): string {
   const { name, id } = (input ?? {}) as { name?: unknown; id?: unknown };
