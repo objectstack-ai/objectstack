@@ -373,6 +373,12 @@ function bindingOf(
  * the upgrade is not held — a "not counted" kind beside the two of ruling
  * 7136809727 and the one ADR-0159 adds, on the same whole-name-left branch.
  *
+ * The ruling answers the package-less row behind; the predicate is wider (any
+ * linked row behind, e.g. a base-bound one behind an internal pair override),
+ * which is ADR-0159 D7-d's own reading of that ruling, open to correction.
+ * Narrowing it would send those shapes to the removal branch, which deletes
+ * the row that holds the address closed.
+ *
  * Whatever the answer, the address answers `404` on both doors before and
  * after the ceremony: the served internal row serves no link, and a body not
  * served today is never served by the ceremony.

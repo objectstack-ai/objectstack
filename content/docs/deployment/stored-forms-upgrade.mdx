@@ -58,9 +58,9 @@ that is closed today.
 
 | Cause | Who can clear it | What to do |
 |---|---|---|
-| The paired `.custom` package cannot be created: another package sits under its id or holds its namespace, the app that carries the package is not installed, or a per-package pair from an earlier version holds the namespace | The administrator | Make the fix the quoted refusal names on the release you are running, then run the check again. For the per-package pair, run `os migrate packageless-overlays` first. |
+| The paired `.custom` package cannot be created: another package sits under its id or holds its namespace, the app that carries the package is not installed, or a per-package pair from an earlier version holds the namespace | The administrator | Make the fix the quoted refusal names on the release you are running, then run the check again. A per-package pair from an earlier version is the exception: the row holds until that pair is re-identified as the App's pair (ADR-0146 D3, merge question 12), and this release ships no command that does it. |
 | The app declares no namespace, or an invalid one; its version is not SemVer; or the package belongs to several apps and its namespace picks none | The app's author | The deployment stays on the release it is running until the app ships a version without the cause. The row keeps working as it does today meanwhile. |
-| The package is a kernel package, which has no `.custom` package in this version | The platform maintainers | Report it before upgrading. No package the platform ships stores a form in an old shape today. |
+| The package is a kernel package, which has no `.custom` package in this version | The platform maintainers | Report it before upgrading. |
 | The stored view's form content cannot be read | The administrator | Save the view again with its form content repaired (a `form` or `formViews` entry that is an object), then run the check again. The server's start-up log names each such row and points to this command. |
 
 ## Also listed

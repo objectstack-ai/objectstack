@@ -2813,7 +2813,7 @@
         {
           "clause": "a body the projection cannot read holds the upgrade, and the start-up message names this command",
           "oracle": "build",
-          "verify": "step 3: unreadable lists the row with cause unreadable and the repair action; canSwitch false; the boot log's error line for the row ends naming `os migrate stored-forms`",
+          "verify": "step 3: unreadable lists the row with cause unreadable and the repair action; canSwitch false; the boot log's error line for the row names `os migrate stored-forms`",
           "evidence": "the census JSON + the boot log line"
         },
         {
