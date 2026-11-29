@@ -122,18 +122,31 @@ export function keywordIndexDdl(schema: string, dimensions: number): string {
   return `CREATE INDEX IF NOT EXISTS "${keywordIndexName(dimensions)}" ON ${qualified(schema, vectorTable(dimensions))} USING gin (${PASSAGE_TSVECTOR})`;
 }
 
-/** The most terms of one query the keyword leg matches; the rest are left to the vector leg. */
+/**
+ * The most terms of one query the keyword leg matches; the rest are left to the
+ * vector leg. Kept at 16 for pieces, by measurement on a table of about 67,000
+ * passages and over 200 unspaced Chinese questions: each piece of two
+ * characters is a scan of the rows in scope, so a higher cap bought about one
+ * point of recall for each further 40% of latency.
+ */
 export const MAX_KEYWORD_TERMS = 16;
 
-/** The shortest term (in characters) matched on the `tsvector`; a shorter one is matched by `ILIKE`. */
+/** The shortest term (in characters) matched on the `tsvector`; a shorter one is matched as a substring ({@link containsOperator}). */
 export const WORD_MIN_CHARS = 3;
 
 /**
  * A character the `simple` parser does not split a run of text at: Han,
  * Hiragana, Katakana and Hangul. A run of them is one `tsvector` word, so a
- * term holding one is matched by `ILIKE`, as a substring, never as a word.
+ * term holding one is matched as a substring ({@link containsOperator}), never as a word.
  */
 export const UNSEGMENTED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+
+/**
+ * A run of characters written without spaces between words: Han, Hiragana,
+ * Katakana (with the prolonged sound mark, which belongs to no script) and
+ * Hangul.
+ */
+const UNSEGMENTED_RUN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u30fc\uff70]+/gu;
 
 /**
  * The terms of a query for the keyword leg: split at white space and at
@@ -141,14 +154,42 @@ export const UNSEGMENTED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana
  * underscore, `#`, `@` and `+` stay inside one, so `X-200`, `v1.2` and
  * `a/b` are each one term), stripped of what is not a letter or a digit at
  * either end, compared case-insensitively, at most {@link MAX_KEYWORD_TERMS}.
+ *
+ * A run of Han, kana or Hangul inside a term (an unspaced question is one
+ * such run, or a few) is cut into overlapping pieces of three characters and
+ * of two; a run of two characters is one piece, a run of one is dropped (it
+ * would match nearly every passage). What surrounds a run in the term, a
+ * figure or a code (`2000`, `X-200`), is a term of its own, whole. Under the
+ * cap, the terms come in this order, each kind in query order: the figures,
+ * codes and words, then the pieces of three characters and the runs of two,
+ * then the pieces of two characters, so a long question keeps the pieces an
+ * index serves and a short one fills the cap with pieces of two.
  * The same rule as the libSQL store's.
  */
 export function keywordTerms(query: string): string[] {
+  const words: string[] = [];
+  const longer: string[] = [];
+  const pairs: string[] = [];
+  const word = (text: string): void => {
+    const stripped = text.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+    if (stripped !== '') words.push(stripped);
+  };
+  for (const term of query.split(/[\s,;:!?()[\]{}<>"'`|\\=*~^$%&\u3000-\u303f\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65\u2018-\u201f\u2026]+/u)) {
+    let at = 0;
+    for (const run of term.matchAll(UNSEGMENTED_RUN)) {
+      word(term.slice(at, run.index));
+      at = run.index + run[0].length;
+      const chars = [...run[0]];
+      if (chars.length === 2) longer.push(run[0]);
+      if (chars.length < 3) continue;
+      for (let i = 0; i + 2 < chars.length; i++) longer.push(chars[i] + chars[i + 1] + chars[i + 2]);
+      for (let i = 0; i + 1 < chars.length; i++) pairs.push(chars[i] + chars[i + 1]);
+    }
+    word(term.slice(at));
+  }
   const seen = new Set<string>();
   const terms: string[] = [];
-  for (const raw of query.split(/[\s,;:!?()[\]{}<>"'`|\\=*~^$%&\u3000-\u303f\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65\u2018-\u201f\u2026]+/u)) {
-    const term = raw.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
-    if (term === '') continue;
+  for (const term of [...words, ...longer, ...pairs]) {
     const key = term.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
@@ -158,14 +199,24 @@ export function keywordTerms(query: string): string[] {
   return terms;
 }
 
-/** Whether a term is matched on the `tsvector` (a word of three characters or more the parser splits), not by `ILIKE`. */
+/** Whether a term is matched on the `tsvector` (a word of three characters or more the parser splits), not as a substring. */
 export function isWordTerm(term: string): boolean {
   return [...term].length >= WORD_MIN_CHARS && !UNSEGMENTED.test(term);
 }
 
-/** An `ILIKE` pattern that holds `term` anywhere, its `%`, `_` and `\\` matched literally (the default escape). */
+/** A `LIKE` / `ILIKE` pattern that holds `term` anywhere, its `%`, `_` and `\\` matched literally (the default escape). */
 export function containsPattern(term: string): string {
   return `%${term.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+}
+
+/**
+ * The operator a term not matched on the `tsvector` is matched by: `LIKE` for
+ * a term without a cased letter (a piece of Han, kana or Hangul, a figure),
+ * where the case folding of `ILIKE` can find nothing more and costs several
+ * times as much on every row it reads; `ILIKE` for a term holding one.
+ */
+export function containsOperator(term: string): 'LIKE' | 'ILIKE' {
+  return term.toLowerCase() === term.toUpperCase() ? 'LIKE' : 'ILIKE';
 }
 
 /** The text a vector is bound as: pgvector's `[x,y,…]` literal. */
