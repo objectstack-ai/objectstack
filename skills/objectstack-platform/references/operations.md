@@ -22,6 +22,12 @@
 | `os start` | Quick-start a server: auto-compiles `objectstack.config.ts` when no artifact is present, and falls back to an empty kernel with the Console + marketplace when there is no config at all. It does **not** validate env or apply migrations — run `os validate` / `os migrate apply` yourself |
 | `os generate <kind>` | Scaffold `object` `view` `action` `flow` `dashboard` `app` `skill` `picklist` `permission` `dataset` |
 
+The CLI ships an `os` binary; `objectstack` is an alias for it. Runtime
+metadata comes from source files during local development or from a compiled
+artifact, never through the environment's business database: `os compile`
+writes `dist/objectstack.json`, and
+`OS_ARTIFACT_PATH=./dist/objectstack.json os dev` boots from it.
+
 ## Verify your work
 
 Metadata mistakes surface at runtime, not at edit time: a bare field ref in a
@@ -145,6 +151,44 @@ the other imports: [Using Plugins](./plugin-development.md#using-plugins).
 - **Reset between tests:** create a fresh `LiteKernel` per test, and there is no `reset()`.
 - **HTTP-level tests:** mount `createHonoApp({ kernel })` from
   `@objectstack/hono` and drive it with `app.request(...)` / `fetch`.
+
+## Driver Selection Guide
+
+Memory and MongoDB may loudly refuse a query capability SQL serves.
+
+| Driver | Package | Best For | Notes |
+|:-------|:--------|:---------|:------|
+| **Memory** | `@objectstack/driver-memory` | Dev, testing, prototyping | `InMemoryDriver` — data lost on restart |
+| **SQL** | `@objectstack/driver-sql` | Production (PostgreSQL, MySQL, SQLite) | `SqlDriver` (`pg` / `mysql` / `better-sqlite3` clients) |
+| **MongoDB** | `@objectstack/driver-mongodb` | Production (document store) | `MongoDBDriver` |
+| **SQLite WASM** | `@objectstack/driver-sqlite-wasm` | Browser / WebContainer | `SqliteWasmDriver` — in-process, no server |
+| **Turso** | `@objectstack/driver-turso` | Edge, serverless, multi-tenant | **Cloud / EE only**. The open-core CLI recognizes `libsql://` URLs but **fails loudly** (`UnsupportedDriverError`) |
+
+### Wiring a driver yourself
+
+`plugins:` is for plugins the CLI cannot infer (connector executors, your
+own plugins), never a driver. Construct `DriverPlugin` yourself only when
+**you** own the runtime — embedding via `Runtime` / `ObjectKernel`, or a test
+that boots a kernel directly:
+`new DriverPlugin(new SqlDriver({ client: 'pg', connection: process.env.DATABASE_URL }))`
+(`@objectstack/runtime` / `@objectstack/driver-sql`; a full boot:
+[Programmatic Bootstrap](./bootstrap.md#programmatic-bootstrap-without-cli)).
+
+## HTTP Layer (Hono)
+
+Two packages exist:
+
+| Package | Export | Use When |
+|:--------|:-------|:---------|
+| `@objectstack/hono` | `createHonoApp({ kernel, prefix })` | You own the server: embed ObjectStack routes in your own Hono app / deploy target. |
+| `@objectstack/plugin-hono-server` | `HonoServerPlugin` | ObjectStack owns the server: a kernel plugin that hosts the Hono app and opens the listening socket. |
+
+To integrate another framework, mount the Hono app (a web-standard `fetch`
+handler) or call the dispatcher yourself. `createHonoApp` creates an
+`HttpDispatcher`, mounts explicit routes for auth and discovery, and delegates
+everything else to it. The auth service's `basePath` defaults to
+`/api/v1/auth` (`AuthPlugin`); when a `prefix` it is not inside refuses the
+boot, the refusal names both values.
 
 ## Deployment targets
 
