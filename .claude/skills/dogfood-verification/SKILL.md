@@ -41,7 +41,7 @@ dev 工作树、dev-server 端口、preview 浏览器全是**共享的**:并行�
 
 - [ ] `preview_start` 你在 `.claude/launch.json` 的具名配置;轮询就绪:
       `curl -s -m3 -o /dev/null -w '%{http_code}' http://localhost:<port>/api/v1/health` → 200。
-- [ ] Console UI 在 `/_console/`;应用在 `/_console/apps/<包 id>`(如 `com.objectstack.setup`、`com.example.showcase`;应用 name 是别名);Studio 不是应用,在 `/_console/studio/<pkg>/<pillar>`。API 根 `/api/v1`,设置 `/api/settings`,合并后的应用/导航 `/api/v1/meta/app?id=<appName>`。
+- [ ] Console UI 在 `/_console/`;应用在 `/_console/apps/<包 id>`(如 `com.objectstack.setup`、`com.example.showcase`;应用 name 是别名);Studio 不是应用,在 `/_console/studio/<pkg>`。API 根 `/api/v1`,设置 `/api/settings`,合并后的应用/导航 `/api/v1/meta/app?id=<appName>`。
 - [ ] ⚠️ **`?id=` 键的是应用 `name`(`showcase_app` / `setup` / `account`),不是包 id。**传包 id 得到 `{"items":[]}`,读起来和「应用元数据没了」一模一样 —— 最高价值的假 P0 形状(RUNNER 同条)。**先不带 query 取一次 `/api/v1/meta/app`,读真名再过滤。**
 
 ## 2. 构建/运行时模型 —— 攒一批,然后一次重启
