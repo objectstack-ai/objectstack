@@ -3070,7 +3070,7 @@
       "since": "v16",
       "status": "retired",
       "retiredReason": "C3 stage 8 (ADR-0131 D3) retired the sys_permission_set row object: its data door, its Activate / Deactivate / Clone row actions and its `active` column are gone. A packaged set's base stays locked at the metadata door, a copy is made with POST /api/v1/security/permission-sets/:name/clone, and a set is switched off in the activation ledger (sys_metadata_activation).",
-      "revision": 2,
+      "revision": 3,
       "priority": "P2",
       "surface": "mixed",
       "personas": [
@@ -3081,7 +3081,7 @@
         "app": "showcase",
         "requires": [
           "a package-declared permission set: showcase_contributor (declared by com.example.showcase in examples/app-showcase/src/security/permission-sets.ts, projected to a sys_permission_set row at boot) — the SchemaRegistry, not the row's managed_by column, is what the lock reads (packaged-permission-set-lock.ts)",
-          "the Setup permission-sets surface rendering the object's own actions (Activate / Deactivate / Clone on locations list_item + record_header — packages/plugins/plugin-security/src/objects/sys-permission-set.object.ts)",
+          "the Setup permission-sets surface rendering the object's own actions (Activate / Deactivate / Clone on locations list_item + record_header, the page-part words protocol 19 later retired — packages/plugins/plugin-security/src/objects/sys-permission-set.object.ts, removed with the object by C3 stage 8; this item is retired and records the surface as it was)",
           "member M granted showcase_contributor, with a showcase_contributor-only verb to probe (e.g. a project PATCH the everyone baseline does not grant — compute the baseline union per access-security.crud-permission-matrix's knownGaps before picking it)"
         ],
         "knownGaps": [
@@ -3171,6 +3171,12 @@
           "date": "2026-10-12",
           "change": "retired — the sys_permission_set row object, its data door and its row actions are retired with C3 stage 8 (ADR-0131 D3)",
           "ref": "#15204"
+        },
+        {
+          "revision": 3,
+          "date": "2026-11-29",
+          "change": "fixtures.requires[1] marks its location words (list_item, record_header) as the pre-19 words protocol 19 retired (#36495) and its cited object file as removed with the object, so the retired item reads as the record it is. Nothing else changed; the item stays retired",
+          "ref": "#38046"
         }
       ]
     },
