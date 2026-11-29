@@ -43,6 +43,7 @@
  * this module.
  */
 
+import { judgeClosedStateCascadeSet } from './closed-state-lock.js';
 import type { ServiceObject } from '@objectstack/spec/data';
 import { SystemFieldName } from '@objectstack/spec/system';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
@@ -84,6 +85,8 @@ export interface CascadePlanningHost {
   readonly drivers: ObjectQLClass['drivers'];
   fileReferenceCheckElevation: ObjectQLClass['fileReferenceCheckElevation'];
   find: ObjectQLClass['find'];
+  /** [ADR-0162 D6] The driver options the closed-state lock reads the cascade set with. */
+  buildDriverOptions: ObjectQLClass['buildDriverOptions'];
   getDriver: ObjectQLClass['getDriver'];
   isTenantColumnSetNull: ObjectQLClass['isTenantColumnSetNull'];
   readonly logger: ObjectQLClass['logger'];
@@ -532,7 +535,7 @@ export class CascadePlanningFacet {
    * (formula values, file references, hooks), so they are not the values a
    * restore must write back.
    */
-  static async cascadeDeleteRelations(this: Pick<CascadePlanningHost, '_registry' | 'cascadeDeleteSets' | 'collectCascadeDeleteSet' | 'refuseRestrictsInsideOwnCascade' | 'walkReferencingRelations'>, object: string, ids: ReadonlyArray<string | number>, context?: ExecutionContext, depth = 0, onCollected?: (set: CascadeDeleteSet) => Promise<void>): Promise<void> {
+  static async cascadeDeleteRelations(this: Pick<CascadePlanningHost, '_registry' | 'buildDriverOptions' | 'cascadeDeleteSets' | 'collectCascadeDeleteSet' | 'getDriver' | 'refuseRestrictsInsideOwnCascade' | 'resolveObjectName' | 'walkReferencingRelations'>, object: string, ids: ReadonlyArray<string | number>, context?: ExecutionContext, depth = 0, onCollected?: (set: CascadeDeleteSet) => Promise<void>): Promise<void> {
     const roots: Array<string | number> = [];
     const seen = new Set<string>();
     for (const id of ids) {
@@ -575,6 +578,11 @@ export class CascadePlanningFacet {
     // [#26718] Every restrict a member's own cascade would override is judged
     // here, before the first write.
     await this.refuseRestrictsInsideOwnCascade(cascadeSet, fresh.map((id) => ({ object, id })), context, objects);
+    // [ADR-0162 D6] The closed-state lock over the whole set, at the same
+    // point: after the caller's gates on the record it asked to delete and
+    // before the first row is removed, never leg by leg. A member that is
+    // closed, or is a line of a closed record, refuses the delete whole.
+    await judgeClosedStateCascadeSet.call(this, object, cascadeSet.members, context);
     if (onCollected) await onCollected(cascadeSet);
     await this.cascadeDeleteSets.run(cascadeSet, () =>
       this.walkReferencingRelations(object, fresh, context, objects, cascadeSet),
