@@ -418,6 +418,52 @@
 // installs before it -- and reports the missing runner as a red input, never as a
 // pass. The `--self-test` drives that generator path through a fixture generator
 // under this checkout's `tsx` too, and loads the compiler for the seventh category.
+//
+// ## An entry this PR adds is filed at or above `PROTOCOL_MAJOR` (#38240)
+//
+// The second rule, and the one that does not need a breaking changeset: it runs
+// on every diff. An entry's filename prefix is the ONLY thing that decides which
+// upgrade step lists it (`parseEntry` in the registry generator; no entry carries
+// a major field), and `os migrate meta --from N` replays only the steps above N.
+// So an entry filed BELOW the protocol major the tree implements is never shown to
+// a project upgrading from the major it names: three 19 notes were filed under 18
+// after the 18 -> 19 move and `--from 18` skipped all three (#38142).
+//
+// What counts as ADDED is the identity, never git's rename guess. In the three
+// entry directories a file's key is its name minus the `<major>.` prefix -- the
+// generator's `shardNameFor` makes the name a pure function of the id -- and an
+// entry is added when its key is absent from the merge base's listing of the same
+// directory. A `semantic/` entry must also be in `ledgerAdded`, the id set the
+// `registered` disposition reads, so the two never disagree about what a PR
+// registered. A move between majors (`18.x.ts` -> `19.x.ts`, `R100` or edited) keeps
+// its key and is not added. `retired-keys/` and `retired-defs/` declare no `id:`
+// line, so `ledgerAdded` cannot see them; the key alone decides there, and a merge
+// base from before the per-entry split (#22554) would read all of theirs as added --
+// a loud red on a branch nobody still has, never a silent pass.
+//
+// `PROTOCOL_MAJOR` is read at HEAD, from the module `os init` reads it from
+// (`PROTOCOL_SOURCE`), through `loadProtocolMajor` in
+// `scripts/sync-template-versions.mjs` -- the one reader that EVALUATES the export
+// rather than re-parsing a second copy of the number. That reader is async and this
+// gate is not, so it runs in a child node process, and only when the diff adds an
+// entry. A major that cannot be read is a red, never a pass (#4690).
+//
+// Equal or ABOVE passes: 717 entries were filed under 18 ahead of the 17 -> 18 bump,
+// correctly. The one case that may sit lower is a BACKFILL -- a note for a change
+// that already shipped in a released lower major, filed late. It is declared, not
+// inferred, in a changeset the diff adds or edits, one line per entry, printed as an
+// exemption on every run:
+//
+//   <!-- adr-0087-backfill: <entry path> <which release shipped it, 40+ characters> -->
+//
+// A separate marker rather than a disposition: a backfill is not a breaking change
+// and owes no `adr-0087:` marker, and a changeset carries exactly one of those.
+//
+// What it does NOT catch, deliberately: an entry that was filed while its prefix WAS
+// the protocol major and then stranded when the major moved. 34 `semantic/18.*`
+// entries added after `spec@18.6.0` and before the 18 -> 19 move are that shape;
+// each was at the major of its day. That is a check at the protocol move, not on an
+// added entry, and it is not this rule.
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -427,6 +473,11 @@ import { dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gitFreeEnv } from './git-env.mjs';
 import { isEntrypoint } from './invoked-as.mjs';
+// #38240 -- where the protocol major is declared. Its one evaluating reader,
+// `loadProtocolMajor`, lives in the same module and runs in a child process
+// (`protocolMajorAt`); importing the module here is also what puts it in this
+// gate's first-party closure, so a staged copy of the gate carries it.
+import { PROTOCOL_SOURCE } from './sync-template-versions.mjs';
 import { maskComments, maskCommentsAndLiterals } from './js-comment-mask.mjs';
 // #16421 — the DIRECTION ARM, read through the fleet's one declaration reader.
 // ⛔ Not re-implemented here: the ruling's condition on the arm is that it has a
@@ -518,6 +569,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'V3: the real repository is the case that matters -- this gate\'s own vocabulary': 10,
   'W1-W6 (#22485): the parser-rot witness is GENERATED at head, never read from a committed copy': 9,
   'GR1-GR7 (#22554): the migration ledger is GENERATED at build, read from its template and entry files': 13,
+  'EM (#38240): an entry this PR adds is filed at or above PROTOCOL_MAJOR': 29,
   'CR1-CR3 (#29987): the conversions ledger is split per entry, read from registry.ts and its modules': 3,
   'Unit pins on the two pattern-shaped judgements': 29,
   'the floors: what the new vocabulary must refuse': 9,
@@ -541,7 +593,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
 
 // DELETING an entry silences that battery's floor exactly as effectively as
 // zeroing it, so the roster's own size is pinned too.
-const SELF_TEST_BATTERY_FLOOR = 60;
+const SELF_TEST_BATTERY_FLOOR = 61;
 
 // The key an assertion is filed under when no battery is open. It is not a
 // declared battery, so it reds by the same set difference rather than silently
@@ -2471,6 +2523,106 @@ export function conversionLedgerTextAt(rev, cwd) {
   const texts = showManyOrNull(rev, entries, cwd);
   if (texts.size !== entries.length) return null;
   return [registry, ...entries.map((p) => texts.get(p))].join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// The entry major (#38240): see "An entry this PR adds is filed at or above
+// `PROTOCOL_MAJOR`" in the header.
+// ---------------------------------------------------------------------------
+
+/** The `<major>.` prefix of an entry filename, as the registry generator reads it. */
+const ENTRY_MAJOR_RE = /^(\d+)\./;
+
+/**
+ * The child that answers `PROTOCOL_MAJOR`: it imports `loadProtocolMajor` from
+ * `scripts/sync-template-versions.mjs` (argv[2], a file URL) and evaluates the
+ * file at argv[1] with it. Async there, so it cannot run inside `scan()`.
+ */
+const PROTOCOL_MAJOR_CHILD =
+  'const [file, reader] = process.argv.slice(1);\n' +
+  'try {\n' +
+  '  const { loadProtocolMajor } = await import(reader);\n' +
+  '  process.stdout.write(String(await loadProtocolMajor(file)));\n' +
+  '} catch (e) {\n' +
+  '  process.stderr.write(String(e && e.message ? e.message : e));\n' +
+  '  process.exit(1);\n' +
+  '}\n';
+
+/**
+ * The `PROTOCOL_MAJOR` a rev implements: `PROTOCOL_SOURCE` read at that rev and
+ * EVALUATED by `loadProtocolMajor`, never re-parsed here. `problem` is set, and
+ * `major` null, when the file is missing or the reader refuses -- a red in `scan()`.
+ *
+ * @returns {{ major: number | null, problem: string | null }}
+ */
+export function protocolMajorAt(rev, cwd) {
+  const fail = (why) => ({ major: null, problem: `cannot read PROTOCOL_MAJOR at ${rev}: ${why}` });
+  const text = showOrNull(rev, PROTOCOL_SOURCE, cwd);
+  if (text === null) return fail(`${PROTOCOL_SOURCE} does not exist there.`);
+  const dir = mkdtempSync(join(tmpdir(), 'adr0087-protocol-major-'));
+  try {
+    const file = join(dir, 'protocol-version.ts');
+    writeFileSync(file, text);
+    const reader = new URL('./sync-template-versions.mjs', import.meta.url).href;
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', PROTOCOL_MAJOR_CHILD, file, reader], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const out = (r.stdout ?? '').trim();
+    if (r.status !== 0 || !/^\d+$/.test(out)) {
+      const said = `${r.stderr ?? ''}${r.error ? String(r.error) : ''}`.trim().split('\n')[0];
+      return fail(`${PROTOCOL_SOURCE} did not evaluate to a major (${said || `exit ${r.status}, output "${out}"`}).`);
+    }
+    return { major: Number(out), problem: null };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * The migration entries a diff ADDS, by identity: a `.ts` file in one of
+ * `MIGRATION_LEDGER_ENTRY_DIRS` at `head` whose key (the filename minus its
+ * `<major>.` prefix) the same directory does not hold at `from`. A `semantic/`
+ * entry must also be in `ledgerAdded`, the id set `registered` reads. A file whose
+ * name carries no numeric prefix is the generator's refusal, not this rule's, and
+ * is reported with `major: null`.
+ *
+ * @param {{ cwd: string, from: string, head: string, ledgerAdded: string[] }} o
+ * @returns {{ path: string, dir: string, key: string, major: number | null }[]}
+ */
+export function addedMigrationEntries({ cwd, from, head, ledgerAdded }) {
+  const keyOf = (name) => name.replace(ENTRY_MAJOR_RE, '');
+  const listAt = (rev, dir) => {
+    let out = '';
+    try { out = git(['ls-tree', '--name-only', `${rev}:${dir}`], cwd); } catch { return []; }
+    return out.split('\n').map((s) => s.trim()).filter((s) => s.endsWith('.ts'));
+  };
+  const registeredKeys = new Set(ledgerAdded.map((id) => `${id.replaceAll('/', '__').replaceAll(':', '__')}.ts`));
+  const added = [];
+  for (const dir of MIGRATION_LEDGER_ENTRY_DIRS) {
+    const baseKeys = new Set(listAt(from, dir).map(keyOf));
+    for (const name of listAt(head, dir)) {
+      const key = keyOf(name);
+      if (baseKeys.has(key)) continue;
+      if (dir === MIGRATION_LEDGER_ENTRY_DIRS[0] && !registeredKeys.has(key)) continue;
+      const m = ENTRY_MAJOR_RE.exec(name);
+      added.push({ path: `${dir}/${name}`, dir, key, major: m ? Number(m[1]) : null });
+    }
+  }
+  return added;
+}
+
+/**
+ * Every `<!-- adr-0087-backfill: <entry path> <why> -->` line in a changeset body.
+ * Not an `adr-0087:` disposition (that marker's pattern needs the colon right after
+ * `adr-0087`), so it neither counts toward nor collides with the one-marker rule.
+ *
+ * @param {string} body
+ * @returns {{ path: string, why: string }[]}
+ */
+export function readBackfillDeclarations(body) {
+  return [...body.matchAll(/<!--\s*adr-0087-backfill\s*:\s*(\S+)\s*([\s\S]*?)-->/g)]
+    .map((m) => ({ path: m[1].replace(/^[`'"]|[`'"]$/g, ''), why: m[2].replace(/\s+/g, ' ').trim() }));
 }
 
 // ---------------------------------------------------------------------------
@@ -6489,6 +6641,7 @@ export function scan({ cwd, base, head = 'HEAD' }) {
   const problems = [];
   const judged = [];
   const skipped = [];
+  const backfillDeclarations = [];
 
   for (const line of out.split('\n')) {
     if (!line.trim()) continue;
@@ -6505,6 +6658,9 @@ export function scan({ cwd, base, head = 'HEAD' }) {
 
     const headText = showOrNull(head, file, cwd);
     if (headText === null) continue; // vanished under us; nothing to judge
+    // Read on EVERY changeset row, breaking or not, before the non-breaking skip:
+    // a backfill is not a breaking change (#38240).
+    for (const d of readBackfillDeclarations(headText)) backfillDeclarations.push({ ...d, file });
 
     const parsed = parseChangeset(headText);
     const decl = breakingDeclaration(parsed);
@@ -6841,7 +6997,65 @@ export function scan({ cwd, base, head = 'HEAD' }) {
     judged.push({ file, verdict: 'not-required', category: d.category, why: d.why, signals: decl.signals });
   }
 
-  return { problems, judged, skipped, base: from, ledgerAdded, needsExportReader };
+  // ---- An entry this PR adds is filed at or above `PROTOCOL_MAJOR` (#38240) ----
+  // Judged on every diff, with or without a breaking changeset. The major is read
+  // only when the diff adds an entry, so every other run spawns nothing.
+  const addedEntries = addedMigrationEntries({ cwd, from, head, ledgerAdded });
+  const backfilled = [];
+  let protocolMajor = null;
+  if (addedEntries.length > 0) {
+    const pm = protocolMajorAt(head, cwd);
+    if (pm.problem) {
+      problems.push({
+        file: PROTOCOL_SOURCE,
+        message:
+          `${pm.problem}\n` +
+          `      This diff adds ${addedEntries.length} migration entr${addedEntries.length === 1 ? 'y' : 'ies'}, and whether each is filed at or\n` +
+          '      above the protocol major cannot be judged without it. A major that cannot be read is a\n' +
+          '      failure, never a pass.',
+        annotation: `${pm.problem} -- the major of the migration entries this PR adds cannot be judged.`,
+      });
+    } else {
+      protocolMajor = pm.major;
+    }
+  }
+  if (protocolMajor !== null) {
+    for (const e of addedEntries) {
+      if (e.major === null || e.major >= protocolMajor) continue;
+      const declared = backfillDeclarations.find((d) => d.path === e.path);
+      if (declared && declared.why.length >= 40) {
+        backfilled.push({ ...e, why: declared.why, declaredIn: declared.file });
+        continue;
+      }
+      const renamed = `${e.dir}/${protocolMajor}.${e.key}`;
+      problems.push({
+        file: e.path,
+        message:
+          `adds a migration entry under protocol major ${e.major}, below the current PROTOCOL_MAJOR ${protocolMajor}\n` +
+          `      (evaluated from ${PROTOCOL_SOURCE} at ${head}).\n` +
+          '      The filename prefix alone decides which upgrade step lists an entry, and\n' +
+          '      `os migrate meta --from N` replays only the steps above N. An entry filed below the current\n' +
+          `      major is never shown to a project upgrading from ${e.major}, the readers it was written for.\n` +
+          (declared
+            ? `      A backfill line names this entry in ${declared.file}, but its reason is ${declared.why.length} characters;\n` +
+              '      say which released version shipped the change (40 characters minimum).\n'
+            : '') +
+          '      fix: file it under the current major --\n' +
+          `        git mv ${e.path} ${renamed}\n` +
+          `      The one case that may sit lower is a BACKFILL: a note for a change that already shipped in a\n` +
+          `      released ${e.major}.x, filed late. Declare it in a changeset this PR adds, naming the release:\n` +
+          `        <!-- adr-0087-backfill: ${e.path} first shipped in @objectstack/spec ${e.major}.x.y, filed late -->`,
+        annotation:
+          `${e.path} is filed under protocol major ${e.major}, below PROTOCOL_MAJOR ${protocolMajor}: ` +
+          `\`os migrate meta --from ${e.major}\` never shows it. Rename it to ${renamed}, or declare a backfill (see this step's log).`,
+      });
+    }
+  }
+
+  return {
+    problems, judged, skipped, base: from, ledgerAdded, needsExportReader,
+    addedEntries, protocolMajor, backfilled,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -6872,7 +7086,8 @@ function report(problems) {
       '  entry, so `not-required` is the ordinary answer and costs one line.',
     ].join('\n'),
   );
-  for (const { file } of problems) {
+  for (const { file, annotation } of problems) {
+    if (annotation) { console.error(`::error file=${file}::${annotation}`); continue; }
     console.error(
       `::error file=${file}::${file} declares a breaking change with no valid ADR-0087 disposition. Add an \`adr-0087:\` marker to the changeset body (see this step's log). A retirement that never reaches the ledger is invisible to every upgrade channel and to every other gate (#6148).`,
     );
@@ -10940,16 +11155,130 @@ function selfTest() {
     // HEAD replaces it with its sources (generated era) -- the shape of the PR that
     // made the change, and of every branch forked before it. An entry carried
     // across is NOT new; an entry added beside it is.
+    // The protocol module rides along since #38240: `beta` is an entry this diff
+    // ADDS, and an added entry is judged against the protocol major at HEAD.
     const transition = (claim) => run(mk({
       baseIds: ['alpha'],
       files: {
         [LEDGER_SOURCES[0]]: null,
+        [PROTOCOL_SOURCE]: readFileSync(join(REPO_ROOT, PROTOCOL_SOURCE), 'utf8')
+          .replace(/PROTOCOL_VERSION = '[^']*'/, "PROTOCOL_VERSION = '17.0.0'"),
         ...generatedEra(['alpha', 'beta']),
         '.changeset/x.md': CS({ body: `**BREAKING** x\n\n<!-- adr-0087: registered ${claim} -->\n` }),
       },
     }));
     green('GR7 transition: an entry added in the generated era is a new registration', transition('beta'));
     red('GR7 transition: an entry carried over from the committed era is not new', transition('alpha'), [/none of those ids is NEW in this diff/]);
+  }
+
+  // ---- EM (#38240): an entry this PR adds is filed at or above PROTOCOL_MAJOR --
+  //
+  // Generated-era fixtures (template + one file per entry), the shape of `main`.
+  // PROTOCOL_MAJOR comes from the REAL `protocol-version.ts`, its version string
+  // swapped, evaluated by the real `loadProtocolMajor` -- never passed in.
+  battery('EM (#38240): an entry this PR adds is filed at or above PROTOCOL_MAJOR');
+  {
+    const SEM = MIGRATION_LEDGER_ENTRY_DIRS[0];
+    const KEYS = MIGRATION_LEDGER_ENTRY_DIRS[1];
+    const PROTOCOL = (major) => readFileSync(join(REPO_ROOT, PROTOCOL_SOURCE), 'utf8')
+      .replace(/PROTOCOL_VERSION = '[^']*'/, `PROTOCOL_VERSION = '${major}.0.0'`);
+    const ENTRY = (id) => `export const entry = {\n  id: '${id}',\n  surface: 's',\n};\n`;
+    const emRepo = ({ head = {}, base = {}, major = 19, protocolAtHead = true }) => mk({
+      baseFiles: {
+        [MIGRATION_LEDGER_TEMPLATE]: 'export const X = {\n  semantic: [\n  ],\n};\n',
+        [`${SEM}/18.stock-entry.ts`]: ENTRY('stock-entry'),
+        [PROTOCOL_SOURCE]: PROTOCOL(major),
+        ...base,
+      },
+      files: { ...(protocolAtHead ? {} : { [PROTOCOL_SOURCE]: null }), ...head },
+    });
+    const em = (o) => run(emRepo(o));
+    const backfillCs = (line) => CS({ bumps: [['@objectstack/spec', 'patch']], body: `ledger backfill\n\n${line}\n` });
+
+    // EM-R1: THE #38142 SHAPE -- a new `semantic/18.*` while the tree implements 19.
+    const r1 = em({ head: { [`${SEM}/18.late-note.ts`]: ENTRY('late-note') } });
+    red('EM-R1 an added semantic/18.* under PROTOCOL_MAJOR 19 is refused', r1, [
+      new RegExp(`${SEM}/18\\.late-note\\.ts`),
+      /under protocol major 18, below the current PROTOCOL_MAJOR 19/,
+      new RegExp(`git mv ${SEM}/18\\.late-note\\.ts ${SEM}/19\\.late-note\\.ts`),
+      /BACKFILL/,
+      new RegExp(`<!-- adr-0087-backfill: ${SEM}/18\\.late-note\\.ts `),
+    ]);
+    assert(
+      r1.protocolMajor === 19 && r1.addedEntries.length === 1,
+      `EM-R1: the major is EVALUATED from the fixture's protocol module and the entry counted once -- got ${r1.protocolMajor}, ${JSON.stringify(r1.addedEntries)}`,
+    );
+
+    // EM-G1 / EM-G2: equal passes, and so does ABOVE -- the 717 filed ahead of a bump.
+    green('EM-G1 an added semantic/19.* under PROTOCOL_MAJOR 19 passes', em({ head: { [`${SEM}/19.current-note.ts`]: ENTRY('current-note') } }));
+    green('EM-G2 an added semantic/20.* under PROTOCOL_MAJOR 19 passes', em({ head: { [`${SEM}/20.ahead-note.ts`]: ENTRY('ahead-note') } }));
+
+    // EM-G3: a RENAMED existing entry is not ADDED. Asserted as git sees it (R100)
+    // and as the rule sees it (not counted at all, rather than counted and passing):
+    // downward, so a rule that counted it would red.
+    const g3repo = emRepo({
+      base: { [`${SEM}/19.moved-entry.ts`]: ENTRY('moved-entry') },
+      head: { [`${SEM}/19.moved-entry.ts`]: null, [`${SEM}/18.moved-entry.ts`]: ENTRY('moved-entry') },
+    });
+    const g3status = git(['diff', '--name-status', '-M', g3repo.base, 'HEAD', '--', SEM], g3repo.dir).trim();
+    assert(
+      g3status === `R100\t${SEM}/19.moved-entry.ts\t${SEM}/18.moved-entry.ts`,
+      `EM-G3 control: the fixture must be a pure rename as git reports it -- got ${JSON.stringify(g3status)}`,
+    );
+    const g3 = run(g3repo);
+    green('EM-G3 an R100 rename of an existing entry is not counted as added', g3);
+    assert(g3.addedEntries.length === 0, `EM-G3: a rename adds nothing -- got ${JSON.stringify(g3.addedEntries)}`);
+
+    // EM-R2: the major cannot be read -> red, never a pass.
+    red('EM-R2 an added entry with no protocol module at HEAD is refused', em({
+      protocolAtHead: false,
+      head: { [`${SEM}/19.current-note.ts`]: ENTRY('current-note') },
+    }), [/cannot read PROTOCOL_MAJOR at HEAD/, new RegExp(`${PROTOCOL_SOURCE.replaceAll('.', '\\.')} does not exist there`), /never a pass/]);
+    // ...and costs nothing when no entry is added: the major is never asked for.
+    const g4 = em({ protocolAtHead: false, head: { 'README.md': 'unrelated\n' } });
+    green('EM-G4 no added entry, no protocol module: nothing to judge', g4);
+    assert(g4.protocolMajor === null, `EM-G4: the major is read only when an entry is added -- got ${g4.protocolMajor}`);
+
+    // EM-G5: a DECLARED backfill passes, and is reported as one.
+    const g5 = em({
+      head: {
+        [`${SEM}/18.late-note.ts`]: ENTRY('late-note'),
+        '.changeset/backfill.md': backfillCs(`<!-- adr-0087-backfill: ${SEM}/18.late-note.ts first shipped in @objectstack/spec 18.4.0, filed late -->`),
+      },
+    });
+    green('EM-G5 a below-major entry with a backfill line passes', g5);
+    assert(
+      g5.backfilled.length === 1 && g5.backfilled[0].declaredIn === '.changeset/backfill.md',
+      `EM-G5: the backfill is reported with where it was declared -- got ${JSON.stringify(g5.backfilled)}`,
+    );
+
+    // EM-R3: a backfill line with no real reason is refused.
+    red('EM-R3 a backfill line with a short reason is refused', em({
+      head: {
+        [`${SEM}/18.late-note.ts`]: ENTRY('late-note'),
+        '.changeset/backfill.md': backfillCs(`<!-- adr-0087-backfill: ${SEM}/18.late-note.ts late -->`),
+      },
+    }), [/reason is 4 characters/, /40 characters minimum/]);
+
+    // EM-R4: a backfill line for ANOTHER entry excuses nothing.
+    red('EM-R4 a backfill line naming another entry does not excuse this one', em({
+      head: {
+        [`${SEM}/18.late-note.ts`]: ENTRY('late-note'),
+        '.changeset/backfill.md': backfillCs(`<!-- adr-0087-backfill: ${SEM}/18.other-note.ts first shipped in @objectstack/spec 18.4.0, filed late -->`),
+      },
+    }), [/under protocol major 18, below the current PROTOCOL_MAJOR 19/]);
+
+    // EM-R5: the rule reads all three entry directories; `retired-keys/` has no
+    // `id:` line, so `ledgerAdded` cannot be what finds it.
+    red('EM-R5 an added retired-keys/18.* under PROTOCOL_MAJOR 19 is refused', em({
+      head: { [`${KEYS}/18.ui__Thing__gone.ts`]: "export const entry = 'ui/Thing:gone';\n" },
+    }), [new RegExp(`${KEYS}/18\\.ui__Thing__gone\\.ts`), new RegExp(`git mv \\S+ ${KEYS}/19\\.ui__Thing__gone\\.ts`)]);
+
+    // EM-U1: the backfill marker is not an `adr-0087:` disposition.
+    assert(
+      readDisposition('<!-- adr-0087-backfill: a/18.x.ts first shipped in 18.4.0, filed late -->').ok === false,
+      'EM-U1: an adr-0087-backfill line must not read as an adr-0087 disposition',
+    );
   }
 
   // ---- CR1-CR3 (#29987): the conversions ledger is split per entry ----------
@@ -12032,6 +12361,21 @@ if (isEntrypoint(import.meta.url)) {
           console.log(`        reason: ${j.why}`);
           console.log(`::notice file=${j.file}::ADR-0087 exemption (${j.category}): ${j.why}`);
         }
+      }
+    }
+    // #38240: the entry-major rule, reported on every run that has anything to say.
+    const added = result.addedEntries.length;
+    if (added === 0) {
+      console.log('✓ check-adr-0087-registration: this PR adds no migration entry.');
+    } else {
+      console.log(
+        `✓ check-adr-0087-registration: ${added} migration entr${added === 1 ? 'y' : 'ies'} added, each at or above PROTOCOL_MAJOR ` +
+        `${result.protocolMajor}${result.backfilled.length > 0 ? ` or a declared backfill (${result.backfilled.length})` : ''}.`,
+      );
+      for (const b of result.backfilled) {
+        console.log(`    ${b.path}  [backfill under ${b.major}, declared in ${b.declaredIn}]`);
+        console.log(`        reason: ${b.why}`);
+        console.log(`::notice file=${b.path}::ADR-0087 backfill below PROTOCOL_MAJOR ${result.protocolMajor}: ${b.why}`);
       }
     }
   }
