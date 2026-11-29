@@ -517,13 +517,20 @@ export class OrganizationsPlugin implements Plugin {
               ? await replayer(newOrgId, { userId: founderId })
               : await replayer(newOrgId);
           const total = (summary?.inserted ?? 0) + (summary?.updated ?? 0);
-          ctx.logger.info(
-            `[org-scoping] per-org seed replay for ${newOrgId}: +${summary?.inserted ?? 0} inserted, ${summary?.updated ?? 0} updated, ${summary?.errors?.length ?? 0} error(s)`,
-            {
-              organizationId: newOrgId,
-              errors: summary?.errors?.slice?.(0, 5),
-            },
-          );
+          const replayErrors: any[] = Array.isArray(summary?.errors) ? summary.errors : [];
+          const replaySummary = `[org-scoping] per-org seed replay for ${newOrgId}: +${summary?.inserted ?? 0} inserted, ${summary?.updated ?? 0} updated, ${replayErrors.length} error(s)`;
+          if (replayErrors.length > 0) {
+            // A refused seed row leaves the org partly (or wholly) unseeded, so an
+            // operator must be able to see it: warn, naming the object and the
+            // first error (the org id is in the prefix and the context).
+            const first = replayErrors[0];
+            ctx.logger.warn(
+              `${replaySummary}; first error on ${first?.sourceObject ?? 'unknown object'}: ${first?.message ?? String(first)}`,
+              { organizationId: newOrgId, errors: replayErrors.slice(0, 5) },
+            );
+          } else {
+            ctx.logger.info(replaySummary, { organizationId: newOrgId, errors: [] });
+          }
           if (total > 0) replayed = true;
         } else if (datasets) {
           ctx.logger.warn(
