@@ -1218,7 +1218,8 @@ interface EnvironmentReadSwitches {
  * enabled package's stored draft the plain read does not see keeps the
  * refusal, and is never served at `_env`. The layered view and a caller the
  * draft switches do not admit are judged by the plain read. `RestServer`'s
- * qualified route passes the same judgment.
+ * qualified route passes the same judgment. The switches are the ones the
+ * call site declared with their admission; this judge derives none.
  */
 async function admitEnvironmentAddress(
     protocol: MetaDomainProtocol | undefined,
@@ -1235,14 +1236,14 @@ async function admitEnvironmentAddress(
             try {
                 return ((await getMetaItem({ ...request, ...read } as never)) as { item?: unknown } | undefined)?.item == null;
             } catch (error) {
-                // The strict draft read's absence is its `404 NO_DRAFT`; any
-                // other failure is no withheld name.
-                if (read.state === 'draft' && (error as { code?: unknown } | null)?.code === 'NO_DRAFT') return true;
+                // The strict draft read's absence is its `404 NO_DRAFT` (no
+                // other read throws it); any other failure is no withheld name.
+                if ((error as { code?: unknown } | null)?.code === 'NO_DRAFT') return true;
                 return false;
             }
         };
         if (!(await withholds({}))) throw refusal;
-        if ((switches.state !== undefined || switches.previewDrafts !== undefined) && !(await withholds(switches))) throw refusal;
+        if (Object.keys(switches).length > 0 && !(await withholds(switches))) throw refusal;
     }
 }
 

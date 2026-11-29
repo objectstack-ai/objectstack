@@ -117,15 +117,15 @@ async function admitEnvironmentAddress(
             try {
                 return (await getMetaItem({ ...request, ...switches }))?.item == null;
             } catch (error) {
-                // The strict draft read's absence is its `404 NO_DRAFT`; any
-                // other failure is no withheld name.
-                if (switches.state === 'draft' && (error as { code?: unknown } | null)?.code === 'NO_DRAFT') return true;
+                // The strict draft read's absence is its `404 NO_DRAFT` (no
+                // other read throws it); any other failure is no withheld name.
+                if ((error as { code?: unknown } | null)?.code === 'NO_DRAFT') return true;
                 return false;
             }
         };
         if (!(await withholds({}))) throw refusal;
         const switches = await answeredRead();
-        if ((switches.state !== undefined || switches.previewDrafts !== undefined) && !(await withholds(switches))) throw refusal;
+        if (Object.keys(switches).length > 0 && !(await withholds(switches))) throw refusal;
     }
 }
 
