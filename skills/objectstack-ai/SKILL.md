@@ -336,7 +336,7 @@ required; an omitted `split` means `recursive`:
   the embedder's input budget is removed from the index and reported.
 
 `maxChars`, the longest passage in characters (`whole` ignores it), overrides
-the **Target chunk size** setting (`knowledge.chunk_target`, else 800); the
+the **Longest passage** setting (`knowledge.chunk_target`, else 800); the
 embedder's input limit can lower it. Adjacent pieces shorter than `minChars`
 (default 200) are merged in `recursive` text and in a `markdown` section that
 does not fit; a section that fits stays whole whatever `minChars` is. Changing
