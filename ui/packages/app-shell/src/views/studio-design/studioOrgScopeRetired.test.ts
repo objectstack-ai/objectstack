@@ -17,6 +17,9 @@
 
 import { describe, expect, it } from 'vitest';
 import { MANIFEST_ID_PATTERN } from '@objectstack/spec/kernel';
+// `looseListPath`'s module reaches `celAuthoring`'s dynamic `@objectstack/lint` import; its
+// first load is paid here, at collection (`check:test-source-alias`).
+import '@objectstack/lint';
 import { looseListPath } from '../metadata-admin/LooseItemsBanner';
 import { decodeListState } from '../metadata-admin/metadataListState';
 import { isSpecPackageId, sanitizePackageId } from './packages-io';
