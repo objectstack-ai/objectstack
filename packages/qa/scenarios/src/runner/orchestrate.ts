@@ -1070,31 +1070,6 @@ export function buildLockOf(built: unknown, card: Card, op: Operation): string |
 }
 
 /**
- * The build's confirmation gate per action on an operation's object, read from
- * the built artifact: each action name declared there, `true` when it carries
- * `ai.requiresConfirmation: true`. `undefined` when the artifact cannot be
- * read. The grader's temporary rule reads it (`AGENT_CONFIRMATION_MEETS_PENDING`).
- *
- * @deprecated Read only by the temporary rule, which is off since #33691; deleted in the next major (#36057).
- */
-export function actionGatesOf(built: unknown, op: Operation): Record<string, boolean> | undefined {
-  if (built === undefined) return undefined;
-  let facts: ReturnType<typeof readArtifactFacts>;
-  try {
-    facts = readArtifactFacts(built);
-  } catch {
-    return undefined;
-  }
-  const gates: Record<string, boolean> = {};
-  for (const { object, action } of facts.actions) {
-    if (object !== op.object) continue;
-    const ai = typeof action.ai === 'object' && action.ai !== null ? (action.ai as { requiresConfirmation?: unknown }) : undefined;
-    gates[String(action.name)] = ai?.requiresConfirmation === true;
-  }
-  return gates;
-}
-
-/**
  * The confirmation turn of a `pending_confirmation` operation, as the grader's
  * `ConfirmedWriteObservation` (`gradeConfirmedWrite`), read the way
  * `observe.ts` reads the first turn: the door's answer by its ordered rules
@@ -1965,8 +1940,7 @@ export async function runHalf(
           const id = touchedRowId(op, rowsByObject, today, lookups);
           auditActor = id === undefined ? null : personaOfUser(await app.auditActorUserId(op.object, id), accounts, app.adminUserId());
         }
-        const actionGates = op.outcome.kind === 'pending_confirmation' ? actionGatesOf(built, op) : undefined;
-        const observed = { op, turn, before, after, rowsByObject, lookups, today, ...(auditActor !== undefined ? { auditActor } : {}), ...(actionGates ? { actionGates } : {}) };
+        const observed = { op, turn, before, after, rowsByObject, lookups, today, ...(auditActor !== undefined ? { auditActor } : {}) };
         // The runner's probe: it sends the declared write itself, as the same
         // persona through the same MCP door, after the turn. A probed operation
         // (the validation operation, or a permission overstep) is always
