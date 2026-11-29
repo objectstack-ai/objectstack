@@ -6,6 +6,9 @@ import type {
   QueueMessage,
   QueueMessageRecord,
   QueueHandler,
+  QueueBatchHandler,
+  QueueBatchOutcome,
+  QueueBatchSubscribeOptions,
 } from '@objectstack/spec/contracts';
 import { SysJobQueue } from '@objectstack/platform-objects/audit';
 import { DispatchLoop, DEFAULT_MAX_IDLE_INTERVAL_MS, wakeAfterOpenUnitsCommit } from '@objectstack/core';
@@ -206,6 +209,17 @@ interface RegisteredHandler {
 }
 
 /**
+ * [#38413] The one batch handler of a queue ({@link DbQueueAdapter.subscribeBatch})
+ * and the loop that drains that queue alone.
+ */
+interface RegisteredBatchHandler {
+  queue: string;
+  fn: QueueBatchHandler;
+  maxBatch: number;
+  loop?: DispatchLoop;
+}
+
+/**
  * DbQueueAdapter — durable, polling, DB-backed IQueueService.
  *
  * Persists every message to `sys_job_queue`. A polling worker leases
@@ -237,6 +251,14 @@ export class DbQueueAdapter implements IQueueService {
   private readonly opts: Required<Omit<DbQueueAdapterOptions, 'workerId'>> & { workerId: string };
 
   private readonly handlers = new Map<string, RegisteredHandler[]>();
+  /** [#38413] Batch-consumed queues ({@link subscribeBatch}), each drained by its own loop. */
+  private readonly batchHandlers = new Map<string, RegisteredBatchHandler>();
+  /**
+   * [#38413] Ids of the rows a batch dispatch holds right now. A batch runs on
+   * its queue's own loop, so it can be in flight while the main loop's tick
+   * reclaims ({@link reclaimExpired}); that read must not forget their leases.
+   */
+  private readonly batchInFlight = new Set<string>();
   private loop?: DispatchLoop;
   /**
    * [#30228] Adapter-clock instant (ms) before which no `running` row can
@@ -430,24 +452,84 @@ export class DbQueueAdapter implements IQueueService {
     // ceiling, rather than up to a backed-off interval late.
     const untilDueMs = Date.parse(scheduledFor) - now.getTime();
     // [#37705] A row written in a unit is visible to the tick once that unit commits.
-    if (untilDueMs <= 0) wakeAfterOpenUnitsCommit(this.engine, () => this.wake());
-    else this.loop?.wakeAt(Date.now() + untilDueMs);
+    // [#38413] The loop that delivers THIS queue: a batch-consumed queue has
+    // its own, so a publish to it neither ticks nor paces any other queue.
+    const loop = (): DispatchLoop | undefined => this.batchHandlers.get(queue)?.loop ?? this.loop;
+    if (untilDueMs <= 0) wakeAfterOpenUnitsCommit(this.engine, () => loop()?.wake());
+    else loop()?.wakeAt(Date.now() + untilDueMs);
 
     return id;
   }
 
   async subscribe<T = unknown>(queue: string, handler: QueueHandler<T>): Promise<void> {
+    if (this.batchHandlers.has(queue)) {
+      throw new Error(
+        `[service-queue] queue '${queue}' already has a batch handler (subscribeBatch); a queue takes either `
+        + 'per-message handlers or one batch handler. Unsubscribe the batch handler first.',
+      );
+    }
     const existing = this.handlers.get(queue) ?? [];
     existing.push({ queue, fn: handler as QueueHandler });
     this.handlers.set(queue, existing);
     if (this.opts.autoStart) this.start();
   }
 
-  async unsubscribe(queue: string): Promise<void> {
-    this.handlers.delete(queue);
+  /**
+   * [#38413] `IQueueService.subscribeBatch`: the queue is drained by a loop of
+   * its own, which claims up to `maxBatch` due rows per tick, hands them to
+   * `handler` in one call while renewing every claimed row's lease, settles
+   * each row by its own outcome (completed, another attempt on its backoff,
+   * or `dlq` once its attempts are spent — the per-message path's settling),
+   * and ticks again at once while a claim comes back full. Every other queue
+   * keeps the main loop: its handlers are still called one message at a time,
+   * at most `batchSize` per `pollIntervalMs`, exactly as before.
+   */
+  async subscribeBatch<T = unknown>(
+    queue: string,
+    handler: QueueBatchHandler<T>,
+    options: QueueBatchSubscribeOptions,
+  ): Promise<void> {
+    const maxBatch = options?.maxBatch;
+    if (typeof maxBatch !== 'number' || !Number.isInteger(maxBatch) || maxBatch < 1) {
+      throw new Error(`[service-queue] subscribeBatch on queue '${queue}': maxBatch must be a positive integer, got ${String(maxBatch)}.`);
+    }
+    if (this.handlers.has(queue)) {
+      throw new Error(
+        `[service-queue] queue '${queue}' already has per-message handlers (subscribe); a queue takes either `
+        + 'per-message handlers or one batch handler. Unsubscribe them first.',
+      );
+    }
+    if (this.batchHandlers.has(queue)) {
+      throw new Error(`[service-queue] queue '${queue}' already has a batch handler; a queue takes one. Unsubscribe it first.`);
+    }
+    this.batchHandlers.set(queue, { queue, fn: handler as QueueBatchHandler, maxBatch });
+    if (this.opts.autoStart) this.start();
   }
 
+  async unsubscribe(queue: string): Promise<void> {
+    this.handlers.delete(queue);
+    const batch = this.batchHandlers.get(queue);
+    if (batch) {
+      this.batchHandlers.delete(queue);
+      const loop = batch.loop;
+      batch.loop = undefined;
+      await loop?.stop();
+    }
+  }
+
+  /**
+   * The pending messages of `queue`. [#38413] Counted by the engine's `count`
+   * when it has one (the ObjectQL engine does), so a backlog larger than any
+   * page is answered exactly; an engine without it is read up to 10,000 rows,
+   * and the answer then stops at 10,000.
+   */
   async getQueueSize(queue: string): Promise<number> {
+    // `count` is not on `JobEngine` (a narrow seam every engine double fills);
+    // the engine the plugin hands in carries it (`IDataEngine.count`).
+    const counter = (this.engine as JobEngine & { count?: (object: string, query?: unknown, options?: unknown) => Promise<number> });
+    if (typeof counter.count === 'function') {
+      return counter.count(QUEUE_TABLE, { where: { queue, status: 'pending' } }, { context: SYSTEM_CTX });
+    }
     const rows = await this.engine.find(QUEUE_TABLE, {
       where: { queue, status: 'pending' },
       limit: 10_000,
@@ -523,6 +605,8 @@ export class DbQueueAdapter implements IQueueService {
   // ── Worker lifecycle ─────────────────────────────────────────────
 
   start(): void {
+    // [#38413] Each batch-consumed queue drains on its own loop.
+    for (const batch of this.batchHandlers.values()) this.startBatchLoop(batch);
     if (this.loop) return;
     // [#17612] The shared polling loop (`@objectstack/core`), not a bare
     // `setInterval`: it coalesces overlapping ticks — the job the `running`
@@ -543,10 +627,40 @@ export class DbQueueAdapter implements IQueueService {
   }
 
   async stop(): Promise<void> {
-    if (!this.loop) return;
-    const loop = this.loop;
+    const loops: DispatchLoop[] = [];
+    for (const batch of this.batchHandlers.values()) {
+      if (batch.loop) loops.push(batch.loop);
+      batch.loop = undefined;
+    }
+    if (this.loop) loops.push(this.loop);
     this.loop = undefined;
-    await loop.stop();
+    await Promise.all(loops.map((loop) => loop.stop()));
+  }
+
+  /**
+   * [#38413] The loop of one batch-consumed queue: the main loop's backoff
+   * and due-time reads, over that queue alone. A tick that claimed a full
+   * batch asks for the next at once (a backlog drains at the handler's
+   * speed); a short or empty one waits as the main loop waits. Reclaiming
+   * expired leases stays with the main loop, which runs while any queue is
+   * subscribed.
+   */
+  private startBatchLoop(batch: RegisteredBatchHandler): void {
+    if (batch.loop) return;
+    const loop = new DispatchLoop({
+      intervalMs: this.opts.pollIntervalMs,
+      maxIdleIntervalMs: this.opts.maxIdleIntervalMs,
+      soleWriter: this.opts.soleWriter,
+      nextDueAt: () => this.dueAt([batch.queue], false),
+      runTick: async () => {
+        const claimed = await this.pollBatchOnce(batch.queue);
+        if (claimed >= batch.maxBatch) loop.wake();
+        return claimed;
+      },
+      onTickError: (err) => { this.logger?.warn?.(`DbQueueAdapter: batch poll of ${batch.queue} failed`, err); },
+    });
+    batch.loop = loop;
+    loop.start();
   }
 
   /**
@@ -557,6 +671,7 @@ export class DbQueueAdapter implements IQueueService {
    */
   wake(): void {
     this.loop?.wake();
+    for (const batch of this.batchHandlers.values()) batch.loop?.wake();
   }
 
   /**
@@ -566,7 +681,9 @@ export class DbQueueAdapter implements IQueueService {
    */
   async pollOnce(): Promise<number> {
     const queues = [...this.handlers.keys()];
-    if (queues.length === 0) return 0;
+    // [#38413] A batch-consumed queue is claimed by its own loop
+    // ({@link pollBatchOnce}), never here; this tick still reclaims for it.
+    if (queues.length === 0 && this.batchHandlers.size === 0) return 0;
 
     let processed = await this.reclaimExpired();
     for (const queue of queues) {
@@ -577,6 +694,20 @@ export class DbQueueAdapter implements IQueueService {
       }
     }
     return processed;
+  }
+
+  /**
+   * [#38413] Test-friendly synchronous poll of one batch-consumed queue:
+   * claim up to its `maxBatch` due rows, hand them to its handler in one
+   * call, settle each by its own outcome. Answers how many rows it claimed.
+   */
+  async pollBatchOnce(queue: string): Promise<number> {
+    const batch = this.batchHandlers.get(queue);
+    if (!batch) return 0;
+    const claimed = await this.claimBatch(queue, batch.maxBatch);
+    if (claimed.length === 0) return 0;
+    await this.dispatchBatch(batch, claimed);
+    return claimed.length;
   }
 
   /**
@@ -600,9 +731,18 @@ export class DbQueueAdapter implements IQueueService {
    */
   private async nextDueAt(): Promise<number | null> {
     const queues = [...this.handlers.keys()];
-    if (queues.length === 0) return null;
+    if (queues.length === 0 && this.batchHandlers.size === 0) return null;
+    return this.dueAt(queues, true);
+  }
+
+  /**
+   * The due-time read of {@link nextDueAt} over `queues`; `leases` folds in
+   * the lease expiries only the main loop acts on ([#38413]: a batch loop
+   * passes `false`, reclaiming stays with the main loop).
+   */
+  private async dueAt(queues: string[], leases: boolean): Promise<number | null> {
     const now = this.now();
-    const rows = await this.engine.find(QUEUE_TABLE, {
+    const rows = queues.length === 0 ? [] : await this.engine.find(QUEUE_TABLE, {
       where: {
         queue: { $in: queues },
         status: 'pending',
@@ -617,10 +757,9 @@ export class DbQueueAdapter implements IQueueService {
     // Instants, not strings — the dialects materialize `scheduled_for`
     // differently (ISO text on SQLite/turso, a `Date` on Postgres/MySQL).
     const scheduledMs = cell ? new Date(cell).getTime() : NaN;
-    const leaseMs = Math.min(
-      this.earliestLiveLeaseMs ?? Infinity,
-      this.earliestUnsettledLeaseMs() ?? Infinity,
-    );
+    const leaseMs = leases
+      ? Math.min(this.earliestLiveLeaseMs ?? Infinity, this.earliestUnsettledLeaseMs() ?? Infinity)
+      : Infinity;
     const dueMs = Math.min(
       Number.isFinite(scheduledMs) ? scheduledMs : Infinity,
       leaseMs,
@@ -719,8 +858,12 @@ export class DbQueueAdapter implements IQueueService {
     }
     this.earliestLiveLeaseMs = earliestLive;
     // The read is the truth about every `running` row, this process's own
-    // included: no dispatch is in flight while a tick reclaims.
-    this.unsettledLeases.clear();
+    // included: no per-message dispatch is in flight while a tick reclaims.
+    // [#38413] A batch dispatch may be (it runs on its queue's own loop): its
+    // rows keep their entries, renewed by that dispatch.
+    for (const id of [...this.unsettledLeases.keys()]) {
+      if (!this.batchInFlight.has(id)) this.unsettledLeases.delete(id);
+    }
     const windowMs = this.opts.soleWriter ? Infinity : nowMs + this.opts.leaseMs;
     // A full page may hide more expired rows behind it: read again next tick.
     this.reclaimNotBeforeMs = (rows?.length ?? 0) >= max
@@ -795,8 +938,14 @@ export class DbQueueAdapter implements IQueueService {
    * {@link reclaimExpired} gives — so a lease that was reclaimed underneath
    * (this worker stalled past it) is not silently taken back. Returns the
    * stop function {@link dispatch} calls once the handler settles.
+   *
+   * [#38413] A batch dispatch renews all its rows in one write
+   * (`id: { $in: ids }`); fewer rows matched than it holds means a lease was
+   * lost underneath.
    */
-  private renewLease(id: string): () => void {
+  private renewLease(idOrIds: string | string[]): () => void {
+    const ids = typeof idOrIds === 'string' ? [idOrIds] : idOrIds;
+    const id = typeof idOrIds === 'string' ? idOrIds : { $in: ids };
     let inFlight = false;
     const timer = setInterval(() => {
       if (inFlight) return;
@@ -812,10 +961,12 @@ export class DbQueueAdapter implements IQueueService {
           context: SYSTEM_CTX,
         }))
         .then((res) => {
-          if (typeof res === 'number' && res === 0) {
+          if (typeof res === 'number' && res < ids.length) {
             this.logger?.warn?.('DbQueueAdapter: lease lost while the handler was still running', { id } as any);
-          } else if (this.unsettledLeases.has(id)) {
-            this.unsettledLeases.set(id, now.getTime() + this.opts.leaseMs);
+          } else {
+            for (const held of ids) {
+              if (this.unsettledLeases.has(held)) this.unsettledLeases.set(held, now.getTime() + this.opts.leaseMs);
+            }
           }
         })
         .catch((err) => { this.logger?.warn?.('DbQueueAdapter: lease renewal failed', err as any); })
@@ -925,12 +1076,21 @@ export class DbQueueAdapter implements IQueueService {
       stopRenewing();
     }
 
+    await this.settleRow(row, msg.attempts, success, lastError);
+  }
+
+  /**
+   * Settle one dispatched row by its handler's verdict: `completed`, or —
+   * failed — `dlq` once `attempts` reached its `max_attempts`, else `pending`
+   * again on its backoff. Shared by {@link dispatch} and {@link dispatchBatch}.
+   */
+  private async settleRow(row: any, attempts: number, success: boolean, lastError: string | undefined): Promise<void> {
     const now = this.now();
     if (success) {
       await this.engine.update(QUEUE_TABLE, {
         id: row.id,
         status: 'completed',
-        attempts: msg.attempts,
+        attempts,
         completed_at: now.toISOString(),
         locked_by: null,
         locked_until: null,
@@ -940,7 +1100,6 @@ export class DbQueueAdapter implements IQueueService {
       return;
     }
 
-    const attempts = msg.attempts;
     const max = row.max_attempts ?? this.opts.defaultMaxAttempts;
     if (attempts >= max) {
       await this.engine.update(QUEUE_TABLE, {
@@ -969,6 +1128,53 @@ export class DbQueueAdapter implements IQueueService {
       updated_at: now.toISOString(),
     }, { context: SYSTEM_CTX });
     this.settled(row.id);
+  }
+
+  /**
+   * [#38413] Hand claimed rows of a batch-consumed queue to its handler in
+   * one call, renewing every row's lease while it runs, then settle each row
+   * by its own outcome ({@link settleRow}). A handler that throws, or answers
+   * a number of outcomes other than the number of messages, fails every row
+   * of the batch — the same verdict a throwing per-message handler gets.
+   */
+  private async dispatchBatch(batch: RegisteredBatchHandler, rows: any[]): Promise<void> {
+    const messages: QueueMessage[] = rows.map((row) => ({
+      id: String(row.id),
+      data: parseJson(row.payload_json),
+      attempts: (row.attempts ?? 0) + 1,
+      timestamp: row.created_at ? new Date(row.created_at).getTime() : Date.now(),
+    }));
+    const ids = messages.map((m) => m.id);
+    for (const id of ids) this.batchInFlight.add(id);
+    let outcomes: QueueBatchOutcome[];
+    const stopRenewing = this.renewLease(ids);
+    try {
+      const answered = await batch.fn(messages);
+      outcomes = Array.isArray(answered) && answered.length === messages.length
+        ? answered
+        : messages.map(() => ({
+          ok: false as const,
+          error: `batch handler answered ${Array.isArray(answered) ? answered.length : 'no list of'} outcome(s) for ${messages.length} message(s)`,
+        }));
+    } catch (err) {
+      this.logger?.warn?.(`DbQueueAdapter: batch handler failed on ${batch.queue}`, err as any);
+      outcomes = messages.map(() => ({ ok: false as const, error: err }));
+    } finally {
+      stopRenewing();
+    }
+    try {
+      for (let i = 0; i < rows.length; i++) {
+        const outcome = outcomes[i];
+        const success = outcome?.ok === true;
+        const error = success ? undefined : (outcome as { error?: unknown } | undefined)?.error;
+        const lastError = success
+          ? undefined
+          : error instanceof Error ? error.message : error === undefined ? 'batch handler answered no outcome' : String(error);
+        await this.settleRow(rows[i], messages[i]!.attempts, success, lastError);
+      }
+    } finally {
+      for (const id of ids) this.batchInFlight.delete(id);
+    }
   }
 
   private computeBackoff(row: any, attempt: number): number {
