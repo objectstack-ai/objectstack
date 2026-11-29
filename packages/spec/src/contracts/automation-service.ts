@@ -1000,6 +1000,18 @@ export interface RecordUpdateStartsInput {
 export interface FlowRuntimeState {
     /** Flow name (snake_case) — the key {@link IAutomationService.execute} takes. */
     name: string;
+    /**
+     * [ADR-0150 D4] The package whose flow this row reads: the package of the
+     * engine slot `(packageId, name)` the row is one of, absent for a flow no
+     * package holds. The engine holds one slot per package and name, and a
+     * name two packages hold reads as two rows of that `name`, so this is the
+     * member that tells them apart: `(packageId, name)` names exactly one row.
+     * A reader that means one package's flow of such a name picks its row by
+     * both, ⛔ never by `name` alone (that row may be the other holder's).
+     * The spelling is the slot's own (`FlowSlot.packageId`, the activation
+     * ledger row's `packageId`).
+     */
+    packageId?: string;
     /** Whether the flow is enabled; a disabled flow stays registered and never runs. */
     enabled: boolean;
     /**
