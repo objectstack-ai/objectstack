@@ -478,26 +478,17 @@ function bindingOf(
 /**
  * [ADR-0159 D7; ruling record 7254350842 on #37111] The rows of `name` the
  * read serves at another address than the package each is bound to, with
- * those addresses: THE one place this case is decided. A row is served at a
- * package that ships the form when that package's served-row order takes it
- * from another package of its App (`orderedFormRowsAt` asked with `ships`,
- * the order the served reads take; `suite-moved-overlay.ts` has the rule).
- * The order is asked at every such package, so a row two of them serve is
- * read at both, and where the read serves neither of two rows that could
- * each follow the name, neither is here: each keeps its own address.
+ * those addresses: THE one place this case is decided. The question is put
+ * to the served-row order at every package that ships the form
+ * (`orderedFormRowsAt` asked with `ships`; `suite-moved-overlay.ts` has the
+ * rule), so a row two of them serve is read at both, and where the read
+ * serves neither of two rows that could each follow the name, neither is
+ * here: each keeps its own address.
  *
  * Such a row is classed by the base it stands over at each address (D7-b)
  * and takes the destination D7 gives a row bound to that base, with D7-c's
  * hold where its pair cannot be ensured; D7-e is unchanged, and ruling
  * `7250977204` stands for every row its premise holds for.
- *
- * The question is the served `view` list's, so it is asked as that list asks
- * it, in the `view` type (`ships`): the address's package ships the form
- * there, the package the row is stored against ships nothing of the name
- * there, and the row is a stored `view` row. A row the read serves at the
- * package it is bound to is not here, and ruling `7250977204`'s premise holds
- * for it: a stored `form` row, and a row where the name is shipped as a
- * `form` item only.
  */
 function servedAtAnotherAddress(
     holding: readonly StoredFormPlace[],
@@ -655,8 +646,8 @@ export function planStoredForms(input: StoredFormPlanInput): StoredFormCensus {
                 bindings.set(place, own);
                 continue;
             }
-            // The package the row is stored against may ship the form itself
-            // (as a `form` item): the read then serves the row there as well.
+            // The read may serve the row at the package it is stored against
+            // as well: that address is then one of the row's.
             const ownToo = own.kind === 'at' && own.unshipped === undefined && formShippers.includes(own.packageId);
             bindings.set(place, { kind: 'elsewhere', at: ownToo ? [own.packageId, ...at] : at });
         }

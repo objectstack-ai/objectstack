@@ -177,7 +177,8 @@ async function boot() {
 /**
  * An App that ships no form, and its module that ships `SUITE_NAME`, linked and open, in the old shape;
  * `second`, a second module that ships it too; `moduleAs: 'form'`, the module ships it as a `form` item
- * instead; `appShipsForm`, the App ships it as a `form` item as well.
+ * instead; `appShipsForm`, the App ships it as a `form` item as well; `appOwnsObject`, the App owns the
+ * object in the module's place; `moduleForm`, what the module's old-shape form carries beside its sections.
  */
 const SUITE = 'com.example.suite';
 const MODULE = 'com.example.suite.service';
@@ -186,7 +187,9 @@ const SUITE_PAIR = 'com.example.suite.custom';
 const SUITE_OBJECT = 'suite_ticket';
 const SUITE_NAME = `${SUITE_OBJECT}.contact`;
 
-async function bootSuite({ second = false, moduleAs = 'view', appShipsForm = false }: { second?: boolean; moduleAs?: 'view' | 'form'; appShipsForm?: boolean } = {}) {
+async function bootSuite({ second = false, moduleAs = 'view', appShipsForm = false, appOwnsObject = false, moduleForm = sharing(true) }: {
+    second?: boolean; moduleAs?: 'view' | 'form'; appShipsForm?: boolean; appOwnsObject?: boolean; moduleForm?: Record<string, unknown>;
+} = {}) {
     const engine = new ObjectQL();
     const { driver, stores } = makeMemoryDriver();
     engine.registerDriver(driver, true);
@@ -196,14 +199,18 @@ async function bootSuite({ second = false, moduleAs = 'view', appShipsForm = fal
         engine.registry.registerObject(o as any, 'test-package');
     }
     const formItem = { name: SUITE_NAME, object: SUITE_OBJECT, label: 'Shipped form', type: 'simple', sections: [{ fields: ['name'] }], ...sharing(true) };
-    engine.registerApp({ id: SUITE, name: 'suite', version: '3.0.0', type: 'app', namespace: 'suite', ...(appShipsForm ? { forms: [formItem] } : {}) } as any);
+    engine.registerApp({
+        id: SUITE, name: 'suite', version: '3.0.0', type: 'app', namespace: 'suite',
+        ...(appOwnsObject ? { objects: [objectOf(SUITE_OBJECT)] } : {}),
+        ...(appShipsForm ? { forms: [formItem] } : {}),
+    } as any);
     engine.registerApp({
         id: MODULE, name: 'suite-service', version: '3.1.0', type: 'module', namespace: 'suite',
         dependencies: { [SUITE]: '^3.0.0' },
-        objects: [objectOf(SUITE_OBJECT)],
+        ...(appOwnsObject ? {} : { objects: [objectOf(SUITE_OBJECT)] }),
         ...(moduleAs === 'form'
             ? { forms: [formItem] }
-            : { views: [{ object: SUITE_OBJECT, formViews: { contact: formBody(SUITE_OBJECT, sharing(true)) } }] }),
+            : { views: [{ object: SUITE_OBJECT, formViews: { contact: formBody(SUITE_OBJECT, moduleForm) } }] }),
     } as any);
     if (second) {
         engine.registerApp({
@@ -368,7 +375,7 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
             newlyClosed: false,
         })]);
     });
-    it('a row the read serves at the package it is bound to stays there: where the module ships the name as a `form` item, the census plans it at its own address (ruling 7250977204)', async () => {
+    it('ruling record 7250977204 stands for every row its premise holds for: the read serves the row at the package it is bound to, and the census plans it there', async () => {
         const { engine, protocol } = await bootSuite({ moduleAs: 'form' });
         await storeRow(engine, SUITE_NAME, { ...viewItem(SUITE_NAME, SUITE_OBJECT, sharing(true)), label: 'Stored' }, SUITE);
         // The read today: the stored body under the App it is bound to, the module's own form at the module.
@@ -378,7 +385,7 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
         ]);
     });
 
-    it('a stored `form` row is served at its own address, and the census plans it there', async () => {
+    it('a stored `form` row the read serves at the package it is bound to is planned there', async () => {
         const { engine, protocol } = await bootSuite();
         await storeRow(engine, SUITE_NAME, { name: SUITE_NAME, object: SUITE_OBJECT, label: 'Stored form', type: 'simple', sections: [{ fields: ['name'] }] }, SUITE, 'form');
         expect((await servedForms(protocol)).map(([pkg]) => pkg).sort()).toEqual([SUITE, MODULE]);
@@ -386,13 +393,23 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
         expect((await plansOf(protocol)).map((f) => [f.address.packageId, f.served.packageId, f.destination?.kind])).toEqual([[SUITE, SUITE, 'pair_form']]);
     });
 
-    it('served at its own package as well: where the App ships the name as a `form` item and the module in the old shape, the read serves the stored body at both, and the census plans a move at each', async () => {
+    it('served at its own package as well: the read serves the stored body at both, and the census plans a move at each', async () => {
         const { engine, protocol } = await bootSuite({ appShipsForm: true });
         await storeRow(engine, SUITE_NAME, { ...viewItem(SUITE_NAME, SUITE_OBJECT), label: 'No link' }, SUITE);
         expect((await servedForms(protocol)).sort()).toEqual([[SUITE, 'No link'], [MODULE, 'No link']]);
         expect((await plansOf(protocol)).map((f) => [f.address.packageId, f.outcome, f.destination]).sort()).toEqual([
             [SUITE, 'move', { kind: 'pair_override', base: SUITE, pair: SUITE_PAIR, basedOn: '3.0.0' }],
             [MODULE, 'move', { kind: 'pair_override', base: MODULE, pair: SUITE_PAIR, basedOn: '3.1.0' }],
+        ]);
+    });
+    it('a member of a stored container is read at the package the container is bound to: the read serves the module\'s shipped form at the module, and the census plans the member at its own address', async () => {
+        const { engine, protocol } = await bootSuite({ appOwnsObject: true, moduleForm: {} });
+        await storeRow(engine, SUITE_OBJECT, { name: SUITE_OBJECT, object: SUITE_OBJECT, formViews: { contact: formBody(SUITE_OBJECT, { layout: 'horizontal' }) } }, SUITE);
+        // The read today: one form of the name, the module's own, under the module.
+        const served = ((await protocol.getMetaItems({ type: 'form' })) as any).items.filter((item: any) => item?.name === SUITE_NAME);
+        expect(served.map((item: any) => [item._packageId, item.layout])).toEqual([[MODULE, undefined]]);
+        expect((await plansOf(protocol)).map((f) => [f.address.packageId, f.served.packageId, f.served.grain, f.outcome, f.destination])).toEqual([
+            [SUITE, SUITE, 'expansion', 'move', { kind: 'pair_form', base: SUITE, pair: SUITE_PAIR }],
         ]);
     });
 });

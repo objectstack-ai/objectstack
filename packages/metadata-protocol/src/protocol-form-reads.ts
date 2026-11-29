@@ -298,11 +298,13 @@ export interface OrderedFormRow {
  * `admits`, when given, narrows the places the order is asked over (the
  * ceremony keeps each row to the addresses its binding names). `ships`, when
  * given, asks the order the served `view` list takes with it
- * ({@link servedOverlayRowCandidates}): a stored `view` row stored against
- * another package of `packageId`'s App is a candidate too, each marked
- * `moved`; a row bound to such a package only when it is the one such row
- * among `places`, as the list's merge serves it. A stored `form` row is never
- * such a candidate. The `form` read asks without it, as before.
+ * ({@link servedOverlayRowCandidates}): a stored `view` item row stored
+ * against another package of `packageId`'s App is a candidate too, each
+ * marked `moved`; a row bound to such a package only when it is the one such
+ * row among `places`, as the list's merge serves it. Only an item row of the
+ * `view` type is such a candidate: the list serves a container's expansion
+ * in its own package's slot, or as a package-less stand-in. The `form` read
+ * asks without it, as before.
  */
 export function orderedFormRowsAt(
     places: readonly StoredFormPlace[],
@@ -321,7 +323,7 @@ export function orderedFormRowsAt(
         if (candidate.spelling === 'other') continue;
         const at = places.filter((place) => !seen.has(place) && place.holds.has(name)
             && (admits === undefined || admits(place))
-            && (candidate.moved === undefined || place.type !== 'form')
+            && (candidate.moved === undefined || (place.type !== 'form' && place.grain === 'item'))
             && (candidate.packageId === undefined || (place.packageId ?? null) === candidate.packageId)
             && holdsServedOverlayCandidate(candidate,
                 { type: place.entry.type, package_id: place.packageId ?? null, metadata: place.entry.data }, installed, ships));
