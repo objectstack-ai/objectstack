@@ -12,6 +12,7 @@ import {
     type InstalledManifestLookup,
 } from '@objectstack/metadata-core';
 import { canonicalMetaUrlType } from '@objectstack/spec/shared';
+import { boundObjectOf } from '@objectstack/metadata/stored-item-package';
 import { isServedOverrideRowOf, type ServedOverrideRow } from './served-override.js';
 import { isMovedBaseRowOf, isMovedOverrideRowOf, type ShipsName } from './suite-moved-overlay.js';
 import {
@@ -407,9 +408,19 @@ export function mergePackageAwareOverlay(
     type Contribution = { pkg: string | undefined; item: any; stored?: StoredRowPlace; standIn?: true };
     const buckets = new Map<string, Contribution[]>();
     const order: string[] = []; // first-seen slot order → stable output
+    // [#33904, ADR-0150 D4] An `action` is keyed `(package, objectName,
+    // name)`: its slot is `(name, object)` (object-less is its own key), so
+    // the environment's own action on an object no package's action binds is
+    // listed beside the package's, as the read naming no package and the
+    // action route serve it, and never stands in for the package's slot on
+    // another object. Slotted by name alone, the list dropped it.
+    const actionObjectKey = (item: unknown): string => {
+        const object = canonicalMetaUrlType(type) === 'action' ? boundObjectOf(item) : undefined;
+        return object === undefined ? '' : `\u0001${object}`;
+    };
     const slotOf = (item: unknown, name: unknown): string => {
         const disc = itemDiscriminator(type, item);
-        return disc === undefined ? String(name) : `${String(name)}\u0000${disc}`;
+        return (disc === undefined ? String(name) : `${String(name)}\u0000${disc}`) + actionObjectKey(item);
     };
     // [#32606] The name each slot is of, so a slot's name grain reads its
     // sibling members' slots too.

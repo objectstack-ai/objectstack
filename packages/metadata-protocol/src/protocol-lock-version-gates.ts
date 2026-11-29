@@ -49,7 +49,7 @@
 
 import type { ObjectStackProtocolImplementation, MetadataAuditEntry } from './protocol.js';
 import { canonicalMetaType } from './protocol.js';
-import { SysMetadataRepository, actionHeldOnlyOnOtherObjects, unboundItemDraftAddress } from './sys-metadata-repository.js';
+import { SysMetadataRepository, actionHeldOnlyOnOtherObjects, holdsEnvironmentOwnAction, unboundItemDraftAddress } from './sys-metadata-repository.js';
 import { packagelessContentPackage } from './protocol-environment-rows.js';
 import { resolveItemLockLazily } from './item-lock.js';
 import { ConflictError } from '@objectstack/metadata-core';
@@ -440,9 +440,22 @@ export async function readVersionToken(
 
 /** The body of `ObjectStackProtocolImplementation#packagelessReadAddress`; the method's docblock there is its contract. */
 export async function packagelessReadAddress(
-    this: Pick<LockVersionGateHost, 'packagelessAddress' | 'shippedArtifactsOf'>,
+    this: Pick<LockVersionGateHost, 'packagelessAddress' | 'readItemActiveRows' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'shippedArtifactsOf'>,
     type: string, name: string, member?: string): Promise<string | null | undefined> {
     const singular = PLURAL_TO_SINGULAR[type] ?? type;
+    // [#33904, ADR-0150 D4, ruling 6942962369] The environment's own action
+    // ({@link holdsEnvironmentOwnAction}) is the package-unbound row: the
+    // layered read's `effective` and `/published` serve it, as the plain read
+    // does, never the one package the rows are bound to on another object.
+    if (singular === 'action') {
+        let activeRows: Awaited<ReturnType<LockVersionGateHost['readItemActiveRows']>> = [];
+        try {
+            activeRows = await this.readItemActiveRows(singular, name);
+        } catch (error) {
+            this.rethrowUnlessMetadataStoreUnprovisioned(error, 'sys_metadata');
+        }
+        if (holdsEnvironmentOwnAction(singular, activeRows)) return null;
+    }
     return packagelessContentPackage(await this.packagelessAddress(singular, name, member), this.shippedArtifactsOf(singular, name));
 }
 

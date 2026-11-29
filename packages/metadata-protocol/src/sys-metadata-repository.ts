@@ -773,6 +773,35 @@ export function actionHeldOnlyOnOtherObjects(
 }
 
 /**
+ * [#33904, ADR-0150 D4, ruling 6942962369] Whether `activeRows` (an action's
+ * active rows, every binding) hold the ENVIRONMENT'S OWN item of the name: a
+ * package-unbound row bound to an object no package's row binds
+ * ({@link actionHeldOnlyOnOtherObjects}), which is no customization of a
+ * package's item but an item of its own at D4's key `(package, objectName,
+ * name)`. A door that names neither a package nor an object (the by-name
+ * read, `?package=_env`, the delete) addresses that item first: the
+ * environment's own item answers first, whatever packages hold the name. A
+ * package-unbound row that does not parse is never read as one. `false` for
+ * every other type.
+ */
+export function holdsEnvironmentOwnAction(
+  type: string,
+  activeRows: ReadonlyArray<{ package_id?: unknown; metadata?: unknown }>,
+): boolean {
+  if ((PLURAL_TO_SINGULAR[type] ?? type) !== 'action') return false;
+  return activeRows.some((row) => {
+    if (isPackageBoundRow(row)) return false;
+    let body: unknown;
+    try {
+      body = typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata;
+    } catch {
+      return false;
+    }
+    return body !== null && typeof body === 'object' && actionHeldOnlyOnOtherObjects(type, body, activeRows);
+  });
+}
+
+/**
  * [ADR-0150 D4] The rows of `rows` that bind the object `item` binds
  * ({@link boundObjectOf}; object-less is its own key): the rows of the action
  * item a body bound to that object addresses. A stored body that does not

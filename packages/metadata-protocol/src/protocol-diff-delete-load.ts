@@ -27,6 +27,7 @@ import { applyOldShapeFormRowRemovals, healOldShapeFormRowRemovals, type OldShap
 import { overlayMemberWhere } from './migrations/overlay-index.js';
 import {
     historyRowsOfMember,
+    holdsEnvironmentOwnAction,
     isVersionOf,
     packagelessAddressAmbiguityRefusal,
     versionNotFoundError,
@@ -800,8 +801,18 @@ export class ProtocolDiffDeleteLoadFacet {
                         throw addressRefusal;
                     }
                 }
+                // [#33904, ADR-0150 D4, ruling 6942962369] A delete naming no
+                // package of an action whose package-unbound row is the
+                // environment's own item, on an object no package's row binds
+                // ({@link holdsEnvironmentOwnAction}), removes that row: the
+                // environment's own item answers first, as on the read naming
+                // no package. It removed the one package's row the rows are
+                // bound to, on another object, and left the environment's.
+                const environmentAction = request.packageId == null && targetState === 'active' && rowsAtAddress.unbound
+                    && singularTypeForRepo === 'action' && rowsAtAddress.candidates.length > 0
+                    && holdsEnvironmentOwnAction(singularTypeForRepo, await host.readItemActiveRows(singularTypeForRepo, request.name));
                 const packageId: string | null = request.packageId
-                    ?? (draftAddress !== undefined ? draftAddress.key : rowsAtAddress.packageId);
+                    ?? (environmentAction ? null : draftAddress !== undefined ? draftAddress.key : rowsAtAddress.packageId);
                 // [ADR-0150 D2, #34401] Whether a code-shipped item sits under
                 // THIS address, which the two receipts below claim: a package's
                 // own permission set beside sets other namespaces' packages ship

@@ -1969,6 +1969,18 @@ export class ProtocolRegistryHydrationFacet {
                 registry.removePackageOverlaySlots(singular, name, memberKey, (id: string) => !bindings.has(id));
             }
             if (remainingRows.length > 0) {
+                // [#33904, ADR-0150 D4] A removed PACKAGE-LESS row (the
+                // environment's own action, which the delete naming no package
+                // removes) beside rows that are all bound to packages: those
+                // rows take their packages' overlay slots, so the bare slot's
+                // entry is the removed row's, and it is retired here. Kept, it
+                // went on standing as the environment's item, and the read
+                // naming no package refused naming it beside the package.
+                if (packageId === null && !slotRetired && remainingRows.every((row) => boundPackageOf(row.package_id) !== undefined)
+                    && typeof registry.removeOverlayEntry === 'function') {
+                    registry.removeOverlayEntry(singular, name, memberKey);
+                    if (type !== singular) registry.removeOverlayEntry(type, name, memberKey);
+                }
                 if (canonical === 'object' && !host.isArtifactBacked(canonical, name)) {
                     const bindings = new Set(remainingRows.map((row) => boundPackageOf(row.package_id) ?? 'sys_metadata'));
                     const owner = typeof registry.getObjectOwner === 'function' ? registry.getObjectOwner(name) : undefined;
