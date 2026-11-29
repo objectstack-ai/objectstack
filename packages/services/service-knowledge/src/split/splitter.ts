@@ -624,7 +624,12 @@ function withPrefix(
   b: Bounds,
   minChars: number,
 ): Array<{ content: string; headingPath: string[] }> {
-  if (path.length === 0) return splitRecursive(body, b, minChars).map((content) => ({ content, headingPath: [] }));
+  if (path.length === 0) {
+    // Text before the first heading: one passage when it fits.
+    const whole = body.trim();
+    if (whole !== '' && fits(whole, b)) return [{ content: whole, headingPath: [] }];
+    return splitRecursive(body, b, minChars).map((content) => ({ content, headingPath: [] }));
+  }
   const own = path[path.length - 1];
   if (body.trim() === '') {
     // A heading with no text is a passage of its whole path, else of its
@@ -640,7 +645,13 @@ function withPrefix(
   }
   // The heading path counts toward the passage's length; a path too long to
   // leave half the bounds for text shortens to its innermost heading, then to
-  // none (the passage still records the whole path).
+  // none (the passage still records the whole path). A section whose passage
+  // under the selected prefix fits the bounds is that one passage, whatever
+  // `minChars` is: fitting is judged on the passage as emitted (prefix and
+  // trimmed text together, by `fits`), because the token estimate rounds up per
+  // text and the prefix and text estimated apart can read one token over a
+  // passage that is within the budget. Only a section that does not fit is cut
+  // by `splitRecursive`, its pieces merged up to `minChars`.
   for (const prefix of [path.join(' > '), own, '']) {
     const lead = prefix === '' ? '' : `${prefix}\n\n`;
     const left: Bounds = {
@@ -649,6 +660,8 @@ function withPrefix(
     };
     const roomy = left.maxChars >= b.maxChars / 2 && (left.maxTokens === undefined || left.maxTokens >= (b.maxTokens ?? 0) / 2);
     if (!roomy && prefix !== '') continue;
+    const whole = `${lead}${body.trim()}`.trim();
+    if (fits(whole, b)) return [{ content: whole, headingPath: path }];
     return splitRecursive(body, left, Math.min(minChars, left.maxChars))
       .map((piece) => ({ content: `${lead}${piece}`.trim(), headingPath: path }));
   }
