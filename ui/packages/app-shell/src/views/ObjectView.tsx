@@ -43,8 +43,9 @@ import { MetadataPanel, useMetadataInspector } from './MetadataInspector.js';
 // objectstack#33293: the view config panel loads with the first list, not with
 // the console. Statically, it held the view-variant inspector, `SchemaForm` and
 // the Studio form widgets in the EAGER closure, so a dashboard route downloaded
-// them too. It is drawn on every list (closed, it draws nothing), so its chunk
-// is fetched as the list mounts, before any admin can open it.
+// them too. objectstack#37444: it mounts the first time it is opened, not with
+// every list, so the list's first screen no longer fetches it (see
+// `useOpenedOnce` below).
 const ViewConfigPanel = lazy(() =>
   import('./ViewConfigPanel.js').then((m) => ({ default: m.ViewConfigPanel })),
 );
@@ -53,9 +54,24 @@ import { dropPublishedViewList } from './metadata-admin/viewListDrop.js';
 // objectstack#33582: the create-view dialog loads with the first list, as the
 // view config panel above does. Statically, it held the dataset catalogue and,
 // through it, the Studio `en` string namespace in the EAGER closure.
+// objectstack#37444: like the panel, it mounts on its first opening.
 const CreateViewDialog = lazy(() =>
   import('./CreateViewDialog.js').then((m) => ({ default: m.CreateViewDialog })),
 );
+
+/**
+ * objectstack#37444 — `true` from the first render `open` is, and from then on.
+ * A lazy panel or dialog behind it loads only when someone opens it (closed, it
+ * draws nothing, so mounting it with every list only fetched its chunk before
+ * the list's first screen), and stays mounted after, so closing it animates and
+ * keeps its state as before. The state is adjusted during render, React's way of
+ * deriving state from a prop, so the opening render already mounts it.
+ */
+function useOpenedOnce(open: boolean): boolean {
+    const [opened, setOpened] = useState(open);
+    if (open && !opened) setOpened(true);
+    return opened || open;
+}
 import {
   usePreviewDrafts,
 } from '../preview/PreviewModeContext.js';
@@ -308,6 +324,8 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     // refuses with 403. `isAdmin` alone still gates what only reads.
     const canAuthorMetadata = useCanAuthorMetadata();
     const canManageViews = mayManageViews(isAdmin, canAuthorMetadata);
+    const viewConfigPanelMounted = useOpenedOnce(showViewConfigPanel && canManageViews);
+    const createViewDialogMounted = useOpenedOnce(showCreateViewDialog && canManageViews);
     
     // Get Object Definition. The outer ObjectView wrapper already guards the
     // missing-object case, so this always resolves while this component is
@@ -1710,7 +1728,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
                         showViewConfigPanel && canManageViews ? 'max-w-[280px] opacity-100' : 'max-w-0 opacity-0'
                     }`}
                 >
-                    <Suspense fallback={null}>
+                    {viewConfigPanelMounted && <Suspense fallback={null}>
                         <ViewConfigPanel
                             open={showViewConfigPanel && canManageViews}
                             onClose={() => { setShowViewConfigPanel(false); setViewConfigPanelMode('edit'); }}
@@ -1725,9 +1743,9 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
                             onAfterChange={handleDraftBarChange}
                             readOnly={viewConfigPanelReadOnly}
                         />
-                    </Suspense>
+                    </Suspense>}
                 </div>
-                <Suspense fallback={null}>
+                {createViewDialogMounted && <Suspense fallback={null}>
                     <CreateViewDialog
                         open={showCreateViewDialog && canManageViews}
                         onOpenChange={setShowCreateViewDialog}
@@ -1735,7 +1753,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
                         objectDef={objectDef}
                         onCreate={(cfg) => handleViewCreate(cfg)}
                     />
-                </Suspense>
+                </Suspense>}
                 <PersonalViewNameDialog
                     open={!!personalViewDialog}
                     onOpenChange={(open) => { if (!open) setPersonalViewDialog(null); }}

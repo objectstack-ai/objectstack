@@ -8,12 +8,12 @@
  * component reads the returned handlers.
  */
 
-import { useCallback, useEffect, useMemo, useRef, type Dispatch, type ReactElement, type SetStateAction } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type ReactElement, type SetStateAction } from 'react';
 import { useParams, type useNavigate } from 'react-router-dom';
 import { formatMetadataError } from '@object-ui/data-objectstack';
 import { viewSaveRefusalText } from './viewSaveRefusal.js';
 import { toast } from 'sonner';
-import type { useObjectTranslation } from '@object-ui/i18n';
+import { useObjectTranslation } from '@object-ui/i18n';
 import type { useObjectListLayout } from './listLayoutStore.js';
 import { PREVIEW_QUERY_FLAG, PREVIEW_QUERY_VALUE } from '../preview/PreviewModeContext.js';
 import type { usePreviewDrafts } from '../preview/PreviewModeContext.js';
@@ -21,8 +21,7 @@ import { isSavedViewId } from '../utils/viewIdentity.js';
 import type { useConsoleActionRuntime } from '../hooks/useConsoleActionRuntime.js';
 import type { useMetadataClient } from './metadata-admin/useMetadata.js';
 import { persistRuntimeMetadata, createRuntimeMetadata, isRuntimeCreateNotSaved, saveAndPublishRuntimeMetadata, viewEnvelope } from './runtime-metadata-persistence.js';
-import { runtimeCreateRefusalText, usePackageCreateAsk } from './metadata-admin/PackageCreateAsk.js';
-import { useMetadataLocale } from './metadata-admin/i18n.js';
+import type { PackageAskRequest } from './metadata-admin/PackageCreateAsk.js';
 import type { RuntimeCreateApp, SaveAndPublishOutcome } from './runtime-metadata-persistence.js';
 import type { DraftVersionGuard } from './metadata-admin/draftVersionGuard.js';
 import { draftBarPackageOf } from '../preview/DraftPreviewBar.js';
@@ -36,6 +35,58 @@ import { buildInPlaceViewConfig, type PersonalViewListState } from './personalVi
 import { FILTER_FOLD_REFUSAL_KEYS } from './viewFilterFold.js';
 
 /**
+ * objectstack#37444 — the package ask's dialog, loaded the first time it is asked.
+ *
+ * `usePackageCreateAsk` (`./metadata-admin/PackageCreateAsk.tsx`) renders its
+ * dialog closed on every render, and that module imports the package page's
+ * create dialog, `SchemaForm` and the Studio catalogue. Imported here it put
+ * all of them in the object list route's graph, before the first screen of a
+ * page that almost never asks. This is the same promise contract (`ask()`
+ * opens and resolves with the chosen or created id, or `null` on Cancel; a
+ * second `ask()` answers the first `null`; an unmount answers an open ask)
+ * with the dialog behind `lazy()`: nothing of it loads until the first ask,
+ * and once loaded it stays mounted so it closes the way it always did.
+ */
+const PackageCreateAskDialog = lazy(() =>
+    import('./metadata-admin/PackageCreateAsk.js').then((m) => ({ default: m.PackageCreateAskDialog })),
+);
+
+function useDeferredPackageCreateAsk(): {
+    ask: (request?: PackageAskRequest) => Promise<string | null>;
+    dialog: ReactElement;
+} {
+    const [pending, setPending] = useState<(PackageAskRequest & { resolve: (id: string | null) => void }) | null>(null);
+    const [asked, setAsked] = useState(false);
+    const pendingRef = useRef(pending);
+    pendingRef.current = pending;
+    const ask = useCallback(
+        (request: PackageAskRequest = {}) =>
+            new Promise<string | null>((resolve) => {
+                pendingRef.current?.resolve(null);
+                setAsked(true);
+                setPending({ ...request, resolve });
+            }),
+        [],
+    );
+    useEffect(() => () => pendingRef.current?.resolve(null), []);
+    const onAnswer = useCallback((id: string | null) => {
+        pendingRef.current?.resolve(id);
+        setPending(null);
+    }, []);
+    const dialog = asked ? (
+        <Suspense fallback={null}>
+            <PackageCreateAskDialog
+                open={!!pending}
+                preselect={pending?.preselect ?? null}
+                typeLabel={pending?.typeLabel}
+                onAnswer={onAnswer}
+            />
+        </Suspense>
+    ) : <></>;
+    return { ask, dialog };
+}
+
+/**
  * objectstack#35624 — the app a view created here is saved into
  * (`RuntimePersistCtx.app`): the routed app's package by the draft preview
  * bar's own rule (`draftBarPackageOf`), so the bar counts and publishes the
@@ -47,7 +98,7 @@ export function useRuntimeCreateApp(): RuntimeCreateApp & { askDialog: ReactElem
     const { appName } = useParams();
     const { apps } = useMetadata();
     const packageId = draftBarPackageOf(appName, apps as Parameters<typeof draftBarPackageOf>[1]);
-    const { ask, dialog } = usePackageCreateAsk();
+    const { ask, dialog } = useDeferredPackageCreateAsk();
     // Memoised for cost only: the create reads the fields, never the identity.
     return useMemo(
         () => ({
@@ -63,11 +114,25 @@ export function useRuntimeCreateApp(): RuntimeCreateApp & { askDialog: ReactElem
  * objectstack#38149 — a view create that was not saved: a cancelled ask says
  * nothing and keeps the dialog open; a refused one says why and where to go.
  * `true` when `err` was such a create (the caller answers "not saved").
+ *
+ * `locale` is the session's i18n language or a designer locale already
+ * derived from it (`designerLocaleOf` answers both the same). objectstack#37444:
+ * the refusal's words live in the Studio catalogue, so they are loaded here, on
+ * the refusal, rather than with the list page; the toast follows once they land.
  */
 export function reportViewNotSaved(err: unknown, locale: string): boolean {
     if (!isRuntimeCreateNotSaved(err)) return false;
-    const text = runtimeCreateRefusalText(err, 'view', locale);
-    if (text) toast.error(text);
+    void Promise.all([
+        import('./metadata-admin/PackageCreateAsk.js'),
+        import('./metadata-admin/i18n.js'),
+        import('@object-ui/i18n/namespaces/studio'),
+    ]).then(async ([{ runtimeCreateRefusalText }, { designerLocaleOf }, { loadStudioCatalogue }]) => {
+        const designerLocale = designerLocaleOf(locale);
+        // A catalogue that fails to load leaves the built-in English answer.
+        await loadStudioCatalogue(designerLocale).catch(() => undefined);
+        const text = runtimeCreateRefusalText(err, 'view', designerLocale);
+        if (text) toast.error(text);
+    });
     return true;
 }
 
@@ -113,7 +178,7 @@ export function useObjectViewViewCrud({
     baseView: ReturnType<typeof buildViewTabs>[number];
 }) {
     const createApp = useRuntimeCreateApp();
-    const locale = useMetadataLocale();
+    const { language: locale } = useObjectTranslation();
     // objectui#12504 — no toolbar control writes the shared view. The sort and
     // the columns are the list's draft (`./listDraftStore.ts`), the widths and
     // the density the reader's layout in this browser (`listLayout`), and
