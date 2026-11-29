@@ -176,7 +176,7 @@ export const StarterTranslationBundle = defineTranslationBundle({
     apps: {
       biz_app: {
         label: '起步应用',
-        description: '公司和联系人，以及任务和备忘',
+        description: '公司、联系人与知识文章，菜单中附带平台的任务和备注。',
       },
     },
     datasets: {
