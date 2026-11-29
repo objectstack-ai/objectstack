@@ -17,4 +17,6 @@ Only for an approval the check stamped when it opened (one with a step that can 
 - **A deleted record.** Where the approval's record was deleted, the reconciler clears the marks of its requests and writes nothing: no retry and no notice.
 - **The stranded-request report** (`inspectStrandedRequests`) leaves a request the check stamped to the reconciler.
 
+- **A refusing end is an end.** The door reads a run that reached an end of the flow as having ended there, a refusing end (`outcome: 'refused'`) included, as it already did for a completed run.
+
 Unchanged: an object that declares no `closedStates`; an approval that opened before its object declared the key.
