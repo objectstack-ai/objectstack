@@ -146,6 +146,38 @@ describe('the move door facet (#38150)', () => {
         expect((await move(control.host, [{ type: 'flow', name: 'helper' }], true)).outcome).toBe('would_move');
     });
 
+    it('a loose DRAFT moves as a draft: saved into the target in draft mode, never published, and answered states [draft]', async () => {
+        // [#23690, ADR-0048] A loose draft moved into a package stays a draft:
+        // the save door's draft mode keeps it out of the runtime. The retired
+        // adopt-orphans door pinned the same rule (#38150 PR-B1 removed its
+        // objectql pin with the door); the booted half is in
+        // `package-move-in.dogfood.test.ts`.
+        const { host } = stubHost([{ ...flowRow('d1'), state: 'draft' }]);
+        const answer = await move(host, [{ type: 'flow', name: 'd1' }]);
+        expect(answer.outcome).toBe('moved');
+        expect(answer.moved.map((m) => [m.name, m.states])).toEqual([['d1', ['draft']]]);
+        const saves = host.saveMetaItem.mock.calls.map((c: any[]) => c[0]);
+        expect(saves.map((x: any) => `${x.name}:${x.mode}@${x.packageId}`)).toEqual([`d1:draft@${TARGET}`]);
+        expect(host.facade.deleteMetaItem.mock.calls.map((c: any[]) => `${c[0].name}:${c[0].state}`)).toEqual(['d1:draft']);
+        // The commit lists the items it publishes; a draft-only item publishes nothing.
+        expect(host.recordPackageCommit.mock.calls[0][0].items).toEqual([]);
+    });
+
+    it('a draft beside an active row: the active body is published, the draft saved as a draft, states [active, draft]', async () => {
+        const active = { ...flowRow('p1'), metadata: JSON.stringify({ name: 'p1', label: 'Published', type: 'autolaunched', nodes: [], edges: [] }) };
+        const draft = { ...flowRow('p1'), id: 'row-p1-draft', state: 'draft', metadata: JSON.stringify({ name: 'p1', label: 'Draft', type: 'autolaunched', nodes: [], edges: [] }) };
+        const { host } = stubHost([active, draft]);
+        const answer = await move(host, [{ type: 'flow', name: 'p1' }]);
+        expect(answer.outcome).toBe('moved');
+        expect(answer.moved.map((m) => [m.name, m.states])).toEqual([['p1', ['active', 'draft']]]);
+        const saves = host.saveMetaItem.mock.calls.map((c: any[]) => c[0]);
+        expect(saves.map((x: any) => `${x.item.label}:${x.mode}`)).toEqual(['Published:publish', 'Draft:draft']);
+        // CONTROL: an active-only row is published, as every other case here moves it.
+        const plain = stubHost([flowRow('a1')]);
+        await move(plain.host, [{ type: 'flow', name: 'a1' }]);
+        expect(plain.host.saveMetaItem.mock.calls.map((c: any[]) => c[0].mode)).toEqual(['publish']);
+    });
+
     it('a refusal with no code of its own is MOVE_FAILED, its declared sentence quoted', async () => {
         const { host } = stubHost([flowRow('f1')]);
         host.saveMetaItem.mockRejectedValueOnce(refusal('The flow cannot be saved here.', 400));
