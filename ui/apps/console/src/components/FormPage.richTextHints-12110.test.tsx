@@ -100,7 +100,7 @@ function stubFetch(routes: Array<{ match: string; body: unknown }>) {
 /**
  * Render one of the two routes over the same object and the same section:
  * the anonymous `/f/:slug` page (`GET /forms/:slug`), or the authed internal
- * `/forms/:name` page (`GET /meta/view/:name` + `GET /meta/object/:name`).
+ * `/forms/:name` page (`GET /meta/form/:name` + `GET /meta/object/:name`).
  */
 function renderSurface(surface: Surface) {
   if (surface === 'public') {
@@ -135,13 +135,12 @@ function renderSurface(surface: Surface) {
     'fetch',
     stubFetch([
       {
-        match: '/meta/view/',
+        match: '/meta/form/',
         body: {
           name: 'hc_case.intake',
           object: 'hc_case',
-          viewKind: 'form',
           label: 'Case intake',
-          config: { type: 'simple', sections: [{ label: 'Request', fields: SECTION_FIELDS }] },
+          ...{ type: 'simple', sections: [{ label: 'Request', fields: SECTION_FIELDS }] },
         },
       },
       { match: '/meta/object/', body: OBJECT_SCHEMA },

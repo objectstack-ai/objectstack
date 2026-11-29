@@ -64,9 +64,8 @@ function stubInternal(refusal: Refusal) {
   const view = {
     name: 'qar8_fsb.form',
     object: 'qar8_fsb',
-    viewKind: 'form',
     label: 'Feedback',
-    config: { type: 'simple', sections: [{ fields: ['name', 'email'] }] },
+    ...{ type: 'simple', sections: [{ fields: ['name', 'email'] }] },
   };
   const object = { name: 'qar8_fsb', label: 'Feedback', fields: FIELDS };
   vi.stubGlobal(
@@ -76,7 +75,7 @@ function stubInternal(refusal: Refusal) {
         posts += 1;
         return answer(false, refusal.status, refusal.body);
       }
-      if (String(url).includes('/meta/view/')) return answer(true, 200, view);
+      if (String(url).includes('/meta/form/')) return answer(true, 200, view);
       if (String(url).includes('/meta/object/')) return answer(true, 200, object);
       throw new Error(`unstubbed fetch: ${url}`);
     }),

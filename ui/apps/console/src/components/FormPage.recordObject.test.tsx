@@ -61,12 +61,11 @@ import { FormPage } from './FormPage';
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 /** `showcase_task.edit` — the FormView the mis-scoped action targets. */
-const VIEW_ENVELOPE = {
+const FORM_ITEM = {
   name: 'showcase_task.edit',
   object: 'showcase_task',
-  viewKind: 'form',
   label: 'Log Time',
-  config: {
+  ...{
     type: 'simple',
     sections: [{ label: 'Task', fields: ['title', 'hours'] }],
   },
@@ -152,7 +151,7 @@ function renderInternal(query = '') {
 /** The happy-path route table: metadata + object schema + the record read. */
 function editRoutes(extra: Parameters<typeof stubFetch>[0] = []) {
   return stubFetch([
-    { match: '/meta/view/', body: VIEW_ENVELOPE },
+    { match: '/meta/form/', body: FORM_ITEM },
     { match: '/meta/object/', body: OBJECT_SCHEMA },
     { match: '/data/showcase_task/42', body: GET_RESPONSE },
     {
@@ -210,7 +209,7 @@ describe('a recordObject naming another object FAILS CLOSED (#4292)', () => {
     // is compared against, so it cannot be known any earlier. Everything after
     // that point is skipped, including the object schema.
     expect(calls.filter((c) => c.url.includes('/data/'))).toHaveLength(0);
-    expect(calls.map((c) => c.url).filter((u) => u.includes('/meta/view/'))).toHaveLength(1);
+    expect(calls.map((c) => c.url).filter((u) => u.includes('/meta/form/'))).toHaveLength(1);
   });
 
   it('and no write can follow, since there is no form to submit', async () => {
@@ -280,7 +279,7 @@ describe('control: recordId with NO recordObject keeps #4278 behaviour', () => {
     vi.stubGlobal(
       'fetch',
       stubFetch([
-        { match: '/meta/view/', body: VIEW_ENVELOPE },
+        { match: '/meta/form/', body: FORM_ITEM },
         { match: '/meta/object/', body: OBJECT_SCHEMA },
         {
           match: '/data/showcase_task/42',

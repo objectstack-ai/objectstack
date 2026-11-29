@@ -34,25 +34,24 @@ const OBJECT_SCHEMA = {
   },
 };
 
-function viewBody(form: Record<string, unknown>) {
-  return {
-    name: 'showcase_inquiry.intake',
-    object: 'showcase_inquiry',
-    viewKind: 'form',
-    label: 'Intake',
-    config: { type: 'simple', sections: [{ fields: ['title', 'channel'] }], ...form },
-  };
+function formBody(form: Record<string, unknown>) {
+  return { type: 'simple', sections: [{ fields: ['title', 'channel'] }], ...form };
+}
+
+/** The `form` item `/meta/form/:name` serves: identity and body at the top level. */
+function formItem(form: Record<string, unknown>) {
+  return { name: 'showcase_inquiry.intake', object: 'showcase_inquiry', label: 'Intake', ...formBody(form) };
 }
 
 function stubFetch(form: Record<string, unknown>) {
   return vi.fn(async (url: string) => {
     const path = String(url);
-    const body = path.includes('/meta/view/')
-      ? viewBody(form)
+    const body = path.includes('/meta/form/')
+      ? formItem(form)
       : path.includes('/meta/object/')
         ? OBJECT_SCHEMA
         : path.includes('/forms/intake')
-          ? { slug: 'intake', object: 'showcase_inquiry', form: viewBody(form).config, objectSchema: OBJECT_SCHEMA }
+          ? { slug: 'intake', object: 'showcase_inquiry', form: formBody(form), objectSchema: OBJECT_SCHEMA }
           : path.includes('/data/showcase_inquiry/r1')
             ? { record: { id: 'r1', title: 'Stored', channel: 'email' } }
             : null;

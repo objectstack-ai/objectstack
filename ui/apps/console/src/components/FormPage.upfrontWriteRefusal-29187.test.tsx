@@ -55,9 +55,8 @@ beforeEach(() => {
   const view = {
     name: `${OBJECT}.form`,
     object: OBJECT,
-    viewKind: 'form',
     label: 'Feedback',
-    config: { type: 'simple', sections: [{ fields: ['name', 'email'] }] },
+    ...{ type: 'simple', sections: [{ fields: ['name', 'email'] }] },
   };
   const publicPayload = {
     slug: 'feedback',
@@ -74,7 +73,7 @@ beforeEach(() => {
         posts += 1;
         return answer(403, { error: 'denied', code: 'PERMISSION_DENIED' });
       }
-      if (u.includes('/meta/view/')) return answer(200, view);
+      if (u.includes('/meta/form/')) return answer(200, view);
       if (u.includes('/meta/object/')) return answer(200, { name: OBJECT, label: 'Feedback', fields: FIELDS });
       if (u.includes(`/data/${OBJECT}/r1`)) {
         return answer(200, { object: OBJECT, id: 'r1', record: { id: 'r1', name: 'Ada', email: 'ada@example.com' } });
