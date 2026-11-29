@@ -1206,8 +1206,9 @@ class Locator {
    * the packages before `seg` cannot be counted.
    */
   private unknownSource(node: Extract<SNode, { k: 'composedPackages' }>, j: number, seg: number, reason: string): string {
-    const element = node.inputs.k === 'array' ? node.inputs.node.elements[j] : undefined;
-    const input = element ? `input ${j} (\`${this.graph.snippet(node.inputs.file, element)}\`)` : `input ${j}`;
+    const { inputs } = node;
+    const element = inputs.k === 'array' ? inputs.node.elements[j] : undefined;
+    const input = inputs.k === 'array' && element ? `input ${j} (\`${this.graph.snippet(inputs.file, element)}\`)` : `input ${j}`;
     return `which input of \`${node.describe}\` built package ${seg} is unknown: ${input}, before it, `
       + `is not read as a stack literal (${reason}), so the packages it contributes cannot be counted`;
   }
