@@ -242,6 +242,22 @@ function walkNodes(
 }
 
 /**
+ * [#35143] Does this flow body call another flow by name: a `subflow` or
+ * `map` node, at any depth, whose `config.flowName` is a non-empty string
+ * other than the flow's own name? The question the publish gate asks before
+ * it reads the deployment's flow names, so a flow with no such call pays no
+ * read for them (`validateFlowSubflowTargets` judges nothing else).
+ */
+export function flowCallsAnotherFlow(body: unknown, ownName: string): boolean {
+    if (!isRec(body)) return false;
+    return walkNodes(body, 'flows[0]').some(({ node }) => {
+        if (node.type !== 'subflow' && node.type !== 'map') return false;
+        const called = isRec(node.config) ? node.config.flowName : undefined;
+        return typeof called === 'string' && called.trim() !== '' && called.trim() !== ownName;
+    });
+}
+
+/**
  * Does this flow bind to the SCHEDULE trigger?
  *
  * Mirrors `AutomationEngine.resolveTriggerBinding`

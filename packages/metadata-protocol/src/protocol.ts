@@ -1826,9 +1826,9 @@ export class ObjectStackProtocolImplementation implements
         packageId?: string | null;
         /**
          * [#10377] The declarations this write's own BATCH is publishing
-         * alongside it, when the caller HAS a batch. Only
-         * `publishPackageDrafts` does; every other door writes one item, so its
-         * closure is the live universe and it states nothing here.
+         * alongside it, when the caller HAS a batch: `publishPackageDrafts`, and a
+         * package copy's flow write, its copy's flow names only (#35143). Every other
+         * door writes one item, so its closure is the live universe: it states none.
          *
          * Threaded rather than gathered: the batch's pending drafts are
          * `sys_metadata` rows the caller has already listed and is about to

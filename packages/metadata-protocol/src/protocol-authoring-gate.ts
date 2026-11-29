@@ -54,7 +54,7 @@ import { storedFlowVerdictBody } from './protocol-flow-save-replay.js';
 import { withoutPlatformOrigin } from '@objectstack/metadata';
 import { noPendingDraftError } from './protocol-authoring-refusals.js';
 import { memberOption } from './protocol-bundle-members.js';
-import { evaluateRuntimeAuthoringGate } from './runtime-authoring-gate.js';
+import { evaluateRuntimeAuthoringGate, flowCallsAnotherFlow } from './runtime-authoring-gate.js';
 import { withDisabledExtensionsFolded } from './metadata-diagnostics.js';
 import { unresolvedConnectorSteps, type ProbeAutomation } from './build-probes.js';
 import type { PackagedRuleCopyRefusal, RuntimeAuthoringIssue, RuntimeAuthoringVerdict, RuntimePendingDeclarations } from './runtime-authoring-gate.js';
@@ -385,9 +385,9 @@ export async function judgeRuntimeAuthoringRules(
     packageId?: string | null;
     /**
      * [#10377] The declarations this write's own BATCH is publishing
-     * alongside it, when the caller HAS a batch. Only
-     * `publishPackageDrafts` does; every other door writes one item, so its
-     * closure is the live universe and it states nothing here.
+     * alongside it, when the caller HAS a batch: `publishPackageDrafts`, and a
+     * package copy's flow write, its copy's flow names only (#35143). Every other
+     * door writes one item, so its closure is the live universe: it states none.
      *
      * Threaded rather than gathered: the batch's pending drafts are
      * `sys_metadata` rows the caller has already listed and is about to
@@ -643,11 +643,12 @@ export async function judgeRuntimeAuthoringRules(
     // flow write only, and passed in so the gate stays pure.
     const flowNodeTypeVocabulary = singular === 'flow' ? this.sealedFlowNodeTypeVocabulary() : undefined;
 
-    // [#35143] Every flow the deployment holds, by name, on a flow write only:
-    // the universe a `subflow` / `map` call is judged against, since the gate's
-    // own snapshot holds just the written flow. `undefined` when one source
-    // could not be read, and then no call is judged.
-    const deploymentFlowNames = singular === 'flow'
+    // [#35143] Every flow the deployment holds, by name, on a flow write whose
+    // body calls another flow only: the universe a `subflow` / `map` call is
+    // judged against, since the gate's own snapshot holds just the written
+    // flow. A flow with no such call pays no read for it. `undefined` when one
+    // source could not be read, and then no call is judged.
+    const deploymentFlowNames = singular === 'flow' && flowCallsAnotherFlow(evt.body, evt.name)
         ? await deploymentFlowNamesOf.call(this, listRegisteredCollection('flow', 'flows'))
         : undefined;
 
@@ -683,7 +684,8 @@ export async function judgeRuntimeAuthoringRules(
         datasets,
         ...(flows !== undefined ? { flows } : {}),
         // [#10377] The batch's own pending drafts join the
-        // collections above. Absent on every non-batch door.
+        // collections above. Absent on every non-batch door (a package copy's
+        // flow write states its copy's flow names here, #35143).
         ...(evt.pending !== undefined ? { pending: evt.pending } : {}),
         ...(packageScope !== undefined ? { packageScope } : {}),
         orgWallEnforced: this.orgWallEnforced(),
@@ -743,17 +745,19 @@ async function deploymentFlowNamesOf(
         if (typeof name === 'string' && name !== '') names.add(name);
     }
     try {
-        for (const type of ['flow', 'flows']) {
-            // Every state (the stored-collection fold reads `active` only).
-            // Unfiltered for legacy organization rows: a name too many can
-            // only let a call through, never refuse one.
-            const rows = await this.engine.find('sys_metadata', {
-                where: { type },
-                context: { isSystem: true },
-            } as never);
-            for (const row of (rows ?? []) as Array<{ name?: unknown }>) {
-                if (typeof row?.name === 'string' && row.name !== '') names.add(row.name);
-            }
+        // One read, both type spellings, projected to `name`: only the names
+        // are asked, so no stored body is carried through the process for
+        // them (the `STORE_MARK_FIELDS` rule, `meta-compile-cache.ts`). Every
+        // state (the stored-collection fold reads `active` only). Unfiltered
+        // for legacy organization rows: a name too many can only let a call
+        // through, never refuse one.
+        const rows = await this.engine.find('sys_metadata', {
+            where: { type: { $in: ['flow', 'flows'] } },
+            fields: ['name'],
+            context: { isSystem: true },
+        } as never);
+        for (const row of (rows ?? []) as Array<{ name?: unknown }>) {
+            if (typeof row?.name === 'string' && row.name !== '') names.add(row.name);
         }
     } catch (error) {
         if (!isMissingTableError(error, 'sys_metadata')) {
@@ -1044,18 +1048,6 @@ function draftConnectorAdvisories(
 }
 
 /**
- * [#34776] The node types the registered automation engine runs, read through
- * its `getSealedNodeTypeVocabulary()`: the input the runtime publish gate
- * refuses a flow node no executor runs with (`flow-node-type-no-executor`).
- *
- * Read per write, as the posture probes read their services, and recorded
- * nowhere. `undefined` (the CLI's reading, under which no node type is judged)
- * when the host has no registry, no automation service, or an engine that has
- * not sealed its vocabulary yet: before the seal a plugin may still contribute
- * a type, so "no executor" is not a verdict anyone may act on (AGENTS.md
- * "Startup registry reads").
- */
-/**
  * [#35143] The names of every flow the automation engine holds
  * (`IAutomationService.listFlows`), read per publish and recorded nowhere.
  * `undefined` when no automation service is registered (no flow runs here at
@@ -1086,6 +1078,18 @@ async function automationFlowNames(
     return Array.isArray(names) ? names.filter((n): n is string => typeof n === 'string') : undefined;
 }
 
+/**
+ * [#34776] The node types the registered automation engine runs, read through
+ * its `getSealedNodeTypeVocabulary()`: the input the runtime publish gate
+ * refuses a flow node no executor runs with (`flow-node-type-no-executor`).
+ *
+ * Read per write, as the posture probes read their services, and recorded
+ * nowhere. `undefined` (the CLI's reading, under which no node type is judged)
+ * when the host has no registry, no automation service, or an engine that has
+ * not sealed its vocabulary yet: before the seal a plugin may still contribute
+ * a type, so "no executor" is not a verdict anyone may act on (AGENTS.md
+ * "Startup registry reads").
+ */
 export function sealedFlowNodeTypeVocabulary(
     this: { readonly getServicesRegistry?: () => Map<string, any> },
 ): readonly string[] | undefined {
