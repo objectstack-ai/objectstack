@@ -301,7 +301,7 @@ const namedViewReadsIn = (slice: string): string[] =>
  * bucket ①.
  */
 const FENCE_NAMED_VIEW_READS = [
-  'addRecord', 'allowPrinting', 'appearance', 'aria', 'bulkActionDefs', 'bulkActions', 'columns',
+  'addRecord', 'allowPrinting', 'appearance', 'aria', 'bulkActionDefs', 'columns',
   'compactToolbar', 'conditionalFormatting', 'data', 'description', 'emptyState', 'exportOptions',
   'fieldOrder', 'grouping', 'hiddenFields', 'inlineEdit', 'label', 'navigation',
   'pagination', 'resizable', 'rowActions', 'rowColor', 'rowHeight', 'searchableFields', 'selection',

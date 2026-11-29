@@ -455,7 +455,7 @@ const FAMILIES: Record<string, Record<string, Sources>> = {
     addRecord: { named: { enabled: true, position: 'bottom' }, host: { enabled: false }, node: { enabled: true, position: 'top' } },
     inlineEdit: { named: true, host: false, node: true },
     rowActions: { named: ['archive'], host: ['host_row'], node: ['node_row'] },
-    bulkActions: { named: ['delete'], host: ['host_bulk'], node: ['node_bulk'] },
+    // `bulkActions` left with objectstack#36496: the spec retires it on a view.
     bulkActionDefs: {
       named: [{ name: 'close_all', label: 'Close all', operation: 'update', patch: { stage: 'closed' } }],
       host: [{ name: 'host_def', label: 'Host', operation: 'delete' }],

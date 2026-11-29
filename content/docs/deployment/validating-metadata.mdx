@@ -123,14 +123,14 @@ no declared page, **fails** validation; a `url` path whose
 The same gate covers the reference sites that are plain strings in the schema:
 an action param's record-picker target, a dashboard filter's options source, a
 navigation capability gate, and every surface that binds an action **by name**
-(`bulkActions` / `rowActions`, a page's `record:quick_actions`, a nav action item).
+(`rowActions`, an aggregate `bulkActionDefs` entry, a page's `record:quick_actions`, a nav action item).
 
 ```ts
 // ✗ the platform user object is `sys_user` — `user` resolves to nothing → error
 { name: 'owner', type: 'lookup', reference: 'user' }
 
 // ✗ no action named `mass_update` is defined anywhere → error
-defineView({ /* … */ bulkActions: ['mass_update', 'mass_delete'] })
+defineView({ /* … */ list: { rowActions: ['mass_update', 'mass_delete'] } })
 
 // ⚠ platform-shaped, but no known package registers it → warning
 { id: 'nav_approvals', type: 'object', objectName: 'sys_approval_process',

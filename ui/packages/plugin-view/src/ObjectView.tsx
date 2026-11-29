@@ -3236,8 +3236,11 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
           appearance: currentNamedViewConfig?.appearance ?? activeView?.appearance,
           rowActions: currentNamedViewConfig?.rowActions ?? activeView?.rowActions ?? (schema as any).rowActions,
           rowActionDefs: (activeView as any)?.rowActionDefs ?? (schema as any).rowActionDefs,
-          // [objectstack#36496] No `bulkActions`: a list view no longer lists
-          // them, and the grid draws the object's `selection` actions.
+          // [objectstack#36496] A named view no longer lists bulk actions (the
+          // grid draws the object's `selection` actions), so only the host's
+          // composition key is relayed. `ListView` no longer reads it; dropping
+          // it from the objectui#5097 exemption is a new ruling, not this card's.
+          bulkActions: (schema as any).bulkActions,
           bulkActionDefs: currentNamedViewConfig?.bulkActionDefs ?? activeView?.bulkActionDefs,
           sharing: currentNamedViewConfig?.sharing ?? activeView?.sharing ?? (schema as any).sharing,
           addRecord: currentNamedViewConfig?.addRecord ?? activeView?.addRecord ?? (schema as any).addRecord,
