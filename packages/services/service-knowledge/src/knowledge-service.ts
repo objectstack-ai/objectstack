@@ -96,6 +96,12 @@ import {
 import {
   KNOWLEDGE_RECORD_SYNC_QUEUE,
   readRecordSyncMessage,
+  RECORD_SYNC_BACKLOG_MIN_RUN,
+  RECORD_SYNC_BACKLOG_READ_INTERVAL_MS,
+  RECORD_SYNC_BACKLOG_THRESHOLD,
+  RECORD_SYNC_COVER_MARGIN_MS,
+  type KnowledgeRecordSyncBatchItem,
+  type KnowledgeRecordSyncBatchResult,
   type KnowledgeRecordSyncMessage,
   type KnowledgeRecordSyncOutcome,
   type KnowledgeRecordSyncReason,
@@ -233,6 +239,10 @@ export class KnowledgeService implements IKnowledgeService {
    * lives only while a sync for it is pending.
    */
   private readonly recordSyncTails = new Map<string, Promise<void>>();
+  /** [#38413] The last backlog reading of the record-sync queue ({@link recordSyncBacklogOver}). */
+  private recordSyncBacklog: { at: number; over: boolean } | undefined;
+  /** [#38413] The reconcile a record-sync backlog asked for, per source, until it ends ({@link awaitBacklogReconcile}). */
+  private readonly backlogReconciles = new Map<string, Promise<void>>();
   /**
    * The tail of each source's reindex chain, keyed by its index key — see
    * {@link reindexSource}. A key lives only while a walk of it is pending.
@@ -3305,30 +3315,10 @@ export class KnowledgeService implements IKnowledgeService {
    * dead letter. Every other outcome completes the message and is answered
    * ({@link KnowledgeRecordSyncOutcome}).
    */
-  async processRecordSync(data: unknown): Promise<KnowledgeRecordSyncOutcome> {
-    const message = readRecordSyncMessage(data);
-    if (!message) {
-      this.options.logger?.warn?.(
-        `[knowledge] a message on the record-sync queue is not a record-sync message (${describeValue(data)}); completed without a sync.`,
-      );
-      return 'malformed';
-    }
-    const source = this.handed(message.source);
-    if (!source) {
-      this.options.logger?.debug?.(
-        `[knowledge] record sync of '${message.recordId}' skipped: source '${message.source}' is no longer registered.`,
-      );
-      return 'source-gone';
-    }
-    if (objectSourcesFor([source], message.object).length === 0) return 'not-synced';
-    const engine = this.options.dataEngine;
-    if (!engine) {
-      this.options.logger?.warn?.(
-        `[knowledge] record sync of '${message.recordId}' for source '${this.label(source)}' skipped: no data engine is ` +
-          'bound to re-read the row.',
-      );
-      return 'not-synced';
-    }
+  async processRecordSync(data: unknown, publishedAt?: number): Promise<KnowledgeRecordSyncOutcome> {
+    const resolved = this.resolveRecordSync(data, publishedAt);
+    if ('outcome' in resolved) return resolved.outcome;
+    const { source, message, engine } = resolved;
     // The source's adapter is resolved now ({@link adapterFor}): the one it
     // names, else the deployment's store, else the only one registered. Where
     // none can be resolved it throws its coded refusal — the named adapter is
@@ -3342,6 +3332,275 @@ export class KnowledgeService implements IKnowledgeService {
       this.syncRow(source, adapter, message.object, message.recordId, engine),
     );
     return 'synced';
+  }
+
+  /**
+   * What every record-sync message is checked for before its row is read,
+   * on both of the worker's paths ({@link processRecordSync},
+   * {@link processRecordSyncBatch}): an outcome that completes it without a
+   * sync — not a record-sync message, its source gone, its object no longer
+   * synced on record change, no data engine to re-read the row, or covered
+   * by a complete build that began after it was published — or the source,
+   * the message and the engine to sync it with.
+   */
+  private resolveRecordSync(
+    data: unknown,
+    publishedAt: number | undefined,
+  ):
+    | { outcome: KnowledgeRecordSyncOutcome }
+    | { source: KnowledgeSource; message: KnowledgeRecordSyncMessage; engine: IDataEngine } {
+    const message = readRecordSyncMessage(data);
+    if (!message) {
+      this.options.logger?.warn?.(
+        `[knowledge] a message on the record-sync queue is not a record-sync message (${describeValue(data)}); completed without a sync.`,
+      );
+      return { outcome: 'malformed' };
+    }
+    const source = this.handed(message.source);
+    if (!source) {
+      this.options.logger?.debug?.(
+        `[knowledge] record sync of '${message.recordId}' skipped: source '${message.source}' is no longer registered.`,
+      );
+      return { outcome: 'source-gone' };
+    }
+    if (objectSourcesFor([source], message.object).length === 0) return { outcome: 'not-synced' };
+    const engine = this.options.dataEngine;
+    if (!engine) {
+      this.options.logger?.warn?.(
+        `[knowledge] record sync of '${message.recordId}' for source '${this.label(source)}' skipped: no data engine is ` +
+          'bound to re-read the row.',
+      );
+      return { outcome: 'not-synced' };
+    }
+    if (this.coveredByBuild(source.name, publishedAt)) return { outcome: 'covered' };
+    return { source, message, engine };
+  }
+
+  /**
+   * [#38413] Whether a complete build of the source under `key` that
+   * finished on this node (`done`) began at least
+   * {@link RECORD_SYNC_COVER_MARGIN_MS} after `publishedAt`. A message is
+   * published once its write committed, and the build's walk reads every row
+   * after its start, so that walk already wrote the document the message
+   * asks for. A build running now, or one that did not finish, covers
+   * nothing.
+   */
+  private coveredByBuild(key: string, publishedAt: number | undefined): boolean {
+    if (publishedAt === undefined || !Number.isFinite(publishedAt)) return false;
+    const build = this.builds.get(key);
+    if (build?.status !== 'done') return false;
+    const startedAt = Date.parse(build.startedAt);
+    return Number.isFinite(startedAt) && publishedAt < startedAt - RECORD_SYNC_COVER_MARGIN_MS;
+  }
+
+  /**
+   * [#38413] The worker's body where the queue consumes in batches
+   * (`IQueueService.subscribeBatch`): answer one result per message, in
+   * order ({@link KnowledgeRecordSyncBatchResult}). Each message is checked
+   * as {@link processRecordSync} checks it; the rest are grouped by source
+   * and object, and each group is synced at once — one re-read of its rows
+   * (`where` AND id in the group), one split, one `upsert` (the embedder
+   * splits it into its provider's requests) and one `delete` for the ids no
+   * row matches, all under one index plan, so one fingerprint (ADR-0161 K7).
+   * Several messages for one record sync it once. The group holds the
+   * per-document chain of every record in it, so a sync of one of them on
+   * the per-message path or another batch waits for it, as before.
+   *
+   * A group whose write fails is synced again record by record, so a record
+   * that cannot be synced fails alone and its neighbours are written: its
+   * message answers its own error, and the queue retries it and keeps it as a
+   * dead letter once its attempts are spent.
+   *
+   * Above {@link RECORD_SYNC_BACKLOG_THRESHOLD} waiting messages, a source
+   * whose not-covered messages fill at least
+   * {@link RECORD_SYNC_BACKLOG_MIN_RUN} of this batch is not chased: one
+   * reconcile of it is asked for and waited on, and the messages it covers
+   * complete as `covered`. Never rejects.
+   */
+  async processRecordSyncBatch(
+    batch: readonly KnowledgeRecordSyncBatchItem[],
+  ): Promise<KnowledgeRecordSyncBatchResult[]> {
+    const results: KnowledgeRecordSyncBatchResult[] = new Array(batch.length);
+    const groups = new Map<string, RecordSyncGroup>();
+    batch.forEach((item, index) => {
+      const resolved = this.resolveRecordSync(item?.data, item?.publishedAt);
+      if ('outcome' in resolved) {
+        results[index] = { ok: true, outcome: resolved.outcome };
+        return;
+      }
+      const key = JSON.stringify([resolved.source.name, resolved.message.object]);
+      let group = groups.get(key);
+      if (!group) {
+        group = { source: resolved.source, object: resolved.message.object, engine: resolved.engine, items: [] };
+        groups.set(key, group);
+      }
+      group.items.push({ index, recordId: resolved.message.recordId, publishedAt: item.publishedAt });
+    });
+    // A source asked to wait for its backlog reconcile goes last, so the
+    // other sources of the batch are not held behind it.
+    const ordered = [...groups.values()];
+    const backlogged = new Set<RecordSyncGroup>();
+    if (ordered.some((g) => g.items.length >= RECORD_SYNC_BACKLOG_MIN_RUN) && (await this.recordSyncBacklogOver())) {
+      for (const g of ordered) if (g.items.length >= RECORD_SYNC_BACKLOG_MIN_RUN) backlogged.add(g);
+    }
+    ordered.sort((a, b) => Number(backlogged.has(a)) - Number(backlogged.has(b)));
+    for (const group of ordered) {
+      try {
+        await this.syncRecordGroup(group, backlogged.has(group), results);
+      } catch (err) {
+        for (const item of group.items) results[item.index] ??= { ok: false, error: err };
+      }
+    }
+    return results;
+  }
+
+  /** One group of {@link processRecordSyncBatch}: writes each of its items' result. */
+  private async syncRecordGroup(
+    group: RecordSyncGroup,
+    backlogged: boolean,
+    results: KnowledgeRecordSyncBatchResult[],
+  ): Promise<void> {
+    const { source, object, engine } = group;
+    let adapter: IKnowledgeAdapter;
+    try {
+      adapter = this.adapterFor(source);
+    } catch (err) {
+      for (const item of group.items) results[item.index] = { ok: false, error: err };
+      return;
+    }
+    if (backlogged) await this.awaitBacklogReconcile(source.name);
+    const open: RecordSyncGroup['items'] = [];
+    for (const item of group.items) {
+      if (this.coveredByBuild(source.name, item.publishedAt)) results[item.index] = { ok: true, outcome: 'covered' };
+      else open.push(item);
+    }
+    if (open.length === 0) return;
+    const recordIds = [...new Set(open.map((item) => item.recordId))];
+    const failures = new Map<string, unknown>();
+    await chainAfterAll(this.recordSyncTails, recordIds.map((id) => documentIdFor(source.name, id)), async () => {
+      if (recordIds.length > 1) {
+        try {
+          await this.syncRows(source, adapter, object, recordIds, engine);
+          return;
+        } catch (err) {
+          this.options.logger?.warn?.(
+            `[knowledge] a batch of ${recordIds.length} record syncs of source '${this.label(source)}' failed (${errorText(err)}); ` +
+              'syncing them one by one, so a record that cannot be synced fails alone.',
+          );
+        }
+      }
+      for (const recordId of recordIds) {
+        try {
+          await this.syncRow(source, adapter, object, recordId, engine);
+        } catch (err) {
+          failures.set(recordId, err);
+        }
+      }
+    });
+    for (const item of open) {
+      results[item.index] = failures.has(item.recordId)
+        ? { ok: false, error: failures.get(item.recordId) }
+        : { ok: true, outcome: 'synced' };
+    }
+  }
+
+  /**
+   * [#38413] Whether the record-sync queue holds at least
+   * {@link RECORD_SYNC_BACKLOG_THRESHOLD} waiting messages, read at most once
+   * per {@link RECORD_SYNC_BACKLOG_READ_INTERVAL_MS}. A queue that cannot
+   * count, or a count that fails, reads as no backlog: the messages are
+   * synced.
+   */
+  private async recordSyncBacklogOver(): Promise<boolean> {
+    const now = Date.now();
+    const last = this.recordSyncBacklog;
+    if (last && now - last.at < RECORD_SYNC_BACKLOG_READ_INTERVAL_MS) return last.over;
+    let pending: number | undefined;
+    try {
+      pending = await this.pendingRecordSyncs();
+    } catch {
+      pending = undefined;
+    }
+    const over = pending !== undefined && pending >= RECORD_SYNC_BACKLOG_THRESHOLD;
+    this.recordSyncBacklog = { at: now, over };
+    return over;
+  }
+
+  /**
+   * [#38413] Ask one reconcile of the source under `key` for a record-sync
+   * backlog, unless one asked for is still running, and wait until it ends.
+   * A source the reconcile does not walk (no `listDocuments`, no data
+   * engine, an external indexer) is not waited for: its messages are synced.
+   * The reconcile is the complete build (trigger `reconcile`): it reads every
+   * row of the source, embeds only documents whose hash changed and purges
+   * stale ones, so once it is `done` the messages published before it began
+   * complete as `covered` ({@link coveredByBuild}).
+   */
+  private async awaitBacklogReconcile(key: string): Promise<void> {
+    const entry = this.registry.byIndexKey(key);
+    if (!entry || this.buildsStopped || this.reconcileExclusion(entry) !== undefined) return;
+    let pass = this.backlogReconciles.get(key);
+    if (!pass) {
+      this.options.logger?.info?.(
+        `[knowledge] source '${entry.face}': ${RECORD_SYNC_BACKLOG_THRESHOLD} or more record syncs are waiting, so one ` +
+          'reconcile of the source replaces chasing them; the syncs it covers complete without a read.',
+      );
+      const asked: Promise<void> = this.enqueueReconcile(() => {
+        const current = this.registry.byIndexKey(key);
+        return current === undefined ? [] : [current];
+      })
+        .then(() => undefined, () => undefined)
+        .finally(() => {
+          if (this.backlogReconciles.get(key) === asked) this.backlogReconciles.delete(key);
+        });
+      pass = asked;
+      this.backlogReconciles.set(key, pass);
+    }
+    await pass;
+  }
+
+  /**
+   * [#38413] The batch twin of {@link syncRow}: re-read the rows `recordIds`
+   * name under the source's `where` as the system identity, in one read
+   * ({@link rereadRows}), write the documents of the rows that came back in
+   * one `upsert` and delete those of the ids no row matched in one `delete`,
+   * under one index plan. A document the split cannot index is removed and
+   * reported, as {@link writeSynced} does. Throws what the re-read, a
+   * document build, the split, the embedding call or the store throws.
+   */
+  private async syncRows(
+    source: KnowledgeSource,
+    adapter: IKnowledgeAdapter,
+    object: string,
+    recordIds: string[],
+    engine: IDataEngine,
+  ): Promise<void> {
+    const objSource = source.source;
+    const rows = await rereadRows(engine, objSource, recordIds);
+    const byId = new Map<string, Record<string, unknown>>();
+    for (const row of rows) if (isRecordId(row.id)) byId.set(String(row.id), row);
+    const schema = this.schemaFor(object);
+    const posture = await this.readTenancyPosture();
+    const docs: KnowledgeDocument[] = [];
+    const gone: string[] = [];
+    const recordOf = new Map<string, string>();
+    for (const recordId of recordIds) {
+      const row = byId.get(recordId);
+      if (row) {
+        const doc = recordToDocument(source, objSource, row, schema, posture);
+        recordOf.set(doc.id, recordId);
+        docs.push(doc);
+      } else {
+        gone.push(documentIdFor(source.name, recordId));
+      }
+    }
+    const plan = await this.planIndex(source, adapter);
+    const ctx = plan.context('event-sync');
+    const prepared = this.prepareDocuments(plan, docs);
+    if (prepared.ready.length > 0) await adapter.upsert(prepared.ready, ctx);
+    const removed = [...gone, ...prepared.failed.map((f) => f.documentId)];
+    if (removed.length > 0) await adapter.delete(removed, ctx);
+    for (const f of prepared.failed) this.reportUnindexable(source, adapter, f, recordOf.get(f.documentId) ?? f.documentId);
   }
 
   /**
@@ -3502,17 +3761,27 @@ export class KnowledgeService implements IKnowledgeService {
     if (prepared.ready.length > 0) await adapter.upsert(prepared.ready, ctx);
     for (const f of prepared.failed) {
       await adapter.delete([f.documentId], ctx);
-      const limit = adapter.embedding?.maxInputTokens;
-      const message =
-        `[knowledge] record '${String(recordId)}' of source '${this.label(source)}' is no longer in the index and search ` +
-          `will not find it: its whole document estimates ${f.estimate} tokens, over the budget of ${f.budget} ` +
-          `(80% of the embedder's ${String(limit)}-token input limit), and split 'whole' does not truncate. ` +
-          `Fix: give source '${this.label(source)}' split strategy 'recursive' or 'markdown', or shorten the record.`;
-      // `warn` is the guaranteed channel when a host injects no `error`.
-      const logger = this.options.logger;
-      if (logger?.error) logger.error(message);
-      else logger?.warn?.(message);
+      this.reportUnindexable(source, adapter, f, recordId);
     }
+  }
+
+  /** Say, at `error`, that a record's document left the index because its split cannot index it ({@link writeSynced}, {@link syncRows}). */
+  private reportUnindexable(
+    source: KnowledgeSource,
+    adapter: IKnowledgeAdapter,
+    f: { estimate: number; budget: number },
+    recordId: unknown,
+  ): void {
+    const limit = adapter.embedding?.maxInputTokens;
+    const message =
+      `[knowledge] record '${String(recordId)}' of source '${this.label(source)}' is no longer in the index and search ` +
+        `will not find it: its whole document estimates ${f.estimate} tokens, over the budget of ${f.budget} ` +
+        `(80% of the embedder's ${String(limit)}-token input limit), and split 'whole' does not truncate. ` +
+        `Fix: give source '${this.label(source)}' split strategy 'recursive' or 'markdown', or shorten the record.`;
+    // `warn` is the guaranteed channel when a host injects no `error`.
+    const logger = this.options.logger;
+    if (logger?.error) logger.error(message);
+    else logger?.warn?.(message);
   }
 
   /** The no-engine path cannot judge `where`: say so once per source, never once per event. */
@@ -4316,6 +4585,37 @@ function chainAfter<T>(
 }
 
 /**
+ * [#38413] {@link chainAfter} over several keys at once: run `task` after
+ * every earlier task chained on any of `keys` has settled, and hold each of
+ * them until `task` settles. A record-sync batch holds the chain of every
+ * document it writes.
+ */
+function chainAfterAll<T>(
+  tails: Map<string, Promise<void>>,
+  keys: readonly string[],
+  task: () => Promise<T>,
+): Promise<T> {
+  const previous = Promise.all(keys.map((key) => tails.get(key) ?? Promise.resolve()));
+  const outcome = previous.then(task);
+  const settled = outcome.then(() => undefined, () => undefined);
+  for (const key of new Set(keys)) {
+    const tail: Promise<void> = settled.finally(() => {
+      if (tails.get(key) === tail) tails.delete(key);
+    });
+    tails.set(key, tail);
+  }
+  return outcome;
+}
+
+/** [#38413] One group of a record-sync batch: the messages of one source over one object. */
+interface RecordSyncGroup {
+  source: KnowledgeSource;
+  object: string;
+  engine: IDataEngine;
+  items: Array<{ index: number; recordId: string; publishedAt?: number }>;
+}
+
+/**
  * The sources whose per-record projection of `object` is kept in step
  * with row changes — i.e. those the service may upsert into, delete from, or
  * (since #4672) de-index on behalf of, in reaction to a row's lifecycle.
@@ -4378,6 +4678,30 @@ async function rereadRow(
     throw new Error(`the re-read of record '${String(recordId)}' answered ${describeValue(rows)} instead of a list of rows`);
   }
   return rows[0] as Record<string, unknown> | undefined;
+}
+
+/**
+ * [#38413] {@link rereadRow} for many records in one read:
+ * `find(object, { where: where AND id in ids, limit: ids.length })` under the
+ * system context. An id no row came back for does not match (none exists, or
+ * it does not match `where`). Throws what `find` throws, and throws when
+ * `find` answers no list.
+ */
+async function rereadRows(
+  engine: IDataEngine,
+  objSource: ObjectKnowledgeSource,
+  recordIds: readonly string[],
+): Promise<Array<Record<string, unknown>>> {
+  const byIds = { id: { $in: [...recordIds] } };
+  const rows = await engine.find(
+    objSource.object,
+    { where: objSource.where !== undefined ? { $and: [objSource.where, byIds] } : byIds, limit: recordIds.length },
+    { context: systemContext() },
+  );
+  if (!Array.isArray(rows)) {
+    throw new Error(`the re-read of ${recordIds.length} records answered ${describeValue(rows)} instead of a list of rows`);
+  }
+  return rows as Array<Record<string, unknown>>;
 }
 
 /**

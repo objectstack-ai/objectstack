@@ -137,6 +137,64 @@ export function resolveRecordSyncQueue(getService: (name: string) => unknown): I
  * - `not-synced` — the source no longer indexes the message's object on
  *   record change (`refresh.onRecordChange: false`, or another object), or
  *   no data engine is bound to re-read the row;
- * - `malformed` — the message is not a record-sync message.
+ * - `malformed` — the message is not a record-sync message;
+ * - `covered` — a complete build of the source that finished on this node
+ *   began after the message was published, so it already read the row as
+ *   the message asks: nothing is read, embedded or written
+ *   ({@link RECORD_SYNC_COVER_MARGIN_MS}).
  */
-export type KnowledgeRecordSyncOutcome = 'synced' | 'source-gone' | 'not-synced' | 'malformed';
+export type KnowledgeRecordSyncOutcome = 'synced' | 'source-gone' | 'not-synced' | 'malformed' | 'covered';
+
+/**
+ * The most record-sync messages the worker takes in one call where the queue
+ * consumes in batches (`IQueueService.subscribeBatch`): the reindex page size
+ * (`REINDEX_PAGE_SIZE`), so a batch is one re-read, one split, one `upsert`
+ * the embedder splits into its provider's requests, and one `delete` — about
+ * what one page of a rebuild costs. The adapter renews the lease of every
+ * claimed message while the batch runs; a batch that settles in seconds also
+ * leaves a crashed worker's messages to come back one lease (30 s by
+ * default) later, not after a long batch.
+ */
+export const RECORD_SYNC_BATCH_SIZE = 100;
+
+/**
+ * The record-sync backlog (`IQueueService.getQueueSize`, every source's
+ * together) at and above which the worker stops chasing a source's messages
+ * and asks one reconcile of it instead (the complete build, trigger
+ * `reconcile`): the messages that build covers then complete without a read
+ * (`covered`). Asked only for a source whose not-covered messages fill at
+ * least {@link RECORD_SYNC_BACKLOG_MIN_RUN} of one batch, so a source with a
+ * few messages in another source's backlog is synced, not walked.
+ */
+export const RECORD_SYNC_BACKLOG_THRESHOLD = 5_000;
+
+/** The not-covered messages of one source in one batch that make the backlog its own ({@link RECORD_SYNC_BACKLOG_THRESHOLD}). */
+export const RECORD_SYNC_BACKLOG_MIN_RUN = RECORD_SYNC_BATCH_SIZE / 2;
+
+/** How often the worker reads the queue's backlog at most: one count per interval, not one per batch. */
+export const RECORD_SYNC_BACKLOG_READ_INTERVAL_MS = 30_000;
+
+/**
+ * How much earlier than a build's start a message must have been published
+ * for that build to cover it (`covered`). The publish time is stamped by the
+ * publishing node's queue and the build's start by the building node's clock;
+ * the margin absorbs the skew between two nodes' clocks. A message inside the
+ * margin is synced as usual.
+ */
+export const RECORD_SYNC_COVER_MARGIN_MS = 5_000;
+
+/** One message handed to `KnowledgeService.processRecordSyncBatch`: its payload, and when the queue says it was published (epoch ms). */
+export interface KnowledgeRecordSyncBatchItem {
+  data: unknown;
+  publishedAt?: number;
+}
+
+/**
+ * What `KnowledgeService.processRecordSyncBatch` answers for one message, in
+ * the batch's order: an outcome that completes it, or the error that fails
+ * it (the queue retries it, and keeps it as a dead letter once its attempts
+ * are spent).
+ */
+export type KnowledgeRecordSyncBatchResult =
+  | { ok: true; outcome: KnowledgeRecordSyncOutcome }
+  | { ok: false; error: unknown };
