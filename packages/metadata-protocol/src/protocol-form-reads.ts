@@ -48,6 +48,7 @@ import { PROJECTED_FORM_SOURCE_KEY, isAggregatedViewContainer, projectViewForms,
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { holdsServedOverlayCandidate, servedOverlayRowCandidates } from './protocol-overlay-merge.js';
+import type { ShipsName } from './suite-moved-overlay.js';
 import type { StoredOverlayEntry } from './protocol-stored-overlay-types.js';
 
 /** What one stored row holds at a form's name, as the `form` read reads it. */
@@ -274,6 +275,13 @@ export interface OrderedFormRow {
     readonly holding: StoredHolding;
     readonly place: StoredFormPlace;
     readonly overrideOf?: string;
+    /**
+     * [ADR-0159 D7, ruling record 7254350842] The row is served at this
+     * address from another package of the App (`suite-moved-overlay.ts`): a
+     * declared override of that package in the App's pair, or a row bound to
+     * it. Set only when the order is asked with `ships`.
+     */
+    readonly moved?: 'override' | 'base';
 }
 
 /**
@@ -287,7 +295,11 @@ export interface OrderedFormRow {
  * environment's own address: the package-less rows alone.
  *
  * `admits`, when given, narrows the places the order is asked over (the
- * ceremony keeps each row to the one address its binding names).
+ * ceremony keeps each row to the one address its binding names). `ships`,
+ * when given, asks the order the served reads take with it: a row a package
+ * of the App stored before the item moved to `packageId` is a candidate too,
+ * and a row bound to such a package only when it is the one such row, as the
+ * list's merge serves it. The `form` read asks without it, as before.
  */
 export function orderedFormRowsAt(
     places: readonly StoredFormPlace[],
@@ -295,10 +307,12 @@ export function orderedFormRowsAt(
     packageId: string | null,
     installed: InstalledManifestLookup,
     admits?: (place: StoredFormPlace) => boolean,
+    ships?: ShipsName,
 ): OrderedFormRow[] {
     const out: OrderedFormRow[] = [];
     const seen = new Set<StoredFormPlace>();
-    for (const candidate of servedOverlayRowCandidates({ packageId, servedOverride: true, installed })) {
+    const address = ships === undefined ? { packageId, servedOverride: true, installed } : { packageId, servedOverride: true, installed, ships };
+    for (const candidate of servedOverlayRowCandidates(address)) {
         // Both spellings are read as one: the `form` read parses rows of
         // either spelling of its type, and the spelling decides nothing here.
         if (candidate.spelling === 'other') continue;
@@ -306,15 +320,18 @@ export function orderedFormRowsAt(
             && (admits === undefined || admits(place))
             && (candidate.packageId === undefined || (place.packageId ?? null) === candidate.packageId)
             && holdsServedOverlayCandidate(candidate,
-                { type: place.entry.type, package_id: place.packageId ?? null, metadata: place.entry.data }, installed, undefined));
+                { type: place.entry.type, package_id: place.packageId ?? null, metadata: place.entry.data }, installed, ships));
+        // Two rows bound to former owners: the read serves neither (`mergePackageAwareOverlay`).
+        if (candidate.moved === 'base' && at.length > 1) continue;
         // A stored `form` row wins over a stored `view` row at the same place;
         // an item row over a container's expansion.
         const rank = (place: StoredFormPlace): number => (place.type === 'form' ? 0 : place.grain === 'item' ? 1 : 2);
         for (const hit of [...at].sort((a, b) => rank(a) - rank(b))) {
             seen.add(hit);
-            out.push(candidate.overrideOf === undefined
+            const row: OrderedFormRow = candidate.overrideOf === undefined || candidate.moved === 'base'
                 ? { holding: hit.holds.get(name)!, place: hit }
-                : { holding: hit.holds.get(name)!, place: hit, overrideOf: candidate.overrideOf });
+                : { holding: hit.holds.get(name)!, place: hit, overrideOf: candidate.overrideOf };
+            out.push(candidate.moved === undefined ? row : { ...row, moved: candidate.moved });
         }
     }
     return out;

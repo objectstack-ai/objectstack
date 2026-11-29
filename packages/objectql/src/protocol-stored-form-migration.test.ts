@@ -170,6 +170,34 @@ async function boot() {
     return { engine, protocol, snapshot };
 }
 
+/** An App that ships no form, and its module that ships `SUITE_NAME`, linked and open. */
+const SUITE = 'com.example.suite';
+const MODULE = 'com.example.suite.service';
+const SUITE_PAIR = 'com.example.suite.custom';
+const SUITE_OBJECT = 'suite_ticket';
+const SUITE_NAME = `${SUITE_OBJECT}.contact`;
+
+async function bootSuite() {
+    const engine = new ObjectQL();
+    const { driver, stores } = makeMemoryDriver();
+    engine.registerDriver(driver, true);
+    await engine.init();
+    engine.registry.registerObject(sysMetadataObject, 'test-package');
+    for (const o of [SysMetadataHistoryObject, SysMetadataAuditObject, SysMetadataCommitObject]) {
+        engine.registry.registerObject(o as any, 'test-package');
+    }
+    engine.registerApp({ id: SUITE, name: 'suite', version: '3.0.0', type: 'app', namespace: 'suite' } as any);
+    engine.registerApp({
+        id: MODULE, name: 'suite-service', version: '3.1.0', type: 'module', namespace: 'suite',
+        dependencies: { [SUITE]: '^3.0.0' },
+        objects: [objectOf(SUITE_OBJECT)],
+        views: [{ object: SUITE_OBJECT, formViews: { contact: formBody(SUITE_OBJECT, sharing(true)) } }],
+    } as any);
+    const protocol = new ObjectStackProtocolImplementation(engine, () => new Map());
+    const snapshot = () => JSON.stringify([...(stores.get('sys_metadata')?.values() ?? [])]);
+    return { engine, protocol, snapshot };
+}
+
 const storeRow = (engine: ObjectQL, name: string, body: Record<string, unknown>, packageId: string | null = null) =>
     engine.insert('sys_metadata', {
         type: 'view', name, organization_id: null, package_id: packageId,
@@ -261,4 +289,27 @@ describe('[ADR-0159 D7] listStoredForms over the real protocol', () => {
         expect(result.precheck.canSwitch).toBe(true);
         expect(snapshot()).toBe(before);
     });
+});
+
+describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another package\'s address, over the real protocol', () => {
+    for (const shape of ['bound to the App', 'a pair\'s override declaring the App'] as const) {
+        it(`${shape}: the read serves it at the module, and the census moves it into that module's pair as its declared override, writing nothing`, async () => {
+            const { engine, protocol, snapshot } = await bootSuite();
+            const body = { ...viewItem(SUITE_NAME, SUITE_OBJECT, sharing(false)), label: 'Switched off' };
+            if (shape === 'bound to the App') await storeRow(engine, SUITE_NAME, body, SUITE);
+            else await storeRow(engine, SUITE_NAME, { ...body, overrides: { package: SUITE, basedOn: '3.0.0' } }, SUITE_PAIR);
+            const before = snapshot();
+            // The read today: the stored body is the one served at the module's address.
+            const served = ((await protocol.getMetaItems({ type: 'form' })) as any).items.filter((item: any) => item?.name === SUITE_NAME);
+            expect(served.filter((item: any) => item._packageId === MODULE).map((item: any) => item.label)).toEqual(['Switched off']);
+            const result = await census(protocol);
+            expect(result.forms.filter((f: any) => f.form === SUITE_NAME)).toEqual([expect.objectContaining({
+                address: { kind: 'base', packageId: MODULE },
+                outcome: 'move',
+                destination: { kind: 'pair_override', base: MODULE, pair: SUITE_PAIR, basedOn: '3.1.0' },
+            })]);
+            expect(result.precheck.canSwitch).toBe(true);
+            expect(snapshot()).toBe(before);
+        });
+    }
 });

@@ -515,3 +515,67 @@ describe('[ADR-0159 D7] planStoredForms — one outcome per form and address', (
         expect(census.sharedSlugs).toEqual([{ slug: SLUG, forms: [NAME, `${OBJECT}.intake_v2`] }]);
     });
 });
+
+describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another package\'s address is classed by the base it stands over there', () => {
+    const SUITE = 'com.acme.suite';
+    const MODULE = 'com.acme.suite.service';
+    const SUITE_PAIR = 'com.acme.suite.custom';
+    // The App SUITE ships no form of the name; its module MODULE ships it, linked and open.
+    const manifests: Record<string, { type?: string; dependencies?: Record<string, string> }> = {
+        [SUITE]: { type: 'app' },
+        [MODULE]: { type: 'module', dependencies: { [SUITE]: '*' } },
+        [SUITE_PAIR]: {},
+    };
+    const asked: string[] = [];
+    const over = (pairFix: (base: string) => PairFixReading = (base) => { asked.push(base); return { ok: true, pair: SUITE_PAIR, basedOn: '2.0.0' }; }) => ({
+        ships: { [NAME]: [{ packageId: MODULE, writable: false, form: { name: NAME, object: OBJECT, ...sharing(true) } }] },
+        installed: (id: string) => manifests[id],
+        isWritable: (pkg: string) => pkg === SUITE_PAIR,
+        pairFix,
+    });
+
+    it('a row bound to a package of the App that ships no form of the name moves into the pair of the package that ships it, as its declared override', () => {
+        asked.length = 0;
+        const census = planStoredForms(input([viewFormRow(SUITE, { enabled: false })], over()));
+        expect(census.forms).toEqual([expect.objectContaining({
+            address: { kind: 'base', packageId: MODULE },
+            outcome: 'move',
+            destination: { kind: 'pair_override', base: MODULE, pair: SUITE_PAIR, basedOn: '2.0.0' },
+            served: expect.objectContaining({ packageId: SUITE, link: SLUG, withdraws: SLUG }),
+        })]);
+        expect(asked).toEqual([MODULE]);
+        expect(census.precheck.canSwitch).toBe(true);
+    });
+
+    it('a pair\'s override that declares that package moves to the same destination, re-declared over the package that ships the name', () => {
+        const census = planStoredForms(input([viewFormRow(SUITE_PAIR, { enabled: false, overrides: SUITE })], over()));
+        expect(census.forms).toEqual([expect.objectContaining({
+            address: { kind: 'base', packageId: MODULE },
+            outcome: 'move',
+            destination: { kind: 'pair_override', base: MODULE, pair: SUITE_PAIR, basedOn: '2.0.0' },
+            served: expect.objectContaining({ packageId: SUITE_PAIR, overrideOf: MODULE }),
+        })]);
+    });
+
+    it('both at one name: one plan at that address, the override served and the bound row behind it', () => {
+        const census = planStoredForms(input([viewFormRow(SUITE, { enabled: true }), viewFormRow(SUITE_PAIR, { enabled: false, overrides: SUITE })], over()));
+        expect(census.forms.map((f) => [f.address, f.outcome, destinationOf(f), f.served.packageId, f.behind.map((r) => r.packageId)])).toEqual([
+            [{ kind: 'base', packageId: MODULE }, 'move', { kind: 'pair_override', base: MODULE, pair: SUITE_PAIR, basedOn: '2.0.0' }, SUITE_PAIR, [SUITE]],
+        ]);
+    });
+
+    it('where that pair cannot be ensured, the row holds the upgrade (D7-c) and is not sent to another pair', () => {
+        const census = planStoredForms(input([viewFormRow(SUITE, { enabled: false })], over(() => ({ ok: false, cause: 'administrator', refusal: 'refused' }))));
+        expect(census.forms).toEqual([expect.objectContaining({ address: { kind: 'base', packageId: MODULE }, outcome: 'hold', cause: 'administrator' })]);
+        expect(census.precheck.canSwitch).toBe(false);
+    });
+
+    it('control: where the package the row is bound to still ships the name, the row stays at its own address', () => {
+        const ships = { [NAME]: [
+            { packageId: MODULE, writable: false, form: { name: NAME, object: OBJECT, ...sharing(true) } },
+            { packageId: SUITE, writable: false, form: { name: NAME, object: OBJECT, ...sharing(true) } },
+        ] };
+        const census = planStoredForms(input([viewFormRow(SUITE, { enabled: false })], { ...over(), ships }));
+        expect(census.forms.map((f) => [f.address, f.outcome])).toEqual([[{ kind: 'base', packageId: SUITE }, 'move']]);
+    });
+});
