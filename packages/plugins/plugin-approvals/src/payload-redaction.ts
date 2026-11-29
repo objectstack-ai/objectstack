@@ -182,12 +182,20 @@ export function redactSnapshot(payload: unknown, readable: string[] | undefined)
  * mask hides. With the security plugin wired, the member is always present and
  * answers a list whenever the read projection does, so this branch is reached
  * only by a source that predates the member; it is logged for that reason.
+ *
+ * `options.failClosedOnThrow` turns case 3's THROW into `[]` (no field served)
+ * for a caller whose served value is not a snapshot the same reader can open
+ * elsewhere but a one-off disclosure — the record lock's refusal title. There
+ * the availability trade above buys nothing: the refusal still answers, only
+ * without a title nobody vetted. `undefined` from the source (schema
+ * unresolvable) is unaffected.
  */
 export async function resolveReadableSnapshotFields(
   security: FieldVisibilitySource | undefined,
   objectName: string | undefined,
   context: unknown,
   logger?: { warn?: (msg: string, meta?: Record<string, any>) => void },
+  options?: { failClosedOnThrow?: boolean },
 ): Promise<string[] | undefined> {
   if (!security || typeof security.getReadableFields !== 'function') return undefined;
   const object = String(objectName ?? '').trim();
@@ -196,6 +204,12 @@ export async function resolveReadableSnapshotFields(
   try {
     readable = await security.getReadableFields(object, context);
   } catch (err: any) {
+    if (options?.failClosedOnThrow) {
+      logger?.warn?.('[approvals] could not resolve readable fields — serving no field (fail closed)', {
+        object, error: err?.message ?? String(err),
+      });
+      return [];
+    }
     logger?.warn?.('[approvals] payload redaction could not resolve readable fields — serving the snapshot unredacted', {
       object, error: err?.message ?? String(err),
     });
