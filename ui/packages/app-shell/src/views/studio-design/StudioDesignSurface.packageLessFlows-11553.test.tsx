@@ -21,7 +21,9 @@
  *  - the clone's row there opens its item page on that leg; a package's
  *    address that names the clone lands on that page too, and still opens no
  *    other flow;
- *  - a draft of the clone is published, or discarded, from that item page;
+ *  - that item page opens writable, and an edit saved there writes a draft
+ *    naming no package; a draft of the clone is published, or discarded, from
+ *    that page;
  *  - no menu row, no Changes row and no changes sheet is drawn for the
  *    retired scope; a package keeps its own.
  *
@@ -470,7 +472,7 @@ describe('the packaged control: a read-only package stays read-only (objectui#11
   });
 });
 
-describe('a package-less flow draft is published, or discarded, from its item page (objectstack#38150)', () => {
+describe('a package-less flow is edited, and its draft published or discarded, from its item page (objectstack#38150)', () => {
   beforeEach(() => {
     // The platform's own row for the type (`allowRuntimeCreate: true`), read from the spec.
     const flowRow = DEFAULT_METADATA_TYPE_REGISTRY.find((row) => row.type === 'flow');
@@ -512,6 +514,41 @@ describe('a package-less flow draft is published, or discarded, from its item pa
     expect(reset!.options).toMatchObject({ state: 'draft' });
     expect(reset!.options ?? {}).not.toHaveProperty('packageId');
     expect(server.itemPublishes).toEqual([]);
+  });
+
+  // objectstack#38150 — the retired scope's page opened the clone in the flow designer, editable, and an
+  // edit there saved a draft bound to no package. The item page is that door now (the ruling keeps an
+  // in-place save of a loose row open: comment 7184753035, question 2), so the same two facts are pinned on it.
+  it('the item page opens writable, and an edit saved there writes a draft naming no package', async () => {
+    // No draft of the clone is pending in this case: the plain edit of a live loose row.
+    server.drafts = server.drafts.filter((d) => d.name !== 'qa_urgent_alert_clone');
+    renderAt(CLONE_PAGE);
+    const save = await screen.findByTestId('resource-save', undefined, { timeout: 8000 });
+    // Writable: the designer's add controls are drawn, and Save waits only for an edit.
+    expect(screen.getAllByRole('button', { name: 'Add connected node' }).length).toBeGreaterThan(0);
+    expect(save).toBeDisabled();
+    expect(location()).toBe(CLONE_PAGE);
+
+    const label = await waitFor(() => {
+      const input = document.getElementById('mdf-label') as HTMLInputElement | null;
+      expect(input?.value).toBe('QA urgent alert clone');
+      return input!;
+    });
+    fireEvent.change(label, { target: { value: 'QA urgent alert clone, edited' } });
+    await waitFor(() => expect(save).toBeEnabled(), { timeout: 8000 });
+
+    fireEvent.click(save);
+    await waitFor(() => expect(server.saves).toHaveLength(1), { timeout: 8000 });
+    const [saved] = server.saves;
+    expect([saved!.type, saved!.name]).toEqual(['flow', 'qa_urgent_alert_clone']);
+    expect(saved!.body.label).toBe('QA urgent alert clone, edited');
+    expect(saved!.options?.mode).toBe('draft');
+    expect(saved!.options ?? {}).not.toHaveProperty('packageId');
+    // Save takes effect at once (objectstack#36902): that one item's own publish, naming no package either.
+    await waitFor(() => expect(server.itemPublishes).toHaveLength(1), { timeout: 8000 });
+    expect([server.itemPublishes[0]!.type, server.itemPublishes[0]!.name]).toEqual(['flow', 'qa_urgent_alert_clone']);
+    expect(server.itemPublishes[0]!.options ?? {}).not.toHaveProperty('packageId');
+    expect(server.packageBatches).toEqual([]);
   });
 
   it('CONTROL: a package draws no Changes row; its count is 概览\'s badge, and its sheet is not narrowed', async () => {
