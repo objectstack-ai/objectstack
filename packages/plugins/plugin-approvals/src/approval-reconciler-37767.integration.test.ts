@@ -921,6 +921,45 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
         expect(notified('approval.flow_not_continued')).toEqual([['org_admin']]);
       });
 
+      it('[S7 point 2, its edge] a run still parked at the step that names a child did not go on past it, whatever it logged after', async () => {
+        await start('two_step', 'crm_invoice', 'i_s7_parked');
+        await decide('i_s7_parked', 'approve', 'approver');
+        await withoutDoor(() => decide('i_s7_parked', 'approve', 'approver2'));
+        const [, last] = await requestsOn('i_s7_parked');
+        const rootId = String(last.record_run_id);
+        // A double of the run store for a shape the engine logs in an order
+        // a fixture cannot fix: after the last step the run is parked at a
+        // `subflow` no step follows, on a child with no row, and a step on
+        // another branch of the flow was logged after the visit that parked it.
+        const at = new Date().toISOString();
+        const real = automation.getRun.bind(automation);
+        (automation as any).getRun = async (id: string, options?: { strict?: boolean }) => {
+          if (id === 'run_tail_child') return null;
+          if (id !== rootId) return real(id, options);
+          const run: any = await real(id, options);
+          return {
+            ...run, status: 'paused', completedAt: undefined,
+            steps: [...run.steps,
+              { nodeId: 'tail_sub', nodeType: 'subflow', status: 'success', startedAt: at, childRunIds: ['run_tail_child'] },
+              { nodeId: 'tail_note', nodeType: 'script', status: 'success', startedAt: at }],
+          };
+        };
+        const parkedAt = automation.suspensionOf.bind(automation);
+        (automation as any).suspensionOf = async (id: string) => (id === rootId
+          ? { nodeId: 'tail_sub', flowName: 'two_step', correlation: 'subflow:run_tail_child' }
+          : parkedAt(id));
+
+        expect((await svc.reconcileMarkedApprovals()).judged, 'within the bound: no run speaks for the child').toEqual({ undetermined: 1 });
+        expect(await field('crm_invoice', 'i_s7_parked')).toBe('pending');
+        expect(await marks('i_s7_parked')).toEqual([false, true]);
+
+        await age('i_s7_parked');
+        notices.length = 0;
+        expect((await svc.reconcileMarkedApprovals()).judged).toEqual({ finished: 1 });
+        expect(await field('crm_invoice', 'i_s7_parked')).toBe('approved');
+        expect(notified('approval.flow_not_continued'), 'the one rule, with its notice').toEqual([['org_admin']]);
+      });
+
       it('[S6] a note another writer leaves on the request between the reading and the kept write survives it', async () => {
         await start('parent_two_subs', 'crm_invoice', 'i_s6');
         throwOn.add('boom');
