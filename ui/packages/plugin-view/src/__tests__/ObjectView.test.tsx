@@ -306,7 +306,7 @@ describe('ObjectView', () => {
       expect(onNavigate).toHaveBeenCalledWith('1', 'view');
     });
 
-    it('a navigation block without `mode` takes the spec\'s `drawer` default: a row click opens the record form in the drawer (objectstack#26677)', () => {
+    it('a navigation block without `mode` takes the spec\'s `drawer` default: a row click opens the record form in the drawer (objectstack#26677)', async () => {
       // Until objectstack#26677 a mode-less block fell through to the default
       // row behaviour; it now takes the spec's `drawer` default, like
       // `{ mode: 'drawer' }`. `split` and `popover`, which this suite also
@@ -323,7 +323,8 @@ describe('ObjectView', () => {
 
       fireEvent.click(screen.getByTestId('grid-row'));
 
-      expect(screen.getByTestId('object-form')).toBeDefined();
+      // objectstack#37444: the form loads on its first opening.
+      expect(await screen.findByTestId('object-form')).toBeDefined();
       expect(screen.getByRole('dialog')).toBeDefined();
       expect(onNavigate).not.toHaveBeenCalled();
     });

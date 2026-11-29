@@ -195,11 +195,11 @@ describe('the palette in the `studio` scope lists the Studio, not an app (object
     expect(shown('studio-flow')).toEqual(['Onboard AccountAcme CRM', 'Nightly Cleanup']);
   });
 
-  it('opens a package on its Data pillar', async () => {
+  it('opens a package on its 概览 Overview (objectstack#38392)', async () => {
     mountStudio();
     await studioListed();
     pick('studio-package People ');
-    await waitFor(() => expect(locationNow()).toBe('/studio/com.acme.hr/data'));
+    await waitFor(() => expect(locationNow()).toBe('/studio/com.acme.hr/overview'));
   });
 
   it("opens an object in its package's Data pillar, on that object", async () => {

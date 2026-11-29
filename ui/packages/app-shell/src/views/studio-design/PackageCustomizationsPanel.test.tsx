@@ -192,7 +192,7 @@ describe('Setup → Packages: an installed app’s customizations (objectstack#3
     stubWire(200, served({ extensions: [{ object: 'account', kind: 'field', name: 'region' }] }));
     const { onNavigate } = renderPanel();
 
-    expect(screen.getByTestId('pkg-detail-customize')).toHaveAttribute('href', `/studio/${APP}/data`);
+    expect(screen.getByTestId('pkg-detail-customize')).toHaveAttribute('href', `/studio/${APP}/overview`);
     await waitFor(() => expect(rows()).toHaveLength(1));
     fireEvent.click(within(rows()[0]).getByRole('link'));
     expect(await screen.findByTestId('where')).toHaveTextContent(`/studio/${APP}/metadata/object/account`);

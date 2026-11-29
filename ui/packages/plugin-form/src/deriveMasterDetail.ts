@@ -22,7 +22,7 @@ import {
   deriveInlineRowFormFields,
 } from '@objectstack/spec/data';
 import { summaryDeclaresCurrency, type BooleanValueLabel, type GridColumn } from '@object-ui/fields';
-import { effectiveUiReadonlyWhen, isExpressionComputedField } from '@object-ui/core';
+import { effectiveUiReadonlyWhen, fieldStaticallyReadOnlyByHand, isExpressionComputedField } from '@object-ui/core';
 
 /**
  * Minimal shape of a MASTER-DETAIL CHILD object's schema, as returned by
@@ -322,6 +322,7 @@ function deriveColumn(
   // no hand lock of its own carries the child object's whole-record one.
   const handLockWhen = effectiveUiReadonlyWhen(d, childSchema);
   if (handLockWhen) (col as { uiReadonlyWhen?: unknown }).uiReadonlyWhen = handLockWhen;
+  markOwnHandLock(col, d);
   if (d?.requiredWhen) col.requiredWhen = d.requiredWhen;
   // A field carrying an arithmetic `expression` (e.g. amount = quantity *
   // unit_price) becomes a live read-only computed column. The expression may
@@ -482,12 +483,89 @@ function withHandLock(
   // The EFFECTIVE predicate (objectstack#37402): the field's own, else the
   // child object's whole-record `uiReadonlyWhen`.
   const lockWhen = effectiveUiReadonlyWhen(d, childSchema);
-  if (!lockStatic && lockWhen == null) return col;
+  const ownsLock = childFieldOwnsHandLock(d);
+  if (!lockStatic && lockWhen == null && !ownsLock) return col;
   const next = { ...col } as GridColumn & { uiReadonly?: boolean; uiReadonlyWhen?: unknown };
   if (lockStatic) next.uiReadonly = true;
   // The FIELD's predicate, never a column's own: the column may not open it.
   if (lockWhen != null) next.uiReadonlyWhen = lockWhen;
+  markOwnHandLock(next, d);
   return next;
+}
+
+/**
+ * The PARENT's whole-record hand lock over its inline lines
+ * (objectstack#38249): while the parent object's `uiReadonlyWhen` holds over
+ * the parent record, a person adds, duplicates, removes, reorders and edits no
+ * line of it by hand. The lines are records of the CHILD object, whose own
+ * predicates cannot read the parent's columns, so the parent's lock reaches
+ * them here, as one more default under the same override the object level
+ * reads (`effectiveUiReadonlyWhen`, `@object-ui/core` `handLock.ts`): a child
+ * field that declares a hand lock of its own — `uiReadonly: true` or a
+ * `uiReadonlyWhen` — is judged by that declaration instead, so
+ * `uiReadonlyWhen: P\`false\`` keeps that one cell editable on a locked
+ * document; `uiReadonly: false` is not such a declaration.
+ *
+ * Declared writes (REST, import, actions, flows) are untouched: nothing on the
+ * server reads either key.
+ */
+
+/**
+ * The in-memory mark a derived or hydrated column carries when its child field
+ * declares a hand lock of its own, so the parent's lock does not reach it.
+ * Never an authored `inlineColumns` key: an authored column with no child
+ * schema read carries no mark, and the parent's lock then locks it (the hand
+ * lock fails closed).
+ */
+const OWN_HAND_LOCK = 'uiReadonlyOwn';
+
+/** Probe object for {@link childFieldOwnsHandLock}: its predicate is a value no field can declare. */
+const OBJECT_DEFAULT_PROBE = { uiReadonlyWhen: Object.freeze({}) };
+
+/**
+ * True when a child field declares a hand lock of its own and is therefore
+ * judged by it rather than by any object-level default — the child object's or
+ * the parent's. Asked of `effectiveUiReadonlyWhen` itself, so this reads the
+ * one override rule rather than restating it.
+ */
+export function childFieldOwnsHandLock(def: Record<string, unknown> | null | undefined): boolean {
+  if (!def) return false;
+  return effectiveUiReadonlyWhen(def, OBJECT_DEFAULT_PROBE) !== OBJECT_DEFAULT_PROBE.uiReadonlyWhen;
+}
+
+function markOwnHandLock(col: GridColumn, d: Record<string, unknown> | null | undefined): void {
+  if (childFieldOwnsHandLock(d)) (col as Record<string, unknown>)[OWN_HAND_LOCK] = true;
+}
+
+/**
+ * A collection's columns under its parent's whole-record hand lock: every
+ * column whose child field does not own a hand lock is locked on every row
+ * (`uiReadonly: true`, the in-memory carry `GridFieldWidget` judges first); a
+ * column whose field owns one keeps its own verdict.
+ */
+export function lockColumnsByParentHandLock(columns: readonly GridColumn[]): GridColumn[] {
+  return columns.map((col) =>
+    (col as Record<string, unknown>)[OWN_HAND_LOCK] === true
+      ? col
+      : ({ ...col, uiReadonly: true } as GridColumn),
+  );
+}
+
+/**
+ * Whether a line of this child object may still be edited by hand under its
+ * parent's whole-record hand lock: some child field owns a hand lock that is
+ * not static (`uiReadonly: true` / `readonly: true` still lock it), so its
+ * cell is judged by its own predicate. Read over the whole field map, not the
+ * drawn columns, so the answer fails open: a caller that greys a form's Edit on
+ * it keeps Edit live whenever any line cell might open.
+ */
+export function childLinesOpenUnderParentHandLock(childSchema: ChildObjectSchemaLike | null | undefined): boolean {
+  const fields = childSchema?.fields;
+  if (!fields || typeof fields !== 'object') return false;
+  return Object.values(fields).some(
+    (d) => !!d && typeof d === 'object' && childFieldOwnsHandLock(d as Record<string, unknown>)
+      && !fieldStaticallyReadOnlyByHand(d as Record<string, unknown>),
+  );
 }
 
 /**

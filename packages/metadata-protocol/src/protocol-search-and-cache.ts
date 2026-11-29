@@ -95,6 +95,15 @@ export class ProtocolSearchAndCacheFacet {
             // language until a hard refresh (issue #1319). Folding the resolved
             // locale into the hash gives each locale a distinct validator.
             //
+            // [#38288 · ADR-0156 D3] The locale is all of the translation this
+            // validator holds: a translation edit, or a translation fault
+            // beginning or clearing, moves none of these bytes. So a door that
+            // translates the item must not hand this read its `ifNoneMatch`:
+            // it translates first, folds what the translation contributed into
+            // this value and judges the conditional request itself (the REST
+            // cached door, `packages/rest`, does). The `304` below is right
+            // only for a caller that serves `item` untranslated.
+            //
             // [ADR-0131 D6] No organization is part of the validator: the
             // read is the environment's for every caller, so the document
             // hashed below is the whole scope. An org-less caller's validator

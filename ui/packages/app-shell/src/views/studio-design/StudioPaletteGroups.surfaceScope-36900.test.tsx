@@ -340,7 +340,7 @@ describe("on a package, the palette lists the left menu and the package's items 
     const { open } = mount(PKG);
     await itemsListed();
     pick(values('studio-package People')[0]);
-    expect(open).toHaveBeenLastCalledWith('/studio/com.acme.hr/data');
+    expect(open).toHaveBeenLastCalledWith('/studio/com.acme.hr/overview');
   });
 
   it('matches an item by label, name or type, and a menu entry by label, type or group', async () => {
