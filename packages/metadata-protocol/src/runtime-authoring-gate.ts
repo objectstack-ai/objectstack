@@ -797,7 +797,8 @@ export const CLOSURE_CONTEXT_KEY_BY_TYPE = {
     // the batch redrafts is the draft's own write to answer for, against this
     // batch's objects ({@link objectWriteFlowSubjects}). They are not folded in
     // as subjects themselves. A FLOW write reads only their names, so a flow
-    // the batch publishes resolves as a subflow target ({@link withPendingFlowNames}).
+    // the batch publishes, or the same package install writes, resolves as a
+    // subflow target ({@link withPendingFlowNames}).
     flow: 'flows',
     // [#33152] A batch's extension drafts, folded onto their targets in
     // `objects` ({@link foldPendingObjectExtensions}), never a context
@@ -1009,9 +1010,10 @@ export function objectWriteFlowSubjects(
 }
 
 /**
- * The deployment's flow names with this batch's own flow drafts added: a flow
- * published in the same batch as the flow that calls it is held once the batch
- * lands. Additive only, as {@link mergePendingDeclarations} is.
+ * The deployment's flow names with this batch's own flow drafts added (or a
+ * package install's flows, which its door states the same way): a flow
+ * published in the same batch or install as the flow that calls it is held
+ * once the batch lands. Additive only, as {@link mergePendingDeclarations} is.
  */
 function withPendingFlowNames(names: readonly string[], pending: readonly unknown[] | undefined): string[] {
     const out = new Set(names);
@@ -1354,7 +1356,9 @@ export function evaluateRuntimeAuthoringGate(args: {
      *
      * Stated by the batch door (`publishPackageDrafts`), which is the only
      * caller that HAS a batch; the single-item door publishes one item, so its
-     * batch is itself and it passes nothing. Absent ⇒ the closure is the live
+     * batch is itself and it passes nothing, except [#35143] a package
+     * install's flow write, which states its install's flow names as
+     * `flows` (`copyPlanFlowNames`; names only). Absent ⇒ the closure is the live
      * universe alone, exactly as before, which is the correct answer for every
      * write that is not part of a package publish rather than a fallback.
      *
@@ -1503,9 +1507,9 @@ export function evaluateRuntimeAuthoringGate(args: {
      * On a `flow` write: the names of every flow the deployment holds, as the
      * impure caller read them (every installed package's flows, the stored
      * flow rows in every state, the automation engine's flows). A fact only
-     * the host holds, of the #6285 kind. The batch's own flow drafts
-     * (`pending.flows`) are added here, so a flow published in the same batch
-     * as its caller resolves. Handed to the shared rules, where
+     * the host holds, of the #6285 kind. The batch's own flow drafts, or a
+     * package install's flows (`pending.flows`), are added here, so a flow
+     * published in the same batch or install as its caller resolves. Handed to the shared rules, where
      * `validateFlowSubflowTargets` refuses a `subflow` / `map` call naming none
      * of them. Absent (the host could not read one of the sources), a call to
      * another flow is not judged.

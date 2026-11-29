@@ -40,10 +40,10 @@ export const entry: SemanticMigration = {
     + 'refused with the fix named. A `subflow` / `map` step whose `config.flowName` names no flow the deployment holds '
     + '(an installed package\'s, a stored flow in any state, a flow of the same publish batch or package install, or one '
     + 'the automation engine holds) fails on every run: the publish gate refuses it, and `os validate` warns, since '
-    + 'another installed package may ship the called flow. A package install writes its flows one at a time, so a flow '
-    + 'calling a sibling the package declares after it installs; a copy installed under another namespace renames its '
-    + 'flows but not the `config.flowName` that calls them, so its install is refused unless the deployment holds the '
-    + 'old name. Two warnings refuse nothing at either door: `flow-schedule-timezone-missing` (reported by `os validate` '
+    + 'another installed package may ship the called flow. A package install writes its flows one at a time and states '
+    + 'the names of every flow it carries on each write, so a flow calling a sibling the package declares after it '
+    + 'installs; a copy installed under another namespace renames its flows whose names carry the source prefix but not '
+    + 'the `config.flowName` that calls them, so its install is refused unless the deployment holds the old name. Two warnings refuse nothing at either door: `flow-schedule-timezone-missing` (reported by `os validate` '
     + 'and on the publish answer) and `flow-create-update-pair` (reported by `os validate` only, where the stack holds '
     + 'both flows). They, and `flow-subflow-unknown` on the CLI, make `os validate --strict` exit 1 as any warning does.',
   acceptanceCriteria:

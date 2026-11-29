@@ -1469,8 +1469,9 @@ export function runRuntimeAuthoringRules(args: {
   flowNodeTypeVocabulary?: readonly string[];
   /**
    * On a `flow` write: the names of every flow the deployment holds, as the
-   * host read them (every installed package's flows, the stored flow rows in
-   * every state, the batch's own flow drafts, the automation engine's flows).
+   * host read them (every installed package's flows, a disabled package's
+   * included, the stored flow rows in every state, the flows of the batch or
+   * package install, the automation engine's flows).
    * Handed to the rules as `AuthoringRuleContext.deploymentFlowNames`, the
    * same value in every pass, so it moves no baseline. Omitted, or empty, a
    * `subflow` / `map` call to another flow is not judged at this door.

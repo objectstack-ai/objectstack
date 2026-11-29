@@ -1929,9 +1929,10 @@ function signatureUnusableFinding(
  *  - At the runtime publish gate the snapshot's `flows` holds only the written
  *    item, so that snapshot alone cannot judge a call. The host states the
  *    names of every flow the deployment holds instead
- *    (`deploymentFlowNames`: every installed package's flows, the stored rows
- *    in every state, drafts included, this publish batch's own drafts, and
- *    every flow the automation engine holds). A name in none of those is a
+ *    (`deploymentFlowNames`: every installed package's flows, a disabled
+ *    package's included, the stored rows in every state, drafts included,
+ *    this publish batch's or package install's own flows, and every flow the
+ *    automation engine holds). A name in none of those is a
  *    flow the engine cannot find, so every run of the step fails: `error`.
  *    The set is the whole deployment, never narrowed to the written package's
  *    closure, so a call this rule lets through may still be one the engine's

@@ -5784,12 +5784,20 @@ describe('runtime authoring gate on a subflow call to an unknown flow (#35143)',
     const protocolWith = (
         engineFlows: readonly string[] | undefined,
         registryFlows: readonly string[] = [],
-        options: { listFlows?: () => Promise<unknown>; namesRead?: () => Promise<unknown> } = {},
+        options: {
+            listFlows?: () => Promise<unknown>;
+            namesRead?: () => Promise<unknown>;
+            /** Flows of a DISABLED package: listed only when the read asks for `includeDisabledPackages`, as the registry does. */
+            disabledPackageFlows?: readonly string[];
+        } = {},
     ) => {
         const { engine, rows } = makeStubEngine();
         const objectsOf = engine.registry.listItems;
-        engine.registry.listItems = (type: string) =>
-            type === 'flow' ? registryFlows.map((name) => ({ name })) : objectsOf(type);
+        engine.registry.listItems = (type: string, _packageId?: string, opts?: { includeDisabledPackages?: boolean }) =>
+            type === 'flow'
+                ? [...registryFlows, ...(opts?.includeDisabledPackages === true ? options.disabledPackageFlows ?? [] : [])]
+                    .map((name) => ({ name }))
+                : objectsOf(type);
         // The gate's read of the stored flow names, told apart by its
         // projection: every read of it is recorded, and `namesRead` replaces
         // its answer.
@@ -5833,6 +5841,16 @@ describe('runtime authoring gate on a subflow call to an unknown flow (#35143)',
         expect((await publish(protocol, calling('c', 'draft_child'))).success).toBe(true);
         // …and a flow published earlier is a stored active row.
         expect((await publish(protocol, calling('d', 'a'))).success).toBe(true);
+    });
+
+    it("lets a call through to a disabled package's flow, which the served listing leaves out", async () => {
+        // After a restart neither the stored rows nor the engine hold a disabled
+        // code package's flow; only the registry, read with its disabled packages.
+        const { protocol } = protocolWith(['other'], [], { disabledPackageFlows: ['parked_child'] });
+        expect((await publish(protocol, calling('parent', 'parked_child'))).success).toBe(true);
+        const err = await publish(protocol, calling('other_parent', 'missing_child')).catch((e: any) => e);
+        expect(err.status).toBe(422);
+        expect(err.issues.map((i: { rule: string }) => i.rule)).toContain('flow-subflow-unknown');
     });
 
     it('judges nothing when no automation service states its flows', async () => {

@@ -7182,9 +7182,9 @@ const FLOW_SUBFLOW_UNKNOWN_EXPLANATION: RuleExplanation = {
       'name, the step fails on every run, and every run of the calling flow fails with it.',
     'On the CLI it is a warning: another installed package may ship the called flow, which this stack ' +
       'cannot see. At publish it is an error, judged against every flow the deployment holds: every ' +
-      'installed package\'s flows, the stored flows in every state (a draft counts), the flows published in ' +
-      'the same batch, and the flows the automation engine holds. Save the called flow first, then publish ' +
-      'the one that calls it.',
+      'installed package\'s flows (a disabled package\'s too), the stored flows in every state (a draft ' +
+      'counts), the flows published in the same batch or installed in the same package, and the flows the ' +
+      'automation engine holds. Save the called flow first, then publish the one that calls it.',
   ],
 };
 

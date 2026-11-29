@@ -649,7 +649,7 @@ export async function judgeRuntimeAuthoringRules(
     // flow. A flow with no such call pays no read for it. `undefined` when one
     // source could not be read, and then no call is judged.
     const deploymentFlowNames = singular === 'flow' && flowCallsAnotherFlow(evt.body, evt.name)
-        ? await deploymentFlowNamesOf.call(this, listRegisteredCollection('flow', 'flows'))
+        ? await deploymentFlowNamesOf.call(this, registeredFlowsWithDisabled(this.engine?.registry))
         : undefined;
 
     // [#26188] Is a hierarchy resolver mounted — a host fact of the same kind,
@@ -717,14 +717,37 @@ export async function judgeRuntimeAuthoringRules(
 }
 
 /**
+ * [#35143] Every flow the registry holds, a DISABLED package's included
+ * (`includeDisabledPackages`): the served listing drops a disabled package's
+ * items, and after a restart neither the stored rows nor the engine hold a
+ * disabled code package's flow, so a call to it would read as a call to
+ * nothing. Such a flow is held and not runnable, as a draft is, and it runs
+ * again once its package is enabled. Same singular-then-plural read as the
+ * gate's other registry collections; a registry that cannot list answers none.
+ */
+function registeredFlowsWithDisabled(registry: unknown): unknown[] {
+    const listItems = (registry as { listItems?: (type: string, packageId?: string, options?: { includeDisabledPackages?: boolean }) => unknown[] } | undefined)?.listItems;
+    if (typeof listItems !== 'function') return [];
+    try {
+        const list = (type: string): unknown[] => [...listItems.call(registry, type, undefined, { includeDisabledPackages: true })];
+        const items = list('flow');
+        return items.length > 0 ? items : list('flows');
+    } catch {
+        return [];
+    }
+}
+
+/**
  * [#35143] The names of every flow this deployment holds, the universe the
  * publish gate judges a `subflow` / `map` node's `config.flowName` against
  * (`validateFlowSubflowTargets`): the registry's flows (`registered`, every
- * installed package's, a disabled package's included), the stored flow rows
- * of EVERY state (a draft counts, so two new flows that call each other can be
- * published one at a time), and every flow the automation engine holds (a flow
- * registered straight into the engine has no metadata row). The batch's own
- * flow drafts are added by the gate ({@link evaluateRuntimeAuthoringGate}).
+ * installed package's, a disabled package's included:
+ * {@link registeredFlowsWithDisabled}), the stored flow rows of EVERY state (a
+ * draft counts, so two new flows that call each other can be published one at
+ * a time), and every flow the automation engine holds (a flow registered
+ * straight into the engine has no metadata row). The flows of the write's
+ * publish batch or package install (`pending.flows`) are added by the gate
+ * ({@link evaluateRuntimeAuthoringGate}).
  *
  * Union only: every source can only make more names resolvable, never fewer.
  * `undefined`, and so no judgement, when the host cannot state one of the

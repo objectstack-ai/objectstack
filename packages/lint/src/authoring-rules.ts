@@ -524,8 +524,9 @@ export interface AuthoringRuleContext {
   flowNodeTypeVocabulary?: ReadonlySet<string>;
   /**
    * The names of every flow the deployment holds: every installed package's
-   * flows, the stored flow rows in every state (drafts included), the flows
-   * the written item's publish batch carries, and every flow the automation
+   * flows (a disabled package's included), the stored flow rows in every
+   * state (drafts included), the flows the written item's publish batch or
+   * package install carries, and every flow the automation
    * engine holds. Set only by the runtime publish gate, and only when its host
    * could read all of them; ABSENT on the three CLI commands, whose stack is
    * one app. Read by `validateFlowSubflowTargets` only: present and non-empty,
