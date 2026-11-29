@@ -15,7 +15,8 @@
  *   framework-owned, app-independent page for this user (see below).
  */
 
-import { studioHomePath, studioItemPath, studioMetadataItemAddress } from '../views/studio-design/studioAddress.js';
+import { studioItemPath, studioMetadataItemAddress } from '../views/studio-design/studioAddress.js';
+import { studioPackageOverviewPath } from '../views/studio-design/studioOverviewAddress.js';
 
 /**
  * The minimal app shape THESE ROUTE HELPERS read.
@@ -243,8 +244,8 @@ export function isApprovalsInboxLink(actionUrl: string | null | undefined): bool
 
 /**
  * App → Studio reverse bridge (ADR-0080). Resolves a running app to its owning
- * package's design surface (`/studio/:packageId/data`), or `null` when there is
- * nothing to open:
+ * package's 概览 Overview (`/studio/:packageId/overview`, where every door into
+ * a package lands, objectstack#38392), or `null` when there is nothing to open:
  * - the viewer is not a workspace admin (designing mutates shared package
  *   metadata, so the entry point is admin-only — mirrors the runtime editors);
  * - the app has no owning package (runtime/DB apps), or its container is the
@@ -262,7 +263,7 @@ export function appStudioDesignPath(
   if (!isWorkspaceAdmin) return null;
   const packageId = studioPackageId(app);
   if (!packageId) return null;
-  return studioHomePath(packageId);
+  return studioPackageOverviewPath(packageId);
 }
 
 /**
@@ -322,8 +323,8 @@ const INTERFACE_SURFACE_ROUTE_TYPES = new Set(['dashboard', 'page', 'report']);
  * Console `/apps/:pkg/<type>` route types that are NOT object records — the
  * interface surfaces (handled above) plus the `system` settings area. Any other
  * route type IS the object name (see `AppHeader`'s breadcrumb switch: the
- * `else if (routeType)` branch treats it as an object), so it deep-links the
- * Data pillar to that object.
+ * `else if (routeType)` branch treats it as an object), so it deep-links that
+ * object's designer ({@link appStudioObjectPath}).
  */
 const NON_OBJECT_ROUTE_TYPES = new Set([...INTERFACE_SURFACE_ROUTE_TYPES, 'system']);
 
@@ -333,9 +334,9 @@ const NON_OBJECT_ROUTE_TYPES = new Set([...INTERFACE_SURFACE_ROUTE_TYPES, 'syste
  * {@link INTERFACE_SURFACE_ROUTE_TYPES}), deep-link straight to THAT item in
  * Studio's "All metadata" area via {@link appStudioSurfacePath}. When it names an
  * object record page (the route type IS the object name), deep-link that object
- * in the Data pillar via {@link appStudioObjectPath}. Otherwise (bare app root,
+ * in its designer via {@link appStudioObjectPath}. Otherwise (bare app root,
  * a `system` route, or an interface list route with no surface name) fall back
- * to the package's generic Data tab via {@link appStudioDesignPath}. Returns
+ * to the package's 概览 Overview via {@link appStudioDesignPath}. Returns
  * null when the bridge should not render (non-admin / no owning package).
  * Centralizes the route-type → surface-type mapping so `AppHeader` stays
  * declarative and the decision is unit-tested here.

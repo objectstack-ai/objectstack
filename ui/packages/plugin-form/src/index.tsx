@@ -86,7 +86,7 @@ export type {
   BodyTableSnapshot,
   BodyTableRowError,
 } from './RecordBodyTableEditor';
-export { deriveDetail, deriveColumns, deriveFormFields, findRelationshipField, resolveInlineMode } from './deriveMasterDetail';
+export { childLinesOpenUnderParentHandLock, deriveDetail, deriveColumns, deriveFormFields, findRelationshipField, resolveInlineMode } from './deriveMasterDetail';
 export type { DerivedDetail, InlineMode, ChildObjectSchemaLike } from './deriveMasterDetail';
 
 /**

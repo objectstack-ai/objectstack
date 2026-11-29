@@ -132,7 +132,14 @@ export default defineStack({
   },
 ];
 
-/** The zero-warning control — see the test that uses it. */
+/**
+ * The zero-warning control — see the test that uses it.
+ *
+ * The app opens its object from navigation and the object declares a list
+ * view: without the entry the app-shell rules raise `app-navigation-empty` and
+ * `object-unreachable-from-navigation`, and with the entry but no view they
+ * raise `object-without-view`.
+ */
 const CLEAN_SOURCE = `
 import { defineStack } from '@objectstack/spec';
 
@@ -143,8 +150,13 @@ export default defineStack({
     label: 'Ticket',
     sharingModel: 'private',
     fields: { title: { type: 'text', label: 'Title' } },
+    listViews: { all: { type: 'grid', columns: ['title'] } },
   }],
-  apps: [{ name: 'clean_app', label: 'Clean App' }],
+  apps: [{
+    name: 'clean_app',
+    label: 'Clean App',
+    navigation: [{ id: 'nav_ticket', type: 'object', label: 'Tickets', objectName: 'clean_ticket' }],
+  }],
 }, { strict: false });
 `;
 

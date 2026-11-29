@@ -63,14 +63,13 @@ const OBJECT_SCHEMA = {
   },
 };
 
-/** Wrap a section's fields in the `/meta/view/:name` envelope this route reads. */
-function viewEnvelope(fields: unknown[]) {
+/** Wrap a section's fields in the `/meta/form/:name` item this route reads. */
+function formItem(fields: unknown[]) {
   return {
     name: 'showcase_task.intake',
     object: 'showcase_task',
-    viewKind: 'form',
     label: 'Task intake',
-    config: { type: 'simple', sections: [{ label: 'Task', fields }] },
+    ...{ type: 'simple', sections: [{ label: 'Task', fields }] },
   };
 }
 
@@ -96,7 +95,7 @@ function renderForm(fields: unknown[]) {
   vi.stubGlobal(
     'fetch',
     stubFetch([
-      { match: '/meta/view/', body: viewEnvelope(fields) },
+      { match: '/meta/form/', body: formItem(fields) },
       { match: '/meta/object/', body: OBJECT_SCHEMA },
     ]),
   );

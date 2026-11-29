@@ -41,6 +41,17 @@
  * (`protocol-meta-list-reads.ts`, `isAggregatedViewContainer`). So the
  * type-change half reads `config` and the item's own root, and nothing else.
  *
+ * The `form` listing (ADR-0159) serves the authored `form` items and, marked
+ * by `PROJECTED_FORM_SOURCE_KEY`, the forms it projects out of old-shape
+ * `view` rows. A projected form is the `view` listing's item already, named
+ * there, so only the authored items are read. The form-layout judge walks
+ * `views[]` alone, so each authored form is put before the judges in the
+ * stored form view item shape that judge reads (`{ name, object, viewKind:
+ * 'form', config }`, the shape Studio saves through `PUT /meta/view`), and a
+ * finding on it is named as the `form` it is, at its own path. The form also
+ * stays in `forms[]`, so a judge that comes to read `forms[]` itself names the
+ * same positions, and the two are one entry.
+ *
  * ## How it reaches the judges
  *
  * The three judges live only on `@objectstack/lint`'s ROOT entry, and this
@@ -55,7 +66,7 @@
 
 import type { FieldStillShownBy } from '@objectstack/spec/api';
 import { filterOperatorFieldTypeFit } from '@objectstack/spec/data';
-import { isViewFilterOrGroup } from '@objectstack/spec/ui';
+import { PROJECTED_FORM_SOURCE_KEY, isViewFilterOrGroup } from '@objectstack/spec/ui';
 
 /** One destructive-change finding as `detectDestructiveObjectChanges` produces it. */
 export interface DestructiveFinding {
@@ -82,6 +93,7 @@ const COLLECTIONS = [
     ['pages', 'page'],
     ['flows', 'flow'],
     ['reports', 'report'],
+    ['forms', 'form'],
 ] as const;
 
 type Collection = (typeof COLLECTIONS)[number][0];
@@ -114,8 +126,10 @@ export async function withStillShownBy(
     let stack: Stack;
     try {
         const lists = await Promise.all(wanted.map(([, type]) => listServed(type)));
-        stack = { objects: [], views: [], datasets: [], dashboards: [], pages: [], flows: [], reports: [] };
+        stack = { objects: [], views: [], datasets: [], dashboards: [], pages: [], flows: [], reports: [], forms: [] };
         wanted.forEach(([collection], i) => { stack[collection] = lists[i] ?? []; });
+        // A projected form is the `view` listing's item, named there.
+        stack.forms = stack.forms.filter((form) => isRecord(form) && !(PROJECTED_FORM_SOURCE_KEY in form));
     } catch (error) {
         // Not computed, said once: the refusal itself stands unchanged.
         console.warn(
@@ -220,7 +234,23 @@ function removalSurfaces(
     const withAll: AnyRec = { ...nextBody, name: str(nextBody.name) ?? objectName, fields: restored };
 
     const others = stack.objects.filter((o) => !(isRecord(o) && o.name === objectName));
-    const at = (objectBody: AnyRec): Stack => ({ ...stack, objects: [...others, objectBody] });
+    // Each authored form, as the form view item the form-layout judge reads,
+    // after the served views; `formOf` maps its position back to the form.
+    const formOf = new Map<unknown, string>();
+    const formViews: AnyRec[] = [];
+    for (const form of stack.forms) {
+        const name = isRecord(form) ? str(form.name) : undefined;
+        if (!isRecord(form) || !name) continue;
+        const { name: _name, object, ...config } = form;
+        const judged: AnyRec = { name, object, viewKind: 'form', config };
+        formOf.set(judged, name);
+        formViews.push(judged);
+    }
+    const at = (objectBody: AnyRec): Stack => ({
+        ...stack,
+        objects: [...others, objectBody],
+        views: [...stack.views, ...formViews],
+    });
     const baselineStack = at(withAll);
     const baseline = judge(judges, baselineStack);
     if (!baseline) return answers;
@@ -230,13 +260,17 @@ function removalSurfaces(
         const { [field]: _gone, ...rest } = restored;
         const findings = judge(judges, at({ ...withAll, fields: rest }));
         if (!findings) continue;
-        answers.set(field, surfacesOf(baselineStack, findings.filter((f) => !seen.has(findingKey(f)))));
+        answers.set(field, surfacesOf(baselineStack, findings.filter((f) => !seen.has(findingKey(f))), formOf));
     }
     return answers;
 }
 
-/** The added findings, grouped by the item they sit in, plus the widgets that show the field through a dataset. */
-function surfacesOf(stack: Stack, added: readonly Finding[]): FieldStillShownBy[] {
+/**
+ * The added findings, grouped by the item they sit in, plus the widgets that
+ * show the field through a dataset. A finding on a form view item `formOf`
+ * names is the authored `form` it was made from, at the form's own path.
+ */
+function surfacesOf(stack: Stack, added: readonly Finding[], formOf: ReadonlyMap<unknown, string>): FieldStillShownBy[] {
     const byItem = new Map<string, FieldStillShownBy>();
     const add = (type: string, name: string, where: string, via?: string): void => {
         const id = `${type}:${name}:${via ?? ''}`;
@@ -251,6 +285,11 @@ function surfacesOf(stack: Stack, added: readonly Finding[]): FieldStillShownBy[
         if (!match) continue;
         const [, collection, index, rest] = match;
         const item = stack[collection as Collection][Number(index)];
+        const form = formOf.get(item);
+        if (form !== undefined) {
+            add('form', form, rest.replace(/^config\.?/, '').replace(/\.field$/, '') || '(root)');
+            continue;
+        }
         const name = isRecord(item) ? str(item.name) : undefined;
         if (!isRecord(item) || !name) continue;
         add(TYPE_OF[collection], name, rest.replace(/\.field$/, '') || '(root)');

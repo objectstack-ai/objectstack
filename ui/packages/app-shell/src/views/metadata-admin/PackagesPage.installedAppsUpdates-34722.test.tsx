@@ -675,7 +675,7 @@ describe('Setup → Packages: the administration face (objectstack#36834)', () =
     // are authoring: not on this face, though the package has a draft.
     expect(within(sheet).queryByText(row('engine.packages.detail.pendingChanges'))).toBeNull();
     expect(within(sheet).queryByText(row('engine.packages.detail.browseMetadata'))).toBeNull();
-    expect(within(sheet).getByTestId('pkg-detail-open-in-studio')).toHaveAttribute('href', '/studio/app.b2r4/data');
+    expect(within(sheet).getByTestId('pkg-detail-open-in-studio')).toHaveAttribute('href', '/studio/app.b2r4/overview');
   });
 
   it('CONTROL: the same package on the development surface keeps every authoring action', async () => {
@@ -737,7 +737,7 @@ describe('Setup → Packages: the administration face (objectstack#36834)', () =
     fireEvent.click(screen.getByRole('button', { name: row('engine.packages.new') }));
     fireEvent.click(await screen.findByTestId('stub-create-save'));
 
-    expect(await screen.findByTestId('where')).toHaveTextContent('/studio/app.fresh/data');
+    expect(await screen.findByTestId('where')).toHaveTextContent('/studio/app.fresh/overview');
   });
 
   it('CONTROL: New Package on the development surface stays on the list', async () => {
@@ -786,7 +786,7 @@ describe('Setup → Packages: the new-package deep link (objectstack#36908)', ()
 
     // The create lands in Studio on the new package, as New Package does.
     fireEvent.click(screen.getByTestId('stub-create-save'));
-    expect(await screen.findByTestId('where')).toHaveTextContent('/studio/app.fresh/data');
+    expect(await screen.findByTestId('where')).toHaveTextContent('/studio/app.fresh/overview');
   });
 
   it('CONTROL: the face without the param opens no dialog', async () => {
@@ -821,7 +821,7 @@ describe('Setup → Packages: New Package offers 「同时创建应用」 (objec
     const save = await screen.findByTestId('stub-create-save');
     expect(save).toHaveAttribute('data-new-app', 'step');
     fireEvent.click(save);
-    expect(await screen.findByTestId('where')).toHaveTextContent('/studio/app.fresh/data');
+    expect(await screen.findByTestId('where')).toHaveTextContent('/studio/app.fresh/overview');
   });
 
   it('the `?new=package` door opens the dialog with the app step', async () => {
@@ -882,7 +882,7 @@ describe('Setup → Packages: a read-only base’s customizations in its detail 
     await waitFor(() =>
       expect(within(section).getByTestId('pkg-detail-customizations-summary')).toHaveTextContent('0 customized, 1 rearranged, 0 switched off'),
     );
-    expect(within(section).getByTestId('pkg-detail-customize')).toHaveAttribute('href', '/studio/com.acme.code/data');
+    expect(within(section).getByTestId('pkg-detail-customize')).toHaveAttribute('href', '/studio/com.acme.code/overview');
   });
 
   it('an authored package’s detail draws no customizations section: it is changed in place', async () => {
