@@ -324,22 +324,23 @@ export const supportKb: KnowledgeSource = KnowledgeSourceSchema.parse({
 
 **Splitting (`split`).** The knowledge service cuts each document into passages
 for a store declaring `capabilities.chunks`; any other store receives whole
-documents. `split: { strategy, maxChars?, minChars? }` — `strategy` is required
-once `split` is written; an omitted `split` means `recursive`:
+documents. `split: { strategy, maxChars?, minChars? }` — `strategy` is
+required; an omitted `split` means `recursive`:
 
 - `recursive`: cuts at blank lines, then line breaks, then sentence ends. For
   prose.
 - `markdown`: one section per heading, each passage embedded with its heading
-  path. For documents with headings.
+  path. A section that fits `maxChars` with that path is one passage; one that
+  does not is cut as `recursive` cuts.
 - `whole`: one passage per document. For short records only: a document over
-  the embedder's input budget is removed from the index and reported, never
-  truncated.
+  the embedder's input budget is removed from the index and reported.
 
 `maxChars`, the longest passage in characters (`whole` ignores it), overrides
 the **Target chunk size** setting (`knowledge.chunk_target`, else 800); the
 embedder's input limit can lower it. Adjacent pieces shorter than `minChars`
-(default 200) are merged. Changing `split` re-splits a document only when it
-next changes.
+(default 200) are merged in `recursive` text and in a `markdown` section that
+does not fit; a section that fits stays whole whatever `minChars` is. Changing
+`split` re-splits a document only when it next changes.
 
 Retired and refused: the `knowledge.chunk_overlap` setting (`400 UNKNOWN_KEY`;
 passages never overlap) and `KnowledgeChunk.metadata` (parse error; a passage
