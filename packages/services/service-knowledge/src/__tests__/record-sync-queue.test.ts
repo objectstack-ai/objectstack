@@ -43,7 +43,7 @@ import { ObjectKernel } from '@objectstack/core';
 import type { Plugin, PluginContext } from '@objectstack/core';
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
-import { QueueServicePlugin, type DbQueueAdapter } from '@objectstack/service-queue';
+import { QueueServicePlugin, DbQueueAdapter } from '@objectstack/service-queue';
 import { SysRecycleBin } from '@objectstack/platform-objects';
 import type {
   IKnowledgeAdapter,
@@ -629,4 +629,112 @@ describe('record sync without a durable queue, and the switches', () => {
     const stored = (await t.queueRows()).find((r) => JSON.parse(String(r.payload_json)).recordId === 'y');
     expect(stored?.status).toBe('pending');
   });
+});
+
+/**
+ * [#38413] The record sync over a queue that consumes in batches
+ * (`IQueueService.subscribeBatch`, the database adapter): each batch is one
+ * re-read, one `upsert` and one `delete`; a record that cannot be synced
+ * fails alone; deletes and rows outside `where` leave the index as the
+ * per-message path leaves it.
+ */
+describe('record sync through the queue — batches (#38413)', () => {
+  /** Insert `n` rows with the worker stopped, so their messages wait together; every tenth is a draft (outside `where`). */
+  async function backlog(t: Awaited<ReturnType<typeof boot>>, n: number, body = (i: number) => `Body of clause ${i}`): Promise<Row[]> {
+    await t.queue.stop();
+    const rows: Row[] = [];
+    for (let i = 0; i < n; i++) {
+      rows.push(await t.insert({ title: `Clause ${i}`, body: body(i), status: i % 10 === 9 ? 'draft' : 'published' }));
+    }
+    await vi.waitFor(async () => expect(await t.queueRows()).toHaveLength(n), { timeout: 10_000, interval: 20 });
+    return rows;
+  }
+
+  it('1,000 record syncs of one source cost batches of embedder calls and adapter writes, and the index equals a rebuild', async () => {
+    const t = await boot();
+    expect(t.logger.info.mock.calls.map((c) => String(c[0])).some((l) => l.includes('in batches of up to 100 messages'))).toBe(true);
+    await backlog(t, 1_000);
+    t.queue.start();
+    await vi.waitFor(async () => {
+      const open = (await t.queueRows()).filter((r) => r.status !== 'completed');
+      if (open.length > 0) throw new Error(`${open.length} record-sync message(s) not completed`);
+    }, { timeout: 20_000, interval: 20 });
+
+    const upserts = vi.mocked(t.adapter.upsert).mock.calls.length;
+    const deletes = vi.mocked(t.adapter.delete).mock.calls.length;
+    // 1,000 messages in batches of 100: one upsert and one delete per batch.
+    expect(upserts).toBeLessThanOrEqual(10);
+    expect(deletes).toBeLessThanOrEqual(10);
+    // Each published row's document embedded once; the 100 drafts embedded never.
+    expect(t.embedCalls).toHaveLength(900);
+    expect(t.docs.size).toBe(900);
+
+    const synced = new Map([...t.docs].map(([id, doc]) => [id, { content: doc.content, docHash: doc.docHash }]));
+    t.docs.clear();
+    const rebuilt = await t.service.reindexSource('kb');
+    expect(rebuilt).toMatchObject({ ok: true, indexed: 900 });
+    expect(new Map([...t.docs].map(([id, doc]) => [id, { content: doc.content, docHash: doc.docHash }]))).toEqual(synced);
+  }, 60_000);
+
+  it('a poisoned record in a batch dead-letters alone; its neighbours are indexed', async () => {
+    const t = await boot();
+    const write = t.adapter.upsert.getMockImplementation()!;
+    vi.mocked(t.adapter.upsert).mockImplementation(async (batch, ctx) => {
+      if (batch.some((doc) => doc.content.includes('POISON'))) throw new Error('the embedding provider refused one input');
+      return write(batch, ctx);
+    });
+    const rows = await backlog(t, 8, (i) => (i === 3 ? 'POISON clause' : `Body of clause ${i}`));
+    t.queue.start();
+    await t.drained(8);
+
+    const failed = await t.queue.listFailed(KNOWLEDGE_RECORD_SYNC_QUEUE);
+    expect(failed.map((m) => (m.data as { recordId: string }).recordId)).toEqual([String(rows[3]!.id)]);
+    expect(failed[0]!.attempts).toBe(FAST_RETRY.maxAttempts);
+    const published = rows.filter((_, i) => i !== 3 && i % 10 !== 9).map((r) => `kb:${String(r.id)}`).sort();
+    expect([...t.docs.keys()].sort()).toEqual(published);
+    const statuses = (await t.queueRows()).map((r) => r.status);
+    expect(statuses.filter((s) => s === 'completed')).toHaveLength(7);
+    expect(t.logger.error.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('is now a dead letter'))).toHaveLength(1);
+  }, 30_000);
+
+  /** Deletes, a row moved out of `where`, an edit, a new draft and a new row, all in one batch: the index's contents after. */
+  async function mixedBatch(t: Awaited<ReturnType<typeof boot>>): Promise<string[]> {
+    const [a, b, c] = [
+      await t.insert({ title: 'Leave policy', body: 'Twenty days of paid leave', status: 'published' }),
+      await t.insert({ title: 'Travel policy', body: 'Economy class under six hours', status: 'published' }),
+      await t.insert({ title: 'Expense policy', body: 'Receipts within thirty days', status: 'published' }),
+      await t.insert({ title: 'Remote policy', body: 'Two days a week at home', status: 'published' }),
+    ];
+    await t.drained(4);
+    await t.queue.stop();
+    await t.remove(a!.id);
+    await t.update(b!.id, { status: 'draft' });
+    await t.update(c!.id, { body: 'Receipts within sixty days' });
+    await t.insert({ title: 'Draft policy', body: 'Not yet', status: 'draft' });
+    await t.insert({ title: 'Parking policy', body: 'First come first served', status: 'published' });
+    await vi.waitFor(async () => expect(await t.queueRows()).toHaveLength(9), { timeout: 3000, interval: 10 });
+    t.queue.start();
+    await t.drained(9);
+    return [...t.docs.values()].map((doc) => doc.content).sort();
+  }
+
+  it('deletes and rows outside where in a batch leave the index exactly as the per-message path leaves it', async () => {
+    const batched = await mixedBatch(await boot());
+    expect(batched).toHaveLength(3);
+    expect(batched.some((content) => content.includes('sixty days'))).toBe(true);
+    expect(batched.some((content) => content.includes('paid leave') || content.includes('Economy class') || content.includes('Not yet'))).toBe(false);
+
+    // The same writes over a queue without subscribeBatch: the per-message fallback.
+    const own = Object.getOwnPropertyDescriptor(DbQueueAdapter.prototype, 'subscribeBatch')!;
+    Object.defineProperty(DbQueueAdapter.prototype, 'subscribeBatch', { value: undefined, configurable: true, writable: true });
+    let perMessage: string[];
+    try {
+      const t = await boot();
+      expect(t.logger.info.mock.calls.map((c) => String(c[0])).some((l) => l.includes('one message at a time'))).toBe(true);
+      perMessage = await mixedBatch(t);
+    } finally {
+      Object.defineProperty(DbQueueAdapter.prototype, 'subscribeBatch', own);
+    }
+    expect(batched).toEqual(perMessage);
+  }, 30_000);
 });

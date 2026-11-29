@@ -46,7 +46,7 @@ type Row = Record<string, unknown>;
 
 const SYSTEM = { executionContext: { positions: [], permissions: [], systemPermissions: [], isSystem: true } };
 
-/** Rows of one object; `find` applies scalar equality, `$and` and `id: { $gt }`, ordered by id. */
+/** Rows of one object; `find` applies scalar equality, `$and`, `id: { $gt }` and `id: { $in }`, ordered by id. */
 function makeEngine(initial: Row[]) {
   const rows = new Map<string, Row>(initial.map((r) => [String(r.id), { ...r }]));
   const matches = (row: Row, where: Record<string, unknown> | undefined): boolean => {
@@ -57,6 +57,11 @@ function makeEngine(initial: Row[]) {
         continue;
       }
       if (value !== null && typeof value === 'object') {
+        const among = (value as { $in?: unknown[] }).$in;
+        if (among !== undefined) {
+          if (!among.includes(row[key])) return false;
+          continue;
+        }
         const gt = (value as { $gt?: unknown }).$gt;
         if (gt === undefined) throw new Error(`engine double: condition on '${key}' is not implemented`);
         if (!(String(row[key]) > String(gt))) return false;
@@ -912,5 +917,77 @@ describe('KnowledgeServicePlugin — the reconcile job and the predicate-write r
       expect(said).toHaveLength(1);
       expect(said[0]).toContain('cannot be repaired from the event stream');
     });
+  });
+});
+
+/**
+ * [#38413] Ask 2 of the record-sync batch: at or above the backlog threshold
+ * a source whose messages fill a run of the batch is not chased — one
+ * reconcile of it runs, and the messages it covers complete without a read.
+ */
+describe('processRecordSyncBatch — a backlog asks one reconcile instead of chasing (#38413)', () => {
+  const many = Array.from({ length: 60 }, (_, i) => ({
+    id: `r${String(i).padStart(3, '0')}`,
+    title: `Clause ${i}`,
+    body: `Body of clause ${i}`,
+  }));
+  const queueView = (pending: number) => ({
+    getQueueSize: async () => pending,
+    listFailed: async () => [],
+    purgeFailed: async () => undefined,
+  });
+  const messages = (publishedAt: number) =>
+    many.map((row) => ({ data: { source: 'kb', object: 'kb_article', recordId: row.id, reason: 'event' }, publishedAt }));
+  const batchReads = (find: ReturnType<typeof makeEngine>['find']) =>
+    find.mock.calls.filter(([, query]) => JSON.stringify(query?.where ?? {}).includes('$in')).length;
+
+  it('over the threshold: one reconcile walks the source, and the messages published before it complete as covered, with no re-read', async () => {
+    const db = makeEngine(many);
+    const { adapter, calls, docs } = makeAdapter();
+    const { service, logger } = makeService(db.engine, adapter);
+    service.registerSource(source());
+    service.useRecordSyncQueue(queueView(6_000));
+
+    const results = await service.processRecordSyncBatch(messages(Date.now() - 60_000));
+    expect(results).toHaveLength(60);
+    expect(results.every((r) => r.ok && r.outcome === 'covered')).toBe(true);
+    expect(service.buildRecord('kb')).toMatchObject({ trigger: 'reconcile', status: 'done' });
+    expect(calls.completeBuild).toBe(1);
+    expect(batchReads(db.find)).toBe(0);
+    expect(docs.size).toBe(60);
+    expect(logger.info.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('replaces chasing them'))).toHaveLength(1);
+
+    // A message published after the reconcile began is not covered: it is synced.
+    const late = await service.processRecordSyncBatch([{ ...messages(Date.now() + 60_000)[0]! }]);
+    expect(late).toEqual([{ ok: true, outcome: 'synced' }]);
+  });
+
+  it('under the threshold: the batch is synced in one re-read and one upsert, and no reconcile runs', async () => {
+    const db = makeEngine(many);
+    const { adapter, calls, docs } = makeAdapter();
+    const upserts = vi.spyOn(adapter, 'upsert');
+    const { service } = makeService(db.engine, adapter);
+    service.registerSource(source());
+    service.useRecordSyncQueue(queueView(4_999));
+
+    const results = await service.processRecordSyncBatch(messages(Date.now() - 60_000));
+    expect(results.every((r) => r.ok && r.outcome === 'synced')).toBe(true);
+    expect(calls.completeBuild).toBe(0);
+    expect(batchReads(db.find)).toBe(1);
+    expect(upserts).toHaveBeenCalledTimes(1);
+    expect(docs.size).toBe(60);
+  });
+
+  it('a source whose store lists no documents is synced, not reconciled, even over the threshold', async () => {
+    const db = makeEngine(many);
+    const { adapter, calls, docs } = makeAdapter({ omit: ['listDocuments'] });
+    const { service } = makeService(db.engine, adapter);
+    service.registerSource(source());
+    service.useRecordSyncQueue(queueView(6_000));
+
+    const results = await service.processRecordSyncBatch(messages(Date.now() - 60_000));
+    expect(results.every((r) => r.ok && r.outcome === 'synced')).toBe(true);
+    expect(calls.completeBuild).toBe(0);
+    expect(docs.size).toBe(60);
   });
 });
