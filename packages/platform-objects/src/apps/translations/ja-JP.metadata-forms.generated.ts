@@ -3576,7 +3576,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "source.split.minChars": {
         label: "最短パッセージ",
-        helpText: "文字数。戦略が必要です。この長さより短い隣接する断片は、この長さまで結合されます（既定 200）。再帰と Markdown のみ。"
+        helpText: "文字数。戦略が必要です。この長さより短い隣接する断片は、この長さまで結合されます（既定 200）。再帰と Markdown のみ。Markdown では収まるセクションは 1 パッセージになるため、結合されるのは収まらないセクションの断片だけです。"
       },
       refresh: {
         label: "更新",

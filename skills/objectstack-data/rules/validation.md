@@ -199,25 +199,6 @@ single rule applied when it doesn't. There is no `validations: []` array —
 compose multiple checks as multiple top-level rules or nested conditionals.
 
 ```typescript
-validations: [
-  {
-    name: 'enterprise_requires_manager',
-    type: 'conditional',
-    when: P`record.type == 'enterprise'`,
-    message: 'Enterprise account validation',
-    then: {
-      name: 'manager_required',
-      type: 'script',
-      condition: P`isBlank(record.account_manager)`,
-      message: 'Enterprise accounts must have an account manager',
-    },
-  },
-]
-```
-
-With an `otherwise` branch:
-
-```typescript
 {
   name: 'payment_validation',
   type: 'conditional',
@@ -364,13 +345,8 @@ export const Invoice = ObjectSchema.create({
 
 - `showOnCreate: false` keeps a field off every create surface; edit, the
   record page and lists keep it. Refused beside `required: true`.
-- Use `readonlyWhen` for state-locked fields; the ObjectQL write path ignores
-  incoming changes when the predicate is `TRUE` (for everyone; per permission
-  set → field permission `when`, rules/security.md).
-- **`readonly: true` governs the end-user surface, not trusted system writers.**
-  A stripped write (REST/UI, and any `runAs:'user'` flow) reports success.
-  Imports and migrations are system-context writes too. Keep the field `readonly` when automation maintains it; the flow
-  side: [objectstack-automation → Failure routing & `runAs`](../../objectstack-automation/SKILL.md#failure-routing--runas).
+- `readonly`, `readonlyWhen` and the console-only lock:
+  [Locking a Field](#locking-a-field).
 - Use `requiredWhen` for conditional requiredness; the ObjectQL validator
   enforces it on submit. The removed `conditionalRequired` alias is a parse
   error.
@@ -390,3 +366,56 @@ or `requiredWhen` refuses the write naming it, an option `visibleWhen` only a
 write picking the option (forms still offer it); a `readonlyWhen` field stays
 editable and the save succeeds without its change (logged); a formula reads
 `null` (logged).
+
+## Locking a Field
+
+Two questions pick the key: who is kept out, and when.
+
+| | Every write | Only a person at the console |
+|:--|:--|:--|
+| Always | `readonly: true` (system writes pass) | `uiReadonly: true` |
+| While a `record.*` predicate is TRUE | `readonlyWhen` | `uiReadonlyWhen` |
+
+<!-- os:check -->
+```typescript
+import { P } from '@objectstack/spec';
+import { ObjectSchema, Field } from '@objectstack/spec/data';
+
+export const SalesOrder = ObjectSchema.create({
+  name: 'sales_order',
+  sharingModel: 'public_read_write',
+  uiReadonlyWhen: P`record.status != 'draft'`, // once confirmed, only actions change the order
+  fields: {
+    status: Field.select({ // moved by the Confirm action, never typed
+      options: [{ label: 'Draft', value: 'draft' }, { label: 'Confirmed', value: 'confirmed' }],
+      defaultValue: 'draft',
+      uiReadonly: true,
+    }),
+    order_number: Field.text({ readonlyWhen: P`true` }), // set on create, then fixed
+    notes: Field.textarea({ uiReadonlyWhen: P`false` }), // editable on a confirmed order too
+  },
+});
+```
+
+- **Left column, the server lock: the value is dropped, the write is not
+  refused.** REST, the UI, an import, a declarative action and a
+  `runAs:'user'` flow answer success without the change
+  (`X-ObjectStack-Dropped-Fields` names the field). `readonly: true` lets a
+  system writer through (a seed, a migration, a system hook, a
+  `runAs:'system'` flow:
+  [objectstack-automation → Failure routing & `runAs`](../../objectstack-automation/SKILL.md#failure-routing--runas)),
+  so keep it on a field automation maintains. `readonlyWhen` holds for
+  everyone (per permission set: a field permission `when`,
+  [Security](./security.md)) and is not judged on a create.
+- **Right column, the hand lock: forms, inline edit, grid cells and board or
+  calendar drags do not offer the field, and every write still lands**,
+  judged by the validations (a `state_machine` on `status`). Under `readonly`
+  a declarative Confirm's write would be dropped. Not security: whoever may
+  edit the record can write the field through the API.
+- A console create leaves a `uiReadonly` field out: the record takes its
+  `defaultValue`, and a `required` field without one fails the create.
+- On the **object**, `uiReadonlyWhen` locks every field of an existing record.
+  A field's own `uiReadonly: true` or `uiReadonlyWhen` replaces it;
+  `uiReadonly: false` does not.
+- `uiReadonly` beside `readonly: true` is refused. Only read-only has a `ui`
+  twin: there is no `uiVisibleWhen`.
