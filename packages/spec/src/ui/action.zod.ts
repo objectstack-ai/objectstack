@@ -886,13 +886,21 @@ const RECORD_IS_NO_QUICK_ACTIONS_LOCATION =
 // The retired words, answered for a BAR. The shared prescriptions above are
 // written for an action and offer `record` (an action on the record page AND
 // each list row), which a bar refuses; a bar is told the one place to write.
-const QUICK_ACTIONS_BAR_PLACES_TAIL =
+const QUICK_ACTIONS_BAR_PLACES =
   ' A `record:quick_actions` bar names the one place it draws: `record_page` (its default), `record_row`, '
-  + '`record_related`, `record_section` or `list`. '
+  + '`record_related`, `record_section` or `list`.';
+// The house migrate sentence (`shared/retired-key.ts`), true only where a
+// conversion covers the word: protocol 19's `action-locations-acted-on`
+// rewrites a bar's `list_toolbar` / `list_item` / `record_header` and reports
+// `record_more` as a TODO. No conversion ever covered a bar's own
+// `global_nav` (the protocol-17 step stripped it from `action.locations`
+// only), so that row carries no migrate sentence.
+const QUICK_ACTIONS_BAR_PLACES_TAIL =
+  QUICK_ACTIONS_BAR_PLACES + ' '
   + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 const QUICK_ACTIONS_BAR_RETIRED: Readonly<Record<string, string>> = {
   global_nav: '`global_nav` was removed from the action locations in @objectstack/spec 17: no surface ever drew it.'
-    + QUICK_ACTIONS_BAR_PLACES_TAIL,
+    + QUICK_ACTIONS_BAR_PLACES,
   list_toolbar: '`list_toolbar` became `list` in @objectstack/spec 19: a bar on the list page toolbar writes '
     + '`location: \'list\'`.' + QUICK_ACTIONS_BAR_PLACES_TAIL,
   list_item: '`list_item` became `record_row` in @objectstack/spec 19: a bar on each list row writes '

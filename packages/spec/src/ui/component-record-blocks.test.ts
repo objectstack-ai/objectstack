@@ -221,8 +221,9 @@ describe('ComponentPropsMap["record:quick_actions"]', () => {
   it('vets `location` against the shared action-location vocabulary — one vocabulary, not a restatement', () => {
     expect(RecordQuickActionsProps.parse({ location: 'record_related' }).location).toBe('record_related');
     expect(RecordQuickActionsProps.safeParse({ location: 'toolbar' }).success).toBe(false);
-    // The retired location keeps its retirement prescription — proof the row
-    // rides the shared enum rather than a copy of its values.
+    // The retired location keeps a retirement prescription (the bar's own,
+    // written for a bar); the positive pin below is the proof the row rides
+    // the shared enum rather than a copy of its values.
     const message = messagesOf(RecordQuickActionsProps.safeParse({ location: 'global_nav' }));
     expect(message).toContain('global_nav');
   });
@@ -304,6 +305,11 @@ describe('record:quick_actions `location` — single places only, never `record`
       expect(message, word).toContain(place);
       expect(message, word).not.toMatch(/`record`/);
       expect(message, word).not.toContain('is not a place a `record:quick_actions` bar');
+      // The house migrate sentence only where a conversion covers the word on
+      // a bar: protocol 19's step rewrites the four page-part words (or reports
+      // a TODO for `record_more`); nothing ever converted a bar's `global_nav`.
+      if (word === 'global_nav') expect(message, word).not.toMatch(/os migrate meta --from/);
+      else expect(message, word).toContain('`os migrate meta --from 18`');
     }
     // …while the shared enum keeps its action-side prescription, `record` offer included.
     const shared = messagesOf(ActionLocationSchema.safeParse('record_header'));
