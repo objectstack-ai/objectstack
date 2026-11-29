@@ -51,7 +51,7 @@ import type { MetadataClient, MetadataLayered } from '@object-ui/data-objectstac
 // …and `dropServedPicklistOptions`, the served -> authored conversion of a
 // picklist-bound field (objectui#10202, objectui#11692).
 import { dropServedPicklistOptions, extractDraftBody, formatMetadataError, readDraftChanges } from '@object-ui/data-objectstack';
-import { StudioAiDraftNotice, aiDraftDiscardConfirmUnsaved } from './StudioAiDraftNotice.js';
+import { StudioAiDraftNotice } from './StudioAiDraftNotice.js';
 import { isAgentDraftSurface } from './StudioDraftMark.js';
 import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
 import {
@@ -771,10 +771,14 @@ export function PackageOwdOverviewPanel({
     async (name: string) => {
       const own = rowState.find((s) => s.row.name === name);
       if (!own?.row.aiDraft) return;
-      // objectstack#38302 — an object the published list did not hold is deleted by the discard.
-      const ask = own.row.saved
-        ? t('engine.studio.owd.aiDraftDiscardConfirmUnsaved', locale)
-        : aiDraftDiscardConfirmUnsaved(locale, false);
+      // objectstack#38302 — an object the published list did not hold is
+      // deleted by the discard; the other rows keep their edits either way.
+      const ask = t(
+        own.row.saved
+          ? 'engine.studio.owd.aiDraftDiscardConfirmUnsaved'
+          : 'engine.studio.owd.aiDraftDiscardConfirmUnsavedUnpublished',
+        locale,
+      );
       if (own.dirty && !window.confirm(ask)) return;
       const others = rowState.filter((s) => s.dirty && s.row.name !== name);
       setDiscardingAiDraft(name);

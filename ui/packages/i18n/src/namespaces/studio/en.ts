@@ -4076,6 +4076,10 @@ const STUDIO_EN: Record<string, string> = {
     'This object has unpublished changes from the AI assistant. Saving this row makes all of them live too.',
   'engine.studio.owd.aiDraftDiscardConfirmUnsaved':
     'Discarding the AI’s changes drops all of this object’s unpublished changes, and this row’s change that you have not saved. Discard anyway?',
+  // objectstack#38302 — an object never published is deleted by the discard;
+  // only this row's unsaved change goes with it, the other rows keep theirs.
+  'engine.studio.owd.aiDraftDiscardConfirmUnsavedUnpublished':
+    'This object has never been published, so discarding the AI’s changes deletes it, together with this row’s change that you have not saved. Discard anyway?',
   'engine.studio.owd.byParent': 'Follows its {master}',
   'engine.studio.owd.cbpPrereqTitle': 'Make the relationship required?',
   'engine.studio.owd.cbpPrereqDesc':

@@ -16,13 +16,17 @@
  *  - the layers reader (an item whose `/layers` read holds no layer at all):
  *    the generic item page.
  *
+ * And the sharing overview's own confirm: its discard keeps every other row's
+ * unsaved edit, so a never-published object is asked about with the OWD
+ * wording (only this row's change goes), never the page-wide one.
+ *
  * Copy is never pinned: each assertion names the key the text must come from.
  */
 
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { z } from 'zod';
 import { ComponentRegistry } from '@object-ui/core';
@@ -65,6 +69,8 @@ vi.mock('../metadata-admin/useMetadata', async (importOriginal) => {
 });
 
 import { StudioAiDraftNotice, aiDraftDiscardConfirmUnsaved } from './StudioAiDraftNotice';
+import { PackageOwdOverviewPanel } from './PackageOwdOverviewPanel';
+import { StudioSaveHarness } from './__tests__/studioSaveHarness';
 import { HooksPanelHost } from './__tests__/hooksPanelHost';
 import { MetadataResourceEditPage } from '../metadata-admin/ResourceEditPage';
 import { registerBuiltinInspectors } from '../metadata-admin/inspectors';
@@ -355,5 +361,78 @@ describe('the generic item page (layers reader)', () => {
     await discardOverAnEdit();
     expect(await screen.findByTestId('resource-edit-confirm-body')).toHaveTextContent(en(LIVE_CONFIRM));
     expect(confirmSpy).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The sharing overview (OWD): a never-published object's row, over its own
+// unsaved edit. The client is the panel's prop, not the mocked hook.
+// ---------------------------------------------------------------------------
+
+describe('the sharing overview: a never-published object with a dirty row', () => {
+  type Body = Record<string, unknown>;
+  const account = { name: 'crm_account', label: 'Account', sharingModel: 'private', fields: { name: { type: 'text' } } };
+  const contact = { name: 'crm_contact', label: 'Contact', sharingModel: 'private' };
+  const owd = { published: new Map<string, Body>(), drafts: new Map<string, Body>(), resets: [] as string[] };
+  const owdClient = {
+    list: vi.fn(async (type: string) =>
+      type === 'object' ? [...owd.published.values()].map((b) => ({ name: b.name, label: b.label })) : [],
+    ),
+    listDrafts: vi.fn(async () => [...owd.drafts.keys()].map((name) => ({ type: 'object', name }))),
+    layered: vi.fn(async (_type: string, name: string) => {
+      const pub = owd.published.get(name) ?? null;
+      return { effective: pub, code: null, overlay: pub };
+    }),
+    getDraft: vi.fn(async (_type: string, name: string) => {
+      const body = owd.drafts.get(name);
+      return body
+        ? {
+            type: 'object',
+            name,
+            item: structuredClone(body),
+            version: `draft:${name}`,
+            draftChanges: [{ path: ['fields', 'notes'], by: 'copilot', actor: 'u1', at: '2026-11-27T10:00:00.000Z' }],
+          }
+        : null;
+    }),
+    save: vi.fn(async () => ({ success: true, version: 'draft:2', state: 'draft' })),
+    publish: vi.fn(async () => ({ success: true })),
+    reset: vi.fn(async (_type: string, name: string) => {
+      owd.resets.push(name);
+      owd.drafts.delete(name);
+      return { success: true };
+    }),
+  };
+
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = vi.fn();
+    owd.published = new Map<string, Body>([['crm_contact', contact]]);
+    // The AI created Account; nobody published it.
+    owd.drafts = new Map<string, Body>([['crm_account', { ...account, fields: { ...account.fields, notes: { type: 'textarea' } } }]]);
+    owd.resets = [];
+    owdClient.reset.mockClear();
+  });
+
+  async function pickOwd(testId: string, label: string): Promise<void> {
+    fireEvent.keyDown(screen.getByTestId(testId), { key: 'ArrowDown' });
+    const listbox = await screen.findByRole('listbox');
+    fireEvent.click(within(listbox).getByRole('option', { name: label }));
+  }
+
+  it('the title says the discard deletes it, and the confirm names only this row\'s unsaved change', async () => {
+    render(
+      <StudioSaveHarness>
+        <PackageOwdOverviewPanel client={owdClient as never} packageId={PKG} locale="en-US" />
+      </StudioSaveHarness>,
+    );
+    const row = await screen.findByTestId('owd-row-crm_account', undefined, { timeout: 8000 });
+    expect(within(row).getByTestId('studio-ai-draft-discard')).toHaveAttribute('title', en(DELETE_TITLE));
+    await pickOwd('owd-internal-crm_account', en('engine.studio.settings.sharingPublicRead'));
+    fireEvent.click(within(screen.getByTestId('owd-row-crm_account')).getByTestId('studio-ai-draft-discard'));
+    expect(confirmSpy).toHaveBeenCalledWith(en('engine.studio.owd.aiDraftDiscardConfirmUnsavedUnpublished'));
+    expect(confirmSpy).not.toHaveBeenCalledWith(en(DELETE_CONFIRM));
+    // Declined: nothing is dropped, and the row keeps its edit.
+    expect(owdClient.reset).not.toHaveBeenCalled();
+    expect(screen.getByTestId('owd-dirty-crm_account')).toBeInTheDocument();
   });
 });
