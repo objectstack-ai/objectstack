@@ -11,7 +11,7 @@
  *
  * The expected sentences are read from the catalog, not written out here: what
  * these tests hold is WHICH lead is chosen, and in which pack; the wording is
- * the catalog's, and `approval-notification-text.test.ts` holds every locale
+ * the catalog's, and `approval-notification-keyed-text.integration.test.ts` holds every locale
  * to the same ids and holes.
  */
 
