@@ -346,6 +346,23 @@ export interface ChatbotEnhancedProps extends React.HTMLAttributes<HTMLDivElemen
    */
   answerFeedbackApiBase?: string;
   /**
+   * Offer the member's save actions on each finished assistant answer of
+   * `conversationId` whose turn ran an object query (a data tool answered a
+   * `source` block): "Save question", "Save as my view", and the report and
+   * dashboard widget DRAFT actions, which publish nothing. Also draws the
+   * composer's "Saved questions" side panel (run again, delete). Off by
+   * default: the host switches it on where the AI service serves the
+   * saved-question and answer-artifact routes. Never drawn on a `readOnly`
+   * transcript, with no `conversationId`, or on an answer with no `turnId`.
+   */
+  saveAnswers?: boolean;
+  /**
+   * The AI service base the save routes hang off
+   * (`{base}/saved-questions`, `{base}/conversations/:id/turns/:turnId/artifact`).
+   * Default `/api/v1/ai`.
+   */
+  answerSaveApiBase?: string;
+  /**
    * The id of the conversation shown. It keys the question card's skip marks
    * in localStorage (`QUESTION_SKIP_STORAGE_PREFIX`), so a question the user
    * skipped stays skipped when the conversation is opened again on this

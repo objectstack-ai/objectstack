@@ -4637,6 +4637,35 @@ const de = {
       remove: 'Bewertung entfernen',
       saveFailed: 'Ihre Bewertung konnte nicht gespeichert werden. Versuchen Sie es erneut.',
     },
+    // Keep an answer: a saved question, the member's view, or a report /
+    // dashboard widget draft (nothing is published from the chat).
+    answerSave: {
+      open: 'Diese Antwort speichern',
+      saveQuestion: 'Frage speichern',
+      saveView: 'Als meine Ansicht speichern',
+      saveReport: 'Als Berichtsentwurf speichern',
+      saveWidget: 'Als Dashboard-Widget-Entwurf hinzufügen',
+      draftsNote: 'Berichte und Dashboard-Widgets werden als Entwürfe gespeichert. Aus dem Chat wird nichts veröffentlicht.',
+      savedQuestion: 'Frage gespeichert. Sie finden sie unter „Gespeicherte Fragen“.',
+      savedView: 'Als Ihre Ansicht „{{label}}“ gespeichert.',
+      savedReport: 'Berichtsentwurf gespeichert ({{names}}). Er ist nicht veröffentlicht.',
+      savedWidget: 'Dashboard-Widget-Entwurf gespeichert ({{names}}). Er ist nicht veröffentlicht.',
+      refusedManageMetadata: 'Zum Speichern von Berichts- und Dashboard-Entwürfen brauchen Sie die Berechtigung, Metadaten zu verwalten.',
+      failed: 'Diese Antwort konnte nicht gespeichert werden. Versuchen Sie es erneut.',
+    },
+    // The composer's Saved questions side panel: run again, delete.
+    savedQuestions: {
+      title: 'Gespeicherte Fragen',
+      description: 'Fragen, die Sie aus Antworten gespeichert haben. Führen Sie eine aus, um ein aktuelles Ergebnis zu sehen.',
+      loading: 'Gespeicherte Fragen werden geladen…',
+      loadFailed: 'Gespeicherte Fragen konnten nicht geladen werden.',
+      empty: 'Noch keine gespeicherten Fragen. Speichern Sie eine aus einer Antwort.',
+      run: 'Ausführen',
+      delete: 'Löschen',
+      deleteFailed: 'Die Frage konnte nicht gelöscht werden. Versuchen Sie es erneut.',
+      noQuery: 'Diese Frage wurde ohne Abfrage gespeichert und kann nicht erneut ausgeführt werden.',
+      runFailed: 'Die Frage konnte nicht erneut ausgeführt werden. Versuchen Sie es erneut.',
+    },
     // The drafts an ask turn saved, with their verdicts and Studio review links.
     draftReview: {
       title: 'In dieser Runde gespeicherte Entwürfe',
