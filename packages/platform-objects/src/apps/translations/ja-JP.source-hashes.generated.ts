@@ -18,8 +18,6 @@
  */
 
 export const jaJPGeneratedSourceHashes: Readonly<Record<string, string>> = {
-  "metadataForms.knowledge_source.fields.source.affinity.helpText": "22f9526747c66a8c",
-  "metadataForms.knowledge_source.fields.source.affinity.label": "5cfac91912f628fc",
   "objects.sys_email.fields.bcc_addresses.label": "8674899b7b6d5126",
   "objects.sys_email.fields.cc_addresses.label": "02946d952cf15623",
   "objects.sys_email.fields.message_id.label": "14cd089a4062f4b1",

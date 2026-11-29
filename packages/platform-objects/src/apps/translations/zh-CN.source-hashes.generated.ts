@@ -18,8 +18,6 @@
  */
 
 export const zhCNGeneratedSourceHashes: Readonly<Record<string, string>> = {
-  "metadataForms.knowledge_source.fields.source.affinity.helpText": "22f9526747c66a8c",
-  "metadataForms.knowledge_source.fields.source.affinity.label": "5cfac91912f628fc",
   "objects.sys_email.fields.message_id.label": "14cd089a4062f4b1",
   "objects.sys_email_template.fields.id.label": "00b0385c9c152888",
   "objects.sys_exchange_rate.fields.id.label": "00b0385c9c152888",
