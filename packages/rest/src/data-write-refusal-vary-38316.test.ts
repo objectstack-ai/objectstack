@@ -22,6 +22,9 @@
 import { describe, it, expect } from 'vitest';
 import { LOCALIZED_ANSWER_VARY } from '@objectstack/types';
 import { RestServer } from './rest-server';
+// Paid at collection, not inside a case's window: `rest-server.ts` reaches it
+// through a dynamic import (`pnpm check:test-source-alias`).
+import '@objectstack/objectql';
 
 const OBJECT = 'booking_38316';
 const ID = 'r_38316';
