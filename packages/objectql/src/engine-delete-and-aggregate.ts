@@ -715,7 +715,7 @@ export class DeleteAndAggregateFacet {
               let cascadeChildVanished = false;
               const runByIdDelete = async (writeContext?: ExecutionContext) => {
                 const bin = this.openRecycleBinCapture(object, hookContext.input.id as string | number, writeContext, options?.multi === true || permanent);
-                await this.cascadeDeleteRelations(object, [hookContext.input.id as string | number], writeContext, 0, bin?.onCollected)
+                await this.cascadeDeleteRelations(object, [hookContext.input.id as string | number], writeContext, 0, bin?.onCollected, [hookContext.input.id as string | number])
                   .catch((e: unknown) => { throw cascadeStoppedRefusal(e, object); });
                 // [ADR-0131 D9] The entry's organization, when neither the record
                 // nor the context names one, is the engine's own system-insert

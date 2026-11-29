@@ -47,14 +47,18 @@ export interface UploadLinkRefusalCopy {
   notAllowed: string;
   /** `FIELD_NOT_ACCESSIBLE`: the field is read-only on the record (statically or in its current state). */
   fieldReadOnly: string;
-  /** `RECORD_LOCKED`: a pending approval locks the record. */
+  /**
+   * `RECORD_LOCKED` that carries no declared sentence of its own. A refusal
+   * that declares one (`userMessage`) is shown with that sentence instead
+   * (`storage-routes.ts` `relayUploadLinkRefusal`).
+   */
   recordLocked: string;
   /**
-   * [ADR-0162 D8] `RECORD_LOCKED`: the record is in one of its object's closed
-   * states. The same code as {@link recordLocked}; the page chooses between
-   * the two by the lock read's reason, which lands with the one lock read
-   * (ADR-0162 D9, Execution item 2). Until then the code answers
-   * {@link recordLocked}.
+   * [ADR-0162 D8] The page's sentence for a record in one of its object's
+   * closed states. A closed-state refusal reaches this page with the engine's
+   * declared catalog sentence (`record_closed*`, in the request's language)
+   * as its `userMessage`, and the page shows that sentence. Choosing this
+   * entry by the lock read's reason stays with ADR-0162 Execution item 2.
    */
   recordClosed: string;
   /** `RECORD_NOT_FOUND`: the record is gone, or out of the user's reach. */

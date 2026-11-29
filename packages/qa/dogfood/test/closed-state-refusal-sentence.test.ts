@@ -114,7 +114,7 @@ function fieldSecurity() {
   };
 }
 
-async function boot(opts: { security?: unknown; recycleBin?: boolean } = {}): Promise<void> {
+async function boot(opts: { security?: unknown; recycleBin?: boolean; source?: () => unknown } = {}): Promise<void> {
   const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
   engine = new ObjectQL();
   engine.registerDriver(driver, true);
@@ -141,6 +141,7 @@ async function boot(opts: { security?: unknown; recycleBin?: boolean } = {}): Pr
   await put(LINE, { id: 'l_open', name: 'Gadgets', qty: 1, invoice: 'inv_open' });
   await put(BARE, { id: 'bare_closed', name: T.bare, status: 'settled' });
   if (opts.security !== undefined) (engine as unknown as Record<symbol, unknown>)[SECURITY_SLOT] = () => opts.security;
+  if (opts.source !== undefined) (engine as unknown as Record<symbol, unknown>)[SECURITY_SLOT] = opts.source;
 }
 
 afterEach(async () => {
@@ -201,6 +202,16 @@ describe('[ADR-0162 D8] the closed-state refusal names what the writer is served
     await boot({ security: { getReadableFields: async () => ['id', 'name', 'status', 'amount', 'customer'] } });
     const err = await refusal(() => engine.update(INVOICE, { id: 'inv_closed', amount: 99 }, by(WRITER)));
     expect(sentenceOf(err)).toBe(fill(en.record_closed_untitled, { object: 'Invoice' }));
+  });
+
+  it('a security-service source that throws names no title; a source that answers null is no field-level security', async () => {
+    await boot({ source: () => { throw new Error('security service not resolvable'); } });
+    const thrown = await refusal(() => engine.update(INVOICE, { id: 'inv_closed', amount: 99 }, by(WRITER)));
+    expect(sentenceOf(thrown)).toBe(fill(en.record_closed_untitled, { object: 'Invoice' }));
+    await engine.destroy();
+    await boot({ source: () => null });
+    const none = await refusal(() => engine.update(INVOICE, { id: 'inv_closed', amount: 99 }, by(WRITER)));
+    expect(sentenceOf(none)).toBe(fill(en.record_closed, { object: 'Invoice', title: T.closed }));
   });
 
   it('a predicate write names no one record: the label form', async () => {
@@ -264,6 +275,15 @@ describe('[ADR-0162 D8] the closed-state refusal names what the writer is served
     expect(sentenceOf(err)).toBe(fill(en.record_closed_delete_blocked_untitled, { object: 'Customer', blockingObject: 'Invoice' }));
   });
 
+  it('the cascade\'s title form reads the ids the delete named: a delete that names its rows by a predicate takes the label form, one row matched or many', async () => {
+    await boot();
+    const untitled = fill(en.record_closed_delete_blocked_untitled, { object: 'Customer', blockingObject: 'Invoice' });
+    const byTitle = await refusal(() => engine.delete(CUSTOMER, { where: { name: T.customer }, multi: true, context: WRITER } as never));
+    expect(sentenceOf(byTitle)).toBe(untitled);
+    const oneOfIn = await refusal(() => engine.delete(CUSTOMER, { where: { id: { $in: ['cu1'] } }, multi: true, context: WRITER } as never));
+    expect(sentenceOf(oneOfIn)).toBe(untitled);
+  });
+
   it('an object with no label is never named by its API name', async () => {
     await boot();
     expect(sentenceOf(await refusal(() => engine.update(BARE, { id: 'bare_closed', name: 'x' }, by(WRITER)))))
@@ -301,5 +321,98 @@ describe('[ADR-0162 D8] the closed-state refusal names what the writer is served
     expect([cannot.code, cannot.status, cannot.reason]).toEqual(['RECORD_LOCKED', 409, 'cannot_judge']);
     expect(cannot.userMessage).toBeUndefined();
     expect(String(cannot.message)).toContain(LINE);
+  });
+});
+
+/**
+ * [ADR-0162 D8] The title is named only from a field that holds display text
+ * and that the writer's generic read returns. Each object below declares its
+ * title field (`nameField`) as one that is not: a field the generic read
+ * withholds (`internal`; a credential type), a reference field, and the field
+ * the object's `closedStates` names. Each answers the label form on every path
+ * that reads a title: the record's update, its delete, and a delete whose
+ * cascade reaches a closed record (the root's title).
+ */
+describe('[ADR-0162 D8] the title comes only from a display-text field the generic read returns', () => {
+  const TAG = 'dg_csr_tag';
+  const SLIP = 'dg_csr_slip';
+  const KINDS = [
+    { key: 'internal', object: 'dg_csr_internal', label: 'Ledger', titleField: 'code', def: { type: 'text', label: 'Code', internal: true }, value: 'LEDGER-CODE-7' },
+    { key: 'credential', object: 'dg_csr_credential', label: 'Vault', titleField: 'passcode', def: { type: 'password', label: 'Passcode' }, value: 'PASSCODE-VALUE-7' },
+    { key: 'reference', object: 'dg_csr_reference', label: 'Tagged', titleField: 'tag', def: { type: 'lookup', label: 'Tag', reference: TAG }, value: 'tag1' },
+    { key: 'state', object: 'dg_csr_state', label: 'Stage', titleField: 'status', def: undefined, value: 'settled' },
+  ] as const;
+
+  async function bootKinds(): Promise<void> {
+    const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+    engine = new ObjectQL();
+    engine.registerDriver(driver, true);
+    await engine.init();
+    const kindObjects = KINDS.map((k) => ({
+      name: k.object,
+      label: k.label,
+      nameField: k.titleField,
+      fields: {
+        status: { type: 'select', label: 'Status', options: STATUS_OPTIONS },
+        note: { type: 'text', label: 'Note' },
+        ...(k.def ? { [k.titleField]: k.def } : {}),
+      },
+      closedStates: { status: ['settled'] },
+    }));
+    const slip = {
+      name: SLIP,
+      label: 'Slip',
+      fields: {
+        name: { type: 'text', label: 'Name' },
+        status: { type: 'select', label: 'Status', options: STATUS_OPTIONS },
+        ...Object.fromEntries(KINDS.map((k) => [`${k.key}_ref`, { type: 'lookup', label: k.label, reference: k.object, deleteBehavior: 'cascade' }])),
+      },
+      closedStates: { status: ['settled'] },
+    };
+    engine.registerApp({
+      id: 'com.objectstack.dogfood.closed-state-refusal-title-fields',
+      name: 'Closed-state refusal title fields',
+      version: '1.0.0',
+      type: 'plugin',
+      scope: 'system',
+      objects: [{ name: TAG, label: 'Tag', fields: { name: { type: 'text', label: 'Name' } } }, ...kindObjects, slip],
+    } as never);
+    await engine.syncSchemas();
+    await installDefaultOrganization(engine);
+    // Seeded through the driver: the rows are data at rest, whatever a write of each field type would do.
+    const put = (object: string, row: Record<string, unknown>) =>
+      engine.getDriverForObject(object)!.create(object, { organization_id: DEFAULT_ORGANIZATION_ID, ...row });
+    await put(TAG, { id: 'tag1', name: 'Priority' });
+    for (const k of KINDS) {
+      const title = k.key === 'state' ? {} : { [k.titleField]: k.value };
+      await put(k.object, { id: `${k.key}_closed`, status: 'settled', ...title });
+      await put(k.object, { id: `${k.key}_root`, status: 'draft', ...(k.key === 'state' ? {} : title) });
+      await put(SLIP, { id: `slip_${k.key}`, name: `Slip ${k.key}`, status: 'settled', [`${k.key}_ref`]: `${k.key}_root` });
+    }
+  }
+
+  const ALL_VALUES = KINDS.map((k) => k.value).filter((v) => v !== 'settled');
+
+  it.each(KINDS.map((k) => [k.key, k] as const))('%s title field: the label form on update, delete and a cascade-delete root', async (_key, k) => {
+    await bootKinds();
+    const untitled = fill(en.record_closed_untitled, { object: k.label });
+    const update = await refusal(() => engine.update(k.object, { id: `${k.key}_closed`, note: 'x' }, by(WRITER)));
+    expect(sentenceOf(update), 'update').toBe(untitled);
+    const del = await refusal(() => engine.delete(k.object, { where: { id: `${k.key}_closed` }, context: WRITER } as never));
+    expect(sentenceOf(del), 'delete').toBe(untitled);
+    const cascade = await refusal(() => engine.delete(k.object, { where: { id: `${k.key}_root` }, context: WRITER } as never));
+    expect(sentenceOf(cascade), 'cascade-delete root').toBe(fill(en.record_closed_delete_blocked_untitled, { object: k.label, blockingObject: 'Slip' }));
+    for (const err of [update, del, cascade]) {
+      for (const value of [...ALL_VALUES, `${k.key}_closed`, `${k.key}_root`, 'Priority']) {
+        expect(String(err.userMessage), value).not.toContain(value);
+      }
+    }
+  });
+
+  it('control: the same objects with a display-text title field name the title', async () => {
+    await bootKinds();
+    // The slip's own title field is `name`, display text the generic read returns.
+    const err = await refusal(() => engine.update(SLIP, { id: 'slip_internal', name: 'renamed' }, by(WRITER)));
+    expect(sentenceOf(err)).toBe(fill(en.record_closed, { object: 'Slip', title: 'Slip internal' }));
   });
 });

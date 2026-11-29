@@ -4927,10 +4927,10 @@ export class ObjectQL implements IObjectQLEngine {
     ids: ReadonlyArray<string | number>,
     context?: ExecutionContext,
     depth = 0,
-    onCollected?: (set: CascadeDeleteSet) => Promise<void>,
+    onCollected?: (set: CascadeDeleteSet) => Promise<void>, named?: ReadonlyArray<string | number>, // [ADR-0162 D8] the ids the delete named
   ): Promise<void> {
     // [#29986 codemod] The body moved to `engine-cascade-planning.ts`, its docblock with it (see `CascadePlanningHost`).
-    return CascadePlanningFacet.cascadeDeleteRelations.call(cascadePlanningHost.of(this), object, ids, context, depth, onCollected);
+    return CascadePlanningFacet.cascadeDeleteRelations.call(cascadePlanningHost.of(this), object, ids, context, depth, onCollected, named);
   }
 
   /**

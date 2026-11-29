@@ -128,12 +128,14 @@ describe('#32712 — the upload-link page\'s sentences', () => {
   });
 
   /**
-   * [ADR-0162 D8] The door gains a closed-state sentence beside the approval
-   * one, in every language it carries. Choosing between the two by the lock
-   * read's reason lands with the one lock read (Execution item 2), so the code
-   * still answers the approval sentence: this pins the table, not a selection.
+   * [ADR-0162 D8] The page carries a closed-state sentence beside the approval
+   * one, in every language it carries. A closed-state refusal reaches the page
+   * with the engine's declared sentence, which the page shows; the code-only
+   * lookup below answers a `RECORD_LOCKED` that declares none. Choosing
+   * `recordClosed` by the lock read's reason stays with Execution item 2: this
+   * pins the table, not a selection.
    */
-  it('carries a closed-state sentence in every language, not the approval one, and RECORD_LOCKED still reads the approval one', () => {
+  it('carries a closed-state sentence in every language, not the approval one; a RECORD_LOCKED with no declared sentence reads the approval one', () => {
     for (const tag of PLATFORM_LOCALE_TAGS) {
       const copy = UPLOAD_LINK_COPY[copyLocaleOf(tag)!];
       expect(copy.recordClosed.trim(), tag).not.toBe('');

@@ -74,10 +74,15 @@
  *  - a delete refused for what it would also remove:
  *    `record_closed_delete_blocked*`, naming the record asked to be deleted
  *    and the label of the object in the way, the title only where the caller
- *    is served one and the delete names one record.
+ *    is served one and the delete names exactly one record by id.
+ *
+ * The title is named only from a field that holds display text and that the
+ * writer's generic read returns: never a field the generic read withholds
+ * (`internal`, or a credential type: `secret-fields.ts`), a reference field,
+ * or a field the object's `closedStates` names ({@link titleFieldOf}).
  *
  * No form carries a record id, an API name or the state's value. The
- * developer's sentence, which names objects by their API names, moves to
+ * developer's sentence, which names objects by their API names, is carried on
  * `developerMessage`, which no person-facing surface reads and the data door
  * does not relay. A refusal that could not judge the write (D4's three cases)
  * keeps the developer's sentence as its `message` and marks no `userMessage`:
@@ -85,7 +90,7 @@
  * unanswerable-bound refusal is.
  */
 
-import { MAX_BULK_PER_ROW_HOOK_ROWS, ReadableIds, resolveDisplayField, type FilterCondition } from '@objectstack/spec/data';
+import { MAX_BULK_PER_ROW_HOOK_ROWS, REFERENCE_VALUE_TYPES, ReadableIds, resolveDisplayField, type FilterCondition } from '@objectstack/spec/data';
 import { postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/security';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { ISecurityService } from '@objectstack/spec/contracts';
@@ -97,6 +102,7 @@ import { isDriverTenantScopedSchema } from './engine-driver-options.js';
 import { isFederatedObject } from './federated-object.js';
 import { driverCompilesReadableIdsLeaf } from './relation-semi-join.js';
 import { closedValuesOf, type ClosedValues } from './closed-state-values.js';
+import { collectCredentialFields, collectInternalReadFields } from './secret-fields.js';
 
 export { closedValuesOf, type ClosedValues };
 
@@ -260,11 +266,29 @@ function objectLabelOf(host: WordingHost, object: string, messages: ValidationMe
   return label && !(label === object && declared === undefined) ? label : undefined;
 }
 
-/** The field an object's title is read from (ADR-0079's one arbiter), or `undefined`; ⛔ never the id. */
+/**
+ * The field an object's title is read from (ADR-0079's one arbiter), or
+ * `undefined`. A title is named only from a field whose value is display
+ * text and that the generic read returns, so the arbiter's answer gives no
+ * title when it is:
+ *  - the id;
+ *  - a field the generic read withholds: `internal`, or a credential type
+ *    (`collectInternalReadFields`, `collectCredentialFields`, the two sets
+ *    `engine-find.ts` leaves out of every row it returns);
+ *  - a reference field (`REFERENCE_VALUE_TYPES`): its value is a record id;
+ *  - a field the object's `closedStates` names: its value is an option code.
+ */
 function titleFieldOf(host: Pick<ClosedStateLockHost, '_registry'>, object: string): string | undefined {
   try {
-    const field = resolveDisplayField(host._registry.getObject(object) as never);
-    return field && field !== 'id' && field !== '_id' ? field : undefined;
+    const schema = host._registry.getObject(object) as { fields?: Record<string, { type?: unknown } | undefined> } | undefined;
+    const field = resolveDisplayField(schema as never);
+    if (!field || field === 'id' || field === '_id') return undefined;
+    if (collectInternalReadFields(schema as never).includes(field)) return undefined;
+    if (collectCredentialFields(schema as never).includes(field)) return undefined;
+    const type = schema?.fields?.[field]?.type;
+    if (typeof type === 'string' && REFERENCE_VALUE_TYPES.has(type)) return undefined;
+    if (closedValuesOf(schema)?.has(field)) return undefined;
+    return field;
   } catch {
     return undefined;
   }
@@ -278,10 +302,13 @@ function titleFieldOf(host: Pick<ClosedStateLockHost, '_registry'>, object: stri
  * fields), asked of the registered `security` service with the writer's own
  * execution context.
  *
- * With no security service registered there is no field-level security: a
- * read serves every field, so the stored title is the served one. Every other
- * answer short of a clear yes names no title: a host that lends no engine, a
- * service without either member, a question that throws or answers nothing.
+ * With no security service registered (the slot empty, or its source
+ * answering `null` or nothing) there is no field-level security: a read serves
+ * every field, so the stored title is the served one. Every other answer short
+ * of a clear yes names no title: a host that lends no engine, a slot that
+ * holds no function, a source that throws (the slot's own rule:
+ * `SECURITY_SERVICE_SOURCE_SLOT`), a service without either member, a
+ * question that throws or answers nothing.
  */
 async function titleFieldIsServed(host: WordingHost, object: string, field: string, context: ExecutionContext | undefined): Promise<boolean> {
   if (!host.facade) return false;
@@ -293,8 +320,8 @@ async function titleFieldIsServed(host: WordingHost, object: string, field: stri
   try {
     svc = source() as typeof svc;
   } catch {
-    // The in-repo kernels throw on a name nothing registered: no service, no field-level security.
-    return true;
+    // A source that throws is no answer: no title (fail closed).
+    return false;
   }
   if (svc === undefined || svc === null) return true;
   if (typeof svc.getReadableFields !== 'function' || typeof svc.getQueryableFields !== 'function') return false;
@@ -368,8 +395,8 @@ export async function closedStateRefusalSentence(
 }
 
 /**
- * [D8] The refusal as a person reads it: `err`'s developer sentence moves to
- * `developerMessage`, and the catalog's sentence becomes its `userMessage` and
+ * [D8] The refusal as a person reads it: `err`'s developer sentence is carried
+ * on `developerMessage`, and the catalog's sentence becomes its `userMessage` and
  * its `message` (behind the code, which the data door strips).
  */
 async function sayClosed(
@@ -727,15 +754,16 @@ export async function judgeClosedStatePredicateWrite(this: ClosedStateLockHost, 
  * Refused whole when a member is closed, or is a line of a closed record. The
  * refusal names the record the caller asked to delete and the object whose
  * closed record stands in the way, and nothing else (D8): the record by its
- * title as the caller is served it where `roots` names one record, else by its
- * object's label alone.
+ * title as the caller is served it where `named` (the ids the delete named,
+ * never the set planned so far) holds exactly one, else by its object's label
+ * alone. A delete that names its rows by a predicate passes none.
  */
 export async function judgeClosedStateCascadeSet(
   this: Pick<ClosedStateLockHost, '_registry' | 'resolveObjectName' | 'getDriver' | 'buildDriverOptions' | 'resolveEnginePosture' | 'validationMessageContext' | 'facade' | 'logger'>,
   root: string,
   members: ReadonlyMap<string, ReadonlySet<string>>,
   context: ExecutionContext | undefined,
-  roots: ReadonlyArray<string | number> = [],
+  named: ReadonlyArray<string | number> = [],
 ): Promise<void> {
   if (!boundByClosedStates(context)) return;
   const refuse = (detail: string) => closedStateLockError(root, 'delete', 'cannot_judge', undefined, detail);
@@ -743,7 +771,7 @@ export async function judgeClosedStateCascadeSet(
     sayClosed.call(
       this,
       closedStateLockError(root, 'delete', 'cascade_reaches_closed', blockingObject),
-      { kind: 'delete_blocked', object: root, row: roots.length === 1 ? await storedTitleRow.call(this, root, roots[0]!, context) : undefined, blockingObject },
+      { kind: 'delete_blocked', object: root, row: named.length === 1 ? await storedTitleRow.call(this, root, named[0]!, context) : undefined, blockingObject },
       context,
     );
   for (const [object, idSet] of members) {
