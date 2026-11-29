@@ -537,6 +537,15 @@ export interface BootOptions {
    * is refused too (`RESOURCE_NOT_FOUND`, `status: 404`), never replaced by
    * the source. A stale artifact boots stale bodies: build before the run.
    *
+   * [#36274] The `metadata` slot is the door `objectstack dev` composes for
+   * an artifact: a `MetadataPlugin` that loads this same file, ahead of the
+   * app, which then leaves the four security collections to it
+   * (`securityMetadataRegistrar: 'artifact-door'`). So the metadata service
+   * holds each object as its own package wrote it, the copy a seed reads on
+   * `os dev`, and a field another package adds through `objectExtensions`
+   * is in the engine's folded schema only. A `MetadataPlugin` in
+   * {@link BootOptions.extraPlugins} takes the door's place.
+   *
    * ⛔ Nothing is lowered here. The build's lowering lives in
    * `@objectstack/cli`, which depends on this package, so the caller builds
    * the artifact and this boot reads it.
@@ -639,6 +648,13 @@ export interface BootOptions {
    *    mounted, and this instance is the one the boot keeps.
    *
    * So a suite that needs one of those configured its own way passes it here.
+   *
+   * [#36274] A `MetadataPlugin` (`@objectstack/metadata`) here is the one
+   * exception to the slot: it is registered in the `metadata` slot, ahead of
+   * the app, where `objectstack dev` registers its artifact door, so one that
+   * loads an artifact has loaded it before the app's inline seed reads the
+   * metadata service. The harness then composes no `MetadataPlugin` of its own.
+   *
    * {@link BootOptions.security} and {@link BootOptions.analytics} take
    * precedence over an app plugin of the same `name` the same way.
    */
@@ -793,7 +809,7 @@ async function loadCompiledArtifact(
   artifact: unknown,
   config: unknown,
   hostRoot: string,
-): Promise<Record<string, unknown>> {
+): Promise<{ bundle: Record<string, unknown>; location: string }> {
   if (typeof artifact !== 'string' || artifact.trim() === '') {
     throw bootRefusal(
       `verify: BootOptions.artifact must name a compiled artifact (a path or an http(s):// URL), not ` +
@@ -839,7 +855,15 @@ async function loadCompiledArtifact(
       409,
     );
   }
-  return bundle as Record<string, unknown>;
+  return { bundle: bundle as Record<string, unknown>, location };
+}
+
+/** Whether a plugin is `@objectstack/metadata`'s `MetadataPlugin`, by its registered name or its class name. */
+function isMetadataPlugin(plugin: unknown): boolean {
+  return (
+    registeredName(plugin) === 'com.objectstack.metadata' ||
+    (plugin as { constructor?: { name?: unknown } } | null | undefined)?.constructor?.name === 'MetadataPlugin'
+  );
 }
 
 /**
@@ -938,8 +962,10 @@ function claimConfiguration(config: unknown): ConfigurationClaim {
  * harness's service set, its `metadata` slot held by the artifact-less
  * `MetadataPlugin` (`@objectstack/metadata`) `serve` composes for a host
  * configuration, so a declared `apis` endpoint is matched as `serve` matches
- * it (a `MetadataPlugin` in {@link BootOptions.extraPlugins} or in the app's
- * `plugins` takes its place); the providers `serve` mounts for it — the ones the
+ * it (a `MetadataPlugin` in {@link BootOptions.extraPlugins}, registered in
+ * that slot ahead of the app, or one in the app's `plugins` takes its place;
+ * with {@link BootOptions.artifact}, the `MetadataPlugin` that loads the
+ * artifact, as `objectstack dev` composes it); the providers `serve` mounts for it — the ones the
  * app's `requires` names and the always-on slate `serve` mounts for every app
  * (`queue`, `job`, `cache`, `settings`, `email`, `storage`, `sms`, `sharing`,
  * `messaging`, `analytics`, `package-registry`), each built from the app's
@@ -1052,8 +1078,9 @@ async function bootClaimed(
   // artifact built from it (see BootOptions.artifact). Read before the posture
   // is requested and the kernel is built, so a refused artifact leaves nothing
   // to undo.
-  const appBundle: unknown =
-    opts.artifact === undefined ? config : await loadCompiledArtifact(opts.artifact, config, hostRoot);
+  const compiled =
+    opts.artifact === undefined ? undefined : await loadCompiledArtifact(opts.artifact, config, hostRoot);
+  const appBundle: unknown = compiled === undefined ? config : compiled.bundle;
 
   // [ADR-0105 D1] `multiTenant: true` REQUESTS the hard organization wall —
   // posture `isolated`, what `OS_MULTI_ORG_ENABLED=true` historically meant.
@@ -1145,28 +1172,57 @@ async function bootClaimed(
   //     collections included.
   //   - `rootDir` is the app's root, as `serve` hands it, so the repository the
   //     plugin attaches sits under the app; attaching writes nothing.
-  //   - A `MetadataPlugin` the caller hands in `extraPlugins`, or the app
-  //     declares in its own `plugins`, takes its place by identity — `serve`'s
-  //     "no MetadataPlugin in `plugins`" condition, read on the same two keys.
+  //   - A `MetadataPlugin` the app declares in its own `plugins` takes its
+  //     place — `serve`'s "no MetadataPlugin in `plugins`" condition, read on
+  //     the same two keys.
+  //
+  // [#36274] Two boots fill the slot the way `objectstack dev` fills it for a
+  // compiled artifact (`createStandaloneStack`, and the CLI's dev artifact
+  // door): a `MetadataPlugin` that loads the artifact, registered HERE, ahead
+  // of the app.
+  //   - `BootOptions.artifact`: the harness composes that door over the same
+  //     file, and the app is told the door registers the four security
+  //     collections (`securityMetadataRegistrar: 'artifact-door'`), as both
+  //     dev boots declare it. One value decides both.
+  //   - A `MetadataPlugin` the caller hands in `extraPlugins` is registered in
+  //     this slot, not in the `extraPlugins` slot after the app.
+  // The order is what a seed reads. The door's `start()` loads each object as
+  // its own package wrote it, so a field another package adds through
+  // `objectExtensions` is absent from the metadata service's copy, while
+  // ObjectQL's one-shot bridge (this kernel has no `environmentId`) had copied
+  // the registry's folded object into the empty service a moment earlier.
+  // After the app, the door loaded after the inline seed had run, so the seed
+  // read the folded copy, and a verify boot resolved a seed that `os dev`
+  // stored as a raw natural key. Before the app, the seed reads the copy
+  // `os dev` reads.
   // No catch: a boot that cannot compose its `metadata` occupant fails, rather
   // than falling back to the matcher-less one quietly.
   const declaredPlugins = (config as { plugins?: unknown } | null | undefined)?.plugins;
-  const holdsMetadataPlugin = [
-    ...(opts.extraPlugins ?? []),
-    ...(Array.isArray(declaredPlugins) ? declaredPlugins : []),
-  ].some(
-    (plugin) =>
-      registeredName(plugin) === 'com.objectstack.metadata' ||
-      (plugin as { constructor?: { name?: unknown } } | null | undefined)?.constructor?.name === 'MetadataPlugin',
-  );
-  if (!holdsMetadataPlugin) {
-    await kernel.use(new MetadataPlugin({ watch: false, config: { bootstrap: 'lazy' }, rootDir: hostRoot }));
+  const callerMetadataPlugins = (opts.extraPlugins ?? []).filter(isMetadataPlugin);
+  const declaresMetadataPlugin = Array.isArray(declaredPlugins) && declaredPlugins.some(isMetadataPlugin);
+  let composesArtifactDoor = false;
+  if (callerMetadataPlugins.length > 0) {
+    for (const plugin of callerMetadataPlugins) await kernel.use(plugin as any);
+  } else if (!declaresMetadataPlugin) {
+    composesArtifactDoor = compiled !== undefined;
+    await kernel.use(
+      compiled === undefined
+        ? new MetadataPlugin({ watch: false, config: { bootstrap: 'lazy' }, rootDir: hostRoot })
+        : new MetadataPlugin({
+            watch: false,
+            artifactWatch: false,
+            artifactSource: { mode: 'local-file', path: compiled.location },
+            rootDir: hostRoot,
+          }),
+    );
   }
 
   // The app under test (objects, datasets, cubes, flows, seed data): the
   // configuration, or [#22301] the compiled artifact `BootOptions.artifact`
   // names, whose hook and action `body`s AppPlugin binds to the sandbox.
-  await kernel.use(new AppPlugin(appBundle));
+  await kernel.use(
+    new AppPlugin(appBundle, undefined, composesArtifactDoor ? { securityMetadataRegistrar: 'artifact-door' } : {}),
+  );
 
   // Platform infrastructure `os serve` auto-injects into every served kernel:
   // the `sys_migration` flag ledger (#4243) and the `sys_secret` cipher store
@@ -1355,7 +1411,10 @@ async function bootClaimed(
 
   // Caller-supplied optional service pairs (see BootOptions.extraPlugins).
   // Before SecurityPlugin, mirroring the CLI's ordering for service pairs.
+  // A `MetadataPlugin` among them is already registered, in the `metadata`
+  // slot above (#36274).
   for (const plugin of opts.extraPlugins ?? []) {
+    if (callerMetadataPlugins.includes(plugin)) continue;
     handHarnessCryptoToAuditPlugin(plugin, cryptoProvider);
     await kernel.use(plugin as any);
   }
