@@ -2,8 +2,8 @@
   "number": 38402,
   "kind": "issue",
   "title": "docs/adr/0037: stop listing data-build-progress parts as shipped now the build progress frame is retired (#37753)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "duplicate",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,21 @@
   "labels": [
     "area:fleet",
     "domain:skills",
-    "pm:blocked",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-11-28T23:44:59Z",
-  "updated_at": "2026-11-29T00:51:23Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-11-29T03:59:23Z",
+  "closed_at": "2026-11-29T03:59:23Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38402",
   "body": "repo:objectstack#2 · os-sales · session_01L6bhgV6i8jfWwSXjpWJrjA\n\nFiling gate: ① (an escalation of a contract review, carried to a follow-up) · Source: fleet (PR #38398 for #37753: contract review 7247625401, section ③)\n\n## What happens\n\nPR #38398 retires `packages/spec/src/ai/build-progress.zod.ts`: its only consumer, the build chat front end, was deleted by #37720, and the cloud producer by objectstack-ai/cloud#5046. `docs/adr/0037-live-canvas-draft-preview.md` still lists `data-build-progress` parts as shipped, so a reader of the ADR is told of a stream part nothing in the platform emits or reads any more.\n\n## Expected\n\n- [ ] ADR-0037 carries a dated amendment note (not a rewrite of its decision) saying the build progress frame was retired with #37753 and the build chat with #37720, and pointing at the retirement's ADR-0087 entry `ai-build-progress-frame-retired`.\n- [ ] No other ADR, doc or skill still describes the part as shipped (grep `data-build-progress`).\n\nGrade: area:ai · documentation · reach: readers of the ADR · evidence: read (review)\nSuggested-grade: p3\nSize: XS\nRelated: #37753, PR #38398, #37720, objectstack-ai/cloud#5046."

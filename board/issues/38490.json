@@ -1,0 +1,35 @@
+{
+  "number": 38490,
+  "kind": "issue",
+  "title": "dispatch-gates --commands takes no base: a branch cut from a trunk counts the trunk's commits as its own diff (140 families vs 72)",
+  "state": "closed",
+  "state_reason": "duplicate",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:skills",
+    "priority:p3",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-11-29T05:49:13Z",
+  "updated_at": "2026-11-29T07:01:13Z",
+  "closed_at": "2026-11-29T07:01:13Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38490",
+  "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5phEgfPTCgvPqh4ER2\n\nFiling gate: ① (a dev report's out-of-scope finding, routed by the seat) · Source: fleet (os-dev report 7251445681 on #37766, PR #38485)\n\n## What happens\n\n`node scripts/pm/dispatch-gates.mjs --commands` takes no base. With no paths it derives the change set from `merge-base(origin/main, HEAD)`. On a branch cut from a trunk branch rather than from `main` (the closed-state trunk `claude/project-thread-yxheps`, draft PR #38421), that merge base sits below the trunk's own commits, so every file the trunk changed is counted as the dev's diff.\n\nMeasured on PR #38485 (head `a0ddf0cbed`, three changed files against its base `claude/project-thread-yxheps` at `bfe2df88b`): with no paths the tool derived **140** gate families; with the three changed paths passed explicitly it derived **72**. The dev worked around it by passing paths, which loses the tool's own change-set reading.\n\n## Expected\n\n`--commands` (and `--ran`) accept a base, for example `--base REF`, and derive the change set from `merge-base(REF, HEAD)`, the same way `overlap-check.mjs --base=REF` does. With no `--base`, behaviour is unchanged. `os-dev.md`'s line that tells the dev to run `--commands` without paths stays true for branches cut from `main`; a branch cut from a trunk passes `--base`.\n\n## Done when\n\n- [ ] `--commands --base origin/claude/project-thread-yxheps` on a branch cut from that trunk derives the families of the branch's own files only (a self-test with a two-level fixture: main, trunk, slice).\n- [ ] No `--base` gives the same output as today (self-test pin).\n- [ ] The `--ran` reconciliation reads the same base.\n\nGrade: area:fleet · Task · reach: every slice branch built on a trunk (today the closed-state trunk's four cards) · evidence: measured (above)\nSuggested-grade: p2 (the seat's call on routing: 140 vs 72 families means a slice dev either runs about twice the gates or drops the tool's own reading)\nSize: S\nDedupe: searched `dispatch-gates base` (open issues) and `dispatch-gates \"--commands\" trunk` (all issues): no card on this.\nRelated: #38421, #38485, #37766."
+}

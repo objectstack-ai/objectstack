@@ -1,0 +1,30 @@
+{
+  "number": 38529,
+  "kind": "issue",
+  "title": "service-knowledge: measure a 50,000-record bulk-import drain with a real embedding provider, against a rebuild of the same records",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-29T07:39:12Z",
+  "updated_at": "2026-11-29T07:39:12Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38529",
+  "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5mC8eA4qtKSweeF7wd\n\nFiling gate: ② seat split. Source: #38413 acceptance 2 (\"A measured drain of at least 50,000 records on a real store and embedder, before and after, in the report; the after figure is within a small multiple of the rebuild time for the same records\"). Seat repo:objectstack#5 ruled on 2026-11-29T07:38Z that PR #38509 is `Part of #38413` and that acceptance 2 is not closed by its local measurement, following the #38411 precedent (seat's words: 「PR #38509 改成 Part of #38413，验收 2 不算闭 … 另立后续卡：用真嵌入供应商做 50k 排空实测」). Child of epic #37000.\nGrading: area:ai · Task (measurement) · p2 (closes #38413's acceptance) · reach: deployments that bulk-import into a record-sourced knowledge source with a remote embedder · evidence: PR #38509 body (local model figures) and dev report 7251433810.\n\n## 维护者速读\n\n- 做什么：用真实的向量化服务（不是本地模拟）实测一次「导入 5 万条后检索追上」要多久，并和同样数据的整体重建对比。\n- 为什么单立：#38413 的批量同步（PR #38509）只在容器里用本地模拟的向量化服务测过：5 万条约 4 分钟，重建约 2.4 分钟，约 1.7 倍。容器里没有真实服务的密钥，所以卡上要求的“真实存储和向量化服务”这一条还没满足。\n- 影响：只测量、出报告，不改代码。\n- 要你做的：无。\n\n## What\n\n1. On a real store and a real remote embedding provider (the BrightRule evaluation environment, objectstack-ai/brightrule#88's tooling, or the verification seat), with PR #38509 merged: import or bulk-update at least 50,000 records of one indexed object, and time the record-sync drain from the first publish to an empty record-sync queue with the source's sync state current.\n2. On the same deployment and records, time a full rebuild of the source.\n3. If the deployment is on a release without #38509, the before figure is the per-message drain on that release, which may be stopped early and projected; say so.\n\n## Acceptance\n\n- The report gives: store, embedder provider and model, record count, after drain time, rebuild time, the after/rebuild ratio, embed request count for both, and dead letters (expected 0).\n- The ratio is within a small multiple of the rebuild, as #38413 asks; if it is not, the report names where the time went (claim/settle writes, embed latency or the re-read) and a card is filed for it.\n- Reported on #38413 and here; this card closes #38413's acceptance 2.\n\n## Known from the local run (PR #38509, labelled LOCAL MODEL)\n\nSQLite store and libSQL vector store; embedder modelled at 200 ms per request + 0.5 ms per input, up to 2,048 inputs per request, serial. After: 50,000 drained in about 239 s with 500 requests; rebuild: about 142 s with 500 requests (about 1.7x); before: 4.8 messages/s (projected about 2.9 h). Because after and rebuild send the same number of serial requests, a slower provider should move the ratio toward 1; that is not measured. Per-row claim and settle writes (contract review 7252567666, N1) may show on a remote store.\n\nBlocked-by: #38509\nNot in scope: code changes (a finding goes to its own card).\nDedupe: `knowledge drain real embedder` 7 (none on this; #38413 itself) · `record-sync drain measurement` 8 (none on this) · `knowledge 50,000 drain` 1 (#38413 itself)."
+}

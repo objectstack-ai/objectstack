@@ -2,8 +2,8 @@
   "number": 38322,
   "kind": "issue",
   "title": "console: read the in-app pending_confirmation answer beside the old pending_approval one (#33806 step 2, UI and SDK)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:ai",
     "domain:ui",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -22,9 +21,13 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-11-28T13:25:46Z",
-  "updated_at": "2026-11-29T02:13:50Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-11-29T03:06:21Z",
+  "closed_at": "2026-11-29T03:05:24Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
   "comments": 6,
   "locked": false,

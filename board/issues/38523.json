@@ -1,0 +1,36 @@
+{
+  "number": 38523,
+  "kind": "pull_request",
+  "title": "test(knowledge-pgvector): the live PostgreSQL pin reads the runtime-composed mark beside the deployment store",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/xs",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-project-manager"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-29T07:22:34Z",
+  "updated_at": "2026-11-29T08:13:48Z",
+  "closed_at": "2026-11-29T08:13:46Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-29T08:13:46Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38523",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-project-manager\"} -->\n_Requested by **Leehom** · [project thread](https://claude.ai/code/project/chan_01TenzsRopZj4jMbvjX8uz1X?thread=cmsg_01TenzsRopZj4jMbvjX8uz1XDXvJPPtrTGfdDYhWWpihq5)_\n\nFixes #38514\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:主干上必过的\"真实 PostgreSQL 时间一致性\"检查从上一次知识服务改动起一直是红的,本单把它修回绿。\n- 原因是上一单让运行时自动挂载的知识服务多带一个\"由运行时组装\"的标记(按知识库检索线的既定决定),而一条只在真实数据库任务里跑的测试还按旧的单一参数断言。\n- 修法只改这一条测试的期望值并写明原因,产品代码不动;出错也只影响测试本身,可直接撤回。\n- 没有跳过、删除或放宽任何用例;要你做的:无。\n\n## What changes\n\n`packages/plugins/knowledge-pgvector/src/__tests__/capability-mount.live-postgres.test.ts`, one assertion: the knowledge service argument that `resolveCapabilityArgument('knowledge', …)` builds is now pinned as `{ deploymentAdapter: 'pgvector', runtimeComposed: { declared: false } }`, with a comment saying why the argument carries the runtime-composed mark (ADR-0161 K8, the dated note on item 12) and why `declared` is `false` (this stack writes no `requires: ['knowledge']`).\n\nNo product code changes. Nothing in the package's shipped `files[]` changes, so this PR carries `skip-changeset` and no changeset (measured: after `pnpm --filter @objectstack/knowledge-pgvector build`, a test-only symbol has 0 hits across `dist`, `README.md` and `CHANGELOG.md`; the positive control `KnowledgePgvectorPlugin` hits 4 files in `dist`).\n\n## The reading\n\n- The extra key is the intended mark, not a leak. `packages/core/src/capability-composition.ts` returns `runtimeComposed: { declared: stackDeclaredCapabilities(input.stack).includes('knowledge') }` beside `deploymentAdapter`, and its doc comment names it as the \"enabled by configuration\" mark of ADR-0161 K8. The service reads it: `KnowledgeServicePlugin` (`packages/services/service-knowledge/src/knowledge-service-plugin.ts`) declares `runtimeComposed?: { declared: boolean }` and uses it for the reap-guard switch, `enabledByConfiguration`, the `kernel:bootstrapped` hold and the boot-line level. The core unit test `packages/core/src/capability-composition.test.ts` already pins the two-key shape.\n- With the mark, the service serves only when an embedder and the deployment's store are present. This test registers a fake embedder and mounts the pgvector store, so the two later cases of the block (the source bound to the marked store; passages land in the pgvector tables and `search_knowledge` returns them) still hold at the new shape, and they now actually run instead of being skipped behind the failed `beforeAll`.\n- Other pins of the one-key argument: none. Every other test that names `resolveCapabilityArgument('knowledge', …)` is in `capability-composition.test.ts`, already at the new shape; the remaining `deploymentAdapter: '…'` hits in tests are constructor options, not pins of the resolver's answer.\n\n## Tests\n\n<details><summary>Live PostgreSQL (pgvector 0.6.0, a private cluster), whole live suite — 7 files / 91 tests passed</summary>\n\n`OS_TEST_POSTGRES_URL=… OS_EXPECT_LIVE_DIALECT_MATRIX=1 pnpm --filter @objectstack/knowledge-pgvector exec vitest run --maxWorkers=2 live-postgres` at 4055713e11:\n\n```\n Test Files  7 passed (7)\n      Tests  91 passed (91)\nos-verify-lock: VERDICT command-exit 0\n```\n</details>\n\n<details><summary>The red, reproduced at the base, and green at the head — capability-mount file alone</summary>\n\nHead (4055713e11): `Test Files 1 passed (1)`, `Tests 4 passed (4)`.\n\nBase file restored (dccf836a86), same live database:\n\n```\n FAIL  src/__tests__/capability-mount.live-postgres.test.ts > a knowledge_source with no adapter and no requires — mounted by the item, bound to the marked store\nAssertionError: expected { deploymentAdapter: 'pgvector', …(1) } to deeply equal { deploymentAdapter: 'pgvector' }\n Test Files  1 failed (1)\n      Tests  2 passed | 2 skipped (4)\n```\n\nThat is the exact signature on the failing `main` runs.\n</details>\n\n<details><summary>Non-live suite and typecheck</summary>\n\n`pnpm --filter @objectstack/knowledge-pgvector test`: `Test Files 4 passed | 7 skipped (11)`, `Tests 19 passed | 91 skipped (110)` (the skipped are the live files, no URL set).\n`pnpm --filter @objectstack/knowledge-pgvector typecheck`: exit 0, `check:test-typecheck: OK`.\n</details>\n\n## Verification\n\nTwo-minute check: with a pgvector PostgreSQL at `OS_TEST_POSTGRES_URL`, run `pnpm --filter @objectstack/knowledge-pgvector exec vitest run capability-mount`; expect 4 passed.\n\nCI evidence line: the `Temporal Conformance (live PG + MySQL)` job is `never on pull_request` (its `if:` in `.github/workflows/ci.yml` excludes `pull_request`), so this PR's own checks publish it as skipped. It runs in the merge queue, because this path matches the `temporal_live` filter (`packages/plugins/knowledge-pgvector/**`), and on the `main` push after landing; the card closes on a green `main` push that runs the job.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01FEkQ5oQLfL8thb6wtUHnTb\n"
+}

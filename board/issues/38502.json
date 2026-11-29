@@ -1,0 +1,37 @@
+{
+  "number": 38502,
+  "kind": "issue",
+  "title": "ADR-0161 dated note: a knowledge_source declares how its hits are ordered for the asker and what a hit brings with it (amends K1)",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:spec",
+    "pm:dispatched",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-project-manager"
+  ],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-11-29T06:09:43Z",
+  "updated_at": "2026-11-29T07:42:55Z",
+  "closed_at": "2026-11-29T07:42:55Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38502",
+  "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5mzSTSPADAvwapnhxr\n\nFiling gate: ① ruled. Ruling-ref: 7251603512 on #38412 (maintainer 「A 精简：排序加带出」, option A-lean; analysis 7251063339).\nGrading: area:ai · Feature (governed text) · p3, dispatched in the topic's order · reach: every app whose right answer depends on who asks · Tier H: the maintainer approves the PR.\nPart of #38346.\n\n## 维护者速读\n\n- 做什么：先在知识检索的架构记录（ADR-0161）上加一条带日期的注记，定下知识源怎样声明「按提问人排序」和「命中带出相邻、关联内容」，再按片动工。\n- 为什么：您 #38412 裁定了 A 精简；注记要改 K1 里「服务不给候选打分」这一句，属于受管文字，要您批 PR。\n- 影响：只改架构记录，不改代码。\n- 要你做的：PR 绿后审批。\n\n## What\n\nOne dated note on `docs/adr/0161-*` (ADR-0161) that:\n\n1. Amends by name K1's sentence \"The service does not choose a model, compute a vector, score a candidate, rerank or parse a file\": the service may re-order the returned unit by a source's declared ordering, and nothing else.\n2. Fixes the authorable shape on `knowledge_source` (key names are the note's to choose): `affinity` entries (a declared field against a fact about the caller, as a boost or as nearest in a hierarchy) and `expand` (neighbouring content, and one declared lookup hop).\n3. Designs the two open points the ruling left to the note: how a boost combines with the stores' scores, and how neighbouring passages are read (no adapter member reads a passage by position today, `packages/spec/src/contracts/knowledge-adapter.ts`; a new member reopens K8's closed list, a re-split of the live record does not).\n\nExecution conditions carried from the ruling, not asked again:\n\n- No `filter` mode: narrowing stays the search scope, visibility stays sharing.\n- The caller fact is a closed list the platform resolves, never a value a client or a model supplies.\n- Several `affinity` entries add; a source declares at most one `nearest`.\n- The re-order applies to the unit returned (passage, record or group) inside the existing refill bound, and reports no count.\n- No opt-out argument on the tool until a consumer asks.\n- Date decay (`recency`) is not in this note; it returns by a dated note with its first consumer.\n\n## Acceptance\n\n- The note is on `main`, approved by the maintainer, and names the slice cards that build it.\n- Contract-tier review PASS before the hand-off.\n\nNot in scope: any code; the three slices (their own cards, each `Blocked-by:` this one).\n\nDedupe: `ADR-0161 dated note affinity` 0 open."
+}

@@ -1,0 +1,35 @@
+{
+  "number": 38455,
+  "kind": "issue",
+  "title": "pm-dispatch lanes/objectstack.md: name widening a zone among the acts that first read the other seats' lease tables",
+  "state": "closed",
+  "state_reason": "not_planned",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:skills",
+    "priority:p3",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-11-29T02:33:30Z",
+  "updated_at": "2026-11-29T05:04:50Z",
+  "closed_at": "2026-11-29T05:04:50Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38455",
+  "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5oPfjnm2yWHEwkiYrn\n\nFiling gate: ① (a) a follow-up the contract review found real, filed at hand-off. Source: PR #38444 (`Fixes #38390`), os-dev report 7249191219 (out-of-scope note, no carrier) and contract L2 7249495232 ③ (\"real; a follow-up card, not this PR\"). Area o5-fleet.\n\n## 维护者速读\n- 问题：#38444 让座位自己决定扩大一个区。但车道规则只要求“开区、拆并或接区前”先读其他座位的租约表，没写“扩区”。扩区恰恰是唯一会让两个座位的租约路径相交的动作。\n- 做什么：在那一行加上“扩区”。\n- 出错会怎样：只改一行规则文字；在改之前，每张卡认领和推送时的文件冲突检查仍然会拦住真正的冲突。\n- 要你做什么：无。\n\n## What happens (read on origin/main)\n- `.claude/skills/pm-dispatch/references/lanes/objectstack.md:25`: 「开区、拆并或接区前,读本车道各在座席的租约表;路径相交 ⇒ 不开,写信协商。」 It does not name widening.\n- #38444 (`area-lease.md` 〈区内规则〉) makes widening a zone the seat's own routing call. No script reads a lease table, so nothing stops a seat from widening into a path another seat's lease holds. `overlap-check.mjs` and `check-handover.mjs --inflight` still stop a file collision at each claim and push, and line 29 queues a real overlap, so the damage is bounded.\n\n## Ask\nAdd widening (扩区) to line 25's list, so the read of the other seats' lease tables and the 「路径相交 ⇒ 不开,写信协商」 rule cover it. Keep within the file's ratchet ceiling (3 bytes of headroom at #38444's review) or pay by joining text.\n\n## Done when\nLine 25 names 扩区 beside 开区、拆并、接区, and `pnpm check:pm-skill-ratchet` is green.\n\nDedupe: `is:issue is:open lanes objectstack widen zone lease` and `is:issue is:open 扩区 租约表` return no card for this.\nSuggested-grade: p3 · one rule line; the per-card collision checks hold meanwhile.\nRides with: may ride #38444 if its head moves for another reason (contract L2 7249495232).\nClause-②: no · Metadata-protocol: none"
+}

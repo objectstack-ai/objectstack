@@ -1,0 +1,33 @@
+{
+  "number": 38498,
+  "kind": "pull_request",
+  "title": "fix(knowledge): the keyword leg keeps 々, 〆 and 〇 inside an unspaced run",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-project-manager"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-29T06:03:50Z",
+  "updated_at": "2026-11-29T08:17:52Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38498",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-project-manager\"} -->\n_Requested by **Leehom** · [project thread](https://claude.ai/code/project/chan_01TenzsRopZj4jMbvjX8uz1X?thread=cmsg_01TenzsRopZj4jMbvjX8uz1XJFhX5XfWT8anspjCw9gfjz)_\nPart of #38411. This PR is the follow-up to #38469: the separator marks found in its review. Still open on the card: the BrightRule model-graded eval and Ask 3.\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：中文、日文提问里的「々」「〆」「〇」不再把词切断，「人々」「二〇二四年」这类写法在知识检索的关键词一路能被匹配到；其他提问不变。\n- 为什么做：知识平台专题，上一个中日韩关键词改动在审核中发现的遗漏。\n- 出错会怎样：最坏情况是含这三个符号的提问关键词排序变差，向量一路照常作答；不改索引、不需重建，可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n- `keywordTerms` in `knowledge-turso/src/sql.ts` and `knowledge-pgvector/src/sql.ts` (one rule, kept identical) split a query at the whole CJK symbols block (`　-〿`). That block also holds three marks written inside a word: 々 (U+3005), 〆 (U+3006) and 〇 (U+3007). A mark split the run it sat in, and a run of one character is then dropped, so 「人々」 gave no term and 「二〇二四年」 lost its first pieces. The split class is now `　-〄〈-〿`, and the three marks are named in `UNSEGMENTED_RUN`, whatever their script: 々 and 〇 are Han, 〆 is Common. 「、」, 「。」 and the brackets still split.\n- pgvector's `UNSEGMENTED` (which keeps a term off the `tsvector`) gains the same three marks, so a piece made only of 〆 is matched as a substring, not as a word.\n- New changeset `.changeset/38411-cjk-separator-marks.md` (patch, both stores). The #38469 changeset is left as main has it.\n\n## Tests\n\n<details><summary>Pins, ablation, type check</summary>\n\n- New pin in both stores: 「人々」 gives `['人々']`; 「二〇二四年」 gives `['二〇二', '〇二四', '二四年', '二〇', '〇二', '二四', '四年']`; 「〆切日」 gives `['〆切日', '〆切', '切日']`; 「出差、住宿。审批」 gives `['出差', '住宿', '审批']`. pgvector also pins `isWordTerm('〆〆〆') === false`.\n- knowledge-turso: `Test Files 4 passed (4)`, `Tests 286 passed (286)`. knowledge-pgvector without a database: `Test Files 4 passed | 7 skipped (11)`, `Tests 20 passed | 91 skipped (111)`. Type check of both: green. One run under the verify lock: `VERDICT command-exit 0`.\n- Ablation: both `sql.ts` set to the merge base (blob hashes checked), the pins run, then both restored and their hashes checked again. turso: `Tests 2 failed` (the new pin, on `:memory:` and `file:`). pgvector: `Tests 2 failed | 4 passed (6)` (the new pin and the `〆〆〆` pin).\n- NOT MEASURED: the live pgvector suite, reason: no PostgreSQL in this container for this follow-up. CI covers it.\n</details>\n\n## Verification\n\n- Read first: `packages/plugins/knowledge-turso/src/sql.ts` (`UNSEGMENTED_RUN` and the split class in `keywordTerms`).\n- Two-minute check: `pnpm --filter @objectstack/knowledge-turso exec vitest run --maxWorkers=2 src/__tests__/acceptance.test.ts -t 'keeps 々'` should show the pin passing twice.\n\n<details><summary>Local gate subset at 86a724b0 (CI runs the full farm)</summary>\n\n- `node scripts/pm/dispatch-gates.mjs --commands` derived 66 families for the 5 changed files. Each was run with its exit code captured before any pipe: **62 exit 0**. `--ran` reconciliation: `66 derived, 62 run, 2 NOT-MEASURED, 2 UNRUN`.\n  - NOT MEASURED: `check-plugin-teardown-shape.mjs --self-test` and `check:dual-build-cjs-loads`, reason: exit 3, PREREQUISITE NOT MET (shallow clone; not every package has a `dist/`).\n  - NOT MEASURED: `check:query-options-erasure` and `check:type-check-debt`, reason: repo-wide scans stopped by the 240 s per-gate limit (exit 124). CI's Lint & Repo Gates and TypeScript Type Check run them.\n- `overlap-check`: `VERDICT clean exit 0` against origin/main 430bbbf1 (no open PR shares a file).\n- Self-scan of the changed files for control bytes: no hits.\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01FEkQ5pfJqySEaVD3CKvevm\n\n<!-- signed: repo:objectstack#5 · os-project-manager · session_01FEkQ5pfJqySEaVD3CKvevm -->\n"
+}

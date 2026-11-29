@@ -2,8 +2,8 @@
   "number": 38416,
   "kind": "issue",
   "title": "knowledge: a deployment that turns knowledge off has no way to drop the index its stores still hold",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "not_planned",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,21 @@
   "labels": [
     "area:ai",
     "domain:server",
-    "needs-user-decision",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-11-29T00:38:14Z",
-  "updated_at": "2026-11-29T00:52:46Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-11-29T06:07:43Z",
+  "closed_at": "2026-11-29T06:07:43Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38416",
   "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5oQLfL8thb6wtUHnTb\n\nFiling gate: ② a decision only the maintainer can make (whether to build it). Source: fleet — raised by the decision thread that ruled #38368's four points (record 7248214179 on #38368, its \"Not ruled\" list: \"Whether a not-enabled deployment needs a command to drop a leftover index (#38369 refuses `os knowledge rebuild` in that state): noted in the analysis, not asked, no card filed\").\nGrading: area:ai · Feature · p3 (fleet-sourced Feature) · reach: a self-hosted deployment that built knowledge indexes, then removed its embedder or store settings · evidence: read on main — the adapters' `dropSource` exists (`packages/plugins/knowledge-memory/src/index.ts`, `knowledge-pgvector/src/pgvector-adapter.ts`, `knowledge-turso/src/turso-adapter.ts`) and the service calls it only for a removed source (`packages/services/service-knowledge/src/knowledge-service.ts`, the drop path near its `dropSource` doc comment); `packages/cli/src/commands/knowledge/` holds `status.ts` and `rebuild.ts` only.\n\n## 维护者速读\n\n- 用户能看到什么变化：关掉知识检索（删掉嵌入参数或存储）的自建部署，可以用一条命令清掉存储里留下的旧索引；今天没有办法。\n- 为什么做：按 #38368 的裁定，未启用时不碰索引，旧索引里会留下条目，直到重新启用后的每日对账；永远不再启用的部署就一直留着。\n- 出错会怎样：不做的话只是存储里多占空间、留着已删数据的条目，期间没人能搜到；做的话误删可以重建恢复。\n- 要你做的：决定做不做（推荐暂不做，等真有部署提出）。\n\n## What (if built)\n\nAn operator command, for example `os knowledge drop [SOURCE]`, that calls the adapter's `dropSource` for held sources on a deployment whose knowledge service is mounted but not enabled (the #38368 note's state). It needs the store mounted and no embedder; it is refused with a reason when the store is not reachable.\n\n## Four axes\n\n- **Real business need.** Measured: no deployment or example turns knowledge off after building an index today; the state itself lands with #38369. The leftover is invisible (nothing searches it) and is removed by the reconcile if the deployment enables again. The only pull is a deployment that disables knowledge for good and cares about the store's size or about deleted rows' text staying in it.\n- **Long-term soundness.** `dropSource` is already the contract member (ADR-0161 K8 item 4); a command is a thin reader of it, no new member.\n- **Preventing AI mistakes.** Neutral: it is an operator action, not metadata an agent writes.\n- **Startup focus.** Recommendation: not now. Re-open when a deployment asks, or fold into the first operator card that touches `os knowledge`.\n\nReader: seat repo:objectstack#5, area o5-ai37000, if the maintainer rules build; otherwise it closes not planned with the ruling.\nRelated: #38368 (the note), #38369 (refuses `os knowledge rebuild` while not enabled), #37000.\nDedupe: `knowledge dropSource` 14 (open: #37000 only) · `knowledge leftover index` 24 (open: #38368, #38369, unrelated #38150 #37391) · `knowledge purge index command` 36 (none on this) · `os knowledge drop` 352 (none on this)."

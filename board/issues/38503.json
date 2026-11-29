@@ -1,0 +1,31 @@
+{
+  "number": 38503,
+  "kind": "issue",
+  "title": "knowledge_source: order hits by the asker's relation to a declared field (affinity: boost and nearest, #38412 ruling)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:server",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-11-29T06:10:09Z",
+  "updated_at": "2026-11-29T07:00:16Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38503",
+  "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5mzSTSPADAvwapnhxr\n\nFiling gate: ① ruled. Ruling-ref: 7251603512 on #38412 (maintainer 「A 精简：排序加带出」, option A-lean; analysis 7251063339).\nGrading: area:ai · Feature · p3, dispatched in the topic's order · reach: every app with a knowledge source · contract-tier review (new authorable key, built to the note).\nPart of #38346.\nBlocked-by: #38502\nBlocked-by: #38363\nRelated: #38515 (whether a plain member reads their own business-unit chain by default; it decides what arm 2 can show for plain members)\n\n## 维护者速读\n\n- 做什么：知识源可以声明「和提问人相关的内容排前面」：按提问人的单位、负责的客户等加权，或在单位层级里就近优先。\n- 为什么：#38412 裁定 A 精简的核心一片，要等「告诉模型是谁在问」（#38363）落地。\n- 影响：只在知识源声明了排序时生效；验收要实测三组对照，没明显好处就先回来找您，再决定做不做「带出关联记录」那一片。\n- 要你做的：无，除非实测结果不达标。\n\n## What\n\nBuild `affinity` (boost, and at most one `nearest` per source) as the ADR-0161 dated note (#38502) fixes it. The caller fact comes from the closed list the platform resolves, never from a client or a model. Several entries add. The re-order applies to the unit returned inside the existing refill bound and reports no count.\n\n## Acceptance\n\n- Measured on one question set whose right answer depends on the asker, three arms, at least three runs each: (1) no identity, (2) the model told who asks (#38363), (3) the model told plus a declared `nearest`. The record carries model, effort and each run's score.\n- If arm 3 does not beat arm 2 beyond the run-to-run range, the result goes back to the maintainer (via the seat) before the `expand.follow` slice is built.\n- No `filter` behaviour: a hit outside the asker's unit is ordered later, never dropped.\n\nNot in scope: the other two slices; `filter` mode; date decay; any opt-out argument on the tool.\n\nDedupe: `knowledge_source affinity nearest boost` 0 open."
+}

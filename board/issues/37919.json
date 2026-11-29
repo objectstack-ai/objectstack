@@ -12,18 +12,15 @@
   },
   "labels": [
     "documentation",
-    "pm:awaiting-merge",
     "size/m",
     "tests",
     "tooling"
   ],
-  "assignees": [
-    "os-sales"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": null,
   "created_at": "2026-11-27T11:22:01Z",
-  "updated_at": "2026-11-27T13:56:40Z",
+  "updated_at": "2026-11-29T03:54:04Z",
   "closed_at": "2026-11-27T13:56:38Z",
   "closed_by": {
     "login": "os-zhuang",

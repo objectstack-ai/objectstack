@@ -1,0 +1,37 @@
+{
+  "number": 38495,
+  "kind": "pull_request",
+  "title": "fix(rest): the cached by-name meta read revalidates across a translation change",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-project-manager"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-29T05:55:06Z",
+  "updated_at": "2026-11-29T06:52:26Z",
+  "closed_at": "2026-11-29T06:52:24Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-29T06:52:24Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38495",
+  "body": "Fixes #38288\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n用户能看到什么变化：前台和接口客户端在翻译更新后，再次打开对象或报表时会立刻看到新的显示名称，翻译故障恢复后提示也会随之消失；以前要强制刷新才行。\n为什么做：多语言显示的缓存漏洞，翻译变了而缓存校验没变，客户端一直沿用旧文字（来自翻译故障提示那张卡的复审发现）。\n出错会怎样：最坏情况是客户端多拿一次完整内容、少一次缓存命中，不会出现错误数据；本改动可以直接撤回。\n要你做什么：无\n\n## What changes\n\nThe default by-name metadata read (`GET /meta/:type/:name`, the cached door, `metadata.enableCache: true`) issued an `ETag` the protocol computed from the stored document and the locale, and translated the item only after `If-None-Match` was judged against it. A translation edit, or a translation fault beginning or clearing, moved no byte of that validator, so a revalidating client was answered `304` and kept the old labels, or kept a `translationWarning` after the fault had cleared.\n\nADR-0156 D3 (verbatim: \"The per-caller gate, the field mask, translation into the caller's locale and the `ETag` are computed on every request, over the cached part.\") decides the shape: the door now translates on every request BEFORE it judges the request, and folds what the translation contributed into the validator.\n\n- `packages/rest/src/meta-item-read-routes.ts` (the landing point; the validator's input must come from the REST door because the translation happens there and the protocol has no i18n): the cached arm never hands the protocol `ifNoneMatch` any more and judges `If-None-Match` itself for every type, after `translateMetaEnvelope`. A new `cachedTranslationFingerprint` (the translated item and the fault warning, hashed) is folded into the validator with the existing folds. It is EMPTY when the translation changed nothing and reported no fault, so such a read keeps the exact `ETag` it had before. The action arm's early `304` moved into the common judgment for the same reason. The nested fold chain became one ordered list; the fold order, and so every existing `ETag` value, is unchanged.\n- `packages/metadata-protocol/src/protocol-search-and-cache.ts`: comment only, at the validator: the locale is all of the translation it holds, so a door that translates must not hand it `ifNoneMatch`.\n- Why a hash of the translated output and not a bundle version: none exists. `II18nService` declares no version or change counter, and ADR-0156 lists translation bundles among the sources \"with no counter\". The translation also reads the packaged base, the pair's and the patching packages' translations; only its output says what all of them produced. Adding a counter would be a new contract surface.\n- The translated answer is not cached; only the validator changes.\n\n## Tests\n\nNew `packages/rest/src/meta-item-cached-translation-etag.test.ts`: the real REST route over the real `ObjectStackProtocolImplementation` over a real `SchemaRegistry`, with an i18n double whose bundles are replaced in place and whose read can be made to fail. For `object` (the arm that already judged its own validator, before translating) and `report` (an arm the protocol judged):\n\n1. The card's round trip: read, update the translation, revalidate with the earlier `ETag` → `200` with the new label and a new `ETag`; the new `ETag` then revalidates to `304`.\n2. Control: an unchanged translation revalidates to `304`.\n3. A read served during a translation fault, revalidated after the fault clears → `200`, no `translationWarning`, translated label.\n4. A fault that begins after a healthy read → `200` with the warning.\n\n<details><summary>Reproduction on unfixed code, fix, ablation (head 02ae5c54)</summary>\n\n- Before the fix (test file only, on base 7e1b2229): `Tests 6 failed | 2 passed (8)`, each failure `expected 304 to be 200`; the two controls passed.\n- With the fix: `Tests 8 passed (8)`.\n- Ablation via `scripts/ablation-replace.mjs` (fingerprint forced empty): anchor 1 to 0, blob 003518b11531 to 1a5a24f60025, `Tests 6 failed | 2 passed (8)`, the same six; restored, blob equals HEAD, `git diff HEAD` empty.\n- `@objectstack/rest` local project, whole package: `Test Files 438 passed (438)`, `Tests 9025 passed | 351 skipped (9376)` (lock VERDICT command-exit 0; run at e626f844, the later commit removes one unused binding and adds the changeset).\n- `pnpm --filter @objectstack/rest typecheck` and `pnpm --filter @objectstack/metadata-protocol typecheck`: VERDICT command-exit 0 at 02ae5c54.\n\n</details>\n\n<details><summary>Derived gates (dispatch-gates --commands, 68 families, at 02ae5c54)</summary>\n\n- 66 exit 0, including `check:nul-bytes`, `check:durability-log-level`, `check:cross-package-test-inputs`, `check:test-source-alias`, `check:adr-anchors`, `check:doc-authoring`, `check:issue-citations`, `check-adr-0087-registration --base origin/main`, `check-empty-changeset`, `check-changeset-no-major`.\n- NOT MEASURED: `check:dual-build-cjs-loads`, reason: PREREQUISITE NOT MET (reads every package's dist; this worktree built only the rest closure). CI runs it.\n- NOT MEASURED: `check-plugin-teardown-shape.mjs --self-test`, reason: its pinned fixture commit is outside this shallow clone (checker health, not a verdict on this diff).\n- `--ran` reconciliation: 68 derived, 68 run, 0 UNRUN.\n\n</details>\n\n## Acceptance notes\n\n- One-time revalidation miss: for a translated read (a locale whose translation changes the item), the `ETag` gains a fold, so each client gets one `200` after this deploys, then `304`s as before. A read the translation does not change keeps its `ETag` byte for byte.\n- Cost: a revalidation that the protocol used to answer `304` without translating now translates first (the ADR-0156 D3 rule) plus up to two `JSON.stringify` of the item. NOT MEASURED: per-request latency, reason: no load harness in scope; the uncached doors already hash the full served body per request.\n- `GET /meta/:type/:name` wire behaviour moves (when a `304` is answered); no spec schema, export or error code changes.\n\n## Verification\n\nRead first, by risk: `packages/rest/src/meta-item-read-routes.ts` (the cached arm: `cacheRequest`, the translate-before-judge block, the fold list and the `304` condition; then `cachedTranslationFingerprint` at the bottom), then the new test file.\n\nTwo-minute check: `pnpm --filter @objectstack/rest exec vitest run --maxWorkers=2 src/meta-item-cached-translation-etag.test.ts` → `Tests 8 passed (8)`.\n\nAccount: os-project-manager\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01FEkQ5pH8MaBBP5T2dVcTHL)_\n"
+}

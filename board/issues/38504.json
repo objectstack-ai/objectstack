@@ -1,0 +1,31 @@
+{
+  "number": 38504,
+  "kind": "issue",
+  "title": "knowledge_source: a hit brings its neighbouring content (expand, siblings slice of the #38412 ruling)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-11-29T06:10:35Z",
+  "updated_at": "2026-11-29T07:50:00Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38504",
+  "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5mzSTSPADAvwapnhxr\n\nFiling gate: ① ruled. Ruling-ref: 7251603512 on #38412 (maintainer 「A 精简：排序加带出」, option A-lean; analysis 7251063339). Built to the ADR-0161 dated note of 2026-11-29 (PR #38511, merged; card #38502), K1 \"What follows from the two lists\". Body rewritten by the seat after the note landed (the first body said \"both stores\" and predates the note's shape).\nGrading: area:ai · Feature · p3, dispatched in the topic's order · reach: every app with a knowledge source · contract-tier review (a new authorable key, built to the note).\nPart of #38346.\n\n## 维护者速读\n\n- 做什么：知识源可以声明 `expand.window`（一个正整数）：命中一段内容时，把同一文档里前后各几段一起带出来，答案不再被截在半句。\n- 为什么：#38412 裁定 A 精简的第一片，按 #38511 落地的注记做；不依赖「是谁在问」，可以最先做。\n- 影响：只在知识源声明了这个键时生效；没声明的源回答和今天逐字节相同。不重建索引。\n- 要你做的：无。\n\n## What\n\nBuild `source.expand.window` exactly as the note fixes it (the note's bullets \"◆ `expand.window`\", \"◆ Neighbouring passages are cut again from the record\", \"When a hit brings no neighbours\", \"◆ How an expansion rides\", \"Refused when it is written\", \"No index is rebuilt\"):\n\n- The key, on the object arm, with its first reader (K4, K10 rule 1). Set the upper bound of `window` and state it on the key (the note fixes no number).\n- Neighbours are cut again from the hit's record (`splitDocument`) under the expected fingerprint when the record's hash equals the hit's `docHash`; no adapter member is added. Only adapters declaring `capabilities.chunks`.\n- They ride as `neighbours` `{ offset, snippet, headingPath? }` beside the hits on the report the tool already reads; `KnowledgeHit` gains no key, `IKnowledgeService.search` keeps its signature, the tool gains no argument.\n- Not counted in `topK`, not ordered, no passage answered twice in one answer; under record granularity, the neighbours of the passage standing for the record or group.\n- The no-neighbour cases answer the hit as today with nothing saying why, and the stale-hash case repairs the document as the freshness check does.\n- Refusals at write time: `window` on a `whole` split; not a positive integer; over the bound.\n- Carry nit N4 of the note's review: one log line when a whole batch's re-cut comparison fails.\n\n## Acceptance\n\n- A source declaring `window` returns each hit with its neighbours, attached only for a row that passed the caller's re-check in this search; a source not declaring it answers byte-for-byte as before.\n- Each no-neighbour case of the note is pinned (no `chunks` capability, no `docHash` or record id, hash behind the record, no passage with the hit's `chunkId` or a `snippet` mismatch, a failed read).\n- The refill bound and the no-count rule (K9 rule 6, K10 rule 4) hold; tests pin both.\n- The docs sentences this code makes untrue are rewritten in the same PR, never ahead of it (K2).\n\nNot in scope: `affinity` (#38503); `expand.follow` (#38505); the heading-bounded mode (`siblingsBy`, not taken by the note); `filter` mode; date decay; any opt-out argument on the tool.\n\nDedupe: `expand neighbouring passages knowledge_source` 0 open.\n"
+}

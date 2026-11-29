@@ -1,0 +1,31 @@
+{
+  "number": 38505,
+  "kind": "issue",
+  "title": "knowledge_source: a hit brings one declared lookup hop (expand.follow, #38412 ruling)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:server",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-11-29T06:11:01Z",
+  "updated_at": "2026-11-29T07:48:53Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38505",
+  "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5mzSTSPADAvwapnhxr\n\nFiling gate: ① ruled. Ruling-ref: 7251603512 on #38412 (maintainer 「A 精简：排序加带出」, option A-lean; analysis 7251063339). Built to the ADR-0161 dated note of 2026-11-29 (PR #38511, merged; card #38502). Body rewritten by the seat after the note landed (the first body said \"declared fields\"; the note fixes the hop's three).\nGrading: area:ai · Feature · p3, dispatched in the topic's order · reach: every app with a knowledge source · contract-tier review (a new authorable key, built to the note).\nPart of #38346.\nBlocked-by: #38503 (its three-arm measurement must not have sent this slice back to the maintainer)\n\n## 维护者速读\n\n- 做什么：知识源可以声明 `expand.follow`（一组查找字段）：命中一条记录时，顺着每个字段带出它指向的那条记录的对象、编号和标题（比如纪要带出所属客户的名称），只带名字不带内容。\n- 为什么：#38412 裁定 A 精简的最后一片；按裁定，要等排序那一片（#38503）的三组对照站得住才动工。\n- 影响：只在知识源声明了这个键时生效；提问人看不到的关联记录什么都不带，也不留痕迹。\n- 要你做的：无。\n\n## What\n\nBuild `source.expand.follow` exactly as the note fixes it (bullets \"◆ `expand.follow`\", \"◆ How an expansion rides\", \"Refused when it is written\"):\n\n- A list of `lookup` or `master_detail` fields of the indexed object that the source lists in `metadataFields`, one hop each.\n- Each hop brings `related` `{ field, object, id, title? }`: the title is that object's display field, as a hit's title is (K5). The id is read from the hit's record as it reads now; the related record is read as the caller, under every gate a read through the record tools passes. Nothing is stored in an index.\n- A `multiple` lookup brings each record it names up to a bound this slice sets and states on the key.\n- Rides beside the hits on the report the tool already reads; `KnowledgeHit` gains no key; the tool gains no argument.\n- Refusals at write time: a member not in `metadataFields`; not a `lookup` / `master_detail` field; a target the record tools serve to no caller (a system object without `enable.aiReadable`).\n\n## Acceptance\n\n- A source declaring `follow` returns each hit with `related` for each declared field; a source not declaring it answers as before.\n- A related record the caller may not read, one that no longer exists, and an empty lookup all bring nothing, with no marker and no count; tests pin the three as indistinguishable.\n- The `multiple` bound is pinned.\n- The docs sentences this code makes untrue are rewritten in the same PR (K2).\n\nNot in scope: a list of fields to bring, a second hop, a `user` field as a hop (each returns by a dated note with a consumer); `expand.window` (#38504); `affinity` (#38503).\n\nDedupe: `expand follow lookup hop knowledge_source` 0 open.\n"
+}

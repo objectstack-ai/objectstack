@@ -2,8 +2,8 @@
   "number": 38390,
   "kind": "issue",
   "title": "pm-dispatch skill: a zone boundary change (widen, narrow, merge, release) is the seat's routing call, not a maintainer decision and not an independent review",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:fleet",
     "domain:skills",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-11-28T23:20:01Z",
-  "updated_at": "2026-11-29T02:04:17Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-11-29T04:27:49Z",
+  "closed_at": "2026-11-29T04:20:49Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38390",
   "body": "repo:objectstack#8 · sunhaolin · session_017xRBcSAaBEfQpU2yJexSJ8\n\nFiling gate: ③ (maintainer-directed) · Source: maintainer. Maintainer, verbatim, in seat `repo:objectstack#8`'s session: 「分区扩大这种问题用fable分析没有意义，座位可以自己决定，立卡更新skills」.\n\n## 维护者速读\n\n- 问题：分区会话遇到要改的文件超出自己的租约，就停下等维护者拍板；席位还把\"扩不扩区\"当成要请示的决策，先跑一轮高档位独立分析再呈报。几张已获批的卡因此空等了几个小时。\n- 做什么：在技能里写明，分区的扩大、缩小、合并、释放都由席位自己定，记在座位贴的租约表里；不呈维护者，也不起独立分析。\n- 出错会怎样：席位扩错了区，最坏是和别的认领撞文件。认领前的在途重叠检查会当场挡住，撞了就排队，不会越过别人。\n- 要你做什么：规则文本落地时需你批准（或带本裁决记录走快速档）。\n\n## What happens today (read on main)\n\n- `references/area-lease.md` 〈分不分区,动态定〉 says the seat re-judges 「分不分、分几区、边界」 when it is seated, at each handover and at each shift change. It does not say what happens to a boundary mid-shift, when a zone's work reaches files outside its lease.\n- 〈区内规则〉 says 「席只裁路由(拆并延、归区)」 and 「仅呈维护者选项组过独立评审…席自裁 ⛔ 不起评审」. Widening an existing zone is not named among the routing acts. The case met:\n  - A zone session filed maintainer-directed cards whose files lay outside its lease. It then held them for a maintainer answer.\n  - The seat presented \"widen the zone?\" as a maintainer decision.\n  - The seat started an independent analysis at the contract-review tier for it.\n  - The maintainer ruled that this is the seat's own call.\n\n## Expected\n\nRule text on the governed face, with no card numbers, dates or current values in the skill text:\n\n1. `area-lease.md` 〈区内规则〉: the routing acts the seat rules alone name the zone boundary explicitly: widen, narrow, merge, release. Each is recorded by rewriting the lease table on the seat post, which stays the one record.\n2. When a zone's card touches files outside its lease, the zone hands the card to the seat and does not hold it for the maintainer. The seat then picks one of three routes:\n   - widen the zone;\n   - let the zone claim that card alone, with a file-level `File surface:` and the `--inflight` re-check;\n   - route the card to another seat.\n   ⛔ No maintainer decision and no independent review for this choice. It stays reviewable through the veto window.\n3. Recommended default when the outside files are shared hot files, `packages/core` for instance: claim card by card and leave the lease globs as they are. A lease glob over a shared hot file blocks other seats.\n4. SKILL.md 〈升级与决策〉 「不升级类」: add the zone boundary beside task order.\n\nNot touched: `check-handover.mjs`, `overlap-check.mjs`, the lease table's shape, the mailbox keys.\n\n## Reader who acts\n\nThe `domain:skills` lane, one PR on the governed face. Tier S only with a `Rule-change: ruled` record citing this ruling; otherwise Tier H.\n\n## Dedupe\n\n`is:issue is:open zone widen lease seat` → only seat posts, no card on this rule.\n\nGrade: area:fleet · Task · p2 · reach: every seat that runs zones under `area-lease.md`"

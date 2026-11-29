@@ -1,0 +1,32 @@
+{
+  "number": 38508,
+  "kind": "issue",
+  "title": "A PR that changes what os validate / os lint report cannot see the CLI e2e tests it breaks: they run only in the nightly",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:devx",
+    "pm:queue",
+    "priority:p3",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-11-29T06:25:27Z",
+  "updated_at": "2026-11-29T07:00:28Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38508",
+  "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5oPfjnm2yWHEwkiYrn\n\nFiling gate: ① (a) a follow-up met in flight, filed on the seat's routing (seat repo:objectstack#5, 2026-11-29 06:20Z). Source: the run-log diagnosis 7251782170 on #38493. Area o5-fleet. Part of #38081. Does not block the fix of #38493.\n\n## 维护者速读\n- 问题：`*.e2e.test.*` 只在每晚的夜间分层里跑，PR 检查和合并队列都不跑。所以一个改了 `os validate` / `os lint` 报告内容的 PR（这次是 #38107 新加两条发布前规则），自己的检查全绿，合并后第二天夜间才红，而且要等有人读日志才知道是谁引起的。\n- 做什么：让改到这类报告的 PR 在合并前就能跑到受影响的 e2e 文件（按路径挑一小批，或者给 PR 一个可选的标签触发），具体做法由开发评估速度预算后提出。\n- 出错会怎样：不做的话，每次新规则都可能让夜间红一到两天，修复也落在不相干的人身上。\n- 要你做什么：无。\n\n## What happens\n- `.github/workflows/test-nightly-tiers.yml` (#16455) runs the `e2e` and `live` tiers on `main` once a day under `OS_TEST_TIERS=nightly`. ci.yml's Test Core runs per PR and in the merge queue under `OS_TEST_TIERS=queue`, which excludes them. The CLI's e2e tier is the heaviest package (the workflow's own comment).\n- #38107 (d57895211e, merged 2026-11-28 05:29Z) added `app-navigation-empty` and `object-unreachable-from-navigation`. It updated `packages/cli/test/**` for the per-PR tier and was green. The next nightly (2026-11-28 05:33Z) went red with 15 failures in three `*.e2e.test.*` files whose \"clean\" fixtures now drew those warnings (#38493). Nothing told #38107's author.\n\n## Ask\n1. Measure the cost of running, per PR, the CLI e2e files that exercise `validate` / `lint` output, when a PR touches `packages/lint/**`, `packages/cli/src/commands/{validate,lint}*` or the spec's author-time rules. Compare that against #36646's merge-queue speed budget.\n2. Propose one route and build it if it fits the budget. Possible routes: a path-filtered PR job that runs only those files; an opt-in label that runs the nightly tiers on a PR; or a shared \"clean fixture\" helper that the e2e and per-PR tests both use, so a new rule breaks a per-PR test too.\n3. ⛔ Never move a test between tiers by renaming, skipping or deleting it.\n\n## Done when\nA PR that adds an author-time rule which fires on the e2e \"clean\" fixtures goes red before merge (show it with a probe branch), within the speed budget. Or the seat records why no route fits.\n\nDedupe: `is:issue is:open nightly e2e` in objectstack-ai/objectstack returns only #38493 (the red itself) and #37702 (scaffold-e2e tarball coverage, a different job).\nSuggested-grade: p2 · a CI gap that turns main's nightly red; no user effect."
+}

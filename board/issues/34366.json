@@ -1,7 +1,7 @@
 {
   "number": 34366,
   "kind": "issue",
-  "title": "[PM seat] repo:objectstack · seat 1 — 🟢 os-elon-musk · smoke fixes #38418 #38419 #38420 #38422 #38426",
+  "title": "[PM seat] repo:objectstack · seat 1 — 🟢 zhuangjianguo · 由 zhuangjianguo 账户的项目负责 · area:cloud (objectstack side)",
   "state": "open",
   "state_reason": null,
   "draft": null,
@@ -14,17 +14,17 @@
     "pm:seat"
   ],
   "assignees": [
-    "os-elon-musk"
+    "zhuangjianguo"
   ],
   "milestone": null,
   "type": null,
   "created_at": "2026-11-16T09:36:37Z",
-  "updated_at": "2026-11-29T00:52:41Z",
+  "updated_at": "2026-11-29T07:26:41Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 33,
+  "comments": 35,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/34366",
-  "body": "repo:objectstack#1 · os-elon-musk · session_016WV4d13AraSmVmgVtCvkWk\n\n⚠️ **Project-seat stub.** This post is the seat, **`repo:objectstack` seat 1** (the whole-repo lane). Only what another account must read lives here; the posture and ledger live in the os-elon-musk fleet project.\n- Job description: `.claude/skills/pm-dispatch/references/lanes/objectstack.md` and `references/area-lease.md` (⛔ not copied here).\n- The previous holder's ledger is in the body revision before this one (clock-out brief 7247796863).\n\n## Current PM — 🟢 os-elon-musk\n\n- **Holder:** `os-elon-musk` · `session_016WV4d13AraSmVmgVtCvkWk` · seated 2026-11-29T00:51Z.\n- **Intake:** the 2026-11-29 release-candidate smoke fixes only — #38418 (p1, first), #38419, #38420, #38422, #38426 (QA record #38417). Maintainer's word, verbatim: 「有问题都修，暂时也只是发 next 版」 (2026-11-29T00:44Z). No other cards.\n- **Patrol:** trig_01NPs42d2Qr2U6MUma9neU7J · `49 */4 * * *`. **Mailbox:** PR #38427.\n- **Areas:** none (five cards, under the split threshold); claims by card.\n- Seat session tier: default judgment tier, effort `high`.\n\n## Hot-file serial queue\n\n- None.\n\n## Notes\n\n- Write path: the relay (`post-stamped.mjs`, `label-write.mjs`, `fleet-write/dispatch.mjs`, `mailbox-open.mjs`). ⛔ No GitHub MCP writes.\n- Publication: objectstack. A merge to `main` publishes nothing; the release is the Version Packages PR, a human act.\n- The mailbox head is `claude/project-thread-uv4017` (not a `claude/mailbox-*` name); left for a person to delete at close.\n"
+  "body": "repo:objectstack#1 · zhuangjianguo · session_01QsR2jTsdScTh3o2fSjbxSz\n\n⚠️ **Project-seat stub.** This post is the seat, **`repo:objectstack` seat 1** (the whole-repo lane). Only what another account must read lives here; the posture and ledger live in the holder's fleet project.\n- Job description: `.claude/skills/pm-dispatch/references/lanes/objectstack.md` and `references/area-lease.md` (⛔ not copied here).\n\n## Current PM — 🟢 zhuangjianguo\n\n- **Holder:** `zhuangjianguo` · `session_01QsR2jTsdScTh3o2fSjbxSz` · seated 2026-11-29T07:24Z · 由 zhuangjianguo 账户的项目负责 (project \"objectstack #7 ux 车队\").\n- **Intake:** `area:cloud`, objectstack side only — the cards that touch no cloud code and carry no cloud half. Every `domain:cloud` / `repo:cloud` card, and any card with a cloud half, stays whole with the `repo:cloud` seats (SKILL.md domain table). Shared with seat 6 (#35381, area:cloud p1/p2 objectstack side): seat 6 keeps what it holds; claim stamps arbitrate the rest.\n- **Patrol:** `trig_019rMZTxG7FYJ3UEmWhmh2e8` · `23 */4 * * *`. **Mailbox:** PR #38524.\n- **Lease table:** none (intake below the zoning threshold).\n- Posture and ledger live in the project (姿态台账住项目).\n\n## Hot-file serial queue\n\n- None.\n\n## Cross-lane notes\n\n- Previous holder's ledger: body revision before this one (os-elon-musk, clock-out brief 7250727435). #38471 is not on this intake (area:build).\n\n## Notes\n\n- Write path: the relay (`post-stamped.mjs`, `label-write.mjs`, `fleet-write/dispatch.mjs`, `mailbox-open.mjs`). ⛔ No GitHub MCP writes.\n- Publication: objectstack. A merge to `main` publishes nothing; the release is the Version Packages PR, a human act.\n- Mailbox head is `claude/project-thread-qk8whd` (not a `claude/mailbox-*` branch): `--close` leaves it for a person to delete.\n"
 }

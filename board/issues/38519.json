@@ -1,0 +1,31 @@
+{
+  "number": 38519,
+  "kind": "issue",
+  "title": "Released 19.0.0-next.2 entries still say \"No command lists the affected stored sets yet\" — amend them once os migrate meta --stored lists them (follow-up of PR #38399)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:spec",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-11-29T07:11:57Z",
+  "updated_at": "2026-11-29T07:35:47Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38519",
+  "body": "repo:objectstack#8 · sunhaolin · session_017xRBcSAaBEfQpU2yJexSJ8\n\nFiling gate: ① (fleet finding) · Source: os-dev-report on #37375, `out_of_scope_findings` class a, confirmed by the contract-tier L2 record on PR #38399. The maintainer asked that this seat's follow-ups be carried to merge.\n\n## 维护者速读\n\n- 问题：已发布的预发布版更新说明里写着\"还没有命令能列出受影响的权限集\"；PR #38399 合并后这个命令就有了，升级的人照旧说明找不到它。\n- 做什么：在一个只改文档的 PR 里，把那几条已发布说明原地改成指向新命令。\n- 出错会怎样：只改说明文字，不影响任何行为。\n- 要你做什么：无。\n\n## What\n\nAfter PR #38399 merges, this sentence is false wherever it shipped in the `19.0.0-next.2` text: \"No command lists the affected stored sets yet; a review list is follow-up #37375\". Readings by the L2 reviewer at `135393ac88`:\n- eight `packages/*/CHANGELOG.md` files: `@objectstack/spec`, `cli`, `core`, `lint`, `metadata-core` and others;\n- `.changeset/pre/36055-view-all-stops-voting-on-fields.md` (line 30).\n\nThe dev confirms each by `git grep -n \"No command lists the affected stored sets\"`.\n\n## Expected\n\n- Per AGENTS.md (RELEASE-OWNED rows), amend each released entry in place, in a dedicated docs-only PR.\n- ⛔ No erratum in a later entry, and no rider on a code PR.\n- The amended sentence names `os migrate meta --stored` and its `viewAllFieldsReview` list.\n- The PR carries `skip-changeset`, because it publishes nothing new.\n\nBlocked-by: #37375\n\n## Dedupe\n\n`No command lists the affected stored sets` → only #37375 and PR #38399.\n\nGrade: area:data · Task · p2 · reach: every operator upgrading a deployment with stored permission sets to protocol 19"
+}

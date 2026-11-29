@@ -1,0 +1,35 @@
+{
+  "number": 38512,
+  "kind": "pull_request",
+  "title": "docs(qa): checklist prose names action locations in protocol 19's words",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-project-manager"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-29T06:43:41Z",
+  "updated_at": "2026-11-29T07:23:41Z",
+  "closed_at": "2026-11-29T07:23:39Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-29T07:23:39Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38512",
+  "body": "Fixes #38046\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感：平台测试清单里描述动作按钮位置的文字，换成了 19 版的新位置词，按钮位置矩阵按现在的示例应用重新推导。\n- 为什么做：动作位置改名之后的最后一块收尾，前一轮已改完送去保存和安装的样例，这一轮改描述文字。\n- 出错会怎样：只改测试清单文本，不碰产品代码；有问题直接撤回即可。\n- 要你做什么：无\n\n## What changes\n\nAcceptance item 3 of the card: after this PR, `git grep` over `docs/qa/platform-checklist/**` for `list_toolbar`, `list_item`, `record_header` and `record_more` finds them only in history rows and in prose that names them as retired (records-forms.json:137, :2246, access-security.json:3084).\n\nThe vocabulary is protocol 19's `ACTION_LOCATIONS` (`packages/spec/src/ui/action.zod.ts`). Placement was read from code, not word-swapped: objectui's `actionRendersAt` (`ui/packages/types/src/ui-action.ts`) answers yes for a `record` action at both `record_page` and `record_row`, and a folded record-page action is `component: 'action:menu'`.\n\n| Item | Was | Now |\n|:--|:--|:--|\n| `records-forms.action-location-matrix` (rev 18 → 19) | variants matrix of the six page-part words | re-derived from the showcase fleet as it declares now: `list` (bulk_reassign), `record` (mark_done: row menu AND title bar), `record_page` (log_time, archive_task as buttons; open_docs, recalc_selection folded under ⋯), `record_row` (quick_view, reopen_task, bulk_reassign), `record_related`, `record_section` unchanged. Title, fixtures.requires[0], knownGaps[1], the probe variant and acceptance[0], [1], [2], [4] say the same |\n| `records-forms.script-action-hook-refusal-toast` (5 → 6) | reopen_task `list_item` only, \"Task Detail renders no record_header bar\" | `record_row` only; the Task Detail page now composes a `page:header` that lists its ids and leaves Reopen out |\n| `records-forms.record-open-path-and-header` (1 → 2) | \"three record_header actions\" | Mark Done at `record`, Log Time and Archive at `record_page`, two folded under ⋯ |\n| `i18n.surface-matrix` (17 → 18) | revoke_my_other_sessions \"a list_toolbar action\" | a `list` action (it declares `locations: ['list']` in `sys-session.object.ts`) |\n| `ux-conventions.disabled-control-reason` (7 → 8) | Archive \"record_header (declares locations: ['record_header'] only)\" | declares `['record_page']` only, one title-bar button |\n| `access-security.packaged-permission-set-lifecycle` (retired, 2 → 3) | `list_item + record_header` on a cited file | words marked as the pre-19 words; the cited object file is removed with the object (C3 stage 8). The item stays retired and reads as the record it is |\n\nEach touched item bumps `revision` with one history row.\n\nRe-read corrections found on the way, in the matrix item: `showcase_recalc_estimate` now declares a folded `record_page` beside `record_section` (the authored header's id list leaves it out, so the desktop Task Detail draws it in the bar only); `showcase_archive_task` joins the fleet list; `showcase_task` declares no `actionLayout`, so nothing rearranges the header.\n\n## Tests\n\nDocs-only; no test reads this prose. `pnpm check:platform-checklist` validates the files (JSON shape, revision and history pairing, the matrix item's `enumSource` pin at 6).\n\n<details><summary>Gates at d31b1049</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` derived 17 families; each ran with its exit code captured before any pipe:\n\n```\nnode scripts/check-adr-links.mjs :: exit 0\nnode scripts/check-adr-links.mjs --self-test :: exit 0\nnode scripts/check-closing-keyword-parity.mjs :: exit 0\nnode scripts/check-closing-keyword-parity.mjs --self-test :: exit 0\nnode scripts/check-comment-mask-corpus.mjs :: exit 0\nnode scripts/ci/plan-test-core-shards.mjs --self-test :: exit 0\npnpm check:adr-anchors :: exit 0\npnpm check:ci-filter-parity :: exit 0\npnpm check:cross-package-test-inputs :: exit 0\npnpm check:doc-authoring :: exit 0\npnpm check:driver-memory-census :: exit 0\npnpm check:gitlink-declared :: exit 0\npnpm check:nul-bytes :: exit 0\npnpm check:platform-checklist :: exit 0\npnpm check:refd-timer-probe :: exit 0\npnpm check:watch-hint-literal :: exit 0\npnpm --filter @objectstack/lint run check:doc-formula-expressions :: exit 0   (lint built under os-verify-lock, VERDICT command-exit 0)\n```\n\n`--ran`: `17 derived, 17 run, 0 NOT-MEASURED, 0 UNRUN` (a derived zero: all 17 carry an exit code). Control-byte self-scan of the four files: no hits. `overlap-check`: `VERDICT clean exit 0`.\n\n</details>\n\n## Acceptance notes\n\n- The scenario builds `docs/qa/scenarios/builds/order_to_cash.json` and `travel_expense.json` still carry the four words, as metadata values, not prose. The card's own text rules them out (they declare `engines.protocol: ^19` and the artifact door replays them); this PR does not touch them.\n- History rows (`approvals.json:1084`, `ux-conventions.json:311`, `records-forms.json` matrix history, `:7369`, `:7387`, `studio-authoring.json:5439`) record what was true and stay as written.\n- Line count is 60+ / 24- in four JSON files.\n\n## Verification\n\nRead first: `records-forms.json` around the `records-forms.action-location-matrix` variants (the re-derived matrix), then its knownGaps[1].\n\nTwo-minute check: `git grep -nE \"list_toolbar|list_item|record_header|record_more\" -- 'docs/qa/platform-checklist/**'` lists only history rows plus three lines that say the words are retired.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01FEkQ5pH8MaBBP5T2dVcTHL\n"
+}

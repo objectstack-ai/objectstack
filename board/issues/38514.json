@@ -1,0 +1,37 @@
+{
+  "number": 38514,
+  "kind": "issue",
+  "title": "Main red: Temporal Conformance (live PG + MySQL) fails capability-mount.live-postgres.test.ts since #38470",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p0"
+  ],
+  "assignees": [
+    "os-project-manager"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-29T06:46:04Z",
+  "updated_at": "2026-11-29T08:13:48Z",
+  "closed_at": "2026-11-29T08:13:48Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38514",
+  "body": "triage#1 · sunhaolin · session_017xRBcSxvUE3fDrox79CL9t\n\nFiling gate: ① a main-red anchor (main-red convention ①: one failing check, one anchor). Source: fleet (triage's CI health read).\nGrading: area:fleet · domain:server · p0 (main red on a required context) · anchor card: no type · evidence: measured, four `main` push runs.\n\n## What is red\n\nThe required context `Temporal Conformance (live PG + MySQL)` (registered as required again by #38331), step \"Run the pgvector knowledge store against live PostgreSQL\", fails deterministically on every `main` push that runs it since `91fc3980` (PR #38470, \"a knowledge service the runtime mounts holds its sources without an embedder or its deployment store\", part of #38369):\n\n| head | run | result |\n|---|---|---|\n| `91fc3980` (#38470) | 46230491128 | failure |\n| `b926d37f` | 46231229309 | failure |\n| `545a4fa2` | 46231795630 | failure |\n| `f4d02e62` | 46233316717 | failure |\n| `2de276c8`, `dccf836a` | 46233701933, 46234289661 | the job **skipped** (path filter), so not green |\n\nSignature, the same in all four (job 141253888192):\n\n```\nFAIL src/__tests__/capability-mount.live-postgres.test.ts > a knowledge_source with no adapter and no requires — mounted by the item, bound to the marked store\nAssertionError: expected { deploymentAdapter: 'pgvector', …(1) } to deeply equal { deploymentAdapter: 'pgvector' }\n```\n\n## Reading\n\n#38470 hands the knowledge service one more option beside `deploymentAdapter` when the runtime composes it (#38369 item 1: the \"runtime-composed\" mark in `packages/core/src/capability-composition.ts`). The live-PostgreSQL pin in `packages/plugins/knowledge-pgvector/src/__tests__/capability-mount.live-postgres.test.ts` still expects the old one-key argument. It runs only in the live job, which the PR's own CI did not run. Read from the log and the diff, not reproduced.\n\n## Stop the bleed\n\n- Owner: the lane that landed #38470 (seat `repo:objectstack#5`, topic #38346 / card #38369).\n- The mechanical fix-forward: re-point the pin to the new argument shape (`deploymentAdapter` plus the composed mark), with the reason in the test. ⛔ Never skip or delete the case. The other route is reverting #38470.\n- Every PR whose diff triggers this job is ejected from the queue until it is green.\n- Close this card when a `main` push that runs the job is green."
+}

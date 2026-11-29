@@ -1,0 +1,37 @@
+{
+  "number": 38491,
+  "kind": "pull_request",
+  "title": "fix(rest): a /data write or query refusal carrying a userMessage says it varies by Accept-Language",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-project-manager"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-29T05:52:24Z",
+  "updated_at": "2026-11-29T07:21:01Z",
+  "closed_at": "2026-11-29T07:20:59Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-29T07:20:59Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38491",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-project-manager\"} -->\n_Requested by **Leehom** · [project thread](https://claude.ai/code/project/chan_01TenzsRopZj4jMbvjX8uz1X?thread=cmsg_01TenzsRopZj4jMbvjX8uz1X68WP728cZY7vcYa437QZ2u)_\n\nFixes #38316\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:多语言部署里,数据接口的新建、修改、删除和查询被业务规则拒绝时,回应现在会注明\"内容随语言不同\",状态码、错误码和提示文字都不变。\n- 为什么做:读取接口和运行时的另一条路早已这样做,只有这几条写入路径漏了;漏掉时,前面若有共享缓存,可能把一种语言的拒绝提示给到用另一种语言的人。\n- 出错会怎样:只多一个响应头,不改任何拒绝本身;若有问题可直接撤回本次改动。\n- 要你做什么:无。\n\n## What changes\n\n- `packages/rest/src/crud-routes.ts`: every `/data` catch now answers through one exit, `sendRefusal` (renamed from `sendReadRefusal`). Before this PR only the two `GET` catches used it; the create (`POST /data/:object`), update (`PATCH /data/:object/:id`), delete (`DELETE /data/:object/:id`) and query (`POST /data/:object/query`) catches sent `mapped.body` with no `Vary`. The exit adds `Vary: Accept-Language` when the body carries a `userMessage` (`answerVariesByLanguage`, `@objectstack/types`), in the multi-value form the hosts append. Status, code and body are untouched.\n- The query catch is not named by the card; it is the same file, the same defect and the same one-line fix, declared in the claim's file surface (comment 7251018246).\n- `packages/types/src/localized-answer-vary.ts`: the \"who asks\" note named only the `/data` read routes' catch; it now names the `/data` CRUD and query routes' catch (`crud-routes.ts`). Comment only, but it ships in the `.d.ts`, so the changeset carries `@objectstack/types: patch` too.\n- New test `packages/rest/src/data-write-refusal-vary-38316.test.ts`; changeset `.changeset/38316-rest-write-refusal-vary.md` (`@objectstack/rest` patch).\n\nRead first: the four `sendRefusal(res, mapped)` lines in `crud-routes.ts` (create ~:337, query ~:410, update ~:525, delete ~:587), then the test.\n\n## Tests\n\n- New file, 8 cases on the real routes and the real mapper: for each of create, update, delete and query, a refusal thrown with a declared status, code and `userMessage` answers `409 RESOURCE_CONFLICT` with that `userMessage` and exactly one `Vary` header whose value is the multi-value list holding `Accept-Language`; a CONTROL with no `userMessage` gets no `Vary`. Each case also checks the refusal came from the protocol call, not from a gate in front of it.\n- Ablation: with `crud-routes.ts` restored to the base (`d89d3e23`) and the test unchanged, the 4 positive cases fail and the 4 controls pass; with the fix, 8/8 pass.\n\n## Acceptance notes\n\n- Five other catches in `@objectstack/rest` still send a `mapDataError` body with no `Vary`: `data-action-routes.ts` (field-access), `record-page-routes.ts` (record page), `search-routes.ts`, `form-routes.ts` (public form submit) and the API-key credential refusal in `rest-server.ts`. Same defect class, not touched here; carried by #38507 (filed by the area, each site measured before it changes).\n\n## Verification\n\nTwo-minute check: `pnpm --filter @objectstack/rest exec vitest run src/data-write-refusal-vary-38316.test.ts` shows 8 passed.\n\n<details><summary>Local runs (heads 335445f1, ff070628 and 7c35f3ec)</summary>\n\n- `pnpm --filter '@objectstack/rest^...' build`: VERDICT command-exit 0.\n- `pnpm --filter @objectstack/rest test`: Test Files 438 passed (438); Tests 9025 passed, 351 skipped.\n- `pnpm --filter @objectstack/rest typecheck` and `pnpm --filter @objectstack/types typecheck`: exit 0.\n- New test plus the read twin (`data-record-read-malformed-query-door.test.ts`): 2 files, 25 tests passed.\n- Ablation: 4 failed, 4 passed (8) on the base `crud-routes.ts`.\n- ff070628 adds only a module-top `import '@objectstack/objectql'` to the new test (`check:test-source-alias` asked for it); on ff070628 the new test is 8/8 and `pnpm check:test-source-alias` exits 0.\n- 7c35f3ec (L1-b round 1, comment 7251789446) narrows the `types` note and adds `@objectstack/types: patch` to the changeset; on it `pnpm --filter @objectstack/types typecheck`, `pnpm check:doc-authoring`, `check-empty-changeset`, `check-changeset-no-major` and `check-drift-comment` exit 0. `pnpm check:query-options-erasure` and `pnpm check:type-check-debt` exit 0 uncapped on ff070628.\n- Derived gate families (`dispatch-gates.mjs --commands`, 66, all run, reconciled with `--ran`): 61 exit 0. NOT MEASURED locally, CI runs them: `node scripts/check-plugin-teardown-shape.mjs --self-test` (exit 3, shallow clone) and `pnpm check:dual-build-cjs-loads` (exit 3, needs a full `pnpm build`). `pnpm check:query-options-erasure` and `pnpm check:type-check-debt` hit the local 300 s cap (exit 124) and are re-running without it. `pnpm check:test-source-alias`: exit 1 on 335445f1, exit 0 on ff070628.\n\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01FEkQ5npfcRkNnuKynM3tpb)_\n\n<!-- signed: repo:objectstack#5 · os-project-manager · session_01FEkQ5npfcRkNnuKynM3tpb -->\n"
+}

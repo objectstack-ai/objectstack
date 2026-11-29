@@ -12,6 +12,7 @@
   },
   "labels": [
     "area:ai",
+    "domain:spec",
     "pm:blocked",
     "priority:p3"
   ],
@@ -19,11 +20,11 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-11-29T02:15:09Z",
-  "updated_at": "2026-11-29T02:16:06Z",
+  "updated_at": "2026-11-29T03:47:57Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 1,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38451",
   "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5kaby17PRNj45xGyDc\n\nFiling gate: ① named place, follow-up owed by landed-or-landing work · Source: topic #34770 (L1 REWORK record on PR #38434, comment 7249291602, must-fix 1)\nGrade: area:ai · reach: named producer: `pnpm --filter @objectstack/spec run gen:skill-refs` writes `skills/objectstack-platform/references/_index.md` from `TRANSITIVE_ALLOWLIST` in `packages/spec/scripts/lib/skill-map-guards.ts`; the generated index is what an installed objectstack-platform session reads · evidence: read (objectstack `origin/main` ff69bcab, PR #38434 head 9129aa7d)\nSuggested-grade: p3\nSize: S\n\n## Why\n\nThe allowlist's own header says \"a row means what its comment says -- the SKILL.md teaches this schema\", and the `objectstack-platform` rows' comment is \"Kept iff `skills/objectstack-platform/SKILL.md` names one of the module's exported names, as an exact word-bounded identifier.\" PR #38434 (Part of #34770) turns that SKILL.md into a router, and three rows lose the only export the entry named. The index would then send every objectstack-platform session to schemas the skill no longer teaches, costing context on each load (the reason #34770 exists). Who acts: the lane that claims it, in `packages/spec/scripts/lib/skill-map-guards.ts` plus the regenerated `_index.md`.\n\n## Evidence (word-bounded export names in the entry, base ff69bcab vs PR #38434 head 9129aa7d, read by the L1 reviewer)\n\n- `data/field.zod.ts`: base `FieldSchema`; head none.\n- `security/rls.zod.ts`: base `RLS`; head none.\n- `data/object.zod.ts`: base `ObjectSchema`; head only `Lifecycle` as a plain word, not as that export.\n- `data/hook.zod.ts`: none at base either (already stale on main).\n- `ui/app.zod.ts`: `App` at both; stays.\n\n`check:skill-refs` is green because the guard checks only what a hand-written row can get wrong on its own (missing package or file, unshipped file, core duplicate, double row); reachability is not one of its questions.\n\n## Scope\n\n- Drop the rows whose module the entry no longer names, or re-justify each kept row with the name the entry teaches; regenerate `skills/objectstack-platform/references/_index.md` with `gen:skill-refs`.\n- Do it after PR #38434 merges (it changes the entry the rows are judged against).\n- Not in scope: a new guard leg for reachability (a new gate is default-no).\n\n## Done when\n\n- Every `objectstack-platform` row in `TRANSITIVE_ALLOWLIST` names a module one of whose exported names the merged entry spells word-bounded, and `_index.md` is regenerated; `check:skill-refs` green.\n\nBlocked-by: #38434\n\n## Relations\n\n- Parent topic: #34770 (router series). Precedent: #14462 (generated index advertising schemas a SKILL.md never names).\n- Dedupe: `TRANSITIVE_ALLOWLIST` (8 hits, 0 open besides #34770), `skill-map-guards objectstack-platform` (8 hits, 0 open besides #34770)."

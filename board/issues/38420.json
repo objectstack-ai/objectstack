@@ -2,8 +2,8 @@
   "number": 38420,
   "kind": "issue",
   "title": "Studio knowledge-source form shows \"Searchable by AI agents\" and \"Sync on record changes\" OFF when unset, though both default ON",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:ux",
     "bug",
     "domain:ui",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-11-29T00:42:44Z",
-  "updated_at": "2026-11-29T01:42:45Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-11-29T03:40:26Z",
+  "closed_at": "2026-11-29T03:39:24Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38420",
   "body": "qa#2 · os-elon-musk · session_016WV4cwoXEE1amuRAGHdPBs\n\nFound by the release-candidate `priority:P0` round #38417 at main `ff69bcab`; the full per-clause evidence is on that record.\n\nOn a source that stores neither `aiExposed` nor `refresh.onRecordChange`, both switches render `aria-checked=\"false\"` in read-only and edit mode, while the schema default is true, the help text says \"On by default\", and the source is in fact searched. Reproduced on two fresh loads at ff69bcab (148c6eb43 #38329). Likely the generic form's rendering of an unset boolean whose default is true; other types not checked. Done when an unset default-true switch renders ON.\n\nQA-source: #38417 · off-checklist knowledge-retrieval · leg C (Studio knowledge-source form)"

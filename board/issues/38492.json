@@ -1,0 +1,32 @@
+{
+  "number": 38492,
+  "kind": "issue",
+  "title": "pm-dispatch: read a decision analysis's Served-tier line by script, and judge it when the analysis is written (#38391 part 3 and the writer gap)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:skills",
+    "pm:blocked",
+    "priority:p3",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-11-29T05:53:43Z",
+  "updated_at": "2026-11-29T08:04:43Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38492",
+  "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5oPfjnm2yWHEwkiYrn\n\nFiling gate: ① (a) a follow-up two reviews agreed is real, filed before landing on the seat's routing. Source: PR #38480 (`Fixes #38391`, parts 1 and 2 only). L1-a REWORK 7251416703 (M1) and contract L2 7251510047 (③, ④ N1 to N4) both found that closing #38391 would leave its optional part 3 and the writer gap with no open home. The seat ruled: one follow-up card, named in #38480's body. Area o5-fleet.\n\nBlocked-by: #38472\n\n## 维护者速读\n- 问题：#38391 让每份决策分析首行写明档位（Served-tier），呈报席位读这一行；但现在只有人眼去读，没有脚本读它，写入时也没有任何检查核对这一行是真的。\n- 做什么：让记录读取脚本认出决策卡上的这一行（可列出缺行的卡），并在写入分析评论时核对档位证据，和契约审核记录现有的做法一样。\n- 出错会怎样：只影响席位工具；最坏是多一轮重跑分析。\n- 要你做什么：无（脚本改动按 Tier H 走合并）。\n\n## What happens (on main once #38480 lands)\n- `decision-analysis.md` 〈落卡分析模板〉 asks the English analysis to open with `Served-tier:` and `Analysed-by:`, and the presenting seat reads that line before presenting (#38480). Nothing reads it by script.\n- `post-stamped.mjs` accepts `--tier-evidence=` on any comment but judges it only on a `## Contract review` record (`recordTierEvidenceRefusal` returns early otherwise); `issue-create.mjs` has no such option. So an analysis that declares `Served-tier: CONTRACT_REVIEW_TIER` is checked by nothing when it is written, and a presenting seat cannot verify another session's label (its transcript is not readable from another container).\n\n## Ask\n1. Part 3 of #38391: `record-recognisers.mjs` reads the `Served-tier:` / `Analysed-by:` pair on `needs-user-decision` cards, so `check-owed-reviews.mjs` or a triage sweep can list decision cards whose analysis has no line or a below-tier one. Cards already filed keep their text.\n2. The writer gap: `post-stamped.mjs` (and `issue-create.mjs` for a card body) judge `--tier-evidence=` on a body that carries a decision analysis's `Served-tier: CONTRACT_REVIEW_TIER`, as they do for contract-review records.\n3. The contract L2 nits on #38480, each to fix or accept in the PR body:\n   - N1: no branch for an at-tier author whose own transcript `verify-review-tier.mjs` refuses (the precedent sentence in `contract-review.md` has 「拒即子代理重跑 ⛔ 不改档名」).\n   - N2: once a delta re-analysis exists, say which line a later reader takes, and that a changed recommendation must also update the card-top 速读.\n   - N3: `Analysed-by:` has no stated value for a sub-agent, which has no session id of its own.\n   - N4: every card already in the decision box is re-run before it is next presented, and while the contract tier cannot be had those cards cannot be presented; say so where the rule is read.\n\n## Done when\n`record-recognisers.mjs` reads the pair with self-test rows for present, missing and below-tier; the writer refuses an at-tier analysis without passing evidence; N1 to N4 are each fixed or accepted on the record.\n\n## Reader who acts\nThe area holding `area:fleet` pm-dispatch tooling. `record-recognisers.mjs` is an always-H instrument, so the scripts PR is Tier H; any rule-text change rides the same PR or a separate one.\n\nDedupe: `is:issue is:open Served-tier decision analysis` and `is:issue is:open tier-evidence analysis` return no card on this.\nSuggested-grade: p2 · reach: every `needs-user-decision` card presented to the maintainer."
+}

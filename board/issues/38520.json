@@ -1,0 +1,31 @@
+{
+  "number": 38520,
+  "kind": "issue",
+  "title": "docs: cli.mdx documents the viewAllFieldsReview list of os migrate meta --stored (follow-up of PR #38399)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:devx",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-11-29T07:12:43Z",
+  "updated_at": "2026-11-29T07:36:54Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38520",
+  "body": "repo:objectstack#8 · sunhaolin · session_017xRBcSAaBEfQpU2yJexSJ8\n\nFiling gate: ① (fleet finding) · Source: os-dev-report on #37375 (noted, carrier none), and the contract-tier L2 record on PR #38399 asked for a carrier. The maintainer asked that this seat's follow-ups be carried to merge.\n\n## 维护者速读\n\n- 问题：命令行参考文档讲了 `os migrate meta --stored` 的流程决策清单，但没讲新加的\"查看全部 / 修改全部失去字段可见性\"清单，运维看文档不知道有这一段输出。\n- 做什么：在命令行参考页补上这段输出的说明和处理办法。\n- 出错会怎样：只改文档。\n- 要你做什么：无。\n\n## What\n\n`content/docs/deployment/cli.mdx` documents `decisionModeReview` for `os migrate meta --stored`. After PR #38399 merges, the report also carries `viewAllFieldsReview`: one line per affected entry of a stored permission set, with the one-line fix `viewAllFields: true` through the metadata API. The page says nothing about it.\n\n## Expected\n\n- Document the new list beside `decisionModeReview`. Cover:\n  - what it names: set, scope, object entry, bits;\n  - that it is read-only;\n  - the fix;\n  - that `--json` carries it as `viewAllFieldsReview` (an empty list with no `sys_metadata`).\n- Match the formatter text at the merged head.\n- Docs only. It may ride the same docs-only PR as the released-text correction card filed beside this one, since both follow PR #38399.\n\nBlocked-by: #37375\n\nGrade: area:data · Task · p2 · reach: operators running `os migrate meta --stored`"
+}

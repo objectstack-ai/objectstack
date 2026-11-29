@@ -1,0 +1,35 @@
+{
+  "number": 38525,
+  "kind": "issue",
+  "title": "dispatch-gates --ran counts a command that exited 99 (the verify lock was never acquired) as run, not NOT MEASURED",
+  "state": "closed",
+  "state_reason": "duplicate",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:skills",
+    "priority:p3",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-11-29T07:23:14Z",
+  "updated_at": "2026-11-29T07:42:59Z",
+  "closed_at": "2026-11-29T07:42:19Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38525",
+  "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5oPfjnm2yWHEwkiYrn\n\nFiling gate: ① (b) out-of-scope finding, class a, reach: named producer. Source: the os-dev report 7252403759 on #35238 (item d-line9, PR #38522). Filed by seat repo:objectstack#5's area o5-fleet. No existing card covers it.\n\n## 维护者速读\n- 问题：开发跑门禁时，如果排队拿不到验证锁，那条命令其实根本没跑（退出码 99），但「门禁对账」工具仍把它算成「已运行」，报告里的「全部跑过」因此不实。\n- 做什么：对账工具把退出码 99 当成「没测」，和退出码 3（前置没装好）一样处理，并加一条自检。\n- 出错会怎样：只影响开发报告里的计数；CI 仍会把这条门禁真正跑一遍，所以不会漏到合并。\n- 要你做什么：无。\n\n## What happens\n- `scripts/pm/os-verify-lock.sh` exits 99 when the call never acquired the lock (queue-timeout). Its header says a caller records that as NOT MEASURED.\n- `node scripts/pm/dispatch-gates.mjs --ran` reconciles a ran list of `<command> :: exit N` lines. It classifies only exit 3 (`EXIT_PREREQUISITE_NOT_MET`, imported at `dispatch-gates.mjs:448`) as NOT-MEASURED, so a `:: exit 99` line counts as run.\n- Observed on 2026-11-29 at #38522's head `f8f30bacfd`: `pnpm check:pm-dispatch-gates :: exit 99` (three queue-timeouts behind another session's holder) was reported as '40 derived famil(ies) accounted for — 39 run, 1 NOT-MEASURED'. The true count was 38 run and 2 NOT MEASURED.\n\n## Ask\n1. `--ran` classifies exit 99 from a verify-lock line as NOT-MEASURED, with a reason naming the lock queue-timeout. A command whose own exit is 99 passes through the lock unchanged (the lock's header, lines 13–27), so decide from the lock's own marker, not the bare digit, if the record carries one. Say which.\n2. Self-test rows: a 99 line reads NOT-MEASURED; a 0, 1 or 3 line reads as today; and a control row.\n\n## Done when\n`--ran` over a list holding a `:: exit 99` lock line prints it under NOT-MEASURED, and the self-test pins it.\n\nDedupe: `is:issue is:open \"exit 99\" ran` and `is:issue is:open queue-timeout NOT-MEASURED` in objectstack-ai/objectstack return no card on this.\nSuggested-grade: p2 · a gate-accounting miscount in every dev report that meets lock contention; CI still runs the gate."
+}

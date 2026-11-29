@@ -1,0 +1,34 @@
+{
+  "number": 38456,
+  "kind": "issue",
+  "title": "Blank template: full zh-CN bundle (company, contact, article, app) so a fresh scaffold lints clean in Chinese",
+  "state": "closed",
+  "state_reason": "not_planned",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:server",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-11-29T02:42:35Z",
+  "updated_at": "2026-11-29T06:08:07Z",
+  "closed_at": "2026-11-29T06:08:07Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38456",
+  "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5mzSTSPADAvwapnhxr\n\nFiling gate: ② seat split. Source: #38372 point 2 (\"translations\" for the blank template), split out by seat repo:objectstack#5 on the dev's needs_decision report 7249578828 (PR #38435). #38372 ships the article object, view, menu entry and seed in the template with no translations; the Starter keeps its full en + zh-CN bundle.\nGrading: area:package · Feature · p3 (no measured demand for zh-CN in a fresh scaffold; the template is English-first on main today) · reach: every project scaffolded by `npm create objectstack` · evidence: the measurements in 7249578828.\n\n## 维护者速读\n\n- 做什么：让 `npm create` 的空白模板带完整中文标签（公司、联系人、知识文章、应用），新建项目在中文界面下不再显示英文。\n- 为什么单立：#38372 要在下个发版前合并。只给文章加中文会让空白项目 `os lint` 报 48 条翻译缺失，打破零告警门禁，所以那张卡先不带翻译（与今天的模板一致），这半件移到这里。\n- 影响：要给脚手架加一条改写规则，并改一个 CLI 端到端对照测试；工作量中到大。\n- 要你做的：无。排队，不派发，等有需求再提。\n\n## What\n\nMake the blank template (`packages/create-objectstack/src/templates/blank/`) fully bilingual: `zh-CN` labels for company, contact and article (labels, options, views, sections) and for the app, and declare `zh-CN` in its i18n block, so that a bare scaffold keeps zero `os lint` findings.\n\nKnown work (from 7249578828):\n\n1. The package-name translation key is the manifest id, which the scaffolder rewrites only in the config. `packages/create-objectstack/src/index.ts` needs a rewrite rule for it, or a missing-package finding stays.\n2. The #21370 control in `packages/cli/test/starter-field-consumers.e2e.test.ts` strips the starter views, so every `_views` key becomes an unknown target. The control needs to account for that, without weakening #21325.\n3. The on-ramp e2e tests read create-objectstack's built `dist/templates`; rebuild after `rm -rf packages/create-objectstack/dist` before reading them (`OS_TEST_TIERS=nightly`).\n\n## Acceptance\n\n- `generate-scaffold-gates.e2e` and `starter-field-consumers.e2e` green in the nightly tier, #21325 still at zero findings, #21370 still a real control.\n- The parity test (`blank-template-starter-parity.test.ts`) covers the translation bundle modulo namespace, or the PR says why it cannot.\n\nNot in scope: relaxing #21325 or #21370 (option C of 7249578828, refused).\n\nDedupe: `blank template zh-CN` 0 open · `template translations` 0 open."
+}

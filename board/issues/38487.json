@@ -1,0 +1,36 @@
+{
+  "number": 38487,
+  "kind": "pull_request",
+  "title": "fix(plugin-form): a create wizard final-submit gate no longer judges the server lock readonlyWhen",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-project-manager"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-29T05:36:33Z",
+  "updated_at": "2026-11-29T06:25:36Z",
+  "closed_at": "2026-11-29T06:25:34Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-29T06:25:34Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38487",
+  "body": "Fixes #38276\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：在多步骤“新建”向导里，某个必填字段带有“满足条件即锁定”的规则、且新记录的填写值恰好满足该条件时，向导在最后一步会像其它必填字段一样标出“必填”并跳回那一步，不再把空值提交给服务器后才报错；“编辑”向导的行为不变。\n- 为什么做：向导最后一步的必填复查与表单本身的规则不一致，前一张同类问题（手动锁定规则）已修过一半，这次补上服务器锁定规则这一半。\n- 出错会怎样：只影响新建向导提交前的提示，服务器照旧拒绝缺必填项的新建，不会写入错误数据；有问题可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n`ui/packages/plugin-form/src/WizardForm.tsx`, `gateFinalSubmit`: the field's server lock is now dropped on a CREATE wizard, mirroring the hand-lock line beside it and the form renderer (`form.tsx` passes `readonlyWhen: isCreateForm ? undefined : …` in every rule call):\n\n```ts\nreadonlyWhen: isCreateWizard ? undefined : (field as any).readonlyWhen,\n```\n\nRuling: ADR-0163, \"The server lock\": \"A conditional lock is not judged on a create, which is what makes `readonlyWhen: P\\`true\\`` set-once.\" Before this change a `readonlyWhen` TRUE over the create wizard's own values made the gate read the field as read-only and skip its required check, so the create went out with the required field empty. An EDIT wizard still judges the lock.\n\n- Server side (triage asked): the insert does enforce `required`. `packages/objectql/src/validation/record-validator.ts` `validateOne`, the `// ── required` arm (`if (!skipRequired && def.required && isEmptyForRequired(def, value) …) return fail('required')`); its header states \"on INSERT a missing/null/empty value is rejected\". The `readonlyWhen` strip (`stripReadonlyWhenFields` in `rule-validator.ts`) works on UPDATE payloads only. So no wrong row was ever stored; only the client feedback was wrong.\n- Contract face: none. No spec, schema, export or wire shape moves.\n\nRead first: the one-line change in `gateFinalSubmit` (`WizardForm.tsx`), then the new test file.\n\nTwo-minute check: `pnpm --dir ui exec vitest run packages/plugin-form/src/WizardForm.createServerLock-38276.test.tsx` (expect 2 passed).\n\n## Tests\n\nNew `ui/packages/plugin-form/src/WizardForm.createServerLock-38276.test.tsx` (3-step wizard with `allowSkip`; the required field sits on the skipped middle step, so only `gateFinalSubmit` can judge it):\n\n- a CREATE wizard whose field `readonlyWhen` is TRUE over its values still demands the empty required field (the wizard returns to that step, `create` not called);\n- CONTROL: an EDIT wizard on a record where `readonlyWhen` holds treats the field as locked and saves without it (`update` called once).\n\n<details><summary>Readings at head 9e8bf752</summary>\n\n- New file + `wizardPredicateScope.test.tsx`: `Test Files 2 passed (2)`, `Tests 9 passed (9)`.\n- Whole package `pnpm --dir ui exec vitest run --maxWorkers=2 packages/plugin-form/`: `Test Files 249 passed (249)`, `Tests 2807 passed | 1 skipped (2808)`.\n- `pnpm --filter @object-ui/plugin-form run type-check` (`tsc --noEmit && tsc -p tsconfig.test.json`): exit 0; `--listFiles` on `tsconfig.test.json` includes the new test file (1 hit).\n- Ablation through `scripts/ablation-replace.mjs` (anchor hit 1 → 0, blob d81437cd → 9a490bfe): with the old line restored, the CREATE pin fails (`Tests 1 failed | 1 passed (2)`) and the EDIT CONTROL stays green; restore verified (blob == HEAD, `git diff HEAD` empty). The test imports `./WizardForm` from source, so no dist rebuild was involved.\n\n</details>\n\n## Acceptance notes\n\n- None beyond the card.\n\n## Verification\n\nLocal: the derived gate list (`node scripts/pm/dispatch-gates.mjs --commands`, 38 commands) run at head 9e8bf752; CI runs the full farm and the type-check lanes.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01FEkQ5pH8MaBBP5T2dVcTHL\n"
+}

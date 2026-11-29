@@ -2,9 +2,9 @@
   "number": 38450,
   "kind": "pull_request",
   "title": "fix(qa): qa-fixture contributor-member joins the member to the organization before the position bind",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -20,11 +20,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-11-29T02:14:47Z",
-  "updated_at": "2026-11-29T02:15:28Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 0,
+  "updated_at": "2026-11-29T02:56:07Z",
+  "closed_at": "2026-11-29T02:56:05Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-29T02:56:05Z",
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/38450",
   "body": "Fixes #38422\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:只改内部测试夹具,QA 跑测时一条命令就能造出可用的「贡献者」测试账号,不再卡在第三步。\n- 替平台测试清单的 QA 跑测者解决:他们每轮都要手工绕过这一步。\n- 出错只影响 QA 夹具本身,产品与邮箱验证规则不变,可直接撤回。\n- 无\n\n## What changes\n\n`node scripts/qa/qa-fixture.mjs contributor-member` failed at step 3 with `400 VALIDATION_FAILED ... is not a member of the organization`. An invited sign-up is, by design, not bound into the organization while its address is unverified (`settleMembership`, `packages/plugins/plugin-auth/src/auth-manager-membership-admission.ts`); the fixture has no mailbox to verify, so the position bind ran against a user with no `sys_member` row.\n\nAfter step 2 (resolve the `sys_user` id) the fixture now has the platform admin attach the member through the admin-gated `POST /api/v1/auth/organization/add-member` door (`{ userId, role: 'member', organizationId }`), then reads the `sys_member` row back and refuses unless exactly one is there. Then step 3 binds the position. The product's verification rule is not touched (as the triage ruled). The invite and invited sign-up stay as they were, so the printed JSON keeps every field, `invitationId` included. Why add-member rather than admin create-user: create-user stamps `must_change_password`, which would add a change-password round-trip and rotate the printed password.\n\nOnly `scripts/qa/qa-fixture.mjs` changes (two hunks: the new step after step 2, and the header line that lists the steps). No published package changes, so `skip-changeset`.\n\n## Tests\n\nThe script has no test file under `scripts/qa/`. I tested it against a real boot: a fresh showcase (`examples/app-showcase`, `pnpm dev --fresh -p 38422`), built from this tree at base `0c1b2ffe`.\n\n<details><summary>Before (base 0c1b2ffe): step 3 fails</summary>\n\n```\nqa-fixture: FAILED — step 3: bind showcase_contributor: answered 400, expected 200 or 201 — {\"error\":\"User: 'xYrSC232TdcEUWpSlHtZmd7qOoWH54zl' is not a member of the organization 'org_mx16zzajf740wc7o' this position assignment applies in. sys_user_position.user_id must name a user who holds a sys_member row in the row's organization_id: add the user to that organization first, then grant it.\",\"code\":\"VALIDATION_FAILED\", ...\nEXIT=1\n```\n</details>\n\n<details><summary>After (head 55f03a59): end to end, with --task --position showcase_finance</summary>\n\n```\nqa-fixture: replaying search:qa-contributor-bound-member against http://localhost:38422 for qa-contributor-20261129020142@verify.test\n{\n  \"fixture\": \"contributor-member\",\n  \"replays\": \"docs/qa/platform-checklist/areas/search.json fixtures.qa-contributor-bound-member\",\n  \"baseUrl\": \"http://localhost:38422\",\n  \"persona\": { \"email\": \"qa-contributor-20261129020142@verify.test\", \"password\": \"(redacted)\", \"userId\": \"dqtMxvxSXCHGn41F2UoDiJMscnuFUTQV\", \"bearer\": \"(redacted)\" },\n  \"organizationId\": \"org_mx16zzajf740wc7o\",\n  \"invitationId\": \"Fa7VoQVXVPkcHZoepZJFtmWMdT5ZTTjc\",\n  \"positionRowId\": \"BfMDAacBAJeIcCNl\",\n  \"extraPosition\": { \"position\": \"showcase_finance\", \"rowId\": \"eq1tapH4lFpc-3fm\" },\n  \"invisibleRow\": { \"object\": \"showcase_invoice\", \"name\": \"INV-1003\", \"id\": \"xOg7-AamUAsz1kgB\" },\n  \"ownInvoiceId\": \"wZufHQ_sFWwmQhvA\",\n  \"assignedTask\": { \"object\": \"showcase_task\", \"id\": \"2h9HuTjfrm5jUjJn\", \"due_date\": \"2026-12-02\" },\n  \"teardown\": \"discard the run's own file DB, or delete the sys_user_position row(s) and the own invoice (the recipe's teardown)\"\n}\nEXIT=0\n```\n\nA second run with no flags also exited 0. Step 4's subset proof passed on both runs: none of the twelve seeded invoices was visible, and INV-1003 was not served.\n</details>\n\n## Acceptance notes\n\n- The ledger recipe `search:qa-contributor-bound-member` (`docs/qa/platform-checklist/areas/search.json`) still lists steps 1 to 5 with no membership step between 2 and 3. Its prose is now behind the script on this point. That file is outside this card's file surface, so it is unchanged here; I left it for the seat to decide. The script names the add-member door and the reason in a comment at the call.\n- The invitation the sign-up presented stays `pending`, since the member never accepts it. A boot that is torn down with its file DB, the usual case for this fixture, drops it.\n\n## Verification\n\nRead first: the new block in `contributorMember` after step 2 (`scripts/qa/qa-fixture.mjs`). Risk: the `sys_member` read-back filters by bare query parameters (`user_id`, `organization_id`), the data list door's field-filter form.\n\nTwo-minute check: boot a fresh showcase, then run `node scripts/qa/qa-fixture.mjs contributor-member --base-url http://localhost:PORT`. Expect exit 0 and the one JSON object above.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4d13AraSmVmgVtCvkWk\n"

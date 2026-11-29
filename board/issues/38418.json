@@ -2,8 +2,8 @@
   "number": 38418,
   "kind": "issue",
   "title": "service-knowledge: every boot logs a false ERROR because the sync-state upsert reads a by-id update as \"no row changed\"",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:ai",
     "bug",
     "domain:server",
-    "pm:dispatched",
     "priority:p1"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-11-29T00:41:49Z",
-  "updated_at": "2026-11-29T01:40:45Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-11-29T03:58:39Z",
+  "closed_at": "2026-11-29T03:57:28Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38418",
   "body": "qa#2 · os-elon-musk · session_016WV4cwoXEE1amuRAGHdPBs\n\nFound by the release-candidate `priority:P0` round #38417 at main `ff69bcab`; the full per-clause evidence is on that record.\n\nSince fd9ac0058 (#38307), every showcase boot logs `ERROR [knowledge] the start of the build of source 'showcase-showcase_task_notes' was not recorded`, preceded by `WARN Insert operation failed {\"object\":\"sys_knowledge_sync_state\", UNIQUE constraint failed: sys_knowledge_sync_state.id}`. Measured at main ff69bcab on fresh DBs, restarts over an existing DB and `:memory:`; an operator rebuild seconds later fails the same way (logged at debug only, since the error is reported once per process).\n\nMechanism (read from source, measured end to end): `upsert` in `packages/services/service-knowledge/src/knowledge-sync-state.ts` calls `updateWhere({ id: key }, data)` with `multi: true` and trusts `affectedRows(result)`. A plain `where.id` takes ObjectQL's single-record update path, which answers the updated record, not a count, so `affectedRows` reads 0 although the row was updated. The fallback insert collides with the primary key, the retry update reads 0 again, and `upsert` throws. On a brand-new DB it still fires because `recordSources()` inserts the row before the boot build starts.\n\nEffect: the stored state is correct (new build_id, trigger and start time land; end-of-build writes land). But the operator sees a false ERROR telling them to check schema sync on every boot, and the once-per-process error report is spent on it, so a real sync-state write failure later in that process goes unseen. Unit tests miss it because they mock the logger and never assert `logger.error` stays unused.\n\nDone when: a boot of the showcase logs no `[knowledge]` ERROR or sync-state insert WARN; a test over a real engine (not a mocked count) pins that an upsert over an existing row writes once and logs nothing at warn/error.\n\nQA-source: #38417 · platform-core.boot-health · acceptance[2]"

@@ -1,0 +1,36 @@
+{
+  "number": 38500,
+  "kind": "pull_request",
+  "title": "fix(kanban): a list view board laned by a text field draws its Uncategorized lane past the first page and loads the rest of a lane's cards",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-project-manager"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-29T06:04:59Z",
+  "updated_at": "2026-11-29T07:21:01Z",
+  "closed_at": "2026-11-29T07:20:59Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-29T07:20:59Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38500",
+  "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5pH8MaBBP5T2dVcTHL\n\nFixes #38120\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 列表视图里按文本字段分道的看板，空值记录全在第一页之后时，以前没有「未分类」这一道；现在这一道画在最后，带整道计数和「未加载的卡片」提示，各道（含未分类）都能点「加载更多」补齐卡片。按选项分道的看板本来就逐道分页，行为不变。\n- 接在「看板按查找字段分道时补画未分类道、逐道加载更多」那两轮之后，替用文本字段分组看板的用户找回这部分记录的入口。\n- 只多画一道、多给一个按钮，不改任何数据和配置；数据源不支持分组读、或分组读被拒绝或截断时，照旧只画第一页，可以直接撤回。\n- 无。文本字段里某个值的记录全在第一页之后时为它补画一道，已另立 #38506。\n\n## What changes\n\n- `ui/packages/plugin-kanban/src/ObjectKanban.tsx`: the past-page gate (`pastPageLanes`, which drives `keepUncolumned` and the host lane paging `hostLanePagingOn`) now opens over a text lane field (`laneIsText`) as well as over a lookup (`laneTargetObject`). The rest of the gate is unchanged: a host-handed page with a lane read (`hostLaneRead`), flat lanes, lanes from the data, and the null-count rule — a partial (`hasMore`), refused or absent grouped read answers no counts, so nothing is drawn or offered from it.\n- On a text lane the \"Uncategorized\" lane's \"Load more\" reads records whose value is null OR blank (`''`), because the page buckets both into that lane and the lane read counts both under it; a lookup lane keeps `emptyLaneQueryFilter` (null only).\n- `extraLaneIds` (a lane whose records all sit past the page) is NOT widened: a text value past the page still draws no lane of its own. That is a visible-behaviour choice outside the card's asks; the seat ruled it and filed #38506 for it.\n- Option lanes: no code change. Measured: under a list view, a board laned by a field with options takes the per-lane paging path (`kanbanLanesPaged` in `ListView.tsx`, objectui#12619), which queries the \"Uncategorized\" lane on its own (`uncolumnedQueryFilter`: not in the lanes, or null). It already draws that lane with its cards and count when every such record sits past the list's first page. The host-handed path only carries option lanes on a swimlane board, which the flat-lane gate excludes. A pin for this is added (below).\n- `patch` changeset for `@object-ui/plugin-kanban`.\n\nRead first (by risk): `pastPageLanes` / `laneIsText` in `ObjectKanban.tsx`; the `emptyIsBlank` filter branch in `loadMoreHostLane`; the new `objectstack#38120` pins in `listKanbanEveryRecord-12619.test.tsx`.\n\n## Tests\n\nAll in `ui/packages/app-shell/src/__tests__/listKanbanEveryRecord-12619.test.tsx` (the shared ListView + ObjectKanban rig the #37516 / #37517 pins live in; a new pin for a component with a shared harness goes into that file, ruling record 6583487846):\n\n- text lane (`tier`; deals 60–64 null, 65–69 blank, all past page one of 25): \"Uncategorized\" drawn last, badge `10`, zero cards, `Cards not loaded: 10`;\n- its \"Load more\" loads all 10 (null and blank), filter `[\"or\",[\"tier\",\"is_null\"],[\"tier\",\"=\",\"\"]]`, `$skip: 0`, `$top: 50`, `$count: true`;\n- a text lane on the page (`gold`, 13 of 30) loads the other 17 from `$skip: 13`, none twice, filter `\"tier\",\"=\",\"gold\"`;\n- CONTROL ×3: no grouped door, a refused read, a cut read (`hasMore`) draw no \"Uncategorized\" and offer no \"Load more\" (`gold` reads `13+`);\n- option lane (`stage` select; 6 null-stage and 4 unknown-stage records past the list's first 25): \"Uncategorized\" drawn with its 10 cards, badge `10`; rig self-check that the list's 25-row window holds none of them. This pins existing behaviour (premise reading); it passes before and after this change, so it carries no ablation.\n- Replaced: `CONTROL: a board laned by a text field offers no \"Load more\"`, which pinned exactly the branch this PR changes. Kept: `a board laned by a text field counts each whole lane but draws no lane past the page`.\n\n<details><summary>Readings (head 311312f6, base origin/main 7e1b2229)</summary>\n\n- Rig file: `Test Files 1 passed (1)`, `Tests 44 passed (44)`.\n- `pnpm --filter @object-ui/plugin-kanban type-check` exit 0; `pnpm --dir ui exec vitest run --maxWorkers=2 packages/plugin-kanban/`: `Test Files 91 passed (91)`, `Tests 623 passed (623)`.\n- `pnpm --filter @object-ui/app-shell type-check` exit 0 (its `tsconfig.test.json` includes `src/**/*.test.tsx`).\n- Ablation 1 through `scripts/ablation-replace.mjs`: `(!!laneTargetObject || laneIsText)` to `(!!laneTargetObject /* ABLATED */)`: `Tests 3 failed | 41 passed (44)` — the three text-lane pins (Uncategorized drawn, its load, the `gold` load); every control green. Restored: blob == HEAD, `git diff HEAD` empty.\n- Ablation 2: `: held.emptyIsBlank` to `: false /* ABLATED */`: `Tests 1 failed | 43 passed (44)` — the Uncategorized load pin (the blank records are not read). Restored: blob == HEAD.\n- (The first ablation 1 attempt was refused by the tool before running: the replacement text already sat inside the anchor, so its count could not rise; re-run with a distinct replacement.)\n- Derived local gates (`dispatch-gates.mjs --ran`): 38 derived, 38 run, 0 NOT-MEASURED. 37 exit 0; `pnpm --dir ui exec vitest run scripts/` was SIGKILLed by the shared box's memory limit (exit 1, no test verdict), re-run as `pnpm --dir ui exec vitest run --maxWorkers=2 scripts/`: `Test Files 172 passed | 2 skipped (174)`, exit 0. `pnpm check:new-line-citations`: 0 new citations.\n</details>\n\n## Acceptance notes\n\n- Acceptance \"a text-field kanban and an option kanban both show Uncategorized with its count\" holds: the text half by this change, the option half by the per-lane paging path already on main (pinned here).\n- Not drawn by this PR: a text value whose records all sit past page one (in the rig, `bronze`). Filed #38506.\n- No browser walk: NOT MEASURED in a running app. The rig mounts the real `ListView` over the real `ObjectKanban` with a `ValueDataSource` that evaluates `$filter` / `$skip` / `$top` and a grouped-aggregate door.\n- No docs page describes the lookup-lane past-page behaviour this extends, so no docs change.\n\n## Verification\n\nTwo minutes: `pnpm --dir ui exec vitest run packages/app-shell/src/__tests__/listKanbanEveryRecord-12619.test.tsx -t \"text-laned\"` — expect 5 passed (the Uncategorized draw, its load, and the three controls), 0 failed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01FEkQ5pH8MaBBP5T2dVcTHL)_\n\n"
+}

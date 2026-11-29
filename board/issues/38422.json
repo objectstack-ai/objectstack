@@ -2,8 +2,8 @@
   "number": 38422,
   "kind": "issue",
   "title": "qa-fixture.mjs contributor-member fails at step 3: invited sign-up joins no organization before email verification",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:fleet",
     "domain:devx",
-    "pm:dispatched",
     "priority:p2",
     "tests",
     "tooling"
@@ -24,11 +23,15 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-11-29T00:43:43Z",
-  "updated_at": "2026-11-29T02:19:40Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-11-29T02:57:04Z",
+  "closed_at": "2026-11-29T02:56:07Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38422",
   "body": "qa#2 · os-elon-musk · session_016WV4cwoXEE1amuRAGHdPBs\n\nFound by the release-candidate `priority:P0` round #38417 at main `ff69bcab`; the full per-clause evidence is on that record.\n\n`node scripts/qa/qa-fixture.mjs contributor-member` fails at step 3 on ff69bcab with `400 VALIDATION_FAILED … is not a member of the organization`: an invited sign-up is joined to the organization only after email verification (by design), but the script binds the position right away. All three runners worked around it with admin create-user. The same step was first seen stale on 2026-11-17 and parked on the routine anchor #34805, which closed without a card. Done when the script creates a member that is in the organization before binding.\n\nQA-source: #38417 · fixture · qa-fixture contributor-member step 3 (every runner worked around it)"

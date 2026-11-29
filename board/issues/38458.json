@@ -1,0 +1,31 @@
+{
+  "number": 38458,
+  "kind": "issue",
+  "title": "objectstack-platform eval config-plugins-ops case 20 forbids the literal its own expected answer prescribes",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:skills",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-11-29T02:54:14Z",
+  "updated_at": "2026-11-29T03:55:15Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38458",
+  "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5mzSTSPADAvwapnhxr\n\nFiling gate: ② seat-filed from review. Source: contract review 7249673513 on PR #38434 (#34770), boundary flag \"Case 20's own defect has no carrier\".\nGrading: area:devpath · Bug (eval data) · p3 · reach: every skill-slimming PR graded on `config-plugins-ops` (the remaining #34770 PRs) · evidence: read on PR #38434 head cb8b7cd10d.\n\n## 维护者速读\n\n- 做什么：修一道平台技能评测题。第 20 题禁止回答里出现 `requires: ['storage', 'settings']`，可题目的标准答案恰好要求在 `--preset minimal` 下把这两项写进 `requires:`，答得好的回答很可能写出这串字面而被判错。\n- 为什么：这题在改动前后都时过时不过，按你的「两边都不稳就放行」裁定没有拦 #38434，但它会继续干扰 #34770 后面每个 PR 的评测。\n- 影响：只改评测数据，不改技能文字和产品。\n- 要你做的：无。\n\n## What\n\n`skills/objectstack-platform/evals/config-plugins-ops.json`, case 20: the prompt asks whether `storage` and `settings` must be listed in `requires:`; `expected_output` says no, except under `--preset minimal`, \"and there they must be listed\"; `assertions.must_not_contain` is `[\"requires: ['storage', 'settings']\"]`. A correct answer that shows the `--preset minimal` form writes exactly the forbidden literal.\n\nMake the assertion grade the intent (the answer must not tell a default-preset author to list them) without forbidding the minimal-preset form, e.g. drop that `must_not_contain` literal, or replace it with one that only a wrong answer writes. Keep `must_contain: [\"--preset minimal\"]`.\n\n## Acceptance\n\n- Case 20 passes on `main`'s skill text on repeated runs, or the PR shows why it still flips.\n- No other case changes.\n\nNot in scope: the skill text; the parity ruling (record 7249189592 on #34770).\n\nDedupe: `config-plugins-ops case 20` 0 open."
+}

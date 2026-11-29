@@ -1,0 +1,32 @@
+{
+  "number": 38530,
+  "kind": "pull_request",
+  "title": "fix(plugin-chatbot): one answer's body-less step turns render as one group with one source block",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-project-manager"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-29T07:39:24Z",
+  "updated_at": "2026-11-29T08:03:23Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38530",
+  "body": "Fixes #38457\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 在 AI 问询页，同一次回答里连着的几段步骤现在挨在一起排，「计算方式」只出一次；不同轮问答之间的间距不变。\n- 替用户解决「一个回答看起来像好几条不相干回复」的观感问题（AI 问询体验）。\n- 只影响聊天里的排版，出错时最多是步骤显示成原来的分散样子，可直接撤回。\n- 无\n\n## What changes\n\nThe conversation store persists each step of one agent answer as its own assistant row, and app-shell's history hydration (`toUIMessages`, one row in, one message out) keeps that shape, so a reloaded multi-tool answer reaches `ChatbotEnhanced` as several assistant messages with no prose. Each was laid out as its own turn (the `ConversationContent` gap plus the outer `space-y-4`) and each drew its own 「计算方式」 block. The existing hydrated-step test for objectui#10899 documents the same persisted shape.\n\nIn `ui/packages/plugin-chatbot/src/ChatbotEnhanced.tsx`:\n- `isBodylessStepTurn` names a finished assistant turn with no body: no showable prose (empty, whitespace or the `(called ...)` placeholder), no chart, no question, no record citations, no draft review. A streaming turn never counts, so nothing is regrouped (and remounted) mid-stream.\n- `segmentStepTurns` folds every run of two or more ADJACENT such turns into one segment. A user turn or an assistant turn with prose ends the run, so a group never crosses turns, and a lone step turn renders exactly as before.\n- The message loop body moved, unchanged apart from its source list, into a `renderMessage(message, answerSources)` closure. A step group renders as one `data-testid=\"assistant-step-group\"` child of the conversation with `flex flex-col gap-2`, the spacing `MessageContent` uses inside a message. The turn gap now falls only around the group.\n- The group draws ONE `AnswerSourceBlock`, under its last step, with every step's sources concatenated in call order. `AnswerSourceBlock` already takes a list and separates entries with a rule, so merging drops nothing.\n\nProducer note: the split comes from the store's per-step persistence (served by the AI service outside this repository) and the one-row-per-message hydration in app-shell. I fixed it at render, as the card asks: the card limits grouping to body-less messages and keeps each step row, while merging rows at hydration would also join prose rows and collapse the step rows into one summary, which is a different visible result.\n\n## Tests\n\n`ui/packages/plugin-chatbot/src/__tests__/ChatbotEnhanced.stepGroup-38457.test.tsx` (real `ChatbotEnhanced`, jsdom):\n- three body-less step turns render in one group, the group is the conversation's only assistant child, it carries the in-message spacing, and there is exactly one 「计算方式」 holding both steps' sources in call order;\n- CONTROL: two separate turns keep separate children (the turn gap) and their own blocks;\n- CONTROL: an assistant turn with prose ends the run.\n\n<details><summary>Readings at 2a6f16a7</summary>\n\n- `pnpm --dir ui exec vitest run --maxWorkers=2 packages/plugin-chatbot/`: Test Files 83 passed (83), Tests 775 passed (775); `pnpm --filter @object-ui/plugin-chatbot type-check`: exit 0 (lock VERDICT command-exit 0).\n- Ablation 1, via `scripts/ablation-replace.mjs` (anchor hit 1 to 0, blob 01861fd0 to 22149602): `if (run.length > 1) segments.push` replaced by `if (false) segments.push`. Result: the group pin turns red, 1 failed and 2 passed. Restored blob = HEAD blob 01861fd0.\n- Ablation 2 (blob 01861fd0 to 59bc3ad7): the last step's merged sources replaced by each step's own. Result: the group pin turns red, 1 failed and 2 passed. Restored and checked by hash.\n- `pnpm --dir ui exec vitest run scripts/`: Test Files 172 passed and 2 skipped; Tests 5159 passed and 2 skipped.\n- `node scripts/pm/dispatch-gates.mjs --ran`: 38 derived, 38 run, each with its exit code (all 0), 0 NOT-MEASURED. `pnpm check:changeset-fixed`: exit 0. `pnpm check:new-line-citations` (ui): 0 new.\n</details>\n\n## Acceptance notes\n\n- Not verified in a browser. The AI chat page needs a live AI service and a model, and neither runs in this container. The layout is pinned in jsdom only.\n- Left as the card scopes it: the final prose answer that follows a step group stays a separate child, so the turn-sized gap still sits between the last step and the answer text. The card asks only for body-less messages to be grouped.\n- A hidden HITL continuation user turn also ends a run, so steps either side of an approval stay in separate groups.\n\n## Verification\n\nRead first: the `segmentStepTurns` / `isBodylessStepTurn` helpers, then the step-group branch in the message loop. The `renderMessage` move is the large hunk and is the old loop body except for the `AnswerSourceBlock sources={answerSources}` line.\n\nTwo-minute check: `pnpm --dir ui exec vitest run packages/plugin-chatbot/src/__tests__/ChatbotEnhanced.stepGroup-38457.test.tsx` should report 3 passed.\n\nAccount: os-project-manager\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01FEkQ5pH8MaBBP5T2dVcTHL\n"
+}

@@ -1,0 +1,26 @@
+{
+  "number": 38535,
+  "kind": "issue",
+  "title": "Console 「您的组织」: list the signed-in user's pending invitations, each opening the existing accept page",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-29T08:02:19Z",
+  "updated_at": "2026-11-29T08:02:19Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38535",
+  "body": "repo:cloud#3 · zhuangjianguo · session_01QsR2jTYpqvq3pnPQS7q5jX\n\nFiling gate: ④ the platform half split from objectstack-ai/cloud#4458 (acceptance 1). Carries item 1 of cloud#4458; cloud#4458 keeps items 2 and 3 and the leave-organization acceptance, landing as `Part of`.\nReader: the `ui/**` lane (`ui/packages/app-shell/src/console/organizations/OrganizationsPage.tsx`). The cloud card closes on the pin bump that carries this.\n\n## 维护者速读\n被邀请的人已有账号时，登录控制台后在「您的组织」页看不到待接受的邀请。这一页是框架控制台的页面，cloud 改不了，所以拆到这里。\n\n## Measured (by the cloud#4458 card thread, objectstack pin `bbe42586`)\n- 「您的组织」 is the framework console's `OrganizationsPage` (heading key in `ui/packages/i18n` zh-Hans `heading: 您的组织`). It lists organizations only: no invitation code, no extension slot.\n- The data exists: `GET /api/v1/auth/organization/list-user-invitations` answers the signed-in invitee's pending invitations (cloud#4458, staging 2026-11-13).\n- `/_console/accept-invitation/<id>` already renders organization, role, inviter, expiry and 接受 / 拒绝.\n\n## Expected\nWith a pending invitation, `OrganizationsPage` shows a pending-invitations section (organization, role, expiry), each row opening `/_console/accept-invitation/<id>`; with none, nothing new shows.\n\n## Acceptance\n1. A test renders the page with one pending invitation and finds the row and its link; with none, no section.\n2. Accepting from there adds the membership (existing accept page).\n\nDedupe: `list-user-invitations` and `pending invitation` in objectstack open and closed issues; none found by the cloud thread's search (cloud#4458 filing gate lists the same).\nSuggested-grade: p2 · same reach as cloud#4458 (every invitee with an account)."
+}

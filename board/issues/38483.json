@@ -1,0 +1,31 @@
+{
+  "number": 38483,
+  "kind": "issue",
+  "title": "create-objectstack: the scaffold summary, manifest descriptions and platform-objects template sweeps still describe a project without the help articles (after #38372)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:server",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-11-29T05:23:09Z",
+  "updated_at": "2026-11-29T05:51:04Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38483",
+  "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5oQLfL8thb6wtUHnTb\n\nFiling gate: ② review follow-up (L1-a REWORK 7251216937 on PR #38435, card #38372: three acceptance notes need one carrier) · Source: fleet\n\n## What happens\n\nPR #38435 adds a help-article object, view, menu entry and seed (`src/data/`) to the Starter and the blank template. Three places still describe the project as it was before:\n\n1. **Scaffolder summary (user-visible on first run).** `packages/create-objectstack/src/index.ts` (~685–687) prints \"Your project starts with:\" and lists Companies and Contacts, Tasks and Notes. Every new project now also starts with Articles and their seed.\n2. **Manifest descriptions.** `manifest.description` in both configs, the template's `objectstack.manifest.json`, and the Starter's `zh-CN` package description still read \"companies and contacts, with tasks and notes\".\n3. **platform-objects template sweeps.** `managed-api-method-affordance-sweep` and `platform-admin-affordance-standing` exclude template object files by an exact path list that names only company and contact. So the template's `article.object.ts` is swept as if it were a booted definition. They are green today, but the file is misclassified.\n\n## Expected\n\n- [ ] The summary names the articles. A test pins the summary against the template's object list, so the next object cannot drift it.\n- [ ] The descriptions name the articles, in en and zh-CN.\n- [ ] The sweeps' template exclusion covers `article.object.ts`, by path list or by the template directory, with the control kept.\n\nBlocked-by: #38372\nGrade: area:package · Bug · reach: every project scaffolded by `npm create objectstack` · evidence: read (PR #38435 acceptance notes; L1-a 7251216937)\nSuggested-grade: p3\nSize: S\nRelated: #38372, PR #38435, #38456, #38346."
+}

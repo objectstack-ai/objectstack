@@ -2,8 +2,8 @@
   "number": 38445,
   "kind": "issue",
   "title": "search_package_docs: when nothing matches, the answer lists the manual pages the caller may read, so the agent can pick one",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,20 +13,23 @@
   "labels": [
     "area:ai",
     "domain:server",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
     "os-project-manager"
   ],
   "milestone": null,
-  "type": null,
+  "type": "Feature",
   "created_at": "2026-11-29T02:04:27Z",
-  "updated_at": "2026-11-29T02:08:02Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-11-29T05:00:01Z",
+  "closed_at": "2026-11-29T05:00:01Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38445",
   "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5oQLfL8thb6wtUHnTb\n\nFiling gate: ③ maintainer-directed · Source: maintainer. Ruling-ref: 「目录兜底，A 暂停」 (record 7249168223 on #38352, 2026-11-29T02:01Z; the analysis he read is 7248908940). Filed under #37000 by seat repo:objectstack#5 area o5-ai37000, as that record's Next asks.\nGrading: area:ai · Feature · p2 (maintainer-sourced; #38352's grade) · reach: every deployment that serves `search_package_docs`, on every edition · evidence: measured on a connected HotCRM test deployment in 7247373051 (`潜在客户` 0 hits, `谁来跟进新线索` 0 hits, `prospect` hits a stage name, not the Leads page) and read from the code on main 0c1b2ffe.\n\n## 维护者速读\n\n- 做什么：智能体用手册搜索（`search_package_docs`）搜不到时，回答里附上它能看的手册目录（每页的名字、标题、所在手册、链接），让它自己挑一页，再用 `read_package_doc` 读。\n- 为什么：手册搜索只认原词。用户说「潜在客户」「催款」，手册写的是「线索」「回款」，今天搜不到就只能说手册没写。\n- 影响：所有部署一样生效。不用嵌入服务，内容不外发，不改受管文本。目录照样先过手册可见范围，看不到的页不出现，也不透露有多少页被挡。约 1 个 PR。\n- 要你做的：无。按您的裁决，A 等本卡的实测结果再提。\n\n## What happens today\n\n`createPackageDocMembers().searchPackageDocs` (`packages/runtime/src/domains/mcp-package-docs.ts:356`) reads the docs and books the caller may read through the docs-audience gate (`readableDocsAndBooks`, :118). It then keeps only the pages whose title, a heading or the text contains a term (:365–392). With no term found it answers `{ terms, results: [], truncated: false }`, and the server instruction (`packages/mcp/src/mcp-server-runtime.ts:1994–1997`) then has the model say the manuals do not cover it. A paraphrase of a word the manual uses finds nothing.\n\n## What\n\n1. When the search answers no hit (`results` empty after the gate), the answer also carries `contents`. That is the list of pages the caller may read, from the same `readableDocsAndBooks` read, within `package` when it is given. Each entry is the existing address shape `McpPackageDocAddress` (`name`, `package?`, `title`, `book?`, `url?`, `packages/mcp/src/mcp-http-tools.ts:499`), with no excerpt. The order is book order, then page order within the book, as the console's manual shows them.\n2. Gate first. The list is built only from pages the gate already passed. Nothing about a page the caller cannot read is returned: no entry, no count, and no `truncated` computed over unreadable pages (the gate order of 7247373051, ADR-0161 K9 rule 6 by analogy).\n3. Size cut. At most `PACKAGE_DOC_CONTENTS_MAX_ENTRIES` entries (50). Over that, `contentsTruncated: true`, and the description tells the model to narrow with `package`. Pages are cut whole, never mid-book where a book fits.\n4. A search with one hit or more carries no `contents`: the answer stays as it is today. The few-hit case is not covered here. If the probes show it matters, it comes back as its own card.\n5. The `search_package_docs` description and the server instruction say that when nothing matches, the answer lists the manual's pages. The model picks a page by its title and reads it with `read_package_doc`. If no title fits, it says the manuals do not cover it. Both stay true of the substring match.\n6. `SearchPackageDocsOutput` gains `contents?` and `contentsTruncated?` (`packages/mcp/src/mcp-http-tools.ts:532`), both optional and absent when there are hits.\n\n## Acceptance (each pinned)\n\n- The four paraphrase probes of 7247373051 (`潜在客户`, `销售机会`/`签批`/`催款`, `谁来跟进新线索`, `prospect`) run end to end through an agent, before and after, on a deployment with a CRM manual. The result goes on this card and on #38352 (it is #38352's restart condition). The positive control is a term the manual uses (`线索`), which answers hits and no `contents`.\n- A zero-hit search answers `contents` of exactly the readable pages. A page behind an audience the caller lacks is absent, and nothing in the answer changes with it present or absent (pin: the same answer with and without one hidden page).\n- `package` scopes `contents`. Over the cap, the answer holds 50 entries with `contentsTruncated: true`.\n- A search with hits answers byte for byte as on main.\n- Both MCP transports carry the field where they serve the tool. The description and the instruction text are pinned.\n\n## Not in scope\n\nAny meaning match or embedder (option A, on hold by the ruling); egress of manual text; option B or C; a server-side doc index; governed text (`docs/adr/**`, `skills/**`).\n\nDeclarations expected: `Clause-②: yes (widening)` (an added optional member of the published `search_package_docs` answer) · `Metadata-protocol: none` · a minor changeset on `@objectstack/mcp` and `@objectstack/runtime`.\nSize: M (about 1 PR).\nRelated: #38352 (`Restart-when` names this card), #37000, #35442 (the docs tools), ADR-0046 (book-level search deferred, P3d)."
