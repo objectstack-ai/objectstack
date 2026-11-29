@@ -269,8 +269,8 @@
  * MCP/AI author) reaches this rule through the runtime publish gate, which
  * hands it a per-write snapshot: the written item as `translations[0]`, beside
  * the live `objects` / `permissions` / `books` / `datasets` and nothing else
- * (`RuntimeStackContext`). {@link TranslationReferenceOptions.atSaveDoor} is
- * that reading, and it changes three things:
+ * (`RuntimeStackContext`). {@link TranslationReferenceOptions.runtimeWriteType}
+ * `translation` is that reading, and it changes three things:
  *
  *  1. **The entry is an ITEM, not a bundle.** `TranslationItemSchema` is one
  *     bundle entry plus its `locale`, so the entry is read as
@@ -406,24 +406,28 @@ export interface TranslationRefFinding {
   hint: string;
 }
 
-/** How the rule reads the stack it is handed. */
+/**
+ * How the rule reads the stack it is handed — the two
+ * `ReferenceIntegrityRunOptions` fields it reads, so the suite hands its run
+ * context straight through.
+ */
 export interface TranslationReferenceOptions {
   /**
-   * `true` at the runtime publish door (`AuthoringRuleContext.runtimeWriteType`
-   * is `translation`): `translations[]` holds the written ITEM, only the
-   * families the per-write snapshot can answer are judged, and every finding
-   * is a `warning` (see the module's "At the metadata save door" note).
-   * Absent or `false` (the CLI commands), the whole rule runs at its own
-   * severities.
+   * The write type the runtime publish gate is judging
+   * (`AuthoringRuleContext.runtimeWriteType`). `translation` is the save-door
+   * reading: `translations[]` holds the written ITEM, only the families the
+   * per-write snapshot can answer are judged, and every finding is a `warning`
+   * (see the module's "At the metadata save door" note). Any other value, or
+   * absent (the CLI commands), runs the whole rule at its own severities.
    */
-  atSaveDoor?: boolean;
+  runtimeWriteType?: string;
   /**
-   * `true` when the gate narrowed `objects` to the written package's closure
-   * (`AuthoringRuleContext.packageScope` stated). An object name the snapshot
-   * does not carry may then exist outside the closure, so it is not judged.
-   * Read only with {@link atSaveDoor}.
+   * The closure the gate narrowed `objects` to, stated exactly when it did
+   * (`AuthoringRuleContext.packageScope`). Present at the save door, an object
+   * name the snapshot does not carry may exist outside the closure, so it is
+   * not judged. Read only on a `translation` write.
    */
-  objectsNarrowed?: boolean;
+  packageScope?: unknown;
 }
 
 /** [#38623] The groups the save door judges; see the module's save-door note. */
@@ -2063,7 +2067,7 @@ export function validateTranslationReferences(
 ): TranslationRefFinding[] {
   const findings: TranslationRefFinding[] = [];
   if (!isRec(stack)) return findings;
-  const atSaveDoor = options.atSaveDoor === true;
+  const atSaveDoor = options.runtimeWriteType === 'translation';
 
   const bundles = Array.isArray(stack.translations) ? stack.translations : [];
   if (bundles.length === 0) return findings;
@@ -2110,7 +2114,7 @@ export function validateTranslationReferences(
         if (!facts) {
           // [#38623] Under a package closure the snapshot's objects are that
           // closure, and a translation may name an object outside it.
-          if (atSaveDoor && options.objectsNarrowed === true) continue;
+          if (atSaveDoor && options.packageScope !== undefined) continue;
           // Not this stack's object. Platform objects are translated by their
           // owning package but a stack may override them, so a registered
           // platform name is legitimate — and unreadable from here, which is
