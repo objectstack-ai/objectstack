@@ -16,12 +16,16 @@
  *   character, the next level only for a piece the level above left too long.
  *   A Markdown table or list item is one unit while it fits. Adjacent pieces
  *   are merged while the merged piece is shorter than `minChars`.
- * - `markdown` — one section per ATX heading (outside code fences); each
- *   section is cut as `recursive` cuts, and every passage begins with its
- *   heading path, which counts toward its length and is embedded with it. A
- *   heading with no text of its own is named by the path of the section after
- *   it when it is that section's ancestor, and is a passage of its own
- *   otherwise — never a line of another heading's section.
+ * - `markdown` — one section per ATX heading (outside code fences); every
+ *   passage begins with its heading path, which counts toward its length and
+ *   is embedded with it. A section that fits — its text together with the
+ *   heading path it is given, within `maxChars` and the token budget — is one
+ *   passage, whatever `minChars` is; only a section that does not fit is cut
+ *   as `recursive` cuts, its pieces merged up to `minChars`. A parent heading's
+ *   text before its first child, and the text before the first heading, are
+ *   sections of their own. A heading with no text of its own is named by the
+ *   path of the section after it when it is that section's ancestor, and is a
+ *   passage of its own otherwise — never a line of another heading's section.
  *
  * ## The sentence end (the Chinese-aware part)
  *
@@ -97,7 +101,7 @@ export interface ResolvedSplit {
   strategy: KnowledgeSplitStrategy;
   /** Longest passage, in characters. Not read by `whole`. */
   maxChars: number;
-  /** Adjacent pieces shorter than this are merged. Never above `maxChars`. */
+  /** Adjacent pieces shorter than this are merged; under `markdown`, only in a section that does not fit. Never above `maxChars`. */
   minChars: number;
   /** Largest `estimateTokens` of a passage; absent when no limit is known. */
   maxTokens?: number;
@@ -566,9 +570,10 @@ export function matchHeading(line: string): { level: number; text: string } | nu
  * section's ancestor; otherwise it is a passage of its own, under its own path
  * (its ancestors and itself). It never joins a section that is not its
  * descendant, so no heading is filed under one that is not its ancestor, and
- * every heading is in some passage's path. Each section is cut by
- * {@link splitRecursive} within the bounds left after its heading path, and
- * every passage begins with that path.
+ * every heading is in some passage's path. A section whose text, with its
+ * heading path, fits the bounds is one passage; any other is cut by
+ * {@link splitRecursive} within the bounds left after its heading path. Every
+ * passage begins with that path.
  */
 export function splitMarkdown(
   text: string,

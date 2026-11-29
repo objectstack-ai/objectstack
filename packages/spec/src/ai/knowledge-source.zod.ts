@@ -94,7 +94,11 @@ export const KnowledgeSplitStrategySchema = lazySchema(() => z.enum(['whole', 'r
  *   semicolons, then characters, never inside a Markdown table or list item
  *   while it fits; adjacent short pieces are merged up to `minChars`.
  * - `markdown` — one section per heading; each passage carries its heading
- *   path, which counts toward its length and is embedded with it.
+ *   path, which counts toward its length and is embedded with it. A section
+ *   that fits — its text with its heading path, within the effective
+ *   `maxChars` — is one passage, whatever `minChars` is; a section that does
+ *   not fit is cut as `recursive` cuts. The text before the first heading,
+ *   and a heading's text before its first sub-heading, are sections too.
  *
  * The effective `maxChars` is the smaller of this value (or the settings
  * page's `knowledge.chunk_target`, or 800) and what fits in 80% of the
@@ -114,11 +118,12 @@ export const KnowledgeSplitSchema = lazySchema(() => strictObject(
       .describe('Longest passage in characters; wins over the settings default, the embedder limit can lower it'),
     /**
      * Adjacent pieces shorter than this are merged, up to this length
-     * (`recursive` and `markdown`). A value above the effective `maxChars`
-     * reads as `maxChars`. @default 200
+     * (`recursive`, and `markdown` within a section that does not fit; a
+     * `markdown` section that fits is one passage whatever this is). A value
+     * above the effective `maxChars` reads as `maxChars`. @default 200
      */
     minChars: z.number().int().nonnegative().optional()
-      .describe('Adjacent pieces shorter than this are merged up to it (default 200); a value above the effective maxChars reads as maxChars'),
+      .describe('Adjacent pieces shorter than this are merged up to it (default 200); under markdown, only in a section that does not fit, since a section that fits is one passage; a value above the effective maxChars reads as maxChars'),
   },
 ));
 
