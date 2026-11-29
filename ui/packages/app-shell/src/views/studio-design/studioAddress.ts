@@ -220,7 +220,12 @@ export function studioPillarPath(segment: string, pillar: string, options: Studi
   return studioPath(segment, pillar, null, options);
 }
 
-/** A package's old Data pillar address, `/studio/<package>/data`: the route lands it on the object list. */
+/**
+ * A package's old Data pillar address, `/studio/<package>/data`: the route lands
+ * it on the object list, and it stays a working address for anyone who wants
+ * that list. objectstack#38392 — the doors that open a package do not build
+ * it: they land on its 概览 Overview (`studioPackageOverviewPath`).
+ */
 export function studioHomePath(packageId: string, options: StudioPathOptions = {}): string {
   return studioPillarPath(packageId, STUDIO_HOME_PILLAR, options);
 }
