@@ -4497,6 +4497,25 @@ const LIST_VIEW_GROUP_ORDER_UNORDERABLE_EXPLANATION: RuleExplanation = {
   ],
 };
 
+const LIST_VIEW_GROUP_FIELD_UNGROUPABLE_EXPLANATION: RuleExplanation = {
+  rule: 'list-view-group-field-ungroupable',
+  covers: 'which fields a list view can be grouped by',
+  paragraphs: [
+    'A grouping level\'s `field` is one `groupBy` column of the group header query, which the engine runs as ' +
+      'one aggregate. The engine refuses to group by three kinds of field (`400 INVALID_FIELD`), before any ' +
+      'database is asked: a multi-valued field (`multiselect`, `checkboxes`, `tags`, or a `multiple` select or ' +
+      'reference), a JSON-stored field (`json`, `address`, `composite` and the like), and a `formula` field, ' +
+      'which is computed on read and stores no column. A list grouped by one saves and publishes, then opens ' +
+      'on that error and renders no group.',
+    'An error, so the publish is refused and `os validate` and `os build` fail. The verdict asks the same ' +
+      'spec predicates the engine asks, so it refuses exactly what the engine refuses. Not judged: a name ' +
+      'that resolves to nothing (`list-view-field-unknown`), a dotted name, and a field whose type is not ' +
+      'readable.',
+    'To fix it, show the field as a grid column, or group by a stored single-valued field: a single-valued ' +
+      '`select`, a boolean, a single-valued lookup, or a text, number or date field.',
+  ],
+};
+
 const LIST_VIEW_SUMMARY_FIELD_TYPE_REFUSED_EXPLANATION: RuleExplanation = {
   rule: 'list-view-summary-field-type-refused',
   covers: 'which functions a column summary can apply to its field',
@@ -7438,6 +7457,7 @@ export const RULE_EXPLANATIONS: Readonly<Record<string, RuleExplanation>> = Obje
   [LIST_VIEW_FIELD_UNKNOWN_EXPLANATION.rule]: LIST_VIEW_FIELD_UNKNOWN_EXPLANATION,
   [LIST_VIEW_FIELD_DOTTED_EXPLANATION.rule]: LIST_VIEW_FIELD_DOTTED_EXPLANATION,
   [LIST_VIEW_GROUP_ORDER_UNORDERABLE_EXPLANATION.rule]: LIST_VIEW_GROUP_ORDER_UNORDERABLE_EXPLANATION,
+  [LIST_VIEW_GROUP_FIELD_UNGROUPABLE_EXPLANATION.rule]: LIST_VIEW_GROUP_FIELD_UNGROUPABLE_EXPLANATION,
   [LIST_VIEW_SUMMARY_FIELD_TYPE_REFUSED_EXPLANATION.rule]: LIST_VIEW_SUMMARY_FIELD_TYPE_REFUSED_EXPLANATION,
   [LIST_VIEW_CHART_DATASET_FOREIGN_OBJECT_EXPLANATION.rule]: LIST_VIEW_CHART_DATASET_FOREIGN_OBJECT_EXPLANATION,
   [LIST_VIEW_KANBAN_LANE_UNKNOWN_EXPLANATION.rule]: LIST_VIEW_KANBAN_LANE_UNKNOWN_EXPLANATION,

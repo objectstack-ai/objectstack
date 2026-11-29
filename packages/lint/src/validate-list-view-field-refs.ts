@@ -332,6 +332,31 @@
  * nothing is judged at `orderBy` there: the `field` position already judges
  * the name.
  *
+ * ## [#38433] `grouping.fields[].field` — a field the engine does not group by
+ *
+ * {@link LIST_VIEW_GROUP_FIELD_UNGROUPABLE}, `error`. The grouping field is
+ * one `groupBy` column of the same group header query, and `engine.aggregate`
+ * refuses a `groupBy` over three classes of declared field, `400
+ * INVALID_FIELD`, before any driver is asked:
+ *
+ *  - a multi-value field (`multiselect`, `checkboxes`, `tags`, a `multiple`
+ *    select or reference) and a structured-JSON field (`json`, `composite`,
+ *    `address`, …): `assertGroupByNamesNoJsonStoredField`, which asks the
+ *    spec's `STRUCTURED_JSON_TYPES` and `isMultiValueField`;
+ *  - a field computed on read (`formula`): `assertGroupByTargetsAreStored`,
+ *    which asks the spec's `isVirtualSearchField`.
+ *
+ * So the view saves and publishes, then opens on that error and renders no
+ * group. The verdict asks those same three predicates
+ * ({@link groupByRefusedClass}, which the kanban hint above reads too), ⛔
+ * never a type list of its own, so the linter refuses exactly the set the
+ * engine refuses. Judged at an undotted name whose declaration resolves with
+ * a readable type. Not judged here: an unknown name
+ * ({@link LIST_VIEW_FIELD_UNKNOWN}), and a dotted name — the engine refuses
+ * every dotted `groupBy` name on its own ground (a path, whatever the head
+ * or the leaf), not by the storage class of the field it ends on, so this
+ * verdict does not speak for it.
+ *
  * ## [#32449] `columns[].summary` — a function the aggregate door refuses
  *
  * A column summary is not a renderer binding either: it reaches
@@ -574,6 +599,32 @@ export const LIST_VIEW_FIELD_DOTTED = 'list-view-field-dotted';
  * group renders. See the section of that name on this module.
  */
 export const LIST_VIEW_GROUP_ORDER_UNORDERABLE = 'list-view-group-order-unorderable';
+
+/**
+ * [#38433] A grouping level whose `field` names a field `engine.aggregate`
+ * does not group by — a multi-value, a structured-JSON or a `formula` field —
+ * so the grouped view's header query answers `400 INVALID_FIELD` and no group
+ * renders. See the section of that name on this module.
+ */
+export const LIST_VIEW_GROUP_FIELD_UNGROUPABLE = 'list-view-group-field-ungroupable';
+
+/**
+ * [#38433] Why `engine.aggregate` refuses a `groupBy` over a field with this
+ * declaration, in an author's words, or `null` where it groups by it. The
+ * engine's two doors' own spec predicates — `STRUCTURED_JSON_TYPES` and
+ * `isMultiValueField` (`assertGroupByNamesNoJsonStoredField`), then
+ * `isVirtualSearchField` (`assertGroupByTargetsAreStored`) — ⛔ never a type
+ * list of this file's. Read by the grouping verdict and by the kanban hint,
+ * which offers a grid grouping only where this answers `null`.
+ */
+function groupByRefusedClass(meta: { type?: string; multiple?: boolean } | undefined): string | null {
+  const type = meta?.type;
+  if (typeof type !== 'string') return null;
+  if (STRUCTURED_JSON_TYPES.has(type)) return 'a JSON-stored field';
+  if (isMultiValueField({ type, multiple: meta?.multiple === true } as never)) return 'a multi-valued field';
+  if (isVirtualSearchField({ type } as never)) return 'a field computed on read';
+  return null;
+}
 
 /**
  * [#32449] A column summary whose function the engine's aggregate door
@@ -1477,12 +1528,9 @@ export function validateListViewFieldRefs(
     // which refuses a `groupBy` over a multi-value or structured-JSON field
     // (`assertGroupByNamesNoJsonStoredField`) and over a virtual `formula`
     // field (`assertGroupByTargetsAreStored`), `400 INVALID_FIELD`. Those three
-    // classes, read from the same spec predicates, get a grid column instead.
-    const ungroupable = multi
-      ? 'a multi-valued field'
-      : STRUCTURED_JSON_TYPES.has(type)
-        ? 'a JSON-stored field'
-        : isVirtualSearchField({ type } as never) ? 'a field computed on read' : null;
+    // classes, read from the same spec predicates, get a grid column instead
+    // (the verdict `list-view-group-field-ungroupable` gives such a grouping).
+    const ungroupable = groupByRefusedClass(verdict.meta);
     const gridRemedy = ungroupable === null
       ? `show "${groupBy}" as a grid grouping`
       : `show "${groupBy}" as a grid column (a list cannot be grouped by ${ungroupable})`;
@@ -1617,6 +1665,29 @@ export function validateListViewFieldRefs(
   };
 
   /**
+   * [#38433] One `grouping.fields[]` entry's `field` — see the section of that
+   * name on this module: a declared field `engine.aggregate` does not group by.
+   */
+  const checkGroupField = (entry: AnyRec, object: string, where: string, path: string, subject: string): void => {
+    const written = strName(entry.field);
+    if (!written || written.includes('.')) return;
+    const verdict = resolveFieldPath(graph, object, written);
+    if (!verdict || verdict.kind !== 'ok') return;
+    const refused = groupByRefusedClass(verdict.meta);
+    if (refused === null) return;
+    findings.push({
+      severity: 'error',
+      rule: LIST_VIEW_GROUP_FIELD_UNGROUPABLE,
+      where,
+      path,
+      message:
+        `${subject} "${written}" is ${refused} (\`${verdict.meta?.type}\`), which the engine does not group by: ` +
+        'the header query answers 400 INVALID_FIELD and no group renders',
+      hint: `Show "${written}" as a grid column, or group by a stored single-valued field of "${object}"`,
+    });
+  };
+
+  /**
    * [#32449] One `columns[]` entry's `summary` — see the section of that name
    * on this module: the member's function over the aggregated field's
    * declaration, asked of the aggregate door's own verdict.
@@ -1722,6 +1793,7 @@ export function validateListViewFieldRefs(
           check(entry.field, bound, severity, hostWhere, `${entryPath}.field`, `${key}[${i}].field`, axis);
           // [#25786] The keys a `grouping.fields[]` entry carries beside `field`.
           if (block === 'grouping' && key === 'fields') {
+            checkGroupField(entry, bound, hostWhere, `${entryPath}.field`, `${key}[${i}].field`);
             for (const nested of GROUPING_ENTRY_POSITIONS) {
               checkGroupOrder(entry, nested, bound, hostWhere, `${entryPath}.${nested.key}`, `${key}[${i}].${nested.key}`);
             }

@@ -1,0 +1,141 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+// [#38433] A list view `grouping.fields[].field` naming a field the engine
+// does not group by. The grouping compiles to the group header query
+// (`compileListViewGroupQuery`), whose `groupBy` `engine.aggregate` refuses
+// with `400 INVALID_FIELD` over a multi-value or structured-JSON field
+// (`assertGroupByNamesNoJsonStoredField`) and over a `formula` field
+// (`assertGroupByTargetsAreStored`). The rule asks the same spec predicates,
+// so each class is pinned here from the predicate the engine door reads.
+
+import { describe, expect, it } from 'vitest';
+
+import { STRUCTURED_JSON_TYPES, isMultiValueField, isVirtualSearchField } from '@objectstack/spec/data';
+
+import { runAuthoringRules, splitBySeverity } from './authoring-rules.js';
+import { explainRule } from './rule-explanations.js';
+import { runRuntimeAuthoringRules } from './runtime-gate.js';
+import {
+  LIST_VIEW_GROUP_FIELD_UNGROUPABLE,
+  validateListViewFieldRefs,
+} from './validate-list-view-field-refs.js';
+
+type AnyRec = Record<string, unknown>;
+
+const OBJECTS = [
+  {
+    name: 'grp_task',
+    label: 'Task',
+    fields: [
+      { name: 'title', type: 'text', label: 'Title' },
+      { name: 'status', type: 'select', label: 'Status', options: [{ value: 'open', label: 'Open' }] },
+      { name: 'labels', type: 'multiselect', label: 'Labels', options: [{ value: 'a', label: 'A' }] },
+      { name: 'owners', type: 'lookup', reference: 'grp_account', multiple: true, label: 'Owners' },
+      { name: 'account', type: 'lookup', reference: 'grp_account', label: 'Account' },
+      { name: 'meta', type: 'json', label: 'Meta' },
+      { name: 'score', type: 'formula', label: 'Score' },
+    ],
+  },
+  {
+    name: 'grp_account',
+    label: 'Account',
+    fields: [
+      { name: 'name', type: 'text', label: 'Name' },
+      { name: 'tags', type: 'tags', label: 'Tags' },
+    ],
+  },
+];
+
+const groupedBy = (field: string): AnyRec => ({
+  name: 'all',
+  type: 'grid',
+  data: { provider: 'object', object: 'grp_task' },
+  columns: ['title'],
+  grouping: { fields: [{ field }] },
+});
+
+const stackWith = (listView: AnyRec): AnyRec => ({
+  name: 'probe',
+  objects: OBJECTS,
+  views: [{ name: 'grp_task', object: 'grp_task', list: listView }],
+});
+
+const ungroupable = (field: string) =>
+  validateListViewFieldRefs(stackWith(groupedBy(field))).filter((f) => f.rule === LIST_VIEW_GROUP_FIELD_UNGROUPABLE);
+
+const declared = (name: string) =>
+  OBJECTS.flatMap((o) => o.fields as AnyRec[]).find((f) => f.name === name) as { type: string; multiple?: boolean };
+
+describe('[#38433] a list view grouped by a field the engine does not group by', () => {
+  it.each([
+    ['a multi-value field', 'labels', () => isMultiValueField(declared('labels') as never)],
+    ['a multi-value reference (`multiple: true` lookup)', 'owners', () => isMultiValueField(declared('owners') as never)],
+    ['a structured-JSON field', 'meta', () => STRUCTURED_JSON_TYPES.has(declared('meta').type)],
+    ['a formula field', 'score', () => isVirtualSearchField(declared('score') as never)],
+  ])('refuses %s, as the engine door\'s own predicate does', (_label, field, enginePredicate) => {
+    expect(enginePredicate(), 'the engine door refuses this declaration').toBe(true);
+    const findings = ungroupable(field);
+    expect(findings.map((f) => [f.rule, f.severity, f.where, f.path])).toEqual([
+      [LIST_VIEW_GROUP_FIELD_UNGROUPABLE, 'error', 'view "grp_task" › list › grouping', 'views[0].list.grouping.fields[0].field'],
+    ]);
+    expect(findings[0].message).toContain('400 INVALID_FIELD');
+    // The fix holds: a grid column, or a grouping the engine accepts — never a
+    // grid grouping on this field.
+    expect(findings[0].hint).toContain(`Show "${field}" as a grid column`);
+    expect(findings[0].hint).not.toContain('grid grouping');
+    for (const line of [findings[0].message, findings[0].hint]) {
+      expect(line).not.toContain('\n');
+      expect(line.length, line).toBeLessThanOrEqual(200);
+    }
+  });
+
+  it.each([
+    ['a single-valued select', 'status'],
+    ['a text field', 'title'],
+    ['a single-valued lookup', 'account'],
+  ])('CONTROL — %s, stored and single-valued, is quiet', (_label, field) => {
+    expect(ungroupable(field)).toEqual([]);
+    expect(validateListViewFieldRefs(stackWith(groupedBy(field)))).toEqual([]);
+  });
+
+  it('a dotted name is not this verdict: the engine refuses every dotted groupBy name on its own ground, multi-valued leaf or not', () => {
+    // `account.tags` ends on a `tags` field, `account.name` on a text one; the
+    // engine's dotted-name branch refuses both alike, so the storage class of
+    // the leaf is not what the engine judges there.
+    expect(ungroupable('account.tags')).toEqual([]);
+    expect(ungroupable('account.name')).toEqual([]);
+  });
+
+  it('a name that resolves to nothing stays `list-view-field-unknown`', () => {
+    expect(ungroupable('nope')).toEqual([]);
+  });
+
+  it('judges every level of a multi-level grouping', () => {
+    const listView = { ...groupedBy('status'), grouping: { fields: [{ field: 'status' }, { field: 'score' }] } };
+    const findings = validateListViewFieldRefs(stackWith(listView)).filter((f) => f.rule === LIST_VIEW_GROUP_FIELD_UNGROUPABLE);
+    expect(findings.map((f) => f.path)).toEqual(['views[0].list.grouping.fields[1].field']);
+  });
+
+  for (const command of ['validate', 'build'] as const) {
+    it(`fails \`${command}\``, () => {
+      const { errors } = splitBySeverity(runAuthoringRules(command, { normalized: stackWith(groupedBy('labels')) }));
+      expect(errors.map((f) => f.rule)).toContain(LIST_VIEW_GROUP_FIELD_UNGROUPABLE);
+    });
+  }
+
+  it('is refused at the runtime `view` save door, and admitted once the grouping names a stored single-valued field', () => {
+    const item = (field: string) => ({ name: 'grp_task', object: 'grp_task', list: groupedBy(field) });
+    const refused = runRuntimeAuthoringRules({ type: 'view', item: item('meta'), context: { objects: OBJECTS } });
+    expect(refused.errors.map((f) => [f.rule, f.severity])).toEqual([[LIST_VIEW_GROUP_FIELD_UNGROUPABLE, 'error']]);
+    expect(refused.errors[0].path).toMatch(/grouping\.fields\[0\]\.field$/);
+    const clean = runRuntimeAuthoringRules({ type: 'view', item: item('status'), context: { objects: OBJECTS } });
+    expect(clean.errors).toEqual([]);
+  });
+
+  it('`os explain` carries the reasoning and the fix', () => {
+    const text = explainRule(LIST_VIEW_GROUP_FIELD_UNGROUPABLE)!.paragraphs.join('\n');
+    for (const fact of ['400 INVALID_FIELD', 'grid column', 'stored single-valued field', '`list-view-field-unknown`']) {
+      expect(text, fact).toContain(fact);
+    }
+  });
+});
