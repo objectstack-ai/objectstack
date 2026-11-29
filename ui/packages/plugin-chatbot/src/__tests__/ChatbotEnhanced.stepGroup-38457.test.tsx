@@ -24,10 +24,10 @@ import { ChatbotEnhanced, type ChatbotEnhancedMessage } from '../ChatbotEnhanced
 
 afterEach(cleanup);
 
-const source = (object: string, line: string) => ({ object, scope: 'visible_to_you', line });
+const source = (object: string) => ({ object, scope: 'visible_to_you' as const, line: 'Read the matching records' });
 
 /** One persisted step row: the placeholder text and the step's completed tool. */
-function stepTurn(id: string, toolName: string, line?: string): ChatbotEnhancedMessage {
+function stepTurn(id: string, toolName: string, object?: string): ChatbotEnhancedMessage {
   return {
     id,
     role: 'assistant',
@@ -37,7 +37,7 @@ function stepTurn(id: string, toolName: string, line?: string): ChatbotEnhancedM
         toolCallId: `${id}-call`,
         toolName,
         state: 'output-available',
-        ...(line ? { answerSource: source('crm_project', line) } : {}),
+        ...(object ? { answerSource: source(object) } : {}),
       },
     ],
   };
@@ -58,8 +58,8 @@ describe('step turns of one answer render as one group (objectstack#38457)', () 
         messages={[
           question('u1', '我有一个30万的数字化项目。立完项之后我要填什么表?'),
           stepTurn('a1', 'search_knowledge'),
-          stepTurn('a2', 'query_records', 'Read the project record'),
-          stepTurn('a3', 'get_record', 'Read the related forms'),
+          stepTurn('a2', 'query_records', 'crm_project'),
+          stepTurn('a3', 'get_record', 'crm_form'),
         ]}
       />,
     );
@@ -78,8 +78,8 @@ describe('step turns of one answer render as one group (objectstack#38457)', () 
     expect(screen.getAllByTestId('answer-source')).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'How this was computed' }));
     const block = screen.getByTestId('answer-source');
-    expect(within(block).getByText('Read the project record')).toBeInTheDocument();
-    expect(within(block).getByText('Read the related forms')).toBeInTheDocument();
+    const sections = within(block).getAllByTestId('answer-source-section');
+    expect(sections.map((section) => section.getAttribute('data-object'))).toEqual(['crm_project', 'crm_form']);
   });
 
   it('CONTROL — two separate turns keep the turn gap and their own 计算方式 blocks', () => {
@@ -87,9 +87,9 @@ describe('step turns of one answer render as one group (objectstack#38457)', () 
       <ChatbotEnhanced
         messages={[
           question('u1', 'First question'),
-          stepTurn('a1', 'query_records', 'First source'),
+          stepTurn('a1', 'query_records', 'crm_project'),
           question('u2', 'Second question'),
-          stepTurn('a2', 'query_records', 'Second source'),
+          stepTurn('a2', 'query_records', 'crm_form'),
         ]}
       />,
     );
@@ -103,9 +103,9 @@ describe('step turns of one answer render as one group (objectstack#38457)', () 
       <ChatbotEnhanced
         messages={[
           question('u1', 'Question'),
-          stepTurn('a1', 'query_records', 'First source'),
+          stepTurn('a1', 'query_records', 'crm_project'),
           { id: 'a2', role: 'assistant', content: 'Here is what I found so far.' },
-          stepTurn('a3', 'get_record', 'Second source'),
+          stepTurn('a3', 'get_record', 'crm_form'),
         ]}
       />,
     );
