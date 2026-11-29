@@ -3554,8 +3554,8 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "Campos que se guardan junto a cada pasaje, para que una búsqueda pueda filtrar por ellos (por ejemplo, un estado o un propietario). Cada uno debe ser un campo que usted pueda consultar."
       },
       "source.documentBy": {
-        label: "Document unit",
-        helpText: "Optional. The field that links each record to the parent record it is a part of (a clause to its policy): a lookup or master-detail field, single-valued, also listed in Filter fields. A record-level search then answers one hit per parent instead of one per record; a record with no parent is its own hit. The index is unchanged and nothing is rebuilt."
+        label: "Unidad de documento",
+        helpText: "Opcional. El campo que vincula cada registro con el registro padre del que forma parte (una cláusula con su política): un campo de búsqueda o maestro-detalle, de un solo valor, que también figure en Campos de filtro. Una búsqueda por registros devuelve entonces un resultado por padre en lugar de uno por registro; un registro sin padre es su propio resultado. El índice no cambia y no se reconstruye nada."
       },
       "source.where": {
         label: "Registros que indexar",

@@ -3554,8 +3554,8 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "各パッセージの横に保持されるフィールドで、検索でこれらによる絞り込みができます（例：ステータスや所有者）。それぞれ、あなたがクエリできるフィールドである必要があります。"
       },
       "source.documentBy": {
-        label: "Document unit",
-        helpText: "Optional. The field that links each record to the parent record it is a part of (a clause to its policy): a lookup or master-detail field, single-valued, also listed in Filter fields. A record-level search then answers one hit per parent instead of one per record; a record with no parent is its own hit. The index is unchanged and nothing is rebuilt."
+        label: "ドキュメント単位",
+        helpText: "任意。各レコードを、それが属する親レコードに結び付けるフィールド（例：条項が属する規程）。単一値の参照または主従フィールドで、フィルターフィールドにも含める必要があります。レコード単位の検索では、レコードごとではなく親レコードごとに 1 件のヒットを返します。親のないレコードはそれ自体で 1 件のヒットになります。インデックスは変わらず、再構築も行われません。"
       },
       "source.where": {
         label: "インデックス化するレコード",
