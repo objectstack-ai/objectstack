@@ -3415,7 +3415,7 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
   );
   const reopenedSentence =
     reopened.length > 0
-      ? ` ${reopened.length} field(s) a held set's own row hides are readable through another set: ` +
+      ? ` ${reopened.length} field(s) one held set's row hides are readable through another set: ` +
         `${listFields(reopened.map((e) => `${e.field} (${e.read!.channel === 'view_all_fields' ? 'viewAllFields' : 'row'} of ` +
           `${e.read!.sets!.map((s) => `"${s}"`).join(', ')})`), (f) => f)}.`
       : '';
