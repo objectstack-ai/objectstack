@@ -55,17 +55,44 @@
  * hangs under is judged on its stored state, whoever the writer is: that read
  * is the engine's, above the writer's grants and inside its organization scope.
  *
- * ## The refusal
+ * ## The refusal (D8)
  *
  * `409 RECORD_LOCKED`, the code the pending-approval lock already answers
- * with. The sentence family a person reads (ADR-0162 D8) is the message
- * catalog's; the `message` here is the developer's and carries no record id
- * and no state value.
+ * with. What a person reads is the Operation Message Catalog's sentence
+ * (`@objectstack/spec/system`), in the caller's language, carried as the
+ * error's `userMessage` and as its `message` behind the code, the shape the
+ * pending lock's refusal has, so the wire's `error` reads the same sentence
+ * ({@link closedStateRefusalSentence}):
+ *
+ *  - a record's own write: `record_closed*`, naming the record by its
+ *    object's label and the title the WRITER would be served under its own
+ *    field permissions ({@link servedTitleOf}); ⛔ never the title as stored;
+ *  - a write that matched rows by a predicate: the label form, no title;
+ *  - a line write, a line's restore: the label form, naming the MASTER (the
+ *    engine reads the master's state to judge, and reads nothing of it to word
+ *    the refusal);
+ *  - a delete refused for what it would also remove:
+ *    `record_closed_delete_blocked*`, naming the record asked to be deleted
+ *    and the label of the object in the way, the title only where the caller
+ *    is served one and the delete names one record.
+ *
+ * No form carries a record id, an API name or the state's value. The
+ * developer's sentence, which names objects by their API names, moves to
+ * `developerMessage`, which no person-facing surface reads and the data door
+ * does not relay. A refusal that could not judge the write (D4's three cases)
+ * keeps the developer's sentence as its `message` and marks no `userMessage`:
+ * it is addressed to whoever scoped the write, as the pending lock's
+ * unanswerable-bound refusal is.
  */
 
-import { MAX_BULK_PER_ROW_HOOK_ROWS, ReadableIds, type FilterCondition } from '@objectstack/spec/data';
+import { MAX_BULK_PER_ROW_HOOK_ROWS, ReadableIds, resolveDisplayField, type FilterCondition } from '@objectstack/spec/data';
 import { postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/security';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
+import type { ISecurityService } from '@objectstack/spec/contracts';
+import { renderOperationMessage } from '@objectstack/spec/system';
+import { objectDisplayLabel } from './engine-validation-messages.js';
+import { SECURITY_SERVICE_SOURCE_SLOT } from './engine-top-level.js';
+import type { ValidationMessageContext } from './validation/record-validator.js';
 import { isDriverTenantScopedSchema } from './engine-driver-options.js';
 import { isFederatedObject } from './federated-object.js';
 import { driverCompilesReadableIdsLeaf } from './relation-semi-join.js';
@@ -102,6 +129,17 @@ export interface ClosedStateLockHost {
   buildDriverOptions(object: string, context: ExecutionContext | undefined, base?: any, extra?: any): any;
   masterDetailHeadersCallerReads(master: string, ids: ReadonlyArray<unknown>, context: ExecutionContext | undefined): Promise<ReadonlySet<string>>;
   resolveEnginePosture(): TenancyPosture;
+  /**
+   * [D8] The caller's locale and translator, which the refusal's sentence and
+   * the labels it names are worded in (`engine-validation-messages.ts`).
+   * Absent: English and the declared labels.
+   */
+  validationMessageContext?(object: string, context?: { locale?: string }): ValidationMessageContext;
+  /**
+   * [D8] The engine, whose security-service source slot answers which fields
+   * the writer is served ({@link servedTitleOf}). Absent: no title is named.
+   */
+  readonly facade?: object;
 }
 
 /** The verbs a refusal names. */
@@ -130,6 +168,10 @@ export interface ClosedStateLockError extends Error {
   readonly blockingObject?: string;
   /** What the lock read: `closed_state`, the one lock read's reason (ADR-0162 D9). */
   readonly lockReason: 'closed_state';
+  /** [D8] The catalog's sentence, in the caller's locale. Absent on a refusal that could not judge the write. */
+  readonly userMessage?: string;
+  /** [D8] The developer's sentence (API names), where `message` carries the person's. */
+  readonly developerMessage?: string;
 }
 
 /**
@@ -169,6 +211,177 @@ function verbPast(verb: ClosedStateWriteVerb): string {
     case 'create': return 'added';
     case 'restore': return 'restored under it';
   }
+}
+
+// ── The sentence a person reads (D8) ─────────────────────────────────────────
+
+/** The host members the sentence is worded from. */
+type WordingHost = Pick<ClosedStateLockHost, '_registry' | 'validationMessageContext' | 'facade'>;
+
+/** What a refusal names, by the case it answers. */
+export type ClosedStateRefusalWording =
+  /** A record's own write. `row` is the record as stored; absent for a write that matched rows by a predicate. */
+  | { readonly kind: 'record'; readonly object: string; readonly row?: Record<string, unknown> }
+  /** A line write, or a line's restore: the master, by its label alone. */
+  | { readonly kind: 'master'; readonly master: string }
+  /** A delete refused for what it would also remove: the record asked to be deleted, and the object in the way. */
+  | { readonly kind: 'delete_blocked'; readonly object: string; readonly row?: Record<string, unknown>; readonly blockingObject: string };
+
+function messagesFor(host: WordingHost, object: string, context: ExecutionContext | undefined): ValidationMessageContext | undefined {
+  try {
+    return host.validationMessageContext?.(object, context);
+  } catch {
+    // A misbehaving i18n service words the refusal in English; it never turns a 409 into a 500.
+    return undefined;
+  }
+}
+
+/**
+ * The object's label in the caller's locale: the translation, else the
+ * declared label. `undefined` when it has neither: the API name, the last
+ * rung of `objectDisplayLabel`, never reaches this sentence.
+ */
+function objectLabelOf(host: WordingHost, object: string, messages: ValidationMessageContext | undefined): string | undefined {
+  let declared: string | undefined;
+  try {
+    const raw = (host._registry.getObject(object) as { label?: unknown } | undefined)?.label;
+    declared = typeof raw === 'string' && raw.trim() !== '' ? raw.trim() : undefined;
+  } catch {
+    declared = undefined;
+  }
+  let label: string;
+  try {
+    label = objectDisplayLabel(object, declared, messages ?? {});
+  } catch {
+    label = declared ?? object;
+  }
+  return label && !(label === object && declared === undefined) ? label : undefined;
+}
+
+/** The field an object's title is read from (ADR-0079's one arbiter), or `undefined`; ⛔ never the id. */
+function titleFieldOf(host: Pick<ClosedStateLockHost, '_registry'>, object: string): string | undefined {
+  try {
+    const field = resolveDisplayField(host._registry.getObject(object) as never);
+    return field && field !== 'id' && field !== '_id' ? field : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * [D8] May the writer be served `field` of `object`? The rule the pending lock
+ * picks its title by (`plugin-approvals` `resolveReadableSnapshotFields`): the
+ * field is readable for the writer AND not served masked to it (the security
+ * contract's `getQueryableFields` is the read projection minus the masked
+ * fields), asked of the registered `security` service with the writer's own
+ * execution context.
+ *
+ * With no security service registered there is no field-level security: a
+ * read serves every field, so the stored title is the served one. Every other
+ * answer short of a clear yes names no title: a host that lends no engine, a
+ * service without either member, a question that throws or answers nothing.
+ */
+async function titleFieldIsServed(host: WordingHost, object: string, field: string, context: ExecutionContext | undefined): Promise<boolean> {
+  if (!host.facade) return false;
+  // Read from the engine slot at use (see SECURITY_SERVICE_SOURCE_SLOT), never cached.
+  const source = (host.facade as Record<symbol, unknown>)[SECURITY_SERVICE_SOURCE_SLOT];
+  if (source === undefined || source === null) return true;
+  if (typeof source !== 'function') return false;
+  let svc: Partial<Pick<ISecurityService, 'getReadableFields' | 'getQueryableFields'>> | null | undefined;
+  try {
+    svc = source() as typeof svc;
+  } catch {
+    // The in-repo kernels throw on a name nothing registered: no service, no field-level security.
+    return true;
+  }
+  if (svc === undefined || svc === null) return true;
+  if (typeof svc.getReadableFields !== 'function' || typeof svc.getQueryableFields !== 'function') return false;
+  try {
+    const readable = await svc.getReadableFields(object, context as never);
+    if (!Array.isArray(readable) || !readable.includes(field)) return false;
+    const unmasked = await svc.getQueryableFields(object, context as never);
+    return Array.isArray(unmasked) && unmasked.includes(field);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * [D8] The record's title as the writer would be served it, or `undefined`.
+ * Read off `row`, the record as stored (the engine's own read), and named only
+ * when the writer may be served the title field ({@link titleFieldIsServed}).
+ * An empty title, or one whose value is the record's id, is no title.
+ */
+export async function servedTitleOf(
+  this: WordingHost,
+  object: string,
+  row: Record<string, unknown> | null | undefined,
+  context: ExecutionContext | undefined,
+): Promise<string | undefined> {
+  if (!row || typeof row !== 'object') return undefined;
+  const field = titleFieldOf(this, object);
+  if (!field) return undefined;
+  const raw = row[field];
+  if (raw === null || raw === undefined || typeof raw === 'object') return undefined;
+  const title = String(raw).trim();
+  if (!title) return undefined;
+  const id = row.id ?? row._id;
+  if (id !== undefined && id !== null && title === String(id)) return undefined;
+  return (await titleFieldIsServed(this, object, field, context)) ? title : undefined;
+}
+
+/**
+ * [D8] The sentence a person reads for a closed-state refusal, rendered from
+ * the Operation Message Catalog in the caller's locale. Which form applies
+ * picks the KEY; the labels and the title are its parameters.
+ */
+export async function closedStateRefusalSentence(
+  this: WordingHost,
+  wording: ClosedStateRefusalWording,
+  context: ExecutionContext | undefined,
+): Promise<string> {
+  const subject = wording.kind === 'master' ? wording.master : wording.object;
+  const messages = messagesFor(this, subject, context);
+  const render = (messageKey: string, params: Record<string, string> = {}) =>
+    renderOperationMessage({ messageKey, params }, { locale: messages?.locale, translate: messages?.translate });
+  try {
+    if (wording.kind === 'master') {
+      const label = objectLabelOf(this, wording.master, messages);
+      return label ? render('record_closed_untitled', { object: label }) : render('record_closed_opaque');
+    }
+    const label = objectLabelOf(this, wording.object, messages);
+    const title = await servedTitleOf.call(this, wording.object, wording.row, context);
+    if (wording.kind === 'record') {
+      if (title) return label ? render('record_closed', { object: label, title }) : render('record_closed_unlabeled', { title });
+      return label ? render('record_closed_untitled', { object: label }) : render('record_closed_opaque');
+    }
+    const blocking = objectLabelOf(this, wording.blockingObject, messages);
+    if (!label || !blocking) return render('record_closed_delete_blocked_opaque');
+    return title
+      ? render('record_closed_delete_blocked', { object: label, title, blockingObject: blocking })
+      : render('record_closed_delete_blocked_untitled', { object: label, blockingObject: blocking });
+  } catch {
+    return render(wording.kind === 'delete_blocked' ? 'record_closed_delete_blocked_opaque' : 'record_closed_opaque');
+  }
+}
+
+/**
+ * [D8] The refusal as a person reads it: `err`'s developer sentence moves to
+ * `developerMessage`, and the catalog's sentence becomes its `userMessage` and
+ * its `message` (behind the code, which the data door strips).
+ */
+async function sayClosed(
+  this: WordingHost,
+  err: ClosedStateLockError,
+  wording: ClosedStateRefusalWording,
+  context: ExecutionContext | undefined,
+): Promise<ClosedStateLockError> {
+  const sentence = await closedStateRefusalSentence.call(this, wording, context);
+  const e = err as unknown as Record<string, unknown>;
+  e.developerMessage = err.message;
+  e.message = `${CLOSED_STATE_LOCK_CODE}: ${sentence}`;
+  e.userMessage = sentence;
+  return err;
 }
 
 /**
@@ -340,21 +553,25 @@ export async function judgeClosedStateByIdWrite(this: ClosedStateLockHost, write
     if (carriedKeys(payload).length === 0) return;
     if (isBareReferentialClear(payload, write.referentialClear)) return;
   }
-  if (unit.own && rowIsClosed(prior, unit.own)) throw closedStateLockError(object, verb, 'record_closed');
+  if (unit.own && rowIsClosed(prior, unit.own)) {
+    throw await sayClosed.call(this, closedStateLockError(object, verb, 'record_closed'), { kind: 'record', object, row: prior }, context);
+  }
   const refuse = (detail: string) => closedStateLockError(object, verb, 'cannot_judge', undefined, detail);
+  const masterClosed = (master: string) =>
+    sayClosed.call(this, closedStateLockError(object, verb, 'master_closed', master), { kind: 'master', master }, context);
   for (const edge of unit.masters) {
     // The master the stored row hangs under: its stored state, whoever writes.
     const stored = scalarIdOf(prior[edge.fk]);
     if (stored === undefined) throw refuse(`its '${edge.fk}' does not hold one id`);
     if (stored !== null && await anyClosedAmong.call(this, edge.master, [stored], edge.closed, context, refuse)) {
-      throw closedStateLockError(object, verb, 'master_closed', edge.master);
+      throw await masterClosed(edge.master);
     }
     // A move names the master it moves to: the caller's read door first.
     if (verb === 'update' && payload && Object.prototype.hasOwnProperty.call(payload, edge.fk)) {
       const named = scalarIdOf(payload[edge.fk]);
       if (named === undefined) throw refuse(`the master named by '${edge.fk}' is not one id`);
       if (named !== null && named !== stored && await namedMastersClosed.call(this, edge, [named], context, refuse)) {
-        throw closedStateLockError(object, verb, 'master_closed', edge.master);
+        throw await masterClosed(edge.master);
       }
     }
   }
@@ -384,7 +601,7 @@ export async function judgeClosedStateCreate(
       if (id !== null) named.push(id);
     }
     if (await namedMastersClosed.call(this, edge, [...new Set(named)], context, refuse)) {
-      throw closedStateLockError(object, 'create', 'master_closed', edge.master);
+      throw await sayClosed.call(this, closedStateLockError(object, 'create', 'master_closed', edge.master), { kind: 'master', master: edge.master }, context);
     }
   }
 }
@@ -457,8 +674,11 @@ export async function judgeClosedStatePredicateWrite(this: ClosedStateLockHost, 
     }
   };
   if (unit.own && await probe(andWhere(ast.where, closedPredicate(unit.own)))) {
-    throw closedStateLockError(object, verb, 'record_closed');
+    // Matched by a predicate: no one row is named, so no title (the label form).
+    throw await sayClosed.call(this, closedStateLockError(object, verb, 'record_closed'), { kind: 'record', object }, context);
   }
+  const masterClosed = (master: string) =>
+    sayClosed.call(this, closedStateLockError(object, verb, 'master_closed', master), { kind: 'master', master }, context);
   let matched: ReadonlyArray<Record<string, unknown>> | undefined;
   const matchedRows = async (): Promise<ReadonlyArray<Record<string, unknown>>> => {
     if (matched) return matched;
@@ -477,7 +697,7 @@ export async function judgeClosedStatePredicateWrite(this: ClosedStateLockHost, 
   for (const edge of unit.masters) {
     if (lineProbeServes.call(this, object, edge.master)) {
       const semiJoin = { [edge.fk]: { $in: ReadableIds.compose(ReadableIds.of(edge.master), closedPredicate(edge.closed)) } } as FilterCondition;
-      if (await probe(andWhere(ast.where, semiJoin))) throw closedStateLockError(object, verb, 'master_closed', edge.master);
+      if (await probe(andWhere(ast.where, semiJoin))) throw await masterClosed(edge.master);
     } else {
       const ids: string[] = [];
       for (const row of await matchedRows()) {
@@ -486,14 +706,14 @@ export async function judgeClosedStatePredicateWrite(this: ClosedStateLockHost, 
         if (id !== null) ids.push(id);
       }
       if (await anyClosedAmong.call(this, edge.master, ids, edge.closed, context, refuse)) {
-        throw closedStateLockError(object, verb, 'master_closed', edge.master);
+        throw await masterClosed(edge.master);
       }
     }
     if (verb === 'update' && payload && Object.prototype.hasOwnProperty.call(payload, edge.fk)) {
       const named = scalarIdOf(payload[edge.fk]);
       if (named === undefined) throw refuse(`the master named by '${edge.fk}' is not one id`);
       if (named !== null && await namedMastersClosed.call(this, edge, [named], context, refuse)) {
-        throw closedStateLockError(object, verb, 'master_closed', edge.master);
+        throw await masterClosed(edge.master);
       }
     }
   }
@@ -503,17 +723,27 @@ export async function judgeClosedStatePredicateWrite(this: ClosedStateLockHost, 
  * [D6] Judge the set a delete's cascade will remove, collected whole before
  * any row is removed (`engine-cascade-planning.ts#cascadeDeleteRelations`).
  * Refused whole when a member is closed, or is a line of a closed record. The
- * refusal names the record the caller asked to delete (its object) and the
- * object whose closed record stands in the way, and nothing else.
+ * refusal names the record the caller asked to delete and the object whose
+ * closed record stands in the way, and nothing else (D8): the record by its
+ * title as the caller is served it where `roots` names one record, else by its
+ * object's label alone.
  */
 export async function judgeClosedStateCascadeSet(
-  this: Pick<ClosedStateLockHost, '_registry' | 'resolveObjectName' | 'getDriver' | 'buildDriverOptions' | 'resolveEnginePosture'>,
+  this: Pick<ClosedStateLockHost, '_registry' | 'resolveObjectName' | 'getDriver' | 'buildDriverOptions' | 'resolveEnginePosture' | 'validationMessageContext' | 'facade'>,
   root: string,
   members: ReadonlyMap<string, ReadonlySet<string>>,
   context: ExecutionContext | undefined,
+  roots: ReadonlyArray<string | number> = [],
 ): Promise<void> {
   if (!boundByClosedStates(context)) return;
   const refuse = (detail: string) => closedStateLockError(root, 'delete', 'cannot_judge', undefined, detail);
+  const blocked = async (blockingObject: string) =>
+    sayClosed.call(
+      this,
+      closedStateLockError(root, 'delete', 'cascade_reaches_closed', blockingObject),
+      { kind: 'delete_blocked', object: root, row: roots.length === 1 ? await storedTitleRow.call(this, root, roots[0]!, context) : undefined, blockingObject },
+      context,
+    );
   for (const [object, idSet] of members) {
     const unit = closedStateUnitOf.call(this, object);
     if (!unit || idSet.size === 0) continue;
@@ -531,7 +761,7 @@ export async function judgeClosedStateCascadeSet(
     };
     if (unit.own) {
       for (const part of parts) {
-        if (await probe(part, closedPredicate(unit.own))) throw closedStateLockError(root, 'delete', 'cascade_reaches_closed', object);
+        if (await probe(part, closedPredicate(unit.own))) throw await blocked(object);
       }
     }
     for (const edge of unit.masters) {
@@ -539,7 +769,7 @@ export async function judgeClosedStateCascadeSet(
         // The predicate door's semi-join, scoped to the set's ids.
         const semiJoin = { [edge.fk]: { $in: ReadableIds.compose(ReadableIds.of(edge.master), closedPredicate(edge.closed)) } } as FilterCondition;
         for (const part of parts) {
-          if (await probe(part, semiJoin)) throw closedStateLockError(root, 'delete', 'cascade_reaches_closed', edge.master);
+          if (await probe(part, semiJoin)) throw await blocked(edge.master);
         }
         continue;
       }
@@ -561,9 +791,35 @@ export async function judgeClosedStateCascadeSet(
         throw Object.assign(refuse(`the rows of '${object}' its cascade reaches could not be read`), { cause: error });
       }
       if (await anyClosedAmong.call(this, edge.master, masterIds, edge.closed, context, refuse)) {
-        throw closedStateLockError(root, 'delete', 'cascade_reaches_closed', edge.master);
+        throw await blocked(edge.master);
       }
     }
+  }
+}
+
+/**
+ * [D8] The title column of the one record a delete names, read by the engine
+ * from the store (inside the caller's organization scope and unit of work), so
+ * the refusal can name it as the caller is served it ({@link servedTitleOf}).
+ * Read only on the refusal path; a read that fails names no title.
+ */
+async function storedTitleRow(
+  this: Pick<ClosedStateLockHost, '_registry' | 'getDriver' | 'buildDriverOptions'>,
+  object: string,
+  id: string | number,
+  context: ExecutionContext | undefined,
+): Promise<Record<string, unknown> | undefined> {
+  const field = titleFieldOf(this, object);
+  if (!field) return undefined;
+  try {
+    const rows = (await this.getDriver(object).find(
+      object,
+      { object, where: { id }, fields: ['id', field], limit: 1 },
+      this.buildDriverOptions(object, context),
+    )) as Array<Record<string, unknown>> | null;
+    return Array.isArray(rows) && rows[0] && typeof rows[0] === 'object' ? rows[0] : undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -574,7 +830,7 @@ export async function judgeClosedStateCascadeSet(
  * the live master's id.
  */
 export async function judgeClosedStateRestore(
-  this: Pick<ClosedStateLockHost, '_registry' | 'getDriver' | 'buildDriverOptions'>,
+  this: Pick<ClosedStateLockHost, '_registry' | 'getDriver' | 'buildDriverOptions' | 'validationMessageContext'>,
   parents: ReadonlyArray<{ object: string; field: string; master: string; id: string }>,
   context: ExecutionContext | undefined,
 ): Promise<void> {
@@ -592,7 +848,7 @@ export async function judgeClosedStateRestore(
   for (const [master, { closed, ids, object }] of byMaster) {
     const refuse = (detail: string) => closedStateLockError(object, 'restore', 'cannot_judge', undefined, detail);
     if (await anyClosedAmong.call(this, master, ids, closed, context, refuse)) {
-      throw closedStateLockError(object, 'restore', 'master_closed', master);
+      throw await sayClosed.call(this, closedStateLockError(object, 'restore', 'master_closed', master), { kind: 'master', master }, context);
     }
   }
 }
