@@ -65,29 +65,11 @@ const kernel = new LiteKernel({
 
 ---
 
-## Plugin Interface — Quick Overview
+## Plugin Interface
 
-```typescript
-import type { PluginContext, PluginType } from '@objectstack/core';
-
-export interface Plugin {
-  name: string;               // Unique identifier (reverse domain recommended)
-  version?: string;           // Semantic version
-  type?: PluginType;          // closed set exported by @objectstack/core
-  dependencies?: string[];    // Plugins that must init before this one
-
-  // Phase 1: Register services
-  init(ctx: PluginContext): Promise<void> | void;
-
-  // Phase 2: Execute business logic (optional)
-  start?(ctx: PluginContext): Promise<void> | void;
-
-  // Phase 3: Cleanup (optional)
-  destroy?(): Promise<void> | void;
-}
-```
-
-See [rules/plugin-lifecycle.md](../rules/plugin-lifecycle.md) for complete examples.
+`name`, optional `version` / `type` / `dependencies`, then `init(ctx)`
+(required), `start(ctx)` and `destroy()`: the typed interface, and what belongs
+in each phase, are in [rules/plugin-lifecycle.md](../rules/plugin-lifecycle.md#plugin-interface).
 
 ---
 
@@ -113,34 +95,14 @@ See [rules/service-registry.md](../rules/service-registry.md) for factories and 
 
 ### Hook / Event System
 
-```typescript
-// Register a kernel hook handler
-ctx.hook('kernel:ready', async () => {
-  ctx.logger.info('System is ready!');
-});
+`ctx.hook(event, handler)` subscribes to a kernel event and
+`ctx.trigger(event, payload)` fires one. The built-in events, their payloads
+and the handler patterns: [references/plugin-hooks.md](./plugin-hooks.md).
 
-// React to a metadata hot-reload / publish
-ctx.hook('metadata:reloaded', async (payload?: { changed?: string[] }) => {
-  ctx.logger.info('Metadata reloaded', { changed: payload?.changed });
-});
-
-// Trigger a custom hook
-await ctx.trigger('my-plugin:initialized', { version: '1.0.0' });
-```
-
-Built-in kernel events: `kernel:ready`, `kernel:bootstrapped`,
-`kernel:listening`, `kernel:shutdown`, `app:seeded`, `metadata:reloaded`,
-`external.schema.drift`.
-
-> **⚠️ There are no `data:*` kernel hooks.** Record-level lifecycle logic
-> (beforeInsert / afterUpdate / …) runs on the **ObjectQL engine**, not the
-> kernel event bus — author it via the `hooks:` collection or
-> `ql.on('beforeInsert', 'task', async (ctx) => { … })` (see
-> **objectstack-data**). Because `ctx.hook()` accepts any string, a handler
-> registered for `'data:beforeInsert'` will register successfully and then
-> **silently never fire**. Kernel hooks are for platform lifecycle only.
-
-See [references/plugin-hooks.md](./plugin-hooks.md) for the kernel event list, payloads, and patterns.
+> **⚠️ There are no `data:*` kernel hooks.** `ctx.hook()` accepts any string,
+> so a handler registered for `'data:beforeInsert'` registers successfully and
+> then **silently never fires**. Record-level lifecycle logic runs on the
+> ObjectQL engine: [why, and where to author it](./plugin-hooks.md#data-lifecycle-hooks-live-elsewhere).
 
 ### Logger
 

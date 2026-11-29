@@ -3576,7 +3576,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "source.split.minChars": {
         label: "Pasaje más corto",
-        helpText: "En caracteres. Requiere una estrategia. Las piezas adyacentes más cortas que esto se fusionan, hasta esta longitud (200 de forma predeterminada). Solo Recursiva y Markdown."
+        helpText: "En caracteres. Requiere una estrategia. Las piezas adyacentes más cortas que esto se fusionan, hasta esta longitud (200 de forma predeterminada). Solo Recursiva y Markdown; en Markdown una sección que cabe es un solo pasaje, así que solo se fusionan las piezas de una sección que no cabe."
       },
       refresh: {
         label: "Actualización",

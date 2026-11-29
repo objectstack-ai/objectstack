@@ -26,6 +26,9 @@
 import '@objectstack/metadata';
 import { describe, it, expect, vi } from 'vitest';
 import { ObjectKernel, ServiceLifecycle } from '@objectstack/core';
+import type { Plugin, PluginContext } from '@objectstack/core';
+// The platform's knowledge service, for the doors' wording of its own verdict.
+import { KnowledgeServicePlugin, type KnowledgeService } from '@objectstack/service-knowledge';
 import { HttpDispatcher } from '../http-dispatcher.js';
 
 const ctx = (executionContext: any): any => ({ request: {}, environmentId: 'platform', executionContext });
@@ -236,8 +239,8 @@ describe('/packages — duplicate admits each knowledge source it copies for the
         message: "The knowledge source \"faq\" was not saved: you may not query field 'salary' of object 'article'.",
     };
     /** A stack whose kernel also serves a knowledge service answering `admit`. */
-    function withKnowledge(holding: Holding, admit: (item: unknown, ctx: unknown) => unknown) {
-        const admitAuthoredSource = vi.fn(async (item: unknown, c: unknown) => admit(item, c));
+    function withKnowledge(holding: Holding, admit: (item: unknown, ctx: unknown, options?: { door?: unknown }) => unknown) {
+        const admitAuthoredSource = vi.fn(async (item: unknown, c: unknown, options?: { door?: unknown }) => admit(item, c, options));
         return { ...make(holding, { admitAuthoredSource }), admitAuthoredSource };
     }
 
@@ -249,28 +252,35 @@ describe('/packages — duplicate admits each knowledge source it copies for the
         expect(r.response?.body?.error?.message).toContain('nothing was copied');
         expect(r.response?.body?.error?.message).toContain(REFUSAL.message);
         expect(s.protocol.duplicatePackage).not.toHaveBeenCalled();
-        // Judged as the caller, on the item the package holds.
-        expect(s.admitAuthoredSource).toHaveBeenCalledWith(SOURCE_ITEM, caller.executionContext);
+        // Judged as the caller, on the item the package holds, and asked for this door's wording.
+        expect(s.admitAuthoredSource).toHaveBeenCalledWith(SOURCE_ITEM, caller.executionContext, { door: 'duplicate' });
     });
 
-    // The save refusal of a source whose `adapter` the deployment does not
-    // mount is a `400`, where the gates' own are `403`: the door answers the
-    // predicate's status and sentence, never one of its own.
-    it('a source naming an adapter the deployment does not mount refuses the duplicate 400 VALIDATION_ERROR with the save\'s sentence, and nothing is copied', async () => {
-        const UNMOUNTED = {
+    // The refusal of a source whose `adapter` the deployment does not mount is
+    // a `400`, where the gates' own are `403`: the door answers the service's
+    // status and its sentence for this door, worded for the duplicate's caller
+    // (the service is asked with `door: 'duplicate'`), never one of its own.
+    it('a source naming an adapter the deployment does not mount refuses the duplicate 400 VALIDATION_ERROR with the service\'s duplicate-door sentence, and nothing is copied', async () => {
+        const verdictFor = (door: unknown) => ({
             admitted: false, status: 400, code: 'VALIDATION_ERROR',
-            message: "The knowledge source \"faq\" was not saved: it names adapter 'ragflow', which this deployment does not mount (mounted: memory).",
-        };
+            message: door === 'duplicate'
+                ? "The knowledge source \"faq\" cannot be copied: it names adapter 'ragflow', which this deployment does not mount (mounted: memory), and a source's `adapter` must name a mounted store. Mount the 'ragflow' store and duplicate the package again."
+                : "The knowledge source \"faq\" was not saved: it names adapter 'ragflow', which this deployment does not mount (mounted: memory), and a source's `adapter` must name a mounted store. Mount the 'ragflow' store and save it again.",
+        });
         const held = { ...SOURCE_ITEM, adapter: 'ragflow' };
-        const s = withKnowledge({ items: [held] }, () => UNMOUNTED);
+        const s = withKnowledge({ items: [held] }, (_item: unknown, _ctx: unknown, options?: { door?: unknown }) => verdictFor(options?.door));
         const caller = authed(BOTH);
         const r = await call(s, DUPLICATE, caller);
         expect(r.response?.status).toBe(400);
         expect(r.response?.body?.error?.code).toBe('VALIDATION_ERROR');
-        expect(r.response?.body?.error?.message).toContain('nothing was copied');
-        expect(r.response?.body?.error?.message).toContain(UNMOUNTED.message);
+        const message: string = r.response?.body?.error?.message;
+        expect(message).toContain(verdictFor('duplicate').message);
+        expect(message).toContain('cannot be copied');
+        expect(message).toMatch(/duplicate the package again/i);
+        expect(message).not.toMatch(/save the source|save it again|Nothing was written|was not saved/);
+        expect(message.match(/nothing was copied/gi)).toHaveLength(1);
         expect(s.protocol.duplicatePackage).not.toHaveBeenCalled();
-        expect(s.admitAuthoredSource).toHaveBeenCalledWith(held, caller.executionContext);
+        expect(s.admitAuthoredSource).toHaveBeenCalledWith(held, caller.executionContext, { door: 'duplicate' });
     });
 
     it('every source is asked about: the second one refused refuses the duplicate', async () => {
@@ -434,4 +444,131 @@ describe('/packages — what the gate leaves alone', () => {
         expect(r.response?.status).not.toBe(403);
         expect(s.registry.installPackage).toHaveBeenCalled();
     });
+});
+
+/**
+ * The verdict the platform's own knowledge service answers, through both doors
+ * that ask it: the package duplicate and the `/meta` save. A real kernel runs
+ * `KnowledgeServicePlugin` over host doubles (the engine, the security
+ * service, the metadata protocol), so the sentence each door returns is the
+ * one `admitAuthoredSource` composes for that door, not a double's.
+ *
+ * The duplicate's caller copies a package: never told to save a source, and
+ * told once, by the door's prefix, that nothing was copied. The `/meta`
+ * save's sentences are the control, pinned byte for byte.
+ */
+describe('/packages duplicate and /meta save on a real kernel running KnowledgeServicePlugin: each door words the service\'s own verdict', () => {
+    const ARTICLE = {
+        name: 'article',
+        fields: { id: { type: 'text' }, title: { type: 'text' }, body: { type: 'textarea' }, salary: { type: 'textarea' } },
+    };
+    const FIELDS = Object.keys(ARTICLE.fields);
+    type Arm = 'transient' | 'content' | 'where' | 'title';
+    const sourceFor = (arm: Arm) => ({
+        name: 'faq', label: 'FAQ', adapter: 'memory',
+        source: {
+            kind: 'object', object: 'article', content: arm === 'content' ? ['body', 'salary'] : ['body'],
+            ...(arm === 'where' ? { where: { salary: { $ne: null } } } : {}),
+        },
+    });
+    /** What the save door answers today, byte for byte. */
+    const SAVE_VERDICT: Record<Arm, { status: number; code: string; message: string }> = {
+        transient: {
+            status: 503, code: 'SERVICE_UNAVAILABLE',
+            message: 'The knowledge source "faq" was not saved: whether you may search object \'article\' could not be judged '
+                + '(registry unavailable), and an author must be allowed to search what their source indexes. Nothing was written; try again.',
+        },
+        content: {
+            status: 403, code: 'PERMISSION_DENIED',
+            message: 'The knowledge source "faq" was not saved: you may not query field \'salary\' of object \'article\' (it is hidden '
+                + 'from you, or served to you masked), and the index would hold its text unmasked. Remove the field from `content` '
+                + 'and `metadataFields`, or have someone who may query it save the source.',
+        },
+        where: {
+            status: 403, code: 'PERMISSION_DENIED',
+            message: 'The knowledge source "faq" was not saved: its `where` reads field \'salary\' of object \'article\', which you may '
+                + 'not query (it is hidden from you, or served to you masked), and the source would select its records by that '
+                + 'field. Remove the field from `where`, or have someone who may query it save the source.',
+        },
+        title: {
+            status: 403, code: 'PERMISSION_DENIED',
+            message: 'The knowledge source "faq" was not saved: you may not query field \'title\' of object \'article\' (it is hidden '
+                + 'from you, or served to you masked), and the index would hold its text unmasked. The source does not list it: '
+                + "it is the object's display field, which every document carries as its title. Have someone who may query it save the source.",
+        },
+    };
+
+    async function bootPlatformKnowledge(arm: Arm) {
+        const s = make({ items: [sourceFor(arm)] });
+        const saveMetaItem = vi.fn(async ({ name }: any) => ({ success: true, name }));
+        Object.assign(s.protocol, { saveMetaItem });
+        // The engine the knowledge service reads schemas through; the package registry rides on it.
+        Object.assign(s.kernelServices.objectql, {
+            getSchema: (name: string) => {
+                if (arm === 'transient') throw new Error('registry unavailable');
+                return name === 'article' ? ARTICLE : undefined;
+            },
+            find: vi.fn(async () => []),
+        });
+        const hidden = arm === 'title' ? 'title' : arm === 'transient' ? undefined : 'salary';
+        const security = {
+            getQueryableFields: vi.fn(async () => FIELDS.filter((f) => f !== hidden)),
+            getReadableFields: vi.fn(async () => FIELDS),
+        };
+        const doubles: Record<string, unknown> = { ...s.kernelServices, security };
+        const host: Plugin = {
+            name: 'test.duplicate-door.host',
+            version: '1.0.0',
+            type: 'standard',
+            async init(ctx: PluginContext) {
+                for (const [name, service] of Object.entries(doubles)) ctx.registerService(name, service);
+            },
+        } as Plugin;
+        const kernel = new ObjectKernel({ gracefulShutdown: false, skipSystemValidation: true });
+        await kernel.use(host);
+        await kernel.use(new KnowledgeServicePlugin({ enableEventSync: false }));
+        await kernel.bootstrap();
+        const knowledge = kernel.getService<KnowledgeService>('knowledge');
+        knowledge.registerAdapter('memory', { id: 'memory', upsert: async () => undefined, delete: async () => undefined, search: async () => [] });
+        const dispatcher = new HttpDispatcher(kernel as any);
+        return {
+            ...s, kernel, saveMetaItem,
+            duplicate: (caller: any) => dispatcher.handlePackages('/pkg-a/duplicate', 'POST', { targetPackageId: 'pkg-b' }, {}, caller),
+            save: (caller: any) => dispatcher.handleMetadata('/knowledge_source/faq', caller, 'PUT', JSON.parse(JSON.stringify(sourceFor(arm)))),
+        };
+    }
+
+    for (const arm of ['transient', 'content', 'where', 'title'] as const) {
+        it(`${arm}: the duplicate is told nothing was copied once and to duplicate the package, never to save, and nothing is copied`, async () => {
+            const stack = await bootPlatformKnowledge(arm);
+            try {
+                const expected = SAVE_VERDICT[arm];
+                const r = await stack.duplicate(authed(BOTH));
+                expect(r.response?.status).toBe(expected.status);
+                expect(r.response?.body?.error?.code).toBe(expected.code);
+                const message: string = r.response?.body?.error?.message;
+                expect(message.startsWith('Duplicating package "pkg-a" is refused, and nothing was copied. The knowledge source "faq" cannot be copied: '), message).toBe(true);
+                expect(message).not.toMatch(/save the source|save it again|Nothing was written|was not saved|the save /);
+                expect(message.match(/nothing was copied/gi)).toHaveLength(1);
+                expect(message).toMatch(arm === 'title' ? /Have someone who may query it duplicate the package\.$/ : /duplicate the package again/i);
+                expect(stack.protocol.duplicatePackage).not.toHaveBeenCalled();
+            } finally {
+                await stack.kernel.shutdown();
+            }
+        });
+
+        it(`${arm}: CONTROL — the same verdict at the /meta save door is byte for byte what it was, and nothing is saved`, async () => {
+            const stack = await bootPlatformKnowledge(arm);
+            try {
+                const expected = SAVE_VERDICT[arm];
+                const saved = await stack.save(authed(BOTH));
+                expect(saved.response?.status).toBe(expected.status);
+                expect(saved.response?.body?.error?.code).toBe(expected.code);
+                expect(saved.response?.body?.error?.message).toBe(expected.message);
+                expect(stack.saveMetaItem).not.toHaveBeenCalled();
+            } finally {
+                await stack.kernel.shutdown();
+            }
+        });
+    }
 });

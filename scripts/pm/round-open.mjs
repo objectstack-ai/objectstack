@@ -407,7 +407,7 @@ export function renderText(r, v, { seat, repo, roundMinutes }) {
   L.push(`  3. open cards (intake ${r.readings.keys.length > 0 ? r.readings.keys.join(', ') : 'none'} for unclaimed pushes): newest claim of this seat by another session ${r.readings.claim ? `#${r.readings.claim.number} comment ${r.readings.claim.row.id} · ${at(stampOf(r.readings.claim.row))}` : 'none inside the window'}; push ${r.readings.push ? `#${r.readings.push.number} · ${at(r.readings.push.at)} · ${r.readings.push.session ?? 'no Claude-Session trailer'}` : 'none inside the window'}`);
   L.push(`  4. first closed card with this seat's claim: ${r.readings.closed ? `#${r.readings.closed.number} · ${r.readings.closed.session ?? 'no session read'} · last trace ${at(r.readings.closed.at)}` : 'none inside the window'}`);
   for (const a of v.yields) L.push(`  ⛔ reading ${a.reading} · ${a.where} · ${at(a.at)} · ${a.session ?? 'session unread'} — ${a.what}`);
-  if (v.exit === EXIT_YIELD) L.push("  Exit before any write: another session sits this seat. Re-run next fire; a brief it writes releases the seat at once. A session the seat knows as its own — a lease-table area session, its PM session seen from an area, a dev's remote session — is cleared with --own, never by ignoring this line; a push with no Claude-Session trailer reads foreign the same way.");
+  if (v.exit === EXIT_YIELD) L.push("  Exit before any write: another session sits this seat. Re-run next fire; a brief it writes releases the seat at once. A session the seat knows as its own — a lease-table area session, its PM session seen from an area, a dev's remote session — is cleared with --own, never by ignoring this line. --own takes session ids, so it cannot clear a push with no Claude-Session trailer (a platform merge of main): that push reads foreign until it is a round old.");
   for (const g of r.gaps) L.push(`  gap: ${g}`);
   L.push(`  Own sessions: ${[...r.own].join(', ')}. Reads: ${r.reads.threads} card thread(s), ${r.reads.commits} head commit(s).`);
   L.push('  Not read here (the seat reads these itself):');
@@ -583,8 +583,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'readings 1 and 2: the newest stand-down brief, the newest seat-signed comment after it': 7,
   'reading 3: the newest claim of this seat by another session, and a push on a lane branch': 10,
   'reading 4: the first closed lane card with a claim of this seat, timed by its session': 4,
-  'the verdict: foreign, un-clocked-out and under a round yields; own, clocked-out or older does not; a gap is never clear': 7,
-  'the CLI: usage, exits and the footer': 7,
+  'the verdict: foreign, un-clocked-out and under a round yields; own, clocked-out or older does not; a gap is never clear': 8,
+  'the CLI: usage, exits and the footer': 8,
 });
 const SELF_TEST_BATTERY_FLOOR = 6;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
@@ -725,6 +725,7 @@ export function selfTest() {
     t('a foreign activity older than one round does not yield', mutexVerdict({ activities: [A(61, OTHER)], own, nowMs: NOW }).exit, EXIT_CLEAR);
     t('⭐ the own session and an --own session (a lease-table area session) never yield', mutexVerdict({ activities: [A(5, ME), A(5, AREA, '2')], own, nowMs: NOW }).exit, EXIT_CLEAR);
     t('⛔ an activity whose session could not be read is FOREIGN — the conservative side of a mutex', mutexVerdict({ activities: [A(5, null, '3 push')], own, nowMs: NOW }).exit, EXIT_YIELD);
+    t('⛔ …and --own cannot clear it: it takes session ids, and a push with no trailer carries none — every session named --own still YIELDs', mutexVerdict({ activities: [A(5, null, '3 push')], own: new Set([ME, AREA, OTHER]), nowMs: NOW }).exit, EXIT_YIELD);
     t('⛔ a gap with nothing foreign is INCOMPLETE (4), never clear; a yield is printed over a gap', [mutexVerdict({ activities: [], own, nowMs: NOW, gaps: ['x'] }).exit, mutexVerdict({ activities: [A(5, OTHER)], own, nowMs: NOW, gaps: ['x'] }).exit], [EXIT_INCOMPLETE, EXIT_YIELD]);
     const dark = card(['pm:dispatched', 'area:fleet'], 10);
     const r = run({ issues: [POST, dark], comments: { 37865: [], [dark.number]: null }, headsDown: true, listingDown: ['closed'] });
@@ -741,6 +742,7 @@ export function selfTest() {
     t('⭐ a live-shaped yield exits 5 and names the reading, the card and the session', [yieldRun.code, yieldRun.out.includes('YIELD'), yieldRun.out.includes(`reading 3 · #${busy.number}`), yieldRun.out.includes(OTHER)], [EXIT_YIELD, true, true, true]);
     const ownRun = quiet(main)(['--seat', 'repo:objectstack#8', '--session', ME, '--own', OTHER], { get: fixtureGet(fx, REPO), lsRemote: () => ({ ok: true, value: [] }), nowMs: NOW });
     t('the same board with that session named --own is CLEAR (0)', [ownRun.code, ownRun.out.startsWith('round-open: CLEAR')], [EXIT_CLEAR, true]);
+    t('⭐ the YIELD line says --own cannot clear a push with no Claude-Session trailer (it takes session ids), so a seat on its own merge of main waits the round out', yieldRun.out.includes('--own takes session ids, so it cannot clear a push with no Claude-Session trailer'), true);
     t('⭐ every run names the legs it cannot read', UNREAD_LEGS.every((l) => ownRun.out.includes(l)), true);
     const noPost = quiet(main)(['--seat', 'repo:objectstack#9', '--session', ME], { get: fixtureGet(fx, REPO), lsRemote: () => ({ ok: true, value: [] }), nowMs: NOW });
     t('no post titling the seat is PREREQUISITE NOT MET (3), naming --post', [noPost.code, noPost.out.includes('pass --post N')], [EXIT_PREREQUISITE, true]);

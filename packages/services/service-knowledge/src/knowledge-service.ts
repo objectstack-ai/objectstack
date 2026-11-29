@@ -27,6 +27,7 @@ import {
   registryObjectPackageDisabled,
 } from '@objectstack/core';
 import { postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/security';
+import { resolveInjectedSystemColumns } from '@objectstack/spec/data';
 import { createKnowledgeTools, refusal, type KnowledgeTools } from './knowledge-tools.js';
 import { resolveSplit, splitDocument, type ResolvedSplit } from './split/index.js';
 import { indexExpectation } from './knowledge-index-fingerprint.js';
@@ -3721,7 +3722,12 @@ export class KnowledgeService implements IKnowledgeService {
    * the protocol's parse refuses it with the schema's own prescription.
    *
    * A refusal is coded (ADR-0112) and names the object, and the field for the
-   * field gate: `403 PERMISSION_DENIED`. A source whose `adapter` names no
+   * field gate: `403 PERMISSION_DENIED`. Ahead of every gate, a source whose
+   * object or listed field does not exist is refused `400 VALIDATION_ERROR`,
+   * naming it and the rule `os validate` reports
+   * (`knowledge-source-object-unknown`, `knowledge-source-field-unknown`),
+   * decided from the object's definition alone ({@link absentSourceReference}),
+   * so no answer about an object or a field that exists changes. A source whose `adapter` names no
    * adapter this deployment mounts is refused `400 VALIDATION_ERROR`, naming
    * the source, the adapter and the mounted ones; an omitted `adapter` is not
    * (it is placed by {@link adapterIdFor}). That check is this door's only:
@@ -3732,12 +3738,22 @@ export class KnowledgeService implements IKnowledgeService {
    * gate that throws, or a security service that answers neither field
    * question, the save is refused `503 SERVICE_UNAVAILABLE`. The system
    * context is admitted, as it bypasses the gates at search.
+   *
+   * `options.door` words the sentences for the door that asks (the gates and
+   * the status and code are the same at both): `save`, the default, for a
+   * door that saves one item; `duplicate` for the package duplicate, which
+   * copies a package's sources. Its caller is told the source cannot be
+   * copied and to duplicate the package again, never to save the source, and
+   * no "nothing was written": that door's own prefix says once that nothing
+   * was copied.
    */
   async admitAuthoredSource(
     item: unknown,
     ctx: ExecutionContext | undefined,
+    options?: { door?: 'save' | 'duplicate' },
   ): Promise<{ admitted: true } | { admitted: false; status: number; code: string; message: string; object: string; field?: string }> {
     if (ctx?.isSystem) return { admitted: true };
+    const wording = AUTHORED_SOURCE_DOOR_WORDING[options?.door === 'duplicate' ? 'duplicate' : 'save'];
     const body = (item as { name?: unknown; source?: unknown } | null | undefined) ?? {};
     const declared = body.source as
       | { object?: unknown; content?: unknown; contentFields?: unknown; metadataFields?: unknown; where?: unknown }
@@ -3758,7 +3774,7 @@ export class KnowledgeService implements IKnowledgeService {
         ? { where: where as Record<string, unknown> }
         : {}),
     };
-    const named = `The knowledge source${describeName(body)} was not saved`;
+    const named = `The knowledge source${describeName(body)} ${wording.notDone}`;
     const refuse = (status: number, code: string, message: string, field?: string) =>
       ({ admitted: false as const, status, code, message, object, ...(field === undefined ? {} : { field }) });
     const unavailable = (why: string) =>
@@ -3766,9 +3782,9 @@ export class KnowledgeService implements IKnowledgeService {
         503,
         'SERVICE_UNAVAILABLE',
         `${named}: whether you may search object '${object}' could not be judged (${why}), and an author must be ` +
-          'allowed to search what their source indexes. Nothing was written; try again.',
+          `allowed to search what their source indexes.${wording.tryAgain}`,
       );
-    if (!ctx) return refuse(403, 'PERMISSION_DENIED', `${named}: the save carries no identity, and a missing identity is not a grant of authority.`);
+    if (!ctx) return refuse(403, 'PERMISSION_DENIED', `${named}: ${wording.act} carries no identity, and a missing identity is not a grant of authority.`);
     // [ADR-0161 K4 ◆] A source that names no adapter where this deployment
     // cannot place one is refused at its save as at its registration, so the
     // author hears it: several adapters registered, none the deployment's.
@@ -3782,10 +3798,41 @@ export class KnowledgeService implements IKnowledgeService {
     // the boot log or a search's 503. A save is served after every store's
     // `start()`, so the adapters registered now are the deployment's.
     if (typeof authoredAdapter === 'string' && !registeredAdapters.includes(authoredAdapter)) {
-      return refuse(400, 'VALIDATION_ERROR', `${named}: ${this.unmountedAdapterSaveText(authoredAdapter, registeredAdapters)}`);
+      return refuse(400, 'VALIDATION_ERROR', `${named}: ${this.unmountedAdapterSaveText(authoredAdapter, registeredAdapters, wording.again)}`);
     }
     const engine = this.options.dataEngine;
     if (!engine) return unavailable('the knowledge service has no data engine');
+
+    // [ADR-0161 K4, row 4] A reference to nothing is a permanent mistake, named
+    // by the rule `os validate` reports, ahead of every permission arm.
+    let absent: AbsentSourceReference | undefined;
+    try {
+      absent = absentSourceReference(objSource, listed, engine, this.admissionDeps(engine));
+    } catch (err) {
+      this.reportGateFailure(object, err instanceof Error ? err : new Error(String(err)));
+      return unavailable(operatorText(err));
+    }
+    if (absent?.kind === 'object') {
+      return refuse(
+        400,
+        'VALIDATION_ERROR',
+        `${named}: \`source.object\` names '${object}', which is not an object of this organization (neither one it ` +
+          'authored nor one an installed package registers), so the source indexes nothing ' +
+          `(\`${KNOWLEDGE_SOURCE_OBJECT_UNKNOWN}\`, the rule \`os validate\` reports). Name an object the organization ` +
+          `has (check the spelling), or install the package that provides '${object}' first${wording.thenAgain}.`,
+      );
+    }
+    if (absent?.kind === 'field') {
+      return refuse(
+        400,
+        'VALIDATION_ERROR',
+        `${named}: \`source.${absent.key}\` names field '${absent.field}', which object '${object}' does not define, ` +
+          'so the index reads nothing for it on any record ' +
+          `(\`${KNOWLEDGE_SOURCE_FIELD_UNKNOWN}\`, the rule \`os validate\` reports). Name a field of '${object}' ` +
+          `(check the spelling), or remove it from \`${absent.key}\`${wording.thenAgain}.`,
+        absent.field,
+      );
+    }
 
     let admission: ObjectAdmission;
     try {
@@ -3831,7 +3878,7 @@ export class KnowledgeService implements IKnowledgeService {
             'PERMISSION_DENIED',
             `${named}: its \`where\` reads field '${field}' of object '${object}', which you may not query (it is ` +
               'hidden from you, or served to you masked), and the source would select its records by that field. ' +
-              'Remove the field from `where`, or have someone who may query it save the source.',
+              `Remove the field from \`where\`${wording.thenAgain}, or have someone who may query it ${wording.byWhoMay}.`,
             field,
           );
         }
@@ -3842,9 +3889,9 @@ export class KnowledgeService implements IKnowledgeService {
           `${named}: you may not query field '${field}' of object '${object}' (it is hidden from you, or served ` +
             'to you masked), and the index would hold its text unmasked. ' +
             (listedByAuthor
-              ? 'Remove the field from `content` and `metadataFields`, or have someone who may query it save the source.'
+              ? `Remove the field from \`content\` and \`metadataFields\`${wording.thenAgain}, or have someone who may query it ${wording.byWhoMay}.`
               : "The source does not list it: it is the object's display field, which every document carries as its " +
-                'title. Have someone who may query it save the source.'),
+                `title. Have someone who may query it ${wording.byWhoMay}.`),
           field,
         );
       }
@@ -3859,13 +3906,13 @@ export class KnowledgeService implements IKnowledgeService {
    * can take. Leaving `adapter` out is offered only where an omitted adapter
    * would be placed ({@link adapterIdFor}).
    */
-  private unmountedAdapterSaveText(adapter: string, mounted: readonly string[]): string {
+  private unmountedAdapterSaveText(adapter: string, mounted: readonly string[], again: string): string {
     const deployment = this.options.deploymentAdapter;
     const placeable = (deployment !== undefined && mounted.includes(deployment)) || mounted.length === 1;
     const remedies = [
       ...(mounted.length === 0 ? [] : [`name one of ${mounted.map((id) => `'${id}'`).join(', ')} as its \`adapter\``]),
       ...(placeable ? ["leave `adapter` out, and the deployment's store holds it"] : []),
-      `mount the '${adapter}' store and save it again`,
+      `mount the '${adapter}' store and ${again}`,
     ];
     return (
       `it names adapter '${adapter}', which this deployment does not mount ` +
@@ -4043,6 +4090,92 @@ function describeEntry(entry: KnowledgeSourceEntry): KnowledgeSourceDescription 
 }
 
 /** ` 'NAME'` for a refusal about an input that carries a usable name (or its retired `id`), else nothing. */
+/**
+ * The door that asks {@link KnowledgeService.admitAuthoredSource}: `save` for
+ * a door that saves one item, `duplicate` for the package duplicate.
+ */
+type AuthoredSourceDoor = 'save' | 'duplicate';
+
+/**
+ * What each door's caller is told: the source not done, the act that carries
+ * the identity, the retry after a verdict that could not be judged, the redo
+ * after a fix, and the act someone who may query the field performs. The
+ * `save` row is the save door's wording, unchanged.
+ */
+const AUTHORED_SOURCE_DOOR_WORDING: Readonly<
+  Record<AuthoredSourceDoor, { notDone: string; act: string; tryAgain: string; again: string; thenAgain: string; byWhoMay: string }>
+> = {
+  save: {
+    notDone: 'was not saved',
+    act: 'the save',
+    tryAgain: ' Nothing was written; try again.',
+    again: 'save it again',
+    thenAgain: '',
+    byWhoMay: 'save the source',
+  },
+  duplicate: {
+    notDone: 'cannot be copied',
+    act: 'the duplicate',
+    tryAgain: ' Duplicate the package again.',
+    again: 'duplicate the package again',
+    thenAgain: ', then duplicate the package again',
+    byWhoMay: 'duplicate the package',
+  },
+};
+
+/** The `os validate` rule ids the save door's "does not exist" arm reports (`@objectstack/lint`, `validate-knowledge-source.ts`). */
+const KNOWLEDGE_SOURCE_OBJECT_UNKNOWN = 'knowledge-source-object-unknown';
+const KNOWLEDGE_SOURCE_FIELD_UNKNOWN = 'knowledge-source-field-unknown';
+
+/** A saved source's reference to nothing: its object, or a member naming no field of it. */
+type AbsentSourceReference =
+  | { kind: 'object' }
+  | { kind: 'field'; field: string; key: 'content' | 'contentFields' | 'metadataFields' };
+
+/**
+ * [ADR-0161 K4, row 4] What a saved source names that does not exist, judged
+ * as `os validate` judges it (`knowledge-source-object-unknown`,
+ * `knowledge-source-field-unknown`): its `source.object` is no object the
+ * registry defines, or a `content` / `contentFields` / `metadataFields`
+ * member is neither a field the object declares nor `id` or a system column
+ * the registry injects on it (`resolveInjectedSystemColumns`). The fields a
+ * `where` reads are not judged here (the CLI rule does not judge them either).
+ *
+ * Decided from the object's registered DEFINITION alone, never from a
+ * permission answer: every door that asks this verdict admits only a
+ * `manage_metadata` holder, who is served every object definition whole on
+ * the metadata plane (ADR-0106 D4), so the verdict tells the author nothing
+ * they could not read. An object or a field that exists is never reported
+ * here, so every permission answer about it is the one it was.
+ *
+ * No verdict where none can be drawn: an engine with no schema registry (no
+ * registry is not no object), an object of a disabled package (that gate
+ * answers it, its definition may be withheld), and an object whose fields
+ * cannot be enumerated. Throws when a lookup throws; the caller refuses `503`.
+ */
+function absentSourceReference(
+  objSource: ObjectKnowledgeSource,
+  listed: { content?: unknown; contentFields?: unknown; metadataFields?: unknown },
+  engine: IDataEngine,
+  deps: KnowledgeAdmissionDeps,
+): AbsentSourceReference | undefined {
+  if (typeof (engine as { getSchema?: unknown }).getSchema !== 'function') return undefined;
+  const schema = deps.readSchema(objSource.object);
+  if (deps.isObjectPackageDisabled(objSource.object) === true) return undefined;
+  if (schema === undefined || schema === null) return { kind: 'object' };
+  const declared = declaredFields(schema);
+  if (!declared) return undefined;
+  const known = new Set<string>([...declared.map(([name]) => name), ...resolveInjectedSystemColumns(schema).names]);
+  for (const key of ['content', 'contentFields', 'metadataFields'] as const) {
+    const members = listed[key];
+    if (!Array.isArray(members)) continue;
+    for (const member of members) {
+      if (typeof member === 'string' && member !== '' && !known.has(member)) return { kind: 'field', field: member, key };
+    }
+  }
+  return undefined;
+}
+
 function describeName(input: unknown): string {
   const { name, id } = (input ?? {}) as { name?: unknown; id?: unknown };
   const shown = typeof name === 'string' && name !== '' ? name : typeof id === 'string' && id !== '' ? id : undefined;

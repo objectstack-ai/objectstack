@@ -40,48 +40,59 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-import { AUTO_GENERATED_BANNER } from './lib/generated-output';
+import { AUTO_GENERATED_BANNER, AUTO_GENERATED_BANNER_MD } from './lib/generated-output';
+import { REPO_REFERENCES_REL } from './lib/reference-placement';
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = resolve(packageRoot, '../..');
-const referencesRoot = resolve(repoRoot, 'content/docs/references');
 
 /**
  * How far into the page the banner has to be. Both templates put it directly
- * after the frontmatter; 25 lines is slack for a longer frontmatter, not room
- * for the line to sink below what a reader sees on opening the file.
+ * after the frontmatter (or the repo page's `# ` title); 25 lines is slack for a
+ * longer frontmatter, not room for the line to sink below what a reader sees on
+ * opening the file.
  */
 const BANNER_WITHIN_LINES = 25;
 
-/** The line as it appears on the page — the constant minus its trailing blank. */
-const BANNER_LINE = AUTO_GENERATED_BANNER.trim();
-
-function mdxPagesUnder(dir: string): string[] {
+function pagesUnder(dir: string, ext: string): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const abs = join(dir, entry.name);
-    if (entry.isDirectory()) out.push(...mdxPagesUnder(abs));
-    else if (entry.isFile() && entry.name.endsWith('.mdx')) out.push(abs);
+    if (entry.isDirectory()) out.push(...pagesUnder(abs, ext));
+    else if (entry.isFile() && entry.name.endsWith(ext)) out.push(abs);
   }
   return out;
 }
 
-describe('content/docs/references/** (the committed generated tree)', () => {
-  const pages = mdxPagesUnder(referencesRoot).sort();
+/**
+ * The generator writes two trees (`lib/reference-placement.ts`): the site's
+ * `.mdx` pages and the repo-published `.md` pages, each with its own spelling
+ * of the same banner. Both are asked the same question.
+ */
+const TREES = [
+  { label: 'content/docs/references/**', root: resolve(repoRoot, 'content/docs/references'), ext: '.mdx', banner: AUTO_GENERATED_BANNER },
+  { label: `${REPO_REFERENCES_REL}/**`, root: resolve(repoRoot, REPO_REFERENCES_REL), ext: '.md', banner: AUTO_GENERATED_BANNER_MD },
+];
+
+describe.each(TREES)('$label (a committed generated tree)', ({ root, ext, banner }) => {
+  const pages = pagesUnder(root, ext).sort();
+  /** The line as it appears on the page — the constant minus its trailing blank. */
+  const BANNER_LINE = banner.trim();
 
   it('the banner constant still carries a warning', () => {
-    // Without this, emptying `AUTO_GENERATED_BANNER` would turn the assertion
-    // below into "every page contains the empty string" — green, and blind.
+    // Without this, emptying the banner would turn the assertion below into
+    // "every page contains the empty string" — green, and blind.
     expect(BANNER_LINE).toContain('DO NOT EDIT');
     expect(BANNER_LINE).toContain('build-docs.ts');
   });
 
   it('finds the generated tree at all', () => {
-    // 214 pages when this pin was written. The floor is deliberately far below
-    // that: it is here to catch a glob that matched NOTHING, not to ratchet a
-    // page count that legitimately moves with every schema file added or
-    // retired.
-    expect(pages.length, `no .mdx pages found under ${referencesRoot}`).toBeGreaterThan(100);
+    // 214 pages in one tree when this pin was written; about a hundred in each
+    // since the platform namespaces moved to the repo. The floor is deliberately
+    // far below that: it is here to catch a glob that matched NOTHING, not to
+    // ratchet a page count that legitimately moves with every schema file added
+    // or retired.
+    expect(pages.length, `no ${ext} pages found under ${root}`).toBeGreaterThan(50);
   });
 
   it('every page says it is generated, in its first lines', () => {
@@ -94,11 +105,11 @@ describe('content/docs/references/** (the committed generated tree)', () => {
       missing.map(p => relative(repoRoot, p)),
       `${missing.length} of ${pages.length} generated reference page(s) carry no "do not edit" banner in ` +
         `their first ${BANNER_WITHIN_LINES} lines.\n\n` +
-        'Every page under content/docs/references/ is written by ' +
+        `Every page under ${relative(repoRoot, root)}/ is written by ` +
         'packages/spec/scripts/build-docs.ts, and the tree is regenerated wholesale — a page ' +
         'without the banner invites an edit that the next `gen:docs` run silently discards.\n' +
-        'Fix the TEMPLATE that emits the page (it should append AUTO_GENERATED_BANNER after the ' +
-        'frontmatter) and regenerate; do not hand-edit the page.',
+        'Fix the TEMPLATE that emits the page (it should append the banner after the ' +
+        'title) and regenerate; do not hand-edit the page.',
     ).toEqual([]);
 
     // The same fact from the other side: banner-carrying count == total. Stated

@@ -15,7 +15,7 @@ import { StarterSeedData } from './src/data/index.js';
  * and notes in the same menu.
  *
  * A small, complete app an organization installs and then makes its own: two
- * objects (`starter_company`, `starter_contact`), a grid and a board for each,
+ * objects (`biz_company`, `biz_contact`), a grid and a board for each,
  * the company's contacts on its record page, sample rows, and one dashboard.
  * Tasks and notes are not part of the package: the menu points at the
  * platform's `sys_task` and `sys_note`, so they stay when the package goes.
@@ -23,7 +23,7 @@ import { StarterSeedData } from './src/data/index.js';
 export default defineStack({
   manifest: {
     id: 'com.example.starter',
-    namespace: 'starter',
+    namespace: 'biz',
     version: '0.1.0',
     type: 'app',
     name: 'Starter',

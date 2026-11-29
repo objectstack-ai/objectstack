@@ -453,7 +453,7 @@ export function stayBehindText(reported) {
 export const EXIT_SURFACE_UNREAD = 5;
 
 /** How many `inflight: ` self-test cases must register — the mode's battery floor (AGENTS.md, writing a `--self-test`). */
-const INFLIGHT_CASE_FLOOR = 45;
+const INFLIGHT_CASE_FLOOR = 46;
 
 /**
  * The claim template's `File surface:` key line (SKILL.md 〈模板与表〉), read one line at a time. A qualifier in
@@ -569,7 +569,8 @@ const globRegex = (p) =>
  *   suffix  a claimed path FRAGMENT (`lanes/director.md`, `references/contract-review.md`, the fleet's way of naming
  *           a skill file) meets a dispatch path ending in it on whole segments, a dispatch directory — bare or
  *           spelled `DIR/**`, one directory — that the fragment STARTS inside (its leading segments end the
- *           directory), and a glob whose trailing segments match it.
+ *           directory), a glob whose trailing segments match it, and a glob under a directory the fragment starts
+ *           inside whose remainder matches the fragment's rest (`DIR/**` followed by `/*.md` answers as `DIR/**`).
  *
  * Where it cannot tell it does NOT report: a name against a `DIR/**` or a bare directory (whose contents this reader
  * cannot list — it would meet every claim that names a `package.json`) is no meeting, and `inflightVerdict` lists such
@@ -602,7 +603,13 @@ export function meetKind(dispatch, claimed) {
     return null;
   }
   const tail = a.split('/').slice(-segs.length);
-  return tail.length === segs.length && !tail.includes('**') && globRegex(tail.join('/')).test(b) ? 'suffix' : null;
+  if (tail.length === segs.length && !tail.includes('**') && globRegex(tail.join('/')).test(b)) return 'suffix';
+  // A glob under a literal directory (`DIR/**/*.md`) answers as `DIR/**` does: the fragment's leading segments end
+  // that directory, and its remaining segments match what the glob spells below it.
+  const head = staticPrefix(a).replace(/\/$/u, '');
+  const below = globRegex(a.slice(staticPrefix(a).length));
+  for (let k = 1; k < segs.length; k++) if (head.endsWith(`/${segs.slice(0, k).join('/')}`) && below.test(segs.slice(k).join('/'))) return 'suffix';
+  return null;
 }
 
 /** The root-relative reading of `meetKind` (its `path` arm). Pure. */
@@ -917,7 +924,7 @@ export function inflightText(verdict, { repo, paths, read, reconcile = null }) {
       ? `check-handover --inflight: OVERLAP — ${verdict.overlaps.length} in-flight claim(s) on ${repo} meet the surface about to be dispatched.`
       : verdict.exit === EXIT_SURFACE_UNREAD
         ? `check-handover --inflight: NO OVERLAP READ, ${verdict.unread.length} SURFACE(S) UNREAD — no readable in-flight surface on ${repo} meets this one; the cards below name no path, so read their claims by hand.`
-        : `check-handover --inflight: clear — no in-flight claim on ${repo} declares a surface that meets this one${verdict.notCompared?.length > 0 ? `; ${verdict.notCompared.length} claimed bare name(s) NOT COMPARED, listed below` : ''}. A claimed path fragment deeper inside a dispatched directory, and a claimed glob fragment, are never judged.`;
+        : `check-handover --inflight: clear — no in-flight claim on ${repo} declares a surface that meets this one${verdict.notCompared?.length > 0 ? `; ${verdict.notCompared.length} claimed bare name(s) NOT COMPARED, listed below` : ''}. A claimed path fragment deeper inside a dispatched directory, spelled DIR, DIR/** or DIR/**/GLOB alike, and a claimed glob fragment, are never judged.`;
   const lines = [head, `  Dispatch surface: ${paths.map((p) => `\`${p}\``).join(', ')}.`];
   verdict.overlaps.forEach((h, i) => {
     const how = { path: '', name: ' (a bare file name on the claim, read anywhere)', suffix: ' (a path fragment on the claim, read as a suffix)' };
@@ -1602,6 +1609,7 @@ export function selfTest() {
   t('inflight: N4 — a clear run NAMES the claimed bare names it could not judge against a directory or `DIR/**`; a `No changes outside …` clause is surface, not a fence', n4.exit === EXIT_OK && n4.notCompared.map((x) => x.claimed).join() === 'package.json' && inflightText(n4, { repo: 'o/r', paths: ['scripts/pm/**'], read: 'x' }).includes('1 claimed bare name(s) NOT COMPARED') && surfaceTokens('No changes outside `packages/lint/**`.').paths.join() === 'packages/lint/**');
 
   t('inflight: ⭐ S5 — ONE directory, two spellings, one answer: a fragment that starts inside `DIR` meets `DIR` and `DIR/**` alike; a deeper fragment meets neither, and the clear line says so', meetKind('.claude/skills/pm-dispatch/references', 'references/contract-review.md') === 'suffix' && meetKind('.claude/skills/pm-dispatch/references/**', 'references/contract-review.md') === 'suffix' && meetKind('.claude/skills/pm-dispatch/references/**', 'lanes/director.md') === null && meetKind('.claude/skills/pm-dispatch/references', 'lanes/director.md') === null && inflightText(inflightVerdict({ paths: ['x/y.md'], held: [] }), { repo: 'o/r', paths: ['x/y.md'], read: 'x' }).includes('deeper inside a dispatched directory'));
+  t('inflight: ⭐ N12 — a glob under the directory a fragment starts inside answers as the bare `DIR/**` does: `references/**/*.md` meets `references/contract-review.md`, a remainder that does not match (`**/*.ts`) and a fragment that would sit deeper (`pm-dispatch/**/*.md`) do not, and the clear line names that deeper case', meetKind('.claude/skills/pm-dispatch/references/**/*.md', 'references/contract-review.md') === 'suffix' && meetKind('.claude/skills/pm-dispatch/references/**/*.md', 'references/lanes/director.md') === 'suffix' && meetKind('.claude/skills/pm-dispatch/references/**/*.ts', 'references/contract-review.md') === null && meetKind('.claude/skills/pm-dispatch/**/*.md', 'references/contract-review.md') === null && meetKind('.claude/skills/pm-dispatch/xreferences/**/*.md', 'references/contract-review.md') === null && inflightText(inflightVerdict({ paths: ['x/y.md'], held: [] }), { repo: 'o/r', paths: ['x/y.md'], read: 'x' }).includes('deeper inside a dispatched directory, spelled DIR, DIR/** or DIR/**/GLOB alike'));
   t('inflight: N8 — a single-segment dispatch directory (`scripts/`) lists a claimed bare name NOT COMPARED, like `scripts/pm/` and `scripts/**`', ['scripts/', 'scripts/pm/', 'scripts/**'].map((d) => inflightVerdict({ paths: [d], held: [{ issue: IF_CARD(), ...inflightSurface(IF_CARD(), [IF_CLAIM('File surface: `card-pick.mjs`.')]) }] }).notCompared.length).join() === '1,1,1');
 
   // The claim-surface card, PR A: the qualified key, each claim's width, and the reconciliation against its pull.

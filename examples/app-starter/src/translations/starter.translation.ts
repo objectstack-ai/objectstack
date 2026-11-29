@@ -11,7 +11,7 @@ import { defineTranslationBundle } from '@objectstack/spec/system';
 export const StarterTranslationBundle = defineTranslationBundle({
   en: {
     objects: {
-      starter_company: {
+      biz_company: {
         label: 'Company',
         pluralLabel: 'Companies',
         fields: {
@@ -25,7 +25,7 @@ export const StarterTranslationBundle = defineTranslationBundle({
           owner_id: { label: 'Owner' },
         },
       },
-      starter_contact: {
+      biz_contact: {
         label: 'Contact',
         pluralLabel: 'Contacts',
         fields: {
@@ -41,7 +41,7 @@ export const StarterTranslationBundle = defineTranslationBundle({
       },
     },
     apps: {
-      starter_app: {
+      biz_app: {
         label: 'Starter',
         description: 'Companies and contacts, with tasks and notes',
       },
@@ -54,7 +54,7 @@ export const StarterTranslationBundle = defineTranslationBundle({
       'com.example.starter': { name: '入门示例', description: '公司与联系人，菜单中附带平台的任务和备注。' },
     },
     objects: {
-      starter_company: {
+      biz_company: {
         label: '公司',
         pluralLabel: '公司',
         description: '与本组织往来的公司。',
@@ -98,7 +98,7 @@ export const StarterTranslationBundle = defineTranslationBundle({
           more: { label: '更多' },
         },
       },
-      starter_contact: {
+      biz_contact: {
         label: '联系人',
         pluralLabel: '联系人',
         description: '往来公司里的人，不是本组织的员工。',
@@ -132,13 +132,13 @@ export const StarterTranslationBundle = defineTranslationBundle({
       },
     },
     apps: {
-      starter_app: {
+      biz_app: {
         label: '起步应用',
         description: '公司和联系人，以及任务和备忘',
       },
     },
     datasets: {
-      starter_company_metrics: {
+      biz_company_metrics: {
         label: '公司统计',
         description: '公司有多少家，按类型和行业分',
         dimensions: {
@@ -152,7 +152,7 @@ export const StarterTranslationBundle = defineTranslationBundle({
           company_count: { label: '公司数', description: '公司有多少家，不论类型。' },
         },
       },
-      starter_contact_metrics: {
+      biz_contact_metrics: {
         label: '联系人统计',
         description: '联系人有多少位，按公司和影响力分',
         dimensions: {
@@ -165,7 +165,7 @@ export const StarterTranslationBundle = defineTranslationBundle({
       },
     },
     dashboards: {
-      starter_overview_dashboard: {
+      biz_overview_dashboard: {
         label: '概览',
         description: '公司和联系人一览。',
         widgets: {
