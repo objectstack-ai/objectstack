@@ -31,6 +31,7 @@ import { ToolListChangedNotificationSchema, type JSONRPCMessage } from '@modelco
 import { MCP_OAUTH_SCOPE_DATA_READ, MCP_OAUTH_SCOPE_DATA_WRITE } from '@objectstack/spec/ai';
 import type { KnowledgeHit, KnowledgeSource, ObjectKnowledgeSource } from '@objectstack/spec/ai';
 import type { IDataEngine, IKnowledgeAdapter } from '@objectstack/spec/contracts';
+import { assertEngineFindOnePredicate, type EngineFindOneQueryInput } from '@objectstack/metadata-core';
 import { KnowledgeService, getKnowledgeToolDefinitions, recordToDocument } from '@objectstack/service-knowledge';
 import { MCPServerRuntime } from './mcp-server-runtime.js';
 import { MCPServerPlugin } from './plugin.js';
@@ -497,7 +498,7 @@ describe('[ADR-0161 K8, note on item 12] search_knowledge follows the enabled re
           if (object === 'sys_user') return query?.where?.id === 'usr_stdio' ? [{ id: 'usr_stdio' }] : [];
           return [];
         },
-        findOne: async () => null,
+        findOne: async (object: string, query?: EngineFindOneQueryInput) => { assertEngineFindOnePredicate(object, query); return null; },
         count: async () => 0,
         aggregate: async () => [],
       }],

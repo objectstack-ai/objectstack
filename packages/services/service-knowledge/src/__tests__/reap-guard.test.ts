@@ -24,7 +24,7 @@ import {
   assertEngineDeleteDispatch,
   type LifecycleObjectLike,
 } from '@objectstack/objectql';
-import { LiteKernel } from '@objectstack/core';
+import { LiteKernel, type Plugin, type PluginContext } from '@objectstack/core';
 import type { KnowledgeSource } from '@objectstack/spec/ai';
 import type { IKnowledgeAdapter } from '@objectstack/spec/contracts';
 import { KnowledgeServicePlugin } from '../knowledge-service-plugin.js';
@@ -495,10 +495,10 @@ describe('[ADR-0161 K8, note on item 12, point 3] no reap guard while a runtime-
       version: '1.0.0',
       dependencies: ['com.objectstack.service.knowledge'],
       async init() {},
-      async start(ctx: any) {
-        ctx.getService('knowledge').registerAdapter('fake', adapter);
+      async start(ctx: PluginContext) {
+        ctx.getService<KnowledgeService>('knowledge').registerAdapter('fake', adapter);
       },
-    } as any);
+    } satisfies Plugin);
     await kernel.bootstrap();
     const knowledge = kernel.getService<KnowledgeService>('knowledge');
     return { lifecycle, registerReapGuard, deletedDocs, deleted, idsLeft, knowledge };
