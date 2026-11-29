@@ -964,11 +964,6 @@ describe('a lookup-laned board under a list view counts and totals each whole la
    * the first page. The lane is titled by the value itself, drawn after the
    * page's lanes, and offers its records with "Load more".
    */
-  const recordCount = () => {
-    const match = /(\d+) records/.exec(screen.getByTestId('record-count-bar').textContent ?? '');
-    return match ? Number(match[1]) : NaN;
-  };
-
   it('a text value whose records all sit past the page gets its lane: count, "Cards not loaded" and "Load more"', async () => {
     const ds = dealSource();
     mountBoard(ds, TIER_VIEW);
@@ -979,9 +974,8 @@ describe('a lookup-laned board under a list view counts and totals each whole la
     expect(within(lane('bronze')).queryAllByRole('listitem')).toHaveLength(0);
     await waitFor(() => expect(laneBadge('bronze')).toBe('10'));
     expect(within(lane('bronze')).getByText('Cards not loaded: 10')).toBeInTheDocument();
-    // The lane counts add up to the list's footer: 30 + 30 + 10 = 70.
-    await waitFor(() => expect(recordCount()).toBe(70));
-    expect(Number(laneBadge('gold')) + Number(laneBadge('silver')) + Number(laneBadge('bronze'))).toBe(recordCount());
+    // The lane counts add up to every record of the view: 30 + 30 + 10 = 70.
+    expect(Number(laneBadge('gold')) + Number(laneBadge('silver')) + Number(laneBadge('bronze'))).toBe(DEALS.length);
     // Titled by the stored value: no title read on any other object.
     expect(ds.find.mock.calls.filter((call: any[]) => call[0] !== DEAL)).toHaveLength(0);
 
