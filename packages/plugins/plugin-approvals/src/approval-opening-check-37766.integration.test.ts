@@ -92,7 +92,7 @@ describe('[ADR-0162 item 7] the check when an approval opens', () => {
     try { await kernel?.shutdown(); } catch { /* noop */ }
   });
 
-  async function boot(opts: { sweeps?: boolean; invoiceDef?: Record<string, unknown> } = {}) {
+  async function boot(opts: { sweeps?: boolean; invoiceDef?: Record<string, unknown>; warns?: string[] } = {}) {
     kernel = new ObjectKernel({ logger: { level: 'silent' } } as any);
     await kernel.use(new ObjectQLPlugin());
     await kernel.use(new AutomationServicePlugin());
@@ -118,7 +118,9 @@ describe('[ADR-0162 item 7] the check when an approval opens', () => {
       await ql.insert('sys_member', { id: `mem_${id}`, user_id: id, organization_id: ORG, role: 'member' }, { context: SYS });
     }
     const quiet = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
-    svc = new ApprovalService({ engine: ql, logger: quiet as any });
+    const sink = opts.warns;
+    const serviceLogger = sink ? { ...quiet, warn: (message: string) => { sink.push(message); } } : quiet;
+    svc = new ApprovalService({ engine: ql, logger: serviceLogger as any });
     if (opts.sweeps !== false) svc.noteSweepClockScheduled();
     svc.attachAutomation(automation as any);
     registerApprovalNode(automation as any, svc, quiet as any);
@@ -228,5 +230,31 @@ describe('[ADR-0162 item 7] the check when an approval opens', () => {
     // An approval whose objects declare no closed state opens on that host.
     await seed('crm_memo', 'm_host');
     expect((await start('two_step', 'crm_memo', 'm_host')).status).toBe('paused');
+  });
+
+  describe('the log line at a refusal says the object closes on its approval field only where a gap is about it', () => {
+    const FIELD_CLAIM = 'closes on its approval field';
+    const refusalWarns = (warns: string[]) => warns.filter((w) => w.includes('was refused at its first request'));
+
+    it('does not say it where the host\'s gap is the only one', async () => {
+      const warns: string[] = [];
+      await boot({ sweeps: false, warns });
+      await seed('crm_invoice', 'i_host_log');
+      expect((await start('two_step', 'crm_invoice', 'i_host_log')).status).toBe('failed');
+      const logged = refusalWarns(warns);
+      expect(logged).toHaveLength(1);
+      expect(logged[0]).not.toContain(FIELD_CLAIM);
+      expect(logged[0]).toContain('declares closedStates');
+    });
+
+    it('says it where a gap is about the field (control)', async () => {
+      const warns: string[] = [];
+      await boot({ warns });
+      await seed('crm_invoice', 'i_wait_log');
+      expect((await start('wait_between', 'crm_invoice', 'i_wait_log')).status).toBe('failed');
+      const logged = refusalWarns(warns);
+      expect(logged).toHaveLength(1);
+      expect(logged[0]).toContain(FIELD_CLAIM);
+    });
   });
 });

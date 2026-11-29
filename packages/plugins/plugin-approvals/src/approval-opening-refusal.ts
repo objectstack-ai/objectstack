@@ -44,6 +44,23 @@ export function openingRefusalPack(locale: string | undefined): Pack {
   return same ? packs[same]! : approvalMessages.en;
 }
 
+/**
+ * The gaps that say nothing about the approval field: the host's, and a flow
+ * that could not be read. Where every gap is one of these, the lead does not
+ * say the object closes on its approval field, which may be false: an object
+ * can declare `closedStates` on another field.
+ */
+const NOT_ABOUT_THE_FIELD: ReadonlySet<OpeningGap['kind']> = new Set(['no_job_service', 'unreadable_flow']);
+
+/**
+ * Whether any of `gaps` is about the approval field, so that "the object
+ * closes on its approval field" is true of the refusal. The one rule for every
+ * text that says so: the refusal's lead here, and the service's log line.
+ */
+export function gapsAreAboutTheField(gaps: readonly OpeningGap[]): boolean {
+  return gaps.some((gap) => !NOT_ABOUT_THE_FIELD.has(gap.kind));
+}
+
 /** The refusal text for `gaps`, on the record `subject`, in `locale`. */
 export function openingRefusalText(
   gaps: readonly OpeningGap[],
@@ -51,7 +68,10 @@ export function openingRefusalText(
   locale?: string,
 ): string {
   const pack = openingRefusalPack(locale);
-  const lead = interpolate(pack.approvalOpeningRefusedLead, { object: subject.object, record: subject.record });
+  const lead = interpolate(
+    gapsAreAboutTheField(gaps) ? pack.approvalOpeningRefusedLead : pack.approvalOpeningRefusedClosedStatesLead,
+    { object: subject.object, record: subject.record },
+  );
   const sentences = gaps.map((gap) => {
     const { kind, ...params } = gap;
     return interpolate(pack[GAP_SENTENCE[kind]], params as Record<string, string>);
