@@ -16,7 +16,9 @@ import {
   computeIndexFingerprint,
   computeRecipeHash,
 } from '../knowledge-index-fingerprint.js';
-import { SPLIT_ALGORITHM_VERSION, SPLIT_ALGORITHM_VERSION_BY_STRATEGY, resolveSplit } from '../split/index.js';
+import * as splitBarrel from '../split/index.js';
+import { SPLIT_ALGORITHM_VERSION_BY_STRATEGY, resolveSplit } from '../split/index.js';
+import * as packageEntry from '../index.js';
 
 const source = (extra: Record<string, unknown> = {}): KnowledgeSource =>
   ({
@@ -50,13 +52,22 @@ const MARKDOWN_V1 = 'fp1:1455ed0d278a0e58b26ccc2d423298c29d65162125032d76453847f
 
 describe('index fingerprint (ADR-0161 K7)', () => {
   it('is pinned for a fixed input', () => {
-    expect([INDEX_FINGERPRINT_VERSION, SPLIT_ALGORITHM_VERSION, ASSEMBLY_RULE_VERSION]).toEqual(['fp1', 1, 1]);
+    expect([INDEX_FINGERPRINT_VERSION, ASSEMBLY_RULE_VERSION]).toEqual(['fp1', 1]);
     expect(SPLIT_ALGORITHM_VERSION_BY_STRATEGY).toEqual({ whole: 1, recursive: 1, markdown: 2 });
     expect(Object.isFrozen(SPLIT_ALGORITHM_VERSION_BY_STRATEGY)).toBe(true);
     expect(computeIndexFingerprint({ source: source(), embedding, split })).toBe(
       computeIndexFingerprint({ source: source(), embedding: { ...embedding }, split: { ...split } }),
     );
     expect(computeIndexFingerprint({ source: source(), embedding, split })).toMatchInlineSnapshot(`"fp1:08c130e59628942ccc73bee1ac654a37fb09b6368e3807467998bb2cf0ac9727"`);
+  });
+
+  // The one global split version is retired, at once and with no alias: the
+  // per-strategy table above is the only split version the fingerprint reads,
+  // so neither the split barrel nor the package entry publishes another.
+  it('publishes no global split version beside the per-strategy table', () => {
+    expect(splitBarrel).not.toHaveProperty('SPLIT_ALGORITHM_VERSION');
+    expect(packageEntry).not.toHaveProperty('SPLIT_ALGORITHM_VERSION');
+    expect(packageEntry).toHaveProperty('INDEX_FINGERPRINT_VERSION', 'fp1');
   });
 
   // The values the fingerprint had while one global split version was read:

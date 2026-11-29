@@ -58,16 +58,6 @@ export const DEFAULT_SPLIT_MIN_CHARS = 200;
 export const SPLIT_TOKEN_BUDGET_SHARE = 0.8;
 
 /**
- * The version every split strategy started at (ADR-0161 K7). The index
- * fingerprint no longer reads it: each strategy carries its own version, in
- * the splitter's per-strategy table (not published), so a change to one
- * strategy's passages rebuilds only the sources that resolve to that strategy.
- * Kept, at its value, because the package publishes it; bumping it rebuilds
- * nothing.
- */
-export const SPLIT_ALGORITHM_VERSION = 1;
-
-/**
  * The version of this splitter's algorithm, per strategy. The index
  * fingerprint's split algorithm version (ADR-0161 K7) is the entry for the
  * source's RESOLVED strategy, which is part of the settings K7 names. Bump one
@@ -80,9 +70,9 @@ export const SPLIT_ALGORITHM_VERSION = 1;
  *
  * A change shared by several strategies (`markdown` cuts each section as
  * `recursive` does) bumps every strategy whose passages it changes. Every
- * entry started at {@link SPLIT_ALGORITHM_VERSION}, so introducing this table
- * changed no fingerprint. Typed over every strategy, so a new strategy cannot
- * reach the fingerprint without a version.
+ * entry started at 1, the one split version the fingerprint read before this
+ * table, so introducing it changed no fingerprint. Typed over every strategy,
+ * so a new strategy cannot reach the fingerprint without a version.
  */
 export const SPLIT_ALGORITHM_VERSION_BY_STRATEGY: Readonly<Record<KnowledgeSplitStrategy, number>> = Object.freeze({
   whole: 1,
