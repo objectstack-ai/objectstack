@@ -15,6 +15,8 @@
  *  - select all, Move into package…: the package ask (nothing pre-selected),
  *    then the confirm step reads the door's dry run, and Move calls the door
  *    with the selection and no `dryRun`;
+ *  - the success toast names the package as the confirm's title does (its
+ *    name), and its id only when the package list could not be read;
  *  - a package's own leg offers no "Loose" value: `?source=loose` there is
  *    ignored, as an unoffered filter is.
  */
@@ -60,11 +62,18 @@ vi.mock('./i18n', async (importOriginal) => ({
   useMetadataLocale: () => 'en-US',
 }));
 vi.mock('../../hooks/useCanAuthorMetadata', () => ({ useCanAuthorMetadata: () => canAuthor }));
+/** The package list the page reads; a case may make the read fail. */
+let packagesRead: () => Promise<unknown[]> = async () => [];
 vi.mock('../studio-design/packages-io', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  fetchPackages: async () => [{ id: PKG, name: 'Alpha', writable: true, namespace: 'alpha' }],
+  fetchPackages: () => packagesRead(),
+}));
+vi.mock('sonner', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  toast: { warning: vi.fn(), error: vi.fn(), success: vi.fn(), info: vi.fn(), message: vi.fn(), dismiss: vi.fn() },
 }));
 
+import { toast } from 'sonner';
 import { MetadataResourceListPage } from './ResourceListPage';
 import { MetadataAreaHostContext, type MetadataAreaHost } from './metadataAreaHost';
 
@@ -73,10 +82,15 @@ const ON_PKG: MetadataAreaHost = { packageId: PKG, readOnly: false, basePath: `/
 
 /** Every move-in call the page made: its package and body. */
 let moveCalls: Array<{ url: string; body: any }> = [];
+/** The confirm dialog's title, each time it opened. */
+let titles: string[] = [];
 
 beforeEach(() => {
   canAuthor = true;
   moveCalls = [];
+  titles = [];
+  packagesRead = async () => [{ id: PKG, name: 'Alpha', writable: true, namespace: 'alpha' }];
+  vi.mocked(toast.success).mockClear();
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -183,6 +197,41 @@ describe('the cross-package list: "Loose" (objectstack#38150)', () => {
     expect(moveCalls[1].body.dryRun).toBeUndefined();
     expect(moveCalls[1].body.items).toEqual(moveCalls[0].body.items);
     await waitFor(() => expect(screen.queryByTestId('loose-move-dialog')).toBeNull());
+  });
+
+  /** Select one loose row, pick the package, confirm the move; resolves once the dialog closed. */
+  async function moveOneRow(beforeContinue: () => void = () => {}) {
+    mount(ALL, '?source=loose');
+    fireEvent.click(await screen.findByTestId('loose-select-loose_sentinel'));
+    fireEvent.click(screen.getByTestId('loose-move-start'));
+    const ask = await screen.findByTestId('package-create-ask');
+    fireEvent.click(await within(ask).findByTestId(`package-create-ask-option-${PKG}`));
+    beforeContinue();
+    fireEvent.click(within(ask).getByTestId('package-create-ask-continue'));
+    const dialog = await screen.findByTestId('loose-move-dialog');
+    await within(dialog).findByTestId('loose-move-items');
+    titles.push(within(dialog).getByText(/^Move into /).textContent ?? '');
+    fireEvent.click(within(dialog).getByTestId('loose-move-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('loose-move-dialog')).toBeNull());
+  }
+
+  it('the success toast names the package by its name, as the confirm title does', async () => {
+    await moveOneRow();
+    expect(titles).toEqual(['Move into Alpha']);
+    expect(toast.success).toHaveBeenCalledTimes(1);
+    expect(toast.success).toHaveBeenCalledWith('Moved into Alpha: 1.');
+  });
+
+  it('control: when the package list cannot be read the confirm and the toast both fall back to the id', async () => {
+    // The ask has read the list already; the read the confirm's label makes fails.
+    await moveOneRow(() => {
+      packagesRead = async () => {
+        throw new Error('unreadable');
+      };
+    });
+    expect(titles).toEqual([`Move into ${PKG}`]);
+    expect(toast.success).toHaveBeenCalledTimes(1);
+    expect(toast.success).toHaveBeenCalledWith(`Moved into ${PKG}: 1.`);
   });
 
   it('one row selected moves that row alone', async () => {

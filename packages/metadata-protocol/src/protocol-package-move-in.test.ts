@@ -113,6 +113,71 @@ describe('the move door facet (#38150)', () => {
         expect(restoredF1.body).toMatchObject({ name: 'f1' });
     });
 
+    it('a row stored at any package-less spelling (null, \'\', the sys_metadata sentinel) is loose; a package\'s row is not', async () => {
+        // [ADR-0070 D5] The three spellings the retired adopt-orphans door rebound
+        // (#38150 PR-B1 removed its objectql pin with the door).
+        const { host } = stubHost([
+            { ...flowRow('a'), package_id: null },
+            { ...flowRow('b'), package_id: '' },
+            { ...flowRow('c'), package_id: 'sys_metadata' },
+            { ...flowRow('owned'), package_id: 'app.existing' },
+        ]);
+        const loose = await move(host, [{ type: 'flow', name: 'a' }, { type: 'flow', name: 'b' }, { type: 'flow', name: 'c' }], true);
+        expect(loose.outcome).toBe('would_move');
+        expect(loose.moved.map((m) => m.name)).toEqual(['a', 'b', 'c']);
+        const owned = await move(host, [{ type: 'flow', name: 'owned' }], true);
+        expect(owned.refused.map((r) => `${r.name}:${r.code}`)).toEqual(['owned:NOT_LOOSE']);
+    });
+
+    it('the platform\'s own record is not loose: refused NOT_LOOSE, and an author\'s row of a package-named body is', async () => {
+        // [#37604] A package-less row whose body carries the platform's mark is the
+        // record the platform registers at every boot (`isPlatformRecordRow`), not
+        // an item an author left behind. The retired adopt-orphans door pinned the
+        // same exclusion (#38150 PR-B1 removed its test with the door).
+        const platformRow = { ...flowRow('helper'), metadata: JSON.stringify({ name: 'helper', label: 'helper', _provenance: 'platform' }) };
+        const { host } = stubHost([platformRow]);
+        const answer = await move(host, [{ type: 'flow', name: 'helper' }], true);
+        expect(answer.outcome).toBe('refused');
+        expect(answer.refused.map((r) => `${r.name}:${r.code}`)).toEqual(['helper:NOT_LOOSE']);
+
+        // Control: a body that names a package is no platform record, and moves.
+        const named = { ...flowRow('helper'), metadata: JSON.stringify({ name: 'helper', label: 'helper', _provenance: 'platform', _packageId: 'com.acme.crm' }) };
+        const control = stubHost([named]);
+        expect((await move(control.host, [{ type: 'flow', name: 'helper' }], true)).outcome).toBe('would_move');
+    });
+
+    it('a loose DRAFT moves as a draft: saved into the target in draft mode, never published, and answered states [draft]', async () => {
+        // [#23690, ADR-0048] A loose draft moved into a package stays a draft:
+        // the save door's draft mode keeps it out of the runtime. The retired
+        // adopt-orphans door pinned the same rule (#38150 PR-B1 removed its
+        // objectql pin with the door); the booted half is in
+        // `package-move-in.dogfood.test.ts`.
+        const { host } = stubHost([{ ...flowRow('d1'), state: 'draft' }]);
+        const answer = await move(host, [{ type: 'flow', name: 'd1' }]);
+        expect(answer.outcome).toBe('moved');
+        expect(answer.moved.map((m) => [m.name, m.states])).toEqual([['d1', ['draft']]]);
+        const saves = host.saveMetaItem.mock.calls.map((c: any[]) => c[0]);
+        expect(saves.map((x: any) => `${x.name}:${x.mode}@${x.packageId}`)).toEqual([`d1:draft@${TARGET}`]);
+        expect(host.facade.deleteMetaItem.mock.calls.map((c: any[]) => `${c[0].name}:${c[0].state}`)).toEqual(['d1:draft']);
+        // The commit lists the items it publishes; a draft-only item publishes nothing.
+        expect(host.recordPackageCommit.mock.calls.map((c: any[]) => c[0].items)).toEqual([[]]);
+    });
+
+    it('a draft beside an active row: the active body is published, the draft saved as a draft, states [active, draft]', async () => {
+        const active = { ...flowRow('p1'), metadata: JSON.stringify({ name: 'p1', label: 'Published', type: 'autolaunched', nodes: [], edges: [] }) };
+        const draft = { ...flowRow('p1'), id: 'row-p1-draft', state: 'draft', metadata: JSON.stringify({ name: 'p1', label: 'Draft', type: 'autolaunched', nodes: [], edges: [] }) };
+        const { host } = stubHost([active, draft]);
+        const answer = await move(host, [{ type: 'flow', name: 'p1' }]);
+        expect(answer.outcome).toBe('moved');
+        expect(answer.moved.map((m) => [m.name, m.states])).toEqual([['p1', ['active', 'draft']]]);
+        const saves = host.saveMetaItem.mock.calls.map((c: any[]) => c[0]);
+        expect(saves.map((x: any) => `${x.item.label}:${x.mode}`)).toEqual(['Published:publish', 'Draft:draft']);
+        // CONTROL: an active-only row is published, as every other case here moves it.
+        const plain = stubHost([flowRow('a1')]);
+        await move(plain.host, [{ type: 'flow', name: 'a1' }]);
+        expect(plain.host.saveMetaItem.mock.calls.map((c: any[]) => c[0].mode)).toEqual(['publish']);
+    });
+
     it('a refusal with no code of its own is MOVE_FAILED, its declared sentence quoted', async () => {
         const { host } = stubHost([flowRow('f1')]);
         host.saveMetaItem.mockRejectedValueOnce(refusal('The flow cannot be saved here.', 400));

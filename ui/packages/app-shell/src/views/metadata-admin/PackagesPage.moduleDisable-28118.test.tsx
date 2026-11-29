@@ -50,7 +50,7 @@ const ZH = await loadStudioCatalogue('zh');
 const label = (key: string) => t(`engine.packages.detail.${key}`, 'en');
 
 /** The write actions a writable base offers besides Disable. */
-const OTHER_WRITES = ['edit', 'publish', 'revert', 'duplicate', 'adoptOrphans', 'deletePackage'];
+const OTHER_WRITES = ['edit', 'publish', 'revert', 'duplicate', 'deletePackage'];
 
 const MODULE_ID = 'com.acme.suite.orders';
 
