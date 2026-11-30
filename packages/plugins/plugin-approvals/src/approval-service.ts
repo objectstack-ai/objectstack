@@ -5809,7 +5809,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       let why = reading.answer === 'abandoned' || reading.answer === 'placed' ? reading.why : '';
       if (reading.answer === 'placed') {
         const stepNode = String(latest.flow_node_id ?? latest.current_step ?? '');
-        if (stepNode && standsBetweenSteps(stamp, reading.flow, stepNode)) {
+        // The flow the step stands in: the parked run's where a run is still
+        // parked at it, otherwise the one its request records, so that a
+        // node of another flow of the set that carries the step's id does
+        // not answer for it (N20 of contract review 7266979193).
+        const stepFlow = reading.flow ?? flowNameOfProcess(latest.process_name);
+        if (stepNode && standsBetweenSteps(stamp, stepFlow, stepNode)) {
           answer = 'abandoned';
           parkedRun = reading.parkedRun;
         } else {
