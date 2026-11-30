@@ -680,3 +680,182 @@ describe('[ADR-0159 D7] applyStoredForms over the real protocol', () => {
         expect(await formsAt(protocol, NAME)).toEqual([[BASE, false]]);
     });
 });
+
+/**
+ * [ADR-0159 D7; ruling records 7265816895 (step 5), 7249158572] A row the
+ * census holds: `--apply` writes nothing, every stored row byte-equal, and
+ * every address of the name serves what it served before the refused run.
+ * Each shape is a held-row shape the census pins above name; the last two are
+ * the engine half of the planner's pins of a row kept as stored behind an
+ * internal form (S14), and the third-address shape.
+ */
+describe('[ADR-0159 D7] a held row: applyStoredForms writes nothing at any address', () => {
+    /** Every effective `form` item of `name`: the package it is served under, and its body. */
+    const servedAt = async (protocol: ObjectStackProtocolImplementation, name: string): Promise<string> =>
+        JSON.stringify(((await protocol.getMetaItems({ type: 'form' })) as any).items
+            .filter((item: any) => item?.name === name)
+            .map((item: any) => [item._packageId, item])
+            .sort((a: any, b: any) => String(a[0]).localeCompare(String(b[0]))));
+    const declaring = (base: string) => ({ overrides: { package: base, basedOn: '3.0.0' } });
+    /** Run `--apply` over a held store: refused, nothing written, both the store and every address as before. */
+    const refusedRun = async (protocol: ObjectStackProtocolImplementation, snapshot: () => string, name: string, holdsAt: number) => {
+        const before = snapshot();
+        const served = await servedAt(protocol, name);
+        const plans = (await census(protocol)).forms.filter((f: any) => f.form === name);
+        expect(plans.filter((f: any) => f.outcome === 'hold')).toHaveLength(holdsAt);
+        const result = await applyStoredFormsOf(protocol, { actor: null });
+        expect(result).toMatchObject({ applied: false, written: [], removed: [], rowsChanged: [], pairsEnsured: [] });
+        expect(result.census.precheck.canSwitch).toBe(false);
+        expect(snapshot()).toBe(before);
+        expect(await servedAt(protocol, name)).toBe(served);
+        return plans;
+    };
+
+    it('served at two modules (ruling record 7265816895, step 5)', async () => {
+        const { engine, protocol, snapshot } = await bootSuite({ second: true });
+        await storeRow(engine, SUITE_NAME, { ...viewItem(SUITE_NAME, SUITE_OBJECT), label: 'No link' }, SUITE);
+        await refusedRun(protocol, snapshot, SUITE_NAME, 2);
+    });
+
+    it('served at its own package and at the module (ruling record 7265816895, step 5)', async () => {
+        const { engine, protocol, snapshot } = await bootSuite({ appShipsForm: true });
+        await storeRow(engine, SUITE_NAME, { ...viewItem(SUITE_NAME, SUITE_OBJECT), label: 'No link' }, SUITE);
+        await refusedRun(protocol, snapshot, SUITE_NAME, 2);
+    });
+
+    for (const type of ['view', 'form'] as const) {
+        it(`a pair slot two plans claim, the pair's own ${type} row beside a row planned into it (ruling record 7265816895, every contested slot)`, async () => {
+            const { engine, protocol, snapshot } = await bootSuite();
+            const own = type === 'view'
+                ? { ...viewItem(SUITE_NAME, SUITE_OBJECT, sharing(true)), label: 'Pair own' }
+                : { name: SUITE_NAME, object: SUITE_OBJECT, label: 'Pair own', type: 'simple', sections: [{ fields: ['name'] }], ...sharing(true) };
+            await storeRow(engine, SUITE_NAME, own, SUITE_PAIR, type);
+            await storeRow(engine, SUITE_NAME, { ...viewItem(SUITE_NAME, SUITE_OBJECT, sharing(false)), label: 'Switched off' }, SUITE);
+            await refusedRun(protocol, snapshot, SUITE_NAME, 2);
+        });
+    }
+
+    it('served at two modules, left in place at one and moved at the other', async () => {
+        const { engine, protocol, snapshot } = await bootSuite({ second: true, moduleForm: {} });
+        await storeRow(engine, SUITE_NAME, { ...viewItem(SUITE_NAME, SUITE_OBJECT), label: 'Internal override', isDefault: true, ...declaring(SUITE) }, SUITE_PAIR);
+        await storeRow(engine, SUITE_NAME, { ...viewItem(SUITE_NAME, SUITE_OBJECT, sharing(true)), label: 'Linked' }, SUITE);
+        await refusedRun(protocol, snapshot, SUITE_NAME, 2);
+    });
+
+    it('S14 over the real read: a package-less internal row ahead of a package-less container whose member is linked, kept as stored at one App\'s address, behind the row bound to another App that would move: that move holds, the kept rows listed apart (ruling record 7249158572)', async () => {
+        const { engine, protocol, snapshot } = await boot();
+        registerOther(engine, 'com.example.other', formBody(OBJECT));
+        await storeRow(engine, NAME, { ...viewItem(NAME, OBJECT), label: 'Internal', isDefault: true });
+        await storeRow(engine, OBJECT, { name: OBJECT, object: OBJECT, formViews: { contact: formBody(OBJECT, sharing(true)) } });
+        await storeRow(engine, NAME, { ...viewItem(NAME, OBJECT, sharing(true)), label: 'Linked' }, BASE);
+        const plans = await refusedRun(protocol, snapshot, NAME, 1);
+        const held = plans.find((f: any) => f.outcome === 'hold');
+        expect(held).toMatchObject({ address: { kind: 'base', packageId: BASE }, cause: 'app_author', behind: [] });
+        expect(held.heldApart.map((r: any) => [r.packageId, r.grain])).toEqual([[undefined, 'item'], [undefined, 'expansion']]);
+        expect(held.refusal).toContain('7249158572');
+    });
+
+    it('the third-address shape: a row kept behind an internal form left in place at one address, served and moved at another, the internal row served apart at a third: every plan of the name holds and nothing is written', async () => {
+        const { engine, protocol, snapshot } = await bootSuite({ appShipsForm: true, appOwnsObject: true, moduleForm: {} });
+        // A further App that ships the form linked: the package-less internal row is read there too, apart.
+        engine.registerApp({
+            id: 'com.example.other', name: 'other', version: '2.0.0', type: 'app', namespace: 'other',
+            forms: [{ name: SUITE_NAME, object: SUITE_OBJECT, label: 'Other', type: 'simple', sections: [{ fields: ['name'] }], ...sharing(true) }],
+        } as any);
+        await storeRow(engine, SUITE_NAME, { ...viewItem(SUITE_NAME, SUITE_OBJECT), label: 'Internal', isDefault: true });
+        await storeRow(engine, SUITE_NAME, { ...viewItem(SUITE_NAME, SUITE_OBJECT, sharing(true)), label: 'Linked' }, SUITE);
+        const plans = await refusedRun(protocol, snapshot, SUITE_NAME, 3);
+        expect(plans.map((f: any) => [f.address.packageId, f.outcome, f.served?.packageId]).sort()).toEqual([
+            ['com.example.other', 'hold', undefined],
+            [MODULE, 'hold', undefined],
+            [SUITE, 'hold', SUITE],
+        ].sort());
+    });
+});
+
+describe('[ADR-0159 D7, ruling record 7249158572] N33: a container member kept as stored beside a sibling member that moves', () => {
+    it('the kept member reads back byte-equal after --apply, the moved sibling is gone from the container, and the container keeps nothing else', async () => {
+        const { engine, protocol } = await bootSuite({ moduleForm: {} });
+        const INTAKE = `${SUITE_OBJECT}.intake`;
+        // At the module: a package-less internal form ahead of the container's linked member, both left in place.
+        await storeRow(engine, SUITE_NAME, { ...viewItem(SUITE_NAME, SUITE_OBJECT), label: 'Internal', isDefault: true });
+        const contact = formBody(SUITE_OBJECT, { label: 'Kept member', ...sharing(true) });
+        const intake = formBody(SUITE_OBJECT, { label: 'Moved member', sharing: { publicLink: '/forms/intake-37111', enabled: true, allowAnonymous: true } });
+        await storeRow(engine, SUITE_OBJECT, { name: SUITE_OBJECT, object: SUITE_OBJECT, formViews: { contact, intake } });
+        const before = (await census(protocol)).forms;
+        expect(before.filter((f: any) => f.form === SUITE_NAME).map((f: any) => f.outcome)).toEqual(['left_in_place']);
+        expect(before.filter((f: any) => f.form === INTAKE).map((f: any) => [f.outcome, f.destination])).toEqual([['move', { kind: 'environment_form' }]]);
+        const result = await applyStoredFormsOf(protocol, { actor: null });
+        expect(result.applied).toBe(true);
+        expect(result.written.map((w: any) => w.form)).toEqual([INTAKE]);
+        const rows = ((await engine.find('sys_metadata', { where: { type: 'view', name: SUITE_OBJECT, state: 'active' } }, { context: { isSystem: true } })) as any[]);
+        expect(rows).toHaveLength(1);
+        const kept = JSON.parse(rows[0].metadata);
+        expect(JSON.stringify(kept.formViews.contact)).toBe(JSON.stringify(contact));
+        expect(kept.formViews).not.toHaveProperty('intake');
+        // The internal row ahead of it is left in place as well.
+        expect(((await engine.find('sys_metadata', { where: { type: 'view', name: SUITE_NAME, state: 'active' } }, { context: { isSystem: true } })) as any[])).toHaveLength(1);
+    });
+});
+
+describe('[ADR-0159 D7-c, ADR-0146 D3] N13: the pair door\'s refusals and the draft read, through the real protocol', () => {
+    const switchedOff = { ...viewItem(SUITE_NAME, SUITE_OBJECT, sharing(false)), label: 'Switched off' };
+    const planOf = async (protocol: ObjectStackProtocolImplementation) => (await census(protocol)).forms.filter((f: any) => f.form === SUITE_NAME);
+
+    it('control: with the pair\'s namespace free, the row bound to the App moves into the pair', async () => {
+        const { engine, protocol } = await bootSuite();
+        await storeRow(engine, SUITE_NAME, switchedOff, SUITE);
+        expect((await planOf(protocol)).map((f: any) => [f.outcome, f.destination?.kind])).toEqual([['move', 'pair_override']]);
+    });
+
+    it('the per-package pair an earlier version created for a member of the App holds the namespace: the door\'s 409, read as that pair (administrator, no command on this release), and --apply writes nothing', async () => {
+        const { engine, protocol, snapshot } = await bootSuite();
+        engine.registerApp({
+            id: `${MODULE}.custom`, name: 'suite-service-custom', version: '0.1.0', type: 'app', namespace: 'suite_custom',
+            dependencies: { [MODULE]: '^3.1.0' },
+        } as any);
+        await storeRow(engine, SUITE_NAME, switchedOff, SUITE);
+        const [plan] = await planOf(protocol);
+        expect(plan).toMatchObject({ outcome: 'hold', cause: 'administrator' });
+        expect(plan.refusal).toContain('re-identified as the App\'s pair');
+        // Read as the earlier pair: the action names no command that clears it.
+        expect(plan.action).toContain('no command on this release does that');
+        const before = snapshot();
+        expect(await applyStoredFormsOf(protocol, { actor: null })).toMatchObject({ applied: false, written: [], pairsEnsured: [] });
+        expect(snapshot()).toBe(before);
+    });
+
+    it('a package outside the App holds the namespace: the door\'s 422, read as the administrator\'s, not as an earlier pair', async () => {
+        const { engine, protocol } = await bootSuite();
+        engine.registerApp({ id: 'com.example.squatter', name: 'squatter', version: '1.0.0', type: 'app', namespace: 'suite_custom' } as any);
+        await storeRow(engine, SUITE_NAME, switchedOff, SUITE);
+        const [plan] = await planOf(protocol);
+        expect(plan).toMatchObject({ outcome: 'hold', cause: 'administrator' });
+        expect(plan.refusal).toContain('already owned by package \'com.example.squatter\'');
+        expect(plan.action).not.toContain('no command on this release does that');
+        expect(plan.action).toContain('Remove the cause the refusal names');
+    });
+
+    it('an old-shape draft is listed, and --apply leaves it as stored (ruling record 7250982640)', async () => {
+        const { engine, protocol } = await bootSuite();
+        await engine.insert('sys_metadata', {
+            type: 'view', name: SUITE_NAME, organization_id: null, package_id: SUITE,
+            metadata: JSON.stringify(switchedOff), state: 'draft', version: 1,
+        }, { context: { isSystem: true } });
+        expect((await census(protocol)).drafts).toEqual([{ type: 'view', name: SUITE_NAME, packageId: SUITE }]);
+        const drafts = async () => ((await engine.find('sys_metadata', { where: { type: 'view', name: SUITE_NAME, state: 'draft' } }, { context: { isSystem: true } })) as any[]).map((r) => r.metadata);
+        const before = await drafts();
+        expect((await applyStoredFormsOf(protocol, { actor: null })).applied).toBe(true);
+        expect(await drafts()).toEqual(before);
+    });
+});
+
+/** A second App and its module, which ships `formViews.contact` on {@link OBJECT} with `contact` as given. */
+function registerOther(engine: ObjectQL, id: string, contact: Record<string, unknown>) {
+    engine.registerApp({ id, name: id.split('.').pop(), version: '2.0.0', type: 'app', namespace: id.split('.').pop() } as any);
+    engine.registerApp({
+        id: `${id}.desk`, name: `${id.split('.').pop()}-desk`, version: '2.1.0', type: 'module', namespace: id.split('.').pop(),
+        dependencies: { [id]: '^2.0.0' },
+        views: [{ object: OBJECT, formViews: { contact } }],
+    } as any);
+}
