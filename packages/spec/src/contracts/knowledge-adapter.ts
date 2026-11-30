@@ -199,6 +199,21 @@ export interface AdapterSearchOptions {
    * a one-leg mode they reflect rank alone.
    */
   retrieval?: { mode: KnowledgeRetrievalMode };
+  /**
+   * The question's vector, as this adapter's own {@link IKnowledgeAdapter.embedQuery}
+   * answered it for `query` during this search. The knowledge service embeds
+   * a question once per search and hands the vector to every call it makes
+   * for that search, the refill round included; it hands this member only to
+   * an adapter that has `embedQuery`, and only under a mode that embeds.
+   *
+   * - **Present**: rank with this vector, and do not call the embedder for
+   *   the query. Check its width as a vector the embedder answered is
+   *   checked.
+   * - **Absent**: embed the query as before this member.
+   *
+   * Never handed under the `keyword` mode, which makes no query vector.
+   */
+  queryVector?: readonly number[];
   /** Trace id for correlation. */
   traceId?: string;
 }
@@ -374,6 +389,20 @@ export interface IKnowledgeAdapter {
 
   /** Run a search query. Returns hits sorted by descending score. */
   search(query: string, opts: AdapterSearchOptions): Promise<KnowledgeHit[]>;
+
+  /**
+   * Embed a search question exactly as this adapter's `search` embeds it
+   * (its embedder, and any query-side option such as a query prefix), so the
+   * vector can be handed back as `AdapterSearchOptions.queryVector`.
+   *
+   * The knowledge service calls it at most once per adapter per search, and
+   * only for a source searched under a mode that embeds (not `keyword`); a
+   * search that rounds twice (a refill) hands the same vector to both calls.
+   * A throw refuses each source it was embedded for, as a throw from `search`
+   * does: a coded refusal keeps its code. An adapter without it keeps working,
+   * and embeds the question on every `search` call, as before this member.
+   */
+  embedQuery?(query: string): Promise<number[]>;
 
   /** Remove documents by id. */
   delete(documentIds: string[], ctx: AdapterContext): Promise<void>;

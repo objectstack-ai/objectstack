@@ -360,7 +360,20 @@ export interface SearchTarget {
    * ({@link KnowledgeService.planSearches}), or the coded refusal its
    * resolution answered (`undefined`: an uncoded failure, skipped unsearched).
    */
-  binding: { adapterId: string; adapter: IKnowledgeAdapter } | { refusal: Omit<KnowledgeSearchRefusal, 'sourceId'> | undefined };
+  binding:
+    | {
+        adapterId: string;
+        adapter: IKnowledgeAdapter;
+        /**
+         * The question's vector for this search, shared by every source the
+         * search binds to this adapter: filled by the first round that needs it
+         * (`IKnowledgeAdapter.embedQuery`) and handed to every later call as
+         * `AdapterSearchOptions.queryVector`. Absent: the adapter has no
+         * `embedQuery`, or the source's mode embeds nothing (`keyword`).
+         */
+        question?: { vector?: Promise<number[]> };
+      }
+    | { refusal: Omit<KnowledgeSearchRefusal, 'sourceId'> | undefined };
   organizationIds?: string[];
   fingerprint?: string;
   scope?: AdapterScopeTerm[];

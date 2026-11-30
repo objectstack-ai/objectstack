@@ -1789,3 +1789,47 @@ describe('knowledge-turso approximate vector index: recall and options', () => {
     expect(() => new TursoKnowledgeAdapter({ client, embedder, vectorIndexThreshold: Infinity, vectorIndexOverfetch: 8 })).not.toThrow();
   });
 });
+
+describe('knowledge-turso through KnowledgeService: the question is embedded once a search', () => {
+  const store = storeOf('memory');
+  afterAll(() => store.closeAll());
+
+  /** A built source of twelve rows, all one `status`, so a `groupBy: 'status'` search of topK 2 refills. */
+  async function built(extra: Record<string, unknown> = {}) {
+    const embedder = new FakeEmbedder();
+    const adapter = new TursoKnowledgeAdapter({ id: 'under_test', client: store.client(), embedder, queryPrefix: 'query: ' });
+    const s = source(`once_${Math.random().toString(36).slice(2, 8)}`, extra);
+    const rows: Row[] = Array.from({ length: 12 }, (_, i) => ({ id: `r${String(i).padStart(2, '0')}`, body: `granite quarry ${i}`, status: 'published' }));
+    const svc = new KnowledgeService({ dataEngine: rowsEngine(rows) });
+    svc.registerAdapter('under_test', adapter);
+    svc.registerSource(s);
+    expect(await svc.reindexSource(s.name)).toMatchObject({ ok: true, indexed: 12 });
+    const searches: Array<Parameters<TursoKnowledgeAdapter['search']>[1]> = [];
+    const search = adapter.search.bind(adapter);
+    adapter.search = async (query, opts) => {
+      searches.push(opts);
+      return search(query, opts);
+    };
+    return { svc, embedder, searches };
+  }
+
+  it('a refilled search calls the adapter twice and the embedder once, with the query prefix', async () => {
+    const { svc, embedder, searches } = await built();
+    const calls = embedder.calls;
+    const texts = embedder.texts.length;
+    const hits = await svc.search('granite', { topK: 2, groupBy: 'status', executionContext: SYSTEM });
+    expect(hits).toHaveLength(1);
+    // The refill ran: two rounds reached the adapter.
+    expect(searches).toHaveLength(2);
+    expect(embedder.calls - calls).toBe(1);
+    expect(embedder.texts.slice(texts)).toEqual(['query: granite']);
+  });
+
+  it('a keyword search embeds nothing, on either round', async () => {
+    const { svc, embedder, searches } = await built({ retrieval: { mode: 'keyword' } });
+    const calls = embedder.calls;
+    await svc.search('granite', { topK: 2, groupBy: 'status', executionContext: SYSTEM });
+    expect(searches).toHaveLength(2);
+    expect(embedder.calls).toBe(calls);
+  });
+});

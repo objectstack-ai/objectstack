@@ -693,6 +693,12 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
     return this.searchAttempt(query, opts, 1);
   }
 
+  /** The question as {@link search} embeds it: the query prefix, then the query, through the embedder. */
+  async embedQuery(query: string): Promise<number[]> {
+    const [embedded] = await this.requireEmbedder().embed([`${this.queryPrefix}${query}`]);
+    return embedded;
+  }
+
   /** One attempt of {@link search}; `attempt` counts the generation switches met so far. */
   private async searchAttempt(query: string, opts: AdapterSearchOptions, attempt: number): Promise<KnowledgeHit[]> {
     // An empty organization set ranks nothing (ADR-0161 K8, item 9).
@@ -735,10 +741,11 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
       );
     }
     // The query is embedded before the database is read — never under
-    // `keyword`, which makes no query vector.
-    let vector: number[] = [];
+    // `keyword`, which makes no query vector — unless the service handed the
+    // vector `embedQuery` answered for this search.
+    let vector: readonly number[] = [];
     if (mode !== 'keyword') {
-      const [embedded] = await embedder.embed([`${this.queryPrefix}${query}`]);
+      const embedded = opts.queryVector ?? (await this.embedQuery(query));
       if (!Array.isArray(embedded) || embedded.length !== active.dim) {
         throw new Error(
           `knowledge-turso: the embedder answered a ${Array.isArray(embedded) ? embedded.length : 'missing'}-wide query ` +

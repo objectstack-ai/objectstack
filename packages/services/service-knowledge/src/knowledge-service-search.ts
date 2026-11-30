@@ -764,6 +764,15 @@ export async function planSearches(
   // The settings page's chunk target, read at most once for the whole search.
   let target: Promise<number | undefined> | undefined;
   const chunkTarget = (): Promise<number | undefined> => (target ??= this.readChunkTarget());
+  // The question is embedded once a search per adapter that can embed it for
+  // the service (`embedQuery`): one slot per adapter, shared by its sources and
+  // by both rounds, filled by the first call that needs it ({@link searchRound}).
+  const questions = new Map<IKnowledgeAdapter, { vector?: Promise<number[]> }>();
+  const questionFor = (adapter: IKnowledgeAdapter): { vector?: Promise<number[]> } => {
+    let slot = questions.get(adapter);
+    if (slot === undefined) questions.set(adapter, (slot = {}));
+    return slot;
+  };
   for (const { proveIndex, ...entry } of admitted) {
     // The adapter is resolved here, once per search: the proof below is read
     // from this instance and both rounds search this instance, so a source
@@ -829,7 +838,12 @@ export async function planSearches(
     }
     out.push({
       ...entry,
-      binding: { adapterId, adapter },
+      binding: {
+        adapterId,
+        adapter,
+        // A `keyword` search makes no query vector, so nothing is embedded for it.
+        ...(typeof adapter.embedQuery === 'function' && retrieval.mode !== 'keyword' ? { question: questionFor(adapter) } : {}),
+      },
       fingerprint: plan.index.fingerprint,
       ...(proveIndex === true ? { verifyHits: true as const } : {}),
       ...(retrieval.mode === undefined ? {} : { retrieval: { mode: retrieval.mode } }),
@@ -952,8 +966,19 @@ export async function searchRound(
       if (binding.refusal !== undefined) refused.push({ sourceId: source.name, ...binding.refusal });
       continue;
     }
-    const { adapterId, adapter } = binding;
+    const { adapterId, adapter, question } = binding;
     try {
+      // The question's vector, embedded by the first call of this search that
+      // needs it and handed to every later one, the refill included. Not for a
+      // search that ranks nothing (an empty organization set, a scope with no
+      // ids), which the adapter answers without embedding. A throw here is
+      // refused below exactly as a throw from `search` is.
+      const ranksNothing =
+        organizationIds?.length === 0 || (scope !== undefined && !scope.some((term) => term.ids.length > 0));
+      const embedQuery = adapter.embedQuery;
+      const queryVector = question === undefined || embedQuery === undefined || ranksNothing
+        ? undefined
+        : await (question.vector ??= embedQuery.call(adapter, query));
       const hits = await adapter.search(query, {
         source,
         topK: ask(source),
@@ -962,6 +987,7 @@ export async function searchRound(
         ...(fingerprint === undefined ? {} : { index: { fingerprint } }),
         ...(scope === undefined ? {} : { scope: scope.map((term) => ({ ...term, ids: [...term.ids] })) }),
         ...(retrieval === undefined ? {} : { retrieval: { mode: retrieval.mode } }),
+        ...(queryVector === undefined ? {} : { queryVector }),
       });
       // A hit is served as the source it was searched for. One whose
       // `sourceId` names another source (an adapter answering from a store

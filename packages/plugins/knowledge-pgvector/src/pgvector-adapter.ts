@@ -591,6 +591,12 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
     }
   }
 
+  /** The question as {@link search} embeds it: the query prefix, then the query, through the embedder. */
+  async embedQuery(query: string): Promise<number[]> {
+    const [embedded] = await this.requireEmbedder().embed([`${this.queryPrefix}${query}`]);
+    return embedded;
+  }
+
   /** {@link search}'s attempts: again while a completed build switches the source's index under it. */
   private async searchAttempts(query: string, opts: AdapterSearchOptions): Promise<KnowledgeHit[]> {
     for (let attempt = 1; ; attempt++) {
@@ -651,10 +657,11 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
       );
     }
     // The query is embedded before a connection is taken — never under
-    // `keyword`, which makes no query vector.
-    let vector: number[] = [];
+    // `keyword`, which makes no query vector — unless the service handed the
+    // vector `embedQuery` answered for this search.
+    let vector: readonly number[] = [];
     if (mode !== 'keyword') {
-      const [embedded] = await embedder.embed([`${this.queryPrefix}${query}`]);
+      const embedded = opts.queryVector ?? (await this.embedQuery(query));
       if (!Array.isArray(embedded) || embedded.length !== generation.dim) {
         throw new Error(
           `knowledge-pgvector: the embedder answered a ${Array.isArray(embedded) ? embedded.length : 'missing'}-wide query ` +
