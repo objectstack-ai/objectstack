@@ -96,6 +96,8 @@ export const arGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "metadataForms.knowledge_source.sections.refresh.label": "1b63ae2e002930a6",
   "metadataForms.object.fields.actionLayout.selection.helpText": "3647854e40367b07",
   "metadataForms.object.fields.actionLayout.selection.label": "68d28c84b59e72b3",
+  "metadataForms.object.fields.pinOverview.helpText": "768f0157c04d4ee2",
+  "metadataForms.object.fields.pinOverview.label": "901b14e51cd49243",
   "metadataForms.permission.fields.fields.helpText": "887a0bae04a950e2",
   "metadataForms.permission.fields.objects.helpText": "e2512cfb3b501aae",
   "metadataForms.permission.fields.tabPermissions.helpText": "8942e2aebe59897c",
