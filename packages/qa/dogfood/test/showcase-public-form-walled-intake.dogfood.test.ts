@@ -13,7 +13,7 @@
 //   - both anonymous doors answer the not-found answer a withdrawn form gets,
 //     byte for byte (measured against the same form withdrawn env-wide on the
 //     same boot), and no `showcase_inquiry` row lands;
-//   - the administrator's read of the form names why, at `config.sharing`.
+//   - the administrator's read of the form names why, at `sharing`.
 //
 // The control (a form bound to a `tenancy: { enabled: false }` object on the
 // same walled posture is accepted, and its admin read carries no warning) is
