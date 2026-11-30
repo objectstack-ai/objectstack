@@ -1795,7 +1795,11 @@ object closes on and whatever the step's `lockRecord` says: a step that leaves
 the record open while its request is pending (`lockRecord: false`) still holds
 it once that request is decided. A caller's edit in a passage is refused
 `409 RECORD_LOCKED`, so the document cannot change between the decision on it
-and the outcome the approval writes.
+and the outcome the approval writes. That caller includes an automation that
+runs as a user outside the approval's own flow: a record-change flow with
+`runAs: 'user'` that a decision sets off starts a run tree of its own, and its
+write to the document is refused the same way. Run such a flow with
+`runAs: 'system'`, or make the write from the approval's own flow.
 
 What passes the hold:
 
