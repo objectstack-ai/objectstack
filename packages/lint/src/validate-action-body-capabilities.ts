@@ -273,10 +273,19 @@ function boundOnce(masked: string, name: string, declarations: number): boolean 
  * A hook body `os build` lowered from a handler whose parameter is not named
  * `ctx` opens with `var NAME = ctx;`, which is that local. One level: a local
  * bound to such a local is no root.
+ *
+ * "Nothing after it" is `;`, `,`, `}` or the end of the source, or a line
+ * break followed by a token that cannot continue the expression, so a body
+ * written without semicolons is read too: an identifier that is not `in` /
+ * `instanceof`, `;`, `}` or the end. A next line opening with `.`, `?`, `[`,
+ * `(`, a template, an operator or `in` / `instanceof` continues the
+ * initializer, and the local is no root.
  */
+const ROOT_INITIALIZER_END = String.raw`(?=\s*(?:[;,}]|$)|[ \t]*\r?\n\s*(?:[;}]|$|(?!(?:in|instanceof)(?![\w$]))[A-Za-z_$]))`;
+
 function contextRoots(masked: string): string[] {
   const roots = ['ctx'];
-  for (const m of masked.matchAll(new RegExp(String.raw`\b(?:const|let|var)\s+(${IDENT})\s*=\s*ctx(?![\w$])(?=\s*(?:[;,}]|$))`, 'g'))) {
+  for (const m of masked.matchAll(new RegExp(String.raw`\b(?:const|let|var)\s+(${IDENT})\s*=\s*ctx(?![\w$])${ROOT_INITIALIZER_END}`, 'g'))) {
     if (m[1] !== 'ctx' && !roots.includes(m[1]) && boundOnce(masked, m[1], 1)) roots.push(m[1]);
   }
   return roots;

@@ -65,6 +65,9 @@ describe('the card’s three bodies infer log, and the rule reads them', () => {
     { what: 'a local bound to a renamed parameter’s member', param: 'c', body: "const l = c.log; l.info('x');", faces: ['hook'] },
     { what: 'a destructure off a renamed parameter', param: 'c', body: "const { log } = c; log.info('x');", faces: ['hook'] },
     { what: 'a local bound to ctx, then to its member', param: 'ctx', body: "const c = ctx; const l = c.log; l.info('x');", faces: ['hook', 'action'] },
+    // The review's S2: a body written without semicolons.
+    { what: 'a local bound to ctx with no semicolon, then a member call', param: 'ctx', body: "const c = ctx\n  c.log.info('x')", faces: ['hook', 'action'] },
+    { what: 'a local bound to ctx with no semicolon, then a member alias', param: 'ctx', body: "const c = ctx\n  const l = c.log\n  l.info('x')", faces: ['hook', 'action'] },
   ];
   for (const { what, param, body, faces } of bodies) {
     for (const face of faces) {
@@ -75,6 +78,16 @@ describe('the card’s three bodies infer log, and the rule reads them', () => {
         expect(judged(face, lowered)).toEqual([]);
       });
     }
+  }
+});
+
+describe('CONTROL: no semicolon, and the next line continues the initializer: neither side reads a root', () => {
+  for (const face of ['hook', 'action'] as const) {
+    it(`const c = ctx, then a line opening with .input (${face} face)`, () => {
+      const lowered = lower('ctx', "const c = ctx\n  .input\n  c.log.info('x')", face);
+      expect(lowered.capabilities).toEqual([]);
+      expect(judged(face, lowered)).toEqual([]);
+    });
   }
 });
 

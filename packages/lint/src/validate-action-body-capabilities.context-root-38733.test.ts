@@ -71,6 +71,9 @@ describe('a gated call through a context root other than ctx is judged', () => {
     { what: 'a member alias off the hook rebind prologue', source: "var c = ctx; const l = c.log; l.info('x');", token: 'log', kinds: ['hook'] },
     { what: 'a destructure off the hook rebind prologue', source: "var c = ctx; const { log } = c; log.info('x');", token: 'log', kinds: ['hook'] },
     { what: 'a member read off the hook rebind prologue', source: "var c = ctx; c.log.info('x');", token: 'log', kinds: ['hook'] },
+    // A body written without semicolons: a line break before a token that cannot continue the initializer.
+    { what: 'a member read off a local bound to ctx, no semicolons', source: "const c = ctx\nc.log.info('x')", token: 'log', kinds: ['action', 'hook'] },
+    { what: 'a member alias off a local bound to ctx, no semicolons', source: "const c = ctx\n  const l = c.log\n  l.info('x')", token: 'log', kinds: ['action', 'hook'] },
   ];
   for (const { what, source, token, kinds } of judged) {
     for (const kind of kinds) {
@@ -124,6 +127,9 @@ describe('CONTROL: what is not a context root is not read as one', () => {
     { what: 'a local bound to a member of ctx, read as a root', source: "const c = ctx.input; c.log.info('x');" },
     { what: 'the binding spelled inside a string', source: "const s = 'const c = ctx'; c.log.info('x');" },
     { what: 'a member alias off a non-root', source: "const c = other; const l = c.log; l.info('x');" },
+    // No semicolons, and the next line continues the initializer: `c` is `ctx.input`, `ctx || {}`.
+    { what: 'a line break before a member step continues the initializer', source: "const c = ctx\n  .input\nc.log.info('x')" },
+    { what: 'a line break before an operator continues the initializer', source: "const c = ctx\n  || {}\nc.log.info('x')" },
   ];
   for (const { what, source } of controls) {
     it(what, () => {
