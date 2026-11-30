@@ -28,7 +28,9 @@ import {
   runAuthoringRules,
   type SandboxCapabilityGate,
 } from '@objectstack/lint';
+import { HookSchema } from '@objectstack/spec/data';
 import { extractLoweredBody, type ExtractedBody } from '../src/utils/extract-hook-body.js';
+import { lowerCallables } from '../src/utils/lower-callables.js';
 
 type Token = ExtractedBody['capabilities'][number];
 type Face = 'hook' | 'action';
@@ -262,4 +264,40 @@ describe('REBOUND: every gate is inferred through the handler’s own names, and
       }
     }
   }
+});
+
+/**
+ * The one over-inference that is not harmless stays a refusal in every
+ * spelling: a hook handler that calls `ctx.email.send` lowers to a body granted
+ * `email.send`, and the hook parse every build runs after lowering refuses
+ * that grant (#32004), however the call is spelled.
+ */
+describe('a hook handler that sends mail is refused at build in every spelling the rule reads', () => {
+  const spellings = [
+    'await ctx.email.send({});',
+    'await ctx?.email.send({});',
+    'await ctx.email?.send({});',
+    'await ctx.email.send?.({});',
+    'await ctx . email . send ({});',
+    'const { email } = ctx; await email?.send({});',
+    'const e = ctx.email; await e?.send?.({});',
+  ];
+  for (const call of spellings) {
+    it(call, () => {
+      const out = lowerCallables({
+        hooks: [{ name: 'h', object: 'x', events: ['afterInsert'], handler: handler(`async (ctx) => { ${call} }`) }],
+      });
+      const lowered = (out.lowered.hooks as Array<{ body: { capabilities: string[] } }>)[0];
+      expect(lowered.body.capabilities).toContain('email.send');
+      const r = HookSchema.safeParse(lowered);
+      expect(r.success).toBe(false);
+      expect(r.success ? '' : r.error.issues[0].message).toContain('A hook body cannot be granted `email.send`');
+    });
+  }
+  it('rebound: a renamed context parameter', () => {
+    const out = lowerCallables({
+      hooks: [{ name: 'h', object: 'x', events: ['afterInsert'], handler: handler('async (hookCtx) => { await hookCtx?.email?.send({}); }') }],
+    });
+    expect(HookSchema.safeParse((out.lowered.hooks as unknown[])[0]).success).toBe(false);
+  });
 });
