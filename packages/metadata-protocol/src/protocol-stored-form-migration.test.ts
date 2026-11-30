@@ -311,6 +311,22 @@ describe('[ADR-0159 D7] planStoredForms — one outcome per form and address', (
         expect(census.precheck).toMatchObject({ canSwitch: true, holds: [] });
     });
 
+    for (const [hold, opts] of [
+        ['the pair door refuses the pair (D7-c)', { pairFix: () => ({ ok: false, cause: 'administrator', refusal: 'refused' }) }],
+        ['the store seals the destination', { pairFix: (base: string) => ({ ok: true, pair: `${base}.custom`, basedOn: '2.0.0' }), sealedFormShippers: (name: string) => (name === NAME ? ['com.acme.shipper'] : []) }],
+    ] as const) {
+        it(`a form no door serves today is left in place before a hold its move would take: ${hold}, and nothing holds the upgrade (ablate: read the form served today before those holds)`, () => {
+            const census = planStoredForms(input([viewFormRow(OTHER, { enabled: true })], {
+                ...(opts as Partial<StoredFormPlanInput>),
+                servedToday: (name, packageId) => !(name === NAME && packageId === OTHER),
+            }));
+            expect(census.forms.map((f) => [f.address, f.outcome, 'reason' in f ? f.reason : undefined])).toEqual([
+                [{ kind: 'base', packageId: OTHER }, 'left_in_place', 'served_by_no_door'],
+            ]);
+            expect(census.precheck).toMatchObject({ canSwitch: true, holds: [] });
+        });
+    }
+
     describe('a form no door serves today is left in place by the upgrade, whatever package its row is bound to (ablate: the census read of the form served today, at the address each plan is made at)', () => {
         const unservedAt = (at: string | undefined) => (name: string, packageId: string | undefined) => !(name === NAME && packageId === at);
         const shapes: readonly [string, StoredFormPlace, Parameters<typeof input>[1] & {}, StoredFormAddress][] = [

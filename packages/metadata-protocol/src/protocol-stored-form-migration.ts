@@ -1332,6 +1332,13 @@ export function planStoredForms(input: StoredFormPlanInput): StoredFormCensus {
                     });
                     continue;
                 }
+                // A form no door serves today is left in place before the pair
+                // door's hold (D7-c) or the store's seal is read: neither is a
+                // hold the rule keeps standing for it (ADR-0159 D7).
+                if (unservedAt.has(rows) && (destination.kind === 'hold' || sealedDestinationHold(name, served, destination, input) !== undefined)) {
+                    push({ ...base, outcome: 'left_in_place', reason: 'served_by_no_door' });
+                    continue;
+                }
                 const sealedBy = sealedDestinationHold(name, served, destination, input);
                 if (sealedBy !== undefined) {
                     push({ ...base, outcome: 'hold', cause: sealedBy.cause, refusal: sealedBy.refusal, action: sealedBy.action });
