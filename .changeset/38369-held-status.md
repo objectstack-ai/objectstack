@@ -1,5 +1,5 @@
 ---
-'@objectstack/service-knowledge': minor
+'@objectstack/service-knowledge': patch
 '@objectstack/objectql': patch
 ---
 
