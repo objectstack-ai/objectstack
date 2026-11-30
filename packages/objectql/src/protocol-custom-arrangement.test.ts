@@ -343,7 +343,7 @@ describe('ADR-0146 D10 — a `.custom` package that is not the object\'s pair is
     expect(await outcome(() => saveExtension(protocol, ADDON_PAIR, { fields: { addon_score__c: text('addon_score__c', 'Score') } }))).toEqual({ ok: true });
   });
 
-  it('a package duplicate refuses the copied arrangement in a plain target and in another App\'s pair, per row; CONTROL: the copy of a row without the keys lands', async () => {
+  it('a package duplicate refuses the copied arrangement in a plain target and in another App\'s pair, per row; CONTROL: the copy of a row without the keys lands in `copied[]` and is stored', async () => {
     const { protocol, stores } = await boot();
     // No `__c` field in the row: the copy into a plain package is refused for the arrangement alone.
     const OWNERS_ONLY = { fieldGroups: [{ key: 'basic', label: 'Basic', fields: ['name', 'company'] }], relatedLists: ARRANGEMENT.relatedLists };
@@ -370,14 +370,49 @@ describe('ADR-0146 D10 — a `.custom` package that is not the object\'s pair is
     }
 
     // CONTROL: the same duplicate of a source whose row writes no arrangement
-    // key is not refused for an arrangement. (Measured on this tree: the copy
-    // still fails, on the copy's own `name` the duplicate sets on every item,
-    // which the strict extension schema refuses; that is outside this rule.)
+    // key lands. The copied body is keyed by `extend` alone: the rename gives
+    // an `object_extension` no `name`, a key the strict extension schema
+    // refuses (objectstack#38709).
     stores.get('sys_metadata')!.set('r_residue', { ...pairRow!, id: 'r_residue', package_id: SRC, metadata: JSON.stringify({ extend: OBJ }) });
     const res = await protocol.duplicatePackage({ sourcePackageId: SRC, targetPackageId: `${SVC}.custom`, targetNamespace: 'svc_custom' });
     const errors = (res.failed ?? []).filter((f: any) => f.type === 'object_extension').map((f: any) => String(f.error));
     const copied = (res.copied ?? []).filter((c: any) => c.type === 'object_extension');
-    expect(errors.length + copied.length, 'precondition: the row was copied or tried').toBe(1);
-    for (const error of errors) expect(error).not.toContain('ADR-0146 D10');
+    expect(errors, 'no object_extension row failed').toEqual([]);
+    expect(copied.map((c: any) => c.name), 'the row is copied').toEqual([OBJ]);
+    const stored = rowsIn(stores, `${SVC}.custom`);
+    expect(stored.map((r) => r.name), 'the copy is stored under its target').toEqual([OBJ]);
+    expect(JSON.parse(String(stored[0]!.metadata)), 'the stored body is keyed by `extend`, with no `name`').toEqual({ extend: OBJ });
+  });
+});
+
+/**
+ * objectstack#38709 — a duplicate's copied `object_extension` follows the
+ * copied object. The source package holds a bare-named object (`ticket`, a row
+ * stored before the namespace-prefix rule) and an extension of it; the copy
+ * into `acme` renames the object to `acme_ticket`, and the copied extension
+ * must extend that copy, never the source's object.
+ */
+describe('objectstack#38709 — a duplicated extension of the package\'s own bare object extends the copy', () => {
+  it('the copy lands in `copied[]` under the copy\'s object name, its stored `extend` is the copy\'s object, and the source\'s extension is untouched', async () => {
+    const { protocol, stores } = await boot();
+    const SRC = 'com.example.tickets';
+    await protocol.installPackage({ manifest: { id: SRC, name: 'tickets', version: '0.1.0', type: 'app', namespace: 'tix' } });
+    // A stored row through the real door: the shape the two source rows below copy.
+    expect(await outcome(() => saveExtension(protocol, PAIR, {}))).toEqual({ ok: true });
+    const sys = stores.get('sys_metadata')!;
+    const [template] = Array.from(sys.values()).filter((r) => r.type === 'object_extension' && r.package_id === PAIR);
+    const row = (id: string, type: string, name: string, body: Record<string, unknown>) =>
+      sys.set(id, { ...(template ?? {}), id, type, name, package_id: SRC, metadata: JSON.stringify(body) });
+    if (!template) throw new Error('precondition: a stored metadata row to copy the row shape from');
+    row('r_ticket', 'object', 'ticket', { name: 'ticket', label: 'Ticket', sharingModel: 'private', fields: { title: text('title', 'Title') } });
+    row('r_ticket_ext', 'object_extension', 'ticket', { extend: 'ticket' });
+
+    const res = await protocol.duplicatePackage({ sourcePackageId: SRC, targetPackageId: 'com.example.acme', targetNamespace: 'acme' });
+    expect((res.failed ?? []).map((f: any) => `${f.type}/${f.name}: ${f.error}`), 'nothing failed').toEqual([]);
+    expect((res.copied ?? []).filter((c: any) => c.type === 'object_extension').map((c: any) => c.name), 'the extension is copied, under the copy\'s object name').toEqual(['acme_ticket']);
+    const copies = Array.from(sys.values()).filter((r) => r.type === 'object_extension' && r.package_id === 'com.example.acme');
+    expect(copies.map((r) => r.name), 'the copy is named by the copy\'s object').toEqual(['acme_ticket']);
+    expect(JSON.parse(String(copies[0]!.metadata)), 'the copy extends the copy\'s object').toEqual({ extend: 'acme_ticket' });
+    expect(JSON.parse(String(sys.get('r_ticket_ext')!.metadata)), 'the source row is unchanged').toEqual({ extend: 'ticket' });
   });
 });
