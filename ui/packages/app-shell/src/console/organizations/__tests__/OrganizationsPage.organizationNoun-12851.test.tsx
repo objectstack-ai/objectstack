@@ -31,6 +31,7 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
     isOrganizationsLoading: false,
     switchOrganization: vi.fn(),
     getAuthConfig: vi.fn().mockResolvedValue({ features: { multiOrgEnabled: true } }),
+    listUserInvitations: vi.fn().mockResolvedValue([]),
   }),
 }));
 

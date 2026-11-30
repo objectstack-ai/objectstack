@@ -16,7 +16,7 @@
  * `developer:public-forms` (objectstack#37087) is no page any more. The
  * Public Forms page it opened is retired: a public form is a `form` item
  * designed in Studio's form editor and switched on or off in Setup → Public
- * forms (ADR-0159 D4, D6). No navigation names the key; it stays registered
+ * forms (ADR-0159 D9). No navigation names the key; it stays registered
  * so that a bookmark of its address lands on Studio's list of forms, as the
  * standalone `developer/public-forms` route in `AppContent.tsx` does.
  *

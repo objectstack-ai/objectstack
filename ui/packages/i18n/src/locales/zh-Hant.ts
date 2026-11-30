@@ -4455,6 +4455,11 @@ const zhHant = {
       memberActions: '成員操作',
       loadFailed: '載入成員失敗',
     },
+    pendingInvitations: {
+      title: '待處理的邀請',
+      description: '以下組織邀請您加入。',
+      open: '檢視邀請',
+    },
     invitations: {
       title: '邀請',
       empty: '暫無邀請。',

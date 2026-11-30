@@ -64,8 +64,8 @@ const PUBLIC_FORM_DOOR = '/api/v1/forms';
 
 /**
  * The Console's public form page, `/f/<slug>` under {@link CONSOLE_PATH}: the
- * page the `/forms/:slug` redirect lands on, and the one page the Console's
- * public-forms screen offers as an `<iframe>` snippet for other sites.
+ * page the `/forms/:slug` redirect lands on, and the one Console page an
+ * author may embed in another site's `<iframe>`.
  */
 const PUBLIC_FORM_PAGE = '/f';
 
@@ -887,9 +887,9 @@ const DEFAULT_MAP_STYLE_ORIGIN = 'https://demotiles.maplibre.org';
  *   `script-src` governs.
  * - `object-src 'none'` and `base-uri 'self'`: no plugins, and only the
  *   server's own `<base href>`.
- * - `frame-ancestors 'self'`, except on the public form page: the Console's
- *   public-forms screen hands authors an `<iframe>` snippet to embed that page
- *   on their own site, so it keeps loading in any frame.
+ * - `frame-ancestors 'self'`, except on the public form page: an author may
+ *   embed that page in an `<iframe>` on their own site, so it keeps loading in
+ *   any frame. No Console screen hands out an embed snippet for it.
  * - {@link TURNSTILE_ORIGIN} in `script-src` and `frame-src` only while the
  *   opt-in Turnstile challenge on sign-up is on (`readTurnstileEnabled`): the
  *   sign-up form loads Cloudflare's script, which draws the challenge in a

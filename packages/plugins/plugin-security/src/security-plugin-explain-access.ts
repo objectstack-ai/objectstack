@@ -77,7 +77,7 @@ import { ExplainUserNotFoundError, PermissionDeniedError } from './errors.js';
 import { grantRowPolicySpeaks } from './external-owd-grant-stamp.js';
 import { delegatedUnitReadAdmission } from './delegated-admin-gate.js';
 import { rlsOperationForVerb } from './lifecycle-verb-rls-operation.js';
-import { foldComputedFieldReads } from './field-masker.js';
+import { computedFieldsNotServedWhole, foldComputedFieldReads } from './field-masker.js';
 import {
   buildContextForUser,
   delegatedOrganizationRefusal,
@@ -107,6 +107,7 @@ export interface ExplainAccessHost {
   checkControlledByParentWrite: SecurityPlugin['checkControlledByParentWrite'];
   collectRLSPolicies: SecurityPlugin['collectRLSPolicies'];
   computeLayeredRlsFilter: SecurityPlugin['computeLayeredRlsFilter'];
+  computeQueryGuardFieldPerms: SecurityPlugin['computeQueryGuardFieldPerms'];
   computeReadPartialMaskRules: SecurityPlugin['computeReadPartialMaskRules'];
   computeRlsFilter: SecurityPlugin['computeRlsFilter'];
   foldFieldRequiredPermissions: SecurityPlugin['foldFieldRequiredPermissions'];
@@ -169,7 +170,7 @@ export async function mayDescribeAnotherUser(
 
 /** The body of `SecurityPlugin#explainAccessForCaller`; the method's docblock there is its contract. */
 export async function explainAccessForCaller(
-  this: Pick<ExplainAccessHost, 'baselinePermissionSets' | 'checkControlledByParentWrite' | 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'computeReadPartialMaskRules' | 'computeRlsFilter' | 'delegatedAdminGate' | 'foldFieldRequiredPermissions' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'readRowById' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingReadFilter' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>,
+  this: Pick<ExplainAccessHost, 'baselinePermissionSets' | 'checkControlledByParentWrite' | 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'computeQueryGuardFieldPerms' | 'computeReadPartialMaskRules' | 'computeRlsFilter' | 'delegatedAdminGate' | 'foldFieldRequiredPermissions' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'readRowById' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingReadFilter' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>,
   request: { object: string; operation: string; userId?: string; recordId?: string; recordIds?: readonly string[] },
   callerContext?: any,
 ): Promise<ExplainDecision> {
@@ -446,6 +447,17 @@ export async function explainAccessForCaller(
         const meta = await this.getObjectSecurityMeta(o);
         const hop = await this.resolveHopWithheldFields(meta, c, { fallbackOnEmptySets: false });
         return foldComputedFieldReads(mask as Record<string, { readable: boolean; editable: boolean }>, meta.computedFieldInputs, Object.keys(partial), hop).withheld;
+      },
+      // The computed fields the step 2.5 write gate refuses in a payload
+      // (`computeForbiddenFieldWrites`' second arm): the gate's own predicate
+      // over the gate's own query-guard map, never a re-derivation.
+      getComputedFieldsNotServedWhole: async (sets, o, delSets, c) => {
+        const meta = await this.getObjectSecurityMeta(o);
+        const hop = await this.resolveHopWithheldFields(meta, c, { fallbackOnEmptySets: false });
+        return computedFieldsNotServedWhole(
+          meta.computedFieldInputs,
+          this.computeQueryGuardFieldPerms(o, meta, sets as any, delSets as any, hop),
+        );
       },
       baselinePermissionSets: this.baselinePermissionSets,
       // [Ruling of record 6355206139] The EXTERNAL OWD seam's question, asked

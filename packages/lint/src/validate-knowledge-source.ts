@@ -18,7 +18,7 @@
  * `validateAiContext`, which only advises at publish (ADR-0160 D1: a context
  * pack still reads what resolves); K4 orders the refusal here.
  *
- * Five verdicts:
+ * Six verdicts:
  *
  * - `knowledge-source-object-unknown`: `source.object` names no object of the
  *   stack or of a package of its artifact (`packages[]`), or, at the publish
@@ -74,6 +74,20 @@
  *   declaration the service's withheld set asks) or an `internal` field. The
  *   index never carries either, even when named (ADR-0161 K5), so the author
  *   hears that the member is skipped (ADR-0078).
+ * - `knowledge-source-document-by-not-parent-link` (`error`): `source.documentBy`,
+ *   the source's document unit, names a member of `metadataFields` that is not a
+ *   single-valued parent link of the object. The rule is the one the knowledge
+ *   service's save door asks (`documentUnitOf` in
+ *   `@objectstack/service-knowledge`'s `knowledge-search-scope.ts`), composed
+ *   here from the same spec predicates, because this package never depends on
+ *   a runtime: the field is declared, is neither credential-class nor
+ *   `internal` (the reading the never-indexed verdict above takes), is a
+ *   `lookup` or `master_detail`, has a target `referenceTargetOf` can read, and
+ *   is not `multiple: true`. The save door judges a source written through the
+ *   metadata API; this verdict is what judges one a package ships or code
+ *   registers. A `documentBy` that `metadataFields` does not list is left to
+ *   the parse, which names that fix; a member the object does not have at all
+ *   is reported once, by `knowledge-source-field-unknown`.
  *
  * Not judged here, because they need an environment or a principal: the
  * disabled-package gate and the field-queryable gate. Both are asked at save,
@@ -87,7 +101,13 @@
  * are judged on every object whose definition is in hand.
  */
 
-import { canServeApiOperation, isAiReadExposed, isMaskedOnReadFieldType, type EnableLike } from '@objectstack/spec/data';
+import {
+  canServeApiOperation,
+  isAiReadExposed,
+  isMaskedOnReadFieldType,
+  referenceTargetOf,
+  type EnableLike,
+} from '@objectstack/spec/data';
 import { hasPlatformObjectPrefix, isPlatformProvidedObjectName } from '@objectstack/spec/system';
 import { collectionEntries } from './collection-entries.js';
 import { closureDependencyRemedy, objectsAsServed, packagesOf, recordsOf, suggestName } from './object-graph.js';
@@ -112,6 +132,7 @@ export const KNOWLEDGE_SOURCE_FIELD_UNKNOWN = 'knowledge-source-field-unknown';
 export const KNOWLEDGE_SOURCE_OBJECT_NOT_SEARCHABLE = 'knowledge-source-object-not-searchable';
 export const KNOWLEDGE_SOURCE_SYSTEM_OBJECT_NOT_AI_READABLE = 'knowledge-source-system-object-not-ai-readable';
 export const KNOWLEDGE_SOURCE_FIELD_NEVER_INDEXED = 'knowledge-source-field-never-indexed';
+export const KNOWLEDGE_SOURCE_DOCUMENT_BY_NOT_PARENT_LINK = 'knowledge-source-document-by-not-parent-link';
 
 /** The operation a knowledge search is judged as — the admission module's `KNOWLEDGE_SEARCH_OPERATION`. */
 const SEARCH_OPERATION = 'search';
@@ -137,6 +158,100 @@ function declaredFieldsOf(object: AnyRec): Map<string, AnyRec> | undefined {
   const raw = object.fields;
   if (!raw || typeof raw !== 'object') return undefined;
   return new Map(recordsOf(raw).map((f) => [str(f.name), f] as const).filter(([name]) => name !== ''));
+}
+
+/** The field types that link a record to a parent record (never `user`, never `tree`). */
+const PARENT_LINK_TYPES: ReadonlySet<string> = new Set(['lookup', 'master_detail']);
+
+/** Why `source.documentBy` cannot be the source's document unit. */
+type DocumentUnitRefusal = 'undeclared' | 'withheld' | 'not-a-link' | 'no-target' | 'multiple';
+
+/**
+ * Why `field` cannot be the document unit of a source over `object`, or
+ * `undefined` when it can: a single-valued parent link. The same answer, in
+ * the same order, as the save door's `documentUnitOf`
+ * (`@objectstack/service-knowledge`, `knowledge-search-scope.ts`): declared,
+ * not withheld from the index, a parent-link type, a readable target, one
+ * parent. `fields` is {@link declaredFieldsOf} over `object`.
+ */
+function documentUnitRefusal(
+  field: string,
+  object: AnyRec,
+  fields: ReadonlyMap<string, AnyRec>,
+): { reason: DocumentUnitRefusal; type?: string } | undefined {
+  const def = fields.get(field);
+  if (!def) return { reason: 'undeclared' };
+  const type = typeof def.type === 'string' ? def.type : undefined;
+  const typed = type ? { type } : {};
+  if (isMaskedOnReadFieldType(def.type, object.managedBy) || def.internal === true) {
+    return { reason: 'withheld', ...typed };
+  }
+  if (type === undefined || !PARENT_LINK_TYPES.has(type)) return { reason: 'not-a-link', ...typed };
+  let target: string | undefined;
+  try {
+    target = referenceTargetOf(def);
+  } catch {
+    target = undefined;
+  }
+  if (target === undefined) return { reason: 'no-target', type };
+  if (def.multiple === true) return { reason: 'multiple', type };
+  return undefined;
+}
+
+/**
+ * The finding's sentence, one per reason: the wording the save door refuses
+ * with (`documentUnitRefusalText`), so an author hears one explanation at
+ * either door.
+ */
+function documentUnitRefusalText(
+  object: string,
+  field: string,
+  refusal: { reason: DocumentUnitRefusal; type?: string },
+): { message: string; hint: string } {
+  const hint =
+    `Name the lookup or master_detail field of '${object}' that points at each record's parent record, ` +
+    'or remove `documentBy`';
+  const named = `\`source.documentBy\` names '${field}'`;
+  const typed = refusal.type === undefined ? 'a field' : `a \`${refusal.type}\` field`;
+  switch (refusal.reason) {
+    case 'undeclared':
+      return {
+        message:
+          `${named}, which object '${object}' does not declare (a system column the platform adds is no parent ` +
+          'link), so it links no record to a parent.',
+        hint,
+      };
+    case 'withheld':
+      return {
+        message:
+          `${named}, a credential or internal field of object '${object}': the index never stores such a field, ` +
+          'so no passage would carry the parent to group by.',
+        hint: `${hint}; it must be neither credential-class nor internal`,
+      };
+    case 'not-a-link':
+      return {
+        message:
+          `${named}, ${typed} of object '${object}': the document unit is a parent record, so the field must be a ` +
+          'lookup or master_detail field that points at it' +
+          (refusal.type === 'user' ? ' (a user field names a person, not the document a record is part of)' : '') +
+          '.',
+        hint,
+      };
+    case 'no-target':
+      return {
+        message:
+          `${named}, ${typed} of object '${object}' whose target object cannot be read (it declares no ` +
+          '`reference`), so the parent it holds is not known.',
+        hint: `Declare the field's \`reference\`, or ${hint.charAt(0).toLowerCase()}${hint.slice(1)}`,
+      };
+    case 'multiple':
+      return {
+        message:
+          `${named}, ${typed} of object '${object}' declared \`multiple: true\`: a record that names several ` +
+          'parents belongs to no one document.',
+        hint: `${hint}; it must hold one parent (not \`multiple\`)`,
+      };
+  }
 }
 
 /**
@@ -395,6 +510,26 @@ export function validateKnowledgeSource(
     };
     judgeMembers('content');
     judgeMembers('metadataFields');
+
+    // [ADR-0161 K4] The document unit: a single-valued parent link. Judged
+    // only when `metadataFields` lists it (otherwise the parse refuses it, and
+    // names that fix), and not for a member no column answers to (the
+    // field-unknown verdict above already reported it).
+    const documentBy = source.documentBy;
+    const listed = Array.isArray(source.metadataFields) && source.metadataFields.includes(documentBy);
+    const judged = typeof documentBy === 'string' && documentBy !== '' && listed;
+    if (judged && (fields.has(documentBy) || addressable.has(documentBy))) {
+      const refusal = documentUnitRefusal(documentBy, def, fields);
+      if (refusal) {
+        out.push({
+          severity: 'error',
+          rule: KNOWLEDGE_SOURCE_DOCUMENT_BY_NOT_PARENT_LINK,
+          where,
+          path: `${path}.source.documentBy`,
+          ...documentUnitRefusalText(objectName, documentBy, refusal),
+        });
+      }
+    }
   }
   return out;
 }

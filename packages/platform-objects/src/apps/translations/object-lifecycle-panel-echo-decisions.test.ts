@@ -1359,7 +1359,9 @@ describe('#19403 round 10 — the verdicts, on the live bundles', () => {
       // unit) — one row label, authored in all three locales.
       // 868: its `affinity` row (the order for the asker) — one row label,
       // authored in all three locales.
-      expect(translated.length, `${locale} positive control`).toBe(868);
+      // 869 since #37792: the object form's `pinOverview` row (the record
+      // page layout switch) — one row label, authored in all three locales.
+      expect(translated.length, `${locale} positive control`).toBe(869);
     }
     // ⭐ DARK — the blindness, executable. On a synthetic two-locale catalog the
     // all-three predicate returns 0 while the per-locale one returns 1, so the
