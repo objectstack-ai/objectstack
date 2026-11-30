@@ -4764,7 +4764,10 @@ const TRANSLATION_TARGET_UNKNOWN_EXPLANATION: RuleExplanation = {
       'stack declares or contributes into, and `apps.APP.navigation.ID` a navigation item `id` it ' +
       'declares or contributes; under an app this stack only contributes into ' +
       '(`manifest.navigationContributions`), the contributed ids alone, because the app\'s own ' +
-      'entries are declared and translated by the package that owns it. `dashboards.DASH` a ' +
+      'entries are declared and translated by the package that owns it. A platform app a stock ' +
+      'runtime serves (`setup`, `account`) resolves too and its navigation ids are not judged: the ' +
+      'runtime applies the key over the served app, whose items come from the plugins the ' +
+      'deployment composes. `dashboards.DASH` a ' +
       'dashboard, `.widgets.ID` a widget `id` on it, and `.actions.URL` a header action\'s ' +
       '`actionUrl`, not its label. `picklists.LIST` a picklist\'s `name` that a package of this ' +
       'stack declares. `positions.NAME` a position\'s `name` that a package of this stack ' +

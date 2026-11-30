@@ -221,6 +221,12 @@
  *   3. platform-prefixed, not in registry  → warn on the object key only
  *   4. unresolved, unprefixed              → warn on the object key only
  *
+ * Apps take rung 2 the same way: an `apps.<name>` key for a platform app a
+ * stock runtime serves (`PLATFORM_PROVIDED_APP_NAMES`: Setup, Account) that
+ * this stack does not declare resolves, and its navigation subtree is skipped
+ * WHOLLY, because the runtime folds the key over the served app while its
+ * items come from whichever capability plugins the deployment composes.
+ *
  * ── Contributed surfaces: what a package translates without declaring ────
  *
  * A package contributes into metadata another package owns through two
@@ -312,6 +318,7 @@ import {
   FLOW_TERMINAL_MESSAGE_KEYS,
   deriveImplicitPackageBook,
   PAGE_FORM_COMPONENT_TYPE,
+  PLATFORM_PROVIDED_APP_NAMES,
   PAGE_TABS_COMPONENT_TYPE,
   hasPlatformObjectPrefix,
   isPlatformProvidedObjectName,
@@ -2464,6 +2471,21 @@ export function validateTranslationReferences(
       for (const [appName, rawApp] of Object.entries(asRecord(rawData.apps))) {
         const appPath = `${base}.apps.${appName}`;
         const navIds = universe.apps.get(appName);
+        // A platform app a stock runtime serves beside this stack (Setup,
+        // Account) that the stack does not declare itself: the runtime folds
+        // this key over the served app, so it is no orphan. Its navigation is
+        // assembled from the capability plugins the deployment composes and is
+        // not visible from here, so the subtree is skipped WHOLLY, rung 2 of
+        // the object ladder for the same reason — and that holds for an app
+        // this stack only contributes into, too. At the save door the snapshot
+        // carries the served apps themselves, which are judged as they are.
+        if (
+          !atSaveDoor &&
+          (!navIds || universe.contributedOnlyApps.has(appName)) &&
+          PLATFORM_PROVIDED_APP_NAMES.has(appName)
+        ) {
+          continue;
+        }
         if (!navIds) {
           orphan(
             `${inLocale} · app "${appName}"`,
