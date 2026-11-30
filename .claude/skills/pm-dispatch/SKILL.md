@@ -131,7 +131,7 @@ PM 的工作是循环:选卡 → 认领 → 派发 → 收集 → L1 审核 → 
 - 五个 pm 状态标签加 `needs-user-decision` 共六态互斥,转换恒一笔 replace ⛔ 不 add。
 - `pm:queue` 卡逾三天欠一次显式转换(派发/转箱/停放/撤单/改前提),⛔ 不是排期。
 - hold/blocked 的行契约、双通道与 `Restart-touch:` 触发文件细则见 `references/state-machine.md`。
-- `needs-user-decision` 是决定待做,`pm:on-hold` 是决定已做;`manual — <理由>` ⛔ 不是合法出口。
+- `Restart-when: manual — <理由>` ⛔ 不是合法出口。
 - 无机制可唤醒的卡 ⛔ 不 hold:关 not planned,理由/出处载关单评论;重开免费,维护者可否决。
 - 缺陷卡 ⛔ 不藏进 hold 也不自行关闭:可复现且用户可达 ⇒ 回 `pm:queue`。
 - declared≠enforced 观察类 ⇒ 转 enforce-or-remove 通道;真 won't-fix 候选 ⇒ 逐卡进决策箱。
@@ -181,7 +181,7 @@ PM 的工作是循环:选卡 → 认领 → 派发 → 收集 → L1 审核 → 
 - 退役 `domain:*` 只退流通,对象保留;`domain:engine`/`domain:services`/`domain:cli` 读作 `domain:server`。
 - `domain:*` 与队列只由分诊落笔;两例外:sub-issue 承父卡域、main-red 锚卡,免审计评论。
 - 无分诊审计评论 ⛔ 不得认领;车道席自分诊是上行第三例外,住 `triage-duties.md`。
-- 派发前在飞检查 `node scripts/pm/check-handover.mjs --inflight --paths=PATH[,PATH…]`:待派面对 `pm:dispatched` 卡认领申报面本地求交、不另发查询。
+- 派发前在飞检查 `check-handover.mjs --inflight --paths=PATH[,PATH…]`:待派面对 `pm:dispatched` 卡认领申报面本地求交、不另发查询。
 - 越界只四通道:跟到底的越界面、无主阻塞项、main-red 锚卡、spec.md 搭车。
 - 合并队列是共享串行资源:车道买到并行编写,非并行落地。
 - 谁发现 flake 谁修或立单,⛔ 不绕行。
@@ -309,7 +309,7 @@ Branch: `claude/issue-<n>-<slug>`
 Worktree: `<repo>-issue-<n>`
 Domain: `domain:<x>`
 Seat: `repo:<name>@<login>` | `epic:#<N>@<login>` (this PM's seat, as it signs)
-File surface: `<预期触碰的目录>` (stop on breach; explain in the report)
+File surface: `FILE`, `FILE` (目录项后紧跟 `(reason: …)`;同名测试、生成物与 changeset 不列;stop on breach; explain in the report)
 Container & model: `<S 级机械卡 / M / L>`, `mode:subagent | mode:cloud | mode:thread`, `model: <档位词,引当次 --tier 输出;天花板拼 CONTRACT_REVIEW_TIER,同行引其 MANDATORY 路径行或 reason:(逐卡裁决,或常设档位令的 id 与时刻);⛔ 不抄模型 id>`, `effort: <medium | high,按卡难度定;xhigh 仅 ADR 修订;安全修复写 high,对抗复核的值只传子代理>`
 Clause-②: yes | no
 Metadata-protocol: added | narrowed | semantic | none (the kind of change to what a metadata author can write; levels: AGENTS.md's Post-Task Checklist step 3; the dev copies it beside `Clause-②:` into the PR body and each changeset body; a kind other than `none` or a `(narrowing)` arm owes the PR body a third line, from the diff: `Skills-docs: updated here | follow-up owed — FILES | follow-up #N | none — REASON`; `updated here` = the diff teaches it in the docs (in `skills/**` only on `domain:skills` PRs, else `follow-up #N`) and its evals exercise it; the seat files the owed card, rewriting `owed — FILES` to `#N` before ACCEPT via `references/seat-post-protocol.md`'s PR-body line)
