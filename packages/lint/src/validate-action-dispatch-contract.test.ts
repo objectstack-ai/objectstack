@@ -41,16 +41,16 @@ const stack = (actions: Record<string, unknown>[], list: Record<string, unknown>
 const PER_RECORD = { name: 'recalc_estimate', label: 'Recalc', type: 'api', execution: 'perRecord' };
 const AGGREGATE = { name: 'recalc_selection', label: 'Recalc all', type: 'api', execution: 'aggregate' };
 const UNDECLARED = { name: 'mark_done', label: 'Mark done', type: 'script' };
+/** The per-row wiring since protocol 19 (objectstack#36496): the action placed at `selection`. */
+const placed = (action: Record<string, unknown>) => ({ ...action, locations: ['selection'] });
 
 describe('validateActionDispatchContract — the refusal (both directions)', () => {
-  it('refuses an `aggregate`-declared action wired as a bare string', () => {
-    const findings = validateActionDispatchContract(
-      stack([AGGREGATE], { bulkActions: ['recalc_selection'] }),
-    );
+  it('refuses an `aggregate`-declared action placed at `selection`', () => {
+    const findings = validateActionDispatchContract(stack([placed(AGGREGATE)], {}));
     expect(findings).toHaveLength(1);
     expect(findings[0]!.severity).toBe('error');
     expect(findings[0]!.rule).toBe(ACTION_DISPATCH_CONTRACT_MISMATCH);
-    expect(findings[0]!.path).toBe('views[0].list.bulkActions[0]');
+    expect(findings[0]!.path).toBe('actions[0].locations[0]');
   });
 
   it('refuses a `perRecord`-declared action wired through an aggregate def', () => {
@@ -64,12 +64,13 @@ describe('validateActionDispatchContract — the refusal (both directions)', () 
     expect(findings[0]!.path).toBe('views[0].list.bulkActionDefs[0]');
   });
 
-  // The ruling's own words for item 2: the refusal names the action, the view
-  // and BOTH contracts. Asserted as four independent substrings rather than one
+  // The ruling's own words for item 2: the refusal names the action, where it
+  // is wired (the view, or the action's own `selection` placement) and BOTH
+  // contracts. Asserted as four independent substrings rather than one
   // golden string, so re-wording the prose does not silently drop a name.
   it('names the action, the view and BOTH contracts, in both directions', () => {
     for (const [findings, declared, wired] of [
-      [validateActionDispatchContract(stack([AGGREGATE], { bulkActions: ['recalc_selection'] })), 'aggregate', 'perRecord'],
+      [validateActionDispatchContract(stack([placed(AGGREGATE)], {})), 'aggregate', 'perRecord'],
       [
         validateActionDispatchContract(
           stack([PER_RECORD], {
@@ -83,7 +84,7 @@ describe('validateActionDispatchContract — the refusal (both directions)', () 
       const f = findings[0]!;
       const action = declared === 'aggregate' ? 'recalc_selection' : 'recalc_estimate';
       expect(f.message).toContain(`"${action}"`);       // the action
-      expect(f.where).toContain('view "task"');          // the view
+      expect(f.where).toContain(declared === 'aggregate' ? 'locations · selection' : 'view "task"'); // the wiring
       expect(f.message).toContain(`execution: '${declared}'`); // the declared contract
       expect(f.message).toContain(`execution: '${wired}'`);    // the wired contract
       // …and what each one actually delivers, so the reader does not have to
@@ -94,17 +95,15 @@ describe('validateActionDispatchContract — the refusal (both directions)', () 
   });
 
   it('offers both ends of the fix, never only one', () => {
-    const f = validateActionDispatchContract(stack([AGGREGATE], { bulkActions: ['recalc_selection'] }))[0]!;
+    const f = validateActionDispatchContract(stack([placed(AGGREGATE)], {}))[0]!;
     expect(f.hint).toContain("execution: 'perRecord'");   // change the declaration
     expect(f.hint).toContain('bulkActionDefs');           // or change the wiring
   });
 });
 
 describe('validateActionDispatchContract — the cost direction (must stay clean)', () => {
-  it('accepts a `perRecord`-declared action wired as a bare string', () => {
-    expect(
-      validateActionDispatchContract(stack([PER_RECORD], { bulkActions: ['recalc_estimate'] })),
-    ).toEqual([]);
+  it('accepts a `perRecord`-declared action placed at `selection`', () => {
+    expect(validateActionDispatchContract(stack([placed(PER_RECORD)], {}))).toEqual([]);
   });
 
   it('accepts an `aggregate`-declared action wired through an aggregate def', () => {
@@ -120,8 +119,7 @@ describe('validateActionDispatchContract — the cost direction (must stay clean
   it('accepts the showcase shape: both actions, both wirings, in ONE list view', () => {
     expect(
       validateActionDispatchContract(
-        stack([PER_RECORD, AGGREGATE, UNDECLARED], {
-          bulkActions: ['mark_done', 'recalc_estimate'],
+        stack([placed(PER_RECORD), AGGREGATE, placed(UNDECLARED)], {
           bulkActionDefs: [{ name: 'recalc_selection', operation: 'custom', execution: 'aggregate' }],
         }),
       ),
@@ -135,8 +133,7 @@ describe('validateActionDispatchContract — the cost direction (must stay clean
   it('says nothing about an UNDECLARED action, even wired both ways', () => {
     expect(
       validateActionDispatchContract(
-        stack([UNDECLARED], {
-          bulkActions: ['mark_done'],
+        stack([placed(UNDECLARED)], {
           bulkActionDefs: [{ name: 'mark_done', operation: 'custom', execution: 'aggregate' }],
         }),
       ),
@@ -170,15 +167,14 @@ describe('validateActionDispatchContract — the cost direction (must stay clean
   it("stays silent when two declarations of one name disagree — that is not the view's defect", () => {
     const findings = validateActionDispatchContract({
       objects: [{ name: 'task', actions: [{ name: 'recalc', type: 'api', execution: 'aggregate' }] }],
-      actions: [{ name: 'recalc', type: 'api', execution: 'perRecord' }],
-      views: [{ name: 'task', object: 'task', list: { bulkActions: ['recalc'] } }],
+      actions: [{ name: 'recalc', type: 'api', execution: 'perRecord', locations: ['selection'] }],
     });
     expect(findings).toEqual([]);
   });
 
   it('returns nothing at all for a stack that declares no contract anywhere', () => {
     expect(
-      validateActionDispatchContract(stack([UNDECLARED], { bulkActions: ['mark_done'] })),
+      validateActionDispatchContract(stack([placed(UNDECLARED)], {})),
     ).toEqual([]);
     expect(validateActionDispatchContract({})).toEqual([]);
   });
@@ -188,18 +184,29 @@ describe('validateActionDispatchContract — every list tier', () => {
   it('judges `listViews.<key>` on a view', () => {
     const findings = validateActionDispatchContract({
       objects: [{ name: 'task' }],
-      actions: [AGGREGATE],
+      actions: [PER_RECORD],
       views: [
         {
           name: 'task',
           object: 'task',
-          listViews: { bulk: { bulkActions: ['recalc_selection'] } },
+          listViews: {
+            bulk: { bulkActionDefs: [{ name: 'recalc_estimate', operation: 'custom', execution: 'aggregate' }] },
+          },
         },
       ],
     });
     expect(findings).toHaveLength(1);
-    expect(findings[0]!.path).toBe('views[0].listViews.bulk.bulkActions[0]');
+    expect(findings[0]!.path).toBe('views[0].listViews.bulk.bulkActionDefs[0]');
     expect(findings[0]!.where).toContain('listViews.bulk');
+  });
+
+  it("judges an OBJECT-embedded action placed at `selection`", () => {
+    const findings = validateActionDispatchContract({
+      objects: [{ name: 'task', actions: [{ name: 'noop', type: 'script' }, placed(AGGREGATE)] }],
+    });
+    expect(findings).toHaveLength(1);
+    expect(findings[0]!.path).toBe('objects[0].actions[1].locations[0]');
+    expect(findings[0]!.where).toContain('object "task"');
   });
 
   it("judges an OBJECT's own `listViews` — the tier an object-embedded action is wired from", () => {
@@ -238,12 +245,12 @@ describe('validateActionDispatchContract — every list tier', () => {
 describe('validateActionDispatchContract — absence counts as disagreement (the disarm)', () => {
   type Findings = ReturnType<typeof validateActionDispatchContract>;
 
-  const RECALC_AGGREGATE = { name: 'recalc', type: 'api', execution: 'aggregate' };
+  const RECALC_PER_RECORD = { name: 'recalc', type: 'api', execution: 'perRecord' };
   const RECALC_UNDECLARED = { name: 'recalc', type: 'api' };
 
   /**
-   * One view on `task`, wiring `recalc` as a bare string (the per-record
-   * contract). `invoice` is an object the view never resolves through.
+   * One view on `task`, wiring `recalc` through an aggregate def. `invoice`
+   * is an object the view never resolves through.
    */
   const disarmStack = (at: {
     global?: Record<string, unknown>[];
@@ -255,46 +262,52 @@ describe('validateActionDispatchContract — absence counts as disagreement (the
       { name: 'invoice', actions: at.invoice ?? [] },
     ],
     actions: at.global ?? [],
-    views: [{ name: 'task', object: 'task', list: { bulkActions: ['recalc'] } }],
+    views: [
+      {
+        name: 'task',
+        object: 'task',
+        list: { bulkActionDefs: [{ name: 'recalc', operation: 'custom', execution: 'aggregate' }] },
+      },
+    ],
   });
 
   const expectOneMismatch = (findings: Findings) => {
     expect(findings).toHaveLength(1);
     expect(findings[0]!.rule).toBe(ACTION_DISPATCH_CONTRACT_MISMATCH);
-    expect(findings[0]!.path).toBe('views[0].list.bulkActions[0]');
+    expect(findings[0]!.path).toBe('views[0].list.bulkActionDefs[0]');
   };
 
-  it('CONTROL: a global `recalc` declared `aggregate`, wired as a bare string, is refused', () => {
-    expectOneMismatch(validateActionDispatchContract(disarmStack({ global: [RECALC_AGGREGATE] })));
+  it('CONTROL: a global `recalc` declared `perRecord`, wired through an aggregate def, is refused', () => {
+    expectOneMismatch(validateActionDispatchContract(disarmStack({ global: [RECALC_PER_RECORD] })));
   });
 
   it('CONTROL: a same-named sibling that DECLARES the same contract leaves the finding standing', () => {
     expectOneMismatch(
-      validateActionDispatchContract(disarmStack({ global: [RECALC_AGGREGATE], task: [RECALC_AGGREGATE] })),
+      validateActionDispatchContract(disarmStack({ global: [RECALC_PER_RECORD], task: [RECALC_PER_RECORD] })),
     );
     expectOneMismatch(
-      validateActionDispatchContract(disarmStack({ global: [RECALC_AGGREGATE], invoice: [RECALC_AGGREGATE] })),
+      validateActionDispatchContract(disarmStack({ global: [RECALC_PER_RECORD], invoice: [RECALC_PER_RECORD] })),
     );
   });
 
   it("an undeclared sibling embedded in the view's own object disarms the name", () => {
-    expectOneMismatch(validateActionDispatchContract(disarmStack({ global: [RECALC_AGGREGATE] })));
+    expectOneMismatch(validateActionDispatchContract(disarmStack({ global: [RECALC_PER_RECORD] })));
     expect(
-      validateActionDispatchContract(disarmStack({ global: [RECALC_AGGREGATE], task: [RECALC_UNDECLARED] })),
+      validateActionDispatchContract(disarmStack({ global: [RECALC_PER_RECORD], task: [RECALC_UNDECLARED] })),
     ).toEqual([]);
   });
 
   it('an undeclared sibling on an UNRELATED object disarms the name too — declarations are not scoped by the view', () => {
-    expectOneMismatch(validateActionDispatchContract(disarmStack({ global: [RECALC_AGGREGATE] })));
+    expectOneMismatch(validateActionDispatchContract(disarmStack({ global: [RECALC_PER_RECORD] })));
     expect(
-      validateActionDispatchContract(disarmStack({ global: [RECALC_AGGREGATE], invoice: [RECALC_UNDECLARED] })),
+      validateActionDispatchContract(disarmStack({ global: [RECALC_PER_RECORD], invoice: [RECALC_UNDECLARED] })),
     ).toEqual([]);
   });
 
   it('an undeclared GLOBAL sibling disarms an object-embedded declaration', () => {
-    expectOneMismatch(validateActionDispatchContract(disarmStack({ task: [RECALC_AGGREGATE] })));
+    expectOneMismatch(validateActionDispatchContract(disarmStack({ task: [RECALC_PER_RECORD] })));
     expect(
-      validateActionDispatchContract(disarmStack({ task: [RECALC_AGGREGATE], global: [RECALC_UNDECLARED] })),
+      validateActionDispatchContract(disarmStack({ task: [RECALC_PER_RECORD], global: [RECALC_UNDECLARED] })),
     ).toEqual([]);
   });
 });
@@ -311,9 +324,7 @@ describe('[#22161] one-line verdicts — action-dispatch-contract-mismatch', () 
   });
 
   it('reads as one sentence in both directions', () => {
-    const [toPerRow] = validateActionDispatchContract(
-      stack([AGGREGATE], { bulkActions: ['recalc_selection'] }),
-    );
+    const [toPerRow] = validateActionDispatchContract(stack([placed(AGGREGATE)], {}));
     expect(toPerRow!.message).toBe(
       'action "recalc_selection" declares execution: \'aggregate\', wired as execution: \'perRecord\' ' +
         '(one call per row: `recordId`, no `_selectedIds`), so its body takes its single-record branch',
@@ -364,9 +375,9 @@ describe('[#22161] one-line fixes — action-dispatch-contract-mismatch', () => 
   });
 
   it('names both ends of the fix in both directions', () => {
-    const [toPerRow] = validateActionDispatchContract(stack([AGGREGATE], { bulkActions: ['recalc_selection'] }));
+    const [toPerRow] = validateActionDispatchContract(stack([placed(AGGREGATE)], {}));
     expect(toPerRow!.hint).toBe(
-      "Declare `execution: 'perRecord'` on the action, or rewire it as " +
+      "Declare `execution: 'perRecord'` on the action, or move it from `selection` to " +
         "`bulkActionDefs: [{ name: 'recalc_selection', operation: 'custom', execution: 'aggregate' }]`",
     );
     const [toAggregate] = validateActionDispatchContract(
@@ -375,8 +386,8 @@ describe('[#22161] one-line fixes — action-dispatch-contract-mismatch', () => 
       }),
     );
     expect(toAggregate!.hint).toBe(
-      "Declare `execution: 'aggregate'` on the action, or drop the def and name it in the view's " +
-        "`bulkActions: ['recalc_estimate']`",
+      "Declare `execution: 'aggregate'` on the action, or drop the def and add `'selection'` to the " +
+        "action's `locations`",
     );
   });
 

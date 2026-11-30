@@ -253,11 +253,11 @@ describe('ComponentPropsMap["record:quick_actions"]', () => {
 // acts on (the record page AND each list row); a bar sits in one place, and a
 // bar at `record` drew only the actions that declare `record` literally, with
 // no ⋯ fold. The bar at `record_page` already draws the `record` actions.
-describe('record:quick_actions `location` — single places only, never `record` (#38045)', () => {
+describe('record:quick_actions `location` — single places only, never `record` (#38045) or `selection` (#36496)', () => {
   // POSITIVE half: without it the refusal below passes just as well on a
   // schema that refuses every location, or on an empty accepted set.
-  it('accepts every action location except `record`, and nothing else', () => {
-    const expected = ACTION_LOCATIONS.filter((l) => l !== 'record');
+  it('accepts every action location except `record` and `selection`, and nothing else', () => {
+    const expected = ACTION_LOCATIONS.filter((l) => l !== 'record' && l !== 'selection');
     expect(expected.length, 'the accepted set is empty — the pin would be vacuous').toBeGreaterThan(0);
     expect([...RecordQuickActionsLocationSchema.options].sort()).toEqual([...expected].sort());
     for (const location of expected) {
@@ -277,10 +277,28 @@ describe('record:quick_actions `location` — single places only, never `record`
     expect(issues[0]!.message).toContain("location: 'record_page'");
   });
 
-  // The word stays legal where it means what it says: on an action's own
+  // NEGATIVE half for #36496: `selection` is the grid's selection bar, which
+  // the grid owns; a quick-actions bar has no selection to act on.
+  it('refuses `location: \'selection\'` with a prescription that names the single places', () => {
+    const result = RecordQuickActionsProps.safeParse({ location: 'selection', actionNames: ['approve'] });
+    expect(result.success).toBe(false);
+    const issues = result.error!.issues;
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({ code: 'invalid_value', path: ['location'] });
+    const message = issues[0]!.message;
+    expect(message).toMatch(/^`selection` is not a place a `record:quick_actions` bar can be set to\./);
+    expect(message).toContain('`actionLayout.selection`');
+    for (const place of ['record_page', 'record_row', 'record_related', 'record_section', 'list']) {
+      expect(message, place).toContain(`\`${place}\``);
+    }
+    expect(message).not.toMatch(/`record`/);
+  });
+
+  // The words stay legal where they mean what they say: on an action's own
   // `locations`. The narrowing is the bar's alone.
-  it('leaves `record` on the shared action-location enum untouched', () => {
+  it('leaves `record` and `selection` on the shared action-location enum untouched', () => {
     expect(ACTION_LOCATIONS as readonly string[]).toContain('record');
+    expect(ACTION_LOCATIONS as readonly string[]).toContain('selection');
   });
 
   // The retired words get a prescription written for a BAR: it names the

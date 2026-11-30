@@ -251,8 +251,8 @@ export interface BulkExecutorOptions {
   };
   /**
    * Per-record dispatcher for a PROMOTED bulk action — one declared object
-   * action (named in the view's `bulkActions` and resolved against
-   * `objectDef.actions`) applied to N selected records (objectui#3002).
+   * action (placed at `selection`, or named in a block's `bulkActions` and
+   * resolved against `objectDef.actions`) applied to N selected records (objectui#3002).
    *
    * Such a def carries `operation: 'custom'` plus `def.actionDef`; the data
    * source has no idea what the action does, so the grid injects this to run it

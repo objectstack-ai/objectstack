@@ -141,8 +141,8 @@ export const KnowledgeSplitSchema = lazySchema(() => strictObject(
  * - `hybrid`: both legs run, merged by the store's fusion.
  *
  * Which modes a store runs is the store's report (`AdapterCapabilities.retrieval`),
- * never configuration; a source that declares a mode its store does not run is
- * refused, never silently searched another way.
+ * never configuration. A source that declares a mode its store does not run is
+ * refused by the knowledge service, never silently searched another way.
  */
 export const KNOWLEDGE_RETRIEVAL_MODES = ['vector', 'keyword', 'hybrid'] as const;
 
@@ -172,10 +172,11 @@ export const KnowledgeRetrievalSchema = lazySchema(() => strictObject(
      * Which legs run: `vector`, `keyword` or `hybrid`
      * ({@link KNOWLEDGE_RETRIEVAL_MODES}). Omitted: the store's default
      * (`AdapterCapabilities.retrieval.default`; `hybrid` on turso and
-     * pgvector), today's behaviour. A store that does not list the mode
-     * refuses the source at save, at registration when its store already
-     * resolves, once after boot, and on every search (the source is listed as
-     * refused); a store that reports no modes accepts only the key left out.
+     * pgvector), today's behaviour. The knowledge service refuses a source
+     * whose store does not list the mode: at save, at registration when its
+     * store already resolves, once after boot, and on every search (the source
+     * is listed as refused). A store that reports no modes takes only a source
+     * that leaves the key out.
      */
     mode: KnowledgeRetrievalModeSchema.optional()
       .describe('Which legs a search runs: vector, keyword or hybrid; omitted means the store\'s default'),

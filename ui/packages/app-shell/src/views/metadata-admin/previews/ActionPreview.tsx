@@ -934,6 +934,16 @@ function PlacementPreview({ locations, folded, label, icon, variant, iconOnly, l
           </div>
         </Frame>
       )}
+      {/* objectstack#36496 — the selection bar a grid shows once two or more
+          rows are selected, on every grid of the object. */}
+      {locations.includes('selection') && (
+        <Frame label="selection">
+          <div className="flex items-center gap-2 rounded-xl border bg-background px-3 py-1.5">
+            <span className="text-[11px] font-medium">{tFormat('engine.actionPreview.placement.selected', locale, { n: 2 })}</span>
+            <div className="origin-left scale-90">{btn}</div>
+          </div>
+        </Frame>
+      )}
       {/* No `global_nav` frame. The location was retired from the spec's
           `ACTION_LOCATIONS` in @objectstack/spec 17.0.0-rc.6 (objectstack#6888,
           maintainer ruling 2026-08-09 direction 2) because no running-app
