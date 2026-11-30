@@ -19,6 +19,7 @@ import {
     type PairFixReading,
     type ShippedForm,
     type StoredFormAddressPlan,
+    type StoredFormCensus,
     type StoredFormPlanInput,
 } from './protocol-stored-form-migration.js';
 
@@ -838,6 +839,8 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
         expect(census.precheck.counts.move).toBe(0);
         expect(census.precheck.holds).toEqual([expect.objectContaining({ row: expect.objectContaining({ packageId: SUITE, link: SLUG }), cause: 'app_author' })]);
         expect(census.precheck.holds[0]!.refusal).toContain('7249158572');
+        // The module only keeps the row behind its internal form: the read serves it at the App's address alone.
+        expect(census.precheck.holds[0]!.refusal).toContain(`The read serves view row '${NAME}' bound to '${SUITE}' at '${SUITE}', and keeps it behind the internal form left in place at '${MODULE}',`);
         // No exit was measured for this shape.
         expect(census.precheck.holds[0]!.action).toContain('no exit from it was measured');
     });
@@ -986,6 +989,8 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
             expect(at(BASE).cause).toBe('app_author');
             expect(at(BASE).action).toContain('no exit from it was measured');
             expect(at(BASE).action).not.toBe(at(THIRD).action);
+            // Nothing is said of what clearing the administrator's hold alone would do: that was not measured.
+            expect(at(BASE).refusal).not.toContain('clearing that hold alone');
             expect(census.precheck.holds).toEqual([expect.objectContaining({ base: THIRD, cause: 'administrator' })]);
         });
 
@@ -996,6 +1001,49 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
                 [{ kind: 'base', packageId: OTHER }, 'move', { kind: 'pair_override', base: OTHER, pair: `${OTHER}.custom`, basedOn: '1.0.0' }],
             ]);
             expect(census.precheck.canSwitch).toBe(true);
+        });
+
+        describe('a row kept as stored under ruling record 7249158572 is folded, moved or removed at no address', () => {
+            // A package-less internal row ahead of a package-less container whose form declares a link: over OTHER
+            // (no link) both stay as stored. Package-less rows are read at every address of the name, so at a further
+            // linked base both stand behind the row bound to that base, which would move and fold them into it.
+            const THIRD = 'com.acme.third';
+            const kept = (): StoredFormPlace[] => [viewFormRow(undefined, { name: FORM, enabled: null, isDefault: true }), containerRow(undefined, true)];
+            const at = (census: StoredFormCensus, pkg: string) => census.forms.find((f) => f.address.kind === 'base' && f.address.packageId === pkg)!;
+
+            it('behind the row a further address would move, the kept rows hold that move and are listed apart there, with no exit', () => {
+                const census = planStoredForms(input([...kept(), viewFormRow(BASE, { name: FORM, enabled: true })], {
+                    ships: { [FORM]: [shipped(BASE, true), shipped(OTHER, null)] }, pairFix: eachOwnPair, installed,
+                }));
+                expect(census.forms.map(shape)).toEqual([
+                    [{ kind: 'base', packageId: BASE }, 'hold', BASE, 'app_author'],
+                    [{ kind: 'base', packageId: OTHER }, 'left_in_place', undefined, undefined],
+                ]);
+                const held = at(census, BASE) as StoredFormAddressPlan & { outcome: 'hold' };
+                expect(held.behind).toEqual([]);
+                expect(held.heldApart?.map((r) => [r.packageId, r.grain])).toEqual([[undefined, 'item'], [undefined, 'expansion']]);
+                expect(held.refusal).toContain('7249158572');
+                expect(held.refusal).toContain(`folded into view row '${FORM}' bound to '${BASE}'`);
+                expect(held.action).toContain('no exit from it was measured');
+                expect(census.precheck.canSwitch).toBe(false);
+                expect(census.precheck.counts.move).toBe(0);
+                expect(census.precheck.holds.map((h) => [h.row.packageId, h.cause])).toEqual([[BASE, 'app_author']]);
+            });
+
+            it('behind the rows two further addresses would move, each of those moves holds, and each is named once', () => {
+                const census = planStoredForms(input([...kept(), viewFormRow(BASE, { name: FORM, enabled: true }), viewFormRow(THIRD, { name: FORM, enabled: true })], {
+                    ships: { [FORM]: [shipped(BASE, true), shipped(OTHER, null), shipped(THIRD, true)] }, pairFix: eachOwnPair, installed,
+                }));
+                expect([at(census, BASE).outcome, at(census, OTHER).outcome, at(census, THIRD).outcome]).toEqual(['hold', 'left_in_place', 'hold']);
+                for (const pkg of [BASE, THIRD]) {
+                    const held = at(census, pkg) as StoredFormAddressPlan & { outcome: 'hold' };
+                    expect(held.heldApart).toHaveLength(2);
+                    expect(held.refusal).toContain('7249158572');
+                    expect(held.action).toContain('no exit from it was measured');
+                }
+                expect(census.precheck.canSwitch).toBe(false);
+                expect(census.precheck.holds.map((h) => h.row.packageId).sort()).toEqual([BASE, THIRD].sort());
+            });
         });
     });
 
