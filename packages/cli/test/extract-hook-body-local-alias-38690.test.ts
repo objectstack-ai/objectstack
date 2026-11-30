@@ -14,11 +14,20 @@
  * shipped without the token and the sandbox refused it at the call.
  *
  * These pin each member through each alias shape (refused before, inferred
- * now), the controls that infer nothing, and an enumeration of every gate
- * whose member is a `ctx.MEMBER` receiver.
+ * now), the controls that infer nothing, an enumeration of every gate of the
+ * rule's own census through every receiver, and the parity the rule now leans
+ * on: it judges a lowered body, so no call it reads may go ungranted.
  */
 
 import { describe, expect, it } from 'vitest';
+import {
+  ACTION_BODY_CAPABILITY_UNDECLARED,
+  ACTION_BODY_WRITE_CAPABILITY_UNDECLARED,
+  HOOK_BODY_CAPABILITY_UNDECLARED,
+  SANDBOX_CAPABILITY_GATES,
+  runAuthoringRules,
+  type SandboxCapabilityGate,
+} from '@objectstack/lint';
 import { extractLoweredBody, type ExtractedBody } from '../src/utils/extract-hook-body.js';
 
 type Token = ExtractedBody['capabilities'][number];
@@ -80,27 +89,13 @@ describe('CONTROL: what is not a gated call through a ctx.MEMBER alias infers no
 });
 
 /**
- * Every capability gate the sandbox installs whose member is a `ctx.MEMBER`
- * receiver, with one gated call spelled through that receiver.
- *
- * This mirrors `SANDBOX_CAPABILITY_GATES` in `@objectstack/lint`'s
- * `validate-action-body-capabilities.ts`, which no entry of that package
- * exports, so this file cannot import it. It is pinned to this package's own
- * token list instead: `EVERY_TOKEN` must name each token of the published
- * `ExtractedBody['capabilities']` union (a missing or extra key is a type
- * error) and every token must have a gate row here.
+ * Every capability gate the sandbox installs, read straight off the publish
+ * rule's own census (`SANDBOX_CAPABILITY_GATES` in `@objectstack/lint`), so a
+ * gate the rule learns is a gate this enumeration spells through every
+ * receiver the next time it runs. `EVERY_TOKEN` must name each token of the
+ * published `ExtractedBody['capabilities']` union (a missing or extra key is a
+ * type error), and the census must cover every one of them.
  */
-const CTX_MEMBER_GATES: ReadonlyArray<{ token: Token; member: string; call: (receiver: string) => string; kinds: readonly Face[] }> = [
-  { token: 'api.read', member: 'api', call: (r) => `await ${r}.object('x').find({});`, kinds: ['action', 'hook'] },
-  { token: 'api.write', member: 'api', call: (r) => `await ${r}.object('x').update('1', {});`, kinds: ['action', 'hook'] },
-  { token: 'api.transaction', member: 'api', call: (r) => `await ${r}.transaction(async () => {});`, kinds: ['action', 'hook'] },
-  { token: 'log', member: 'log', call: (r) => `${r}.debug('x');`, kinds: ['action', 'hook'] },
-  { token: 'crypto.uuid', member: 'crypto', call: (r) => `ctx.input.id = ${r}.randomUUID();`, kinds: ['action', 'hook'] },
-  { token: 'email.send', member: 'email', call: (r) => `await ${r}.send({});`, kinds: ['action', 'hook'] },
-  { token: 'activity.append', member: 'activity', call: (r) => `await ${r}.append({});`, kinds: ['action', 'hook'] },
-  { token: 'api.read', member: 'title', call: (r) => `ctx.input.label = await ${r}('account_id');`, kinds: ['hook'] },
-];
-
 const EVERY_TOKEN = {
   'api.read': true,
   'api.write': true,
@@ -111,23 +106,69 @@ const EVERY_TOKEN = {
   'activity.append': true,
 } as const satisfies Record<Token, true>;
 
+/** Each gated call a gate names, spelled through `receiver`. */
+function gatedCalls(gate: SandboxCapabilityGate, receiver: string): string[] {
+  if (gate.shape === 'object-leaf') return gate.leaves.map((leaf) => `await ${receiver}.object('x').${leaf}({});`);
+  if (gate.shape === 'member-leaf') return gate.leaves.map((leaf) => `ctx.input.v = await ${receiver}.${leaf}({});`);
+  return [`ctx.input.label = await ${receiver}('account_id');`];
+}
+
+const RECEIVERS: Array<{ shape: string; spell: (member: string) => { decl: string; receiver: string } }> = [
+  { shape: 'ctx.MEMBER', spell: (m) => ({ decl: '', receiver: `ctx.${m}` }) },
+  { shape: 'a local bound once to ctx.MEMBER', spell: (m) => ({ decl: `const alias_${m} = ctx.${m};`, receiver: `alias_${m}` }) },
+  { shape: 'a destructure off ctx', spell: (m) => ({ decl: `const { ${m} } = ctx;`, receiver: m }) },
+  { shape: 'a renamed destructure off ctx', spell: (m) => ({ decl: `const { ${m}: local_${m} } = ctx;`, receiver: `local_${m}` }) },
+];
+
 describe('ENUMERATION: every ctx.MEMBER gate is inferred through each receiver shape', () => {
-  it('the gate table covers every token of the published capability union', () => {
-    expect([...new Set(CTX_MEMBER_GATES.map((g) => g.token))].sort()).toEqual(Object.keys(EVERY_TOKEN).sort());
+  it('the census covers every token of the published capability union', () => {
+    expect([...new Set(SANDBOX_CAPABILITY_GATES.map((g) => g.token))].sort()).toEqual(Object.keys(EVERY_TOKEN).sort());
   });
 
-  const receivers: Array<{ shape: string; spell: (member: string) => { decl: string; receiver: string } }> = [
-    { shape: 'ctx.MEMBER', spell: (m) => ({ decl: '', receiver: `ctx.${m}` }) },
-    { shape: 'a local bound once to ctx.MEMBER', spell: (m) => ({ decl: `const alias_${m} = ctx.${m};`, receiver: `alias_${m}` }) },
-    { shape: 'a destructure off ctx', spell: (m) => ({ decl: `const { ${m} } = ctx;`, receiver: m }) },
-    { shape: 'a renamed destructure off ctx', spell: (m) => ({ decl: `const { ${m}: local_${m} } = ctx;`, receiver: `local_${m}` }) },
-  ];
-  for (const gate of CTX_MEMBER_GATES) {
+  for (const gate of SANDBOX_CAPABILITY_GATES) {
     for (const face of gate.kinds) {
-      for (const { shape, spell } of receivers) {
+      for (const { shape, spell } of RECEIVERS) {
         it(`${gate.token} via ctx.${gate.member} through ${shape} (${face} face)`, () => {
           const { decl, receiver } = spell(gate.member);
-          expect(infer(`${decl} ${gate.call(receiver)}`, face)).toContain(gate.token);
+          for (const call of gatedCalls(gate, receiver)) {
+            expect(infer(`${decl} ${call}`, face), call).toContain(gate.token);
+          }
+        });
+      }
+    }
+  }
+});
+
+/**
+ * PARITY: the publish rule judges a lowered body like an authored one, so
+ * every gated call it reads must be one the build granted. Each call of the
+ * census, through each receiver, lowered through `extractLoweredBody` and
+ * judged by the rule over `runAuthoringRules`: no capability finding. A hook
+ * body calling `email.send` is the one exception by design (a hook body is
+ * never granted it, and the hook's parse refuses the inferred grant at build).
+ */
+describe('PARITY: a lowered body draws no capability finding from the publish rule', () => {
+  const findings = (face: Face, body: ExtractedBody): string[] => {
+    const stack =
+      face === 'hook'
+        ? { hooks: [{ name: 'h', object: 'x', events: ['beforeUpdate'], handler: 'h_fn', body }] }
+        : { actions: [{ name: 'a', label: 'A', objectName: 'x', type: 'script', target: 'x_a', body }] };
+    const run = { normalized: stack, parsed: stack, loweredHookRefs: new Set(['h_fn']) };
+    return runAuthoringRules('build', run)
+      .filter((f) => [HOOK_BODY_CAPABILITY_UNDECLARED, ACTION_BODY_CAPABILITY_UNDECLARED, ACTION_BODY_WRITE_CAPABILITY_UNDECLARED].includes(f.rule))
+      .map((f) => `${f.rule}: ${f.message}`);
+  };
+
+  for (const gate of SANDBOX_CAPABILITY_GATES) {
+    for (const face of gate.kinds) {
+      if (face === 'hook' && gate.token === 'email.send') continue;
+      for (const { shape, spell } of RECEIVERS) {
+        it(`${gate.token} via ctx.${gate.member} through ${shape} (${face} face)`, () => {
+          const { decl, receiver } = spell(gate.member);
+          for (const call of gatedCalls(gate, receiver)) {
+            const body = extractLoweredBody(handler(`async (ctx) => { ${decl} ${call} }`), `${face} 'h'`, face);
+            expect(findings(face, body), call).toEqual([]);
+          }
         });
       }
     }

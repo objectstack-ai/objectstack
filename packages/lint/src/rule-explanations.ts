@@ -1552,9 +1552,8 @@ const ACTION_BODY_CAPABILITY_UNDECLARED_EXPLANATION: RuleExplanation = {
       'reaches the call. A write without `api.write` has its own id, `action-body-write-capability-undeclared`.',
     BODY_GATES_READING,
     'To fix it, add the token the message names to the action\'s `body.capabilities` (Studio\'s action ' +
-      'inspector draws the list), or remove the call. Only a body the author wrote is judged: an action body ' +
-      'the build lowered from an inline `target` function is not, since its grant is the build\'s inference ' +
-      '(its writes are still judged under `action-body-write-capability-undeclared`).',
+      'inspector draws the list), or remove the call. An action body the build lowered from an inline ' +
+      '`target` function is judged the same way: its grant is the one the build inferred from its calls.',
   ],
 };
 
@@ -1570,7 +1569,8 @@ const HOOK_BODY_CAPABILITY_UNDECLARED_EXPLANATION: RuleExplanation = {
     'To fix it, add the token the message names to the hook\'s `body.capabilities`, or remove the call. A hook ' +
       'body is never granted `email.send`, because a message cannot be taken back if the write that runs the ' +
       'hook rolls back: remove the `ctx.email.send` call and send the mail from an action, a job or a flow. ' +
-      'Only a body the author wrote is judged: a hook body the build lowered from an inline `handler` is not.',
+      'A hook body the build lowered from an inline `handler` is judged the same way: its grant is the one the ' +
+      'build inferred from its calls.',
   ],
 };
 

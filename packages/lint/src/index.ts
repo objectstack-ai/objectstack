@@ -1173,6 +1173,11 @@ export {
   ACTION_BODY_CAPABILITY_UNDECLARED,
   HOOK_BODY_CAPABILITY_UNDECLARED,
 } from './validate-action-body-capabilities.js';
+// [#38690] The sandbox's gate census the capability rule judges by, exported so
+// the CLI's hook-body extractor pins its inference against this table itself
+// rather than a copy: the rule judges a lowered body, so every gate it reads
+// must be one the build infers.
+export { SANDBOX_CAPABILITY_GATES, type SandboxCapabilityGate } from './validate-action-body-capabilities.js';
 export { SEED_RECORD_UNKNOWN_FIELD } from './validate-seed-record-keys.js';
 // [#35143] The Views, dashboards and app shell family's app-shell ids, all
 // advisory, exported for `os explain` as the two above; the rules run through
