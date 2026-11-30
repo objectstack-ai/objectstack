@@ -40,7 +40,10 @@
  *    `form-routes.ts`), and `handleRouteError` (`error-response.ts`), the shared
  *    exit of the metadata, batch, approval and other data-action routes;
  *  - `@objectstack/hono`: `thrownJson`, both of `createHonoApp`'s catch arms;
- *  - `@objectstack/runtime`: `dispatcher-plugin`'s `errorResponseBase`.
+ *  - `@objectstack/runtime`: `dispatcher-plugin`'s `errorResponseBase`;
+ *  - `@objectstack/types`: `sendError`'s envelope write (`response-envelope.ts`),
+ *    the exit of every door that re-sends a classified answer in the nested
+ *    envelope (change-owner, the recycle bin, packages, the analytics batch).
  *
  * Those three answer a THROW. An answer a dispatcher domain catches and composes
  * itself is RETURNED instead (`HttpDispatcher.errorFromThrown`, `deps.error`
