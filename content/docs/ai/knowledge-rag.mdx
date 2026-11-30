@@ -131,13 +131,17 @@ hit's `title` is the value of the object's display field (`nameField`, else the
 derived title field).
 
 The two open stores, [pgvector](#self-hosted-vector-store-postgresql--pgvector)
-and [libSQL](#local-vector-store-a-libsql-file), search with two legs: the
-vector leg ranks by meaning, and a keyword leg ranks the passages that hold the
-query's terms as written — an order number, a model code like `X-200`, a
-person's name, a short term like 「出差」 — which a vector alone can rank
-below `topK`. The two rankings are merged by reciprocal rank fusion, so a hit's
-`score` is 1 for a passage first in both and 0.5 for one first in only one, and
-the merge happens before the permission re-check.
+and [libSQL](#local-vector-store-a-libsql-file), search with two legs by
+default: the vector leg ranks by meaning, and a keyword leg ranks the passages
+that hold the query's terms as written — an order number, a model code like
+`X-200`, a person's name, a short term like 「出差」 — which a vector alone can
+rank below `topK`. The two rankings are merged by reciprocal rank fusion, so a
+hit's `score` is 1 for a passage first in both and 0.5 for one first in only
+one, and the merge happens before the permission re-check. A source can run one
+leg alone with `source.retrieval.mode` (`'vector'`, or `'keyword'`, which calls
+no embedder); its first hit then scores 1. A score orders the hits of one
+source; it is not a measure of relevance, and scores of two sources are not
+compared.
 
 ```ts
 const knowledge = ctx.getService('knowledge');

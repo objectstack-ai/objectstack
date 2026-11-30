@@ -142,7 +142,12 @@ export interface SearchKnowledgeHit {
   title?: string;
   /** The passage that matched. */
   snippet: string;
-  /** Relevance, higher is better. */
+  /**
+   * The hit's order among the hits of its own source, higher first: not a
+   * measure of relevance, and not comparable across sources (ADR-0161, the
+   * dated note on retrieval modes). Under a one-leg mode it reflects rank
+   * alone, and the first hit scores 1.
+   */
   score: number;
   /** The record the passage was indexed from: read it with the record tools. */
   record?: { object: string; id: string };
@@ -222,7 +227,8 @@ const SEARCH_KNOWLEDGE_DESCRIPTION =
   'Search the knowledge sources this app indexes (policies, manuals, articles, records indexed for retrieval) by '
   + 'meaning, and answer with the most relevant passages, each naming its source and, for an indexed record, the '
   + 'record it came from. Use it before answering a question the app\'s own documents or knowledge base should '
-  + 'answer, and cite the passages you used. Send `query` as a short natural-language statement of what you are '
+  + 'answer, and cite the passages you used. A hit\'s `score` says only its order among the hits of its own '
+  + 'source, not how relevant it is. Send `query` as a short natural-language statement of what you are '
   + 'looking for. Omit `sourceIds` to search every source; every answer lists the sources this tool may search, '
   + 'and `sourceIds` takes their ids. `topK` caps the passages (default '
   + `${SEARCH_KNOWLEDGE_DEFAULT_TOP_K}, at most ${SEARCH_KNOWLEDGE_MAX_TOP_K}). Only passages the caller may read `
