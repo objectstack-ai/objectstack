@@ -1,7 +1,7 @@
 ---
 title: Forms — public and internal data entry
 navTitle: Forms (Public + Internal)
-description: Render any FormView publicly at /f/:slug or internally at /forms/:name from one metadata source, with URL prefill, post-submit behavior and form actions.
+description: Declare a form as a `form` item and serve it publicly at /f/:slug or open it internally at /forms/:name, with URL prefill, post-submit behavior and form actions.
 ---
 
 ## Forms
@@ -11,23 +11,25 @@ ObjectStack Forms are Airtable-style **metadata-driven** forms with two render m
 | Mode | Route | Auth | Spec source | Submit target |
 |---|---|---|---|---|
 | **Public** | `/_console/f/:slug` | anonymous | `GET /api/v1/forms/:slug` (resolved by `sharing.publicLink`) | `POST /api/v1/forms/:slug/submit` (field whitelist + declaration-derived `publicFormGrant`) |
-| **Internal** | `/_console/forms/:name` | authed | `GET /api/v1/meta/view/:name` (+ `meta/object/:object`) | `POST /api/v1/data/:object` (full RBAC) |
+| **Internal** | `/_console/forms/:name` | authed | `GET /api/v1/meta/form/:name` (+ `meta/object/:object`) | `POST /api/v1/data/:object` (full RBAC) |
 
 Both modes:
 
-- Use the same `FormView` Zod schema (`@objectstack/spec/ui`)
+- Read the same `form` item: one metadata type, `form`, declared with `defineForm` and collected under `forms:` in the stack (`FormSchema`, `@objectstack/spec/ui`; ADR-0159)
 - Render through the same `FormPage` renderer shipped by the ObjectUI console (a separate package/repo)
 - Honor `?prefill_<field>=<value>` URL params
 - Honor `submitBehavior` (thank-you / redirect / continue / next-record) — with **mode-aware defaults** when it is omitted (see [§8](#8-submitbehavior--what-happens-after-submit))
 
-A **public form** is the Salesforce *Web-to-Lead* style embeddable form — declare a `FormView` with `sharing.enabled: true` and `sharing.allowAnonymous: true`, give it a `publicLink`, and the framework wires the anonymous REST endpoints automatically. Clearing either switch withdraws the form from every anonymous endpoint. An override of the form view in the base package's paired `.custom` package ([ADR-0146](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md)) is the form these endpoints serve, so it can narrow or withdraw anonymous intake — but it never re-opens a form that the base's own document or any other body the endpoints honoured withdrew: the anonymous doors only narrow.
+A form is a `form` item, never a member of a view: `views:` holds lists only. A `form` item is a named form that something opens: a public form (it declares a `sharing.publicLink`) or a form a `type: 'form'` action opens ([§9](#9-type-form-action--declarative-form-launchers)). The record create and edit forms are not `form` items: they lay a record out by the object's `fieldGroups` ([§10](#10-record-detail-is-driven-by-semantic-roles-not-a-form-binding)).
+
+A **public form** is the Salesforce *Web-to-Lead* style embeddable form — declare a `form` item with `sharing.enabled: true` and `sharing.allowAnonymous: true`, give it a `publicLink`, and the framework wires the anonymous REST endpoints automatically. Clearing either switch withdraws the form from every anonymous endpoint. An override of the form in the base package's paired `.custom` package ([ADR-0146](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md)) is the form these endpoints serve, so it can narrow or withdraw anonymous intake — but it never re-opens a form that the base's own document or any other body the endpoints honoured withdrew: the anonymous doors only narrow.
 
 ## Architecture at a glance
 
 ```
 Visitor                        Framework                       Driver
 ───────                        ─────────                       ──────
-GET  /api/v1/forms/:slug   →   form-routes.ts scans views  →
+GET  /api/v1/forms/:slug   →   form-routes.ts scans forms  →
                                match sharing.publicLink    →   (no DB read)
                            ←   { form, objectSchema }
 
@@ -52,56 +54,57 @@ Only the spec'd whitelist of form fields is accepted; everything else (status, o
 > anything and neither reaches an object hook; section 2 says the one thing the
 > `guest_portal` name does.
 
-## 1. Declare the form view
+## 1. Declare the form
 
 {/* os:check */}
 ```ts
-// hotcrm/src/views/lead.view.ts  (https://github.com/objectstack-ai/hotcrm)
-import { defineView } from '@objectstack/spec';
+// src/forms/lead.form.ts
+import { defineForm } from '@objectstack/spec';
 
-export default defineView({
-  /* ...default `list` / named `listViews` for `lead` live here too — the
-     container's target object is derived from a view's `data.object`... */
-  formViews: {
-    web_to_lead: {
-      type: 'simple',
-      data: { provider: 'object', object: 'lead' },
-      sections: [
-        {
-          name: 'about_you',
-          label: 'Tell us about yourself',
-          columns: 2,
-          fields: [
-            { field: 'first_name', required: true },
-            { field: 'last_name',  required: true },
-            { field: 'email',      required: true },
-            { field: 'phone' },
-            { field: 'company',    required: true },
-            { field: 'title' },
-            { field: 'industry' },
-            { field: 'website' },
-            { field: 'annual_revenue' },
-            { field: 'no_of_employees' },
-            { field: 'description' },
-          ],
-        },
+export const WebToLeadForm = defineForm({
+  name: 'lead.web_to_lead',   // OBJECT.KEY — the prefix is the form's object
+  object: 'lead',             // the object a submission creates a record in
+  label: 'Contact us',
+  type: 'simple',
+  sections: [
+    {
+      name: 'about_you',
+      label: 'Tell us about yourself',
+      columns: 2,
+      fields: [
+        { field: 'first_name', required: true },
+        { field: 'last_name',  required: true },
+        { field: 'email',      required: true },
+        { field: 'phone' },
+        { field: 'company',    required: true },
+        { field: 'title' },
+        { field: 'industry' },
+        { field: 'website' },
+        { field: 'annual_revenue' },
+        { field: 'no_of_employees' },
+        { field: 'description' },
       ],
-      sharing: {
-        enabled: true,                // ← required (the schema default is false)
-        allowAnonymous: true,         // ← required
-        publicLink: '/forms/contact-us', // ← the slug ":contact-us" wires this view to the public route
-      },
     },
+  ],
+  sharing: {
+    enabled: true,                // ← required (the schema default is false)
+    allowAnonymous: true,         // ← required
+    publicLink: '/forms/contact-us', // ← the slug ":contact-us" wires this form to the public route
   },
 });
 ```
+
+List it in the stack beside the views: `forms: [WebToLeadForm]` in `defineStack`. A
+`form` item binds its object with `object` and carries its body at the top level, with no
+`data` and no `config`; `os validate` refuses a `data` key with that prescription.
 
 > Rules:
 > - The slug in `publicLink` (`contact-us`) becomes the `:slug` segment in the REST URL.
 > - Anything not in the `sections[].fields[]` whitelist is silently stripped at submit time. Treat the whitelist as the form's authoritative "what the public is allowed to set" list.
 > - A form whose sections declare **no** fields collects nothing, so the submit is **refused** (`400 VALIDATION_ERROR`) rather than accepting whatever the caller sent (#6920). Its `GET /forms/:slug` publishes no schema either (#6601) — declare the fields and both planes come alive together.
-> - Multiple form views per object are fine — only the one(s) with `sharing.enabled === true` and `sharing.allowAnonymous === true` are exposed.
-> - On a **walled** tenancy posture (`group` or `isolated` in force), a form whose object is walled by an organization column is **not offered**. An anonymous submission carries no organization, and an insert without one into a walled object is refused, so both anonymous endpoints answer the form exactly as they answer a withdrawn one (`404 FORM_NOT_FOUND`). The administrator is told why, at the form's `sharing`: the view's read (`GET /api/v1/meta/view/:name`) carries it in `_diagnostics.warnings`, and a save or publish of the view answers success with a `public-form-intake-unavailable` warning in `advisories`. If the object's rows belong to no organization, declare `tenancy: { enabled: false }` on it and the form is offered again.
+> - Multiple forms per object are fine — only the one(s) with `sharing.enabled === true` and `sharing.allowAnonymous === true` are exposed.
+> - One address, one form: a `form` left open on a `publicLink` another form already holds is refused by `os validate`, publish and the `form` save, naming both forms. A form holds its address while its link names it, switched on or off; clear or change the link to give the address up.
+> - On a **walled** tenancy posture (`group` or `isolated` in force), a form whose object is walled by an organization column is **not offered**. An anonymous submission carries no organization, and an insert without one into a walled object is refused, so both anonymous endpoints answer the form exactly as they answer a withdrawn one (`404 FORM_NOT_FOUND`). The administrator is told why, at the form's `sharing`: a save or publish of the form answers success with a `public-form-intake-unavailable` warning in `advisories`. If the object's rows belong to no organization, declare `tenancy: { enabled: false }` on it and the form is offered again.
 
 ## 2. No permission set to create — what the `guest_portal` name does
 
@@ -189,7 +192,7 @@ Returns the form spec + a restricted object schema for the whitelisted fields:
 }
 ```
 
-The top-level `label` is `view.label ?? form.label` — it is **not** taken from a section label. The Section-1 example sets neither, so it comes back `null`; add a `label` to the form view if you want a value here.
+The top-level `label` is the form's `label` — it is **not** taken from a section label. Leave `label` out and it comes back `null`.
 
 `objectSchema.fields` contains **only** the fields referenced by the form, so a public client can render labels, types, and select options without an auth-protected meta lookup.
 
@@ -232,7 +235,7 @@ Errors:
 | `400 VALIDATION_ERROR` | the form's sections declare **no** fields, so it collects nothing — wire the fields and resubmit (#6920) |
 | `400 VALIDATION_FAILED` | object schema validators fail (`required`, `format`, `length`, …) |
 | `403 PERMISSION_DENIED` | never a permission set refusing the create (section 2). It answers when the security layer fails closed: the permission sets for the submission could not be resolved ("permission subsystem unavailable"), or the target object's security posture could not be resolved. It also answers when a write made under the submission's context leaves the grant, such as an `afterInsert` hook writing a **different** object through `ctx.api` (the grant covers only the form's object), or when a hook registered in code throws a `403` refusal of its own (`PermissionDeniedError`). A declarative hook's `throw` answers `400`, not `403`. |
-| `404 FORM_NOT_FOUND` | slug not registered on any view whose form has `sharing.enabled: true` and `sharing.allowAnonymous: true` |
+| `404 FORM_NOT_FOUND` | slug not registered on any form that has `sharing.enabled: true` and `sharing.allowAnonymous: true` |
 | `5xx` (generic) | driver / hook threw — submit errors are mapped by `mapDataError`; there is no dedicated `FORM_SUBMIT_FAILED` code |
 
 The companion `GET /api/v1/forms/:slug` route returns `500 FORM_RESOLVE_FAILED` if form resolution itself throws.
@@ -256,7 +259,7 @@ visitor has no way to fill a file field (`file`, `image`, `avatar`, `video` or
 `audio`). A form open to anonymous intake
 whose sections declare such a field is therefore refused where it is written:
 `os validate`, `os build` and `os lint` fail with `public-form-file-field`, and
-publishing the view through Studio, REST `/meta` or MCP answers
+publishing the form through Studio, REST `/meta` or MCP answers
 `422 INVALID_METADATA` naming the field's entry.
 
 To collect a file from someone outside the organization, have them register and
@@ -293,37 +296,36 @@ The Console ships a unified `FormPage` renderer at `/_console/f/:slug` (public) 
 
 ## 6. Internal forms (`/_console/forms/:name`)
 
-Sometimes you want the same FormView metadata to power an authed operator flow — "new lead", "new ticket", a queue triage screen. Set the FormView up normally (no `sharing.allowAnonymous`) and navigate to `/_console/forms/<view_name>`:
+Sometimes you want a form to power an authed operator flow — "new lead", "new ticket", a queue triage screen. Declare a `form` item with no `sharing`, and give it a door: a `type: 'form'` action that opens it ([§9](#9-type-form-action--declarative-form-launchers)). A `form` item nothing opens, with no public link and no action targeting it, steers nothing, and `os validate` reports it (`form-consumer-less`).
 
 ```ts
-// hotcrm/src/views/lead.view.ts (internal form variant)
-export default defineView({
-  formViews: {
-    quick_create: {
-      type: 'simple',
-      data: { provider: 'object', object: 'lead' },
-      sections: [
-        {
-          name: 'lead',
-          label: 'Lead',
-          columns: 2,
-          fields: [
-            { field: 'first_name', required: true },
-            { field: 'last_name', required: true },
-            { field: 'email', required: true },
-            { field: 'company' },
-            { field: 'lead_source' },
-          ],
-        },
+// src/forms/lead.form.ts (internal form variant)
+import { defineForm } from '@objectstack/spec';
+
+export const LeadQuickCreateForm = defineForm({
+  name: 'lead.quick_create',
+  object: 'lead',
+  type: 'simple',
+  sections: [
+    {
+      name: 'lead',
+      label: 'Lead',
+      columns: 2,
+      fields: [
+        { field: 'first_name', required: true },
+        { field: 'last_name', required: true },
+        { field: 'email', required: true },
+        { field: 'company' },
+        { field: 'lead_source' },
       ],
     },
-  },
+  ],
 });
 ```
 
-Operators hit `/_console/forms/quick_create`. The renderer:
+The action opens `/_console/forms/lead.quick_create`. The renderer:
 
-- Loads metadata via `GET /api/v1/meta/view/quick_create`
+- Loads metadata via `GET /api/v1/meta/form/lead.quick_create`
 - Pulls the object schema via `GET /api/v1/meta/object/lead`
 - Submits to `POST /api/v1/data/lead` carrying the auth cookie
 
@@ -332,7 +334,7 @@ Permissions are enforced server-side just like every other authed write — no `
 Inside an app the same form opens at `/_console/apps/:appName/forms/:name`, with that app's
 sidebar and branding: a `type: 'form'` action fired from an app route (a record page, an
 object list or a page) opens there, and the app-less `/forms/:name` serves every other
-link, cold deep links included. The form is headed by the view's label or the form's
+link, cold deep links included. The form is headed by its `label` or its
 `title`, else by its object's label (the object's API name only when it has no label). An
 internal form also has **Cancel**, which returns to the page the form was opened from, or,
 on a cold link, to the record being edited, else to the app's home.
@@ -343,39 +345,39 @@ Both modes accept `?prefill_<field_name>=<value>` query params. Use this to seed
 
 ```
 /_console/f/contact-us?prefill_company=Acme&prefill_email=ada@example.com
-/_console/forms/quick_create?prefill_lead_source=event_booth_2026
+/_console/forms/lead.quick_create?prefill_lead_source=event_booth_2026
 ```
 
 The renderer maps each `prefill_<name>` param to the corresponding form field. Values are still subject to validation and (for public mode) the server-side whitelist — prefill is a UX shortcut, not a permissions bypass.
 
 ## 8. `submitBehavior` — what happens after submit
 
-Add a `submitBehavior` discriminated union to a FormView to control the post-submit experience:
+Add a `submitBehavior` discriminated union to a form to control the post-submit experience:
 
 ```ts
-formViews: {
-  web_to_lead: {
-    type: 'simple',
-    sections: [/* … */],
-    sharing: { enabled: true, allowAnonymous: true, publicLink: '/forms/contact-us' },
+defineForm({
+  name: 'lead.web_to_lead',
+  object: 'lead',
+  type: 'simple',
+  sections: [/* … */],
+  sharing: { enabled: true, allowAnonymous: true, publicLink: '/forms/contact-us' },
 
-    // Default: show a thank-you panel
-    submitBehavior: {
-      kind: 'thank-you',
-      title: 'Thanks!',
-      message: 'A specialist will reach out within 24 hours.',
-    },
-
-    // Or: redirect to an in-app path (relative only — see below)
-    // submitBehavior: { kind: 'redirect', url: '/thanks', delayMs: 500 },
-
-    // Or: reset the form for another response (kiosks, batch entry)
-    // submitBehavior: { kind: 'continue' },
-
-    // Or: advance to the next record in a queue (internal mode only)
-    // submitBehavior: { kind: 'next-record' },
+  // Default: show a thank-you panel
+  submitBehavior: {
+    kind: 'thank-you',
+    title: 'Thanks!',
+    message: 'A specialist will reach out within 24 hours.',
   },
-},
+
+  // Or: redirect to an in-app path (relative only — see below)
+  // submitBehavior: { kind: 'redirect', url: '/thanks', delayMs: 500 },
+
+  // Or: reset the form for another response (kiosks, batch entry)
+  // submitBehavior: { kind: 'continue' },
+
+  // Or: advance to the next record in a queue (internal mode only)
+  // submitBehavior: { kind: 'next-record' },
+});
 ```
 
 | `kind` | Renderer behavior |
@@ -429,7 +431,7 @@ An explicit `submitBehavior` overrides the default in either mode, so nothing he
 
 ## 9. `type: 'form'` action — declarative form launchers
 
-App actions can declare `type: 'form'` to open a FormView without resorting to free-form URLs. The `target` is the FormView name; the runtime navigates to `/_console/forms/:name` **inside the console shell** — the operator keeps the sidebar, navigation and breadcrumb, and a successful submit lands on the created record per the mode-aware default above. The full contract is stated on the [Action Protocol page](/docs/protocol/objectui/actions#what-type-form-promises).
+App actions can declare `type: 'form'` to open a `form` item without resorting to free-form URLs. The `target` is the form's name (`OBJECT.KEY`); the runtime navigates to `/_console/forms/:name` **inside the console shell** — the operator keeps the sidebar, navigation and breadcrumb, and a successful submit lands on the created record per the mode-aware default above. The full contract is stated on the [Action Protocol page](/docs/protocol/objectui/actions#what-type-form-promises).
 
 {/* os:check */}
 ```ts
@@ -440,15 +442,15 @@ export default Action.create({
   name: 'new_lead',
   label: 'New Lead',
   type: 'form',
-  target: 'quick_create', // FormView name
+  target: 'lead.quick_create', // the form item's name
 });
 ```
 
-Compared to `{ type: 'url', target: '/_console/forms/quick_create' }`, the `'form'` variant is portable across runtimes — Studio/console/native shells can route it through their own form renderer instead of a raw navigation.
+Compared to `{ type: 'url', target: '/_console/forms/lead.quick_create' }`, the `'form'` variant is portable across runtimes — Studio/console/native shells can route it through their own form renderer instead of a raw navigation.
 
 ## 10. Record detail is driven by semantic roles, not a form binding
 
-There is **no** object-level key that pins a FormView to the record-detail /
+There is **no** object-level key that pins a form to the record-detail /
 edit screen (the once-documented `defaultDetailForm` was never implemented and
 has been removed from `ObjectSchema`). Record-detail rendering is derived from
 the object's **cross-surface semantic roles** (ADR-0085):
@@ -463,7 +465,7 @@ the object's **cross-surface semantic roles** (ADR-0085):
 
 When a record page needs a bespoke layout beyond what the roles derive, assign
 the object a **custom Page schema** — that is the supported per-page
-customization path. FormViews remain the metadata for the two form
+customization path. `form` items are the metadata for the two form
 experiences this guide covers: public collection (`/f/:slug`) and internal
 entry (`/forms/:name`).
 
@@ -522,7 +524,7 @@ moving a line sends only the lines whose position changed.
 
 ## See also
 
-- [`skills/objectstack-ui/SKILL.md`](https://github.com/objectstack-ai/objectstack/tree/main/skills/objectstack-ui) — full FormView schema reference.
+- [`skills/objectstack-ui/SKILL.md`](https://github.com/objectstack-ai/objectstack/tree/main/skills/objectstack-ui) — UI authoring reference.
 - [`skills/objectstack-data/SKILL.md`](https://github.com/objectstack-ai/objectstack/tree/main/skills/objectstack-data) — object, hook + permission-set authoring patterns.
 - [Hook & Action Bodies](/docs/automation/hook-bodies) — what runs in the sandbox vs. the host.
 - [Security](/docs/permissions) — RBAC, profiles, and the `anonymous` execution context.
