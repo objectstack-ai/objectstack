@@ -809,7 +809,10 @@ an exact scan.
   [record scope](#record-scope) and the metadata `filter` (equality per key)
   are one `WHERE`, run in both legs before either ranks.
   `queryPrefix` is put before every query before it is embedded, for a model
-  that embeds questions and passages differently.
+  that embeds questions and passages differently. It runs all three
+  retrieval modes, `hybrid` by default: `vector` or `keyword` leaves the
+  other leg out of the statement and scores a hit `61 / (60 + rank)`, and
+  `keyword` does not embed the question.
   The ranking statement runs in a transaction of its own under
   `SET LOCAL statement_timeout` (`statementTimeoutMs`, else
   `OS_KNOWLEDGE_STATEMENT_TIMEOUT_MS`, else 10000 ms), so the limit holds no
