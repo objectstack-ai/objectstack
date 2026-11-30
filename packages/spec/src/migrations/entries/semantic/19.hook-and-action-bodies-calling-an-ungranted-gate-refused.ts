@@ -32,8 +32,8 @@ export const entry: SemanticMigration = {
     + 'Refused at error as `hook-body-capability-undeclared` or `action-body-capability-undeclared` (422 '
     + 'INVALID_METADATA at the hook and action doors); an action body\'s write without api.write stays '
     + '`action-body-write-capability-undeclared`. A hook written as a handler, or an action written as a target '
-    + 'function, needs no change for the other tokens: its lowered body is not judged for them (the lowered '
-    + 'reading is #38653).',
+    + 'function, needs no change for the other tokens: its lowered body is not judged for them (a later '
+    + 'change carries the lowered reading).',
   reason:
     'The sandbox installs each gated member behind its token and refuses a call the body was not granted with 403 '
     + 'INSUFFICIENT_PRIVILEGES at the call site. Every authoring door accepted such a body (only an action body\'s '
