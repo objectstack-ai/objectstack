@@ -31,6 +31,7 @@ import {
   vectorTable,
   vectorTableDdl,
 } from './sql.js';
+import { searchRefusalOf } from './errors.js';
 
 /** One answer of a query: its rows. */
 export interface PgQueryResult<R = Record<string, unknown>> {
@@ -102,6 +103,14 @@ export interface PgvectorKnowledgeAdapterOptions {
   buildLockIdleMs?: number;
   /** How many passage rows of a replaced generation one DELETE removes. @default 1000 */
   deleteBatchSize?: number;
+  /**
+   * The longest a search's ranking statement may run, in milliseconds:
+   * PostgreSQL's `statement_timeout`, set with `SET LOCAL` in the statement's
+   * own transaction (so it holds behind a transaction-mode pooler and never
+   * outlives the statement). A statement past it is stopped by the server and
+   * the search refused `TIMEOUT` (504). @default 10000
+   */
+  statementTimeoutMs?: number;
   /** Where the adapter reports what it cannot hand to a caller: an old generation it could not delete. */
   logger?: { warn?(message: string): void };
 }
@@ -126,7 +135,7 @@ export const RRF_K = 60;
 
 /**
  * The retrieval modes this adapter runs, and its default (ADR-0161, the dated
- * note on retrieval modes): all three, `hybrid` when a source declares none.
+ * note of 2026-11-30 under K8): all three, `hybrid` when a source declares none.
  * A report, not configuration; the default does not move with what the
  * database offers.
  */
@@ -134,6 +143,9 @@ export const RETRIEVAL = Object.freeze({
   modes: Object.freeze(['vector', 'keyword', 'hybrid'] as const),
   default: 'hybrid' as const,
 });
+
+/** The default of {@link PgvectorKnowledgeAdapterOptions.statementTimeoutMs}, in milliseconds. */
+export const DEFAULT_STATEMENT_TIMEOUT_MS = 10_000;
 
 /** A generation row: one complete index of one source under one fingerprint. */
 interface GenerationRow {
@@ -305,6 +317,7 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
   private readonly queryPrefix: string;
   private readonly buildLockIdleMs: number;
   private readonly deleteBatchSize: number;
+  private readonly statementTimeoutMs: number;
   private readonly logger?: { warn?(message: string): void };
   private readiness?: Readiness;
   /** Widths whose passage table this adapter has created or found. */
@@ -337,6 +350,12 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
     this.deleteBatchSize = opts.deleteBatchSize ?? 1000;
     if (!Number.isInteger(this.deleteBatchSize) || this.deleteBatchSize < 1) {
       throw new RangeError(`knowledge-pgvector: deleteBatchSize must be a positive integer, got ${String(opts.deleteBatchSize)}`);
+    }
+    this.statementTimeoutMs = opts.statementTimeoutMs ?? DEFAULT_STATEMENT_TIMEOUT_MS;
+    if (!Number.isSafeInteger(this.statementTimeoutMs) || this.statementTimeoutMs < 1) {
+      throw new RangeError(
+        `knowledge-pgvector: statementTimeoutMs must be a positive integer, got ${String(opts.statementTimeoutMs)}`,
+      );
     }
     this.logger = opts.logger;
   }
@@ -555,6 +574,18 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
     if (opts.organizationIds !== undefined && opts.organizationIds.length === 0) return [];
     // A record scope with no term that has ids ranks nothing (ADR-0161 K8, item 17).
     if (opts.scope !== undefined && !opts.scope.some((term) => term.ids.length > 0)) return [];
+    try {
+      return await this.searchAttempts(query, opts);
+    } catch (err) {
+      // A failure of the database is a coded refusal, never an empty answer
+      // (see `errors.ts`): the knowledge service skips a source whose search
+      // throws an uncoded error, and its caller would read "nothing matches".
+      throw searchRefusalOf(err, opts.source.name, { statementTimeoutMs: this.statementTimeoutMs });
+    }
+  }
+
+  /** {@link search}'s attempts: again while a completed build switches the source's index under it. */
+  private async searchAttempts(query: string, opts: AdapterSearchOptions): Promise<KnowledgeHit[]> {
     for (let attempt = 1; ; attempt++) {
       const hits = await this.searchAttempt(query, opts);
       if (hits !== undefined) return hits;
@@ -577,7 +608,7 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
    * passages are being deleted).
    */
   private async searchAttempt(query: string, opts: AdapterSearchOptions): Promise<KnowledgeHit[] | undefined> {
-    const pool = this.requirePool();
+    this.requirePool();
     const readiness = await this.ready();
     // The embedder first: without one the service's fingerprint carries no
     // model or width, and comparing it would refuse a healthy index as one to
@@ -599,8 +630,8 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
     const topK = Math.max(0, Math.floor(opts.topK));
     if (topK === 0) return [];
 
-    // The legs the search's mode runs (ADR-0161, the dated note on retrieval
-    // modes); the service hands only a mode this adapter lists.
+    // The legs the search's mode runs (ADR-0161, the dated note of 2026-11-30
+    // under K8); the service hands only a mode this adapter lists.
     const mode = opts.retrieval?.mode ?? RETRIEVAL.default;
     // The query is embedded before a connection is taken — never under
     // `keyword`, which makes no query vector.
@@ -727,7 +758,7 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
       );
       legs.push('SELECT chunk_id, NULL::bigint AS vpos, pos AS kpos FROM kw');
     }
-    const result = await pool.query<{
+    const result = await this.searchStatement<{
       chunk_id: string;
       document_id: string;
       source_record_id: string | null;
@@ -1375,6 +1406,20 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
       // A session that is gone has let go of its lock already.
       held.client.release(err instanceof Error ? err : true);
     }
+  }
+
+  /**
+   * A search's ranking statement, under the store's time limit: in a
+   * transaction of its own, `SET LOCAL statement_timeout` first, so the limit
+   * lasts exactly as long as the statement and depends on no session state (it
+   * holds behind a transaction-mode pooler). The server stops a statement past
+   * it with SQLSTATE `57014`, which {@link search} answers as `TIMEOUT`.
+   */
+  private async searchStatement<R>(text: string, params: unknown[]): Promise<PgQueryResult<R>> {
+    return this.inTransaction(async (client) => {
+      await client.query(`SET LOCAL statement_timeout = ${this.statementTimeoutMs}`);
+      return client.query<R>(text, params);
+    });
   }
 
   /** Run `work` in one transaction: committed when it resolves, rolled back when it throws. */

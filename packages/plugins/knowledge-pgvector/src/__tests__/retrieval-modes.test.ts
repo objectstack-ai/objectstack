@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * The retrieval modes (ADR-0161, the dated note on retrieval modes), without
+ * The retrieval modes (ADR-0161, the dated note of 2026-11-30 under K8), without
  * a database: the capability report, the legs each mode writes into the
  * ranking statement, that `keyword` never calls the embedder, and the
  * fusion's scores — `hybrid` bit-identical to the fusion before modes
