@@ -309,6 +309,8 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
   private readonly keyed = new Set<number>();
   /** Widths whose passage table's metadata index this adapter has found or created. */
   private readonly metadataIndexed = new Set<number>();
+  /** Widths whose passage table's metadata index this adapter could not create: searched by a scan, warned once. */
+  private readonly metadataUnindexed = new Set<number>();
   /** The builder locks this adapter holds, by source id. */
   private readonly builders = new Map<string, BuilderLock>();
   /**
@@ -1101,9 +1103,15 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
    * that has it is never locked for the statement. Making it holds the table's
    * writes, not its reads, for as long as the build takes. Two processes making
    * it at once: the one that loses finds it made.
+   *
+   * An index this adapter cannot create (a role without the right to) does not
+   * refuse the search: the index only makes a scoped search fast, and the
+   * statement holds the same exact match without it, so the search answers
+   * what it answered before the index existed, by a scan of the generation.
+   * Said once, with the statement to run, and not tried again by this adapter.
    */
   private async ensureMetadataIndex(dimensions: number): Promise<void> {
-    if (this.metadataIndexed.has(dimensions)) return;
+    if (this.metadataIndexed.has(dimensions) || this.metadataUnindexed.has(dimensions)) return;
     const pool = this.requirePool();
     const name = qualified(this.schema, metadataIndexName(dimensions));
     const present = async (): Promise<boolean> =>
@@ -1114,11 +1122,13 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
         await pool.query(statement);
       } catch (err) {
         if (!(await present().catch(() => false))) {
-          throw notReady(
-            `the metadata index of its ${dimensions}-wide passage table could not be created`,
-            `Creating ${metadataIndexName(dimensions)} failed (${errorText(err)}).`,
-            [`${statement};`],
+          this.metadataUnindexed.add(dimensions);
+          this.logger?.warn?.(
+            `knowledge-pgvector: the metadata index of the ${dimensions}-wide passage table could not be created ` +
+              `(${errorText(err)}); searches narrowed by a metadata scope term still answer, by a scan of every ` +
+              `passage of the source, and stay slow until a database owner runs: ${statement};`,
           );
+          return;
         }
       }
     }

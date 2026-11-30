@@ -7,7 +7,8 @@
  * values that index serves, ANDed with the exact match it always had, in every
  * place the search's WHERE is read (the vector leg, the keyword leg's
  * candidates and its passage count), and a table made before the index gets it
- * at its first such search. The results a stored value of each kind gets are
+ * at its first such search — or, when it cannot be made, is searched by a scan
+ * with one warning. The results a stored value of each kind gets are
  * pinned on a live PostgreSQL (`scope-containment-38747.live-postgres.test.ts`).
  */
 
@@ -187,14 +188,20 @@ describe('knowledge-pgvector metadata index on a table made before it', () => {
     expect(creates(s)).toHaveLength(0);
   });
 
-  it('refuses the search SERVICE_UNAVAILABLE (503) with the statement to run when it cannot be made', async () => {
+  it('when it cannot be made, the search still ranks, warns once with the statement to run, and never tries again', async () => {
     const s = store({ present: false, createFails: true });
-    const err = await search(s, [{ kind: 'metadata', field: 'unit', ids: ['u1'] }]).then(
-      () => undefined,
-      (e: unknown) => e as { code?: string; status?: number; message: string; remedy?: string },
-    );
-    expect(err).toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
-    expect(err?.remedy).toContain(`${INDEX_DDL};`);
-    expect(s.ranked).toHaveLength(0);
+    const warnings: string[] = [];
+    const adapter = new PgvectorKnowledgeAdapter({ pool: s.pool, embedder: new FakeEmbedder(), logger: { warn: (m) => warnings.push(m) } });
+    const scope: AdapterScopeTerm[] = [{ kind: 'metadata', field: 'unit', ids: ['u1'] }];
+    await expect(adapter.search('granite', { source, topK: 5, scope })).resolves.toEqual([]);
+    await expect(adapter.search('quarry', { source, topK: 5, scope })).resolves.toEqual([]);
+    // Both searches ranked, with the same statement as an indexed table gets.
+    expect(s.ranked).toHaveLength(2);
+    for (const { text } of s.ranked) expect(text).toContain(`(metadata @> ANY($5::jsonb[]) AND ${exactMatch(4, 3)})`);
+    // One attempt, one warning naming the statement; the second search neither looks nor tries.
+    expect(creates(s)).toHaveLength(1);
+    expect(lookups(s)).toBe(2);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain(`${INDEX_DDL};`);
   });
 });

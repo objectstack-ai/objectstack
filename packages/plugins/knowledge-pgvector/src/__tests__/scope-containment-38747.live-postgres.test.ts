@@ -12,7 +12,9 @@
  *   names (`String(v)` is an id);
  * - the vector leg's plan reads the passages in scope through the index, not
  *   by a sequential scan of the generation;
- * - a passage table made before the index gets it at its first such search.
+ * - a passage table made before the index gets it at its first such search;
+ * - a database that refuses to make it still answers the scoped search, with
+ *   the indexed top 5, by a scan, and the store warns once.
  */
 
 import { afterAll, describe, expect, it } from 'vitest';
@@ -219,6 +221,64 @@ describe.skipIf(!PG_URL)('knowledge-pgvector metadata scope on a LIVE PostgreSQL
       .join('\n');
     expect(plan).toMatch(/Bitmap Index Scan on knowledge_vec_d384_metadata/);
     expect(plan).not.toMatch(/Seq Scan on knowledge_vec_d384\b/);
+  });
+
+  it('a database that refuses the metadata index: the scoped search answers the indexed top 5 by a scan, with one warning', async () => {
+    const units = ['u1', 'u2', 7, ['u1', 'u3'], 'u4'];
+    const schema = store.schema();
+    const adapter = store.adapter({ schema });
+    // Passages that differ in how near they are to the query, so the top 5 is an order, not a tie.
+    await adapter.upsert(
+      Array.from({ length: 40 }, (_, i) => {
+        const id = `${source.name}:p${i}`;
+        const content = `granite ${'quarry '.repeat(i % 7)}basalt ${'slate '.repeat(i % 3)}${i}`;
+        return {
+          id,
+          sourceId: source.name,
+          sourceRecordId: `p${i}`,
+          content,
+          metadata: { unit: units[i % units.length] },
+          chunks: [{ id: `${id}#0`, documentId: id, index: 0, content }],
+        };
+      }),
+      ctx,
+    );
+    const scope = [{ kind: 'metadata' as const, field: 'unit', ids: ['u1', '7'] }];
+    const top = async (a: PgvectorKnowledgeAdapter, query: string) =>
+      (await a.search(query, { source, topK: 5, scope })).map((h) => [h.sourceRecordId, h.score]);
+    const indexed = { granite: await top(adapter, 'granite'), quarry: await top(adapter, 'quarry granite') };
+    expect(indexed.granite).toHaveLength(5);
+
+    const index = `"${schema}"."${TABLE}_metadata"`;
+    await store.pool().query(`DROP INDEX ${index}`);
+    // A new process whose role may not create it: the database refuses the statement.
+    const inner = poolFromPg(store.pool());
+    let attempts = 0;
+    const refusing: PgPoolLike = {
+      ...inner,
+      query: async (text, values) => {
+        if (text.startsWith('CREATE INDEX') && text.includes(`${TABLE}_metadata"`)) {
+          attempts += 1;
+          throw Object.assign(new Error(`must be owner of table ${TABLE}`), { code: '42501' });
+        }
+        return inner.query(text, values);
+      },
+    };
+    const warnings: string[] = [];
+    const second = new PgvectorKnowledgeAdapter({
+      id: 'under_test',
+      pool: refusing,
+      schema,
+      embedder: new FakeEmbedder(),
+      logger: { warn: (m) => warnings.push(m) },
+    });
+    expect(await top(second, 'granite')).toEqual(indexed.granite);
+    expect(await top(second, 'quarry granite')).toEqual(indexed.quarry);
+    expect(attempts).toBe(1);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain(`CREATE INDEX IF NOT EXISTS "${TABLE}_metadata" ON "${schema}"."${TABLE}" USING gin (metadata jsonb_path_ops);`);
+    expect((await store.pool().query<{ present: string | null }>('SELECT to_regclass($1) AS present', [index])).rows[0].present).toBeNull();
+    await second.close();
   });
 
   it('a passage table made before the metadata index gets it at its first scoped search, which answers as before', async () => {
