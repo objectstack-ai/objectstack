@@ -89,6 +89,7 @@ import type { OperationContext, ReferentialClearOption, StoredExpressionServing 
 import { REFERENTIAL_CLEAR_OPTION } from './engine-top-level.js';
 import { ObjectQLStatics as ObjectQL } from './engine.js';
 import type { ObjectQL as ObjectQLClass } from './engine.js';
+import { attachRuleMessageRendering } from './engine-rule-message-rendering.js';
 
 /**
  * [#34746] The columns the platform stamps on every update, and nothing a
@@ -1251,6 +1252,8 @@ export class UpdateFacet {
            const mediaValueShapeStrict = await this.mediaValueShapeStrictFor(updateSchema);
            const valueShapeStrict = await this.valueShapeStrictFor(updateSchema);
            const updateMsgCtx = this.validationMessageContext(object, opCtx.context);
+           // [#37909] See the insert path: what a rule message's holes may show.
+           await attachRuleMessageRendering(updateMsgCtx, this.facade, this.logger, object, updateSchema, opCtx.context);
            // [#4769] See the insert path — an update admits values on the same
            // terms, so it owes the same counterexample.
            const onAdmittedValueShapeViolation = this.admittedViolationSink(object);

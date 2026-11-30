@@ -257,6 +257,7 @@ import {
   type FieldValidationError,
   type ValidationMessageContext,
 } from './record-validator.js';
+import { renderRuleMessage, type RuleMessageValues } from './rule-message-render.js';
 // Shared with the declarative hook-condition gate (#4770) so the two surfaces
 // that evaluate CEL against "the record" cannot drift apart on what that record
 // contains — see the module's own doc comment.
@@ -4078,10 +4079,17 @@ export function emitValidationAdvisories(
  * built-in MESSAGES only. What #14253 added was a key shape for an
  * author-written rule, not a channel to resolve one.
  *
- * The authored message is handed over verbatim on a miss and the translation is
- * handed over verbatim on a hit: no `{{…}}` interpolation, because an authored
- * message has no parameter contract and never had one. Only the language
- * changes.
+ * ## The message is a template — #37909, ruling P3
+ *
+ * The sentence it picks is then FILLED: a `{{ record.FIELD }}` /
+ * `{{ previous.FIELD }}` hole shows the judged record's value
+ * (`renderRuleMessage`, `rule-message-render.ts`, which says which holes may
+ * show a value and which render empty). Translation first (parameter 7): the
+ * translated template is picked and filled; if it does not render, the
+ * authored template is filled instead and `messages.rendering.warn` names the
+ * translation. An authored message that does not render (one stored before the
+ * doors judged it) is shown as written, as every message was before. A message
+ * carrying no `{{` is returned as written, translated or not.
  *
  * `rule.name` is the address — including a nested `conditional` branch's own
  * name, since the branch is the rule whose message the caller sees.
@@ -4106,19 +4114,51 @@ export function emitValidationAdvisories(
 function authoredRuleMessage(
   rule: Pick<BaseRule, 'name' | 'message'>,
   messages: ValidationMessageContext | undefined,
+  values: RuleMessageValues,
 ): string {
-  if (messages?.objectName && messages.locale && typeof rule.name === 'string' && rule.name.length > 0) {
-    if (scalarOverridesPackagedBase(messages.packagedRule?.(rule.name), 'message', rule.message)) {
-      return rule.message;
-    }
-    const doc = translatedLabels(
-      { name: messages.objectName, validations: [{ name: rule.name, message: rule.message }] },
-      messages,
+  const translated = translatedRuleMessage(rule, messages);
+  if (translated !== undefined && translated !== rule.message) {
+    const filled = renderRuleMessage(translated, values, messages?.rendering, messages?.locale);
+    if (filled.ok) return filled.text;
+    messages?.rendering?.warn?.(
+      `the ${messages.locale ?? '?'} translation of validation rule '${rule.name}' on object `
+      + `'${messages.objectName ?? '?'}' (objects.${messages.objectName ?? '?'}._validations.${rule.name}.message) `
+      + `does not render (${filled.reason}): the authored message is shown instead.`,
     );
-    const translated: unknown = doc.validations[0]?.message;
-    if (typeof translated === 'string' && translated.length > 0) return translated;
   }
+  const authored = renderRuleMessage(rule.message, values, messages?.rendering, messages?.locale);
+  if (authored.ok) return authored.text;
+  messages?.rendering?.warn?.(
+    `the message of validation rule '${rule.name}' on object '${messages?.objectName ?? '?'}' does not render `
+    + `(${authored.reason}): it is shown as written. Run \`objectstack validate\`, which names the hole to fix.`,
+  );
   return rule.message;
+}
+
+/**
+ * The translation of a rule's message a refusal picks, or `undefined` when it
+ * shows the authored text: no object name or locale, a tenant's rewrite of
+ * the packaged rule (ADR-0029 D9.2a), or no translation.
+ */
+function translatedRuleMessage(
+  rule: Pick<BaseRule, 'name' | 'message'>,
+  messages: ValidationMessageContext | undefined,
+): string | undefined {
+  if (!messages?.objectName || !messages.locale || typeof rule.name !== 'string' || rule.name.length === 0) {
+    return undefined;
+  }
+  if (scalarOverridesPackagedBase(messages.packagedRule?.(rule.name), 'message', rule.message)) return undefined;
+  const doc = translatedLabels(
+    { name: messages.objectName, validations: [{ name: rule.name, message: rule.message }] },
+    messages,
+  );
+  const translated: unknown = doc.validations[0]?.message;
+  return typeof translated === 'string' && translated.length > 0 ? translated : undefined;
+}
+
+/** [#37909] The values a rule message's holes read in `ctx`: the merged record, and `previous` as bound. */
+function ruleMessageValues(ctx: Pick<RuleContext, 'merged' | 'previous'>): RuleMessageValues {
+  return { record: ctx.merged, previous: ctx.previous };
 }
 
 /**
@@ -4134,11 +4174,11 @@ function evaluateRule(rule: BaseRule, ctx: RuleContext): FieldValidationError | 
       return checkStateMachine(rule as StateMachineRule, ctx.mode, ctx.data, ctx.previous, ctx);
     case 'script':
     case 'cross_field':
-      return checkPredicate(rule as PredicateRule, ctx.merged, ctx.previous, failClosedLogger(ctx), ctx.messages, ctx.related, ctx.fields);
+      return checkPredicate(rule as PredicateRule, ctx.merged, ctx.previous, failClosedLogger(ctx), ctx.messages, ctx.related, ctx.fields, ruleMessageValues(ctx));
     case 'format':
-      return checkFormat(rule as FormatRule, ctx.data, ctx.logger, ctx.messages);
+      return checkFormat(rule as FormatRule, ctx.data, ctx.logger, ctx.messages, ruleMessageValues(ctx));
     case 'json_schema':
-      return checkJsonSchema(rule as JsonSchemaRule, ctx.data, ctx.logger, ctx.messages);
+      return checkJsonSchema(rule as JsonSchemaRule, ctx.data, ctx.logger, ctx.messages, ruleMessageValues(ctx));
     case 'conditional':
       return checkConditional(rule as ConditionalRule, ctx);
     default:
@@ -4168,7 +4208,7 @@ function checkStateMachine(
   mode: Mode,
   data: Record<string, unknown>,
   previous: PreviousBinding,
-  ctx?: Pick<RuleContext, 'fields' | 'messages'>,
+  ctx?: Pick<RuleContext, 'fields' | 'messages' | 'merged'>,
 ): FieldValidationError | null {
   // An author-written `rule.message` wins over the built-in fallback, and is
   // itself resolved against `objects.<o>._validations.<rule>.message` before it
@@ -4187,7 +4227,7 @@ function checkStateMachine(
       return {
         field: rule.field,
         code,
-        message: authoredRuleMessage(rule, ctx?.messages),
+        message: authoredRuleMessage(rule, ctx?.messages, { record: ctx?.merged ?? data, previous }),
         label: resolveFieldLabel(rule.field, def, ctx?.messages),
         // An authored message replaces the built-in WORDING — not the
         // machine-readable facts beside it. `constraint` and `value` are
@@ -4958,6 +4998,10 @@ function checkPredicate(
   messages?: ValidationMessageContext,
   related?: RelatedRecordBinding,
   fields?: Record<string, ConditionalFieldDef>,
+  // [#37909] The values the message's holes read: the merged record as judged
+  // BEFORE any related row is hydrated into a reference field below, so a
+  // `{{ record.account }}` hole shows the stored id, never the related row.
+  values: RuleMessageValues = { record, previous },
 ): FieldValidationError | null {
   const expr = toExpression(rule.condition);
   const field = rule.fields?.[0] ?? '_record';
@@ -4997,7 +5041,7 @@ function checkPredicate(
     return {
       field,
       code: 'rule_violation',
-      message: authoredRuleMessage(rule, messages),
+      message: authoredRuleMessage(rule, messages, values),
     };
   }
   return null;
@@ -5025,7 +5069,8 @@ function checkFormat(
   rule: FormatRule,
   data: Record<string, unknown>,
   logger: EvaluateRulesOptions['logger'],
-  messages?: ValidationMessageContext,
+  messages: ValidationMessageContext | undefined,
+  values: RuleMessageValues,
 ): FieldValidationError | null {
   if (!(rule.field in data)) return null;
   const value = data[rule.field];
@@ -5040,11 +5085,11 @@ function checkFormat(
       logger?.warn?.(`Validation rule '${rule.name}' has an invalid regex — skipped`);
       return null;
     }
-    if (!re.test(str)) return formatViolation(rule, messages);
+    if (!re.test(str)) return formatViolation(rule, messages, values);
   }
 
   if (rule.format && !matchesNamedFormat(rule.format, str)) {
-    return formatViolation(rule, messages);
+    return formatViolation(rule, messages, values);
   }
   return null;
 }
@@ -5077,8 +5122,9 @@ function matchesNamedFormat(format: FormatRule['format'], str: string): boolean 
 function formatViolation(
   rule: FormatRule,
   messages: ValidationMessageContext | undefined,
+  values: RuleMessageValues,
 ): FieldValidationError {
-  return { field: rule.field, code: 'invalid_format', message: authoredRuleMessage(rule, messages) };
+  return { field: rule.field, code: 'invalid_format', message: authoredRuleMessage(rule, messages, values) };
 }
 
 /**
@@ -5092,7 +5138,8 @@ function checkJsonSchema(
   rule: JsonSchemaRule,
   data: Record<string, unknown>,
   logger: EvaluateRulesOptions['logger'],
-  messages?: ValidationMessageContext,
+  messages: ValidationMessageContext | undefined,
+  values: RuleMessageValues,
 ): FieldValidationError | null {
   if (!(rule.field in data)) return null;
   let value = data[rule.field];
@@ -5102,7 +5149,7 @@ function checkJsonSchema(
     try {
       value = JSON.parse(value);
     } catch {
-      return { field: rule.field, code: 'invalid_json', message: authoredRuleMessage(rule, messages) };
+      return { field: rule.field, code: 'invalid_json', message: authoredRuleMessage(rule, messages, values) };
     }
   }
 
@@ -5121,7 +5168,7 @@ function checkJsonSchema(
   }
 
   if (!validate(value)) {
-    return { field: rule.field, code: 'json_schema_violation', message: authoredRuleMessage(rule, messages) };
+    return { field: rule.field, code: 'json_schema_violation', message: authoredRuleMessage(rule, messages, values) };
   }
   return null;
 }
