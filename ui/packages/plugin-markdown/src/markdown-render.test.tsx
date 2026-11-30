@@ -162,3 +162,38 @@ describe('bold next to CJK full-width punctuation', () => {
     expect(table).toContain('<strong>解决耗时（小时）</strong>');
   });
 });
+
+describe('wide GFM tables scroll inside their own box (objectstack#38702)', () => {
+  const WIDE_TABLE = [
+    '| No. | Indicator | Weight | Content | Basis | Score | Method | Assessed by | Result | Notes | 备注（扣、奖分情况说明） |',
+    '|---|---|---|---|---|---|---|---|---|---|---|',
+    '| 1 | 营业收入 | 10% | 考核内容 | 考核界定依据 | 10 | 考核办法 | 评定部门 | | | |',
+  ].join('\n');
+
+  function parse(md: string): HTMLElement {
+    const doc = new DOMParser().parseFromString(render(md), 'text/html');
+    return doc.querySelector<HTMLElement>('[data-slot="markdown"]')!;
+  }
+
+  it('wraps every table in a width-bounded horizontal scroll box with a cell minimum width', () => {
+    const root = parse(`intro\n\n${WIDE_TABLE}\n\nmiddle\n\n${WIDE_TABLE}\n`);
+    const tables = root.querySelectorAll('table');
+    expect(tables).toHaveLength(2);
+    for (const table of tables) {
+      const box = table.parentElement!;
+      expect(box.hasAttribute('data-markdown-table-scroll')).toBe(true);
+      expect(box.parentElement).toBe(root);
+      const tokens = box.className.split(/\s+/);
+      expect(tokens).toEqual(
+        expect.arrayContaining(['max-w-full', 'overflow-x-auto', '[&_th]:min-w-[6em]', '[&_td]:min-w-[6em]']),
+      );
+      expect(table.querySelectorAll('thead th')).toHaveLength(11);
+    }
+  });
+
+  it('CONTROL — a document with no table draws no scroll box', () => {
+    const root = parse('just a paragraph\n');
+    expect(root.querySelector('[data-markdown-table-scroll]')).toBeNull();
+  });
+});
+
