@@ -10,7 +10,7 @@ description: One flat, grouped field set gives both the create form and the edit
 
 ## Recommended solution
 
-**Author one field set on the object. Group it with `fieldGroups`, and mark the fields a create should not ask for with `showOnCreate: false`.** The Console's create and edit forms both come from that one set. They do not load an internal form view (`form`, `formViews.default` or `formViews.create`); an app that still declares one installs and runs, the form changes nothing on create or edit, and `os validate` reports it as `form-view-internal-not-loaded`. A default or create form that a form action opens by name (its `target` is the form's served name, written out) still loads where that action opens it, and is not reported.
+**Author one field set on the object. Group it with `fieldGroups`, and mark the fields a create should not ask for with `showOnCreate: false`.** The Console's create and edit forms both come from that one set. They load no `form` item: a form is served only where a form action or a public link names it, so there is no create or edit form to author. An app that still declares an internal form inside its view container installs and runs, that form changes nothing on create or edit, and `os validate` reports it as `form-view-internal-not-loaded`.
 
 ### 1. Put the intent on the fields
 
@@ -128,7 +128,7 @@ active object is already known and `params` can be omitted.
 ## Anti-patterns
 
 - **Two full hand-authored field lists** (`contact_create_form` + `contact_edit_form`). Guaranteed drift; the create form silently misses new required fields.
-- **Writing `form` or `formViews.create` to shape create or edit.** Neither is loaded; group the fields and use `showOnCreate` instead.
+- **Writing a form to shape create or edit.** No form is loaded there; group the fields and use `showOnCreate` instead.
 - **Restating field type / validation / options on a form.** Data semantics live on the object only.
 
 ## See also

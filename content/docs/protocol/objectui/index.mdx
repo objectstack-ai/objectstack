@@ -232,19 +232,20 @@ actions:
 
 {/* os:check */}
 ```typescript
-import { defineView } from '@objectstack/spec/ui';
+import { defineForm } from '@objectstack/spec/ui';
 
-defineView({
-  form: {
-    type: 'tabbed', // or 'simple' | 'wizard' — the layout; where it opens is the caller's choice
-    data: { provider: 'object', object: 'project' },
-    // In tabbed forms each section renders as its own tab.
-    sections: [
-      { name: 'basic_info', label: 'Basic Info', columns: 2, fields: ['name', 'status'] },
-      { name: 'dates', label: 'Dates', columns: 2, fields: ['start_date', 'end_date'] },
-      { name: 'team', label: 'Team', fields: ['manager', 'team_lead'] }
-    ]
-  }
+// A form is its own item (the stack's `forms:`), named `<object>.<key>`;
+// a view container holds lists only.
+defineForm({
+  name: 'project.overview',
+  object: 'project',
+  type: 'tabbed', // or 'simple' | 'wizard' — the layout; where it opens is the caller's choice
+  // In tabbed forms each section renders as its own tab.
+  sections: [
+    { name: 'basic_info', label: 'Basic Info', columns: 2, fields: ['name', 'status'] },
+    { name: 'dates', label: 'Dates', columns: 2, fields: ['start_date', 'end_date'] },
+    { name: 'team', label: 'Team', fields: ['manager', 'team_lead'] }
+  ]
 });
 ```
 

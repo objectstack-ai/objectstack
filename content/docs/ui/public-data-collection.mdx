@@ -10,28 +10,36 @@ description: Collect web-to-lead, contact and intake submissions from anonymous 
 
 ## Recommended solution
 
-**Declare a public form view; the submit route derives a narrow authorization from that declaration.** No `guest` profile, no broad grant — and it works even under secure-by-default auth (ADR-0056 Option A).
+**Declare a public form; the submit route derives a narrow authorization from that declaration.** No `guest` profile, no broad grant — and it works even under secure-by-default auth (ADR-0056 Option A).
 
-### 1. Mark a form view public
+### 1. Declare a public form
+
+A form is a `form` item of its own, built with `defineForm` and listed in the stack's `forms:` (a view container holds lists only). Its `name` is `<object>.<key>`, and its `sharing` block makes it public:
 
 ```ts
-formViews: {
-  contact: {
-    type: 'simple',
-    data: { provider: 'object', object: 'showcase_inquiry' },
-    sections: [
-      { name: 'about_you', label: 'Tell us about yourself', columns: 1, fields: [
-        { field: 'name', required: true },
-        { field: 'email', required: true },
-        { field: 'company' },
-        { field: 'message', required: true },
-      ]},
-    ],
-    sharing: { enabled: true, allowAnonymous: true, publicLink: '/forms/contact-us' },
-    submitBehavior: { kind: 'thank-you', title: 'Thanks!', message: 'We will be in touch.' },
-  },
-}
+import { defineForm } from '@objectstack/spec';
+
+export const InquiryContactForm = defineForm({
+  name: 'showcase_inquiry.contact',
+  object: 'showcase_inquiry',
+  type: 'simple',
+  sections: [
+    { name: 'about_you', label: 'Tell us about yourself', columns: 1, fields: [
+      { field: 'name', required: true },
+      { field: 'email', required: true },
+      { field: 'company' },
+      { field: 'message', required: true },
+    ]},
+  ],
+  sharing: { enabled: true, allowAnonymous: true, publicLink: '/forms/contact-us' },
+  submitBehavior: { kind: 'thank-you', title: 'Thanks!', message: 'We will be in touch.' },
+});
+
+// objectstack.config.ts
+// defineStack({ ..., forms: [InquiryContactForm] })
 ```
+
+One public address serves one form: two forms that declare the same `publicLink` are refused.
 
 The `submitBehavior` above sets the **copy**, not the behavior: `thank-you` is already the default on the public path, because an anonymous submitter may not read the record back. The internal path defaults the other way — a `type: 'form'` action lands the operator on the record it just created — so do not carry a public form's confirmation panel over to an internal one by habit. See [`submitBehavior` is mode-aware](/docs/ui/forms#the-default-is-mode-aware).
 
@@ -66,26 +74,26 @@ Set `sharingModel: 'private'` on the object so submissions are staff-scoped afte
 
 To stop taking submissions, keep the form's `publicLink` and set a switch to `false`: `enabled: false` or `allowAnonymous: false`. Both anonymous endpoints then answer `404 FORM_NOT_FOUND`, and nothing is created.
 
-A withdrawal is a kill switch across metadata layers. The anonymous endpoints read the form view layered: the Default Organization's legacy copy of the view, if one exists, is preferred for the form's body, while a withdrawal in either layer closes the form, fail-closed. An organization copy is a legacy row stored before [ADR-0131](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0131-total-organization-ownership-no-null-organization-id.md) D6. No write can edit it now: every organization-scoped save or publish is refused with `403 NOT_OVERRIDABLE`. Its withdrawal still closes the form. The environment-wide definition is the one switch an author edits. An environment-wide withdrawal closes the form even beneath an open legacy copy. To publish the form again, save it environment-wide with both switches on; a form a legacy copy withdraws stays closed. The promotion ceremony (ADR-0131 C7) carries the legacy layer to the environment layer.
+A withdrawal is a kill switch across metadata layers. The anonymous endpoints read the form layered: the Default Organization's legacy copy of the view, if one exists, is preferred for the form's body, while a withdrawal in either layer closes the form, fail-closed. An organization copy is a legacy row stored before [ADR-0131](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0131-total-organization-ownership-no-null-organization-id.md) D6. No write can edit it now: every organization-scoped save or publish is refused with `403 NOT_OVERRIDABLE`. Its withdrawal still closes the form. The environment-wide definition is the one switch an author edits. An environment-wide withdrawal closes the form even beneath an open legacy copy. To publish the form again, save it environment-wide with both switches on; a form a legacy copy withdraws stays closed. The promotion ceremony (ADR-0131 C7) carries the legacy layer to the environment layer.
 
-**What counts as a withdrawal.** Only an explicit `false` withdraws, on a sharing that keeps its `publicLink`. A switch that is simply absent is not a withdrawal. Removing the `sharing` block, clearing the `publicLink`, or deleting the view at one layer does not withdraw the form at the other layers.
+**What counts as a withdrawal.** Only an explicit `false` withdraws, on a sharing that keeps its `publicLink`. A switch that is simply absent is not a withdrawal. Removing the `sharing` block, clearing the `publicLink`, or deleting the form at one layer does not withdraw the form at the other layers.
 
-**Which form a withdrawal closes.** The anonymous endpoints judge each form by the name of the view item they serve. Beneath the Default Organization's legacy copy they read the environment-wide view list, and a form is closed when the environment-wide item of the same name explicitly withdraws a form in the same place (`form`, the same `formViews` entry, or the view's own `config`) or under the same public link. A different view is a different form: a different view that uses the same public link (for example, another app's "contact us" form) neither closes this one nor is closed by it.
+**Which form a withdrawal closes.** The anonymous endpoints judge each form by its served name (`showcase_inquiry.contact`). A form is closed when a definition of the same name explicitly withdraws it, in the environment-wide definition or in a package, whatever public link either side declares. A form under another name is a different form, and its withdrawal closes nothing else.
 
 **Forms a package ships.** A package's form is part of the environment-wide definition, not a separate layer beneath it. A definition parsed by the stack schema (strict `defineStack`, the default) gets the schema's default `enabled: false`, so a shipped form that keeps its link without setting `enabled: true` counts as withdrawn. A definition loaded without that parse (`defineStack(..., { strict: false })` or a hand-built manifest) is judged as written: a switch it leaves out is absent, which is not a withdrawal, so set `enabled: false` explicitly to ship a form closed. The environment-wide definition is the administrator's switch: an environment-wide save may open a form that the package ships closed.
 
-**Known limit: packages and names.** A withdrawal of a view name closes that name in every package. When two packages each ship a view of the same name, one package's withdrawal also closes the other package's form of that name, so this may close more than was meant.
+**Known limit: packages and names.** A withdrawal of a form name closes that name in every package. When two packages each ship a form of the same name, one package's withdrawal also closes the other package's form of that name, so this may close more than was meant.
 
 **Known limit: legacy copies.** The endpoints match a legacy copy's form against the environment-wide definition by place and link. If a legacy copy keeps its form open under a different place and link than the environment-wide definition, an environment-wide withdrawal does not close it, and no write can edit the legacy copy, until the promotion ceremony carries it to the environment layer.
 
 ## Why
 
-Authorization is **derived from the declaration**, not configured separately — so the grant can't drift wider than the form. There is no standing "anonymous can write to this object" rule to misconfigure: the only thing the public can do is create one record through one whitelisted form. This is the difference from Airtable, where interfaces can't be shared publicly at all (only forms can) — here the same FormView metadata renders both internally (authed) and publicly (anonymous) through one renderer.
+Authorization is **derived from the declaration**, not configured separately — so the grant can't drift wider than the form. There is no standing "anonymous can write to this object" rule to misconfigure: the only thing the public can do is create one record through one whitelisted form. This is the difference from Airtable, where interfaces can't be shared publicly at all (only forms can) — here the same `form` item renders both internally (authed) and publicly (anonymous) through one renderer.
 
 ## Runnable example
 
 - Object: [`examples/app-showcase/src/data/objects/inquiry.object.ts`](https://github.com/objectstack-ai/objectstack/blob/main/examples/app-showcase/src/data/objects/inquiry.object.ts).
-- Public form: [`examples/app-showcase/src/ui/views/inquiry.view.ts`](https://github.com/objectstack-ai/objectstack/blob/main/examples/app-showcase/src/ui/views/inquiry.view.ts).
+- Public form: [`examples/app-showcase/src/ui/forms/inquiry.form.ts`](https://github.com/objectstack-ai/objectstack/blob/main/examples/app-showcase/src/ui/forms/inquiry.form.ts).
 
 ## Anti-patterns
 

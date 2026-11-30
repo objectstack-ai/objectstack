@@ -1062,7 +1062,7 @@
       "source": [
         "packages/spec/src/ui/view.zod.ts#FormViewSchema (FormViewSchema type enum: simple|tabbed|wizard; split, drawer and modal refused by name since 18.3.0, FORM_VIEW_TYPE_RETIRED)",
         "examples/app-showcase/src/coverage.ts#FORM_VIEW_TYPES (FORM_VIEW_TYPES — the 3 layouts)",
-        "examples/app-showcase/src/ui/views/task.view.ts#formViews (formViews incl. visibleWhen on notes)",
+        "examples/app-showcase/src/ui/forms/task.form.ts#TaskForm (the task's form items, showcase_task.form incl. visibleWhen on notes)",
         "ui/apps/console/src/components/FormPage.tsx#resolveSubmitBehavior (the named-form page at /forms/NAME: loads the served form view by name, edits the record ?recordId= names, draws tabbed and wizard, saves a wizard once on its last step) + ui/packages/app-shell/src/views/RecordFormPage.tsx (since #36425 loads no form view: lays the record out by the object's fieldGroups)",
         "docs/adr/0050-form-layout-vs-presentation.md (drawer/modal leave FormView.type and split is removed, enacted in spec 18.3.0; where a form opens is the caller's open mode) + examples/app-showcase/src/ui/pages/task-desk.page.ts (ObjectForm formType drawer + modal)"
       ],
