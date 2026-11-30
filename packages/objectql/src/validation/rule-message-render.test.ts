@@ -113,13 +113,38 @@ describe('a rule message renders the judged record (#37909)', () => {
 describe('a hole shows only what the caller may read, unmasked (#37909, parameter 6)', () => {
   const text = 'Total {{ record.total_price }} · SSN {{ record.ssn }} · was {{ previous.ssn }}.';
 
-  it('⭐ LIT — a field outside `showable` renders empty, under both roots', () => {
-    const messages = { locale: 'en-US', rendering: rendering({ showable: new Set(['total_price', 'received_amount']) }) };
+  it('⭐ LIT — a field outside `showable` renders empty, under both roots, and is never reported', () => {
+    const warnings: string[] = [];
+    const messages = {
+      locale: 'en-US',
+      rendering: rendering({ showable: new Set(['total_price', 'received_amount']), declared: ALL, warn: (w) => warnings.push(w) }),
+    };
     expect(refusal(order([below(text)]), { total_price: 1200 }, {
       mode: 'update',
       previous: { id: 'o1', ...row },
       messages,
     })).toEqual(['Total 1200 · SSN  · was .']);
+    expect(warnings).toEqual([]);
+  });
+
+  it('⭐ LIT — the scope holds showable values only: a hole the blanking builds reads nothing (L2 N5)', () => {
+    // `{{ record.status }}` is blanked first, which leaves `{{ record.ssn }}}`:
+    // a hole over a withheld field the engine then evaluates (its trailing
+    // brace with it). The scope has no `ssn`.
+    const messages = { locale: 'en-US', rendering: rendering({ showable: new Set(['total_price']) }) };
+    const [message] = refusal(order([below('SSN {{ record.ssn }{{ record.status }}} end')]), row, { messages });
+    expect(message).not.toContain('123-45-6789');
+    expect(message).toBe('SSN  end');
+  });
+
+  it('⭐ LIT — when the field security could not be asked, every hole is empty and the cause is reported', () => {
+    const warnings: string[] = [];
+    const messages = {
+      locale: 'en-US',
+      rendering: rendering({ showable: new Set(), unanswered: 'no security service is registered', warn: (w) => warnings.push(w) }),
+    };
+    expect(refusal(order([below(text)]), row, { messages })).toEqual(['Total  · SSN  · was .']);
+    expect(warnings[0]).toBe('rule message holes render empty on this write: no security service is registered.');
   });
 
   it('⭐ LIT — with no rendering handed in, every hole renders empty', () => {
@@ -127,11 +152,24 @@ describe('a hole shows only what the caller may read, unmasked (#37909, paramete
     expect(refusal(order([below(text)]), row)).toEqual(['Total  · SSN  · was .']);
   });
 
-  it('⭐ LIT — a read through a field, a bare root, another root and an undeclared field render empty', () => {
-    const messages = { locale: 'en-US', rendering: rendering({ showable: new Set([...ALL, 'nope']) }) };
+  it('⭐ LIT — a read through a field, a bare root, another root and an undeclared field render empty, each named with its rule (L2 S2)', () => {
+    const warnings: string[] = [];
+    const messages = {
+      locale: 'en-US',
+      rendering: rendering({ showable: new Set([...ALL, 'nope']), declared: ALL, warn: (w) => warnings.push(w) }),
+      objectName: 'sales_order',
+    };
     expect(refusal(order([below(
       '[{{ record.account.name }}][{{ record }}][{{ current_user.id }}][{{ amount }}][{{ record.nope }}][{{ record.account }}]',
     )]), row, { messages })).toEqual(['[][][][][][acc_1]']);
+    const subject = "the message of validation rule 'total_below_received' on object 'sales_order': the hole";
+    expect(warnings).toEqual([
+      `${subject} {{ record.account.name }} reads through a field; a hole reads one of the object's own fields, one segment deep, so it renders empty for every reader. Rewrite it; \`objectstack validate\` names it.`,
+      `${subject} {{ record }} names the root \`record\` alone, not one of its fields, so it renders empty for every reader. Rewrite it; \`objectstack validate\` names it.`,
+      `${subject} {{ current_user.id }} reads \`current_user\`, which is not a root a rule message reads (\`record\`, \`previous\`), so it renders empty for every reader. Rewrite it; \`objectstack validate\` names it.`,
+      `${subject} {{ amount }} reads \`amount\`, which is not a root a rule message reads (\`record\`, \`previous\`), so it renders empty for every reader. Rewrite it; \`objectstack validate\` names it.`,
+      `${subject} {{ record.nope }} names \`nope\`, which the object does not declare, so it renders empty for every reader. Rewrite it; \`objectstack validate\` names it.`,
+    ]);
   });
 
   it('⭐ LIT — a reference field renders its stored id, never the related row a predicate read through it', () => {
@@ -242,6 +280,8 @@ describe('a `currency` hole with no argument and no tenant default (#37909, para
       messages: { locale: 'en-US', rendering: rendering({ currency: undefined, warn: (w) => warnings.push(w) }) },
     })).toEqual(['Total  (€1,200.00).']);
     expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("the message of validation rule 'total_below_received'");
+    expect(warnings[0]).toContain('the organization has none set, or the write carried none');
     expect(warnings[0]).toContain('localization.currency');
   });
 });

@@ -6,7 +6,9 @@
  * of the registered security service, and the tenant default currency they
  * format in. Driven through real `insert` / `update` / `validate` calls on a
  * real engine; the security service is a double in the engine's
- * security-service source slot, as `ObjectQLPlugin` fills it.
+ * security-service source slot, as `ObjectQLPlugin` fills it. The flow path of
+ * an elevated write (`runAs: 'system'` → `innerRefusal`) is pinned end to end
+ * in service-automation's `flow-rule-message-reader.integration.test.ts`.
  */
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -60,9 +62,20 @@ type Security = {
 };
 
 let engine: ObjectQL;
+let warns: string[] = [];
+
+const ALL_FIELDS = ['total_price', 'note', 'code', 'api_key', 'hash', 'status'];
+/** A service that lets the reader read every field, unmasked. */
+const OPEN: Security = { getReadableFields: async () => ALL_FIELDS, getQueryableFields: async () => ALL_FIELDS };
 
 async function boot(security?: Security | (() => never), message?: string) {
-  engine = new ObjectQL();
+  warns = [];
+  engine = new ObjectQL({
+    logger: {
+      debug() { /* noop */ }, info() { /* noop */ }, error() { /* noop */ },
+      warn(m: string) { if (String(m).startsWith('[validation]')) warns.push(String(m)); },
+    },
+  } as any);
   engine.registerDriver(makeDriver(), true);
   await engine.init();
   engine.registry.registerObject(body(message) as any, 'com.objectstack.test.rule-message');
@@ -90,7 +103,7 @@ async function refused(write: () => Promise<unknown>): Promise<string> {
 
 const ctx = (over: Record<string, unknown> = {}) => ({ context: { locale: 'en-US', currency: 'USD', isSystem: true, ...over } } as any);
 
-describe('a rule message shows what the caller may read, unmasked (#37909)', () => {
+describe('a rule message shows what its reader may read, unmasked (#37909)', () => {
   it('⭐ LIT — the readable, unmasked fields show; masked, secret and internal fields render empty', async () => {
     await boot({
       getReadableFields: async () => ['total_price', 'note', 'code', 'api_key', 'hash', 'status'],
@@ -121,50 +134,122 @@ describe('a rule message shows what the caller may read, unmasked (#37909)', () 
       .toBe('Total $42.00 · note rush · code ABC-123 · key  · hash ');
   });
 
-  it('⭐ LIT — a service that answers nothing, or throws, renders every hole empty; the write is still refused', async () => {
+  it('⭐ LIT — a service that cannot be asked, answers nothing, or throws: every hole empty, the write still refused, the cause logged once', async () => {
     const empty = 'Total  · note  · code  · key  · hash ';
-    await boot({ getReadableFields: async () => undefined });
-    expect(await refused(() => engine.insert(OBJ, { ...ROW }, ctx()))).toBe(empty);
-    await engine.destroy();
-    await boot({ getReadableFields: async () => { throw new Error('down'); } });
-    expect(await refused(() => engine.insert(OBJ, { ...ROW }, ctx()))).toBe(empty);
-    await engine.destroy();
-    await boot({
-      getReadableFields: async () => ['total_price', 'note'],
-      getQueryableFields: async () => { throw new Error('down'); },
-    });
-    expect(await refused(() => engine.insert(OBJ, { ...ROW }, ctx()))).toBe(empty);
-    await engine.destroy();
-    await boot((() => { throw new Error('no security service'); }) as () => never);
-    expect(await refused(() => engine.insert(OBJ, { ...ROW }, ctx()))).toBe(empty);
-    await engine.destroy();
-    await boot({});
-    expect(await refused(() => engine.insert(OBJ, { ...ROW }, ctx()))).toBe(empty);
+    const cases: Array<[Security | (() => never), RegExp]> = [
+      [{ getReadableFields: async () => undefined }, /getReadableFields\(\) answered no field list/],
+      [{ getReadableFields: async () => { throw new Error('down'); } }, /getReadableFields\(\) threw \(down\)/],
+      [{ getReadableFields: async () => ['total_price', 'note'], getQueryableFields: async () => { throw new Error('down'); } },
+        /getQueryableFields\(\) threw \(down\)/],
+      [(() => { throw new Error('no security service'); }) as () => never, /no security service is registered/],
+      [{}, /has no getReadableFields\(\)/],
+    ];
+    for (const [security, cause] of cases) {
+      await boot(security);
+      expect(await refused(() => engine.insert(OBJ, { ...ROW }, ctx()))).toBe(empty);
+      const lines = warns.filter((w) => w.includes('rule message holes render empty on this write'));
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatch(cause);
+      await engine.destroy();
+    }
   });
 
-  it('⭐ LIT — with no security service registered, every served field shows, less masked, secret and internal ones', async () => {
+  it('⭐ LIT — with no security service registered, every hole renders empty (fail closed), and the log says why', async () => {
     await boot();
     expect(await refused(() => engine.insert(OBJ, { ...ROW }, ctx())))
-      .toBe('Total $42.00 · note rush · code  · key  · hash ');
+      .toBe('Total  · note  · code  · key  · hash ');
+    expect(warns).toEqual(['[validation] rule message holes render empty on this write: no security service is registered.']);
+  });
+
+  it('⭐ LIT — a hole empty only for this reader is never reported', async () => {
+    await boot({ getReadableFields: async () => ['total_price'], getQueryableFields: async () => ['total_price'] });
+    await refused(() => engine.insert(OBJ, { ...ROW }, ctx()));
+    expect(warns).toEqual([]);
+  });
+
+  it('⭐ LIT — a stored hole no reader could see filled is named with its rule, once per write', async () => {
+    await boot(OPEN, 'Owner {{ record.owner }}, account {{ record.account.name }}, from {{ from }}, row {{ record }} · {{ record.note }}');
+    expect(await refused(() => engine.insert(OBJ, [{ ...ROW, id: 'a' }, { ...ROW, id: 'b' }], ctx())))
+      .toContain('Owner , account , from , row  · rush');
+    expect(warns).toEqual([
+      "[validation] the message of validation rule 'too_low' on object 'rm_order': the hole {{ record.owner }} names `owner`, which the object does not declare, so it renders empty for every reader. Rewrite it; `objectstack validate` names it.",
+      "[validation] the message of validation rule 'too_low' on object 'rm_order': the hole {{ record.account.name }} reads through a field; a hole reads one of the object's own fields, one segment deep, so it renders empty for every reader. Rewrite it; `objectstack validate` names it.",
+      "[validation] the message of validation rule 'too_low' on object 'rm_order': the hole {{ from }} reads `from`, which is not a root a rule message reads (`record`, `previous`), so it renders empty for every reader. Rewrite it; `objectstack validate` names it.",
+      "[validation] the message of validation rule 'too_low' on object 'rm_order': the hole {{ record }} names the root `record` alone, not one of its fields, so it renders empty for every reader. Rewrite it; `objectstack validate` names it.",
+    ]);
+  });
+});
+
+describe('an elevated write made for a person shows what THAT person may read (#37909, L2 M1)', () => {
+  /** A service that answers the system every field, and the rep two, with `note` masked for them. */
+  function personal(asked: unknown[]): Security {
+    const answer = (masked: boolean) => async (_o: string, c?: any) => {
+      asked.push(c);
+      if (c?.isSystem) return ALL_FIELDS;
+      if (c?.userId === 'u_rep' && Array.isArray(c?.permissions) && c.permissions.includes('rep')) {
+        return masked ? ['total_price', 'note'] : ['total_price'];
+      }
+      return [];
+    };
+    return { getReadableFields: answer(true), getQueryableFields: answer(false) };
+  }
+
+  it('⭐ LIT — `{ ...caller, isSystem: true }` (an action body): asked for the caller with their own sets, never as the system', async () => {
+    const asked: any[] = [];
+    await boot(personal(asked));
+    expect(await refused(() => engine.insert(OBJ, { ...ROW }, ctx({ userId: 'u_rep', permissions: ['rep'], positions: [] }))))
+      .toBe('Total $42.00 · note  · code  · key  · hash ');
+    expect(asked.length).toBeGreaterThan(0);
+    for (const c of asked) {
+      expect(c.isSystem).toBe(false);
+      expect(c.userId).toBe('u_rep');
+      expect(c.permissions).toEqual(['rep']);
+    }
+  });
+
+  it('⭐ LIT — `{ isSystem: true, userId }` with no sets (a system flow, the approvals mirror) whose grants cannot be read: every hole empty, the cause logged', async () => {
+    const asked: any[] = [];
+    await boot(personal(asked));
+    // A bare engine registers no permission store: the person's grants are unreadable.
+    const message = await refused(() => engine.insert(OBJ, { ...ROW }, ctx({ userId: 'u_rep' })));
+    expect(message).toBe('Total  · note  · code  · key  · hash ');
+    // Never asked as the system; not asked at all, since the reader is unknown.
+    expect(asked).toEqual([]);
+    expect(warns).toHaveLength(1);
+    expect(warns[0]).toMatch(/^\[validation\] rule message holes render empty on this write: the grants of the person this elevated write was made for could not be read \(.*`sys_member`/);
+  });
+
+  it('⭐ LIT — CONTROL: a user-less system write keeps the system\'s answer', async () => {
+    const asked: any[] = [];
+    await boot(personal(asked));
+    expect(await refused(() => engine.insert(OBJ, { ...ROW }, ctx())))
+      .toBe('Total $42.00 · note rush · code ABC-123 · key  · hash ');
+    expect(asked.every((c) => c?.isSystem === true)).toBe(true);
+  });
+
+  it('⭐ LIT — CONTROL: the same person\'s own (unelevated) write reads the same answer', async () => {
+    await boot(personal([]));
+    expect(await refused(() => engine.insert(OBJ, { ...ROW }, ctx({ isSystem: false, userId: 'u_rep', permissions: ['rep'] }))))
+      .toBe('Total $42.00 · note  · code  · key  · hash ');
   });
 });
 
 describe('the currency and the paths (#37909)', () => {
   it('⭐ LIT — `| currency` formats in the write\'s tenant default currency, in the refusal\'s locale', async () => {
-    await boot();
+    await boot(OPEN);
     expect(await refused(() => engine.insert(OBJ, { ...ROW }, ctx({ currency: 'EUR', locale: 'de-DE' }))))
       .toMatch(/^Total 42,00\s€ · note rush/u);
   });
 
   it('⭐ LIT — an update fills `previous` with the stored row', async () => {
-    await boot(undefined, 'Total was {{ previous.total_price }}, now {{ record.total_price }} ({{ record.status }}).');
+    await boot(OPEN, 'Total was {{ previous.total_price }}, now {{ record.total_price }} ({{ record.status }}).');
     await engine.insert(OBJ, { ...ROW, total_price: 500 }, ctx());
     expect(await refused(() => engine.update(OBJ, { total_price: 10 }, { where: { id: 'o1' }, ...ctx() } as any)))
       .toBe('Total was 500, now 10 (open).');
   });
 
   it('⭐ LIT — a dry run (`validate`) refuses with the same filled sentence', async () => {
-    await boot(undefined, 'Total {{ record.total_price | currency }} is too low.');
+    await boot(OPEN, 'Total {{ record.total_price | currency }} is too low.');
     const result: any = await engine.validate(OBJ, { ...ROW }, ctx());
     const messages = JSON.stringify(result);
     expect(messages).toContain('Total $42.00 is too low.');
