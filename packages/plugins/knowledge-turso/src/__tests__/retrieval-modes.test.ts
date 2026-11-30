@@ -80,6 +80,8 @@ describe('knowledge-turso retrieval modes', () => {
     expect(ranked).toHaveLength(1);
     expect(ranked[0]).toContain('vec AS (');
     expect(ranked[0]).toContain('kw AS');
+    // The control for the vector case below: hybrid does write the keyword terms.
+    expect(ranked[0]).toMatch(/\bMATCH\b/);
     expect(embedder.calls).toBe(calls + 1);
     expect(hybrid).toEqual(await adapter.search('granite w3x', { source: s, topK: 5, index: FP }));
   });
@@ -92,6 +94,15 @@ describe('knowledge-turso retrieval modes', () => {
     expect(ranked).toHaveLength(1);
     expect(ranked[0]).toContain('vec AS (');
     expect(ranked[0]).not.toContain('kw AS');
+    // No keyword condition is written at all, not just left out of the fusion: on a
+    // large table the keyword terms (LIKE, or the FTS5 match) are most of a search's cost.
+    const written = sql.slice(from);
+    expect(written.length).toBeGreaterThan(0);
+    for (const q of written) {
+      expect(q).not.toMatch(/\bLIKE\b/i);
+      expect(q).not.toMatch(/\bMATCH\b/);
+      expect(q).not.toContain('-fts');
+    }
     expect(hits[0]?.score).toBe(1);
   });
 
