@@ -102,8 +102,10 @@
  *    the name at the address stays as stored; a list alone over a base that
  *    ships the form is reported too), or the served row is internal and a row
  *    behind it declares a link ({@link INTERNAL_AHEAD_OF_LINKED_ROW}), or the
- *    row is one no door serves today (`served_by_no_door`: a form no door
- *    serves today is left in place by the upgrade).
+ *    plan would move a form no door serves today (`served_by_no_door`: the
+ *    effective `form` read lists no form of the name at the address; the
+ *    plan is made first, so a hold it takes part in stands, and its move is
+ *    then left in place, whatever package the row is bound to).
  *
  * A body the projection cannot read (D6 rule 7) holds the upgrade wherever it
  * stands (D7-c, `unreadable`), and an address whose served row is one waits
