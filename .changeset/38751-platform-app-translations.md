@@ -7,6 +7,7 @@ fix(lint): a translation keyed to a platform app the runtime serves is no longer
 
 Clause-②: yes
 Metadata-protocol: added
+Skills-docs: follow-up owed — skills/objectstack-i18n/SKILL.md
 
 `os validate`, `os compile` and every other author-time door refused, with `translation-target-unknown` at `error`, an `apps.setup` or `apps.account` key in a stack's translation bundle: the rule knew only the apps the stack declares or contributes into. The runtime serves the platform's Setup and Account apps beside the stack's own and folds the stack's key over them, so the stack's label is the one the menu shows; a bundle the server boots and applies failed validation with exit 1.
 
