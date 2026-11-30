@@ -268,63 +268,23 @@ export async function applyStoredForms(host: StoredFormApplyHost, request: { act
         pairsEnsured.push(d.pair);
     }
 
-    const repo = host.getOverlayRepo();
-    const intentOf = (type: string, name: string) => (host.isArtifactBacked(type, name) ? 'override-artifact' as const : 'runtime-only' as const);
-    const rowsChanged: (StoredFormRowKey & { change: 'deleted' | 'resaved'; body?: Record<string, unknown> })[] = [];
-    const source = 'stored-forms --apply';
-    const message = 'Stored old-shape form moved, folded or removed by the upgrade (ADR-0159 D7)';
-
+    type Changed = Awaited<ReturnType<typeof takeStoredFormRows>>;
+    let changed: Changed = [];
     const run = async (): Promise<void> => {
-        rowsChanged.length = 0;
-        // Step 2: the destination rows.
-        for (const { write: w, packageId, body } of writes.values()) {
-            const ref = { type: 'form', name: w.row.name, org: 'env' } as Parameters<typeof repo.put>[0];
-            const { head } = await repo.headAt(ref, { state: 'active', packageId });
-            const put = await repo.put(ref, body, {
-                parentVersion: head?.hash ?? null, actor: request.actor, source, message,
-                // [ADR-0146 D2] A declared override writes the pair's own row and edits no
-                // managed item: the store judges it a runtime write, as the save door does.
-                intent: body.overrides !== undefined ? 'runtime-only' : intentOf('form', w.row.name), state: 'active', packageId,
-            } as Parameters<typeof repo.put>[2]);
-            // Step 3: read back at its own address.
-            const back = await repo.headAt(ref, { state: 'active', packageId });
-            if (back.head === null || back.head.hash !== put.version || (back.packageId ?? null) !== packageId) {
-                throw new Error(`The form row '${w.row.name}' written into '${packageId ?? 'the environment'}' does not read back as written; nothing was moved.`);
-            }
-        }
-        // Step 4: the old-shape rows, once every copy reads back.
-        const stored = await rawActiveRows(host);
-        for (const { place, forms } of goes.values()) {
-            const raw = stored.get(rowKeyOf(place.entry.type, place.entry.name, place.packageId));
-            const ref = { type: place.entry.type, name: place.entry.name, org: 'env' } as Parameters<typeof repo.put>[0];
-            const options = {
-                parentVersion: typeof raw?.checksum === 'string' ? raw.checksum : null,
-                actor: request.actor, source, message,
-                intent: intentOf(place.entry.type, place.entry.name), state: 'active' as const,
-                packageId: place.packageId ?? null,
-            };
-            const next = remaining(host, place, forms);
-            if (next === undefined) {
-                await repo.delete(ref, options as Parameters<typeof repo.delete>[1]);
-                rowsChanged.push({ type: place.entry.type, name: place.entry.name, ...(place.packageId !== undefined ? { packageId: place.packageId } : {}), change: 'deleted' });
-            } else {
-                await repo.put(ref, next, options as Parameters<typeof repo.put>[2]);
-                rowsChanged.push({ type: place.entry.type, name: place.entry.name, ...(place.packageId !== undefined ? { packageId: place.packageId } : {}), change: 'resaved', body: next });
-            }
-        }
+        // Steps 2 and 3: the destination rows, each read back; step 4: the old rows, once every copy reads back.
+        await writeStoredFormCopies(host, [...writes.values()], request.actor);
+        changed = await takeStoredFormRows(host, [...goes.values()], request.actor);
     };
     const engine = host.engine as unknown as { transaction?: (fn: () => Promise<void>) => Promise<void> };
     if (engineCanRollBack(engine)) await retireOverlayCacheOnRollback(engine, () => engine.transaction!(run));
     else await run();
+    const rowsChanged = changed;
 
     // The registry follows the store, after the commit.
-    for (const { write: w, packageId, body } of writes.values()) {
-        await host.applyRegistryWriteThrough({ type: 'form', name: w.row.name, item: body, packageId, organizationId: null } as never);
-    }
-    for (const row of rowsChanged) {
-        if (row.change === 'deleted') await host.restoreArtifactRegistryView(row.type, row.name, null, row.packageId ?? null);
-        else await host.applyRegistryWriteThrough({ type: row.type, name: row.name, item: row.body, packageId: row.packageId ?? null, organizationId: null } as never);
-    }
+    await healStoredFormRows(host, [
+        ...[...writes.values()].map(({ write: w, packageId, body }) => ({ type: 'form', name: w.row.name, packageId, item: body })),
+        ...rowsChanged.flatMap((row) => (row.change === 'resaved' ? [{ type: row.type, name: row.name, packageId: row.packageId ?? null, item: row.body! }] : [])),
+    ], rowsChanged.filter((row) => row.change === 'deleted').map((row) => ({ type: row.type, name: row.name, packageId: row.packageId ?? null })));
 
     return {
         applied: true,
@@ -334,6 +294,96 @@ export async function applyStoredForms(host: StoredFormApplyHost, request: { act
         removed,
         rowsChanged: rowsChanged.map(({ body: _body, ...row }) => row),
     };
+}
+
+const WRITE_SOURCE = 'stored-forms --apply';
+const WRITE_MESSAGE = 'Stored old-shape form moved, folded or removed by the upgrade (ADR-0159 D7)';
+
+/** The store's judgement of a write: an edit of a shipped item, or a runtime write. */
+function intentOf(host: StoredFormApplyHost, type: string, name: string): 'override-artifact' | 'runtime-only' {
+    return host.isArtifactBacked(type, name) ? 'override-artifact' : 'runtime-only';
+}
+
+/**
+ * Steps 2 and 3: write each destination `form` row, and read it back at its
+ * own address. Called INSIDE {@link applyStoredForms}'s transaction; the
+ * caller heals the registry after the commit ({@link healStoredFormRows}).
+ * Throws on a row that does not read back as written.
+ */
+async function writeStoredFormCopies(
+    host: StoredFormApplyHost,
+    writes: ReadonlyArray<{ write: StoredFormWritten; packageId: string | null; body: Record<string, unknown> }>,
+    actor: string | null,
+): Promise<void> {
+    const repo = host.getOverlayRepo();
+    for (const { write: w, packageId, body } of writes) {
+        const ref = { type: 'form', name: w.row.name, org: 'env' } as Parameters<typeof repo.put>[0];
+        const { head } = await repo.headAt(ref, { state: 'active', packageId });
+        const put = await repo.put(ref, body, {
+            parentVersion: head?.hash ?? null, actor, source: WRITE_SOURCE, message: WRITE_MESSAGE,
+            // [ADR-0146 D2] A declared override writes the pair's own row and edits no
+            // managed item: the store judges it a runtime write, as the save door does.
+            intent: body.overrides !== undefined ? 'runtime-only' : intentOf(host, 'form', w.row.name), state: 'active', packageId,
+        } as Parameters<typeof repo.put>[2]);
+        const back = await repo.headAt(ref, { state: 'active', packageId });
+        if (back.head === null || back.head.hash !== put.version || (back.packageId ?? null) !== packageId) {
+            throw new Error(`The form row '${w.row.name}' written into '${packageId ?? 'the environment'}' does not read back as written; nothing was moved.`);
+        }
+    }
+}
+
+/**
+ * Step 4: delete or re-save each old-shape row the plans take ({@link remaining}),
+ * locked against the checksum it is stored at. Called INSIDE
+ * {@link applyStoredForms}'s transaction, after every copy reads back; returns
+ * the rows it changed, which the caller heals after the commit
+ * ({@link healStoredFormRows}).
+ */
+async function takeStoredFormRows(
+    host: StoredFormApplyHost,
+    goes: ReadonlyArray<{ place: StoredFormPlace; forms: ReadonlySet<string> }>,
+    actor: string | null,
+): Promise<Array<StoredFormRowKey & { change: 'deleted' | 'resaved'; body?: Record<string, unknown> }>> {
+    const repo = host.getOverlayRepo();
+    const changed: Array<StoredFormRowKey & { change: 'deleted' | 'resaved'; body?: Record<string, unknown> }> = [];
+    const stored = await rawActiveRows(host);
+    for (const { place, forms } of goes) {
+        const raw = stored.get(rowKeyOf(place.entry.type, place.entry.name, place.packageId));
+        const ref = { type: place.entry.type, name: place.entry.name, org: 'env' } as Parameters<typeof repo.put>[0];
+        const options = {
+            parentVersion: typeof raw?.checksum === 'string' ? raw.checksum : null,
+            actor, source: WRITE_SOURCE, message: WRITE_MESSAGE,
+            intent: intentOf(host, place.entry.type, place.entry.name), state: 'active' as const,
+            packageId: place.packageId ?? null,
+        };
+        const key = { type: place.entry.type, name: place.entry.name, ...(place.packageId !== undefined ? { packageId: place.packageId } : {}) };
+        const next = remaining(host, place, forms);
+        if (next === undefined) {
+            await repo.delete(ref, options as Parameters<typeof repo.delete>[1]);
+            changed.push({ ...key, change: 'deleted' });
+        } else {
+            await repo.put(ref, next, options as Parameters<typeof repo.put>[2]);
+            changed.push({ ...key, change: 'resaved', body: next });
+        }
+    }
+    return changed;
+}
+
+/**
+ * The registry follows the store, after {@link applyStoredForms} commits: each
+ * live row it wrote is written through (`type` is the literal `'form'` for a
+ * copy, and the stored row's own type for a re-saved container), and each row
+ * it deleted is healed from what the store then serves.
+ */
+async function healStoredFormRows(
+    host: StoredFormApplyHost,
+    live: ReadonlyArray<{ type: string; name: string; packageId: string | null; item: Record<string, unknown> }>,
+    deleted: ReadonlyArray<{ type: string; name: string; packageId: string | null }>,
+): Promise<void> {
+    for (const row of live) {
+        await host.applyRegistryWriteThrough({ type: row.type, name: row.name, item: row.item, packageId: row.packageId, organizationId: null } as never);
+    }
+    for (const row of deleted) await host.restoreArtifactRegistryView(row.type, row.name, null, row.packageId);
 }
 
 /** The active stored rows of both types, raw, by key: the checksum each write locks against. */
