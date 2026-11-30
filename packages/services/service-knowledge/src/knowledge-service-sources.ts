@@ -198,12 +198,19 @@ export function reportUnmountedAdapters(
 }
 
 /**
- * Refuse, at registration, a source that declares a retrieval mode its
+ * Refuse, at registration in code, a source that declares a retrieval mode its
  * adapter does not run (#38692 phase 1a, refusal point 2) — only when that
  * adapter already resolves: a store registers in its own `start()`, after a
  * source registered at `init()`, so "not registered yet" is no verdict
  * (AGENTS.md, startup registry reads). The boot's reading
  * ({@link reportUnsupportedRetrieval}) and every search hold the rest.
+ *
+ * The code door alone: a published `knowledge_source` item (a package
+ * install, the stack's `knowledgeSources`, a peer's write) meets no save, and
+ * the loader always runs after every store has started, so a refusal there
+ * would drop the item whole. It is registered and indexed as any other, and
+ * points 3 and 4 hold it: named at `error` after boot, refused on every
+ * search.
  */
 function refuseUnsupportedRetrieval(
   this: Pick<KnowledgeSourcesHost, 'adapters' | 'boundAdapterId'>,
@@ -305,7 +312,9 @@ export function registerMetadataSource(
   holder: KnowledgeSourceHolder = {},
 ): KnowledgeSourceEntry {
   this.refuseUnplacedSource(source, 'The knowledge_source loader');
-  refuseUnsupportedRetrieval.call(this, source, 'The knowledge_source loader');
+  // A mode its store does not run is not refused here (see
+  // refuseUnsupportedRetrieval): the item is registered and indexed, and the
+  // boot's reading and every search refuse it.
   const { entry, replaced } = this.registry.register(source, 'metadata', holder);
   this.options.logger?.info?.(
     `[knowledge] source ${replaced ? 'reloaded' : 'registered'}: ${entry.face} (adapter=${this.adapterLabel(entry.authored)}` +

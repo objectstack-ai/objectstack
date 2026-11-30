@@ -21,11 +21,13 @@
  * 1. at an author's save (Studio, REST, an MCP draft): `400
  *    VALIDATION_ERROR`, listing the modes the adapter runs
  *    (`admitAuthoredSource`);
- * 2. at registration, only when its adapter already resolves — a store
- *    registers in its own `start()`, after a source registered at `init()`,
- *    so "not registered yet" is no verdict (AGENTS.md, startup registry
- *    reads); a package install meets no save, so 3 and 4 hold it
- *    (`registerSource`, `registerMetadataSource`);
+ * 2. at registration in code, only when its adapter already resolves — a
+ *    store registers in its own `start()`, after a source registered at
+ *    `init()`, so "not registered yet" is no verdict (AGENTS.md, startup
+ *    registry reads) (`registerSource`). A published item (a package
+ *    install, the stack's `knowledgeSources`) meets no save and is not
+ *    refused by the loader: it is registered and indexed, and 3 and 4 hold
+ *    it (`registerMetadataSource`);
  * 3. once after boot, at `error`, naming the source and the modes
  *    (`reportUnsupportedRetrieval`, beside `reportUnmountedAdapters`);
  * 4. on every search: the source is listed in `refused` with
