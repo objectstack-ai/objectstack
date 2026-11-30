@@ -211,7 +211,7 @@
     {
       "file": "packages/services/service-knowledge/src/knowledge-service.ts",
       "baseLines": 1658,
-      "baseCommit": "6ee3b9648f",
+      "baseCommit": "4c4a984345",
       "maxLines": 1758,
       "ruling": "6897467376"
     }
