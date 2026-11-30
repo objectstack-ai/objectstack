@@ -2149,8 +2149,8 @@ export const CEILINGS = new Map([
   // row above.
   //   ceil($(wc -c < skills/objectstack-ui/rules/navigation.md) / 4) == ceil(10255 / 4)
   // 2559 -> 2556 (#37105): Record Presentation says `form` item where it said form view,
-  // and links `list-views.md#forms`, the heading that card renames. 10235 -> 10222 bytes
-  // -> 2556 tokens; the row follows the measurement down.
+  // and its link follows the list-views heading that card renames to Forms. 10235 -> 10222
+  // bytes -> 2556 tokens; the row follows the measurement down.
   //   ceil($(wc -c < skills/objectstack-ui/rules/navigation.md) / 4) == ceil(10222 / 4)
   ['skills/objectstack-ui/rules/navigation.md', 2556], // -3 to the measurement (was 2559)
   // 5501 -> 5692 (#19715, card item 4): a 5-line table of contents at the top,
