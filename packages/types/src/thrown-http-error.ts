@@ -197,7 +197,8 @@ export interface ThrownHttpError {
    * Structured context: spec-validation `issues[]`, record-validation
    * `fields[]`, a package-scoped refusal's `candidates[]` (#32250,
    * {@link packageScopedRefusalCandidates}), a declared refusal list's
-   * `refusals[]` (#36877, {@link declaredRefusalLines}). Absent rather than `{}` when the
+   * `refusals[]` (#36877, {@link declaredRefusalLines}), an address refusal's
+   * `holder` (#38626, {@link formAddressRefusalHolder}). Absent rather than `{}` when the
    * throw carried none, so an empty object never reads as "there is context
    * here".
    */
@@ -276,6 +277,40 @@ function isPackageScopedRefusalHolder(candidate: unknown): candidate is PackageS
   }
 }
 
+/** The form a `409 FORM_ADDRESS_TAKEN` refusal names as holding the address: its item name and its package (`null`: none). */
+export interface FormAddressRefusalHolder {
+  readonly name: string;
+  readonly packageId: string | null;
+}
+
+/**
+ * [#38626, ADR-0159 ruled question 3] The form that holds the public address a
+ * `form` write was refused for, as every door answers it in `details.holder`
+ * — or `undefined` for any other thrown value.
+ *
+ * `formAddressClashRefusal` (`@objectstack/metadata-protocol`) sets it on the
+ * refusal it throws as `holder`, beside the message that names the same form,
+ * so a client names the holder from the refusal instead of re-deriving the
+ * write rule from a list it read earlier. Recognised by SHAPE (code
+ * `FORM_ADDRESS_TAKEN`, a declared `409`, a `holder` with a non-empty string
+ * `name` and a `packageId` that is a string or `null`), the
+ * {@link packageScopedRefusalCandidates} precedent: this package cannot name
+ * the producer. Read by {@link resolveThrownHttpError} and by the REST door's
+ * declared-status arm, so no door carries a second recogniser.
+ */
+export function formAddressRefusalHolder(error: unknown): FormAddressRefusalHolder | undefined {
+  if (typeof error !== 'object' || error === null) return undefined;
+  const e = error as { code?: unknown; status?: unknown; statusCode?: unknown; holder?: unknown };
+  if (e.code !== 'FORM_ADDRESS_TAKEN') return undefined;
+  const declared = typeof e.status === 'number' ? e.status : typeof e.statusCode === 'number' ? e.statusCode : undefined;
+  if (declared !== 409) return undefined;
+  const holder = e.holder as { name?: unknown; packageId?: unknown } | null | undefined;
+  if (typeof holder !== 'object' || holder === null) return undefined;
+  if (typeof holder.name !== 'string' || holder.name === '') return undefined;
+  if (holder.packageId !== null && typeof holder.packageId !== 'string') return undefined;
+  return { name: holder.name, packageId: holder.packageId };
+}
+
 /** [#36877] One sentence of a declared refusal thrown as a list: the reason and its rendered sentence. */
 export interface DeclaredRefusalLine {
   readonly reason: string;
@@ -330,7 +365,7 @@ export function declaredRefusalLines(error: unknown): readonly DeclaredRefusalLi
  * | declaredCode | `VALIDATION_FAILED` if it is one → any non-empty string `.code` → the derived code if it is an unevaluable hook condition → absent |
  * | message | `.message` when it is a string → `String(error)` |
  * | userMessage | a non-empty string `.userMessage` → absent (see {@link declaredUserMessage}) |
- * | details | a non-string `.code`, `.issues`, a validation failure's `fields`, a package-scoped refusal's `candidates`, a declared refusal list's `refusals` ({@link declaredRefusalLines}) → absent |
+ * | details | a non-string `.code`, `.issues`, a validation failure's `fields`, a package-scoped refusal's `candidates`, a declared refusal list's `refusals` ({@link declaredRefusalLines}), an address refusal's `holder` ({@link formAddressRefusalHolder}) → absent |
  *
  * Both status spellings are read because both are produced in this repo:
  * `plugin-approvals`' lifecycle hooks and `metadata-protocol` throw
@@ -394,6 +429,8 @@ export function resolveThrownHttpError(error: unknown, fallbackStatus = 500): Th
   const candidates = packageScopedRefusalCandidates(e);
   // [#36877] A declared refusal thrown as a list carries its sentences.
   const refusals = declaredRefusalLines(e);
+  // [#38626] The form a `409 FORM_ADDRESS_TAKEN` names as holding the address.
+  const holder = formAddressRefusalHolder(e);
   const details: Record<string, unknown> = {
     // A truthy NON-string `code` (a driver errno, say) is context and stays
     // context — promoting it would put a number in the field callers branch on,
@@ -403,6 +440,7 @@ export function resolveThrownHttpError(error: unknown, fallbackStatus = 500): Th
     ...(validation ? { fields: validation.fields } : {}),
     ...(candidates ? { candidates } : {}),
     ...(refusals ? { refusals } : {}),
+    ...(holder ? { holder } : {}),
   };
 
   const userMessage = declaredUserMessage(error);

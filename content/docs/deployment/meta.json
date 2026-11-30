@@ -6,6 +6,7 @@
     "backup-restore",
     "tenancy-modes",
     "seed-tenancy-repair",
+    "stored-forms-upgrade",
     "single-project-mode",
     "marketplace-handbook",
     "publish-and-preview",

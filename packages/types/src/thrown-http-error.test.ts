@@ -13,7 +13,7 @@
 // side-channel, because all three call this function.
 
 import { describe, it, expect } from 'vitest';
-import { declaredRefusalLines, declaredUserMessage, packageScopedRefusalCandidates, resolveThrownHttpError } from './thrown-http-error.js';
+import { declaredRefusalLines, declaredUserMessage, formAddressRefusalHolder, packageScopedRefusalCandidates, resolveThrownHttpError } from './thrown-http-error.js';
 import { thrownAnswerOf } from './actions-door-answer.js';
 import { mapDataError } from './data-error-classification.js';
 
@@ -248,5 +248,29 @@ describe('[#36877] declaredRefusalLines — a declared refusal thrown as a reaso
     it('CONTROL: a refusal with no list carries no details on either door', () => {
         expect(resolveThrownHttpError(refusal({ refusals: undefined }), 500).details).toBeUndefined();
         expect(mapDataError(refusal({ refusals: undefined }), 'expense').body.details).toBeUndefined();
+    });
+});
+
+describe('[#38626] resolveThrownHttpError carries an address refusal\'s holder as `details.holder`', () => {
+    const refusal = (extra: Record<string, unknown> = {}) => Object.assign(
+        new Error("The form 'b' cannot open the public address '/forms/x': the form 'a' holds it."),
+        { code: 'FORM_ADDRESS_TAKEN', status: 409, holder: { name: 'crm_lead.a', packageId: 'crm' }, ...extra },
+    );
+
+    it('resolves 409 FORM_ADDRESS_TAKEN with the holder, a package-less holder included', () => {
+        const resolved = resolveThrownHttpError(refusal(), 500);
+        expect([resolved.status, resolved.code]).toEqual([409, 'FORM_ADDRESS_TAKEN']);
+        expect(resolved.details).toEqual({ holder: { name: 'crm_lead.a', packageId: 'crm' } });
+        expect(resolveThrownHttpError(refusal({ holder: { name: 'a', packageId: null } }), 500).details)
+            .toEqual({ holder: { name: 'a', packageId: null } });
+        expect(formAddressRefusalHolder(refusal({ status: undefined, statusCode: 409 }))).toEqual({ name: 'crm_lead.a', packageId: 'crm' });
+    });
+
+    it('CONTROL: another code, another status, or a holder of another shape carries no holder', () => {
+        expect(resolveThrownHttpError(refusal({ code: 'RESOURCE_CONFLICT' }), 500).details).toBeUndefined();
+        expect(resolveThrownHttpError(refusal({ status: 400 }), 500).details).toBeUndefined();
+        for (const holder of [undefined, null, 'a', { name: '' }, { name: 'a' }, { name: 'a', packageId: 3 }]) {
+            expect(resolveThrownHttpError(refusal({ holder }), 500).details, JSON.stringify(holder)).toBeUndefined();
+        }
     });
 });

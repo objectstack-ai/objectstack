@@ -1015,7 +1015,10 @@ describe('#19403 round 8 — the population, DERIVED from the form and a shape',
     // 132 since #35315 gave the `fields` repeater its `transferBehavior`
     // sub-row (the Change Owner cascade) — label and help text, authored in
     // every translated locale, so `openEchoes` stays at zero.
-    expect(OPEN_LEAVES.length).toBe(132);
+    // 134 since #37792 gave `basics` the `pinOverview` row (the record page
+    // layout switch) — label and help text, authored in every translated
+    // locale, so `openEchoes` stays at zero.
+    expect(OPEN_LEAVES.length).toBe(134);
     expect(PANEL_LEAVES.some((l) => l.path === 'fields.placeholder')).toBe(false);
     expect(OPEN_LEAVES.some((l) => l.path === 'fields.placeholder')).toBe(true);
     for (const path of ['name', 'label', 'fields', 'fields.valueDomain', 'fields.deleteBehavior', 'fields.expression']) {

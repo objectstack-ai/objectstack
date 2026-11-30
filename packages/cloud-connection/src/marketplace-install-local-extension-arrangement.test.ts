@@ -58,14 +58,17 @@ function makeRawApp() {
  * A kernel whose registry holds `installed` (BASE read-only — a code or
  * marketplace package is in `manifests`) and whose protocol lists `holdings`.
  */
-function makeCtx(rawApp: any, installed: Array<{ id: string; dependencies?: Record<string, string> }>, holdings: Holdings) {
+/** object → its installed owner's package id, as the registry's `getObjectOwner` answers it (empty: no owner answered). */
+let OWNERS: Record<string, string> = {};
+
+function makeCtx(rawApp: any, installed: Array<{ id: string; type?: string; namespace?: string; dependencies?: Record<string, string> }>, holdings: Holdings) {
     const hooks = new Map<string, any>();
     const registered: any[] = [];
     const saved: Array<[string, string]> = [];
     // [ADR-0146 D3] BASE declares the namespace its pair's is derived from,
     // as `customizationPairManifestRefusal` reads it.
     const records = installed.map((p) => ({
-        manifest: { id: p.id, version: '1.0.0', ...(p.id === BASE ? { namespace: 'crm' } : {}), ...(p.dependencies ? { dependencies: p.dependencies } : {}) },
+        manifest: { id: p.id, version: '1.0.0', ...(p.id === BASE ? { namespace: 'crm' } : {}), ...(p.type ? { type: p.type } : {}), ...(p.namespace ? { namespace: p.namespace } : {}), ...(p.dependencies ? { dependencies: p.dependencies } : {}) },
     }));
     const services: Record<string, any> = {
         manifest: { register: (m: any) => registered.push({ manifest: m }) },
@@ -76,6 +79,7 @@ function makeCtx(rawApp: any, installed: Array<{ id: string; dependencies?: Reco
             registry: {
                 getAllPackages: () => [...records, ...registered],
                 getPackage: (id: string) => records.find((r) => r.manifest.id === id),
+                getObjectOwner: (name: string) => (name in OWNERS ? { packageId: OWNERS[name], definition: { name } } : undefined),
             },
         }),
         protocol: {
@@ -127,7 +131,7 @@ const BASE_HOLDINGS: Holdings = {
 
 async function install(
     manifest: Record<string, unknown>,
-    installed: Array<{ id: string; dependencies?: Record<string, string> }> = [{ id: BASE }],
+    installed: Array<{ id: string; type?: string; namespace?: string; dependencies?: Record<string, string> }> = [{ id: BASE }],
     holdings: Holdings = BASE_HOLDINGS,
     extraBody: Record<string, unknown> = {},
 ) {
@@ -217,5 +221,81 @@ describe('install-local 1c-arrangement — an extended object\'s arrangement is 
         });
         expect(vendor.res.status, JSON.stringify(vendor.res.payload)).toBe(200);
         expect(vendor.registered).toEqual([PARTNER]);
+    });
+});
+
+/**
+ * The maintainer's ruling on a `.custom` package that is not the extended
+ * object's pair, verbatim: 「保存和安装都拒绝」. The install door judges the
+ * writer by role (`pairsOf` of the object's owner), reading this act's
+ * artifact first and the registry second, so it answers what the registry fold
+ * serves once the artifact is installed.
+ */
+describe('install-local 1c-arrangement — a `.custom` package that is not the object\'s pair is refused (ADR-0146 D10)', () => {
+    const SALES = 'com.acme.crm-sales';
+    const LEGACY = `${SALES}.custom`;
+    const PARTNER_PAIR = `${PARTNER}.custom`;
+    /** BASE an App; a module of it; a partner App on it. */
+    const ESTATE = [
+        { id: BASE, type: 'app' },
+        { id: SALES, type: 'module', namespace: 'crm_sales', dependencies: deps(BASE) },
+        { id: PARTNER, type: 'app', dependencies: deps(BASE) },
+    ];
+    beforeEach(() => { OWNERS = { crm_account: BASE, crm_quote: SALES }; });
+    afterEach(() => { OWNERS = {}; });
+
+    it('another App\'s pair writing `fieldGroups` on the base\'s object is refused 422 once, naming the object\'s pair; nothing is installed', async () => {
+        const manifest = {
+            id: PARTNER_PAIR, version: '1.0.0', namespace: 'partner_custom', dependencies: deps(PARTNER),
+            objectExtensions: [extension({ fieldGroups: GROUPS })],
+        };
+        const out = await install(manifest, ESTATE);
+        expect(out.res.status, JSON.stringify(out.res.payload)).toBe(422);
+        expect(out.res.payload?.error?.code).toBe('VALIDATION_ERROR');
+        const refusals = out.res.payload.error.details.refusals;
+        expect(refusals.map((r: any) => [r.packageId, r.path, r.key])).toEqual([[PARTNER_PAIR, 'objectExtensions[0].fieldGroups', 'fieldGroups']]);
+        expect(refusals[0].message.split('(ADR-0146 D10)')[0]).toContain(`is '${PAIR}'`);
+        expect(out.res.payload.error.message).toContain(refusals[0].message);
+        expect(out.res.payload.error.message).toContain('Nothing was installed or written.');
+        expect(out.registered).toEqual([]);
+        expect(out.saved).toEqual([]);
+        expect(out.ledger).toEqual([]);
+    });
+
+    it('CONTROL: an older per-package pair this act delivers installs, arranging its own module\'s object', async () => {
+        // Not installed before this act: read off the artifact, it counts as
+        // installed, as the fold reads it once the act is done.
+        const out = await install({
+            id: LEGACY, version: '1.0.0', namespace: 'crm_sales_custom', dependencies: deps(SALES),
+            objectExtensions: [{ extend: 'crm_quote', fieldGroups: GROUPS }],
+        }, ESTATE);
+        expect(out.res.payload?.error?.details?.refusals ?? []).toEqual([]);
+        expect(out.res.status, JSON.stringify(out.res.payload)).toBe(200);
+    });
+
+    it('…while the same older pair arranging the App\'s own object is refused: it is no pair of that object', async () => {
+        const out = await install({
+            id: LEGACY, version: '1.0.0', namespace: 'crm_sales_custom', dependencies: deps(SALES),
+            objectExtensions: [extension({ relatedLists: TABS })],
+        }, ESTATE);
+        expect(out.res.status, JSON.stringify(out.res.payload)).toBe(422);
+        expect(out.res.payload.error.details.refusals.map((r: any) => [r.packageId, r.key])).toEqual([[LEGACY, 'relatedLists']]);
+    });
+
+    it('an object this artifact delivers is judged by the delivering package\'s pairs, and a target nobody knows is not judged by role', async () => {
+        const out = await install({
+            id: 'com.acme.bundle', version: '1.0.0',
+            packages: [
+                { manifest: { id: 'com.acme.desk', version: '1.0.0', type: 'app', namespace: 'desk', objects: [{ name: 'desk_ticket', label: 'Ticket', fields: {} }] } },
+                { manifest: { id: PARTNER_PAIR, version: '1.0.0', namespace: 'partner_custom', dependencies: deps(PARTNER), objectExtensions: [
+                    { extend: 'desk_ticket', fieldGroups: GROUPS },
+                    { extend: 'ghost_object', fieldGroups: GROUPS },
+                ] } },
+            ],
+        }, ESTATE);
+        expect(out.res.status, JSON.stringify(out.res.payload)).toBe(422);
+        const refusals = out.res.payload.error.details.refusals;
+        expect(refusals.map((r: any) => [r.packageId, r.path])).toEqual([[PARTNER_PAIR, 'objectExtensions[0].fieldGroups']]);
+        expect(refusals[0].message).toContain("is 'com.acme.desk.custom'");
     });
 });

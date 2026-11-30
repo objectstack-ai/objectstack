@@ -26,14 +26,28 @@
  * ({@link isCustomizationPackage}, the `__c` judge's predicate), every
  * arrangement key an `objectExtensions` entry writes is refused, with the
  * prescription to place what the package brings with `place` (an action it
- * brings, by the action's own `locations` and `order`). In a `.custom`
- * package nothing is refused. A body bound to no package is not judged: the
- * rule is about packages, as the `__c` reservation is.
+ * brings, by the action's own `locations` and `order`). A body bound to no
+ * package is not judged: the rule is about packages, as the `__c`
+ * reservation is.
  *
- * The registry fold applies only a `.custom` package's keys
+ * In a `.custom` package the writer is judged by ROLE where the door can read
+ * the installed packages ({@link ExtensionArrangementSubject.pairsOf}): a
+ * `.custom` package that is not one of the extended object's pairs (`pairsOf`
+ * of its owner, `@objectstack/metadata-core`, the lookup the registry fold
+ * reads) is refused too, the refusal naming the object's pair in its first
+ * sentence. The maintainer's ruling on that, verbatim: 「保存和安装都拒绝」 —
+ * the save, restore and draft promotion (and so the package duplicate) and
+ * the marketplace install ask it. A door that cannot read the installed
+ * packages (`os validate` / `os build`) passes no lookup and keeps the suffix
+ * rule alone, and a target whose owner the door does not know is not judged
+ * by role.
+ *
+ * The registry fold applies only the object's pair's keys
  * (`applyCustomArrangement`, `@objectstack/objectql`), so a body that reaches
- * the registry past every door (a manifest loaded unparsed) is skipped there
- * and named in the boot log; nothing here depends on that.
+ * the registry past every door (a manifest loaded unparsed, a code-defined
+ * stack booted without `os validate`, a stack that names no package id) is
+ * skipped there and named in the boot log; boot never refuses, and nothing
+ * here depends on that.
  *
  * Pure: no I/O, no throw from {@link judgeExtensionArrangement}. Each door
  * keeps its own envelope; the active doors' is
@@ -67,6 +81,15 @@ export interface ExtensionArrangementSubject {
     objectExtensions?: unknown;
     /** Prefix of every reported path, e.g. `packages[1].manifest.`. */
     at?: string;
+    /**
+     * The pairs of an extended object (`pairsOf` of its owner over the
+     * installed manifests the door reads: the App's pair first, then a
+     * per-package pair an earlier version created, while one is installed),
+     * or `undefined` when the door does not know the object's owner (that
+     * target is not judged by role). Absent ⇒ the door cannot read the
+     * installed packages, and a `.custom` package is admitted by its suffix.
+     */
+    pairsOf?: (object: string) => readonly string[] | undefined;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -88,24 +111,48 @@ function arrangementOutsidePairMessage(key: CustomArrangementKey, object: string
 }
 
 /**
+ * The sentence for a `.custom` package that is not the object's pair: the pair
+ * named first, then the prescription. Inside the first 500 characters, as
+ * above.
+ */
+function arrangementNotThePairMessage(key: CustomArrangementKey, object: string, packageId: string, pairs: readonly string[]): string {
+    const pair = pairs.length > 0
+        ? `the paired \`.custom\` package of object '${object}' is '${pairs[0]}', and only it declares the object's `
+        : `object '${object}' has no paired \`.custom\` package, and only a pair declares an object's `;
+    return `\`${key}\` in the extension of object '${object}' in package '${packageId}': ${pair}`
+        + `whole arrangement (ADR-0146 D10). Remove the key and ${PRESCRIPTION[key]}.`;
+}
+
+/**
  * Every arrangement key the rule refuses in what `subject` declares, in
- * declaration order. Empty when the subject names no package, names a
- * `.custom` package, or writes neither key.
+ * declaration order. Empty when the subject names no package, writes neither
+ * key, or names a `.custom` package that the door admits: by its suffix where
+ * the subject carries no {@link ExtensionArrangementSubject.pairsOf}, else on
+ * each object whose pairs list it or whose owner is unknown.
  */
 export function judgeExtensionArrangement(subject: ExtensionArrangementSubject): ExtensionArrangementRefusal[] {
     const { packageId } = subject;
     if (typeof packageId !== 'string' || packageId === '') return [];
-    if (isCustomizationPackage(packageId) || !Array.isArray(subject.objectExtensions)) return [];
+    if (!Array.isArray(subject.objectExtensions)) return [];
+    const custom = isCustomizationPackage(packageId);
+    if (custom && subject.pairsOf === undefined) return [];
     const at = subject.at ?? '';
     const refusals: ExtensionArrangementRefusal[] = [];
     subject.objectExtensions.forEach((ext, i) => {
         if (!isRecord(ext)) return;
         const object = typeof ext.extend === 'string' ? ext.extend : '';
+        let pairs: readonly string[] | undefined;
+        if (custom) {
+            pairs = object === '' ? undefined : subject.pairsOf!(object);
+            if (pairs === undefined || pairs.includes(packageId)) return;
+        }
         for (const key of extensionArrangementKeys(ext)) {
             refusals.push({
                 path: `${at}objectExtensions[${i}].${key}`,
                 object, key, packageId,
-                message: arrangementOutsidePairMessage(key, object, packageId),
+                message: pairs === undefined
+                    ? arrangementOutsidePairMessage(key, object, packageId)
+                    : arrangementNotThePairMessage(key, object, packageId, pairs),
             });
         }
     });
