@@ -378,8 +378,14 @@
  * {@link LIST_VIEW_FIELD_UNKNOWN}. The fix line reads the head as the engine's
  * message does: a single-valued relation head can be grouped by itself, one
  * group per related record. Every other kind keeps its grouping unjudged for
- * a dotted name, because none sends it to the engine (a kanban board reads
- * `grouping.fields[0]` out of the fetched row).
+ * a dotted name, because no door fails its view: a kanban board with a
+ * swimlane does send `grouping.fields[0]` in its one grouped count read
+ * (`queryGroupHeaders`, when its counts are windowed), but the refusal is
+ * absorbed and the board keeps its page counts; the board and the gallery
+ * then read the name as a FLAT key of the fetched row (`card[swimlaneField]`,
+ * `item[field]`), walking no path, so a dotted name groups nothing rather than
+ * failing; calendar, timeline, gantt and map do not read grouping. That is
+ * the silent class the renderer-binding note above leaves to a follow-up.
  *
  * ## [#32449] `columns[].summary` — a function the aggregate door refuses
  *

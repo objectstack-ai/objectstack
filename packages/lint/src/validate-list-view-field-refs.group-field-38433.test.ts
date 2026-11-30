@@ -213,7 +213,7 @@ describe('[#38654] a grid list view grouped by a dotted path', () => {
   });
 
   it.each(['kanban', 'gallery', 'calendar', 'timeline', 'gantt', 'map'])(
-    'CONTROL — a `%s` list view is not judged: its grouping does not reach the engine',
+    'CONTROL — a `%s` list view is not judged: no door fails its view (a refused board count read is absorbed)',
     (type) => {
       expect(dotted({ ...groupedBy('account.name'), type })).toEqual([]);
     },

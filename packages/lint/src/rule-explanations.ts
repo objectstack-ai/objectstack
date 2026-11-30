@@ -4524,8 +4524,10 @@ const LIST_VIEW_FIELD_DOTTED_EXPLANATION: RuleExplanation = {
       'the value onto the bound object — a stored field, written when the source changes — and name that.',
     'Not judged, because each is read client-side out of the fetched row, where a dotted path ' +
       'walks an embedded record: `gantt.quickFilters[].field`, `gantt.tooltipFields[]`, every ' +
-      'renderer binding, and the grouping of every kind but a grid (a kanban board reads its swimlane ' +
-      'field out of the fetched row). `sort` keeps its own rule. Always an error: every judged position is ' +
+      'renderer binding. The grouping of every kind but a grid is not judged either, for another reason: ' +
+      'no door fails that view. A kanban board\'s one grouped count read is refused and absorbed, and the ' +
+      'board and the gallery read the name as a flat key of the row, walking no path, so a dotted name ' +
+      'there groups nothing. `sort` keeps its own rule. Always an error: every judged position is ' +
       'refused outright by its door.',
   ],
 };
