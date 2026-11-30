@@ -10,7 +10,7 @@ import type { SemanticMigration } from '../../types.js';
 // served the environment's entry; beside two or more they already served the
 // entry. And with no such entry the in-process layered read of a doc two or
 // more enabled packages hold (#34190) refuses as the plain read does, where it
-// served the holder registered first. No key is added, removed or re-shaped
+// served the holder registered last. No key is added, removed or re-shaped
 // and no stored row changes shape, so no tombstone and no D2 conversion. No
 // relevance question: the move turns on which installed packages hold a name,
 // which no question over one stack can name.
@@ -20,8 +20,9 @@ export const entry: SemanticMigration = {
     'The read of a doc that names no package (GET /api/v1/meta/doc/NAME, GET /api/v1/meta/doc/NAME/layers, '
     + 'GET /api/v1/meta/doc/NAME/published, and the in-process item read and layered read with no packageId) for a '
     + 'name one enabled package holds while the environment stores its own package-less doc of the same name '
-    + '(a doc registered with no package, or a package-less sys_metadata row); and the in-process layered read with '
-    + 'no packageId of a doc two or more enabled packages hold with no such entry',
+    + '(a doc registered with no package, or a package-less sys_metadata row once it is hydrated or saved into '
+    + 'the registry\'s bare slot; a row only the store holds is no such entry); and the in-process layered read '
+    + 'with no packageId of a doc two or more enabled packages hold with no such entry',
   replacement:
     'To read the package\'s doc, name the package: GET /api/v1/meta/doc/NAME?package=PACKAGE (and the in-process '
     + 'reads with packageId) serve that package\'s own doc, beside the environment\'s entry or not. To read the '
@@ -34,7 +35,7 @@ export const entry: SemanticMigration = {
     + 'holder\'s doc while the registry and the metadata facade served the environment\'s entry, so the same name '
     + 'answered two different docs depending on which reader asked; beside two or more holders the doors already '
     + 'served the entry. The in-process layered read swallowed the refusal the item read gives two holders and served '
-    + 'the holder registered first, so its answer followed registration order. There is no mechanical rewrite: which '
+    + 'the holder registered last, so its answer followed registration order. There is no mechanical rewrite: which '
     + 'doc a caller meant is a judgement about that caller.',
   acceptanceCriteria:
     'For every doc name the environment stores a package-less entry of and one or more enabled packages hold: every '
