@@ -35,20 +35,20 @@
  */
 
 import { lazy, Suspense, useEffect, type ReactNode } from 'react';
-import { Link, Navigate, Outlet, Route, useParams } from 'react-router-dom';
+import { Link, Navigate, Outlet, Route, useLocation, useParams } from 'react-router-dom';
 import { Lock } from 'lucide-react';
 import { Button, Empty, EmptyTitle } from '@object-ui/components';
 import {
   ACCESS_DIRECTORY_PATH,
   LoadingFallback,
   LoadingScreen,
+  RETIRED_ORG_SCOPE_SEGMENT,
   STUDIO_ALL_PACKAGES_SEGMENT,
   STUDIO_METADATA_AREA,
-  STUDIO_ORG_SCOPE_SEGMENT,
   StudioEntryPermissionsProvider,
   holdsSetupAccess,
+  retiredOrgScopeTarget,
   studioMetadataAreaPath,
-  studioOrgScopePath,
   studioPackagePath,
   useHomePath,
   usePhoneViewport,
@@ -194,8 +194,8 @@ export function StudioRoute() {
 /**
  * Bare `/studio` (objectstack#36908, epic #36890 decision 9): Studio's entry,
  * which draws no page. It opens the package the author was last in, else the
- * package list: Setup → Packages for a principal who may open it, the "All
- * metadata" area across packages otherwise (`StudioEntryRedirect` in
+ * package list: Setup → Packages for a principal who may open it, the Loose
+ * list of flows on the cross-package leg otherwise (`StudioEntryRedirect` in
  * app-shell). The package-card home it used to draw was removed; Studio is
  * entered from an app or from Setup → Packages.
  */
@@ -219,14 +219,15 @@ function StudioEntry() {
  * which lands on its 概览 Overview (`/studio/PKG/overview`) — and no label: a reader labels it from the
  * package list it loads (objectui#11678's shape). Keyed on the package, not the
  * page, so moving between pages of one package leaves the list as it is,
- * and the provider writes nothing. The package-less scope (`~org`) and the
- * cross-package leg (`~all`) are not packages and record nothing.
+ * and the provider writes nothing. The cross-package leg (`~all`) is not a
+ * package and records nothing; the retired `~org` segment never reaches this
+ * element (`StudioOrgScopeRetired`).
  */
 function StudioPackageBuilder({ area }: { area?: typeof STUDIO_METADATA_AREA }) {
   const { packageId } = useParams();
   const { addRecentItem } = useRecentItems();
   useEffect(() => {
-    if (!packageId || packageId === STUDIO_ORG_SCOPE_SEGMENT || packageId === STUDIO_ALL_PACKAGES_SEGMENT) return;
+    if (!packageId || packageId === STUDIO_ALL_PACKAGES_SEGMENT) return;
     addRecentItem({
       id: `package:${packageId}`,
       type: 'package',
@@ -261,6 +262,17 @@ function StudioAllLegAddress() {
   return <Navigate to={to} replace />;
 }
 
+/**
+ * objectstack#38150 — the retired package-less scope (`/studio/~org/...`):
+ * every address of it lands on the Loose list of flows on the cross-package
+ * leg, keeping its search and sort (`retiredOrgScopeTarget` in app-shell).
+ * Decided here, before the builder's chunk is requested.
+ */
+function StudioOrgScopeRetired() {
+  const { search } = useLocation();
+  return <Navigate to={retiredOrgScopeTarget(search)} replace />;
+}
+
 function StudioPillarAddress({ children }: { children?: ReactNode }) {
   return (
     <Suspense fallback={<LoadingFallback />}>
@@ -279,7 +291,8 @@ function StudioPillarAddress({ children }: { children?: ReactNode }) {
  * agree with itself while `App.tsx` quietly mounted the builder ungated.
  *
  *   `/studio`                         Studio's entry: the last package, else the package list
- *   `/studio/~org`                    the package-less scope lands on its flow list
+ *   `/studio/~org/*`                  the retired package-less scope: every address of it lands
+ *                                     on the Loose list of flows (objectstack#38150)
  *   `/studio/~all/*`                  lands on Setup's environment directory (objectstack#37565),
  *                                     or the cross-package area for one who may not open Setup
  *   `/studio/:packageId`              a package lands on its 概览 Overview (a pair's, its base's)
@@ -288,19 +301,21 @@ function StudioPillarAddress({ children }: { children?: ReactNode }) {
  *                                     the builder (the sharing overview, `owd`, or
  *                                     the not-found state)
  *
- * `~org` is the reserved segment for the organization's own, package-less
- * flows (objectui#11553; `studioScope.ts` in app-shell says why `~` can never
- * name a package). A static segment outranks `:packageId`, so its bare leg
- * needs a route of its own; its other addresses reach `:packageId/:tab` and
- * redirect to its flow list (objectstack#36903).
+ * `~org` was the segment of the organization's own, package-less flows
+ * (objectui#11553), retired by objectstack#38150; it stays reserved
+ * (`studioOrgScopeRetired.ts` in app-shell says why `~` can never name a
+ * package). It has two routes on one element, because the router ranks a
+ * route by its segments: `~org/*` outranks `:packageId` and `:packageId/:tab`,
+ * and only `~org/metadata/*` outranks `:packageId/metadata/*`, which would
+ * otherwise hand an old area address to the builder as a package id.
  *
  * objectstack#28561 — the "All metadata" area (ADR-0146 D1) has routes of its
  * own because its pages nest below it (`StudioMetadataArea` declares them), and
  * `:packageId/:tab` matches one segment: an area URL such as
  * `/studio/crm/metadata/flow` would match no route at all. The static
  * `metadata` segment outranks `:tab`. `~all` is the area's reserved
- * cross-package segment (`metadataArea.ts` in app-shell says why it is not
- * `~org`); every `~all` URL outside the area lands on Setup's environment
+ * cross-package segment (`metadataArea.ts` in app-shell says why it is
+ * reserved); every `~all` URL outside the area lands on Setup's environment
  * directory, the leg's root's page since it moved out of Studio
  * (objectstack#37565), so none reaches the builder as a package id.
  *
@@ -321,7 +336,8 @@ function StudioPillarAddress({ children }: { children?: ReactNode }) {
 export const studioRoutes = (
   <Route path="/studio" element={<StudioRoute />}>
     <Route index element={<StudioEntry />} />
-    <Route path={STUDIO_ORG_SCOPE_SEGMENT} element={<Navigate to={studioOrgScopePath()} replace />} />
+    <Route path={`${RETIRED_ORG_SCOPE_SEGMENT}/*`} element={<StudioOrgScopeRetired />} />
+    <Route path={`${RETIRED_ORG_SCOPE_SEGMENT}/${STUDIO_METADATA_AREA}/*`} element={<StudioOrgScopeRetired />} />
     <Route
       path={`${STUDIO_ALL_PACKAGES_SEGMENT}/*`}
       element={<StudioAllLegAddress />}

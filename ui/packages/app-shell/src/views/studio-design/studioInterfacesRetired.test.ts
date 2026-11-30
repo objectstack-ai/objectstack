@@ -44,8 +44,8 @@ describe('retiredInterfacesTarget (objectstack#36502)', () => {
     ).toBe('/studio/com.acme.app/metadata/object?changes=review&package=com.acme.app');
   });
 
-  it('encodes the scope segment as the route spells it, and lands the package-less scope on its flows', () => {
-    expect(retiredInterfacesTarget('~org', '')).toBe('/studio/~org/metadata/flow?source=runtime');
+  it('encodes the scope segment as the route spells it, and lands the retired package-less scope on the Loose list of flows', () => {
+    expect(retiredInterfacesTarget('~org', '')).toBe('/studio/~all/metadata/flow?source=loose');
     expect(retiredInterfacesTarget('a b', '')).toBe('/studio/a%20b/metadata/object?package=a+b');
   });
 });

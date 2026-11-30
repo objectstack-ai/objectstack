@@ -24,7 +24,7 @@
  *  2. Each item's greyed state: on a read-only package Edit package info and
  *     Duplicate are greyed (the server refuses each there). Manage in Setup…
  *     is never greyed.
- *  3. No 「⋯」 on `~org` or `~all` (no current package): its one home, a
+ *  3. No 「⋯」 on `~all` (no current package), where the retired `~org` lands too: its one home, a
  *     package's overview, is not drawn there at its own address. None for a
  *     user without `manage_metadata`.
  *  4. Each item does what the development face's action does: the same door,
@@ -332,10 +332,13 @@ describe('no 「⋯」 without a current package or without manage_metadata (obj
   // check asks for the overview's own address on the two scopes: neither draws
   // it, so neither draws the menu. (Asked on their other pages it would pass
   // whatever the scopes did, the overview being absent there anyway.)
+  // objectstack#38150 — `~org` is retired: its overview address redirects to
+  // the Loose list of flows on the cross-package leg, which the leg's
+  // switcher names; the page it used to draw is gone.
   it.each(['en-US', 'zh-CN'] as const)('%s: none on ~org/overview and none on ~all/overview', async (locale) => {
     localeFixture = locale;
     renderAt('/studio/~org/overview');
-    await waitFor(() => expect(within(header()).getByTestId('studio-pkg-switcher-name')).toHaveTextContent(t('engine.studio.pkg.orgScope', locale)), {
+    await waitFor(() => expect(within(header()).getByTestId('studio-pkg-switcher-name')).toHaveTextContent(t('engine.studio.menu.environment', locale)), {
       timeout: 8000,
     });
     expect(screen.queryByTestId('studio-package-overview')).toBeNull();

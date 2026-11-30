@@ -14,8 +14,9 @@
  *     the package list — opens in Studio, on its 概览 Overview, where opening
  *     a package lands (objectstack#37958; ADR-0084, amended 2026-11-28);
  *  2. otherwise the package list: Setup → Packages for a principal who may
- *     open it, and Studio's package-less scope (`/studio/~org`) for one who
- *     may enter Studio and not that Setup page (`studioEntryFallbackPath`).
+ *     open it, and the Loose list of flows on Studio's cross-package leg
+ *     (`/studio/~all/metadata/flow?source=loose`) for one who may enter Studio
+ *     and not that Setup page (`studioEntryFallbackPath`).
  *
  * The retired `/studio?new=package` bookmark is forwarded to Setup's New
  * Package (`studioNewPackage.ts`) for a principal who may open Setup →

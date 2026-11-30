@@ -6,8 +6,8 @@
  *
  *  - The table walks every old pillar address — each package pillar (`data`,
  *    `automations`, `access`, `interfaces`), the bare package address, a
- *    base's `.custom` pair, and the package-less scope's (`~org`) — to the
- *    address it lands on. Every expected value is a literal.
+ *    base's `.custom` pair, and the retired package-less scope's (`~org`) —
+ *    to the address it lands on. Every expected value is a literal.
  *  - One hop: a target in the "All metadata" area is already where the area
  *    would put it (`areaLocationRedirect` answers `null`), so the area does
  *    not redirect a second time. The old `/data` address — the server's draft
@@ -20,6 +20,10 @@
  * list: it opens the package's 概览 Overview (ADR-0084, amended 2026-11-28),
  * a pair's its base's, the query carried over. `/data` keeps the object list.
  * The table's two bare rows are re-pointed, and the landing has its own block.
+ *
+ * objectstack#38150 — the package-less scope is retired: every address of it,
+ * a flow's included, lands on the Loose list of flows on the cross-package
+ * leg. The table's `~org` rows are re-pointed to that one literal.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -79,14 +83,18 @@ const NAVIGATE_TABLE: ReadonlyArray<readonly [string, string]> = [
   [`/studio/${PAIR}/data?surface=object%3Avisit`, `/studio/${PAIR}/metadata/object/visit?package=${PAIR}`],
   [`/studio/${PAIR}/automations?surface=flow%3Anotify`, `/studio/${PAIR}/metadata/flow/notify?package=${PAIR}`],
   [`/studio/${PAIR}/interfaces`, `/studio/${P}/metadata/object?package=${P}`],
-  // The package-less scope (objectstack#36903): its one pillar, and every other address of it.
-  ['/studio/~org/automations', '/studio/~org/metadata/flow?source=runtime'],
-  ['/studio/~org/automations?surface=flow%3Aclone_1', '/studio/~org/metadata/flow/clone_1?source=runtime'],
-  ['/studio/~org/automations?surface=flow%3Aclone_1&package=~org', '/studio/~org/metadata/flow/clone_1?source=runtime'],
-  ['/studio/~org/data', '/studio/~org/metadata/flow?source=runtime'],
-  ['/studio/~org/access', '/studio/~org/metadata/flow?source=runtime'],
-  ['/studio/~org/interfaces', '/studio/~org/metadata/flow?source=runtime'],
-  ['/studio/~org/owd', '/studio/~org/metadata/flow?source=runtime'],
+  // The retired package-less scope (objectstack#38150): the pillar it had, a flow that pillar
+  // named, and every other address of it, on the Loose list of flows. The flow is not carried:
+  // the list is where it is found.
+  ['/studio/~org/automations', '/studio/~all/metadata/flow?source=loose'],
+  ['/studio/~org/automations?surface=flow%3Aclone_1', '/studio/~all/metadata/flow?source=loose'],
+  ['/studio/~org/automations?surface=flow%3Aclone_1&package=~org', '/studio/~all/metadata/flow?source=loose'],
+  ['/studio/~org/automations?flow=clone_1&changes=review', '/studio/~all/metadata/flow?source=loose'],
+  ['/studio/~org/data', '/studio/~all/metadata/flow?source=loose'],
+  ['/studio/~org/access', '/studio/~all/metadata/flow?source=loose'],
+  ['/studio/~org/interfaces', '/studio/~all/metadata/flow?source=loose'],
+  ['/studio/~org/owd', '/studio/~all/metadata/flow?source=loose'],
+  ['/studio/~org/overview', '/studio/~all/metadata/flow?source=loose'],
 ];
 
 describe('every retired pillar address lands on the page that replaced it (objectstack#36909)', () => {
@@ -113,7 +121,7 @@ describe('every retired pillar address lands on the page that replaced it (objec
     expect(accessPillarRedirect(P, '?surface=owd%3Aoverview')).toBe(`/studio/${P}/owd`);
   });
 
-  it('the table covers every retired pillar segment, on a package and on the package-less scope', () => {
+  it('the table covers every retired pillar segment, on a package and on the retired package-less scope', () => {
     for (const segment of STUDIO_RETIRED_PILLAR_SEGMENTS) {
       expect(redirectOf(`/studio/${P}/${segment}`), segment).not.toBeNull();
       expect(redirectOf(`/studio/~org/${segment}`), `~org ${segment}`).not.toBeNull();
@@ -167,9 +175,9 @@ describe('opening a package has one landing: the bare address opens 概览 Overv
     expect(redirectOf(`/studio/${P}/overview?tab=pending`)).toBeNull();
   });
 
-  it('CONTROL: `/data` still lands on the object list, and the package-less scope’s bare address on its flows', () => {
+  it('CONTROL: `/data` still lands on the object list, and the retired package-less scope’s bare address on the Loose list of flows', () => {
     expect(redirectOf(`/studio/${P}/data`)).toEqual({ kind: 'navigate', to: `/studio/${P}/metadata/object?package=${P}` });
-    expect(redirectOf('/studio/~org')).toEqual({ kind: 'navigate', to: '/studio/~org/metadata/flow?source=runtime' });
+    expect(redirectOf('/studio/~org')).toEqual({ kind: 'navigate', to: '/studio/~all/metadata/flow?source=loose' });
     // The cross-package leg has no overview: its bare address is left to the area.
     expect(redirectOf('/studio/~all')).toBeNull();
   });

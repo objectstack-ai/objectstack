@@ -15,6 +15,12 @@
  * package's entry under no group, opening the area's type directory, which is
  * now its current entry; CONTROL: the fold's rule still leaves out a 高级 type
  * the package holds none of.
+ *
+ * objectstack#38150 — the organization's own flows left the menu with their
+ * scope (ADR-0084, amended 2026-11-26, `#amendment-2026-11-26-org`): two
+ * entries that are not a type remain, and no menu holds a row for the items
+ * of no package. Every case below that listed that row is rewritten on
+ * purpose, and the cases that ran on the scope's segment keep their `~all` leg.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -64,12 +70,14 @@ describe('the menu groups (objectstack#36899, ADR-0084 amended)', () => {
   // objectstack#37920 — rewritten on purpose: the served `datasource` draws no row, so 平台 Platform
   // holds diagnostics alone here (ADR-0084, amended 2026-11-26, decision 12). It was `type:datasource`
   // first, opening Setup's Datasources page.
-  it('a package: every type in its domain\'s group but datasource, and the three entries that are not a type', () => {
+  // objectstack#38150 — rewritten on purpose: the organization's flows left 自动化 Automation with
+  // their scope, so two entries that are not a type remain. It listed `orgFlows` after `type:flow`.
+  it('a package: every type in its domain\'s group but datasource, and the two entries that are not a type', () => {
     const menu = buildStudioMenu({ scope: studioMenuScope(PKG), types: TYPES, counts: { object: 4 } });
     expect(keysOf(menu)).toEqual({
       data: ['type:object'],
       ui: ['type:view'],
-      automation: ['type:flow', 'orgFlows'],
+      automation: ['type:flow'],
       system: ['diagnostics'],
       security: ['type:permission', 'owd'],
       ai: ['type:agent'],
@@ -77,7 +85,9 @@ describe('the menu groups (objectstack#36899, ADR-0084 amended)', () => {
     const entry = (key: string) => menu.flatMap((g) => g.entries).find((e) => e.key === key)!;
     expect(entry('type:object')).toMatchObject({ to: `/studio/${PKG}/metadata/object?package=${PKG}`, count: 4 });
     expect(entry('type:view').count).toBeUndefined();
-    expect(entry('orgFlows').to).toBe('/studio/~org/metadata/flow?source=runtime');
+    // objectstack#38150 — no entry of any kind opens the retired package-less scope.
+    expect(menu.flatMap((g) => g.entries).map((e) => e.key)).not.toContain('orgFlows');
+    expect(menu.flatMap((g) => g.entries).some((e) => e.to.startsWith('/studio/~org'))).toBe(false);
     expect(entry('diagnostics').to).toBe(`/studio/${PKG}/metadata/_diagnostics`);
     // objectstack#36905 — the overview's own route.
     expect(entry('owd').to).toBe(`/studio/${PKG}/owd`);
@@ -91,21 +101,20 @@ describe('the menu groups (objectstack#36899, ADR-0084 amended)', () => {
   it('a package draws a group only where it holds an entry: with no type served, the groups of the entries that are not a type', () => {
     const menu = buildStudioMenu({ scope: studioMenuScope(PKG), types: [], counts: {} });
     expect(keysOf(menu)).toEqual({
-      automation: ['orgFlows'],
       system: ['diagnostics'],
       security: ['owd'],
     });
   });
 
-  it.each(['~org', '~all'])('%s: the environment\'s menu, only the groups that hold an entry', (segment) => {
+  it.each(['~all'])('%s: the environment\'s menu, only the groups that hold an entry', (segment) => {
     const types = [
       { type: 'position', domain: 'security' },
       { type: 'permission', domain: 'security' },
     ];
     const menu = buildStudioMenu({ scope: studioMenuScope(segment), types, counts: {}, setupDirectory: true });
     // objectstack#37201 — the table's order, not the served one: permission set, then position.
+    // objectstack#38150 — and no 自动化 Automation group: the row it held alone is retired.
     expect(keysOf(menu)).toEqual({
-      automation: ['orgFlows'],
       security: ['type:permission', 'type:position'],
     });
     // objectstack#37565 — the environment catalog's lists are Setup's page now: the row opens it there.
@@ -116,9 +125,8 @@ describe('the menu groups (objectstack#36899, ADR-0084 amended)', () => {
 
   // objectstack#37565 — a principal who may not open Setup keeps the list on Studio's cross-package leg.
   it.each([
-    ['~org', false, '/studio/~all/metadata/position?scope=environment'],
     ['~all', false, '/studio/~all/metadata/position?scope=environment'],
-    ['~org', undefined, '/studio/~all/metadata/position?scope=environment'],
+    ['~all', undefined, '/studio/~all/metadata/position?scope=environment'],
     ['~all', true, '/apps/setup/component/security/access-directory/position?scope=environment'],
   ] as const)('%s, may open Setup: %s → the catalog row opens %s', (segment, setupDirectory, to) => {
     const menu = buildStudioMenu({
@@ -144,7 +152,7 @@ describe('the menu draws no datasource row (objectstack#37920)', () => {
     expect(STUDIO_MENU_PLACEMENT.map((row) => row.type)).not.toContain('datasource');
   });
 
-  it.each([PKG, '~org', '~all'])('%s: served, counted and settled, datasource draws no row; its neighbours do', (segment) => {
+  it.each([PKG, '~all'])('%s: served, counted and settled, datasource draws no row; its neighbours do', (segment) => {
     for (const setupDirectory of [true, false]) {
       const menu = buildStudioMenu({
         scope: studioMenuScope(segment),
@@ -169,8 +177,8 @@ describe('the menu draws no datasource row (objectstack#37920)', () => {
     expect(studioMenuTiers(menu).common.map((g) => g.group)).not.toContain('system');
   });
 
-  it('on ~org and ~all, a datasource alone leaves no 平台 Platform group', () => {
-    for (const segment of ['~org', '~all']) {
+  it('on ~all, a datasource alone leaves no 平台 Platform group', () => {
+    for (const segment of ['~all']) {
       const menu = buildStudioMenu({ scope: studioMenuScope(segment), types: [{ type: 'datasource', domain: 'system' }], counts: {} });
       expect(menu.map((g) => g.group), segment).not.toContain('system');
     }
@@ -214,7 +222,7 @@ describe('the menu reads the placement table (objectstack#37201, ADR-0084 amende
       data: ['type:object', 'type:dataset', 'type:picklist', 'type:hook', 'type:mapping', 'type:zz_unplaced'],
       // objectstack#37087 — form after report, and so directly before view, the type it was carved from.
       ui: ['type:app', 'type:page', 'type:dashboard', 'type:report', 'type:form', 'type:view', 'type:action'],
-      automation: ['type:flow', 'type:job', 'orgFlows'],
+      automation: ['type:flow', 'type:job'],
       system: ['type:doc', 'type:book', 'type:email_template', 'diagnostics'],
       security: ['type:permission', 'type:position', 'type:assignment_rule', 'owd'],
       ai: ['type:agent', 'type:tool', 'type:skill'],
@@ -235,8 +243,8 @@ describe('the menu reads the placement table (objectstack#37201, ADR-0084 amende
     expect(entries.find((e) => e.key === 'type:form')!.tier).toBe('common');
   });
 
-  it('the three entries that are not a type are 高级 on a package', () => {
-    for (const key of ['orgFlows', 'diagnostics', 'owd']) {
+  it('the two entries that are not a type are 高级 on a package', () => {
+    for (const key of ['diagnostics', 'owd']) {
       expect(entries.find((e) => e.key === key)!.tier, key).toBe('advanced');
     }
   });
@@ -337,10 +345,9 @@ describe('an empty 常用 type means the sweep answered none, not "not answered 
     expect(empty({ counts: {} })).toEqual([]);
   });
 
-  it('a 高级 type is never marked empty, nor anything on ~org or ~all', () => {
+  it('a 高级 type is never marked empty, nor anything on ~all', () => {
     expect(empty({ settled: true })).not.toContain('type:hook');
     expect(empty({ settled: true, segment: '~all' })).toEqual([]);
-    expect(empty({ settled: true, segment: '~org' })).toEqual([]);
   });
 });
 
@@ -387,11 +394,13 @@ describe('the current entry (aria-current)', () => {
   });
 
   // objectstack#37565 — rewritten on purpose: the leg's root redirects to Setup's directory, so no entry is it.
-  it('the package-less scope is its flows; the cross-package leg\'s root is no entry', () => {
-    expect(current('~org', '/studio/~org/metadata/flow')).toBe('orgFlows');
-    expect(current('~org', '/studio/~org/metadata/flow/f')).toBe('orgFlows');
+  // objectstack#38150 — rewritten on purpose: the package-less scope is retired, so no entry is "its
+  // flows". The Loose list of flows it redirects to is the flow type's list on the cross-package leg.
+  it('the cross-package leg\'s root is no entry; a type\'s list there is that type, the Loose list of flows included', () => {
     expect(current('~all', '/studio/~all/metadata')).toBeNull();
     expect(current('~all', '/studio/~all/metadata/position')).toBe('type:position');
+    expect(current('~all', '/studio/~all/metadata/flow')).toBe('type:flow');
+    expect(current('~all', '/studio/~all/metadata/flow/nightly_digest')).toBe('type:flow');
   });
 });
 
@@ -430,8 +439,7 @@ describe('全部类型 All types: the 高级 fold\'s last row, under no group (o
     });
   });
 
-  it('~org and ~all, which draw no fold, have none', () => {
-    expect(studioMenuAllTypesEntry(studioMenuScope('~org'))).toBeNull();
+  it('~all, which draws no fold, has none', () => {
     expect(studioMenuAllTypesEntry(studioMenuScope('~all'))).toBeNull();
   });
 
@@ -461,13 +469,12 @@ describe('全部类型 All types: the 高级 fold\'s last row, under no group (o
 });
 
 describe('概览 Overview: the package\'s own page, the menu\'s first row (objectstack#37454)', () => {
-  it('is a package\'s, opening its overview on Info; none on ~org or ~all', () => {
+  it('is a package\'s, opening its overview on Info; none on ~all', () => {
     expect(studioMenuOverviewEntry(studioMenuScope(PKG), null)).toEqual({
       key: STUDIO_MENU_OVERVIEW_KEY,
       to: `/studio/${PKG}/overview`,
       pendingTo: `/studio/${PKG}/overview?tab=pending`,
     });
-    expect(studioMenuOverviewEntry(studioMenuScope('~org'), 3)).toBeNull();
     expect(studioMenuOverviewEntry(studioMenuScope('~all'), 3)).toBeNull();
   });
 

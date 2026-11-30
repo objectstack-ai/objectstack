@@ -2,8 +2,12 @@
 
 /**
  * objectstack#36903 — the retired Automations pillar's addresses land on the
- * flow's designer or the flow list, of the package or of the package-less
- * scope, their own qualifiers dropped and everything else kept verbatim.
+ * package's flow designer or its flow list, their own qualifiers dropped and
+ * everything else kept verbatim.
+ *
+ * The retired package-less scope's `/studio/~org/automations` never reaches
+ * this mapping: `studioPillarRedirect` answers it first, and its rows are in
+ * `studioPillarRedirectModel.test.ts` (objectstack#38150).
  */
 
 import { describe, it, expect } from 'vitest';
@@ -25,14 +29,6 @@ describe('automationsPillarRedirect', () => {
     );
     expect(automationsPillarRedirect(PKG, '?changes=review&package=' + PKG)).toBe(
       `/studio/${PKG}/metadata/flow?changes=review&package=${PKG}`,
-    );
-  });
-
-  it('the package-less scope lands on its own leg, with no package and its source filter once', () => {
-    expect(automationsPillarRedirect('~org', '')).toBe('/studio/~org/metadata/flow?source=runtime');
-    expect(automationsPillarRedirect('~org', '?surface=flow%3Aqa_clone')).toBe('/studio/~org/metadata/flow/qa_clone?source=runtime');
-    expect(automationsPillarRedirect('~org', '?surface=flow%3Aqa_clone&package=x&source=artifact&changes=review')).toBe(
-      '/studio/~org/metadata/flow/qa_clone?source=runtime&changes=review',
     );
   });
 

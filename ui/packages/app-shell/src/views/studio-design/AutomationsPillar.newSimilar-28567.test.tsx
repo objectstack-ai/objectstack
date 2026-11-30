@@ -14,8 +14,7 @@
  *  - a `409` (name taken) is the server's sentence, verbatim, the dialog stays
  *    open on the names typed, and nothing opens;
  *  - an answer that names no package opens nothing and says so;
- *  - without `manage_metadata` the item draws disabled, and nothing is sent;
- *  - the package-less scope draws no menu (no pair, no package to name).
+ *  - without `manage_metadata` the item draws disabled, and nothing is sent.
  *
  * The harness is `AutomationsPillar.deleteFlow-27356`'s: the metadata server
  * doubled at the client, the `/automation` doors doubled at `fetch`, and the
@@ -324,22 +323,9 @@ describe('Automations — New similar on a flow (#28567)', () => {
     expect(cloneCalls()).toHaveLength(0);
   });
 
-  it('the package-less scope draws no menu', async () => {
-    mockClient.list.mockImplementation(async () => [{ name: 'approval', label: 'Approval' }]);
-    try {
-      render(
-        <MemoryRouter initialEntries={['/studio/~org/metadata/flow/approval?source=runtime']}>
-          <AutomationsPillar packageId={null} flowName="approval" />
-        </MemoryRouter>,
-      );
-      expect(await screen.findByTestId('auto-canvas-caption', undefined, { timeout: 8000 })).toHaveTextContent('Approval');
-      expect(screen.queryByTestId('studio-detail-more')).toBeNull();
-    } finally {
-      mockClient.list.mockImplementation(async (_type: string, opts?: { packageId?: string }) =>
-        opts?.packageId ? server.flows[opts.packageId] ?? [] : [],
-      );
-    }
-  });
+  // objectstack#38150 — "the package-less scope draws no menu" is removed: the flow designer is a
+  // package's now (`packageId` is a string), and the retired scope draws no page. That its
+  // addresses redirect is pinned in `StudioDesignSurface.packageLessFlows-11553.test.tsx`.
 });
 
 /**
