@@ -888,8 +888,12 @@ export async function unprovenIndex(plan: IndexPlan): Promise<{ why: string; end
  * the adapter returned (`answered`, before a hit naming another source or
  * outside the scope is dropped — what decides whether the adapter may hold
  * more). A source whose adapter is unknown or throws is absent from the
- * answer: a coded refusal (ADR-0112 `code` and `status`) is added to
- * `refused`, anything else is logged.
+ * answer and named in `refused`, never answered as no hits: a coded refusal
+ * (ADR-0112 `code` and `status`) keeps its code and message; any other throw
+ * (an embedder that cannot be reached, a timeout outside the store) is
+ * refused as ADR-0112 `SERVICE_UNAVAILABLE` (503) under a platform sentence
+ * naming the source, and its own message goes to the operator's `error` line
+ * only.
  *
  * Under a scope, the adapter is handed the source's terms, and every hit it
  * answers is checked against them ({@link scopeCheck}, fail closed). The first
@@ -956,6 +960,16 @@ export async function searchRound(
         );
         continue;
       }
+      // Refused like an adapter that cannot serve, never answered as zero
+      // hits: the caller is told which source was not searched. The thrown
+      // message can carry hosts, SQL or keys, so the caller reads a platform
+      // sentence; the operator reads the adapter's own text here.
+      refused.push({
+        sourceId: source.name,
+        code: 'SERVICE_UNAVAILABLE',
+        status: 503,
+        message: `[knowledge] source '${this.label(source)}' could not be searched: its adapter '${adapterId}' failed.`,
+      });
       this.options.logger?.error?.(
         `[knowledge] adapter '${adapterId}' search failed for source '${this.label(source)}': ${(err as Error).message}`,
       );
