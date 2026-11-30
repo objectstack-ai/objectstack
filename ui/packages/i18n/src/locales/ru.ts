@@ -4834,6 +4834,35 @@ const ru = {
       remove: 'Удалить оценку',
       saveFailed: 'Не удалось сохранить оценку. Попробуйте ещё раз.',
     },
+    // Keep an answer: a saved question, the member's view, or a report /
+    // dashboard widget draft (nothing is published from the chat).
+    answerSave: {
+      open: 'Сохранить этот ответ',
+      saveQuestion: 'Сохранить вопрос',
+      saveView: 'Сохранить как моё представление',
+      saveReport: 'Сохранить как черновик отчёта',
+      saveWidget: 'Добавить как черновик виджета панели',
+      draftsNote: 'Отчёты и виджеты панелей сохраняются как черновики. Из чата ничего не публикуется.',
+      savedQuestion: 'Вопрос сохранён. Он есть в разделе «Сохранённые вопросы».',
+      savedView: 'Сохранено как ваше представление «{{label}}».',
+      savedReport: 'Черновик отчёта сохранён ({{names}}). Он не опубликован.',
+      savedWidget: 'Черновик виджета панели сохранён ({{names}}). Он не опубликован.',
+      refusedManageMetadata: 'Чтобы сохранять черновики отчётов и панелей, нужно право управлять метаданными.',
+      failed: 'Не удалось сохранить этот ответ. Попробуйте ещё раз.',
+    },
+    // The composer's Saved questions side panel: run again, delete.
+    savedQuestions: {
+      title: 'Сохранённые вопросы',
+      description: 'Вопросы, сохранённые из ответов. Запустите вопрос, чтобы увидеть свежий результат.',
+      loading: 'Загрузка сохранённых вопросов…',
+      loadFailed: 'Не удалось загрузить сохранённые вопросы.',
+      empty: 'Сохранённых вопросов пока нет. Сохраните вопрос из ответа.',
+      run: 'Запустить',
+      delete: 'Удалить',
+      deleteFailed: 'Не удалось удалить вопрос. Попробуйте ещё раз.',
+      noQuery: 'Этот вопрос сохранён без запроса, поэтому его нельзя запустить снова.',
+      runFailed: 'Не удалось снова выполнить вопрос. Попробуйте ещё раз.',
+    },
     // The drafts an ask turn saved, with their verdicts and Studio review links.
     draftReview: {
       title: 'Черновики, сохранённые в этом ходе',

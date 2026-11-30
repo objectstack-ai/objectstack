@@ -706,7 +706,7 @@ export class DbQueueAdapter implements IQueueService {
     if (!batch) return 0;
     // Each row is in flight from its claim on, so a main-loop reclaim whose
     // read was in flight during this claim keeps its lease entry.
-    const claimed = await this.claimBatch(queue, batch.maxBatch, this.batchInFlight);
+    const claimed = await this.claimSet(queue, batch.maxBatch, this.batchInFlight);
     if (claimed.length === 0) return 0;
     await this.dispatchBatch(batch, claimed);
     return claimed.length;
@@ -985,16 +985,11 @@ export class DbQueueAdapter implements IQueueService {
   }
 
   /**
-   * Claim up to `max` due rows of `queue`. `inFlight`, when given (the batch
-   * path, {@link pollBatchOnce}), receives each row's id as it is claimed,
-   * before its sole-writer lease entry is recorded, so
-   * {@link reclaimExpired} never drops the entry of a row claimed while its
-   * read was in flight; {@link dispatchBatch} takes the ids out once the
-   * batch is settled.
+   * The claim read: up to `limit` due `pending` rows of `queue`, in claim
+   * order. Shared by {@link claimBatch} and {@link claimSet}.
    */
-  private async claimBatch(queue: string, max: number, inFlight?: Set<string>): Promise<any[]> {
-    const now = this.now();
-    const candidates = await this.engine.find(QUEUE_TABLE, {
+  private async readClaimCandidates(queue: string, limit: number, now: Date): Promise<any[]> {
+    return this.engine.find(QUEUE_TABLE, {
       where: {
         queue,
         status: 'pending',
@@ -1016,29 +1011,47 @@ export class DbQueueAdapter implements IQueueService {
         // `SqlOutboxStore.claim`'s `next_attempt_at` predicate.
         $or: [{ scheduled_for: null }, { scheduled_for: { $lte: now.toISOString() } }],
       },
-      limit: max * 3, // over-fetch in case of CAS contention
+      limit,
       orderBy: [
         { field: 'priority', order: 'asc' },
         { field: 'scheduled_for', order: 'asc' },
       ],
       context: SYSTEM_CTX,
     });
+  }
+
+  /**
+   * Whether a candidate row of {@link readClaimCandidates} may be claimed at
+   * `nowMs`.
+   *
+   * [#17612] Kept as the AUTHORITY on due-ness, not as a fallback for an
+   * engine that ignored the read's predicate. `scheduled_for` is a declared
+   * `Field.datetime`, and the dialects materialize it differently (canonical
+   * ISO text on SQLite/turso, a JS `Date` on Postgres/MySQL — the domain
+   * #13993 measured for `created_at` above); comparing INSTANTS here is what
+   * makes the verdict independent of that. The predicate decides WHICH rows
+   * `LIMIT` sees; this decides whether a row is due.
+   */
+  private isClaimable(row: any, nowMs: number): boolean {
+    const sched = row.scheduled_for ? new Date(row.scheduled_for).getTime() : 0;
+    if (sched > nowMs) return false;
+    // Honor existing lease
+    const lockedUntil = row.locked_until ? new Date(row.locked_until).getTime() : 0;
+    return !(row.locked_by && lockedUntil > nowMs);
+  }
+
+  /**
+   * Claim up to `max` due rows of `queue` for the main loop's per-message
+   * dispatch, one claim write per row.
+   */
+  private async claimBatch(queue: string, max: number): Promise<any[]> {
+    const now = this.now();
+    const candidates = await this.readClaimCandidates(queue, max * 3, now); // over-fetch in case of CAS contention
 
     const out: any[] = [];
     for (const row of candidates ?? []) {
       if (out.length >= max) break;
-      // [#17612] Kept as the AUTHORITY on due-ness, not as a fallback for an
-      // engine that ignored the predicate above. `scheduled_for` is a declared
-      // `Field.datetime`, and the dialects materialize it differently (canonical
-      // ISO text on SQLite/turso, a JS `Date` on Postgres/MySQL — the domain
-      // #13993 measured for `created_at` right above); comparing INSTANTS here
-      // is what makes the verdict independent of that. The predicate decides
-      // WHICH rows `LIMIT` sees; this decides whether a row is due.
-      const sched = row.scheduled_for ? new Date(row.scheduled_for).getTime() : 0;
-      if (sched > now.getTime()) continue;
-      // Honor existing lease
-      const lockedUntil = row.locked_until ? new Date(row.locked_until).getTime() : 0;
-      if (row.locked_by && lockedUntil > now.getTime()) continue;
+      if (!this.isClaimable(row, now.getTime())) continue;
 
       // CAS — only update if still pending (best-effort with engine.update which
       // typically does row-level update by id; concurrent workers will overwrite
@@ -1052,11 +1065,87 @@ export class DbQueueAdapter implements IQueueService {
           updated_at: now.toISOString(),
         }, { context: SYSTEM_CTX });
         out.push({ ...row, status: 'running' });
-        inFlight?.add(String(row.id));
         if (this.opts.soleWriter) this.unsettledLeases.set(String(row.id), now.getTime() + this.opts.leaseMs);
       } catch (err) {
         this.logger?.warn?.('DbQueueAdapter: claim CAS failed', err as any);
       }
+    }
+    return out;
+  }
+
+  /**
+   * [#38548] The batch path's claim ({@link pollBatchOnce}): up to `max` due
+   * rows of `queue`, taken with ONE compare-and-set write over their id set.
+   *
+   * The write is matched on the unclaimed state as well as the ids —
+   * `status: 'pending'` and due — so a row another adapter claimed between
+   * this read and this write matches nothing, and two nodes draining one
+   * store never both run it. (A claim matched by id alone overwrites the
+   * other node's lease and both dispatch the row.) It is a `multi: true`
+   * write for the reason {@link reclaimExpired} gives. When the store answers
+   * fewer matched rows than were asked for, one read of the ids this worker
+   * now holds says which rows it won.
+   *
+   * `inFlight` receives every candidate id BEFORE the write, and keeps the
+   * won ones: a sole writer's lease entry is recorded only after the write, so
+   * a main-loop {@link reclaimExpired} whose read was in flight during the
+   * claim never drops the entry of a row this batch holds;
+   * {@link dispatchBatch} takes the ids out once the batch is settled.
+   */
+  private async claimSet(queue: string, max: number, inFlight: Set<string>): Promise<any[]> {
+    const now = this.now();
+    const nowMs = now.getTime();
+    const nowIsoText = now.toISOString();
+    const candidates = (await this.readClaimCandidates(queue, max, now) ?? [])
+      .filter((row: any) => this.isClaimable(row, nowMs))
+      .slice(0, max);
+    if (candidates.length === 0) return [];
+    const ids = candidates.map((row: any) => String(row.id));
+    for (const id of ids) inFlight.add(id);
+    const leaseUntilMs = nowMs + this.opts.leaseMs;
+
+    let won: Set<string>;
+    try {
+      const res = await this.engine.update(QUEUE_TABLE, {
+        status: 'running',
+        locked_by: this.opts.workerId,
+        locked_until: new Date(leaseUntilMs).toISOString(),
+        updated_at: nowIsoText,
+      }, {
+        where: {
+          id: { $in: ids },
+          status: 'pending',
+          $or: [{ scheduled_for: null }, { scheduled_for: { $lte: nowIsoText } }],
+        },
+        multi: true,
+        context: SYSTEM_CTX,
+      });
+      if (typeof res === 'number' && res >= ids.length) {
+        won = new Set(ids);
+      } else {
+        const held = await this.engine.find(QUEUE_TABLE, {
+          where: { id: { $in: ids }, status: 'running', locked_by: this.opts.workerId },
+          fields: ['id'],
+          limit: ids.length,
+          context: SYSTEM_CTX,
+        });
+        won = new Set((held ?? []).map((row: any) => String(row.id)));
+      }
+    } catch (err) {
+      this.logger?.warn?.('DbQueueAdapter: batch claim CAS failed', err as any);
+      for (const id of ids) inFlight.delete(id);
+      // A write that landed before the failure leaves rows `running` under
+      // this worker's lease; a sole writer reads again once that lease ends.
+      if (this.opts.soleWriter) for (const id of ids) this.unsettledLeases.set(id, leaseUntilMs);
+      return [];
+    }
+
+    const out: any[] = [];
+    for (const row of candidates) {
+      const id = String(row.id);
+      if (!won.has(id)) { inFlight.delete(id); continue; }
+      out.push({ ...row, status: 'running' });
+      if (this.opts.soleWriter) this.unsettledLeases.set(id, leaseUntilMs);
     }
     return out;
   }
@@ -1150,7 +1239,8 @@ export class DbQueueAdapter implements IQueueService {
   /**
    * [#38413] Hand claimed rows of a batch-consumed queue to its handler in
    * one call, renewing every row's lease while it runs, then settle each row
-   * by its own outcome ({@link settleRow}). A handler that throws, or answers
+   * by its own outcome: completed rows in set writes ({@link settleCompleted}),
+   * a failed row alone ({@link settleRow}). A handler that throws, or answers
    * a number of outcomes other than the number of messages, fails every row
    * of the batch — the same verdict a throwing per-message handler gets.
    */
@@ -1180,24 +1270,89 @@ export class DbQueueAdapter implements IQueueService {
       stopRenewing();
     }
     try {
+      // [#38548] Completed rows settle in one write per attempt count (a
+      // fresh backlog is one write per batch); a failed row settles alone, on
+      // its own backoff, error and dead letter.
+      const completedByAttempts = new Map<number, number[]>();
       for (let i = 0; i < rows.length; i++) {
         const outcome = outcomes[i];
-        const success = outcome?.ok === true;
-        const error = success ? undefined : (outcome as { error?: unknown } | undefined)?.error;
-        const lastError = success
-          ? undefined
-          : error instanceof Error ? error.message : error === undefined ? 'batch handler answered no outcome' : String(error);
-        // One settling write that throws does not leave the rest of an
-        // already-handled batch to the lease reclaim: each row is settled.
-        try {
-          await this.settleRow(rows[i], messages[i]!.attempts, success, lastError);
-        } catch (err) {
-          this.logger?.warn?.(`DbQueueAdapter: settling message ${messages[i]!.id} of ${batch.queue} failed`, err as any);
+        if (outcome?.ok === true) {
+          const group = completedByAttempts.get(messages[i]!.attempts) ?? [];
+          group.push(i);
+          completedByAttempts.set(messages[i]!.attempts, group);
+          continue;
         }
+        const error = (outcome as { error?: unknown } | undefined)?.error;
+        const lastError = error instanceof Error ? error.message : error === undefined ? 'batch handler answered no outcome' : String(error);
+        await this.settleOne(batch, rows[i], messages[i]!, false, lastError);
+      }
+      for (const [attempts, indexes] of completedByAttempts) {
+        await this.settleCompleted(batch, indexes.map((i) => rows[i]), indexes.map((i) => messages[i]!), attempts);
       }
     } finally {
       for (const id of ids) this.batchInFlight.delete(id);
     }
+  }
+
+  /**
+   * One row of a batch through {@link settleRow}. A settling write that
+   * throws does not leave the rest of an already-handled batch to the lease
+   * reclaim: it is logged and the next row is settled.
+   */
+  private async settleOne(
+    batch: RegisteredBatchHandler,
+    row: any,
+    message: QueueMessage,
+    success: boolean,
+    lastError: string | undefined,
+  ): Promise<void> {
+    try {
+      await this.settleRow(row, message.attempts, success, lastError);
+    } catch (err) {
+      this.logger?.warn?.(`DbQueueAdapter: settling message ${message.id} of ${batch.queue} failed`, err as any);
+    }
+  }
+
+  /**
+   * [#38548] Mark completed rows of a batch that reached the same attempt
+   * count in ONE write over their id set, matched as the lease renewal is
+   * ({@link renewLease}: `running` under this worker), so a row whose lease
+   * was reclaimed underneath keeps the state its new holder gave it. Fewer
+   * rows matched than were written is a lease lost while the handler ran,
+   * logged as the renewal logs it. A set write that throws falls back to one
+   * {@link settleRow} per row, so one bad row does not strand the others.
+   */
+  private async settleCompleted(
+    batch: RegisteredBatchHandler,
+    rows: any[],
+    messages: QueueMessage[],
+    attempts: number,
+  ): Promise<void> {
+    const ids = messages.map((m) => m.id);
+    const now = this.now();
+    let res: unknown;
+    try {
+      res = await this.engine.update(QUEUE_TABLE, {
+        status: 'completed',
+        attempts,
+        completed_at: now.toISOString(),
+        locked_by: null,
+        locked_until: null,
+        updated_at: now.toISOString(),
+      }, {
+        where: { id: { $in: ids }, status: 'running', locked_by: this.opts.workerId },
+        multi: true,
+        context: SYSTEM_CTX,
+      });
+    } catch (err) {
+      this.logger?.warn?.(`DbQueueAdapter: settling ${ids.length} completed message(s) of ${batch.queue} in one write failed; settling each`, err as any);
+      for (let i = 0; i < rows.length; i++) await this.settleOne(batch, rows[i], messages[i]!, true, undefined);
+      return;
+    }
+    if (typeof res === 'number' && res < ids.length) {
+      this.logger?.warn?.('DbQueueAdapter: lease lost while the handler was still running', { queue: batch.queue, ids } as any);
+    }
+    for (const id of ids) this.settled(id);
   }
 
   private computeBackoff(row: any, attempt: number): number {

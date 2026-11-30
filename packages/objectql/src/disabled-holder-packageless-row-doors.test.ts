@@ -435,3 +435,77 @@ describe('[ADR-0150 D3, the 2026-11-26 note] the per-item publish and the rollba
         expect(await subjectAt(protocol, 'fr-FR')).toBe('PKG fr 1');
     });
 });
+
+describe('[#37915, ADR-0150 D3] the history read naming no package, while every holder is disabled', () => {
+    const refusalOf = (pending: Promise<unknown>): Promise<any> => pending.then(() => undefined, (error: unknown) => error);
+    const versions = async (protocol: ObjectStackProtocolImplementation, extra: Record<string, unknown> = {}) =>
+        (await protocol.historyMetaItem({ type: 'email_template', name: NAME, member: 'fr-FR', ...extra } as any)).events.length;
+
+    it.each([['the package-less row', undefined], ['the package\'s own row', PKG]] as const)('%s: the bare history is the by-name read\'s absence (404 RESOURCE_NOT_FOUND); re-enabled, it lists the versions again', async (_cell, packageId) => {
+        const stores: Stores = new Map();
+        const { engine, protocol } = await boot(stores);
+        for (const subject of ['SAVED fr 1', 'SAVED fr 2']) {
+            await protocol.saveMetaItem({ type: 'email_template', name: NAME, item: template('fr-FR', subject), ...(packageId ? { packageId } : {}) } as any);
+        }
+        expect(await versions(protocol)).toBe(2);
+        engine.registry.disablePackage(PKG);
+        // The by-name read naming no package serves nothing at the member.
+        expect(await subjectAt(protocol, 'fr-FR')).toBeUndefined();
+        // FROM (`main` ee9fd3d4): `{ events }` with both versions. TO: the missing name.
+        const absent = await refusalOf(versions(protocol));
+        expect([absent?.status, absent?.code], String(absent?.message ?? 'no refusal')).toEqual([404, 'RESOURCE_NOT_FOUND']);
+        // CONTROL — re-enabled: both versions are listed again.
+        engine.registry.enablePackage(PKG);
+        expect(await versions(protocol)).toBe(2);
+    });
+
+    it('the history of a deleted package-less row is withheld the same way; re-enabled, it is listed again', async () => {
+        const stores: Stores = new Map();
+        const { engine, protocol } = await boot(stores);
+        await protocol.saveMetaItem({ type: 'email_template', name: NAME, item: template('fr-FR', 'SAVED fr 1') } as any);
+        await protocol.deleteMetaItem({ type: 'email_template', name: NAME, member: 'fr-FR' } as any);
+        expect(packagelessRows(stores)).toEqual([]);
+        const listed = await versions(protocol);
+        expect(listed).toBeGreaterThan(0);
+        engine.registry.disablePackage(PKG);
+        const absent = await refusalOf(versions(protocol));
+        expect([absent?.status, absent?.code], String(absent?.message ?? 'no refusal')).toEqual([404, 'RESOURCE_NOT_FOUND']);
+        engine.registry.enablePackage(PKG);
+        expect(await versions(protocol)).toBe(listed);
+    });
+
+    it('the history naming the package is unchanged: the package\'s own row lists its versions, the package-less row keeps its 409, disabled or not', async () => {
+        const stores: Stores = new Map();
+        const { engine, protocol } = await boot(stores);
+        for (const subject of ['PKG fr 1', 'PKG fr 2']) {
+            await protocol.saveMetaItem({ type: 'email_template', name: NAME, item: template('fr-FR', subject), packageId: PKG } as any);
+        }
+        const other: Stores = new Map();
+        const packageless = await boot(other);
+        await packageless.protocol.saveMetaItem({ type: 'email_template', name: NAME, item: template('fr-FR', 'SAVED fr') } as any);
+        const named = async () => ({
+            own: await versions(protocol, { packageId: PKG }),
+            ownRead: await protocol.getMetaItem({ type: 'email_template', name: NAME, member: 'fr-FR', packageId: PKG } as any)
+                .then((r: any) => r?.item?.subject as string | undefined),
+            packageless: await refusalOf(versions(packageless.protocol, { packageId: PKG })).then((e) => [e?.status, e?.code]),
+        });
+        expect(await named()).toEqual({ own: 2, ownRead: 'PKG fr 2', packageless: [409, 'RESOURCE_CONFLICT'] });
+        engine.registry.disablePackage(PKG);
+        packageless.engine.registry.disablePackage(PKG);
+        // Pinned as measured on `main` ee9fd3d4: the named history still lists
+        // the package's own versions while the named by-name read serves no item.
+        expect(await named()).toEqual({ own: 2, ownRead: undefined, packageless: [409, 'RESOURCE_CONFLICT'] });
+    });
+
+    it('CONTROL — the rollback naming no package keeps its own refusal, the enable as the remedy', async () => {
+        const stores: Stores = new Map();
+        const { engine, protocol } = await boot(stores);
+        await protocol.saveMetaItem({ type: 'email_template', name: NAME, item: template('fr-FR', 'SAVED fr 1') } as any);
+        await protocol.saveMetaItem({ type: 'email_template', name: NAME, item: template('fr-FR', 'SAVED fr 2') } as any);
+        const first = Math.min(...(await protocol.historyMetaItem({ type: 'email_template', name: NAME, member: 'fr-FR' } as any)).events.map((e: any) => e.version as number));
+        engine.registry.disablePackage(PKG);
+        const refused = await refusalOf(protocol.rollbackMetaItem({ type: 'email_template', name: NAME, toVersion: first, member: 'fr-FR' } as any));
+        expect([refused?.status, refused?.code]).toEqual([409, 'RESOURCE_CONFLICT']);
+        expect(String(refused?.message).startsWith('Enable the package that holds email_template ')).toBe(true);
+    });
+});

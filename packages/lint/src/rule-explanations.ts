@@ -1422,8 +1422,8 @@ const ACTION_BODY_WRITE_UNKNOWN_FIELD_EXPLANATION: RuleExplanation = {
   rule: 'action-body-write-unknown-field',
   covers: 'why an undeclared field write is refused',
   paragraphs: [
-    'An action body persists records only through ' +
-      '`ctx.api.object(NAME).insert / create / update / updateById(…)`. `ctx.api` is a scoped handle on ' +
+    'An action body persists records only through `ctx.api`: ' +
+      '`ctx.api.object(NAME).insert({ … })`, or `.update({ id, … })` for one record. `ctx.api` is a scoped handle on ' +
       'the running engine, so the payload arrives as an ordinary CALLER write. An action\'s `ctx.input` ' +
       'is its params bag, validated against the action\'s own `params`, so it is never resolved against ' +
       'fields.',
@@ -1558,7 +1558,10 @@ const LIST_VIEW_KANBAN_GROUP_FIELD_UNCATEGORICAL_EXPLANATION: RuleExplanation = 
       'declaration. Not judged: a dotted `groupByField`, one that names no field (`list-view-field-unknown`), ' +
       'and a field whose type is not readable.',
     'To fix it, group the board by a single-valued `select` field (one lane per option), a boolean or a ' +
-      'lookup; or show the field as a grid column or grouping instead of board lanes.',
+      'lookup; or show the field in a grid instead of board lanes. A stored, single-valued field (text, ' +
+      'number, date) can be a grid grouping. A multi-valued field, a JSON-stored field (`json`, `address`, ' +
+      '`composite` and the like) or a `formula` field can only be a grid column: the engine refuses to group ' +
+      'a list by one (`400 INVALID_FIELD`), so a grid grouping on it opens on an error.',
   ],
 };
 

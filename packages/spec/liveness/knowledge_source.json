@@ -79,6 +79,14 @@
           "evidence": "packages/services/service-knowledge/src/knowledge-service.ts#recordToDocument — each listed field's value is carried in the document's metadata; packages/services/service-knowledge/src/knowledge-index-fingerprint.ts#computeRecipeHash — a change to the list changes the recipe hash and starts one rebuild; packages/services/service-knowledge/src/knowledge-search-scope.ts — a parent scope and `groupBy` resolve against the listed fields.",
           "producer": "packages/metadata/src/plugin.ts — the stack's `knowledgeSources` collection reaches the metadata service as `knowledge_source` items; packages/services/service-knowledge/src/knowledge-service-plugin.ts#readPublishedSources reads the published items back and packages/services/service-knowledge/src/knowledge-source-loader.ts#KnowledgeSourceLoader registers each as a source (boot, a published change, a metadata reload)."
         },
+        "documentBy": {
+          "status": "live",
+          "verifiedAt": "2026-11-29",
+          "evidenceScope": "in-repo",
+          "evidence": "packages/services/service-knowledge/src/knowledge-service.ts#documentKeyOf — a record-level search with no `groupBy` groups each hit of the source by the parent the field holds (read from the hit's stored metadata), one hit per parent; packages/services/service-knowledge/src/knowledge-tools.ts#hitOf — the `search_knowledge` hit carries that parent as `groupValue`; packages/services/service-knowledge/src/knowledge-service.ts#admitAuthoredSource — the save refuses a field that is not a single-valued parent link (`documentUnitOf`, the parent-link rule of knowledge-search-scope.ts).",
+          "producer": "packages/metadata/src/plugin.ts — the stack's `knowledgeSources` collection reaches the metadata service as `knowledge_source` items; packages/services/service-knowledge/src/knowledge-service-plugin.ts#readPublishedSources reads the published items back and packages/services/service-knowledge/src/knowledge-source-loader.ts#KnowledgeSourceLoader registers each as a source (boot, a published change, a metadata reload).",
+          "note": "Must be one of `metadataFields` (refused at parse otherwise). Enters neither the index fingerprint nor the recipe hash: adding it rebuilds nothing."
+        },
         "where": {
           "status": "live",
           "verifiedAt": "2026-11-26",

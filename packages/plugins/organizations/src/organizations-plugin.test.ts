@@ -314,6 +314,33 @@ describe('OrganizationsPlugin', () => {
       ).toBe(true);
     });
 
+    it('logs a replay with a refused row at warn, naming the object, the first error and the org', async () => {
+      const plugin = new OrganizationsPlugin();
+      const { ctx, middlewares } = makeCtx({ 'seed-datasets': [{ object: 'crm_price_book', records: [{ id: 'p1' }] }] });
+      ctx.registerService('seed-replayer', vi.fn(async () => ({
+        inserted: 0,
+        updated: 0,
+        skipped: 0,
+        errors: [{ sourceObject: 'crm_price_book', message: 'refused: standard price book' }],
+      })));
+      await plugin.init(ctx);
+      await plugin.start(ctx);
+
+      await middlewares[1](newOrgInsert('org_new'), async () => {});
+
+      const warns = (ctx.logger.warn as any).mock.calls.filter((c: any[]) =>
+        String(c[0]).includes('per-org seed replay for org_new'),
+      );
+      expect(warns).toHaveLength(1);
+      expect(String(warns[0][0])).toContain('1 error(s)');
+      expect(String(warns[0][0])).toContain('crm_price_book');
+      expect(String(warns[0][0])).toContain('refused: standard price book');
+      expect(warns[0][1]).toMatchObject({ organizationId: 'org_new' });
+      expect(
+        (ctx.logger.info as any).mock.calls.some((c: any[]) => String(c[0]).includes('per-org seed replay for')),
+      ).toBe(false);
+    });
+
     it('surfaces a missing replayer — datasets present, no replayer registered — instead of silently skipping', async () => {
       const plugin = new OrganizationsPlugin();
       const datasets = [{ object: 'crm_account', records: [{ id: 'a1' }] }];

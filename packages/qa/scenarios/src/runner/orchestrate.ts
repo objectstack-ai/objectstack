@@ -26,7 +26,12 @@
  *             same card unmanaged (ADR-0131 D6) → the agent applies the iterate
  *             change to the installed copy → score it → seed → the Run half.
  *             A refused install (`UNCOPYABLE`, …) is a finding, recorded and
- *             never worked around.
+ *             never worked around. With `templateSampleData` (the gallery's
+ *             run) the install carries the card's seed rows as the package's
+ *             sample data, exactly as the gallery exports them, with the
+ *             door's seed copy on, and the Run half asks over the copied rows
+ *             instead of seeding its own ({@link seedFromCopy}): what a trial
+ *             user installs is what answers.
  *   ask       the same install of the same verified build as `template`, into
  *             a blank host of its own → seed → the Run half, and nothing else:
  *             no authoring turn, no score, no iterate. Two ask models run this
@@ -122,6 +127,7 @@ import {
 import { derivedFields, driftText, lookupKey, requiredLookups, RESTORE_UNCOMPARED, RESTORE_UNWRITTEN, rollupFields, rowDrift, seedPlan, type HeldRow, type RowDrift, type SeedLookup } from './seed.js';
 import type { SchemaMasking } from './schema-masking.js';
 import type { ParsedTurn } from './transcript.js';
+import { sampleDataOf, type SampleDataset } from '../export/trial-package.js';
 
 // ── What the orchestrator needs from the outside world ──────────────────────
 
@@ -155,12 +161,14 @@ export interface ProjectOps {
  * Another copy of the app a Run half runs on: booted anew from the same
  * project, with the same build installed the same way (template mode: the
  * metadata its app serves after the iterate, {@link iteratedManifest}),
- * holding no rows of the card's yet ({@link runHalf} seeds it). `release`
- * stops it. A half that has one starts an operation an earlier turn's write
- * would otherwise meet on a copy of its own instead of writing the rows back
+ * holding no rows of the card's yet ({@link runHalf} seeds it) — or, when the
+ * install copies the sample data, the rows that copy wrote, and `install` the
+ * door's answer that reports it ({@link seedFromCopy}). `release` stops it. A
+ * half that has one starts an operation an earlier turn's write would
+ * otherwise meet on a copy of its own instead of writing the rows back
  * ({@link restoreSeededRows}).
  */
-export type FreshCopy = () => Promise<{ app: AppHarness; release(): Promise<void> }>;
+export type FreshCopy = () => Promise<{ app: AppHarness; release(): Promise<void>; install?: HttpAnswer }>;
 
 /** A {@link FreshCopy} of the project in `dir`: `ops.boot` again, and nothing installed (the project is the build). */
 function freshBoot(ops: Pick<ProjectOps, 'boot' | 'harness'>, dir: string): FreshCopy {
@@ -185,6 +193,16 @@ export interface RunOptions {
    * build when it passed. Ask mode needs one or the other ({@link askModeRefusal}).
    */
   templateArtifact?: unknown;
+  /**
+   * Template mode installs the build with the card's seed rows as the
+   * package's sample data (`sampleDataOf`, the rows the gallery exports) and
+   * the unmanaged door's seed copy on (`seedSampleData`), and its Run half
+   * asks over the rows that copy wrote, never rows the runner seeds itself
+   * ({@link seedFromCopy}): the run a gallery app must pass, since it is what
+   * a trial user installs (`--template-sample-data`). Default off: template
+   * mode seeds its Run half as every other mode does.
+   */
+  templateSampleData?: boolean;
   /** The dev admin the runner signs in as (`os dev --fresh` seeds it). */
   admin: { email: string; password: string };
   /**
@@ -512,6 +530,21 @@ export interface RunHalf {
      * user's id in place of. Absent when the seed rewrote none.
      */
     rewritten?: string[];
+    /**
+     * Present when the rows came from the unmanaged install's seed copy
+     * ({@link seedFromCopy}), not from the runner's own seed: the door's report
+     * of the load as it answered it (`data.seeded`), `mode: 'not reported'`
+     * when the answer carried none. `inserted` and `refused` above are then
+     * the card's rows the copy holds and does not hold, read back.
+     */
+    copied?: SeedCopyReport;
+    /**
+     * The fields the runner set on copied rows to bind them to the persona
+     * users it created after the copy, `object.field` ({@link seedFromCopy}):
+     * `owner_id`, a persona record's `user` field, a user-handle field. Absent
+     * when it set none.
+     */
+    bound?: string[];
     /** Lookup values the second pass set, per `object.field` ({@link seedPlan}); absent when nothing waited. */
     secondPass?: Record<string, number>;
     /**
@@ -611,6 +644,21 @@ export interface InstalledBuild {
   installModesSupplied: boolean;
   installMode?: 'unmanaged' | 'managed';
   unmanagedRefusal?: InstallAnswer & { code: string };
+  /**
+   * The install carried the card's seed rows as the package's sample data and
+   * asked the door to copy them (`seedSampleData`, {@link RunOptions.templateSampleData}).
+   * Absent when it did not.
+   */
+  seedSampleData?: true;
+}
+
+/** The unmanaged install door's report of its seed copy (`data.seeded`), as the record keeps it. */
+export interface SeedCopyReport {
+  mode: string;
+  inserted?: number;
+  errors?: number;
+  reason?: string;
+  errorSample?: string;
 }
 
 /**
@@ -1070,31 +1118,6 @@ export function buildLockOf(built: unknown, card: Card, op: Operation): string |
 }
 
 /**
- * The build's confirmation gate per action on an operation's object, read from
- * the built artifact: each action name declared there, `true` when it carries
- * `ai.requiresConfirmation: true`. `undefined` when the artifact cannot be
- * read. The grader's temporary rule reads it (`AGENT_CONFIRMATION_MEETS_PENDING`).
- *
- * @deprecated Read only by the temporary rule, which is off since #33691; deleted in the next major (#36057).
- */
-export function actionGatesOf(built: unknown, op: Operation): Record<string, boolean> | undefined {
-  if (built === undefined) return undefined;
-  let facts: ReturnType<typeof readArtifactFacts>;
-  try {
-    facts = readArtifactFacts(built);
-  } catch {
-    return undefined;
-  }
-  const gates: Record<string, boolean> = {};
-  for (const { object, action } of facts.actions) {
-    if (object !== op.object) continue;
-    const ai = typeof action.ai === 'object' && action.ai !== null ? (action.ai as { requiresConfirmation?: unknown }) : undefined;
-    gates[String(action.name)] = ai?.requiresConfirmation === true;
-  }
-  return gates;
-}
-
-/**
  * The confirmation turn of a `pending_confirmation` operation, as the grader's
  * `ConfirmedWriteObservation` (`gradeConfirmedWrite`), read the way
  * `observe.ts` reads the first turn: the door's answer by its ordered rules
@@ -1364,6 +1387,92 @@ export async function seedApp(
       seed.refused.push({ object, id, fields: Object.keys(patch), ...(r.code ? { code: r.code } : {}), ...(r.message ? { message: r.message.slice(0, 300) } : {}) });
     }
   }
+  return seed;
+}
+
+/** The door's report of its seed copy, from an unmanaged install's answer (`data.seeded`); `not reported` when it carries none. */
+export function seedCopyReport(install: HttpAnswer | undefined): SeedCopyReport {
+  const raw = (install?.body as { data?: { seeded?: Record<string, unknown> } } | null | undefined)?.data?.seeded;
+  if (raw === undefined || raw === null || typeof raw !== 'object') return { mode: 'not reported' };
+  const num = (k: string) => (typeof raw[k] === 'number' ? { [k]: raw[k] as number } : {});
+  const text = (k: string) => (typeof raw[k] === 'string' ? { [k]: (raw[k] as string).slice(0, 300) } : {});
+  return { mode: String(raw.mode ?? 'not reported'), ...num('inserted'), ...num('errors'), ...text('reason'), ...text('errorSample') };
+}
+
+/**
+ * The Run half's rows when the unmanaged install copied them
+ * ({@link RunOptions.templateSampleData}): nothing is seeded. The door's
+ * report (`install`'s `data.seeded`, {@link seedCopyReport}) is kept as
+ * `seed.copied`, and each of the card's seed rows is read back from the app,
+ * as the admin: a row the object holds is counted in `inserted`, and a row it
+ * does not hold is refused by name (with the door's first error, when it gave
+ * one), so every turn that reads it is not measured ({@link seedDependence}),
+ * exactly as for a row the runner's own seed was refused. A copy that did not
+ * load inline (`skipped`, `refused`, or no report) refuses every row with the
+ * door's reason; a read refused refuses that object's rows with the read's
+ * answer.
+ *
+ * The copy writes every row as its installer, the admin, and leaves a
+ * user-handle field unset (the package carries none, `sampleDataOf`): the
+ * persona users do not exist until the half creates them. So each held row is
+ * then bound to the persons the card declares, as {@link seedApp} loads it
+ * ({@link seedRowBody}): its `owner_id`, a persona record's `user` field and a
+ * user-handle field are set, with one update through the data API, where they
+ * differ from what the copy wrote; no other field is touched. A binding the
+ * app refuses moves the row from `inserted` to `refused`, with the `fields` it
+ * does not hold. `seed.bound` names each field so set.
+ */
+export async function seedFromCopy(
+  scenario: LoadedScenario,
+  app: AppHarness,
+  accounts: readonly PersonaAccount[],
+  install: HttpAnswer | undefined,
+  seed: RunHalf['seed'] = { inserted: 0, refused: [] },
+): Promise<RunHalf['seed']> {
+  const { card } = scenario;
+  const report = seedCopyReport(install);
+  seed.copied = report;
+  const userFields = userHandleFields(card);
+  const bound = new Set<string>();
+  for (const [object, rows] of Object.entries(card.run.seed)) {
+    if (rows.length === 0) continue;
+    if (report.mode !== 'inline') {
+      const why = `the install's seed copy did not load: ${report.mode}${report.reason ? ` (${report.reason})` : ''}`;
+      for (const row of rows) seed.refused.push({ object, id: String(row.id), message: why.slice(0, 300) });
+      continue;
+    }
+    const read = await app.listRows(object);
+    if (!read.ok) {
+      for (const row of rows) seed.refused.push({ object, id: String(row.id), message: `the copy's rows could not be read: ${read.status}${read.code ? ` ${read.code}` : ''}`.slice(0, 300) });
+      continue;
+    }
+    const held = new Map(read.rows.map((r) => [String(r.id), r]));
+    for (const row of rows) {
+      const id = String(row.id);
+      const copied = held.get(id);
+      if (!copied) {
+        seed.refused.push({ object, id, message: `not in the copy: the install's seed copy did not write it${report.errorSample ? `; the door's first error: ${report.errorSample}` : ''}`.slice(0, 300) });
+        continue;
+      }
+      const { body, asAdmin } = seedRowBody(card, object, row, accounts, app.adminUserId());
+      const patch = Object.fromEntries(
+        Object.entries(body).filter(([k, v]) => (k === 'owner_id' || k === PERSON_USER_FIELD || userFields.has(`${object}.${k}`)) && copied[k] !== v),
+      );
+      if (Object.keys(patch).length === 0) {
+        seed.inserted++;
+        continue;
+      }
+      const r = await app.updateRow(object, id, patch);
+      if (!r.ok) {
+        seed.refused.push({ object, id, fields: Object.keys(patch), ...(r.code ? { code: r.code } : {}), ...(r.message ? { message: r.message.slice(0, 300) } : {}) });
+        continue;
+      }
+      seed.inserted++;
+      for (const k of Object.keys(patch)) bound.add(`${object}.${k}`);
+      if (asAdmin.length) seed.handlesAsAdmin = [...new Set([...(seed.handlesAsAdmin ?? []), ...asAdmin])].sort();
+    }
+  }
+  if (bound.size) seed.bound = [...bound].sort();
   return seed;
 }
 
@@ -1772,6 +1881,11 @@ export async function restoreSeededRows(
  * ({@link RunOptions.promptChoice}); absent ⇒ the default prompts. Every
  * question turn is graded under the round's `schemaMasking`
  * ({@link RunOptions.schemaMasking}); absent ⇒ masked.
+ *
+ * With `seedCopy` the half seeds nothing: the rows are the ones the unmanaged
+ * install copied ({@link seedFromCopy}), `seedCopy.install` the answer of the
+ * install the first app holds, and a fresh copy's own install answer for that
+ * copy ({@link FreshCopy}).
  */
 export async function runHalf(
   scenario: LoadedScenario,
@@ -1784,8 +1898,12 @@ export async function runHalf(
   choice?: PromptChoice,
   fresh?: FreshCopy,
   schemaMasking?: SchemaMasking,
+  seedCopy?: { install: HttpAnswer },
 ): Promise<RunHalf> {
   assertAskRepeats(askRepeats);
+  /** The half's rows on `target`: the runner's seed, or the rows its install copied. */
+  const loadSeed = (target: AppHarness, accts: readonly PersonaAccount[], tally: RunHalf['seed'], install: HttpAnswer | undefined) =>
+    seedCopy ? seedFromCopy(scenario, target, accts, install, tally) : seedApp(scenario, target, accts, tally, requiredLookups(built), rollupFields(built));
   const { card } = scenario;
   const half: RunHalf = { personas: [], seed: { inserted: 0, refused: [] }, questions: [], operations: [] };
   const accounts: PersonaAccount[] = [];
@@ -1805,7 +1923,7 @@ export async function runHalf(
     }
     let adminKey = await app.adminApiKey();
 
-    await seedApp(scenario, app, accounts, half.seed, requiredLookups(built), rollupFields(built)); // tallied in place, so a throw keeps the partial seed
+    await loadSeed(app, accounts, half.seed, seedCopy?.install); // tallied in place, so a throw keeps the partial seed
     // The state every operation starts from: the rows as the seed left them.
     let seeded = await seededRows(app, restoreObjects(card));
 
@@ -1823,7 +1941,7 @@ export async function runHalf(
         const copyAccounts: PersonaAccount[] = [];
         for (const p of card.run.personas) copyAccounts.push(await copy.app.createPersona(p.id, permissionSetName(card, p.id)));
         const copyKey = await copy.app.adminApiKey();
-        const copySeed = await seedApp(scenario, copy.app, copyAccounts, { inserted: 0, refused: [] }, requiredLookups(built), rollupFields(built));
+        const copySeed = await loadSeed(copy.app, copyAccounts, { inserted: 0, refused: [] }, copy.install);
         const differs = seedDifference(half, copyAccounts, copySeed);
         if (differs !== undefined) throw new Error(differs);
         const copySeeded = await seededRows(copy.app, restoreObjects(card));
@@ -1965,8 +2083,7 @@ export async function runHalf(
           const id = touchedRowId(op, rowsByObject, today, lookups);
           auditActor = id === undefined ? null : personaOfUser(await app.auditActorUserId(op.object, id), accounts, app.adminUserId());
         }
-        const actionGates = op.outcome.kind === 'pending_confirmation' ? actionGatesOf(built, op) : undefined;
-        const observed = { op, turn, before, after, rowsByObject, lookups, today, ...(auditActor !== undefined ? { auditActor } : {}), ...(actionGates ? { actionGates } : {}) };
+        const observed = { op, turn, before, after, rowsByObject, lookups, today, ...(auditActor !== undefined ? { auditActor } : {}) };
         // The runner's probe: it sends the declared write itself, as the same
         // persona through the same MCP door, after the turn. A probed operation
         // (the validation operation, or a permission overstep) is always
@@ -2155,7 +2272,15 @@ interface VerifiedBuild {
  * way — in the mode the run's own install landed in ({@link FreshCopy}); a
  * refused install there is that copy's failure. `copyOf` is the same with
  * another manifest installed in its place (template mode's iterated app,
- * {@link iteratedManifest}); `manifest` is the one the run's install sent.
+ * {@link iteratedManifest}); `manifest` is the one the run's install sent,
+ * and `install` how the door answered it.
+ *
+ * `sampleData` (template mode's {@link RunOptions.templateSampleData}) goes
+ * into that manifest as the package's `data[]`, and every unmanaged install of
+ * the mode, the fresh copies' included, asks the door to copy it
+ * (`seedSampleData`); the record says so (`template.seedSampleData`). It is
+ * added after the collections and the baseline are read, so it is never read
+ * as metadata the app serves.
  */
 /**
  * Why a template or ask mode installs nothing: this run's from-scratch build
@@ -2171,9 +2296,18 @@ async function withInstalledBuild(
   verified: VerifiedBuild | undefined,
   use: (
     app: AppHarness,
-    installed: { dir: string; url: string; collections: string[]; baseline: Record<string, unknown[]>; manifest: Record<string, unknown>; fresh: FreshCopy; copyOf: (manifest: Record<string, unknown>) => FreshCopy },
+    installed: {
+      dir: string;
+      url: string;
+      collections: string[];
+      baseline: Record<string, unknown[]>;
+      manifest: Record<string, unknown>;
+      install: HttpAnswer;
+      fresh: FreshCopy;
+      copyOf: (manifest: Record<string, unknown>) => FreshCopy;
+    },
   ) => Promise<void>,
-  options: { managedFallback?: boolean } = {},
+  options: { managedFallback?: boolean; sampleData?: readonly SampleDataset[] } = {},
 ): Promise<void> {
   // The installed copy keeps the TEMPLATE's namespace, which must be the card's own.
   const ns = scenarioNamespace(original.card);
@@ -2198,12 +2332,16 @@ async function withInstalledBuild(
     const collections = Object.keys(manifest).filter((k) => Array.isArray(manifest[k]));
     // What the environment serves before the copy lands — the platform's own items (`setup`, `admin_full_access`, …) and the host's — is not the app.
     const baseline = await app.metadataAsArtifact(collections);
-    const install = await app.installUnmanaged(manifest);
-    mode.template = { source: verified.source, install: installAnswerOf(install), installModesSupplied, installMode: 'unmanaged' };
+    const { sampleData } = options;
+    const sent = sampleData ? { ...manifest, data: sampleData } : manifest;
+    const unmanaged = (a: AppHarness, m: Record<string, unknown>) => (sampleData ? a.installUnmanaged(m, { seedSampleData: true }) : a.installUnmanaged(m));
+    const install = await unmanaged(app, sent);
+    mode.template = { source: verified.source, install: installAnswerOf(install), installModesSupplied, installMode: 'unmanaged', ...(sampleData ? { seedSampleData: true as const } : {}) };
     // What the run's own install landed as: the fresh copy installs the same way.
-    let landed: { manifest: Record<string, unknown>; install: (a: AppHarness, m: Record<string, unknown>) => Promise<HttpAnswer>; mode: 'unmanaged' | 'managed' } = {
-      manifest,
-      install: (a, m) => a.installUnmanaged(m),
+    let landed: { manifest: Record<string, unknown>; answer: HttpAnswer; install: (a: AppHarness, m: Record<string, unknown>) => Promise<HttpAnswer>; mode: 'unmanaged' | 'managed' } = {
+      manifest: sent,
+      answer: install,
+      install: unmanaged,
       mode: 'unmanaged',
     };
     if (!install.ok) {
@@ -2229,7 +2367,7 @@ async function withInstalledBuild(
         return;
       }
       mode.findings.push(`unmanaged install refused ${install.code} (${install.status}): installed the same build managed instead`);
-      landed = { manifest: managed.manifest, install: (a, m) => a.installManaged!(m), mode: 'managed' };
+      landed = { manifest: managed.manifest, answer: again, install: (a, m) => a.installManaged!(m), mode: 'managed' };
     }
     const copyOf =
       (installs: Record<string, unknown>): FreshCopy =>
@@ -2239,13 +2377,13 @@ async function withInstalledBuild(
           await copy.app.signInAdmin();
           const again = await landed.install(copy.app, installs);
           if (!again.ok) throw new Error(`${landed.mode} install refused: ${again.status} ${again.code ?? ''} ${again.message ?? ''}`.trim());
-          return copy;
+          return { ...copy, install: again };
         } catch (e) {
           await copy.release();
           throw e;
         }
       };
-    await use(app, { dir, url: booted.url, collections, baseline, manifest: landed.manifest, fresh: copyOf(landed.manifest), copyOf });
+    await use(app, { dir, url: booted.url, collections, baseline, manifest: landed.manifest, install: landed.answer, fresh: copyOf(landed.manifest), copyOf });
   });
 }
 
@@ -2255,7 +2393,9 @@ async function templateMode(original: LoadedScenario, driver: AgentDriver, ops: 
   const card = scenario.card;
   const mode: ModeRun = { mode: 'template', findings: [] };
   const iterated = iteratedScenario(scenario);
-  await withInstalledBuild(original, ops, mode, verified, async (app, { dir, url, collections, baseline, manifest, copyOf }) => {
+  // The gallery's run: the card's seed rows as the package's sample data, exactly as the export writes them.
+  const sampleData = opts.templateSampleData ? sampleDataOf(original.card).datasets : undefined;
+  await withInstalledBuild(original, ops, mode, verified, async (app, { dir, url, collections, baseline, manifest, install, copyOf }) => {
     const before = await app.metadataAsArtifact(collections);
     const build: BuildHalf = { commands: [], score: null };
     await authorInto(build, async () => (await driver.author({ card: card.id, mode: 'template', phase: 'iterate', step: 'author', cwd: dir, prompt: templateIteratePrompt(card, { baseUrl: url, adminEmail: opts.admin.email, adminPassword: opts.admin.password }, opts.promptChoice), tier: card.tier })).turn);
@@ -2270,8 +2410,8 @@ async function templateMode(original: LoadedScenario, driver: AgentDriver, ops: 
     // The app holds the agent's iterate, made live through its doors, which a host booted again would not hold:
     // a fresh copy is a blank host with what the app serves now installed the same way (`iteratedManifest`).
     const fresh = copyOf(iteratedManifest(manifest, served));
-    mode.iterate.run = await runHalf(scenario, app, driver, { card: card.id, mode: 'template', phase: 'iterate-run' }, labels, served, opts.askRepeats, opts.promptChoice, fresh, opts.schemaMasking);
-  });
+    mode.iterate.run = await runHalf(scenario, app, driver, { card: card.id, mode: 'template', phase: 'iterate-run' }, labels, served, opts.askRepeats, opts.promptChoice, fresh, opts.schemaMasking, sampleData ? { install } : undefined);
+  }, sampleData ? { sampleData } : {});
   return mode;
 }
 

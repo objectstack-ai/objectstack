@@ -322,6 +322,18 @@ const TYPE_TO_STACK_KEY: Readonly<Record<string, string>> = {
   // snapshot carries, and nothing into a sibling source. Unlike the
   // `ai_context` row, its errors refuse the publish (the rule is gating).
   knowledge_source: 'knowledgeSources',
+  // [#38623] `translation` — `allowRuntimeCreate: true`, so Studio, REST
+  // `/meta` and an MCP/AI author save translation items at runtime, and until
+  // this row such an item naming a key nothing declares was published `valid`
+  // while `os validate` refused it. ⛔ NOT a mapping ahead of its rule:
+  // `validateTranslationReferences` crosses with this row and opens on
+  // `stack.translations`. The written ITEM (one bundle entry plus its
+  // `locale`) lands there as the sole member, and the rule's save-door reading
+  // reads it as an item rather than a locale-keyed bundle. Not a context row:
+  // the rule resolves the item's keys into `objects` and `permissions`, which
+  // every snapshot already carries, and judges only the families those answer
+  // (apps and navigation are not judged here; see that reading).
+  translation: 'translations',
 };
 
 /**

@@ -100,6 +100,8 @@ import { QuestionMessage } from './chat/questionMessage';
 import { findPendingQuestion, findQuestions, type ChatQuestion } from './chat/pendingQuestion';
 import { useQuestionSkips } from './chat/questionSkip';
 import { AnswerRating } from './chat/AnswerRating';
+import { AnswerSaveActions } from './chat/AnswerSaveActions';
+import { SavedQuestionsPanel } from './chat/SavedQuestionsPanel';
 
 export type {
   ChatbotEnhancedMessage,
@@ -220,6 +222,8 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
       readOnly = false,
       rateAnswers = false,
       answerFeedbackApiBase,
+      saveAnswers = false,
+      answerSaveApiBase,
       conversationId,
       isLoading = false,
       error,
@@ -735,6 +739,32 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
       return byTurn;
     }, [messages, rateAnswers, readOnly, conversationId]);
 
+    // The answer each turn's save actions sit on (its LAST assistant message,
+    // as for the rating) and the tool call whose query they keep: the turn's
+    // last data tool call that answered an object-query `source`. A dataset
+    // answer's `provenance` is no query the save routes can keep. Empty unless
+    // the host switched saving on for an interactive view of a conversation it
+    // named.
+    const savedAnswerOfTurn = React.useMemo(() => {
+      const byTurn = new Map<string, { messageId: string; toolCallId?: string }>();
+      if (!saveAnswers || readOnly || !conversationId) return byTurn;
+      for (const message of messages) {
+        if (message.role !== 'assistant' || !message.turnId) continue;
+        let toolCallId = byTurn.get(message.turnId)?.toolCallId;
+        for (const tool of message.toolInvocations ?? []) {
+          if (tool.answerSource && !('kind' in tool.answerSource)) toolCallId = tool.toolCallId;
+        }
+        byTurn.set(message.turnId, { messageId: message.id, toolCallId });
+      }
+      return byTurn;
+    }, [messages, saveAnswers, readOnly, conversationId]);
+
+    // A draft action the server refused to this caller
+    // (`report_authoring_requires_manage_metadata`) is not offered again on
+    // any answer of the mounted chat.
+    const [draftAuthoringRefused, setDraftAuthoringRefused] = React.useState(false);
+    const refuseDraftAuthoring = React.useCallback(() => setDraftAuthoringRefused(true), []);
+
     // The copy / regenerate bar of an answer with prose, with the rating
     // thumbs when the answer is its turn's rated one (`ratedAnswerOfTurn`) and
     // has finished streaming; the rating form, when open, sits under the bar.
@@ -781,28 +811,58 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
         </MessageActions>
       );
       const turnId = message.turnId;
-      if (
-        !conversationId ||
-        !turnId ||
-        message.streaming ||
-        ratedAnswerOfTurn.get(turnId) !== message.id
-      ) {
-        return drawBar(null, false);
-      }
-      return (
-        <AnswerRating
-          key={`${conversationId}:${turnId}`}
-          conversationId={conversationId}
-          turnId={turnId}
-          apiBase={answerFeedbackApiBase}
-        >
-          {({ thumbs, form, keepVisible }) => (
-            <>
-              {drawBar(thumbs, keepVisible)}
-              {form}
-            </>
-          )}
-        </AnswerRating>
+      if (!conversationId || !turnId || message.streaming) return drawBar(null, false);
+      const rated = ratedAnswerOfTurn.get(turnId) === message.id;
+      const saved = savedAnswerOfTurn.get(turnId);
+      const saveToolCallId = saved?.messageId === message.id ? saved.toolCallId : undefined;
+
+      // The rating thumbs and the Save button share the bar; each one's form
+      // sits under it, and either one open keeps the bar shown.
+      type BarParts = { controls: React.ReactNode; below: React.ReactNode; keepVisible: boolean };
+      const withRating = (render: (parts: BarParts) => React.ReactNode) =>
+        rated ? (
+          <AnswerRating
+            key={`${conversationId}:${turnId}:rating`}
+            conversationId={conversationId}
+            turnId={turnId}
+            apiBase={answerFeedbackApiBase}
+          >
+            {({ thumbs, form, keepVisible }) => render({ controls: thumbs, below: form, keepVisible })}
+          </AnswerRating>
+        ) : (
+          render({ controls: null, below: null, keepVisible: false })
+        );
+      const withSave = (render: (parts: BarParts) => React.ReactNode) =>
+        saveToolCallId ? (
+          <AnswerSaveActions
+            key={`${conversationId}:${turnId}:save`}
+            conversationId={conversationId}
+            turnId={turnId}
+            toolCallId={saveToolCallId}
+            apiBase={answerSaveApiBase}
+            canAuthorDrafts={!draftAuthoringRefused}
+            onAuthoringRefused={refuseDraftAuthoring}
+          >
+            {({ trigger, panel, keepVisible }) => render({ controls: trigger, below: panel, keepVisible })}
+          </AnswerSaveActions>
+        ) : (
+          render({ controls: null, below: null, keepVisible: false })
+        );
+      if (!rated && !saveToolCallId) return drawBar(null, false);
+      return withRating((rating) =>
+        withSave((save) => (
+          <>
+            {drawBar(
+              <>
+                {rating.controls}
+                {save.controls}
+              </>,
+              rating.keepVisible || save.keepVisible,
+            )}
+            {rating.below}
+            {save.below}
+          </>
+        )),
       );
     };
 
@@ -1322,6 +1382,7 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                     allowanceUsedFraction={allowanceUsedFraction}
                   />
                 ) : null}
+                {saveAnswers ? <SavedQuestionsPanel apiBase={answerSaveApiBase} /> : null}
                 {/* #2458 UX#7 — the composer sends on PLAIN Enter (Shift+Enter =
                     newline); the old `⌘` glyph implied Cmd+Enter and misled users.
                     Show the real keys. */}

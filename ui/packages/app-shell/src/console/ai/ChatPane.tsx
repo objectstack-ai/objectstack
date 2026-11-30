@@ -860,6 +860,10 @@ export function ChatPane({
         // conversation, on the same AI service the conversation is read from.
         rateAnswers
         answerFeedbackApiBase={apiBase}
+        // objectstack#31889 — save an answer as a question, the member's view,
+        // or a report / dashboard widget draft; the Saved questions panel.
+        saveAnswers
+        answerSaveApiBase={apiBase}
         placeholder={
           activeAgent
             ? agentRouteName(activeAgent) === 'ask'
