@@ -331,8 +331,10 @@ const TYPE_TO_STACK_KEY: Readonly<Record<string, string>> = {
   // `locale`) lands there as the sole member, and the rule's save-door reading
   // reads it as an item rather than a locale-keyed bundle. Not a context row:
   // the rule resolves the item's keys into `objects` and `permissions`, which
-  // every snapshot already carries, and judges only the families those answer
-  // (apps and navigation are not judged here; see that reading).
+  // every snapshot already carries, and judges only the families those answer.
+  // [#38649] …and into `apps` when the host states the served apps
+  // (`runRuntimeAuthoringRules`' `servedApps`), carried on this write type only
+  // and still not a context row: see that argument for why.
   translation: 'translations',
 };
 
@@ -1349,6 +1351,25 @@ function subjectContextFor(
 }
 
 /**
+ * [#38649] The snapshot set with the host's served apps carried as `apps`, on a
+ * `translation` write that states them; unchanged otherwise. The same array in
+ * every pass, so it moves no baseline (see `servedApps` on
+ * {@link runRuntimeAuthoringRules}).
+ */
+function withServedApps(
+  snapshots: ReturnType<typeof buildRuntimeWriteSnapshotSet>,
+  type: string,
+  servedApps: readonly unknown[] | undefined,
+): ReturnType<typeof buildRuntimeWriteSnapshotSet> {
+  if (!snapshots || type !== 'translation' || servedApps === undefined) return snapshots;
+  return {
+    baseline: { ...snapshots.baseline, apps: servedApps },
+    candidate: { ...snapshots.candidate, apps: servedApps },
+    ...(snapshots.stored ? { stored: { ...snapshots.stored, apps: servedApps } } : {}),
+  };
+}
+
+/**
  * The differential over one snapshot set: the findings the candidate holds
  * that neither the baseline nor (#22118) the stored universe answers for,
  * name-keyed for the wire.
@@ -1489,6 +1510,25 @@ export function runRuntimeAuthoringRules(args: {
    * `subflow` / `map` call to another flow is not judged at this door.
    */
   deploymentFlowNames?: readonly string[];
+  /**
+   * [#38649] On a `translation` write: the apps the host serves, each with its
+   * navigation as served (registry and stored rows, every navigation
+   * contribution folded in — the `GET /meta/app` answer), plus the batch's
+   * own app drafts. Carried into every snapshot of that write as `apps`, the
+   * same array in every pass, so it moves no baseline; with it the translation
+   * rule judges the `apps` family (`apps.APP`, `apps.APP.navigation.ID`).
+   * Omitted, the snapshot carries no `apps` and that family is not judged.
+   *
+   * ⛔ Not a {@link RuntimeStackContext} row, on purpose. A context row is
+   * carried for EVERY write type and is the collection an `app` write lands
+   * in: an app write would be judged among its siblings and its findings
+   * name-keyed (`apps[0]` → `apps.NAME`), a wire change for a type whose rule
+   * judges each app on its own (the `position` / `app` reason on
+   * {@link TYPE_TO_STACK_KEY}). Only the translation rule resolves into apps,
+   * so the apps ride only the write that rule judges. Ignored on every other
+   * write type.
+   */
+  servedApps?: readonly unknown[];
 }): RuntimeGateResult {
   const rules = runtimeAuthoringRulesFor(args.type);
   const empty: RuntimeGateResult = { errors: [], advisories: [], rulesRun: [] };
@@ -1505,12 +1545,16 @@ export function runRuntimeAuthoringRules(args: {
   // withheld here, every rule of the door judges the snapshot it judged before
   // the collection was carried. The subjects are judged below, on their own.
   const ordinaryContext = withoutSubjectCollections(args.context);
-  const snapshots = buildRuntimeWriteSnapshotSet({
-    type: args.type,
-    item: args.item,
-    ...(ordinaryContext !== undefined ? { context: ordinaryContext } : {}),
-    ...(args.packageScope !== undefined ? { packageScope: args.packageScope } : {}),
-  });
+  const snapshots = withServedApps(
+    buildRuntimeWriteSnapshotSet({
+      type: args.type,
+      item: args.item,
+      ...(ordinaryContext !== undefined ? { context: ordinaryContext } : {}),
+      ...(args.packageScope !== undefined ? { packageScope: args.packageScope } : {}),
+    }),
+    args.type,
+    args.servedApps,
+  );
   if (!snapshots) return empty;
 
   // [#9313] `runtimeWriteType` tells a registry-of-registries entry (the
