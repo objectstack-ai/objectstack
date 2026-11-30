@@ -503,6 +503,7 @@
     "PLATFORM_LOCALE_TAGS": "src/system/platform-locales.ts#PLATFORM_LOCALE_TAGS (const)",
     "PLATFORM_OBJECTS_BY_PACKAGE": "src/system/constants/platform-object-names.ts#PLATFORM_OBJECTS_BY_PACKAGE (const)",
     "PLATFORM_OBJECT_PREFIXES": "src/system/constants/platform-object-names.ts#PLATFORM_OBJECT_PREFIXES (const)",
+    "PLATFORM_PROVIDED_APP_NAMES": "src/system/constants/platform-app-names.ts#PLATFORM_PROVIDED_APP_NAMES (const)",
     "PLATFORM_PROVIDED_OBJECT_NAMES": "src/system/constants/platform-object-names.ts#PLATFORM_PROVIDED_OBJECT_NAMES (const)",
     "PLATFORM_PROVIDED_TOOL_NAMES": "src/system/constants/platform-tool-names.ts#PLATFORM_PROVIDED_TOOL_NAMES (const)",
     "PLATFORM_TOOLS_BY_PACKAGE": "src/system/constants/platform-tool-names.ts#PLATFORM_TOOLS_BY_PACKAGE (const)",
