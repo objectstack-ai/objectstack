@@ -5,7 +5,7 @@
 
 fix(lint)!: refuse a grid list view grouped by a dotted path
 
-Clause-②: no
+Clause-②: no (narrowing)
 Metadata-protocol: narrowed
 Skills-docs: follow-up owed — skills/objectstack-ui/rules/list-views.md
 
