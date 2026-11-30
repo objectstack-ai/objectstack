@@ -106,15 +106,41 @@ const EVERY_TOKEN = {
   'activity.append': true,
 } as const satisfies Record<Token, true>;
 
-/** Each gated call a gate names, spelled through `receiver`. */
+/**
+ * Each gated call a gate names, spelled through `receiver` in every way the
+ * publish rule reads a call (`memberLeafCalls`, `objectLeafCalls`,
+ * `calledWithArgument`): plain, `?.` before the leaf, the optional call
+ * `LEAF?.(…)` where the rule reads one, and whitespace around the dot and
+ * before the paren.
+ */
 function gatedCalls(gate: SandboxCapabilityGate, receiver: string): string[] {
-  if (gate.shape === 'object-leaf') return gate.leaves.map((leaf) => `await ${receiver}.object('x').${leaf}({});`);
-  if (gate.shape === 'member-leaf') return gate.leaves.map((leaf) => `ctx.input.v = await ${receiver}.${leaf}({});`);
-  return [`ctx.input.label = await ${receiver}('account_id');`];
+  if (gate.shape === 'object-leaf') {
+    return gate.leaves.flatMap((leaf) => [
+      `await ${receiver}.object('x').${leaf}({});`,
+      `await ${receiver}?.object('x')?.${leaf}({});`,
+      `await ${receiver} . object('x') . ${leaf} ({});`,
+    ]);
+  }
+  if (gate.shape === 'member-leaf') {
+    return gate.leaves.flatMap((leaf) => [
+      `ctx.input.v = await ${receiver}.${leaf}({});`,
+      `ctx.input.v = await ${receiver}?.${leaf}({});`,
+      `ctx.input.v = await ${receiver}.${leaf}?.({});`,
+      `ctx.input.v = await ${receiver} . ${leaf} ({});`,
+    ]);
+  }
+  return [
+    `ctx.input.label = await ${receiver}('account_id');`,
+    `ctx.input.label = await ${receiver}?.('account_id');`,
+    `ctx.input.label = await ${receiver} ( 'account_id');`,
+  ];
 }
 
+/** Every receiver of `ctx.MEMBER` the publish rule reads (`memberReceivers`). */
 const RECEIVERS: Array<{ shape: string; spell: (member: string) => { decl: string; receiver: string } }> = [
   { shape: 'ctx.MEMBER', spell: (m) => ({ decl: '', receiver: `ctx.${m}` }) },
+  { shape: 'ctx?.MEMBER', spell: (m) => ({ decl: '', receiver: `ctx?.${m}` }) },
+  { shape: 'ctx . MEMBER (whitespace)', spell: (m) => ({ decl: '', receiver: `ctx . ${m}` }) },
   { shape: 'a local bound once to ctx.MEMBER', spell: (m) => ({ decl: `const alias_${m} = ctx.${m};`, receiver: `alias_${m}` }) },
   { shape: 'a destructure off ctx', spell: (m) => ({ decl: `const { ${m} } = ctx;`, receiver: m }) },
   { shape: 'a renamed destructure off ctx', spell: (m) => ({ decl: `const { ${m}: local_${m} } = ctx;`, receiver: `local_${m}` }) },
@@ -141,11 +167,14 @@ describe('ENUMERATION: every ctx.MEMBER gate is inferred through each receiver s
 
 /**
  * PARITY: the publish rule judges a lowered body like an authored one, so
- * every gated call it reads must be one the build granted. Each call of the
- * census, through each receiver, lowered through `extractLoweredBody` and
- * judged by the rule over `runAuthoringRules`: no capability finding. A hook
- * body calling `email.send` is the one exception by design (a hook body is
- * never granted it, and the hook's parse refuses the inferred grant at build).
+ * every gated call it reads must be one the build granted. Each spelling of
+ * each call of the census, through each receiver, is judged by the rule twice
+ * over `runAuthoringRules`: ungranted, it must draw the gate's finding (so the
+ * rule reads that spelling and the pin is not vacuous); lowered through
+ * `extractLoweredBody`, with the grant the build inferred, it must draw none.
+ * A hook body calling `email.send` is the one exception by design (a hook body
+ * is never granted it, and the hook's parse refuses the inferred grant at
+ * build; the ENUMERATION above holds that the build infers it).
  */
 describe('PARITY: a lowered body draws no capability finding from the publish rule', () => {
   const findings = (face: Face, body: ExtractedBody): string[] => {
@@ -167,6 +196,8 @@ describe('PARITY: a lowered body draws no capability finding from the publish ru
           const { decl, receiver } = spell(gate.member);
           for (const call of gatedCalls(gate, receiver)) {
             const body = extractLoweredBody(handler(`async (ctx) => { ${decl} ${call} }`), `${face} 'h'`, face);
+            const ungranted = findings(face, { ...body, capabilities: [] });
+            expect(ungranted.some((f) => f.includes(`'${gate.token}'`)), `the rule reads ${call}`).toBe(true);
             expect(findings(face, body), call).toEqual([]);
           }
         });
