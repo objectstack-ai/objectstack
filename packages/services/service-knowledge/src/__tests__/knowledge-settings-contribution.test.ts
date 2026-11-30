@@ -616,11 +616,16 @@ describe('#37094 — the open edition registers EMBEDDER_SERVICE from the ai.emb
     const named = /No embedder is configured[\s\S]*ai\.embedder_provider[\s\S]*restart/;
 
     await expect(indexOne(knowledge, 'hello')).rejects.toThrow(named);
-    // The adapter's search answers the error; the service's search reports it
-    // per source and answers no hits.
+    // The adapter's search answers the error; the service's search refuses
+    // the source (never no hits), and the only source refused refuses the
+    // whole search. The embedder's own text stays on the operator's line.
     await expect(knowledge.getAdapter('vec').search('hello', { source: knowledge.getSource('docs')!, topK: 5 }))
       .rejects.toThrow(named);
-    await expect(knowledge.search('hello', { sourceIds: ['docs'], executionContext: SYSTEM })).resolves.toEqual([]);
+    await expect(knowledge.search('hello', { sourceIds: ['docs'], executionContext: SYSTEM })).rejects.toMatchObject({
+      code: 'SERVICE_UNAVAILABLE',
+      status: 503,
+      refused: [expect.objectContaining({ sourceId: 'docs', code: 'SERVICE_UNAVAILABLE', status: 503 })],
+    });
     expect(lines.some((l) => l.level === 'error' && named.test(l.line))).toBe(true);
     // A vector column cannot be sized from it either.
     expect(() => embedder.dimensions).toThrow(named);
@@ -740,7 +745,12 @@ describe('#37094 — the open edition registers EMBEDDER_SERVICE from the ai.emb
       (err: unknown) => err as Error,
     );
     expect(failure.message).not.toContain(API_KEY);
-    await rejected.knowledge.search('hello', { sourceIds: ['docs'], executionContext: SYSTEM });
+    const searched = await rejected.knowledge.search('hello', { sourceIds: ['docs'], executionContext: SYSTEM }).then(
+      () => { throw new Error('expected a refusal'); },
+      (err: unknown) => err as Error & { code?: string; status?: number },
+    );
+    expect(searched).toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
+    expect(searched.message).not.toContain(API_KEY);
     expect(requests.length).toBeGreaterThan(0);
     expect(rejected.lines.filter((l) => l.line.includes(API_KEY))).toEqual([]);
   });
@@ -1061,7 +1071,11 @@ describe('[ADR-0161 K8, note on item 12] a runtime-composed knowledge service is
     expect(heldLines()).toEqual([]);
     expect(knowledge.knowledgeTools().definitions.map((d) => d.name)).toEqual(['search_knowledge']);
     expect(lines.some((l) => l.level === 'info' && l.line.includes('no embedder is configured ('))).toBe(true);
-    await expect(knowledge.search('granite', { sourceIds: ['docs'], executionContext: SYSTEM })).resolves.toEqual([]);
+    await expect(knowledge.search('granite', { sourceIds: ['docs'], executionContext: SYSTEM })).rejects.toMatchObject({
+      code: 'SERVICE_UNAVAILABLE',
+      status: 503,
+      refused: [expect.objectContaining({ sourceId: 'docs', code: 'SERVICE_UNAVAILABLE', status: 503 })],
+    });
     expect(calls).toContain('search');
   });
 });
