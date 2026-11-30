@@ -30,7 +30,7 @@ Every expression in metadata is one envelope, `{ dialect, source }` (`Expression
 2. **Read first**: the object's declared fields (every `record.<field>` must be one, and whether
    it is nullable decides its guard) and the contract of the key that takes the expression
    ([references/_index.md](./references/_index.md)). Never recall a function: the list below
-   is the advertised bare-callable set, and an unknown name fails `os build`.
+   is the advertised bare-callable set; an unknown name fails `os build`.
 3. **Bare CEL under a tag**: `F` for a formula field's `expression`, `P` for a predicate,
    `cel` for a seed or default value. Never wrap a field reference in braces: `{…}` is a CEL
    map literal, a parse error. Structured-output JSON carries the envelope, never a bare
@@ -80,18 +80,18 @@ metadata-form row), `current_user` (alias `user`), `os.user.id`, `os.org.id`, `o
    `record.start_date != null && record.end_date != null && record.end_date < record.start_date`.
    The build refuses a validation, hook or record-triggered flow predicate with an ordering or
    arithmetic operator on a nullable field (no `required`, no default) and no such test in the
-   same branch. In a flow condition a bare `budget` is `record.budget`; spell the guard
-   `record.budget != null && record.budget > 200000`, or a null fails the run after the write
-   that fired it has landed.
+   same branch. In a flow condition a bare `budget` is `record.budget` unless a flow variable
+   or node id holds it; spell the guard `record.budget != null && record.budget > 200000`, or
+   a null fails the run after the write that fired it has landed.
 2. **Client-side predicates are the exception.** Action `visible` / `disabled` read the row the
    client holds, where a key can be absent and reading it faults: the action is hidden, or
    left refused, silently. Guard `has(record.x) && record.x != null`, one `has()` per segment
    of a nested path; `has()` alone is enough beside a literal `==` / `!=`. A form-view
-   `visibleWhen` is client-side too and faults OPEN (the control renders for everyone): never
-   access control.
+   `visibleWhen` is client-side too and faults OPEN (it renders for everyone): never access
+   control.
 3. **A transition compares `previous`.** `record` is the state after the write, true on every
    later update too. `previous` is that row's pre-write row, per row on a bulk
-   (`multi: true`) write too (hooks in both phases, validation, record-change triggers); on
+   (`multi: true`) write (hooks in both phases, validation, record-change triggers); on
    insert it is `null`, so `previous.x` faults: write `previous != null && …`. A condition
    that cannot evaluate (a typo'd key, a read off a null `previous`) ABORTS the write, with no
    `onError` escape. Above 10 000 matched rows a predicate write on an object with per-row
@@ -107,7 +107,7 @@ metadata-form row), `current_user` (alias `user`), `os.user.id`, `os.org.id`, `o
    call or method (`date-text-call`); wrap it in `date()` first, as above and in
    `date(record.start_date).getFullYear()`. `daysBetween`, `addDays` and `addMonths` take the
    field as is. `timestamp(s)` parses a full instant only, never a `date` field. The build
-   also refuses date arithmetic (`end - start`, `date + n`): days remaining is
+   refuses date arithmetic (`end - start`, `date + n`): days remaining is
    `daysBetween(today(), record.due)`, `n` days ahead `daysFromNow(n)`, hours
    `double((datetime(record.end_at) - datetime(record.start_at)).getMinutes()) / 60.0`, a
    sub-day offset `now() + duration("3h")`.
