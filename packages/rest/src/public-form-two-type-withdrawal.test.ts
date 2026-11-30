@@ -1629,6 +1629,33 @@ describe('[ADR-0159 D7] the stored-form ceremony\'s --apply through both doors',
     expect(await doors()).toEqual([[404, 'FORM_NOT_FOUND'], [404, 'FORM_NOT_FOUND']]);
   });
 
+  for (const [shape, pkg, extra] of [
+    ['bound to a package the environment writes', DEPENDENT, {}],
+    ['the pair\'s own row', PAIR, {}],
+    ['the pair\'s declared override of a base that ships no form of the name', PAIR, overrides],
+  ] as const) {
+    it(`a form no door serves today is left in place by the upgrade, whatever package its row is bound to: ${shape} (ablate: the census read of the form served today, at the address each plan is made at)`, async () => {
+      const b = await booted({});
+      await b.install(pkg);
+      b.engine.registerApp({
+        id: 'com.example.lister37111', name: 'lister37111', version: '1.0.0', namespace: 'lst',
+        views: [{ object: OBJECT, listViews: { contact: { type: 'grid', columns: ['name'], data: { provider: 'object', object: OBJECT } } } }],
+      } as any);
+      await b.engine.syncSchemas();
+      await b.seedRow('view', NAME, pkg, viewItem(true, extra));
+      const before = await allRows(b);
+      const doors = async () => [answered(await b.get()), answered(await b.post())];
+      expect(await doors()).toEqual([[404, 'FORM_NOT_FOUND'], [404, 'FORM_NOT_FOUND']]);
+      const result = await apply(b);
+      const plans = result.census.forms.filter((f: any) => f.form === NAME);
+      expect(plans.length).toBeGreaterThan(0);
+      expect(plans.map((f: any) => [f.outcome, f.reason])).toEqual(plans.map(() => ['left_in_place', 'served_by_no_door']));
+      expect(result.written.filter((w: any) => w.form === NAME)).toEqual([]);
+      expect(await allRows(b)).toBe(before);
+      expect(await doors()).toEqual([[404, 'FORM_NOT_FOUND'], [404, 'FORM_NOT_FOUND']]);
+    });
+  }
+
   for (const [shape, overrideOpen, boundOpen] of [
     ['the pair\'s override withdraws the form, the bound row is open', false, true],
     ['the pair\'s override is open, the bound row withdraws the form (read today: closed, the withdrawal carried)', true, false],
