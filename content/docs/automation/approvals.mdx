@@ -408,6 +408,10 @@ never deadlock against itself. The exemption is keyed on run identity rather tha
 elevation, so a `runAs:'user'` run stays row-level-security scoped while it
 writes — it does not become a system write.
 
+On an object that declares `closedStates`, the document is held for the whole
+approval, between its steps as well, and every run of the approval writes it:
+see [the hold](#hold).
+
 **The record's lines are locked with it.** Rows of a `master_detail` child of the
 locked record (an expense claim's lines, an opportunity's products) refuse insert,
 update and delete with the same `409 RECORD_LOCKED`, and so does moving a row into
@@ -1638,6 +1642,12 @@ the step's decision is held back: the request records it, and the field keeps
 written as before: `pending` as a request opens, `returned` at a send-back, and
 what an abandoned request leaves.
 
+So a node that follows a decision in the flow reads `pending` on the field, not
+the decision, and a flow or a trigger that fires when the field becomes
+`approved` fires once, when the approval is over, not at each step. A node that
+needs a step's decision reads it on the step's outcome, as the flow's own edges
+do.
+
 After each action that moves a run of the approval on (a decision, by a person
 or by the escalation clock, a send-back, a resubmission, a recall, and the
 continuation of a restored run), the platform reads the approval's requests on
@@ -1769,8 +1779,54 @@ own approval, only whether the run has ended.
 Where nothing was held back it clears the mark and writes nothing; where it
 concluded that a run had stopped, a line in the server log says so. A write that
 a rule or a hook refuses is reported as above, once, and tried again on each
-sweep while the mark stands. Where the record was deleted, the reconciler clears
-the mark and writes nothing.
+sweep while the mark stands. Where the record was deleted, the approval is over:
+it is marked abandoned on its latest request, its marks are cleared, and nothing
+is written. The delete does that as it lands, below, and the reconciler does it
+for a record that went another way.
+
+### The document is held for the whole approval [#hold]
+
+On an object that declares `closedStates`, every approval holds the document from
+its submission until it is over: while a request is pending, as on any object,
+and also through each passage, from a step's decision until the next request
+opens or the approval is over (ADR-0162 D5). A passage holds the record and its
+direct `master_detail` lines as a pending request does, whatever field the
+object closes on and whatever the step's `lockRecord` says: a step that leaves
+the record open while its request is pending (`lockRecord: false`) still holds
+it once that request is decided. A caller's edit in a passage is refused
+`409 RECORD_LOCKED`, so the document cannot change between the decision on it
+and the outcome the approval writes.
+
+What passes the hold:
+
+- **The approval's own runs.** A write made by any run of the approval, the run
+  started for the record or a `subflow` or `map` run under it at any depth, a
+  hook's write through its own `ctx.api` included, lands. A run is known by the
+  root run it belongs to, which the automation engine carries on every write of
+  a run (`flowRootRunId`, beside `flowRunId`). A write a hook makes outside that
+  context, as another caller, is refused.
+- **A system context**, the approval status mirror among them.
+- **A write that carries only the mirror field.**
+- **The revise window** of a returned request, as on any object.
+- **The record's own delete.** It lands and ends the approval: the approval is
+  marked abandoned on its latest request, its marks are cleared, and nothing is
+  written. A line's delete, or a delete that cascades into a line, is held as
+  an edit is.
+
+A passage lasts as long as the approval's marks stand (`unjudged_since`, above).
+A run that pauses between two steps, at a `wait` or a screen, holds the
+document while it waits; so does a process that stops in a passage, until the
+reconciler judges the approval: at its next sweep where the runs can be read,
+otherwise once the hour above has passed. Where that is too long for the
+business, the flow should not pause between two steps on such an object.
+
+An approval that was in flight when its object first declared `closedStates`
+left no marks, and is not held between its steps.
+
+The approvals-family lock read (`getRecordLock`, above) answers for a pending
+request only: in a passage it answers `{ "locked": false }` while an edit is
+refused `409 RECORD_LOCKED`. A page that offers an edit in a passage learns of
+the hold from the refusal.
 
 ## Why
 
