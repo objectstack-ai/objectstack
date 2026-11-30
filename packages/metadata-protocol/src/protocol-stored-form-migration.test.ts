@@ -718,6 +718,28 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
         expect(census.precheck).toMatchObject({ canSwitch: false, holds: [{ row: { packageId: SUITE }, cause: 'app_author' }] });
     });
 
+    it('a row two packages serve holds at both where one address leaves it in place (an internal form ahead of a linked row) and the other would move it (ruling record 7265816895)', () => {
+        const ships = { [NAME]: [shippedBy(MODULE, null), shippedBy(SECOND)] };
+        const census = planStoredForms(input([
+            viewFormRow(SUITE_PAIR, { enabled: null, overrides: SUITE, isDefault: true }),
+            viewFormRow(SUITE, { enabled: true }),
+        ], { ...over(), ships }));
+        expect(census.forms.map((f) => [f.address, f.outcome, f.served.packageId, 'cause' in f ? f.cause : undefined])).toEqual([
+            [{ kind: 'base', packageId: MODULE }, 'hold', SUITE_PAIR, 'app_author'],
+            [{ kind: 'base', packageId: SECOND }, 'hold', SUITE_PAIR, 'app_author'],
+        ]);
+        expect(census.precheck.canSwitch).toBe(false);
+        expect(census.precheck.holds).toEqual([expect.objectContaining({ row: expect.objectContaining({ packageId: SUITE_PAIR }), cause: 'app_author' })]);
+        expect(census.precheck.holds[0]!.action).toContain(`'${SUITE}'`);
+    });
+
+    it('control: a package-less row two packages serve, internal over one and over a linked base at the other, holds at both', () => {
+        const ships = { [NAME]: [shippedBy(MODULE, null), shippedBy(SECOND)] };
+        const census = planStoredForms(input([viewFormRow(SUITE, { enabled: null, isDefault: true }), viewFormRow(undefined, { enabled: true })], { ...over(), ships }));
+        expect(census.forms.map((f) => f.outcome)).toEqual(['hold', 'hold']);
+        expect(census.precheck.canSwitch).toBe(false);
+    });
+
     it('control: a row one package serves moves there, and two rows whose plans land in two pairs each move', () => {
         const one = planStoredForms(input([viewFormRow(SUITE, { enabled: null })], over()));
         expect(one.forms.map((f) => [f.address, f.outcome])).toEqual([[{ kind: 'base', packageId: MODULE }, 'move']]);

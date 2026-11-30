@@ -422,6 +422,23 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
         ]);
     });
 
+    it('served at two modules, left in place at one (an internal form ahead of a linked row) and moved at the other: the census holds the upgrade at both, the row named once (ruling record 7265816895)', async () => {
+        const { engine, protocol, snapshot } = await bootSuite({ second: true, moduleForm: {} });
+        await storeRow(engine, SUITE_NAME, { ...viewItem(SUITE_NAME, SUITE_OBJECT), label: 'Internal override', isDefault: true, ...declaring(SUITE) }, SUITE_PAIR);
+        await storeRow(engine, SUITE_NAME, { ...viewItem(SUITE_NAME, SUITE_OBJECT, sharing(true)), label: 'Linked' }, SUITE);
+        const before = snapshot();
+        // The read today: the override's body at both modules.
+        expect((await servedForms(protocol)).sort()).toEqual([[SECOND, 'Internal override'], [MODULE, 'Internal override']]);
+        const result = await census(protocol);
+        expect(result.forms.filter((f: any) => f.form === SUITE_NAME).map((f: any) => [f.address.packageId, f.outcome, f.served.packageId]).sort()).toEqual([
+            [SECOND, 'hold', SUITE_PAIR],
+            [MODULE, 'hold', SUITE_PAIR],
+        ]);
+        expect(result.precheck.canSwitch).toBe(false);
+        expect(result.precheck.holds).toEqual([expect.objectContaining({ row: expect.objectContaining({ packageId: SUITE_PAIR }), cause: 'app_author' })]);
+        expect(snapshot()).toBe(before);
+    });
+
     /** The stored container whose member is `SUITE_NAME`, bound to the App, and the row ahead of it at the App's address. */
     const memberBehind = async (engine: ObjectQL, shape: 'bound to the App' | 'a pair\'s override declaring the App', member: boolean, ahead: boolean) => {
         await storeRow(engine, SUITE_OBJECT, { name: SUITE_OBJECT, object: SUITE_OBJECT, formViews: { contact: formBody(SUITE_OBJECT, { label: 'Member', ...sharing(member) }) } }, SUITE);

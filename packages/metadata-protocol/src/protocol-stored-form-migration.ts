@@ -670,7 +670,10 @@ function addressWords(address: StoredFormAddress): string {
  * precheck names each claimant's row once, with every address it is read at:
  * a row the read serves at two addresses of one App (its two plans claim the
  * App's one pair), and two rows whose plans each land in one pair. Nothing
- * moves, and every address answers as it does today.
+ * moves, and every address answers as it does today. A row the read serves
+ * at two addresses of one App holds at both even where only one of them
+ * would move it: the other address's plan (an internal form left in place
+ * ahead of a linked row, say) holds with it.
  *
  * The cause is the App author's (`app_author`): no administrator's exit that
  * leaves every address's answer as it is was measured. A row read at two
@@ -682,37 +685,58 @@ function holdContestedPairSlots(
     name: string,
     plans: { plan: StoredFormAddressPlan; rows: readonly OrderedFormRow[] }[],
     holds: StoredFormHold[],
+    pairFix: StoredFormPlanInput['pairFix'],
 ): void {
     const slotOf = (plan: StoredFormAddressPlan): string | undefined =>
         (plan.outcome === 'keep' || plan.outcome === 'move') && (plan.destination.kind === 'pair_override' || plan.destination.kind === 'pair_form')
             ? plan.destination.pair
             : undefined;
+    /** The pair an address's base customizes into, when its pair can be read. */
+    const pairAt = (address: StoredFormAddress): string | undefined => {
+        if (address.kind !== 'base') return undefined;
+        const fix = pairFix(address.packageId);
+        return fix.ok ? fix.pair : undefined;
+    };
     const bySlot = new Map<string, number[]>();
     plans.forEach(({ plan }, index) => {
         const slot = slotOf(plan);
         if (slot !== undefined) bySlot.set(slot, [...(bySlot.get(slot) ?? []), index]);
     });
     for (const [pair, claimants] of bySlot) {
-        if (claimants.length < 2) continue;
-        // Each claimant's served row, with every address it is planned at.
-        const byRow = new Map<StoredFormPlace, { row: StoredFormRowRef; at: StoredFormAddress[] }>();
-        for (const index of claimants) {
+        // The rows held at this slot, each with the plans it is served by: every
+        // claimant where the slot is claimed more than once; and a claimant's row
+        // the read also serves at another address of the same pair, whatever that
+        // address plans for it (a row served at two addresses is moved at neither).
+        const held = new Map<StoredFormPlace, { row: StoredFormRowRef; plans: number[] }>();
+        const hold = (index: number): void => {
             const { plan, rows } = plans[index]!;
-            const entry = byRow.get(rows[0]!.place) ?? { row: plan.served, at: [] };
-            entry.at.push(plan.address);
-            byRow.set(rows[0]!.place, entry);
+            const entry = held.get(rows[0]!.place) ?? { row: plan.served, plans: [] };
+            if (!entry.plans.includes(index)) entry.plans.push(index);
+            held.set(rows[0]!.place, entry);
+        };
+        if (claimants.length > 1) claimants.forEach(hold);
+        for (const index of claimants) {
+            const place = plans[index]!.rows[0]!.place;
+            const alsoServed = plans
+                .map((entry, other) => ({ entry, other }))
+                .filter(({ entry, other }) => other !== index && entry.rows[0]?.place === place && entry.plan.outcome !== 'hold'
+                    && (slotOf(entry.plan) === pair || pairAt(entry.plan.address) === pair));
+            if (alsoServed.length === 0) continue;
+            hold(index);
+            for (const { other } of alsoServed) hold(other);
         }
-        for (const [place, { row, at }] of byRow) {
-            const others = [...byRow].filter(([other]) => other !== place).map(([, entry]) => entry.row);
+        for (const [place, { row, plans: served }] of held) {
+            const at = served.map((index) => plans[index]!.plan.address);
+            const others = [...held].filter(([other]) => other !== place).map(([, entry]) => entry.row);
             const refusal = (at.length > 1
-                ? `The read serves ${rowWords(row)} at ${at.map(addressWords).join(' and ')}, and each would move it into '${pair}' under the name '${name}'.`
+                ? `The read serves ${rowWords(row)} at ${at.map(addressWords).join(' and ')}, and the row would move into '${pair}' under the name '${name}' from either.`
                 : `${rowWords(row)} would move into '${pair}' under the name '${name}'.`)
                 + (others.length > 0 ? ` So would ${others.map(rowWords).join(' and ')}.` : '')
                 + ' A pair holds one row of a type and name, and a row declares one base (ADR-0146 D2), so no destination can be given.';
-            const action = storedFormHoldAction('app_author', { contested: at.length > 1 ? 'two_addresses' : 'slot' });
-            for (const index of claimants) {
+            const app = customizationBasePackageId(pair) ?? undefined;
+            const action = storedFormHoldAction('app_author', { contested: at.length > 1 ? 'two_addresses' : 'slot', ...(app !== undefined ? { app } : {}) });
+            for (const index of served) {
                 const { plan, rows } = plans[index]!;
-                if (rows[0]!.place !== place) continue;
                 plans[index] = {
                     plan: {
                         form: plan.form, address: plan.address, served: plan.served, behind: plan.behind, untouched: plan.untouched, alsoReadAt: plan.alsoReadAt,
@@ -956,7 +980,7 @@ export function planStoredForms(input: StoredFormPlanInput): StoredFormCensus {
             push({ ...base, outcome: atDestination ? 'keep' : 'move', destination, ...foldOf(first!, rest, served, behind, address, folded) });
         }
 
-        holdContestedPairSlots(name, plansOfName, holds);
+        holdContestedPairSlots(name, plansOfName, holds, input.pairFix);
 
         // Each plan names the rows another address reads too, and what it does.
         for (const { plan, rows } of plansOfName) {
