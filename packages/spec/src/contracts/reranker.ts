@@ -42,8 +42,9 @@ export interface IReranker {
 /**
  * DI service token for the kernel-registered `IReranker` instance.
  *
- * The knowledge service resolves this service per search, the way knowledge
- * adapters resolve `EMBEDDER_SERVICE` (`./embedder.ts`); the deployment
- * configures the reranker once, and no knowledge source names one.
+ * The knowledge service is to resolve this service per search, the way
+ * knowledge adapters resolve `EMBEDDER_SERVICE` (`./embedder.ts`); the
+ * deployment configures the reranker once, and no knowledge source names one.
+ * The reader lands with `retrieval.rerank` (#38750, row 2).
  */
 export const RERANKER_SERVICE = 'reranker' as const;
