@@ -44,10 +44,10 @@ export function formListState(item: Row): 'on' | 'off' | null {
 
 /** The cell's words, in the designer's locale; loaded on first render, not at boot. */
 const FormStateWord = React.lazy(() =>
-  import('../../metadata-admin/i18n.js').then(({ t, useMetadataLocale }) => ({
+  import('../../metadata-admin/i18n.js').then((designer) => ({
     default: function FormStateWord({ state }: { state: 'on' | 'off' }): React.ReactElement {
-      const locale = useMetadataLocale();
-      return <>{t(state === 'on' ? 'engine.studio.publicForms.stateOn' : 'engine.studio.publicForms.stateOff', locale)}</>;
+      const locale = designer.useMetadataLocale();
+      return <>{designer.t(state === 'on' ? 'engine.studio.publicForms.stateOn' : 'engine.studio.publicForms.stateOff', locale)}</>;
     },
   })),
 );
