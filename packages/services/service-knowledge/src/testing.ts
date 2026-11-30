@@ -711,7 +711,8 @@ export function runKnowledgeAdapterContract(opts: KnowledgeAdapterContractOption
       });
     }
 
-    describe('the retrieval mode through KnowledgeService.search (#38692 phase 1a)', () => {
+    // objectstack#38692 phase 1a.
+    describe('the retrieval mode through KnowledgeService.search', () => {
       const ROWS: Row[] = [{ id: 'r1', body: 'alpine meadow harbour', status: 'published' }];
       const withMode = (id: string, mode?: KnowledgeRetrievalMode): KnowledgeSource =>
         objectSource(id, mode === undefined ? {} : { retrieval: { mode } });

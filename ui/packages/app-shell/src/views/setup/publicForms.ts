@@ -68,18 +68,18 @@
  * ## An address another form holds
  *
  * The server refuses a switch-on that would leave two forms open on one
- * address (`409 FORM_ADDRESS_TAKEN`, ADR-0159 ruled question 3). Its envelope
- * names the other form in its message prose alone, so the page reads the
- * environment's forms again and finds the holder by the server's own rule
- * ({@link publicAddressHolderOf}): it then names both forms, the one being
- * switched on and the one that holds the address (objectstack#37087).
+ * address (`409 FORM_ADDRESS_TAKEN`, ADR-0159 ruled question 3). The refusal
+ * carries the form that holds the address as data (`details.holder`), so the
+ * page names both forms, the one being switched on and the one that holds the
+ * address, from the server's answer ({@link refusedAddressHolderOf}), never
+ * from a second copy of the server's rule (objectstack#37087, #38626).
  *
  * Not listed here: when a form last took a submission. A submission is an
  * ordinary record of the form's object and records no form, so there is
  * nothing to read.
  */
 
-import { anonymousFormIntakeSlug, formExplicitlyWithdraws, publicFormSlug } from '@objectstack/spec/ui';
+import { anonymousFormIntakeSlug, formExplicitlyWithdraws } from '@objectstack/spec/ui';
 import { errorCodeIs } from '@object-ui/types';
 import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
 import {
@@ -202,61 +202,34 @@ export interface PublicAddressHolder {
   packageId: string | null;
 }
 
-/**
- * The slug a form's public link names, switched on or off: the address the
- * server's write rule reads the form to hold (`formHeldSlug`,
- * `@objectstack/metadata-protocol`).
- */
-function heldSlug(form: FormDoc): string | undefined {
-  const link = isDoc(form.sharing) ? form.sharing.publicLink : undefined;
-  return typeof link === 'string' && link !== '' ? publicFormSlug(link) : undefined;
+/** A `{ name, packageId }` holder, or `null` when `v` is not one. */
+function holderOf(v: unknown): Pick<PublicAddressHolder, 'name' | 'packageId'> | null {
+  if (!isDoc(v) || typeof v.name !== 'string' || !v.name) return null;
+  if (v.packageId !== null && typeof v.packageId !== 'string') return null;
+  return { name: v.name, packageId: v.packageId || null };
 }
 
-const packageOf = (item: FormDoc): string | null =>
-  typeof item._packageId === 'string' && item._packageId ? item._packageId : null;
-
-const overriddenPackageOf = (item: FormDoc): string | null =>
-  isDoc(item.overrides) && typeof item.overrides.package === 'string' && item.overrides.package
-    ? item.overrides.package
-    : null;
-
 /**
- * The OTHER form that holds `row`'s address in a `GET /meta/form` answer
- * (`{ items }`, or a bare array), or `null` when the answer holds none.
+ * The form a `409 FORM_ADDRESS_TAKEN` names as holding the address, read from
+ * the refusal itself (`details.holder`, `{ name, packageId }`), or `null` when
+ * it carries none. The two doors that serve a metadata save spell the
+ * envelope apart, so both are read: `RestServer`'s flat body
+ * (`body.details.holder`) and the runtime dispatcher's nested one
+ * (`body.error.details.holder`).
  *
- * Judged as the server judges the write it refuses (module header): a form
- * holds an address while its public link names it, switched on or off, so a
- * switched-off holder and a form that was never anonymous both count. `row`
- * itself is not "another form": the item of its name in its own package, the
- * app's document that item overrides and an override of it, and, for a row
- * bound to no package, every item of its name.
+ * Its name on the page comes from `rows` (the list the page shows), matched by
+ * name and package, which stay put while a form's address moves; a holder the
+ * list does not show is named by its name without the object prefix, as
+ * {@link shownName} names a form with no label.
  */
-export function publicAddressHolderOf(
-  answer: unknown,
-  row: Pick<PublicFormRow, 'name' | 'slug' | 'packageId'>,
-): PublicAddressHolder | null {
-  const items: FormDoc[] = (
-    Array.isArray(answer) ? answer : isDoc(answer) && Array.isArray(answer.items) ? answer.items : []
-  ).filter((item: unknown): item is FormDoc => isDoc(item) && typeof item.name === 'string' && !!item.name);
-  // The packages `row` stands in: its own, and the app's it overrides.
-  const own = new Set<string>();
-  if (row.packageId) {
-    own.add(row.packageId);
-    for (const item of items) {
-      if (item.name !== row.name || packageOf(item) !== row.packageId) continue;
-      const base = overriddenPackageOf(item);
-      if (base) own.add(base);
-    }
-  }
-  const isRow = (item: FormDoc): boolean => {
-    if (item.name !== row.name) return false;
-    if (!row.packageId) return true;
-    const pkg = packageOf(item);
-    const base = overriddenPackageOf(item);
-    return (pkg !== null && own.has(pkg)) || (base !== null && own.has(base));
-  };
-  const holder = items.find((item) => heldSlug(item) === row.slug && !isRow(item));
-  return holder ? { name: holder.name, title: shownName(holder), packageId: packageOf(holder) } : null;
+export function refusedAddressHolderOf(err: unknown, rows: readonly PublicFormRow[]): PublicAddressHolder | null {
+  const body = (err as { body?: unknown } | null | undefined)?.body;
+  if (!isDoc(body)) return null;
+  const nested = isDoc(body.error) && isDoc(body.error.details) ? body.error.details.holder : undefined;
+  const holder = holderOf(isDoc(body.details) ? body.details.holder : undefined) ?? holderOf(nested);
+  if (!holder) return null;
+  const listed = rows.find((r) => r.name === holder.name && r.packageId === holder.packageId);
+  return { ...holder, title: listed ? listed.title : shownName({ name: holder.name }) };
 }
 
 /** The metadata client calls {@link switchPublicForm} makes. */
