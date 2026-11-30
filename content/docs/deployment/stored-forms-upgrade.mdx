@@ -43,8 +43,12 @@ package of your own, or the environment itself when no package ships it.
 
 For each form, the report asks the server whether it serves a form of that
 name today at the address the report names it at: a package, or the
-environment. A form it does not serve there is **left in place** where the
-table would move it: the upgrade never moves a form into service.
+environment. For a form stored with no package, the environment's address
+covers every place the server serves it, under a package that ships only a
+list of that name included. A form it does not serve there is **left in
+place** where the table would move it, and also where the move would hold the
+upgrade because its `.custom` package cannot be ensured or its destination is
+sealed: the upgrade never moves a form into service.
 
 A list stored behind the row served for a form is not part of it: the upgrade
 leaves it as stored, and the report says so. When a row is read at more than
@@ -108,8 +112,9 @@ The upgrade command writes only on a database that can roll a transaction
 back. Where the database's driver cannot, the command refuses before it
 changes anything (no `.custom` package is created either) and names the
 driver. Run the upgrade against a database whose driver supports
-transactions, or stay on the release you are running; `os migrate
-stored-forms` still reports what the upgrade would move. A run with nothing
+transactions, or stay on the release you are running. `os migrate
+stored-forms` still reports what the upgrade would move, and says on such a
+database that the upgrade's run will be refused. A run with nothing
 to move or remove is not refused.
 
 A form left in place is not touched, nor is a draft. Run the command again and
