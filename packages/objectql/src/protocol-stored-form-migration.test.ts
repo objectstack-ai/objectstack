@@ -171,7 +171,7 @@ async function boot() {
     } as any);
     const protocol = new ObjectStackProtocolImplementation(engine, () => new Map());
     const snapshot = () => JSON.stringify([...(stores.get('sys_metadata')?.values() ?? [])]);
-    return { engine, protocol, snapshot };
+    return { engine, protocol, snapshot, stores };
 }
 
 /**
@@ -673,8 +673,7 @@ describe('[ADR-0159 D7] applyStoredForms over the real protocol', () => {
         expect((engine.registry as any).getPackage(PAIR)).toBeUndefined();
         expect(await formsAt(protocol, NAME)).toEqual([[BASE, false]]);
         // The cause removed (the unreadable row gone), the run moves every row.
-        const [row] = (await engine.find('sys_metadata', { where: { name: broken } }, { context: { isSystem: true } })) as any[];
-        await engine.delete('sys_metadata', row.id, { context: { isSystem: true } });
+        await protocol.deleteMetaItem({ type: 'view', name: broken } as any);
         const moved = await apply(protocol);
         expect(moved).toMatchObject({ applied: true, written: [{ form: NAME, row: { packageId: PAIR } }] });
         expect(await stored(engine, 'view', NAME)).toEqual([]);
