@@ -332,22 +332,21 @@ group, **no resize handles**. Leaf tasks resize unless `locked: true`.
 
 **An object's New and Edit forms are not `form` items.** The dialogs, the
 full-page form (`editMode: 'page'`) and a create or edit an action opens are
-built from the object: its fields, sectioned by `fieldGroups` in array order,
-following each field's own rules (`visibleWhen`, `readonlyWhen`,
+built from its fields, sectioned by `fieldGroups` in array order,
+following each field's rules (`visibleWhen`, `readonlyWhen`,
 `requiredWhen`: objectstack-data → Conditional Field Rules). Authored there:
 
-- `collapse: 'collapsed'` on a `fieldGroups` entry folds a rarely filled
-  section.
-- `showOnCreate: false` on a field leaves it off every create surface; edit,
+- `collapse: 'collapsed'` on a `fieldGroups` entry folds its section.
+- `showOnCreate: false` leaves a field off every create surface; edit,
   the record page and lists keep it. Beside `required: true` it is refused,
   whatever its `defaultValue`: keep it on create, or make it `requiredWhen`.
-- Dialog size and column count are derived, never authored:
+- Dialog size and columns are derived, never authored:
   [Record Presentation](./navigation.md#record-presentation--surface-width--columns-are-auto-derived).
 
 **A form is a `form` item in the stack's `forms:`** (`defineForm`, a
-`*.form.ts`); `views:` holds lists only. It is a form something opens: a
+`*.form.ts`); `views:` holds lists only. Something opens it: a
 public form (it declares `sharing.publicLink`), or one an action of
-`type: 'form'` opens on its own page, its `target` the form's name. With
+`type: 'form'` opens, its `target` the form's name. With
 neither, `os validate` warns `form-consumer-less`.
 
 <!-- os:check -->
@@ -365,9 +364,9 @@ export const WebToLead = defineForm({
 
 - The body is at the top level. `viewKind`, `config` and `data` are refused:
   a form is bound with `object`.
-- `type`: `simple` (stacked sections, the default), `tabbed` (a tab per
+- `type`: `simple` (stacked, the default), `tabbed` (a tab per
   section) or `wizard` (a step per section, each listing `fields`, never
-  `{ group }`). A form draws no child line items.
+  `{ group }`). A form draws no child lines.
 - A form left open on a public address another form holds is refused, naming
   both (`form-public-address-taken`; a save answers `409 FORM_ADDRESS_TAKEN`).
   A form holds its address while `publicLink` names it, switched on or off:
@@ -376,7 +375,8 @@ export const WebToLead = defineForm({
   `.submitBehavior.*`, `.sections.SECTION.*`; a section with no key there
   reads `objects.OBJECT._sections.SECTION`.
 - ⛔ Never author a form inside a view (a container's `form:` or `formViews`,
-  a `viewKind: 'form'` item): move one you find to `forms:`.
+  a `viewKind: 'form'` item). Move one an action opens or with a `publicLink`
+  to `forms:`; delete any other: New and Edit never loaded it.
 
 ## Master-Detail Forms (parent + child line items)
 
