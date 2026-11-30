@@ -21,6 +21,11 @@
 //     the package) is pinned here only as "the list answers what the by-name
 //     read answers"; the save door's choice is not this file's subject.
 //
+// [#33904] Since #34059 the two saves keep two items (P's on its object, the
+// environment's own on the other), and the doors naming no package answer
+// the environment's first (ruling 6942962369): the list names both, as the
+// action route serves both.
+//
 // The file is ISOLATED: it writes `/meta` and creates a package.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -70,17 +75,25 @@ describe('[#33904] the action list agrees with the by-name read beside a package
   };
 
   for (const order of ['the package\'s save first', 'the environment\'s save first'] as const) {
-    it(`${order}: the list, \`?names=\` and \`?package=\` each answer exactly what the by-name read answers`, async () => {
+    it(`${order}: the list and \`?names=\` name both items, the by-name read serves the environment's, and \`?package=\` serves P's`, async () => {
       const name = order === 'the package\'s save first' ? 'qa_list_agree_pf' : 'qa_list_agree_ef';
       const savePackage = () => put(`/meta/action/${name}?package=${PKG}`, action(name, 'package on task', 'showcase_task'));
       const saveEnvironment = () => put(`/meta/action/${name}`, action(name, 'environment on product', 'showcase_product'));
       if (order === 'the package\'s save first') { await savePackage(); await saveEnvironment(); }
       else { await saveEnvironment(); await savePackage(); }
 
+      // [#33904, ADR-0150 D4] Two items, keyed by object: the bare read
+      // serves the environment's own item (ruling 6942962369), the list names
+      // both (FROM: P's item only, while the action route served the
+      // environment's), and the list scoped to P names P's.
       const bare = await byName(`/meta/action/${name}`);
-      expect(await listed('/meta/action', name)).toEqual([bare]);
-      expect(await listed(`/meta/action?names=${name}`, name)).toEqual([bare]);
+      expect(bare).toEqual(['showcase_product', 'environment on product', null]);
       const atPackage = await byName(`/meta/action/${name}?package=${PKG}`);
+      expect(atPackage).toEqual(['showcase_task', 'package on task', PKG]);
+      const both = [atPackage, bare].sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+      const sorted = (items: unknown[][]) => [...items].sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+      expect(sorted(await listed('/meta/action', name))).toEqual(both);
+      expect(sorted(await listed(`/meta/action?names=${name}`, name))).toEqual(both);
       expect(await listed(`/meta/action?package=${PKG}`, name)).toEqual([atPackage]);
     }, 120_000);
   }

@@ -17,6 +17,8 @@ import { runAuthoringRules, splitBySeverity } from './authoring-rules.js';
 import { explainRule } from './rule-explanations.js';
 import { runRuntimeAuthoringRules } from './runtime-gate.js';
 import {
+  LIST_VIEW_FIELD_DOTTED,
+  LIST_VIEW_FIELD_UNKNOWN,
   LIST_VIEW_GROUP_FIELD_UNGROUPABLE,
   validateListViewFieldRefs,
 } from './validate-list-view-field-refs.js';
@@ -102,7 +104,8 @@ describe('[#38433] a list view grouped by a field the engine does not group by',
   it('a dotted name is not this verdict: the engine refuses every dotted groupBy name on its own ground, multi-valued leaf or not', () => {
     // `account.tags` ends on a `tags` field, `account.name` on a text one; the
     // engine's dotted-name branch refuses both alike, so the storage class of
-    // the leaf is not what the engine judges there.
+    // the leaf is not what the engine judges there. [#38654] That ground is
+    // `list-view-field-dotted`, pinned in its own block below.
     expect(ungroupable('account.tags')).toEqual([]);
     expect(ungroupable('account.name')).toEqual([]);
   });
@@ -160,6 +163,102 @@ describe('[#38433] a list view grouped by a field the engine does not group by',
   it('`os explain` carries the reasoning and the fix', () => {
     const text = explainRule(LIST_VIEW_GROUP_FIELD_UNGROUPABLE)!.paragraphs.join('\n');
     for (const fact of ['400 INVALID_FIELD', 'grid column', 'stored single-valued field', '`list-view-field-unknown`']) {
+      expect(text, fact).toContain(fact);
+    }
+  });
+});
+
+// [#38654] A grid grouping level whose `field` is a dotted path. The group
+// header query's `groupBy` is one of the object's own columns by its bare
+// name: `engine.aggregate` refuses a dotted name the object does not declare
+// verbatim, whatever its head or leaf (`assertGroupByTargetsAreStored`, 400
+// INVALID_FIELD). The engine door itself judges the same names in
+// `packages/objectql/src/aggregate-query-shape-door.group-by-dotted-lint-parity.test.ts`.
+describe('[#38654] a grid list view grouped by a dotted path', () => {
+  const dotted = (listView: AnyRec) =>
+    validateListViewFieldRefs(stackWith(listView)).filter((f) => f.rule === LIST_VIEW_FIELD_DOTTED);
+
+  it.each([
+    ['a text leaf through a single-valued lookup', 'account.name', 'Group by "account" itself'],
+    ['a multi-valued leaf through a single-valued lookup', 'account.tags', 'Group by "account" itself'],
+    ['a path through a multi-valued lookup', 'owners.name', 'Group by a stored single-valued field of "grp_task"'],
+    ['a path into a JSON-stored value', 'meta.x', 'Group by a stored single-valued field of "grp_task"'],
+    ['a path under a scalar field', 'title.x', 'Group by a stored single-valued field of "grp_task"'],
+  ])('refuses %s', (_label, field, remedy) => {
+    const findings = validateListViewFieldRefs(stackWith(groupedBy(field)));
+    expect(findings.map((f) => [f.rule, f.severity, f.where, f.path])).toEqual([
+      [LIST_VIEW_FIELD_DOTTED, 'error', 'view "grp_task" › list › grouping', 'views[0].list.grouping.fields[0].field'],
+    ]);
+    expect(findings[0].message).toContain(`"${field}" is a dotted path`);
+    expect(findings[0].message).toContain('400 INVALID_FIELD');
+    expect(findings[0].hint).toContain(remedy);
+    for (const line of [findings[0].message, findings[0].hint]) {
+      expect(line).not.toContain('\n');
+      expect(line.length, line).toBeLessThanOrEqual(200);
+    }
+  });
+
+  it('CONTROL — the relation itself, a stored single-valued field, is quiet', () => {
+    expect(validateListViewFieldRefs(stackWith(groupedBy('account')))).toEqual([]);
+  });
+
+  it('a head that resolves to nothing stays `list-view-field-unknown`, reported once', () => {
+    const findings = validateListViewFieldRefs(stackWith(groupedBy('acount.name')));
+    expect(findings.map((f) => f.rule)).toEqual([LIST_VIEW_FIELD_UNKNOWN]);
+  });
+
+  it('an absent `type` is a grid and is judged', () => {
+    const { type: _type, ...untyped } = groupedBy('account.name');
+    expect(dotted(untyped).map((f) => f.path)).toEqual(['views[0].list.grouping.fields[0].field']);
+  });
+
+  it.each(['kanban', 'gallery', 'calendar', 'timeline', 'gantt', 'map'])(
+    'CONTROL — a `%s` list view is not judged: no door fails its view (a refused board count read is absorbed)',
+    (type) => {
+      expect(dotted({ ...groupedBy('account.name'), type })).toEqual([]);
+    },
+  );
+
+  it('judges every level of a multi-level grouping', () => {
+    const listView = { ...groupedBy('status'), grouping: { fields: [{ field: 'status' }, { field: 'account.name' }] } };
+    expect(dotted(listView).map((f) => f.path)).toEqual(['views[0].list.grouping.fields[1].field']);
+  });
+
+  for (const command of ['validate', 'build'] as const) {
+    it(`fails \`${command}\``, () => {
+      const { errors } = splitBySeverity(runAuthoringRules(command, { normalized: stackWith(groupedBy('account.name')) }));
+      expect(errors.map((f) => f.rule)).toContain(LIST_VIEW_FIELD_DOTTED);
+    });
+  }
+
+  it('is refused at the runtime `view` save door, and admitted once the grouping names the relation itself', () => {
+    const item = (field: string) => ({ name: 'grp_task', object: 'grp_task', list: groupedBy(field) });
+    const refused = runRuntimeAuthoringRules({ type: 'view', item: item('account.name'), context: { objects: OBJECTS } });
+    expect(refused.errors.map((f) => [f.rule, f.severity])).toEqual([[LIST_VIEW_FIELD_DOTTED, 'error']]);
+    expect(refused.errors[0].path).toMatch(/grouping\.fields\[0\]\.field$/);
+    const clean = runRuntimeAuthoringRules({ type: 'view', item: item('account'), context: { objects: OBJECTS } });
+    expect(clean.errors).toEqual([]);
+  });
+
+  it('is refused at the runtime `object` save door through the object\'s own list views', () => {
+    const task = OBJECTS[0];
+    const write = (field: string) =>
+      runRuntimeAuthoringRules({
+        type: 'object',
+        item: { ...task, listViews: { by_account: groupedBy(field) } },
+        context: { objects: OBJECTS },
+      });
+    const refused = write('account.name');
+    expect(refused.errors.filter((f) => f.rule === LIST_VIEW_FIELD_DOTTED).map((f) => f.path)).toEqual([
+      expect.stringMatching(/listViews\.by_account\.grouping\.fields\[0\]\.field$/),
+    ]);
+    const clean = write('account');
+    expect(clean.errors.filter((f) => f.rule === LIST_VIEW_FIELD_DOTTED || f.rule === LIST_VIEW_FIELD_UNKNOWN)).toEqual([]);
+  });
+
+  it('`os explain` carries the grouping level, the engine door and the fix', () => {
+    const text = explainRule(LIST_VIEW_FIELD_DOTTED)!.paragraphs.join('\n');
+    for (const fact of ['grouping level\'s `field`', '`assertGroupByTargetsAreStored`', 'group by that relation itself']) {
       expect(text, fact).toContain(fact);
     }
   });

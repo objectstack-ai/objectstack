@@ -26,6 +26,18 @@
  *   store runs, a refusal), each mounted store's modes (`adapters`) and the
  *   store a source that names none binds to (`defaultAdapter`).
  *
+ * [ADR-0161 K8, the dated note on item 12] While the boot read a service the
+ * runtime composed as not enabled (`KnowledgeService.heldReading`), both
+ * actions say so. `index_status` answers each source's index as `held`
+ * (`heldIndexReading`) without asking its store — a held service calls no
+ * store — adds `enablement`: the state, the reason with its remedy, the
+ * missing halves and how many sources are held
+ * ({@link KnowledgeIndexStatusEnablement}), and leads its `message` with the
+ * state. `rebuild` is refused (`ok: false`) with the service's own refusal
+ * of the build, which names the remedy: the refusal is
+ * `KnowledgeService.rebuildSource`'s, and this action only carries it. A
+ * service a host mounts itself, and an enabled one, answer exactly as before.
+ *
  * Both run through the settings action door (`POST /api/settings/knowledge/ACTION`),
  * which gates an HTTP caller on the namespace's write permission,
  * `manage_platform_settings`: an administrator's. `os knowledge rebuild` and
@@ -41,13 +53,15 @@
 
 import type { SettingsActionHandler } from '@objectstack/service-settings';
 import type { KnowledgeReindexResult } from '@objectstack/spec/contracts';
-import type {
-  KnowledgeBuildProgress,
-  KnowledgeBuildRecord,
-  KnowledgeBuildTrigger,
-  KnowledgeIndexReading,
+import {
+  heldIndexReading,
+  type KnowledgeBuildProgress,
+  type KnowledgeBuildRecord,
+  type KnowledgeBuildTrigger,
+  type KnowledgeIndexReading,
 } from './knowledge-build.js';
-import type { KnowledgeService, KnowledgeSourceDescription } from './knowledge-service.js';
+import type { KnowledgeHeldReading, KnowledgeService, KnowledgeSourceDescription } from './knowledge-service.js';
+import { heldSourcesText } from './knowledge-service-top-level.js';
 import type { KnowledgeStoredBuild, KnowledgeSyncFailures } from './knowledge-sync-state.js';
 import { KNOWLEDGE_RECORD_SYNC_QUEUE } from './knowledge-record-sync-queue.js';
 import type { KnowledgeRetrievalReading } from './knowledge-retrieval-mode.js';
@@ -59,7 +73,10 @@ export const KNOWLEDGE_REBUILD_ACTION = 'rebuild';
 /** The `knowledge` settings action that reads each source's index state and last build. */
 export const KNOWLEDGE_INDEX_STATUS_ACTION = 'index_status';
 
-/** The part of `KnowledgeService` the two actions use. */
+/**
+ * The part of `KnowledgeService` the two actions use. `heldReading` is
+ * optional: a service without it reads as one that is never held.
+ */
 export type KnowledgeBuildActionsService = Pick<
   KnowledgeService,
   | 'describeSources'
@@ -74,7 +91,32 @@ export type KnowledgeBuildActionsService = Pick<
   | 'describeRetrieval'
   | 'listAdapters'
   | 'getAdapter'
->;
+> &
+  Partial<Pick<KnowledgeService, 'heldReading'>>;
+
+/**
+ * [ADR-0161 K8, the dated note on item 12] The `enablement` of an
+ * `index_status` answer: present only while the boot read a service the
+ * runtime composed as not enabled, absent otherwise (a host-mounted service
+ * and an enabled one answer as they always did).
+ */
+export interface KnowledgeIndexStatusEnablement {
+  /** The service is mounted and not enabled: its sources are held. */
+  state: 'not-enabled';
+  /** Why, naming each missing half and the remedy: the sentence a held search or build is refused with. */
+  reason: string;
+  /** Set when no embedder is available: why, as operator text (the settings missing). Never a key. */
+  embedder?: string;
+  /** Set when the deployment's store is not mounted: the id of its adapter. */
+  store?: string;
+  /** How many sources the service holds: every registered source, whichever the payload named. */
+  heldSources: number;
+}
+
+/** The service's held reading, or `undefined` while it serves (and on a service with no such member). */
+function heldOf(service: KnowledgeBuildActionsService): KnowledgeHeldReading | undefined {
+  return typeof service.heldReading === 'function' ? service.heldReading() : undefined;
+}
 
 /** One source in an `index_status` answer. */
 export interface KnowledgeIndexStatusEntry {
@@ -296,6 +338,19 @@ export function knowledgeRebuildActionHandler(service: KnowledgeBuildActionsServ
         .then((build) => resolve({ build }), (thrown: unknown) => resolve({ thrown }));
     });
     if ('thrown' in started) {
+      // Held: the service refused the build (`heldSourcesError`, naming the
+      // remedy). A refusal, not a build that did not start: nothing will
+      // start it until the deployment is configured and restarted.
+      if (heldOf(service) !== undefined) {
+        return {
+          ok: false,
+          severity: 'error',
+          message:
+            `Rebuild of source '${source.id}' is refused: ` +
+            `${started.thrown instanceof Error ? started.thrown.message : String(started.thrown)}`,
+          details: { source: source.id, build: null },
+        };
+      }
       // The source went between the lookup above and the start. Answered as
       // a build that did not start, the way this action has always answered:
       // `ok` says the request was taken, `build.status` says what came of it.
@@ -345,6 +400,8 @@ export function knowledgeIndexStatusActionHandler(service: KnowledgeBuildActions
     } else {
       targets = service.describeSources();
     }
+    // Read once: held, no source's store is asked what it holds.
+    const held = heldOf(service);
     const sources: KnowledgeIndexStatusEntry[] = [];
     for (const source of targets) {
       const adapter = service.boundAdapterId(source.source);
@@ -354,7 +411,7 @@ export function knowledgeIndexStatusActionHandler(service: KnowledgeBuildActions
         label: source.source.label,
         ...(adapter === undefined ? {} : { adapter }),
         ...(source.packageId === undefined ? {} : { packageId: source.packageId }),
-        index: await service.readIndexState(source.id),
+        index: held === undefined ? await service.readIndexState(source.id) : heldIndexReading(source.id),
         ...(await readSyncState(service, source.id)),
         ...(retrieval === undefined ? {} : { retrieval }),
       });
@@ -371,16 +428,34 @@ export function knowledgeIndexStatusActionHandler(service: KnowledgeBuildActions
     const running = sources.filter((s) => s.build?.status === 'running').length;
     const failing = sources.filter((s) => (s.failures?.count ?? 0) > 0).length;
     const pending = queue?.pending === undefined ? '' : `, ${queue.pending} record sync(s) waiting`;
+    const details = {
+      sources,
+      adapters,
+      ...(defaultAdapter === undefined ? {} : { defaultAdapter }),
+      ...(queue === undefined ? {} : { queue }),
+    };
+    if (held === undefined) {
+      return {
+        ok: true,
+        severity: 'info',
+        message: `${sources.length} source(s): ${due} need a build, ${running} building, ${failing} with failed syncs${pending}.`,
+        details,
+      };
+    }
+    const enablement: KnowledgeIndexStatusEnablement = {
+      state: 'not-enabled',
+      reason: heldSourcesText(held),
+      ...(held.embedder === undefined ? {} : { embedder: held.embedder }),
+      ...(held.store === undefined ? {} : { store: held.store }),
+      heldSources: service.describeSources().length,
+    };
     return {
       ok: true,
       severity: 'info',
-      message: `${sources.length} source(s): ${due} need a build, ${running} building, ${failing} with failed syncs${pending}.`,
-      details: {
-        sources,
-        adapters,
-        ...(defaultAdapter === undefined ? {} : { defaultAdapter }),
-        ...(queue === undefined ? {} : { queue }),
-      },
+      // The state leads; the build counts are left out, since no source is
+      // built while held. Each source's own entry is in `details` as ever.
+      message: `${enablement.reason} ${enablement.heldSources} source(s) held.`,
+      details: { ...details, enablement },
     };
   };
 }

@@ -3252,6 +3252,47 @@ describe('[#32820] re-enabling a holder: the package-less overlay row the hydrat
     expect(await readers('email_template', B), 'both enabled').toEqual(own(B));
   });
 
+  const slotOf = (at?: string) => {
+    const slot = (at === undefined ? registry.getItem('email_template', 'welcome', undefined, 'en-US') : registry.getPackageScopedItem('email_template', 'welcome', at)) as { label?: string; _packageId?: string } | undefined;
+    return [slot?.label, slot?._packageId];
+  };
+
+  it('[#33127 heal 2] an enable while no holder is served (A disabled, B disabled, an unrelated C enabled) builds the entry under no envelope and keeps it recorded: the enable that serves B alone makes it B\'s customization, as the hydrator lays it then', async () => {
+    holderOwn('email_template', A);
+    holderOwn('email_template', B);
+    storeEnvRow('email_template');
+    registry.disablePackage(B);
+    registry.disablePackage(C);
+    await protocol.getMetaItems({ type: 'email_template' } as never);
+    expect(slotOf(A), 'B disabled, hydrated: A alone served').toEqual(['env row', A]);
+    registry.disablePackage(A);
+    registry.enablePackage(C);
+    // No holder served: the environment's row, under no disabled holder's envelope (#32354).
+    expect(slotOf(), 'A and B disabled, C enabled').toEqual(['env row', undefined]);
+    registry.enablePackage(B);
+    expect(slotOf(B), 'B enabled: B alone served').toEqual(['env row', B]);
+    expect(await readers('email_template', A), 'B enabled: A\'s own, withheld with A').toMatchObject({ stamp: A, slot: 'alpha own' });
+    // CONTROL — what the hydrator lays for the same holders served.
+    const healed = registry.getItem('email_template', 'welcome', undefined, 'en-US');
+    await protocol.getMetaItems({ type: 'email_template' } as never);
+    expect(registry.getItem('email_template', 'welcome', undefined, 'en-US')).toEqual(healed);
+  });
+
+  it('[#33127 heal 2] the hydrator run while no holder is served lays the row under no envelope and records it: the enable that serves B alone builds it under B\'s', async () => {
+    holderOwn('email_template', A);
+    holderOwn('email_template', B);
+    storeEnvRow('email_template');
+    registry.disablePackage(A);
+    registry.disablePackage(B);
+    await protocol.getMetaItems({ type: 'email_template' } as never);
+    expect(slotOf(), 'A and B disabled, hydrated').toEqual(['env row', undefined]);
+    registry.enablePackage(B);
+    expect(slotOf(B), 'B enabled: B alone served').toEqual(['env row', B]);
+    registry.enablePackage(A);
+    expect(await readers('email_template', A), 'both enabled').toEqual(own(A));
+    expect(await readers('email_template', B), 'both enabled').toEqual(own(B));
+  });
+
   it('a package-less permission row is not recorded: an enable leaves the hydrated slot as the hydrator laid it (review s1; the heal moves only the three declared overlay types)', async () => {
     admitSecondPermissionHolder();
     holderOwn('permission', A);

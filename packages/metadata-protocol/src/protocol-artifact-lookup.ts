@@ -84,22 +84,37 @@ export function lookupArtifactItem(
     // no envelope. A package-less item's holder is the ONE package whose own
     // artifact is bound to the item's owner key; none, or two, and no
     // artifact answers (an ambiguity is not guessed).
-    if (artifact !== undefined && boundObjectOf(artifact) === owner.object) return artifact;
-    if (currentPackageId) return undefined;
+    if (currentPackageId) return artifact !== undefined && boundObjectOf(artifact) === owner.object ? artifact : undefined;
     const registry = (this.engine as any)?.registry;
-    if (typeof registry?.packageScopedHoldersOf !== 'function') return undefined;
+    // [#34258] With no package named, the by-name answer is the FIRST
+    // registered holder's artifact, so it is that answer only when no other
+    // package's artifact is bound to the key (below): two holders at the key,
+    // one disabled, wore the disabled one's envelope when it registered
+    // first, and the read withheld the environment's row with it.
+    const boundToKey = artifact !== undefined && boundObjectOf(artifact) === owner.object ? artifact : undefined;
+    if (typeof registry?.packageScopedHoldersOf !== 'function') return boundToKey;
     let holders: unknown;
     try {
         holders = registry.packageScopedHoldersOf(singular, name, null, { includeDisabledPackages: true });
     } catch {
-        return undefined;
+        return boundToKey;
     }
-    const owners: unknown[] = [];
+    const owners: Array<{ _packageId?: unknown }> = [];
     for (const packageId of new Set(Array.isArray(holders) ? holders : [])) {
         const own = lookupArtifactItemByName.call(this, type, name, packageId, member) as { _packageId?: unknown } | undefined;
-        if (own?._packageId === packageId && boundObjectOf(own) === owner.object) owners.push(own);
+        if (own !== undefined && own._packageId === packageId && boundObjectOf(own) === owner.object) owners.push(own);
     }
-    return owners.length === 1 ? owners[0] : undefined;
+    if (owners.length === 1) return owners[0];
+    // [#34258, #32354, ADR-0150 D3] …and of two or more, a disabled package
+    // holds no name: the ONE enabled package whose own artifact is bound to
+    // the key lends the envelope, as with the disabled holder absent. Two
+    // enabled, or none, and the answer is the one before #34258: the first
+    // holder's artifact when it is bound to the key (the bare read refuses two
+    // enabled holders before any envelope), else none.
+    const enabled = typeof registry.isPackageDisabled === 'function'
+        ? owners.filter((own) => registry.isPackageDisabled(own._packageId) !== true)
+        : [];
+    return enabled.length === 1 ? enabled[0] : boundToKey;
 }
 
 /** The artifact {@link lookupArtifactItem} answers by name alone, as it did before #33456. */

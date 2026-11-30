@@ -420,7 +420,7 @@ export const ko: PlatformTranslationData = {
         titles: { title: '대화 제목', description: '새 대화에 짧은 요약 제목을 자동으로 만듭니다.' },
         defaults: { title: '생성 기본값', description: '에이전트나 채팅 요청이 자체 값을 지정하지 않을 때 적용됩니다.' },
         observability: { title: '관측성' },
-        embedder: { title: 'Embedder', description: '지식 소스와 RAG에 쓰는 텍스트→벡터 공급자입니다. 위의 채팅 공급자와는 별개입니다.' },
+        embedder: { title: 'Embedder', description: '지식 소스와 RAG에 쓰는 텍스트→벡터 공급자입니다. 위의 채팅 공급자와는 별개입니다. 공급자를 저장하고 서버를 다시 시작하면 각 지식 소스가 나열한 콘텐츠 필드가 해당 소스에 맞는 모든 행에 대해 이 공급자로 전송되며, 공급자가 이에 대해 요금을 청구합니다.' },
       },
       keys: {
         provider: {

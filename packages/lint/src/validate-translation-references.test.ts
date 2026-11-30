@@ -1212,6 +1212,81 @@ describe('validateTranslationReferences — objectExtensions-injected surfaces (
 });
 
 /**
+ * A platform app a stock runtime serves beside the stack (Setup, Account) is a
+ * known `apps.<name>` target: the runtime folds the stack's key over the served
+ * app and the stack's label wins, so the author-time rule must not refuse what
+ * the server boots and applies. Its navigation comes from the capability plugins
+ * the deployment composes, which this rule cannot see, so the subtree under it
+ * is skipped wholly, as a platform object's is. Studio is not served by a stock
+ * boot and stays an orphan.
+ */
+describe('validateTranslationReferences — a platform app the runtime serves beside the stack', () => {
+  it('accepts a key for a platform app\'s navigation item and its title', () => {
+    const findings = validateTranslationReferences({
+      apps: [{ name: 'crm', navigation: [{ id: 'nav_leads', type: 'url', url: '/l' }] }],
+      translations: [
+        {
+          'zh-CN': {
+            apps: {
+              setup: { label: '设置', navigation: { nav_teams: { label: '项目团队' } } },
+              account: { navigation: { nav_any_id: { label: '我的' } } },
+            },
+          },
+        },
+      ],
+    });
+    expect(findings).toEqual([]);
+  });
+
+  it('accepts it when the stack also contributes into the platform app', () => {
+    const findings = validateTranslationReferences({
+      manifest: {
+        id: 'com.example.crm',
+        navigationContributions: [{ app: 'setup', items: [{ id: 'nav_crm_settings', type: 'url', url: '/s' }] }],
+      },
+      translations: [
+        {
+          'zh-CN': {
+            apps: { setup: { navigation: { nav_crm_settings: { label: 'CRM 设置' }, nav_teams: { label: '团队' } } } },
+          },
+        },
+      ],
+    });
+    expect(findings).toEqual([]);
+  });
+
+  it('control: an app no stock boot serves is still an orphan, at `error`', () => {
+    const findings = validateTranslationReferences({
+      translations: [{ 'zh-CN': { apps: { studio: { label: '工作室' } } } }],
+    });
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({
+      rule: TRANSLATION_TARGET_UNKNOWN,
+      severity: 'error',
+      path: 'translations[0]["zh-CN"].apps.studio',
+    });
+  });
+
+  it('control: an app the stack declares under a platform name is judged as its own', () => {
+    const findings = validateTranslationReferences({
+      apps: [{ name: 'setup', navigation: [{ id: 'nav_mine', type: 'url', url: '/m' }] }],
+      translations: [{ 'zh-CN': { apps: { setup: { navigation: { nav_gone: { label: '没了' } } } } } }],
+    });
+    expect(findings).toHaveLength(1);
+    expect(findings[0].path).toBe('translations[0]["zh-CN"].apps.setup.navigation.nav_gone');
+  });
+
+  it('at the save door the served apps decide: a platform app the environment does not serve is reported', () => {
+    const findings = validateTranslationReferences(
+      { apps: [{ name: 'crm', navigation: [] }], translations: [{ locale: 'zh-CN', apps: { setup: { label: '设置' } } }] },
+      { runtimeWriteType: 'translation' },
+    );
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({ rule: TRANSLATION_TARGET_UNKNOWN, path: 'translations[0].apps.setup' });
+  });
+});
+
+/**
  * ⭐ #18442 — the app-name rung of the same rule. A package contributes items
  * into an app it does not own and ships the labels for the items it
  * contributed; declaring that app is the OTHER package's job. The rule told it
