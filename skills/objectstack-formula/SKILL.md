@@ -16,7 +16,6 @@ metadata:
   tags: cel, formula, predicate, condition, validation, visibility, seed-dynamic
 ---
 
-
 # Expressions (CEL) — ObjectStack Formula Protocol
 
 Every expression in metadata is one envelope, `{ dialect, source }` (`Expression`,
@@ -51,7 +50,7 @@ F`isoDate(date(record.start_at))`;
 F`isoDate(addDays(record.due_date, 7))`;
 F`'v' + string(record.version_no) + ' · ' + label(record.kind)`;
 P`record.amount != null && record.amount > 10000 && record.region in ['us', 'eu']`;
-P`previous.status != 'escalated' && record.status == 'escalated'`;
+P`previous != null && previous.status != 'escalated' && record.status == 'escalated'`;
 const seed = { close_date: cel`daysFromNow(45)` };
 ```
 
@@ -90,10 +89,10 @@ metadata-form row), `current_user` (alias `user`), `os.user.id`, `os.org.id`, `o
 3. **A transition compares `previous`.** `record` is the state after the write, true on every
    later update too. `previous` is that row's pre-write row, per row on a bulk
    (`multi: true`) write (hooks in both phases, validation, record-change triggers); on
-   insert it is `null`, so `previous.x` faults: write `previous != null && …`. A condition
-   that cannot evaluate (a typo'd key, a read off a null `previous`) ABORTS the write, with no
-   `onError` escape. Above 10 000 matched rows a predicate write on an object with per-row
-   hooks is refused: paginate.
+   insert it is `null`, so `previous.x` faults: write `previous != null && …`. A hook
+   `condition` that cannot evaluate (a typo'd key, a read off a null `previous`) ABORTS the
+   write with no `onError` escape. Above 10 000 matched rows a predicate write on an object
+   with per-row hooks is refused: paginate.
 4. **A list field never `==` a scalar.** `record.tags == 'vip'` is refused (`list-equality`) for
    `multiselect` / `checkboxes` / `tags` and any `multiple: true` field. Test membership,
    null-guarded and parenthesised, per site:
