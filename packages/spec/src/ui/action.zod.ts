@@ -890,6 +890,13 @@ const RECORD_IS_NO_QUICK_ACTIONS_LOCATION =
   + 'the key can be left out): it draws the record page\'s actions, the ones placed at `record` included. A '
   + 'bar for another single place names it: `record_row`, `record_related`, `record_section` or `list`.';
 
+const SELECTION_IS_NO_QUICK_ACTIONS_LOCATION =
+  '`selection` is not a place a `record:quick_actions` bar can be set to. On an action, `selection` says the '
+  + 'action acts on many records: it is drawn on the selection bar a grid shows once rows are selected, and '
+  + 'that bar is the grid\'s own, ordered by the object\'s `actionLayout.selection`. A `record:quick_actions` '
+  + 'bar draws one single place\'s actions: `record_page` (its default), `record_row`, `record_related`, '
+  + '`record_section` or `list`.';
+
 // The retired words, answered for a BAR. The shared prescriptions above are
 // written for an action and offer `record` (an action on the record page AND
 // each list row), which a bar refuses; a bar is told the one place to write.
@@ -923,7 +930,8 @@ const QUICK_ACTIONS_BAR_RETIRED: Readonly<Record<string, string>> = {
 /**
  * The places a `record:quick_actions` bar's own `location` can be set to:
  * every {@link ACTION_LOCATIONS} word except `record` (maintainer ruling A,
- * record 7251596106 on objectstack#38045).
+ * record 7251596106 on objectstack#38045) and `selection` (seat ruling A on
+ * objectstack#36496: the bar takes the same set it took before that word).
  *
  * `record` answers "what does this action act on" — one record, on the record
  * page AND on each list row (`RECORD_SURFACES` in `@object-ui/types`). A bar
@@ -933,6 +941,12 @@ const QUICK_ACTIONS_BAR_RETIRED: Readonly<Record<string, string>> = {
  * fold a bar at `record_page` applies. The bar at `record_page` already draws
  * the actions placed at `record`, so nothing is lost by refusing the word.
  *
+ * `selection` answers the same question for many records: an action placed
+ * there is drawn on the selection bar a grid shows once rows are selected, a
+ * bar the grid owns and the object's `actionLayout.selection` orders. A
+ * `record:quick_actions` bar has no selection to act on, so the word is
+ * refused on it with a prescription naming the single places.
+ *
  * Derived from the shared enum with `.exclude()`, never a copy of its values:
  * a location the vocabulary adds reaches the bar too. The retired words get a
  * prescription written for a bar, which names one place and never offers
@@ -941,9 +955,10 @@ const QUICK_ACTIONS_BAR_RETIRED: Readonly<Record<string, string>> = {
  * typed against {@link RecordQuickActionsLocation}, so it offers exactly this
  * set. `record` on an action's own `locations` is untouched.
  */
-export const RecordQuickActionsLocationSchema = ActionLocationSchema.exclude(['record'], {
+export const RecordQuickActionsLocationSchema = ActionLocationSchema.exclude(['record', 'selection'], {
   error: (issue) => {
     if (issue.input === 'record') return RECORD_IS_NO_QUICK_ACTIONS_LOCATION;
+    if (issue.input === 'selection') return SELECTION_IS_NO_QUICK_ACTIONS_LOCATION;
     return typeof issue.input === 'string' && Object.prototype.hasOwnProperty.call(QUICK_ACTIONS_BAR_RETIRED, issue.input)
       ? QUICK_ACTIONS_BAR_RETIRED[issue.input]
       : undefined;

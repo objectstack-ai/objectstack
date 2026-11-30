@@ -2045,10 +2045,9 @@
             "record_page",
             "record_row",
             "record_related",
-            "record_section",
-            "selection"
+            "record_section"
           ],
-          "description": "Which single place this bar draws actions for — any action location but `record`"
+          "description": "Which single place this bar draws actions for — any action location but `record` and `selection`"
         },
         {
           "name": "align",
