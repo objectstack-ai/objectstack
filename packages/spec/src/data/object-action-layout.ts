@@ -29,10 +29,11 @@ import { strictObject } from '../shared/strict-object';
  *   `selection`), drawn on the selection bar a grid shows once two or more of
  *   its rows are selected, on every grid view of the object
  *   (objectstack#36496). `pinned` names the bar's buttons, in order; every
- *   other action, the built-in Delete and Change Owner included, is in the
- *   bar's 「More」, the ones `more` names first. Without
- *   the arm, the bar draws them in their default order, the first three as
- *   buttons. A view's own `bulkActionDefs` lead the bar, as before.
+ *   other entry, the built-in Delete and Change Owner included, is in the
+ *   bar's 「More」: a view's own `bulkActionDefs` first, then the actions
+ *   `more` names, then the rest. Without the arm, a view's own
+ *   `bulkActionDefs` lead the bar, as before, then the actions in their
+ *   default order, and the first three entries are buttons.
  *
  * An arm is a scope, not a page: one arm arranges one set of actions wherever
  * that set is drawn. The key only re-arranges, so it sits on the object as a
@@ -229,9 +230,9 @@ export const OBJECT_ACTION_LAYOUT_SCHEMA = strictObject(
       .describe(
         "The selection scope's arrangement: actions of the object placed at `selection`, as drawn on the " +
           'selection bar a grid shows once two or more rows are selected, on every grid view of the object. ' +
-          "`pinned` names the bar's buttons, in order; the rest, Delete included, are in the bar's 「More」, the ones `more` names " +
-          "first. A view's own `bulkActionDefs` lead the bar. Omit to draw them in their default order, the " +
-          'first three as buttons.',
+          "`pinned` names the bar's buttons, in order; the rest, Delete included, are in the bar's 「More」: a view's own " +
+          "`bulkActionDefs` first, then the actions `more` names, then the others. Omit to draw a view's own " +
+          '`bulkActionDefs` first and then the actions in their default order, the first three entries as buttons.',
       ),
   },
 )

@@ -2706,10 +2706,9 @@
             "record_page",
             "record_row",
             "record_related",
-            "record_section",
-            "selection"
+            "record_section"
           ],
-          "description": "Render only the members whose `locations` include this location. Omit to render every member"
+          "description": "Render only the members whose `locations` include this location — any action location but `selection`, which places a declared action on a grid's selection bar. Omit to render every member"
         },
         {
           "name": "variant",

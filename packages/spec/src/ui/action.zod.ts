@@ -966,6 +966,39 @@ export const RecordQuickActionsLocationSchema = ActionLocationSchema.exclude(['r
 });
 export type RecordQuickActionsLocation = z.input<typeof RecordQuickActionsLocationSchema>;
 
+const SELECTION_IS_NO_PAGE_COMPONENT_ACTION_LOCATION =
+  '`selection` is not a location an action written on a page component takes. On a declared action, '
+  + '`selection` says the action acts on many records: it is drawn on the selection bar a grid shows once '
+  + 'rows are selected, a bar the grid owns and the object\'s `actionLayout.selection` orders, and it runs '
+  + 'once per selected record. An action an `action:button`, `action:icon` or `action:group` draws runs once, '
+  + 'with no selection: name `list`, `record`, `record_page`, `record_row`, `record_related` or `record_section`. '
+  + 'For a many-record action, declare it on the object with `locations: [\'selection\']`.';
+
+/**
+ * The locations an action WRITTEN ON A PAGE COMPONENT can carry, and the
+ * filter an `action:group` applies to its members: every
+ * {@link ACTION_LOCATIONS} word except `selection` (objectstack#36496, the
+ * contract review's S2, carried the way ruling A carried the
+ * `record:quick_actions` bar).
+ *
+ * `selection` places a DECLARED action on the grid's selection bar, run once
+ * per selected record. An inline `action:button` / `action:icon` / group
+ * member is drawn by the page component itself and runs once, with no
+ * selection, so the word would teach a many-record action that never sees a
+ * selection. `record` stays: on these rows it still tells a record-scoped
+ * action from an object-level one, and an `action:group` filters on it.
+ *
+ * Derived with `.exclude()`, never a copy: a location the vocabulary adds
+ * reaches these rows too. `selection` gets the prescription above; the
+ * retired words keep the shared enum's action-side prescriptions.
+ */
+export const PageComponentActionLocationSchema = ActionLocationSchema.exclude(['selection'], {
+  error: (issue) => issue.input === 'selection'
+    ? SELECTION_IS_NO_PAGE_COMPONENT_ACTION_LOCATION
+    : retiredActionLocationMessage(issue.input),
+});
+export type PageComponentActionLocation = z.input<typeof PageComponentActionLocationSchema>;
+
 /**
  * Tool category values for {@link ActionAiSchema.category}.
  *

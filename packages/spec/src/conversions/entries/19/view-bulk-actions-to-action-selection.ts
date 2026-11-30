@@ -29,6 +29,12 @@ import { type Dict, isDict } from '../shared.js';
  * - every action the list names gains `'selection'` at the end of its
  *   `locations` (an action with no `locations`, or headless `[]`, gets
  *   `['selection']`: it was drawn on the bar and nowhere else, and still is);
+ * - `delete` in the list is the grid's built-in bulk Delete, which no
+ *   location carries. A view keeps the Delete it had: with no
+ *   `bulkActionDefs` the grid draws the built-in one; beside authored defs
+ *   (which switch the built-in one off) the view's defs gain
+ *   `{ name: 'delete', operation: 'delete' }`, unless one of them already
+ *   runs `operation: 'delete'`;
  * - the key is deleted.
  *
  * The bar's order was the list's. Where the object's lists, merged in walk
@@ -40,6 +46,10 @@ import { type Dict, isDict } from '../shared.js';
  *
  * Every view of the object then draws the same actions, which is the change
  * itself: a view that listed none now draws the ones another view listed.
+ * A view's own `bulkActionDefs` lead the bar while the object sets no
+ * `actionLayout.selection`; where this conversion writes the arm, only its
+ * `pinned` names are buttons, so the view's defs move from the bar's buttons
+ * to the head of its 「More」.
  *
  * ## Left as stored, with a TODO (ADR-0087 D3)
  *
@@ -50,8 +60,6 @@ import { type Dict, isDict } from '../shared.js';
  *
  * - names an action the stack does not declare on the view's object (another
  *   package's action, a misspelling), or its object cannot be told;
- * - names `delete`, the grid's built-in bulk Delete: it is no action, so no
- *   location can carry it;
  * - lists the same actions in an order another list of the object contradicts;
  * - needs `actionLayout.selection` on an object the stack does not declare, or
  *   on one that already has a `selection` arm.
@@ -79,9 +87,70 @@ interface ListSite {
   readonly path: string;
   readonly object: string | undefined;
   readonly value: unknown;
+  /** The payload's own `bulkActionDefs`, as stored. */
+  readonly defs: unknown;
+}
+
+/** `delete` in a list is the grid's built-in bulk Delete, never an action name. */
+function isBuiltinDelete(name: string): boolean {
+  return name.toLowerCase() === 'delete';
+}
+
+/** The action names a list carries: strings, deduplicated, the built-in `delete` left out. */
+function listedActionNames(value: unknown[]): string[] {
+  return [...new Set(value.filter((n): n is string => typeof n === 'string' && n.length > 0 && !isBuiltinDelete(n)))];
+}
+
+/**
+ * Whether the list's view GAINS the built-in bulk Delete in protocol 19. In
+ * 18 a non-empty list drew Delete only when it named `delete`; in 19 a view
+ * with no authored `bulkActionDefs` draws the built-in Delete wherever the
+ * object allows one. So a non-empty list that did not name `delete`, on a view
+ * with no defs, gains it (ruled: accepted and declared, 7268555255).
+ */
+function gainsBuiltinDelete(list: ListSite): boolean {
+  if (!Array.isArray(list.value) || list.value.length === 0) return false;
+  if (list.value.some((n) => typeof n === 'string' && isBuiltinDelete(n))) return false;
+  return !(Array.isArray(list.defs) && list.defs.length > 0);
+}
+
+/** The view's name for a notice: its own `name`, else the `listViews` key, else its path. */
+function viewLabel(list: ListSite, payload: Dict): string {
+  const own = stringOf(payload.name);
+  if (own) return own;
+  const key = /\.listViews\.([^.]+)$/.exec(list.path);
+  return key ? key[1]! : list.path;
+}
+
+/**
+ * Whether the list's view keeps its bulk Delete only through a written def.
+ * In protocol 18 a grid given a list drew Delete exactly when the list named
+ * `delete`; in protocol 19 the grid draws its built-in Delete only on a view
+ * with no `bulkActionDefs`. So a list that named `delete` beside authored defs
+ * keeps it through a `{ operation: 'delete' }` def, unless one is there.
+ */
+function needsDeleteDef(list: ListSite): boolean {
+  if (!Array.isArray(list.value) || !list.value.some((n) => typeof n === 'string' && isBuiltinDelete(n))) return false;
+  if (!Array.isArray(list.defs) || list.defs.length === 0) return false;
+  return !list.defs.some((d) => isDict(d) && d.operation === 'delete');
 }
 
 const OBJECT_SELECTION_ACTIONS_LIMIT = 3;
+
+/**
+ * The protocol-19 rule for the grid's built-in bulk Delete, said on every TODO
+ * and on the tombstone: it follows the object's delete permission on every
+ * view with no authored `bulkActionDefs` (maintainer ruling 7268555255 on
+ * objectstack#36496, option 1: accept and declare).
+ */
+const BUILTIN_BULK_DELETE_RULE =
+  'In protocol 19 a grid draws its built-in bulk Delete wherever the object allows a delete, on every view '
+  + 'with no `bulkActionDefs`; a view with authored defs draws Delete only through a '
+  + '`{ name: \'delete\', operation: \'delete\' }` def. A list that named actions but not `delete` used to '
+  + 'hide the built-in Delete on its view; it no longer does.';
+
+/** The def that keeps a view's bulk Delete where authored defs switch the built-in one off. */
+const BUILTIN_DELETE_DEF = Object.freeze({ name: 'delete', operation: 'delete' });
 
 function stringOf(v: unknown): string | undefined {
   return typeof v === 'string' && v.length > 0 ? v : undefined;
@@ -131,14 +200,14 @@ function collectLists(stack: Dict): ListSite[] {
     if (kind !== 'list' || !Object.prototype.hasOwnProperty.call(payload, 'bulkActions')) return payload;
     const index = /^views\[(\d+)\]/.exec(path);
     const container = index ? views[Number(index[1])] : undefined;
-    sites.push({ path, object: payloadObject(payload, isDict(container) ? container : undefined), value: payload.bulkActions });
+    sites.push({ path, object: payloadObject(payload, isDict(container) ? container : undefined), value: payload.bulkActions, defs: payload.bulkActionDefs });
     return payload;
   });
   mapCollection(stack, 'objects', (obj, path) => {
     if (!isDict(obj.listViews)) return obj;
     for (const [name, entry] of Object.entries(obj.listViews)) {
       if (isDict(entry) && Object.prototype.hasOwnProperty.call(entry, 'bulkActions')) {
-        sites.push({ path: `${path}.listViews.${name}`, object: stringOf(obj.name), value: entry.bulkActions });
+        sites.push({ path: `${path}.listViews.${name}`, object: stringOf(obj.name), value: entry.bulkActions, defs: entry.bulkActionDefs });
       }
     }
     return obj;
@@ -146,7 +215,7 @@ function collectLists(stack: Dict): ListSite[] {
   mapPageComponents(stack, (component, path) => {
     const props = component.properties;
     if (component.type === 'list-view' && isDict(props) && Object.prototype.hasOwnProperty.call(props, 'bulkActions')) {
-      sites.push({ path: `${path}.properties`, object: payloadObject(props), value: props.bulkActions });
+      sites.push({ path: `${path}.properties`, object: payloadObject(props), value: props.bulkActions, defs: props.bulkActionDefs });
     }
     return component;
   });
@@ -195,14 +264,11 @@ function planObject(
         + 'selection bar should draw.';
       return plan;
     }
-    const names = [...new Set(list.value.filter((n): n is string => typeof n === 'string' && n.length > 0))];
-    if (names.some((n) => n.toLowerCase() === 'delete')) {
-      plan.todo = `A list view of object \`${object}\` names \`delete\` in \`bulkActions\`: that is the grid's `
-        + 'built-in bulk Delete, not an action, so no location carries it. In protocol 19 the bar draws the '
-        + 'built-in Delete wherever the object allows a delete. Left as stored; delete the key, and add '
-        + '`\'selection\'` to the `locations` of each other action it names.';
-      return plan;
-    }
+    // `delete` is the grid's built-in bulk Delete, not an action: no location
+    // carries it. A list that names it keeps its view's Delete — through the
+    // grid's built-in one where the view has no `bulkActionDefs`, else
+    // through a written `{ operation: 'delete' }` def (`needsDeleteDef`).
+    const names = listedActionNames(list.value);
     const missing = names.filter((n) => !declared.has(n));
     if (missing.length > 0) {
       plan.todo = `A list view of object \`${object}\` names ${missing.map((n) => `\`${n}\``).join(', ')} in `
@@ -215,7 +281,7 @@ function planObject(
   }
   // One order for the bar: each list must read in the merged order.
   for (const list of lists) {
-    const names = [...new Set((list.value as unknown[]).filter((n): n is string => typeof n === 'string' && n.length > 0))];
+    const names = listedActionNames(list.value as unknown[]);
     const merged = plan.names.filter((n) => names.includes(n));
     if (merged.join('\u0000') !== names.join('\u0000')) {
       plan.todo = `The list views of object \`${object}\` order their \`bulkActions\` differently, and one selection `
@@ -271,15 +337,25 @@ function convert(stack: Dict, emit: (detail: ConversionApplication) => void, con
 
   /** The list paths that move, and the action paths that gain `selection`. */
   const moving = new Set<string>();
+  /** The list paths whose view keeps its bulk Delete through a written def. */
+  const deleteDef = new Set<string>();
+  /** The list paths whose view now draws the built-in bulk Delete, said once each. */
+  const gainsDelete = new Map<string, { list: ListSite; object: string }>();
   const gaining = new Set<string>();
   const arms = new Map<string, { pinned: string[]; more?: string[] }>();
   for (const [object, group] of byObject) {
     const plan = planObject(object, group, object ? sitesByObject.get(object) ?? [] : [], stack);
     if (plan.todo) {
-      for (const list of group) context?.reportTodo?.({ path: todoAt(list), from: JSON.stringify(list.value), reason: plan.todo });
+      for (const list of group) {
+        context?.reportTodo?.({ path: todoAt(list), from: JSON.stringify(list.value), reason: `${plan.todo} ${BUILTIN_BULK_DELETE_RULE}` });
+      }
       continue;
     }
-    for (const list of group) moving.add(list.path);
+    for (const list of group) {
+      moving.add(list.path);
+      if (needsDeleteDef(list)) deleteDef.add(list.path);
+      if (gainsBuiltinDelete(list)) gainsDelete.set(list.path, { list, object: object ?? '' });
+    }
     const sites = object ? sitesByObject.get(object) ?? [] : [];
     for (const name of plan.names) {
       const site = sites.find((s) => s.action.name === name);
@@ -293,7 +369,18 @@ function convert(stack: Dict, emit: (detail: ConversionApplication) => void, con
     if (!moving.has(path)) return payload;
     const { bulkActions, ...rest } = payload;
     emit({ from: JSON.stringify(bulkActions), to: '(removed)', path: `${path}.bulkActions` });
-    return rest;
+    const gaining = gainsDelete.get(path);
+    if (gaining) {
+      emit({
+        from: `view \`${viewLabel(gaining.list, payload)}\` of object \`${gaining.object}\`: no built-in bulk Delete (its list named no \`delete\`)`,
+        to: 'the built-in bulk Delete, wherever the object allows a delete (protocol 19: a view with no `bulkActionDefs` draws it)',
+        path: `${path}.bulkActions`,
+      });
+    }
+    if (!deleteDef.has(path) || !Array.isArray(rest.bulkActionDefs)) return rest;
+    const defs = [...rest.bulkActionDefs, { ...BUILTIN_DELETE_DEF }];
+    emit({ from: JSON.stringify(rest.bulkActionDefs), to: JSON.stringify(defs), path: `${path}.bulkActionDefs` });
+    return { ...rest, bulkActionDefs: defs };
   };
   const gain = (action: Dict, path: string): Dict => {
     if (!gaining.has(path)) return action;
@@ -346,7 +433,8 @@ const viewBulkActionsToActionSelection: MetadataConversion = {
   summary:
     "a list view's bulkActions move onto the actions they name: each gains the 'selection' location, the key is "
     + "deleted, and where the names were not in the bar's default order the object gains actionLayout.selection "
-    + '(the first three pinned, the rest in more), so the selection bar draws every action it drew',
+    + '(the first three pinned, the rest in more), so the selection bar draws every action it drew; a list that '
+    + "named the built-in delete beside authored bulkActionDefs keeps it as a { name: 'delete', operation: 'delete' } def",
   apply(stack, emit, context) {
     return convert(stack, emit, context);
   },
@@ -378,7 +466,9 @@ const viewBulkActionsToActionSelection: MetadataConversion = {
               type: 'grid',
               data: { provider: 'object', object: 'crm_lead' },
               columns: ['name'],
-              bulkActions: ['merge_leads', 'nurture_lead', 'tag_lead'],
+              // `delete` beside authored defs: the built-in Delete is off on this
+              // view in 19, so the view keeps it through a written def.
+              bulkActions: ['merge_leads', 'nurture_lead', 'delete', 'tag_lead'],
               bulkActionDefs: [{ name: 'close_all', operation: 'update', patch: { status: 'closed' } }],
             },
           },
@@ -388,7 +478,8 @@ const viewBulkActionsToActionSelection: MetadataConversion = {
             type: 'grid',
             data: { provider: 'object', object: 'crm_task' },
             columns: ['subject'],
-            bulkActions: ['sync_task'],
+            // `delete` with no defs: the built-in Delete stays on in 19, nothing to write.
+            bulkActions: ['sync_task', 'delete'],
           },
         },
       ],
@@ -421,7 +512,10 @@ const viewBulkActionsToActionSelection: MetadataConversion = {
               type: 'grid',
               data: { provider: 'object', object: 'crm_lead' },
               columns: ['name'],
-              bulkActionDefs: [{ name: 'close_all', operation: 'update', patch: { status: 'closed' } }],
+              bulkActionDefs: [
+                { name: 'close_all', operation: 'update', patch: { status: 'closed' } },
+                { name: 'delete', operation: 'delete' },
+              ],
             },
           },
         },
@@ -434,8 +528,9 @@ const viewBulkActionsToActionSelection: MetadataConversion = {
         },
       ],
     },
-    // Three lists deleted, six actions gain `selection`, one arm written.
-    expectedNotices: 10,
+    // Three lists deleted, six actions gain `selection`, one arm written, one delete def written,
+    // and one view (crm_lead's list: named actions, no `delete`, no defs) gains the built-in Delete.
+    expectedNotices: 12,
   },
 };
 

@@ -28,8 +28,8 @@ declared inline on a page element instead of registered by name).
 ## TypeScript Usage
 
 ```typescript
-import { ActionSchema, ActionAiSchema, ActionLocationSchema, ActionParamSchema, ActionRefusalSchema, ActionTextSchema, ActionType, InlineActionSchema, RecordQuickActionsLocationSchema } from '@objectstack/spec/ui';
-import type { Action, ActionAi, ActionLocation, ActionParam, ActionRefusal, ActionText, ActionType, InlineAction, RecordQuickActionsLocation } from '@objectstack/spec/ui';
+import { ActionSchema, ActionAiSchema, ActionLocationSchema, ActionParamSchema, ActionRefusalSchema, ActionTextSchema, ActionType, InlineActionSchema, PageComponentActionLocationSchema, RecordQuickActionsLocationSchema } from '@objectstack/spec/ui';
+import type { Action, ActionAi, ActionLocation, ActionParam, ActionRefusal, ActionText, ActionType, InlineAction, PageComponentActionLocation, RecordQuickActionsLocation } from '@objectstack/spec/ui';
 
 // Validate data
 const result = ActionSchema.parse(data);
@@ -468,6 +468,20 @@ L2 sandboxed JS body — runs inside an isolated VM with declared capabilities
 | **carryOver** | `boolean` | optional | Carry-over param: seed the value from the current row (requires defaultFromRow: true), render it as a non-editable summary in the dialog, and submit it verbatim in the request body. Unlike `visible: false` (which omits the param from the submission entirely), a carry-over param is always sent. |
 | **visible** | `string \| { dialect: Enum<'cel' \| 'cron' \| 'template'>; source: string; ast?: any; meta?: object }` | optional | Param visibility predicate (CEL); omits the param when false. |
 | **requiresFeature** | `Enum<'twoFactor' \| 'organization' \| 'multiOrgEnabled' \| 'degradedTenancy' \| …>` | optional | Public auth feature flag gating this param; lowered into `visible` at parse time. |
+
+
+---
+
+## PageComponentActionLocation
+
+### Allowed Values
+
+* `list`
+* `record`
+* `record_page`
+* `record_row`
+* `record_related`
+* `record_section`
 
 
 ---

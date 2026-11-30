@@ -3286,7 +3286,10 @@ const LIST_VIEW_BULK_ACTIONS_RETIRED =
   + 'rows are selected draws the same actions on every view of the object. Delete the key, and add '
   + "`'selection'` to the `locations` of each action it named; to order the bar, or to choose its buttons, "
   + "write the object's `actionLayout.selection` (`{ pinned, more }`). A view's own `bulkActionDefs` "
-  + 'stay on the view. '
+  + 'stay on the view: they lead the bar without the arm, and its 「More」 with it. '
+  + 'The built-in bulk Delete no longer follows the list: a grid draws it wherever the object allows a '
+  + 'delete, on every view with no `bulkActionDefs`, and a view with authored defs draws it only through a '
+  + "`{ name: 'delete', operation: 'delete' }` def. "
   + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 
 /**

@@ -88,7 +88,7 @@
           "verifiedAt": "2026-11-29",
           "evidenceScope": "in-repo",
           "evidence": "ui/packages/plugin-grid/src/ObjectGrid.tsx#ObjectGrid (the grid reads `actionLayout.selection` and passes the ordered actions and `pinned` to the bar); ui/packages/plugin-grid/src/resolveBulkActions.ts#selectionBarActions (the actions placed at `selection`, the arm's names first); ui/packages/plugin-grid/src/components/SelectionBar.tsx#planPinnedEntries (the bar draws the pinned actions as buttons)",
-          "note": "objectstack#36496: the selection scope, drawn on the selection bar of every grid view of the object. A view's own `bulkActionDefs` lead the bar.",
+          "note": "objectstack#36496: the selection scope, drawn on the selection bar of every grid view of the object. A view's own `bulkActionDefs` lead the bar while the arm is unset; with it, only `pinned` names are buttons and the defs lead the bar's 「More」.",
           "children": {
             "pinned": {
               "status": "live",

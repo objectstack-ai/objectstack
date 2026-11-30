@@ -68,7 +68,7 @@ import { AggregationFunction } from '../data/query.zod';
 // `{ formats }` while the grid reads `.formats` and lifts nothing. Declared
 // outside the `ui` barrel so the two carriers share it without publishing it.
 import { ListViewExportOptionsSchema } from './list-view-export-options';
-import { ActionSchema, ActionType, InlineActionSchema, ActionLocationSchema, RecordQuickActionsLocationSchema } from './action.zod';
+import { ActionSchema, ActionType, InlineActionSchema, PageComponentActionLocationSchema, RecordQuickActionsLocationSchema } from './action.zod';
 import { ASK_AI_RETIRED } from './action-ask-ai-retired';
 import { CONFIRM_BESIDE_PARAMS_REFUSAL, declaresConfirmBesideParams } from './action-confirm-beside-params';
 import { ACTION_TARGET_ALIASES } from './action-target-aliases';
@@ -4150,7 +4150,7 @@ export const ActionButtonPropsSchema = lazySchema(() => strictObject({
   refreshAfter: z.boolean().optional().describe('Refresh the surrounding data after the action runs'),
   undoable: z.boolean().optional().describe('Offer an Undo affordance after an update action'),
   recordIdField: z.string().optional().describe('Row field whose value identifies the record the action acts on'),
-  locations: z.array(ActionLocationSchema).optional()
+  locations: z.array(PageComponentActionLocationSchema).optional()
     .describe('Action locations, forwarded to the runner — the console uses them to tell a record-scoped action from an object-level one'),
   toast: z.unknown().optional().describe('Toast behaviour, forwarded to the runner'),
   resultDialog: z.unknown().optional().describe('One-shot result dialog for a value the response shows exactly once, forwarded to the runner'),
@@ -4258,7 +4258,7 @@ export const ActionIconPropsSchema = lazySchema(() => strictObject({
   successMessage: actionRowCopy('successMessage').optional().describe(ACTION_ROW_COPY_DESCRIBE.successMessage),
   errorMessage: actionRowCopy('errorMessage').optional().describe(ACTION_ROW_COPY_DESCRIBE.errorMessage),
   refreshAfter: z.boolean().optional().describe('Refresh the surrounding data after the action runs'),
-  locations: z.array(ActionLocationSchema).optional()
+  locations: z.array(PageComponentActionLocationSchema).optional()
     .describe('Action locations, forwarded to the runner — the console uses them to tell a record-scoped action from an object-level one'),
   toast: z.unknown().optional().describe('Toast behaviour, forwarded to the runner'),
   resultDialog: z.unknown().optional().describe('One-shot result dialog for a value the response shows exactly once, forwarded to the runner'),
@@ -4417,7 +4417,7 @@ function actionContainerMemberShape() {
     successMessage: actionRowCopy('successMessage').optional().describe(ACTION_ROW_COPY_DESCRIBE.successMessage),
     errorMessage: actionRowCopy('errorMessage').optional().describe(ACTION_ROW_COPY_DESCRIBE.errorMessage),
     refreshAfter: z.boolean().optional().describe('Refresh the surrounding data after the action runs'),
-    locations: z.array(ActionLocationSchema).optional()
+    locations: z.array(PageComponentActionLocationSchema).optional()
       .describe('Action locations, forwarded to the runner — an `action:group` with a `location` draws only the members that list it, and the console uses them to tell a record-scoped action from an object-level one'),
     toast: z.unknown().optional().describe('Toast behaviour, forwarded to the runner'),
     resultDialog: z.unknown().optional().describe('One-shot result dialog for a value the response shows exactly once, forwarded to the runner'),
@@ -4619,8 +4619,8 @@ export const ActionGroupPropsSchema = lazySchema(() => strictObject({
     .describe('The actions in this group, in order — each an action object the group draws and runs itself (`name`, `label`, `icon`, `type`, `target`, `visible`, `disabled`, `size`, …); a member\'s executor is its `type`'),
   display: z.enum(['inline', 'dropdown']).optional()
     .describe('Display mode: `inline` renders every action as a button row; `dropdown` renders one trigger button and lists the actions in its menu (renderer default: `inline`)'),
-  location: ActionLocationSchema.optional()
-    .describe('Render only the members whose `locations` include this location. Omit to render every member'),
+  location: PageComponentActionLocationSchema.optional()
+    .describe('Render only the members whose `locations` include this location — any action location but `selection`, which places a declared action on a grid\'s selection bar. Omit to render every member'),
   label: z.string().optional()
     .describe('Dropdown trigger text (renderer default: `Actions`). Inline mode renders no group label. A literal string — localize through the translation bundle entry for this component id'),
   icon: z.string().optional()

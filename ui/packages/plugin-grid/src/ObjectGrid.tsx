@@ -1905,8 +1905,16 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // declares (a block's own list, its authored defs), never to the object's
   // selection actions: those are drawn on every grid of the object, and the
   // built-in Delete keeps its place beside them wherever the object allows a
-  // delete, as the record arm keeps New, Edit and Delete in theirs.
-  const authoredBulkDefCount = Array.isArray(schema.bulkActionDefs) ? schema.bulkActionDefs.length : 0;
+  // delete, as the record arm keeps New, Edit and Delete in theirs (maintainer
+  // ruling 7268555255: accepted and declared). The authored defs are counted
+  // AFTER the same verdict filter `bulkActionDefs` applies above, as before
+  // the move: a def the user cannot run (a field update without the edit
+  // verdict) is not drawn, so it does not switch the built-in Delete off.
+  const authoredBulkDefCount = (Array.isArray(schema.bulkActionDefs) ? schema.bulkActionDefs : []).filter(
+    (def: BulkActionDef) =>
+      (objectCanDelete || def?.operation !== 'delete')
+      && (rowEditVerdict.allowed || def?.operation !== 'update'),
+  ).length;
   const effectiveBulkActions: string[] = [
     ...(explicitBulkActions && explicitBulkActions.length > 0
       ? keptDeleteAction

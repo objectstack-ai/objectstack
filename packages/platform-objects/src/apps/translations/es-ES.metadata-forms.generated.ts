@@ -610,7 +610,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "actionLayout.selection": {
         label: "Selección",
-        helpText: "La barra de selección que muestra una cuadrícula cuando se seleccionan dos o más filas, en todas las vistas de cuadrícula de este objeto, como {\"pinned\": [...], \"more\": [...]}: nombres de acciones colocadas en selection. Como máximo 3 fijadas; [] no fija ninguna, así que todas las acciones, Eliminar incluida, van a «Más» de la barra. Las definiciones de acciones masivas propias de una vista van primero. os validate rechaza un nombre que no es una acción de este objeto o que no está colocado en selection; ese nombre no se muestra."
+        helpText: "La barra de selección que muestra una cuadrícula cuando se seleccionan dos o más filas, en todas las vistas de cuadrícula de este objeto, como {\"pinned\": [...], \"more\": [...]}: nombres de acciones colocadas en selection. Como máximo 3 fijadas; [] no fija ninguna, así que todas las acciones, Eliminar incluida, van a «Más» de la barra. Con esto definido, las definiciones de acciones masivas propias de una vista encabezan «Más»; sin ello, encabezan la barra. os validate rechaza un nombre que no es una acción de este objeto o que no está colocado en selection; ese nombre no se muestra."
       },
       editMode: {
         label: "Modo de edición",
