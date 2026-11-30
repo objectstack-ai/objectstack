@@ -29,15 +29,18 @@ type SaveMetaItemRequest = {
      */
     inheritedGrantObjects?: readonly string[],
     /**
-     * [#35143, #38595] The names of the flows the same package copy writes,
-     * under the names it writes them as: the copy door's plan. Both copy doors
-     * state it on each flow write: `importUnmanagedPackage`, whose items are
-     * the request's body, and `duplicatePackage`, whose items are stored rows
-     * renamed into the target namespace (a copied step calls the COPY's flow,
-     * which no stored row holds until the loop writes it). A `flow`
-     * write's `subflow` / `map` call naming one of them is a call to a flow the
-     * copy holds once its loop ends, so the publish gate resolves it, as it
-     * resolves a flow of a `publishPackageDrafts` batch (`pending.flows`).
+     * [#35143, #38595] The names of the flows the same package copy plans to
+     * write, under the names it writes them as: the copy door's plan. Both
+     * copy doors state it on each flow write: `importUnmanagedPackage`, whose
+     * items are the request's body, and `duplicatePackage`, whose items are
+     * stored rows renamed into the target namespace (a copied step calls the
+     * COPY's flow, which no stored row holds until the loop writes it). A
+     * `flow` write's `subflow` / `map` call naming one of them is resolved by
+     * the publish gate, as it resolves a flow of a `publishPackageDrafts`
+     * batch (`pending.flows`). The plan holds once the loop ends: the import
+     * is all-or-nothing, and on the best-effort duplicate a copied caller
+     * whose planned callee was not written is withdrawn with it, into
+     * `failed[]`.
      * Additive only: a name can let a call through, never refuse one. Set by
      * server code only; no HTTP door forwards it.
      */
