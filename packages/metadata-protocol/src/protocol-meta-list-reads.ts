@@ -50,6 +50,7 @@ import { storedEntryRow } from './protocol-stored-overlay-types.js';
 import { viewIdentityPatch } from './protocol-view-normalization.js';
 import { isServedOverrideRowOf, type ServedOverrideRow } from './served-override.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
+import { listedPackageBoundItems } from './listed-package-bindings.js';
 import { listedChangedAt, storedEntryChangedAt, storedRowChangedAt, takeListedRowChangedAt, withListedRowChangedAt } from './listed-row-changed-at.js';
 import { packagelessRowWithheld, withServedObjectDecorations } from './protocol-meta-item-face.js';
 import {
@@ -747,7 +748,15 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
         const services = host.getServicesRegistry?.();
         const metadataService = services?.get('metadata');
         if (metadataService && typeof metadataService.list === 'function') {
-            let runtimeItems = await metadataService.list(request.type);
+            // [#38573, #37039] A stored row's copy the service holds (a hosted
+            // kernel's primed `MetadataManager`) is filed under its row's
+            // package column, as the stored rows above are ({@link withRowBinding}),
+            // ⛔ never under the `_packageId` its body carries: that stamp put
+            // the copy in another package's slot (the row listed twice, and
+            // under the stamp's package in a list scoped to it) and a legacy
+            // row with no column under the stamp's package. Read on the
+            // service's `list` footing ({@link listedPackageBoundItems}).
+            let runtimeItems = await listedPackageBoundItems(metadataService, request.type);
             // [#23645] The service's copy of a stored object row is not the
             // base this merge lays the stored rows over: the rows above
             // already serve every live one, and a copy of a deleted one

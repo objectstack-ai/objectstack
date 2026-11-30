@@ -19,6 +19,7 @@ import type {
   DraftReviewListParsed,
   ObjectQuerySource,
   RecordCitationParsed,
+  TurnEndParsed,
 } from '@objectstack/spec/ai';
 import {
   DatasetProvenanceSchema,
@@ -27,6 +28,8 @@ import {
   ObjectQuerySourceSchema,
   RECORD_CITATIONS_PART_TYPE,
   RecordCitationsSchema,
+  TURN_END_PART_TYPE,
+  TurnEndSchema,
 } from '@objectstack/spec/ai';
 import type { ChatbotEnhancedMessage as ChatMessage, ChatbotEnhancedToolInvocation as ChatToolInvocation, ChatSource } from './ChatbotEnhanced';
 import { chartsFromParts, detectPendingApproval, extractCharts, parseResultEnvelope, type AnyPart } from './toolResultParsers';
@@ -293,6 +296,21 @@ export function extractDraftReview(parts: readonly AnyPart[]): DraftReviewListPa
 }
 
 /**
+ * Why the turn ended and whether it may be resumed, read off the message's
+ * `data-turn-end` part ({@link TURN_END_PART_TYPE}) through the published
+ * contract (`TurnEndSchema`). A part the schema refuses is no turn end at all,
+ * so a producer that drifts from the contract is seen as a turn that offers
+ * no Continue. A resumed answer streams into the same message and ends with a
+ * turn end of its own, so the last part is read: it is the newest verdict.
+ */
+export function extractTurnEnd(parts: readonly AnyPart[]): TurnEndParsed | undefined {
+  const part = parts.filter((p) => p.type === TURN_END_PART_TYPE).pop();
+  if (!part) return undefined;
+  const parsed = TurnEndSchema.safeParse(part.data);
+  return parsed.success ? parsed.data : undefined;
+}
+
+/**
  * objectstack#37487 — the reading half of `STORED_ANSWER_DATA_PARTS`: every
  * kept data part of a stored message, read back into the message fields the
  * chat draws. A history or cache rebuild calls this once; a part added to the
@@ -302,10 +320,16 @@ export function extractDraftReview(parts: readonly AnyPart[]): DraftReviewListPa
 export function storedAnswerData(parts: readonly AnyPart[]): {
   charts?: ChatMessage['charts'];
   recordCitations?: RecordCitationParsed[];
+  turnEnd?: TurnEndParsed;
 } {
   const charts = chartsFromParts(parts);
   const recordCitations = extractRecordCitations(parts);
-  return { ...(charts ? { charts } : {}), ...(recordCitations ? { recordCitations } : {}) };
+  const turnEnd = extractTurnEnd(parts);
+  return {
+    ...(charts ? { charts } : {}),
+    ...(recordCitations ? { recordCitations } : {}),
+    ...(turnEnd ? { turnEnd } : {}),
+  };
 }
 
 /**
@@ -592,6 +616,7 @@ export function uiMessageToChatMessage(
   const resolvedTools = tools.length > 0 ? tools : legacyTools;
   const recordCitations = extractRecordCitations(parts);
   const draftReview = extractDraftReview(parts);
+  const turnEnd = extractTurnEnd(parts);
   return {
     id: (msg.id ?? `msg-${Math.random().toString(36).slice(2, 8)}`) as string,
     role: (msg.role ?? 'assistant') as ChatMessage['role'],
@@ -604,6 +629,8 @@ export function uiMessageToChatMessage(
     ...(recordCitations ? { recordCitations } : {}),
     // The drafts the turn saved, drawn as a review card under the answer.
     ...(draftReview ? { draftReview } : {}),
+    // Why the turn ended, and whether Continue is offered under it.
+    ...(turnEnd ? { turnEnd } : {}),
     streaming: opts.streaming,
   };
 }

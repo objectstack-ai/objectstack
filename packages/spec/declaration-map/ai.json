@@ -205,7 +205,9 @@
     "ToolCallSchema": "ai/ToolCall",
     "ToolSchema": "ai/Tool",
     "TransformPipelineStep": "ai/TransformPipelineStep",
-    "TransformPipelineStepSchema": "ai/TransformPipelineStep"
+    "TransformPipelineStepSchema": "ai/TransformPipelineStep",
+    "TurnEnd": "ai/TurnEnd",
+    "TurnEndSchema": "ai/TurnEnd"
   },
   "collisions": []
 }
