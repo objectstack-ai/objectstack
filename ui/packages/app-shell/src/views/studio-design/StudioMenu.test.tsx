@@ -49,6 +49,7 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { FormInput, Layers } from 'lucide-react';
 
 /** What the doubled reads answer; each test may change it before rendering. */
 const reads = vi.hoisted(() => ({
@@ -426,6 +427,16 @@ describe('form is listed and 常用, placed by name (objectstack#37087, ADR-0084
     expect(entry('type:form')).toHaveAttribute('href', `/studio/${PKG}/metadata/form?package=${PKG}`);
     // `view`, the type forms were carved from, stays 高级: inside the fold.
     expect(foldRegion().contains(screen.getByTestId('studio-menu-entry-type:view'))).toBe(true);
+  });
+
+  it('the form row draws the form icon, not the UI group\'s', () => {
+    reads.entries = [...SERVED, ...UI_SERVED];
+    renderAt(`/studio/${PKG}/data`);
+    const drawn = screen.getByTestId('studio-menu-icon-type:form').innerHTML;
+    const { container: formIcon } = render(<FormInput />);
+    const { container: groupIcon } = render(<Layers />);
+    expect(drawn).toBe(formIcon.querySelector('svg')!.innerHTML);
+    expect(drawn).not.toBe(groupIcon.querySelector('svg')!.innerHTML);
   });
 
   it('a package that holds forms draws the row with its count, not dimmed', () => {

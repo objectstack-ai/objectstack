@@ -4,7 +4,7 @@ import type {
   KnowledgeDocument,
   KnowledgeHit,
 } from '../ai/knowledge-document.zod';
-import type { KnowledgeSource } from '../ai/knowledge-source.zod';
+import type { KnowledgeRetrievalMode, KnowledgeSource } from '../ai/knowledge-source.zod';
 
 /**
  * `IKnowledgeAdapter` — plugin-side contract.
@@ -176,6 +176,26 @@ export interface AdapterSearchOptions {
    * answers it from that generation. Absent: no check.
    */
   index?: { fingerprint: string };
+  /**
+   * The retrieval mode this search runs (ADR-0161, the dated note on
+   * retrieval modes): the EFFECTIVE mode, which the knowledge service resolves
+   * from the source's `source.retrieval.mode`, else the adapter's
+   * {@link AdapterCapabilities.retrieval} `default`. A per-request parameter,
+   * as `topK` and `scope` are — not configuration (ADR-0161 K8, rule 4).
+   *
+   * - `vector`: run only the vector leg.
+   * - `keyword`: run only the keyword leg. Do not call the embedder and make
+   *   no query vector; rank passages of equal keyword score by passage id.
+   *   A query with no terms to match answers no hits.
+   * - `hybrid`: run both legs and fuse them, as the adapter's default does.
+   *
+   * The service hands only a mode the adapter lists in
+   * `capabilities.retrieval.modes`, and never hands this member to an adapter
+   * that reports no `capabilities.retrieval`. Absent: the adapter's default.
+   * Scores need only not increase with rank within one source's answer; under
+   * a one-leg mode they reflect rank alone.
+   */
+  retrieval?: { mode: KnowledgeRetrievalMode };
   /** Trace id for correlation. */
   traceId?: string;
 }
@@ -244,6 +264,28 @@ export interface AdapterCapabilities {
    * `chunks`, and splits them itself.
    */
   chunks?: boolean;
+  /**
+   * The retrieval modes the adapter runs, and which one it runs when a
+   * source declares none (ADR-0161, the dated note on retrieval modes). A
+   * report, not configuration: `default` is one of `modes`, and an adapter
+   * that lists `hybrid` honours the source's vector share when that arrives.
+   *
+   * The knowledge service refuses a source that declares a mode outside
+   * `modes` — at save, at registration when the adapter already resolves,
+   * once after boot, and on every search, where the source is listed as
+   * refused — and never searches it another way. Absent: the adapter reports
+   * no modes, and only a source that declares none is searched by it; the
+   * service is never told which legs it runs.
+   */
+  retrieval?: AdapterRetrievalCapability;
+}
+
+/** {@link AdapterCapabilities.retrieval}: the modes an adapter runs, and its default. */
+export interface AdapterRetrievalCapability {
+  /** The modes the adapter runs; not empty, no mode twice. */
+  readonly modes: readonly KnowledgeRetrievalMode[];
+  /** The mode it runs for a source that declares none; one of {@link modes}. */
+  readonly default: KnowledgeRetrievalMode;
 }
 
 /**
@@ -308,8 +350,9 @@ export interface IKnowledgeAdapter {
   readonly id: string;
 
   /**
-   * What the adapter accepts beyond whole documents (ADR-0161 K8, item 5).
-   * Absent: whole documents only.
+   * What the adapter accepts beyond whole documents (ADR-0161 K8, item 5),
+   * and the retrieval modes it runs. Absent: whole documents only, and no
+   * modes reported.
    */
   readonly capabilities?: AdapterCapabilities;
 

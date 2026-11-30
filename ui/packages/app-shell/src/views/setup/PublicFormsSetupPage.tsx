@@ -62,6 +62,8 @@ import {
   type PublicAddressHolder,
   type PublicFormRow,
 } from './publicForms.js';
+import { addressHolderShownName } from '../studio-design/publicForm/publicFormDesign.js';
+import { fetchListedPackageManifests, type ListedPackageManifest } from '../studio-design/packages-io.js';
 
 /** The anonymous form route, as the console's router declares it (`/f/:slug`). */
 const PUBLIC_FORM_ROUTE = '/f';
@@ -95,14 +97,18 @@ function serverRefusalText(t: Translate, err: unknown): string {
 
 /**
  * The sentence for a switch-on refused because another form holds the address:
- * it names that form, by the name the list shows it under. Two forms shown
- * under one name are told apart by the holder's item name. With no holder
+ * it names that form as {@link addressHolderShownName} does. With no holder
  * read, it says another form holds the address, and names none.
  */
-function addressTakenText(t: Translate, row: PublicFormRow, holder: PublicAddressHolder | null): string {
-  if (!holder) return t('publicFormsSetup.refusalAddressTakenUnknown');
-  const shown = holder.title === row.title ? `${holder.title} (${holder.name})` : holder.title;
-  return t('publicFormsSetup.refusalAddressTaken', { holder: shown });
+function addressTakenText(t: Translate, row: PublicFormRow, read: HolderRead | null): string {
+  if (!read) return t('publicFormsSetup.refusalAddressTakenUnknown');
+  return t('publicFormsSetup.refusalAddressTaken', { holder: addressHolderShownName(read.holder, row, read.packageNames) });
+}
+
+/** The holder of an address, with the package list its package's display name is read from (`null`: unreadable). */
+interface HolderRead {
+  holder: PublicAddressHolder;
+  packageNames: ReadonlyMap<string, ListedPackageManifest> | null;
 }
 
 type Read = { kind: 'loading' } | { kind: 'failed' } | { kind: 'ready'; rows: PublicFormRow[] };
@@ -187,12 +193,16 @@ function PublicFormsSetupBody() {
     }
   };
 
-  /** The other form that holds `row`'s address, read from the environment's forms; `null` when none is read. */
-  const readAddressHolder = async (row: PublicFormRow): Promise<PublicAddressHolder | null> => {
+  /** The other form that holds `row`'s address, read from the environment's forms, with the package list; `null` when none is read. */
+  const readAddressHolder = async (row: PublicFormRow): Promise<HolderRead | null> => {
     try {
       const client: any = (adapter as any)?.getClient?.();
       if (!client?.meta?.getItems) return null;
-      return publicAddressHolderOf(await client.meta.getItems('form'), row);
+      const holder = publicAddressHolderOf(await client.meta.getItems('form'), row);
+      if (!holder) return null;
+      // Only a holder sharing the row's title is named with its package.
+      const packageNames = holder.title === row.title ? await fetchListedPackageManifests().catch(() => null) : null;
+      return { holder, packageNames };
     } catch (err) {
       console.warn('[public forms] address holder read failed:', formatMetadataError(err));
       return null;

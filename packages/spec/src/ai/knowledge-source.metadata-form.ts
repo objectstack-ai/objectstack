@@ -25,6 +25,8 @@ import { defineMetadataForm } from '../ui/view.zod';
  * - `source.affinity` is the JSON editor too: a list of `{ field, caller,
  *   mode, places? }` entries whose cross-key rules (a `field` listed in
  *   `metadataFields`, `places` on a `boost` alone) no list widget states.
+ * - `source.retrieval.mode` is a select of the three modes, blank for the
+ *   store's default; which modes the store runs is judged at save.
  *
  * ADR-0161 K5 and K10 rule 5: embedding is egress, so `content` offers named
  * fields only, and its help says beside it what a build sends and to whom.
@@ -77,6 +79,24 @@ export const knowledgeSourceForm = defineMetadataForm({
             { field: 'metadataFields', label: 'Filter fields', widget: 'field-multi', dependsOn: 'object', helpText: 'Fields kept beside each passage, so a search can filter on them (for example a status or an owner). Each one must be a field you may query.' },
             { field: 'documentBy', label: 'Document unit', widget: 'field-ref', dependsOn: 'object', helpText: 'Optional. The field that links each record to the parent record it is a part of (a clause to its policy): a lookup or master-detail field, single-valued, also listed in Filter fields. A record-level search then answers one hit per parent instead of one per record; a record with no parent is its own hit. Setting it rebuilds nothing; adding the field to Filter fields does.' },
             { field: 'affinity', label: 'Order for the asker', widget: 'json', helpText: 'Optional. Lists entries that move hits related to the person asking up the answer, for example [{"field": "business_unit", "caller": "business_unit", "mode": "nearest"}] puts their own unit first, then its parent units, then the rest, and [{"field": "owner", "caller": "user", "mode": "boost", "places": 3}] lets a hit they own pass up to 3 others (1 to 20). Each field must be in Filter fields and point at users (caller user) or business units (caller business_unit); at most one nearest. Nothing is dropped or scored differently, and setting it rebuilds nothing.' },
+            {
+              field: 'retrieval',
+              label: 'Search',
+              type: 'composite',
+              helpText: 'How a search of this source finds passages. Leave it blank for the store\'s default. Changing it rebuilds nothing.',
+              fields: [
+                {
+                  field: 'mode',
+                  label: 'Retrieval mode',
+                  options: [
+                    { label: 'Vector only (by meaning)', value: 'vector' },
+                    { label: 'Keyword only (by words)', value: 'keyword' },
+                    { label: 'Hybrid (both)', value: 'hybrid' },
+                  ],
+                  helpText: 'Blank: the store\'s default (hybrid on turso and pgvector). Vector ranks passages by meaning; keyword by the words they hold, with no call to the embedding provider, which suits document or clause numbers; hybrid merges both. A mode the store does not run is refused at save.',
+                },
+              ],
+            },
             { field: 'where', label: 'Records to index', widget: 'json', helpText: 'An ObjectQL filter on the object, for example {"status": {"$ne": "done"}}. Only the records it matches are indexed. Blank: every record.' },
             {
               field: 'split',
