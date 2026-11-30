@@ -10,13 +10,14 @@ import { ENVIRONMENT_AREA_TYPES } from './metadataAreaHost.js';
 
 /**
  * Types never listed. `field` is edited inside its object; `package` is the
- * scope container itself, with its own management surface. `form` (ADR-0159
- * card ②, objectstack#37086) has no designer, menu placement or ADR-0084 row
- * yet: card ③ (objectstack#37087) brings all three and takes it off this set.
- * Its forms are still served and judged; only Studio's directory and menu
- * leave the type out.
+ * scope container itself, with its own management surface.
+ *
+ * `form` was on this set while the type had no designer, menu placement or
+ * ADR-0084 row (ADR-0159 card ②, objectstack#37086). Card ③
+ * (objectstack#37087) brought all three, so the directory and the menu list
+ * the type like any other.
  */
-export const HIDDEN_DIRECTORY_TYPES: ReadonlySet<string> = new Set(['field', 'package', 'form']);
+export const HIDDEN_DIRECTORY_TYPES: ReadonlySet<string> = new Set(['field', 'package']);
 
 /**
  * The served type entries a directory lists, in served order:

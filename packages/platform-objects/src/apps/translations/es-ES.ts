@@ -154,7 +154,6 @@ export const esES: TranslationData = {
         group_developer: { label: 'Desarrollador' },
         nav_api_console: { label: 'Consola de API' },
         nav_flow_runs: { label: 'Ejecuciones de flujo' },
-        nav_public_forms: { label: 'Formularios públicos' },
         nav_integrations: { label: 'Integraciones y API' },
         group_integration: { label: 'Integración' },
         nav_email_templates: { label: 'Plantillas de correo' },

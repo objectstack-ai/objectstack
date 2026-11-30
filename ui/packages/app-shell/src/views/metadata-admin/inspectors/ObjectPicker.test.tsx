@@ -43,6 +43,10 @@ vi.mock('../useMetadata', () => ({ useMetadataClient: () => h.client }));
 
 import { ObjectPicker, type ObjectPickerProps } from './ObjectPicker';
 import { t } from '../i18n';
+import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
+
+// The refusal-line pins read the zh table, which the namespace loads lazily.
+await loadStudioCatalogue('zh');
 
 // objectstack#28240 — editing a package, the picker reads `GET /api/v1/packages`
 // for the package's closure. No package is listed here, so nothing is narrowed
@@ -204,38 +208,50 @@ describe('ObjectPicker — objectsOnly: a door that takes no expression (objects
     expect(refusal()).toBeNull();
   });
 
-  it('Enter on a prefix that leaves several matches commits no object and says none is chosen', async () => {
-    const { input, onCommit } = renderPicker({ objectsOnly: true });
-    await openList(input);
-    await userEvent.type(input, 'repairs');
-    expect(offered()).toHaveLength(2);
-    await userEvent.keyboard('{Enter}');
-    // The value was empty and stays empty: nothing to commit.
-    expect(onCommit).not.toHaveBeenCalled();
-    expect(refusal()).toHaveTextContent(
-      t('engine.inspector.objectPicker.notChosen', 'en-US').replace('{text}', 'repairs'),
-    );
-  });
+  /** The refusal line `key` renders for `text` in `locale`. */
+  const line = (key: string, locale: 'en-US' | 'zh-CN', text: string) =>
+    t(`engine.inspector.objectPicker.${key}`, locale).replace('{text}', text);
 
-  it('a typed name that is no object keeps the chosen one and says it was refused, on Enter and on blur alike', async () => {
-    const enter = renderPicker({ objectsOnly: true, value: 'showcase_account' });
-    await openList(enter.input);
-    await userEvent.clear(enter.input);
-    await userEvent.type(enter.input, 'crm_custom_eval');
-    await userEvent.keyboard('{Enter}');
-    expect(enter.onCommit).not.toHaveBeenCalled();
-    expect(enter.input).toHaveValue('showcase_account');
-    expect(refusal()).not.toBeNull();
-    cleanup();
+  /** The refusal reads `key` in `locale`, and a zh line is its own text, not the en fallback. */
+  const expectRefusal = (key: string, locale: 'en-US' | 'zh-CN', text: string) => {
+    expect(refusal()).toHaveTextContent(line(key, locale, text));
+    if (locale !== 'en-US') expect(refusal()).not.toHaveTextContent(line(key, 'en-US', text));
+  };
 
-    const blur = renderPicker({ objectsOnly: true, value: 'showcase_account' });
-    await openList(blur.input);
-    await userEvent.clear(blur.input);
-    await userEvent.type(blur.input, 'crm_custom_eval');
-    await userEvent.tab();
-    expect(blur.onCommit).not.toHaveBeenCalled();
-    expect(refusal()).not.toBeNull();
-  });
+  for (const locale of ['en-US', 'zh-CN'] as const) {
+    it(`[${locale}] Enter on a prefix that leaves several matches commits no object and says none is chosen`, async () => {
+      const { input, onCommit } = renderPicker({ objectsOnly: true, locale });
+      await openList(input);
+      await userEvent.type(input, 'repairs');
+      expect(offered()).toHaveLength(2);
+      await userEvent.keyboard('{Enter}');
+      // The value was empty and stays empty: nothing to commit.
+      expect(onCommit).not.toHaveBeenCalled();
+      expectRefusal('notChosen', locale, 'repairs');
+    });
+
+    it(`[${locale}] a typed name that is no object keeps the chosen one and says it is kept, on Enter and on blur alike`, async () => {
+      const enter = renderPicker({ objectsOnly: true, value: 'showcase_account', locale });
+      await openList(enter.input);
+      await userEvent.clear(enter.input);
+      await userEvent.type(enter.input, 'crm_custom_eval');
+      await userEvent.keyboard('{Enter}');
+      expect(enter.onCommit).not.toHaveBeenCalled();
+      expect(enter.input).toHaveValue('showcase_account');
+      // The stored target stays, so the line says so -- never "no object chosen".
+      expectRefusal('notAnObjectKept', locale, 'crm_custom_eval');
+      expect(refusal()).not.toHaveTextContent(line('notChosen', locale, 'crm_custom_eval'));
+      cleanup();
+
+      const blur = renderPicker({ objectsOnly: true, value: 'showcase_account', locale });
+      await openList(blur.input);
+      await userEvent.clear(blur.input);
+      await userEvent.type(blur.input, 'crm_custom_eval');
+      await userEvent.tab();
+      expect(blur.onCommit).not.toHaveBeenCalled();
+      expectRefusal('notAnObjectKept', locale, 'crm_custom_eval');
+    });
+  }
 
   it('an input cleared on purpose still commits no object', async () => {
     const { input, onCommit } = renderPicker({ objectsOnly: true, value: 'showcase_account' });

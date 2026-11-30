@@ -1422,8 +1422,8 @@ const ACTION_BODY_WRITE_UNKNOWN_FIELD_EXPLANATION: RuleExplanation = {
   rule: 'action-body-write-unknown-field',
   covers: 'why an undeclared field write is refused',
   paragraphs: [
-    'An action body persists records only through ' +
-      '`ctx.api.object(NAME).insert / create / update / updateById(…)`. `ctx.api` is a scoped handle on ' +
+    'An action body persists records only through `ctx.api`: ' +
+      '`ctx.api.object(NAME).insert({ … })`, or `.update({ id, … })` for one record. `ctx.api` is a scoped handle on ' +
       'the running engine, so the payload arrives as an ordinary CALLER write. An action\'s `ctx.input` ' +
       'is its params bag, validated against the action\'s own `params`, so it is never resolved against ' +
       'fields.',
@@ -1558,7 +1558,10 @@ const LIST_VIEW_KANBAN_GROUP_FIELD_UNCATEGORICAL_EXPLANATION: RuleExplanation = 
       'declaration. Not judged: a dotted `groupByField`, one that names no field (`list-view-field-unknown`), ' +
       'and a field whose type is not readable.',
     'To fix it, group the board by a single-valued `select` field (one lane per option), a boolean or a ' +
-      'lookup; or show the field as a grid column or grouping instead of board lanes.',
+      'lookup; or show the field in a grid instead of board lanes. A stored, single-valued field (text, ' +
+      'number, date) can be a grid grouping. A multi-valued field, a JSON-stored field (`json`, `address`, ' +
+      '`composite` and the like) or a `formula` field can only be a grid column: the engine refuses to group ' +
+      'a list by one (`400 INVALID_FIELD`), so a grid grouping on it opens on an error.',
   ],
 };
 
@@ -4896,7 +4899,9 @@ const OBJECT_FIELD_REF_UNKNOWN_EXPLANATION: RuleExplanation = {
       'not have never gets one, so it stays gated for good) and, through `param` or the bare name, ' +
       'against the referenced object ' +
       '(the picker scopes its candidates by that key). The referenced object is judged only on ' +
-      '`lookup`, `master_detail` and `user` fields, the types that render the picker, and a bare ' +
+      '`lookup`, `master_detail` and `user` fields, the types that render the picker, except for the ' +
+      '`dependsOn` filter key, which is also judged on a `tree` field, since an import scopes a tree ' +
+      'cell by it too; a bare ' +
       '`dependsOn` name that misses on the owning object is reported once, there. The `dependsOn` ' +
       'filter key is refused too when it names a field of the referenced object computed on read, ' +
       'such as a `formula`: the engine cannot filter on it, so every picker query the entry scopes is ' +
@@ -7180,9 +7185,11 @@ const FLOW_SUBFLOW_UNKNOWN_EXPLANATION: RuleExplanation = {
   paragraphs: [
     'A `subflow` or `map` step runs another flow by the name in `config.flowName`. When no flow has that ' +
       'name, the step fails on every run, and every run of the calling flow fails with it.',
-    'A warning, and on the CLI only. Another installed package may ship the called flow, which this stack ' +
-      'cannot see. And the runtime publish gate judges one flow per write, so a call to another stored flow ' +
-      'could not be told from a call to a missing one there.',
+    'On the CLI it is a warning: another installed package may ship the called flow, which this stack ' +
+      'cannot see. At publish it is an error, judged against every flow the deployment holds: every ' +
+      'installed package\'s flows (a disabled package\'s too), the stored flows in every state (a draft ' +
+      'counts), the flows published in the same batch or installed in the same package, and the flows the ' +
+      'automation engine holds. Save the called flow first, then publish the one that calls it.',
   ],
 };
 

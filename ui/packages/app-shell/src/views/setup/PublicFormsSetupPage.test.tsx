@@ -225,4 +225,108 @@ describe('PublicFormsSetupPage', () => {
     }
     warn.mockRestore();
   });
+
+  describe('[#37087] a switch-on refused because another form holds the address (409 FORM_ADDRESS_TAKEN)', () => {
+    /** The server's refusal, as the metadata client throws it. */
+    const addressTaken = () =>
+      Object.assign(
+        new Error(
+          "The form 'web_to_lead' cannot open the public address '/forms/contact-us': the form 'crm_lead.newsletter' of the package 'crm' holds it.",
+        ),
+        { status: 409, code: 'FORM_ADDRESS_TAKEN' },
+      );
+    /** The form that holds the address: on, at the same slug. */
+    const holder = (extra: Record<string, unknown> = {}) =>
+      form(true, { name: 'crm_lead.newsletter', label: 'Newsletter signup', title: 'Newsletter signup', ...extra });
+
+    const said = () => ((fake.toast.error as ReturnType<typeof vi.fn>).mock.calls[0] as [string])[0];
+
+    it('names both forms: the one being switched on and the one that holds its address', async () => {
+      fake.items = [form(false), holder()];
+      fake.layered = () => ({ code: form(false), effective: form(false) });
+      fake.packages.set('crm', { writable: true, manifest: { id: 'crm' } });
+      fake.save = async () => {
+        throw addressTaken();
+      };
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      render(<PublicFormsSetupPage />, { wrapper: host(ADMIN) });
+      const row = await screen.findByTestId('public-form-row-web_to_lead');
+      expect(row).toHaveAttribute('data-on', 'false');
+      fake.listed = [];
+      fireEvent.click(screen.getByTestId('public-form-switch-web_to_lead'));
+      await waitFor(() => expect(fake.toast.error).toHaveBeenCalledTimes(1));
+      // One sentence, both names: the switched form in the frame, the holder in the reason.
+      expect(said()).toBe(
+        '«publicFormsSetup.switchFailed» ' +
+          JSON.stringify({ name: 'Contact us', message: '«publicFormsSetup.refusalAddressTaken» {"holder":"Newsletter signup"}' }),
+      );
+      // Never the server's own message; that goes to the console log.
+      expect(said()).not.toContain('cannot open the public address');
+      expect(said()).not.toContain('refusalServer');
+      expect(warn).toHaveBeenCalled();
+      // The holder is read from the environment's forms, again, after the refusal.
+      expect(fake.listed).toEqual(['form']);
+      // Nothing was switched: the row stays off and no success is said.
+      expect(fake.toast.success).not.toHaveBeenCalled();
+      expect(screen.getByTestId('public-form-row-web_to_lead')).toHaveAttribute('data-on', 'false');
+      await waitFor(() => expect(screen.getByTestId('public-form-switch-web_to_lead')).not.toBeDisabled());
+      warn.mockRestore();
+    });
+
+    it('two forms shown under one name are told apart by the holder\'s item name', async () => {
+      fake.items = [form(false), holder({ label: 'Contact us', title: 'Contact us' })];
+      fake.layered = () => ({ code: form(false), effective: form(false) });
+      fake.packages.set('crm', { writable: true, manifest: { id: 'crm' } });
+      fake.save = async () => {
+        throw addressTaken();
+      };
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      render(<PublicFormsSetupPage />, { wrapper: host(ADMIN) });
+      fireEvent.click(await screen.findByTestId('public-form-switch-web_to_lead'));
+      await waitFor(() => expect(fake.toast.error).toHaveBeenCalledTimes(1));
+      expect(said()).toContain('«publicFormsSetup.refusalAddressTaken» {\\"holder\\":\\"Contact us (crm_lead.newsletter)\\"}');
+      warn.mockRestore();
+    });
+
+    it('with no holder read, says another form holds the address and names none, never the generic server sentence', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      for (const how of ['the forms read again hold no other form at the address', 'the second read fails'] as const) {
+        (fake.toast.error as ReturnType<typeof vi.fn>).mockClear();
+        fake.listFails = null;
+        fake.items = [form(false)];
+        fake.layered = () => ({ code: form(false), effective: form(false) });
+        fake.packages.set('crm', { writable: true, manifest: { id: 'crm' } });
+        fake.save = async () => {
+          if (how === 'the second read fails') fake.listFails = 'ECONNRESET';
+          throw addressTaken();
+        };
+        const { unmount } = render(<PublicFormsSetupPage />, { wrapper: host(ADMIN) });
+        fireEvent.click(await screen.findByTestId('public-form-switch-web_to_lead'));
+        await waitFor(() => expect(fake.toast.error).toHaveBeenCalledTimes(1));
+        expect(said(), how).toBe(
+          '«publicFormsSetup.switchFailed» ' +
+            JSON.stringify({ name: 'Contact us', message: '«publicFormsSetup.refusalAddressTakenUnknown»' }),
+        );
+        expect(said(), how).not.toContain('ECONNRESET');
+        unmount();
+      }
+      warn.mockRestore();
+    });
+
+    it('CONTROL: another 409 is not read as an address clash', async () => {
+      fake.items = [form(false), holder()];
+      fake.layered = () => ({ code: form(false), effective: form(false) });
+      fake.packages.set('crm', { writable: true, manifest: { id: 'crm' } });
+      fake.save = async () => {
+        throw Object.assign(new Error('conflict'), { status: 409, code: 'SOMETHING_ELSE' });
+      };
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      render(<PublicFormsSetupPage />, { wrapper: host(ADMIN) });
+      fireEvent.click(await screen.findByTestId('public-form-switch-web_to_lead'));
+      await waitFor(() => expect(fake.toast.error).toHaveBeenCalledTimes(1));
+      expect(said()).toContain('«publicFormsSetup.refusalServer»');
+      expect(said()).not.toContain('refusalAddressTaken');
+      warn.mockRestore();
+    });
+  });
 });

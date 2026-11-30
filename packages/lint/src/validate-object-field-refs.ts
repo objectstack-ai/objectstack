@@ -137,7 +137,10 @@
  *    `isVirtualSearchField`, #37717): the picker's candidate query and the
  *    importer's scoped lookup filter by it, and the engine's filter seam
  *    refuses every such filter, so the picker gets no answer and every import
- *    of the column fails its lookup.
+ *    of the column fails its lookup. The filter half is judged on every type
+ *    the importer scopes by `dependsOn` (`REFERENCE_VALUE_TYPES`, #37936):
+ *    the three picker types below, plus `tree` — a tree that names no
+ *    `reference` judged against its own object, as the registry stamps it.
  *  - **`summaryOperations.filter`** — every field key of a roll-up's child-row
  *    predicate (#31224), judged against the CHILD object
  *    `summaryOperations.object` names, never the object that owns the summary
@@ -216,7 +219,12 @@
  * graph's `GraphField.reference`), judged only on the three types that render
  * that picker — `lookup` and `master_detail` (`FieldEditWidget.tsx`) and
  * `user`, whose `UserField` delegates to it with `sys_user` fixed. On any
- * other type the REFERENCE positions have no reader and stay unjudged.
+ * other type the REFERENCE positions have no reader and stay unjudged, with
+ * one exception: the filter half of `dependsOn` is also read by the importer,
+ * which scopes an import cell by it on `tree` (a self-reference) too, so that
+ * one position is judged on the importer's set (#37936), and a tree that names
+ * no `reference` is judged against its own object, the target the registry
+ * stamps on it.
  *
  * `lookupColumns`, `dependsOn` and `indexes[].fields` are read VERBATIM by
  * their readers — a picker column key, a record key, a physical column — so
@@ -311,6 +319,7 @@ import {
   classifyDottedFilterHead,
   isMultiValueField,
   isVirtualSearchField,
+  REFERENCE_VALUE_TYPES,
   STRUCTURED_JSON_TYPES,
 } from '@objectstack/spec/data';
 
@@ -451,6 +460,22 @@ type NameAddress = 'owner' | 'reference';
  */
 const PICKER_FIELD_TYPES: ReadonlySet<string> = new Set(['lookup', 'master_detail', 'user']);
 
+/**
+ * [#37936] The field types whose `dependsOn` filter half has a reader: every
+ * type an import scopes a cell by `dependsOn` on (`referenceScopeSources`,
+ * `packages/core/src/utils/import-coerce.ts`). That is {@link PICKER_FIELD_TYPES}
+ * plus `tree`, which the console also renders with the lookup widget that
+ * reads `dependsOn` — the spec's reference types, `REFERENCE_VALUE_TYPES`
+ * (`@objectstack/spec/data`), imported, never restated. The importer's own
+ * gate, `IMPORT_REFERENCE_TYPES`, also admits the legacy `reference` spelling,
+ * but that member is inert: `buildFieldMetaMap` takes the target from
+ * `referenceTargetOf`, which answers none for it, so no `reference` cell is
+ * ever scoped. Only this slot reads the set: `lookupColumns` and
+ * `lookupFilters` keep {@link PICKER_FIELD_TYPES}, since the importer reads
+ * neither.
+ */
+const DEPENDS_ON_SCOPED_TYPES: ReadonlySet<string> = REFERENCE_VALUE_TYPES;
+
 /** One name read out of one list entry, and where it sits inside the entry. */
 interface SlotRead {
   name: string;
@@ -482,10 +507,26 @@ interface FieldNameSlot {
   /**
    * [#34200] `true` when the slot's only reader is the record picker, so it is
    * judged only on {@link PICKER_FIELD_TYPES} even though its names address
-   * the OWNER. (A REFERENCE slot needs the picker's target anyway, so it is
-   * judged on those types alone without saying so.)
+   * the OWNER. (A REFERENCE slot needs the field's target anyway, so it is
+   * judged on {@link referenceTypes} alone without saying so.)
    */
   pickerOnly?: boolean;
+  /**
+   * [#37936] At a REFERENCE slot, the field types whose readers read it, and so
+   * the types on which the field's target is the object it is judged against.
+   * Unset = {@link PICKER_FIELD_TYPES}.
+   */
+  referenceTypes?: ReadonlySet<string>;
+  /**
+   * [#37936] `true` when a `tree` field that names no `reference` is judged
+   * against the object that declares it, as the registry reads it:
+   * `materializeTreeSelfReferences` (`@objectstack/spec/data`) stamps that
+   * self-reference when the object is registered, so the importer scopes such
+   * a field against its own object, while a body the parse has not seen (the
+   * runtime save door passes the raw body) gives the graph no target. Set on
+   * this one slot only.
+   */
+  treeSelfTarget?: boolean;
   /**
    * [#34200] The most relationship hops a path may take before its leaf, at a
    * path-resolved (`verbatim: false`) position whose reader walks a bounded
@@ -623,6 +664,10 @@ const FIELD_NAME_SLOTS: readonly FieldNameSlot[] = [
     address: 'reference',
     verbatim: true,
     read: (entry) => readString(entry) ?? readMember(entry, 'param') ?? readMember(entry, 'field'),
+    // [#37936] The importer scopes by this key on every type in its set, not
+    // only the picker types, so the slot is judged on that set.
+    referenceTypes: DEPENDS_ON_SCOPED_TYPES,
+    treeSelfTarget: true,
     prescription:
       'When the two sides are spelled differently, write the entry as '
       + '`{ field: \'this_record_field\', param: \'referenced_object_field\' }`; otherwise fix '
@@ -1025,7 +1070,14 @@ export function validateObjectFieldRefs(stack: AnyRec): ObjectFieldRefFinding[] 
       const fieldName = nameOf(field.name);
       if (!fieldName) continue;
       const meta = owner.fields.get(fieldName);
-      const target = meta?.type && PICKER_FIELD_TYPES.has(meta.type) ? meta.reference : undefined;
+      /** The field's target, on the types whose readers read the slot's REFERENCE names. */
+      const targetOn = (slot: FieldNameSlot): string | undefined => {
+        if (!meta?.type || !(slot.referenceTypes ?? PICKER_FIELD_TYPES).has(meta.type)) return undefined;
+        if (meta.reference) return meta.reference;
+        // A tree is a self-reference: the registry writes its own object's name
+        // onto a tree that names none (`materializeTreeSelfReferences`).
+        return slot.treeSelfTarget && meta.type === 'tree' ? objName : undefined;
+      };
 
       // A name already reported at an entry is not reported a second time
       // against the other object (the `dependsOn` pair): one fix answers both.
@@ -1035,7 +1087,7 @@ export function validateObjectFieldRefs(stack: AnyRec): ObjectFieldRefFinding[] 
         const list = field[slot.key];
         if (!Array.isArray(list)) continue;
         if (slot.pickerOnly && !(meta?.type && PICKER_FIELD_TYPES.has(meta.type))) continue;
-        const against = slot.address === 'owner' ? objName : target;
+        const against = slot.address === 'owner' ? objName : targetOn(slot);
         if (!against) continue;
 
         list.forEach((entry, i) => {

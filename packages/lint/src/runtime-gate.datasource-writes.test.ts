@@ -358,11 +358,12 @@ describe('#19568 — DARK: what this crossing did NOT widen', () => {
   });
 
   it('the types still awaiting their own readings are untouched', () => {
-    // The standing ungated controls: group B reads `translation` / `tool`
-    // first, group D retires `doc` / `external_catalog`, and `skill` stays
-    // outside the door by design (ruling `5791822697` on #19527), for the
-    // reason this file tested itself against.
-    expect(runtimeAuthoringRulesFor('translation')).toEqual([]);
+    // The standing ungated controls: group B reads `tool` first (`translation`
+    // crossed on its own reading, #38623, and `capability`, a runtime-creatable
+    // type no rule gates, holds its place here), group D retires `doc` /
+    // `external_catalog`, and `skill` stays outside the door by design (ruling
+    // `5791822697` on #19527), for the reason this file tested itself against.
+    expect(runtimeAuthoringRulesFor('capability')).toEqual([]);
     expect(runtimeAuthoringRulesFor('tool')).toEqual([]);
     expect(runtimeAuthoringRulesFor('doc')).toEqual([]);
     expect(runtimeAuthoringRulesFor('external_catalog')).toEqual([]);

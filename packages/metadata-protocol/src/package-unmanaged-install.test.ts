@@ -1601,3 +1601,54 @@ describe('[#31530] the base row, as its own write answered it (`baseInstance`, d
         expect(await protocol.importUnmanagedPackage({ manifest: crmBody() })).not.toHaveProperty('baseInstance');
     });
 });
+
+// [#35143] The publish gate judges a `subflow` / `map` call against every flow
+// the deployment holds. This verb writes the package's items one at a time,
+// so a flow calling a sibling the package declares AFTER it would meet a gate
+// that holds no such flow yet; the verb states its plan's flow names, so the
+// sibling resolves and the install goes in whole.
+describe('importUnmanagedPackage — a flow calling a sibling flow of the same package', () => {
+    const flow = (name: string, calls?: string) => ({
+        name,
+        label: name,
+        type: 'autolaunched',
+        status: 'active',
+        nodes: [
+            { id: 'start', type: 'start', label: 'Start' },
+            ...(calls !== undefined ? [{ id: 'call', type: 'subflow', label: 'Call', config: { flowName: calls } }] : []),
+        ],
+        edges: calls !== undefined ? [{ id: 'e1', source: 'start', target: 'call' }] : [],
+    });
+    /** A protocol whose automation engine holds another flow, so the gate's universe is not empty. */
+    const withAutomation = () => {
+        const harness = makeEngine();
+        const services = new Map<string, unknown>([['automation', { listFlows: async () => ['other_flow'] }]]);
+        const protocol = new ObjectStackProtocolImplementation(harness.engine, () => services as Map<string, any>) as any;
+        return { ...harness, protocol };
+    };
+
+    it('installs a package that declares the calling flow before the flow it calls', async () => {
+        const { protocol, table } = withAutomation();
+        const result = await protocol.importUnmanagedPackage({
+            manifest: crmBody({ flows: [flow('crm_parent', 'crm_child'), flow('crm_child')] }),
+        });
+        expect(result.copied.filter((c: { type: string }) => c.type === 'flow')).toEqual([
+            { type: 'flow', name: 'crm_parent' },
+            { type: 'flow', name: 'crm_child' },
+        ]);
+        const flows = table('sys_metadata').filter((r) => r.type === 'flow' && r.state === 'active').map((r) => r.name);
+        expect(flows.sort()).toEqual(['crm_child', 'crm_parent']);
+    });
+
+    it('still refuses a call to a flow neither the package nor the deployment holds, and leaves nothing behind', async () => {
+        const { protocol, table, packages } = withAutomation();
+        const err = await refusalOf(() => protocol.importUnmanagedPackage({
+            manifest: crmBody({ flows: [flow('crm_parent', 'crm_nowhere'), flow('crm_child')] }),
+        }));
+        const envelope = resolveThrownHttpError(err);
+        expect(envelope.status).toBe(422);
+        expect(JSON.stringify(err.issues ?? err.details ?? err.cause ?? null)).toContain('flow-subflow-unknown');
+        expect(table('sys_metadata').filter((r) => r.state === 'active')).toEqual([]);
+        expect(packages.has('com.example.crm-copy')).toBe(false);
+    });
+});

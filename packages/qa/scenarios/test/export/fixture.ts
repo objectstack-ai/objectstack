@@ -183,9 +183,41 @@ export class FakeApp implements AppHarness {
   async auditActorUserId(_object: string, recordId: string) {
     return this.audit[recordId] ?? null;
   }
-  async installUnmanaged(manifest: Record<string, unknown>) {
+  /** The unmanaged install's answers to come, in order, before the door's own (a refused install). */
+  unmanagedAnswers: HttpAnswer[] = [];
+  /** Rows the unmanaged install's seed copy does not write, `object/id` (the runner's own seed still would). */
+  copyRefuse = new Set<string>();
+  /** How many data-only packages the managed door loaded: the runner's own seed loads. */
+  seedLoads = 0;
+  /**
+   * The unmanaged door. With `seedSampleData` it copies the manifest's `data[]`
+   * as the real door does (`install-local-unmanaged-seed-copy`): every row
+   * owned by the installer, the admin, a row this app refuses not written, and
+   * the answer's `data.seeded` reporting the load in counts, no per-row list.
+   */
+  async installUnmanaged(manifest: Record<string, unknown>, options: { seedSampleData?: boolean } = {}): Promise<HttpAnswer> {
     this.installed = manifest;
-    return { ok: true, status: 200, body: {} };
+    const queued = this.unmanagedAnswers.shift();
+    if (queued) return queued;
+    if (!options.seedSampleData) return { ok: true, status: 200, body: {} };
+    const datasets = (Array.isArray(manifest.data) ? manifest.data : []) as Array<{ object: string; records: Array<Record<string, unknown>> }>;
+    if (datasets.length === 0) return { ok: true, status: 200, body: { success: true, data: { seeded: { mode: 'skipped', reason: 'no-datasets' } } } };
+    let inserted = 0;
+    let errors = 0;
+    let errorSample: string | undefined;
+    for (const d of datasets) {
+      for (const record of d.records) {
+        const r = this.copyRefuse.has(`${d.object}/${String(record.id)}`)
+          ? { ok: false, status: 400, body: {}, message: 'refused by the double\'s seed copy' }
+          : await this.insertRow(d.object, { ...record, owner_id: this.adminUserId() });
+        if (r.ok) inserted++;
+        else {
+          errors++;
+          errorSample ??= `${d.object} ${String(record.id)}: ${r.message ?? ''}`;
+        }
+      }
+    }
+    return { ok: true, status: 200, body: { success: true, data: { seeded: { mode: 'inline', inserted, updated: 0, skipped: 0, errors, ...(errorSample ? { errorSample } : {}) } } } };
   }
   /** The managed door, which the seed loads through: a data-only package's `data[]` ({@link seedDoorAnswer}). */
   async installManaged(manifest: Record<string, unknown>): Promise<HttpAnswer> {
@@ -193,6 +225,7 @@ export class FakeApp implements AppHarness {
       this.installed = manifest;
       return { ok: true, status: 200, body: {} };
     }
+    this.seedLoads++;
     return seedDoorAnswer((object, row) => this.insertRow(object, row), manifest);
   }
   async metadataAsArtifact(collections: readonly string[]) {
@@ -277,7 +310,7 @@ export interface FixtureRun {
   recording: Recording;
 }
 
-/** One run of the crm card, both modes; `iterateRun: false` leaves the iterate Run halves not run; `refuse` makes every booted app refuse those seed rows. */
+/** One run of the crm card, both modes, the template half over the rows its install copied (the gallery's run); `iterateRun: false` leaves the iterate Run halves not run; `refuse` makes every booted app refuse those seed rows. */
 export async function runCrm(
   opts: {
     work?: string;
@@ -290,6 +323,9 @@ export async function runCrm(
     /** Wraps the scripted model (e.g. to send its turns through another driver); the recording records what this answers. */ wrap?: (scripted: AgentDriver) => AgentDriver;
     /** How many times each question turn is asked (`--ask-repeats`); left to the runner's default when absent. */ askRepeats?: number;
     /** A masking-off round (`--schema-masking off`): graded under it, and the record stamps it as `env.schemaMasking`. */ schemaMasking?: 'off';
+    /** Template mode's Run half over the rows the install copied (`--template-sample-data`); default on, the gallery's run. */ templateSampleData?: boolean;
+    /** Each booted app's unmanaged install answers these first, in order (a refused install). */ unmanagedAnswers?: HttpAnswer[];
+    /** Called with every app booted, in boot order: a test reads or arms each one. */ onApp?: (app: FakeApp) => void;
   } = {},
 ): Promise<FixtureRun> {
   const scenario = loadCrm();
@@ -298,6 +334,8 @@ export async function runCrm(
     const app = new FakeApp();
     for (const r of opts.refuse ?? []) app.refuse.add(r);
     if (opts.keyPrefix !== undefined) app.keyPrefix = opts.keyPrefix;
+    app.unmanagedAnswers = [...(opts.unmanagedAnswers ?? [])];
+    opts.onApp?.(app);
     return app;
   };
   let current = fresh();
@@ -315,6 +353,7 @@ export async function runCrm(
     ...(opts.iterateRun === false ? { iterateRun: false } : {}),
     ...(opts.askRepeats !== undefined ? { askRepeats: opts.askRepeats } : {}),
     ...(opts.schemaMasking ? { schemaMasking: opts.schemaMasking } : {}),
+    ...(opts.templateSampleData !== false ? { templateSampleData: true } : {}),
   });
   const date = opts.date ?? '2026-11-06';
   const packages = opts.packages ?? { source: 'published', versions: ['18.3.0'] };

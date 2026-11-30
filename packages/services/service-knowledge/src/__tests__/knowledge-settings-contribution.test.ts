@@ -977,6 +977,84 @@ describe('[ADR-0161 K8, note on item 12] a runtime-composed knowledge service is
     expect(knowledge.knowledgeTools().definitions.map((d) => d.name)).toEqual(['search_knowledge']);
   });
 
+  /**
+   * [◆ an author's save, point 4, build note 3] While held, an author's save of
+   * a source is refused 503 at the service's own verdict, which every save door
+   * answers, naming the half that is missing and the ruled remedy. The engine's
+   * own write is admitted (a shipped source installs and is held); the package
+   * duplicate is not refused for it.
+   */
+  describe("held: an author's save is refused, naming the half that is missing", () => {
+    const AUTHOR = { userId: 'u_author', positions: [], permissions: [], systemPermissions: [], isSystem: false } as never;
+    const ITEM = { name: 'notes', label: 'Notes', source: { kind: 'object', object: 'doc', content: ['body'] } };
+    type Verdict = { admitted: boolean; status?: number; code?: string; message?: string };
+    const admit = (knowledge: KnowledgeService, ctx: unknown = AUTHOR, door?: 'save' | 'duplicate') =>
+      knowledge.admitAuthoredSource(ITEM, ctx as never, door ? { door } : undefined) as Promise<Verdict>;
+    const HELD = 'the knowledge service is not enabled on this deployment';
+
+    it('no embedder: 503 SERVICE_UNAVAILABLE with "save an embedder provider, restart, then save"; the engine\'s write is admitted', async () => {
+      const { knowledge, calls } = await bootComposed({ runtimeComposed: { declared: false } });
+      const verdict = await admit(knowledge);
+      expect(verdict).toMatchObject({ admitted: false, status: 503, code: 'SERVICE_UNAVAILABLE' });
+      expect(verdict.message).toMatch(new RegExp(`^The knowledge source "notes" was not saved: ${HELD}: no embedder is configured \\(`));
+      expect(verdict.message).toContain('To have it served, save an embedder provider, restart, then save the source. Nothing was written.');
+      expect(verdict.message).not.toContain('knowledge store');
+      // The engine's own write (a package install, a seed) is admitted, and nothing calls the store.
+      expect(await admit(knowledge, SYSTEM)).toEqual({ admitted: true });
+      // A save with no identity is refused for the held state first: it names the deployment, not the caller.
+      expect((await admit(knowledge, undefined)).message).toContain(HELD);
+      expect(calls).toEqual([]);
+    });
+
+    it('the package duplicate is not refused for the held state: it goes on to the gates', async () => {
+      const { knowledge } = await bootComposed({ runtimeComposed: { declared: false } });
+      const verdict = await admit(knowledge, AUTHOR, 'duplicate');
+      expect(verdict.message ?? '').not.toContain(HELD);
+      // An explicit `save` door is the save's.
+      expect((await admit(knowledge, AUTHOR, 'save')).message).toContain(HELD);
+    });
+
+    it('a provider saved without its key: the ruled words, with the cause beside them', async () => {
+      stubProvider();
+      const { knowledge } = await bootComposed({ runtimeComposed: { declared: false }, saved: { embedder_provider: 'siliconflow' } });
+      const verdict = await admit(knowledge);
+      expect(verdict).toMatchObject({ status: 503, code: 'SERVICE_UNAVAILABLE' });
+      expect(verdict.message).toContain('requires an API key');
+      expect(verdict.message).toContain('save an embedder provider, restart, then save the source.');
+    });
+
+    it("the deployment's store not mounted: says so, that the boot's log names the reason, and to mount it", async () => {
+      const { knowledge } = await bootComposed({
+        runtimeComposed: { declared: false },
+        host: { embedder: hostEmbedder(), phase: 'init' },
+        storeMounted: false,
+        deploymentAdapter: 'turso',
+      });
+      const verdict = await admit(knowledge);
+      expect(verdict).toMatchObject({ status: 503, code: 'SERVICE_UNAVAILABLE' });
+      expect(verdict.message).toContain("the deployment's knowledge store 'turso' is not mounted, for the reason the boot's log names");
+      expect(verdict.message).toContain("To have it served, mount the deployment's knowledge store, restart, then save the source.");
+      expect(verdict.message).not.toContain('embedder');
+    });
+
+    it('both halves missing: both, in one remedy', async () => {
+      const { knowledge } = await bootComposed({ runtimeComposed: { declared: false }, storeMounted: false, deploymentAdapter: 'turso' });
+      const verdict = await admit(knowledge);
+      expect(verdict.message).toContain('no embedder is configured (');
+      expect(verdict.message).toContain("knowledge store 'turso' is not mounted");
+      expect(verdict.message).toContain(
+        "To have it served, save an embedder provider and mount the deployment's knowledge store, restart, then save the source.",
+      );
+    });
+
+    it('controls — enabled, and a plugin a host mounts with no embedder: never refused for a held state', async () => {
+      const enabled = await bootComposed({ runtimeComposed: { declared: true }, host: { embedder: hostEmbedder(), phase: 'kernel:ready' } });
+      expect((await admit(enabled.knowledge)).message ?? '').not.toContain(HELD);
+      const hostMounted = await bootComposed({});
+      expect((await admit(hostMounted.knowledge)).message ?? '').not.toContain(HELD);
+    });
+  });
+
   it('a plugin a host mounts itself, no embedder: as before — not held, the tool handed out, the stand-in refuses at the store', async () => {
     const { knowledge, heldLines, lines, calls } = await bootComposed({});
     expect(knowledge.heldReading()).toBeUndefined();

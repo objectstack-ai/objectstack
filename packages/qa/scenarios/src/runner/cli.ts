@@ -113,6 +113,13 @@
  *                        and ask modes; a record whose template or ask mode
  *                        installed it names its file and sha256 (`template`),
  *                        so `summary` can tell runs on one build from another's
+ *   --template-sample-data
+ *                        template mode installs the build with the card's seed
+ *                        rows as the package's sample data and the unmanaged
+ *                        door's seed copy on, and asks its Run half over the
+ *                        copied rows, as a gallery trial install gets them
+ *                        (`gallery-refresh` passes it); refused without template
+ *                        in --modes
  *   --no-iterate-run     skip the Run half after the iterate (scratch mode)
  *   --out DIR            where records go (default docs/qa/platform-checklist/runs, git-ignored;
  *                        ./scenario-runs when run from the published package)
@@ -194,6 +201,8 @@ export interface CliArgs {
   driver: string;
   record?: string;
   template?: string;
+  /** `--template-sample-data`: template mode's Run half asks over the rows the unmanaged install copied (`RunOptions.templateSampleData`). */
+  templateSampleData?: boolean;
   iterateRun: boolean;
   /** Minutes per authoring turn (`--author-timeout`); the driver's default when absent. */
   authorTimeoutMin?: number;
@@ -273,6 +282,7 @@ export function parseArgs(argv: readonly string[]): CliArgs {
     else if (flag === '--record') a.record = val();
     else if (flag === '--template') a.template = val();
     else if (flag === '--no-iterate-run') a.iterateRun = false;
+    else if (flag === '--template-sample-data') a.templateSampleData = true;
     else if (flag === '--author-timeout') {
       const raw = val();
       const min = Number(raw);
@@ -331,6 +341,7 @@ export function parseArgs(argv: readonly string[]): CliArgs {
   }
   const askRefusal = askModeRefusal(a.modes, a.template !== undefined);
   if (askRefusal) throw new Error(askRefusal);
+  if (a.templateSampleData && !a.modes.includes('template')) throw new Error('--template-sample-data sets how template mode seeds its Run half, and --modes does not include template');
   const doorFlags = [['--door-skills', a.doorSkills], ['--door-skill-omit', a.doorSkillOmit], ['--door-rules', a.doorRules], ['--door-rules-omit', a.doorRulesOmit]].filter(([, v]) => v !== undefined).map(([f]) => f as string);
   if (doorFlags.length && !a.modes.includes('door')) throw new Error(`${doorFlags.join(', ')} ${doorFlags.length === 1 ? 'sets' : 'set'} door mode's arm, and --modes does not include door`);
   if (a.doorSkillOmit !== undefined && a.doorSkills === undefined) throw new Error('--door-skill-omit leaves skills out of --door-skills, which is not given');
@@ -661,7 +672,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     const staleProvenance = args.template ? templateProvenanceWarning(args.template, card) : undefined;
     if (staleProvenance) console.log(`warning: ${staleProvenance}`);
     publishedVersions = new Set();
-    const cardRun = await runCard(scenario, driver, ops, { modes: args.modes, iterateRun: args.iterateRun, admin: ADMIN, ...(template ? { templateArtifact: template } : {}), ...(args.askRepeats !== undefined ? { askRepeats: args.askRepeats } : {}), ...(promptChoice ? { promptChoice } : {}), ...(schemaMasking === 'off' ? { schemaMasking } : {}) });
+    const cardRun = await runCard(scenario, driver, ops, { modes: args.modes, iterateRun: args.iterateRun, admin: ADMIN, ...(template ? { templateArtifact: template } : {}), ...(args.templateSampleData ? { templateSampleData: true } : {}), ...(args.askRepeats !== undefined ? { askRepeats: args.askRepeats } : {}), ...(promptChoice ? { promptChoice } : {}), ...(schemaMasking === 'off' ? { schemaMasking } : {}) });
     const packages: PackageSource = workspace ? workspace.source : { source: 'published', versions: [...publishedVersions].sort() };
     const record = withSuppliedTemplate(runRecord({ run: `${date}-scenario-${scenario.card.id}`, date, ...(framework ? { framework } : {}), packages, driver: info, runner: 'scenario-runner', evidenceDir: work, card, ...(schemaMasking === 'off' ? { schemaMasking: 'off' as const } : {}) }, cardRun), cardRun, supplied);
     const file = join(outDir, `${date}-scenario-${scenario.card.id}.json`);

@@ -206,3 +206,50 @@ describe('the doors and the console read one list of by-package types', () => {
         }
     });
 });
+
+describe('[#37915, ADR-0150 D3] historySlotOf: the bare history read of a name only disabled packages hold', () => {
+    /** A registry whose one holder of the name is `com.a`, disabled or not. */
+    function hostWith(disabled: boolean, options: FakeOptions = {}) {
+        const host = fakeHost({ shippers: ['com.a'], ...options });
+        Object.assign(host.engine.registry, {
+            packageScopedHoldersOf: () => ['com.a'],
+            isPackageDisabled: (id: string) => disabled && id === 'com.a',
+        });
+        return host;
+    }
+    const refusalOf = (pending: Promise<unknown>): Promise<any> => pending.then(() => undefined, (error: unknown) => error);
+
+    it.each<[string, FakeOptions]>([
+        ['the package-less row', { unbound: true }],
+        ['the package\'s own row', { candidates: ['com.a'] }],
+        ['both rows (BASE: the two-holder 409 naming the disabled package)', { candidates: ['com.a'], unbound: true }],
+        ['no row', {}],
+    ])('%s: the read is the missing name, 404 RESOURCE_NOT_FOUND', async (_cell, options) => {
+        const absent = await refusalOf(historySlotOf(hostWith(true, options), { type: 'flow', name: 'n', read: true }));
+        expect([absent?.status, absent?.code]).toEqual([404, 'RESOURCE_NOT_FOUND']);
+    });
+
+    it('CONTROL — enabled: the one slot, as before', async () => {
+        expect(await historySlotOf(hostWith(false, { unbound: true }), { type: 'flow', name: 'n', read: true }))
+            .toEqual({ owner: { packageId: null, sole: true }, addressed: false, held: true });
+    });
+
+    it('CONTROL — not a read (the rollback, the diff): the slot, as before; the door judges the name itself', async () => {
+        expect(await historySlotOf(hostWith(true, { unbound: true }), { type: 'flow', name: 'n' }))
+            .toEqual({ owner: { packageId: null, sole: true }, addressed: false, held: true });
+    });
+
+    it('CONTROL — an enabled package binds a stored row: not withheld (the two-holder refusal stands)', async () => {
+        const refused = await refusalOf(historySlotOf(hostWith(true, { candidates: ['com.a', 'com.b'] }), { type: 'flow', name: 'n', read: true }));
+        expect(refused).toBeInstanceOf(PackageScopedNameRefusedError);
+        expect(refused.refusal.reason).toBe('ambiguous-in-environment');
+    });
+
+    it('CONTROL — the read naming the package is not judged here', async () => {
+        const slot = await historySlotOf(
+            hostWith(true, { candidates: ['com.a'], served: { package_id: 'com.a' } }),
+            { type: 'flow', name: 'n', packageId: 'com.a', read: true },
+        );
+        expect(slot).toEqual({ owner: { packageId: 'com.a', sole: true }, addressed: true, held: true });
+    });
+});

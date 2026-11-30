@@ -188,6 +188,7 @@ const SERVED = [
   { type: 'action', domain: 'ui' },
   { type: 'app', domain: 'ui' },
   { type: 'dashboard', domain: 'ui' },
+  { type: 'form', domain: 'ui' },
   { type: 'page', domain: 'ui' },
   { type: 'report', domain: 'ui' },
   { type: 'view', domain: 'ui' },
@@ -211,7 +212,8 @@ describe('the menu reads the placement table (objectstack#37201, ADR-0084 amende
   it("orders each group by the table, an unplaced type after the placed ones, then the entries that are not a type", () => {
     expect(keysOf(menu)).toEqual({
       data: ['type:object', 'type:dataset', 'type:picklist', 'type:hook', 'type:mapping', 'type:zz_unplaced'],
-      ui: ['type:app', 'type:page', 'type:dashboard', 'type:report', 'type:view', 'type:action'],
+      // objectstack#37087 — form after report, and so directly before view, the type it was carved from.
+      ui: ['type:app', 'type:page', 'type:dashboard', 'type:report', 'type:form', 'type:view', 'type:action'],
       automation: ['type:flow', 'type:job', 'orgFlows'],
       system: ['type:doc', 'type:book', 'type:email_template', 'diagnostics'],
       security: ['type:permission', 'type:position', 'type:assignment_rule', 'owd'],
@@ -229,6 +231,8 @@ describe('the menu reads the placement table (objectstack#37201, ADR-0084 amende
     // objectstack#37564 — placed by name (ADR-0084, amended 2026-11-26).
     expect(entries.find((e) => e.key === 'type:dataset')!.tier).toBe('common');
     expect(entries.find((e) => e.key === 'type:position')!.tier).toBe('common');
+    // objectstack#37087 — so is form: 「表单放常用」.
+    expect(entries.find((e) => e.key === 'type:form')!.tier).toBe('common');
   });
 
   it('the three entries that are not a type are 高级 on a package', () => {
@@ -242,7 +246,8 @@ describe('the menu reads the placement table (objectstack#37201, ADR-0084 amende
     expect(Object.fromEntries(tiers.common.map((g) => [g.group, g.entries.map((e) => e.key)]))).toEqual({
       // objectstack#37564 — dataset directly after object, position directly after permission set, both above the fold.
       data: ['type:object', 'type:dataset'],
-      ui: ['type:app', 'type:page', 'type:dashboard', 'type:report'],
+      // objectstack#37087 — form is the last of 界面 UI's 常用 types, above the fold.
+      ui: ['type:app', 'type:page', 'type:dashboard', 'type:report', 'type:form'],
       automation: ['type:flow'],
       security: ['type:permission', 'type:position'],
       ai: ['type:agent', 'type:tool', 'type:skill'],
@@ -254,6 +259,8 @@ describe('the menu reads the placement table (objectstack#37201, ADR-0084 amende
       'type:assignment_rule',
       'owd',
     ]);
+    // objectstack#37087 — the fold's 界面 UI group is the two 高级 types, and form is not one of them.
+    expect(tiers.advanced.find((g) => g.group === 'ui')!.entries.map((e) => e.key)).toEqual(['type:view', 'type:action']);
   });
 
   it('keeps every address and entry key: only the order and the tier are new', () => {
@@ -269,7 +276,7 @@ describe('the 常用 types are always listed on a package (objectstack#37201)', 
     expect(STUDIO_MENU_ALWAYS_TYPES).toEqual(STUDIO_MENU_PLACEMENT.filter((r) => r.tier === 'common').map((r) => r.type));
     expect(STUDIO_MENU_ALWAYS_TYPES).toEqual([
       'object', 'dataset',
-      'app', 'page', 'dashboard', 'report',
+      'app', 'page', 'dashboard', 'report', 'form',
       'flow',
       'permission', 'position',
       'agent', 'tool', 'skill',
@@ -285,8 +292,26 @@ describe('the 常用 types are always listed on a package (objectstack#37201)', 
       always: STUDIO_MENU_ALWAYS_TYPES,
     }).map((e) => e.type);
     expect(listed.sort()).toEqual([
-      'agent', 'app', 'dashboard', 'dataset', 'flow', 'object', 'page', 'permission', 'position', 'report', 'skill', 'tool',
+      'agent', 'app', 'dashboard', 'dataset', 'flow', 'form', 'object', 'page', 'permission', 'position', 'report', 'skill', 'tool',
     ]);
+  });
+
+  // objectstack#37087 — `form` was on the directory's hidden types until its designer shipped.
+  it('the directory rule lists form on a package, and still drops field and package', async () => {
+    const { scopeDirectoryEntries, HIDDEN_DIRECTORY_TYPES } = await import('../metadata-admin/directoryScope');
+    expect([...HIDDEN_DIRECTORY_TYPES].sort()).toEqual(['field', 'package']);
+    const served = [
+      { type: 'form', domain: 'ui' },
+      { type: 'field', domain: 'data' },
+      { type: 'package', domain: 'system' },
+    ];
+    const scope = { environment: false, packageId: PKG, always: STUDIO_MENU_ALWAYS_TYPES };
+    // A package that holds one of each: form is listed, the two hidden types are not.
+    expect(
+      scopeDirectoryEntries(served, { ...scope, packagesByType: { form: [PKG], field: [PKG], package: [PKG] } }).map((e) => e.type),
+    ).toEqual(['form']);
+    // A package that holds no form: listed all the same, as every 常用 type is.
+    expect(scopeDirectoryEntries(served, { ...scope, packagesByType: {} }).map((e) => e.type)).toEqual(['form']);
   });
 });
 

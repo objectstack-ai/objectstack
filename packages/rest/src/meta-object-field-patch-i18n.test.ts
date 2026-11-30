@@ -345,3 +345,45 @@ describe('[#33952] a patched slot reads the patching package\'s own translations
         expect(src.asked).toEqual([]);
     });
 });
+
+describe('a disabled later extender\'s same-name validation rule is withheld from the packaged base as from the fold', () => {
+    // The rule-side twin of the disabled added-field case above. The base's
+    // rule set is the one a translated rule message is compared with: a base
+    // that kept the disabled package's rule read the enabled rule's message as
+    // diverged from its packaged baseline, and the message stayed in the source
+    // language under zh-CN.
+    const DEP_PKG = 'com.example.carbon';
+    const LATER_PKG = 'com.example.later';
+    const RULE = { type: 'script', name: 'needs_title', condition: 'record.title == null' };
+    const ENABLED_SAYS = 'A task needs a title.';
+    const ZH = '任务需要标题。';
+    const rulesI18n = {
+        ...i18nService,
+        getTranslations: (locale: string) => {
+            const out: Record<string, any> = structuredClone(BUNDLE[locale]);
+            if (locale === 'zh-CN') out.objects[OBJ]._validations = { needs_title: { message: ZH } };
+            return out;
+        },
+    };
+
+    function withDisabledLater(): SchemaRegistry {
+        const reg = registry(false);
+        reg.registerObject({ name: OBJ, validations: [{ ...RULE, message: ENABLED_SAYS }] } as any, DEP_PKG, undefined, 'extend', 200);
+        reg.installPackage({ id: LATER_PKG, name: 'later', version: '1.0.0' } as any, 'code');
+        reg.registerObject({ name: OBJ, validations: [{ ...RULE, message: 'Disabled says.' }] } as any, LATER_PKG, undefined, 'extend', 300);
+        reg.disablePackage(LATER_PKG);
+        return reg;
+    }
+
+    const messagesOf = (doc: any) => doc.validations.map((r: any) => r.message);
+
+    it('the base carries the enabled rule the fold serves, and the zh-CN read translates it', async () => {
+        const reg = withDisabledLater();
+        // The premise: the fold serves the enabled extender's rule.
+        expect(messagesOf(served(reg))).toEqual([ENABLED_SAYS]);
+        expect(messagesOf(reg.getPackagedObjectBase(OBJ))).toEqual([ENABLED_SAYS]);
+        const src = { ...sources(reg, 'zh-CN'), resolveI18nService: async () => rulesI18n };
+        const out: any = await translateMetaDocument(src, 'object', served(reg));
+        expect(messagesOf(out)).toEqual([ZH]);
+    });
+});
