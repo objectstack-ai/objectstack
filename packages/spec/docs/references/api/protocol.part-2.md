@@ -785,7 +785,7 @@ Install package response
 | **title** | `string` | optional | Title / summary |
 | **agentId** | `string` | optional | Agent this conversation is bound to |
 | **userId** | `string` | optional | Owning user |
-| **messages** | `({ role: Enum<'system' \| 'user' \| 'assistant' \| 'tool'>; content?: any; parts?: any[]; turnId?: string \| null } & Record<string, any>)[]` | ✅ | Message history |
+| **messages** | `({ role: Enum<'system' \| 'user' \| 'assistant' \| 'tool'>; content?: any; parts?: any[]; turnId?: string \| null; … } & Record<string, any>)[]` | ✅ | Message history |
 | **createdAt** | `string` | ✅ | Creation timestamp (ISO 8601) |
 | **updatedAt** | `string` | ✅ | Last update timestamp (ISO 8601) |
 | **metadata** | `Record<string, any>` | optional | Conversation metadata |
