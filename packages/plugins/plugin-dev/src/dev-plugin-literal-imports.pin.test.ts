@@ -58,6 +58,9 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import ts from 'typescript';
 import { PLATFORM_PROVIDED_APP_NAMES } from '@objectstack/spec/system';
+// Static, so each package's first load is paid at collection, never inside the clocked case.
+import * as setupAppPackage from '@objectstack/setup';
+import * as accountAppPackage from '@objectstack/account';
 
 // `__dirname`, not `import.meta.url`: this package's build config compiles
 // `src/**` as CommonJS, where `import.meta` is TS1470. Vitest's evaluator
@@ -123,13 +126,13 @@ describe('#20376 — dev-plugin.ts loads its packages through literal specifiers
 // read here (the `[package, 'create…AppPlugin', () => import(…)]` tuples, by the
 // same parse as above), each package's plugin is started against a recording
 // manifest service, and the app names it registers must be that set exactly.
-// A package added to the loop has no loader below until one is added, and the
+// A package added to the loop has no import above until one is added, and the
 // registry has to follow in the same change.
 
-/** The literal loaders of every package the platform-app loop may name. */
-const APP_PACKAGE_LOADERS: Readonly<Record<string, () => Promise<Record<string, unknown>>>> = {
-  '@objectstack/setup': () => import('@objectstack/setup'),
-  '@objectstack/account': () => import('@objectstack/account'),
+/** Every package the loop may name, loaded statically above. */
+const APP_PACKAGES: Readonly<Record<string, Record<string, unknown>>> = {
+  '@objectstack/setup': setupAppPackage,
+  '@objectstack/account': accountAppPackage,
 };
 
 /** `[package, factory]` of every `['@objectstack/x', 'createXAppPlugin', …]` tuple in dev-plugin.ts. */
@@ -155,10 +158,9 @@ describe('PLATFORM_PROVIDED_APP_NAMES — equals the apps the stock boot loop re
           : undefined,
     };
     for (const [pkg, factory] of APP_LOOP_ENTRIES) {
-      const load = APP_PACKAGE_LOADERS[pkg];
-      expect(load, `${pkg} joined the platform-app loop: add its loader here and its app to PLATFORM_PROVIDED_APP_NAMES`).toBeDefined();
-      const mod = await load!();
-      const plugin = (mod[factory] as () => { start(ctx: unknown): Promise<void> })();
+      const mod = APP_PACKAGES[pkg];
+      expect(mod, `${pkg} joined the platform-app loop: add its import here and its app to PLATFORM_PROVIDED_APP_NAMES`).toBeDefined();
+      const plugin = (mod![factory] as () => { start(ctx: unknown): Promise<void> })();
       await plugin.start(ctx);
     }
     expect(registered.length, 'the recording manifest service saw no app').toBeGreaterThan(0);

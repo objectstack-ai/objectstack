@@ -26,6 +26,9 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { PLATFORM_PROVIDED_APP_NAMES } from '@objectstack/spec/system';
+// Static, so each package's first load is paid at collection, never inside the clocked case.
+import * as setupAppPackage from '@objectstack/setup';
+import * as accountAppPackage from '@objectstack/account';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FILE = resolve(HERE, 'serve.ts');
@@ -55,10 +58,10 @@ function appLoopEntries(root: ts.Node): Array<[string, string]> {
 
 const ENTRIES = appLoopEntries(SOURCE);
 
-/** The literal loaders of every package the loop may name. */
-const APP_PACKAGE_LOADERS: Readonly<Record<string, () => Promise<Record<string, unknown>>>> = {
-  '@objectstack/setup': () => import('@objectstack/setup'),
-  '@objectstack/account': () => import('@objectstack/account'),
+/** Every package the loop may name, loaded statically above. */
+const APP_PACKAGES: Readonly<Record<string, Record<string, unknown>>> = {
+  '@objectstack/setup': setupAppPackage,
+  '@objectstack/account': accountAppPackage,
 };
 
 describe('PLATFORM_PROVIDED_APP_NAMES — equals the apps `os serve`\'s stock boot loop registers', () => {
@@ -78,10 +81,9 @@ describe('PLATFORM_PROVIDED_APP_NAMES — equals the apps `os serve`\'s stock bo
           : undefined,
     };
     for (const [pkg, factory] of ENTRIES) {
-      const load = APP_PACKAGE_LOADERS[pkg];
-      expect(load, `${pkg} joined serve.ts's platform-app loop: add its loader here and its app to PLATFORM_PROVIDED_APP_NAMES`).toBeDefined();
-      const mod = await load!();
-      const plugin = (mod[factory] as () => { start(ctx: unknown): Promise<void> })();
+      const mod = APP_PACKAGES[pkg];
+      expect(mod, `${pkg} joined serve.ts's platform-app loop: add its import here and its app to PLATFORM_PROVIDED_APP_NAMES`).toBeDefined();
+      const plugin = (mod![factory] as () => { start(ctx: unknown): Promise<void> })();
       await plugin.start(ctx);
     }
     expect(registered.length, 'the recording manifest service saw no app').toBeGreaterThan(0);
