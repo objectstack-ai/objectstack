@@ -355,6 +355,13 @@ export type PairFixReading =
         readonly app?: string;
         /** The per-package pair an earlier version created that holds the namespace (ADR-0146 D3, merge question 12). */
         readonly earlierPair?: boolean;
+        /**
+         * The pair the door would ensure, where the only refusal is the base
+         * recording no version: a declared override has no `basedOn` to
+         * declare, while the pair's own `form` item declares none and moves
+         * (N14).
+         */
+        readonly pairWithoutBasedOn?: string;
     };
 
 /** The hold causes the pair door's refusal can carry. */
@@ -1411,7 +1418,8 @@ function pairFormDestination(
     if (ownPair !== undefined) return { kind: 'pair_form', base, pair: ownPair };
     if (address.kind === 'package') return { kind: 'pair_form', base, pair: address.packageId };
     const fix = input.pairFix(base);
-    if (!fix.ok) return holdOf(fix);
+    // [N14] The pair's own item declares no `basedOn`: a base that records no version holds no such move.
+    if (!fix.ok) return fix.pairWithoutBasedOn !== undefined ? { kind: 'pair_form', base, pair: fix.pairWithoutBasedOn } : holdOf(fix);
     return { kind: 'pair_form', base, pair: fix.pair };
 }
 
@@ -1480,8 +1488,18 @@ function foldOf(
     const forms = rest.filter((row) => row.holding.kind === 'form');
     let layer: StoredFormPlace | undefined;
     if (address.kind === 'base' && first.overrideOf !== undefined) layer = rest.find((row) => row.overrideOf === undefined && !folded.has(row.place))?.place;
+    // [N4] Behind a served `form` row, the first `view` row is the row the
+    // effective `view` list serves here, the `form` row being no row of that
+    // type: its withdrawal closes the form today.
+    const firstOfItsType = (row: OrderedFormRow): boolean =>
+        first.place.type === 'form' && row.place.type === 'view' && rest.find((r) => r.place.type === 'view') === row;
+    // [N16] A declared override in another pair of the base than the served
+    // one's is read today in that pair's own per-package layer.
+    const ownPairLayer = (row: OrderedFormRow): boolean =>
+        first.overrideOf !== undefined && row.overrideOf !== undefined && row.place.packageId !== first.place.packageId;
     const closesToday = behind.some((row, i) => row.withdraws !== undefined
-        && (forms[i]?.place === layer || forms[i]?.moved !== undefined || folded.get(forms[i]!.place) === true));
+        && (forms[i]?.place === layer || forms[i]?.moved !== undefined || folded.get(forms[i]!.place) === true
+            || firstOfItsType(forms[i]!) || ownPairLayer(forms[i]!)));
     // The address that closes is the kept body's: it keeps its own link and switches it off.
     return { carries: { slug: served.link, from }, newlyClosed: !closesToday };
 }
@@ -1558,7 +1576,10 @@ export function storedFormPairFix(engine: ProtocolHost['engine'], base: string):
     }
     const basedOn = registry.getPackage(base)?.manifest?.version;
     if (typeof basedOn !== 'string' || basedOn === '') {
-        return { ok: false, cause: 'app_author', refusal: `Package '${base}' records no version, so an override of it has no \`basedOn\` to declare (ADR-0146 D2).`, app: appId };
+        return {
+            ok: false, cause: 'app_author', app: appId, pairWithoutBasedOn: pair,
+            refusal: `Package '${base}' records no version, so an override of it has no \`basedOn\` to declare (ADR-0146 D2).`,
+        };
     }
     return { ok: true, pair, basedOn };
 }
