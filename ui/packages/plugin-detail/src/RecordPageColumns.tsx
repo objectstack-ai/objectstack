@@ -65,6 +65,15 @@ export interface RecordPageColumnsProps {
    */
   fullPage?: boolean;
   /**
+   * The object's `pinOverview` (`ObjectSchema.pinOverview`, ADR-0085's Note of
+   * 2026-11-27). `false`: a full page that would pin its details does not;
+   * they stay its first tab, open by default, laid out by width as on a page
+   * whose details are its only face. Absent or `true`: pinned as derived.
+   * Read only where the page would pin, so a drawer, a pane, a phone and a
+   * narrow page draw the same either way.
+   */
+  pinOverview?: boolean;
+  /**
    * The width the reader dragged the pinned left column to, from the host's
    * preference store (per person, per object), and the setter that keeps a
    * new one. Absent: 400, and a drag holds for this view only.
@@ -453,7 +462,8 @@ const DetailsWidthHandle: React.FC<{
  *
  * Pinned (objectstack#35890, figure 41; `recordPagePinsDetails` — a full page
  * with room for both columns, another tab, and no related table among the
- * fields): the details are a left column (400 px, dragged by the reader, and
+ * fields, of an object that does not declare `pinOverview: false`): the
+ * details are a left column (400 px, dragged by the reader, and
  * narrowing on their own to leave the tabs 400 — `clampDetailsWidth`), no
  * longer a tab. Beside them sit the tab row without 「详情」 and the open
  * tab, the first of the row when the address names none. The two scroll
@@ -479,6 +489,7 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
   columns,
   footer,
   fullPage = false,
+  pinOverview,
   detailsWidth,
   onDetailsWidthChange,
   onShownTabChange,
@@ -598,13 +609,17 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
   const [frameEl, setFrameEl] = React.useState<HTMLDivElement | null>(null);
   const [gridEl, setGridEl] = React.useState<HTMLDivElement | null>(null);
   const contentWidth = useContentWidth(contentEl);
-  const pinned = recordPagePinsDetails(contentWidth, columns, fullPage) && otherTabs.length > 0;
+  const roomToPin = recordPagePinsDetails(contentWidth, columns, fullPage) && otherTabs.length > 0;
+  const pinned = roomToPin && recordPagePinsDetails(contentWidth, columns, fullPage, pinOverview);
   const pinnedHeight = usePinnedHeight(pinned ? gridEl : null, frameEl);
   // objectstack#36147 — the field area is one column wherever it is drawn
   // beside other tabs or as one of them: a drawer, a phone, a narrow page and
   // the pinned left column. Only a full page whose details are its only face
-  // (no other tab, objectstack#35890 item 4) keeps laying them out by width.
-  const detailsFillPage = fullPage && otherTabs.length === 0 && resolved.hidden.length === 0;
+  // (no other tab, objectstack#35890 item 4) keeps laying them out by width,
+  // and so does a page the object keeps from pinning (`pinOverview: false`)
+  // where it would pin: its details are the first tab of a wide page.
+  const detailsFillPage =
+    fullPage && ((otherTabs.length === 0 && resolved.hidden.length === 0) || (roomToPin && !pinned));
 
   // The open tab: the address's when it names one this page has; pinned, the
   // first of the row otherwise (it is implied, never written, until the page

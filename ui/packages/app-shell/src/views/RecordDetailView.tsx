@@ -6588,6 +6588,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
                     // beside the other tabs when it has room; a drawer or pane
                     // keeps them as its first tab.
                     fullPage={!embedded}
+                    // ADR-0085 (Note of 2026-11-27) — the object's one
+                    // declared layout switch: `false` keeps that page unpinned.
+                    pinOverview={(objectDef as { pinOverview?: boolean } | undefined)?.pinOverview}
                     detailsWidth={detailsWidth}
                     onDetailsWidthChange={setDetailsWidth}
                     onShownTabChange={setShownRecordTab}

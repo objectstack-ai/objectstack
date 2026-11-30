@@ -4930,6 +4930,25 @@ const ObjectSchemaBase = strictObject(
    */
   relatedLists: z.array(RelatedListEntrySchema).optional().describe('The record page\'s tabs beside the overview, in order. Absent: every related list shows (owned master_detail children, then lookup children), then attachments, approvals and the activity stream, as before. Declared: only the lists named here show, in this order; leaving one out hides its tab. A child list another package brings is not hidden by it: that package places the list with its object extension\'s place entry (an { list, after | before } entry), and an unplaced one shows at the end of the tabs, before approvals and the activity stream; this object may also name it, which a build accepts only when that package is in the stack, and then its own position wins. Each entry is a child object name (e.g. "task"), object.field when that child has more than one relationship to this object (e.g. "event.related_to"), or a built-in tab: "sys_attachment" (attachments, still only when enable.files is on; not shown when unlisted), "sys_approval_request" (approvals, still only when the record has requests; when unlisted it follows the listed tabs), "sys_activity" (the activity stream of activities, discussion and changes; when unlisted it comes last). An entry may instead be { list, label?, columns? } to give that list its own title and child-field columns (wins over the child FK\'s relatedListTitle / relatedListColumns, used wherever the list is drawn); a built-in tab is written only as its bare name. relatedList: false on the FK still hides a list; body tables placed by fieldGroups are not hidden by this list. A name whose child is in the stack but has no inbound lookup / master_detail field to this object is refused everywhere; one whose child exists nowhere is refused by os validate / os build (which leave a sys_ / cloud_ / ai_ name to the runtime) and by a metadata write that names no package; a write into a package stores it and the record page places nothing for it. A columns name that resolves to no field of the child (a dotted name is walked through the child\'s relationships, as relatedListColumns is) is refused.'),
   /**
+   * [ADR-0085, Note of 2026-11-27, a ruled exception] Whether the desktop
+   * full standard record page pins the overview (the 概览 tab: the record's
+   * own fields) to a left column beside its other tabs.
+   *
+   * Absent or `true`: the pin is derived, exactly as before this key existed
+   * (`recordPagePinsDetails` in `@object-ui/plugin-detail`): a full page
+   * wide enough for both columns, with another tab to put beside the
+   * overview and no related table placed among the fields, pins. `false`: that page never
+   * pins; the overview is its first tab, open by default, and its fields lay
+   * out in up to three columns, as on a page whose overview is its only tab.
+   *
+   * Read by the desktop full standard (synthesized) record page alone. The
+   * side preview and a phone never pin, so they draw the same with or
+   * without it; print pages and authored `kind: 'full' | 'html' | 'react'`
+   * pages do not read it. Not an object-extension key: on an installed
+   * object it is the base package's to write.
+   */
+  pinOverview: z.boolean().optional().describe('Whether the desktop full standard record page pins the overview (the record\'s own fields) to a left column beside its other tabs. Absent or true: derived as before (a full page wide enough for both columns, with another tab and no related table among the fields, pins). false: that page never pins; the overview is its first tab, open by default, and its fields lay out in up to three columns. Read by the desktop full standard record page alone: the side preview and a phone never pin, and print pages and authored kind: full | html | react pages do not read it. Not accepted on an object extension.'),
+  /**
    * [ADR-0085] Semantic role: the field that represents the record's LINEAR
    * lifecycle (an ordered pipeline / stage progression). A string names the
    * field; `false` declares the object's status-like field NON-linear (an
@@ -7092,6 +7111,13 @@ export const ObjectExtensionSchema = lazySchema(() => strictObject({
     // and its judge, at publish, `os validate` / `os build` and install).
     // A membership key belongs to the package that owns the roster object, so a
     // key cannot reach into another package's object (the ruled refusal 10).
+    // [ADR-0085, Note of 2026-11-27] The record-page layout switch is the
+    // object's own: no extension slot carries it, the paired `.custom`
+    // package's included (it is not in `CUSTOM_ARRANGEMENT_KEYS`).
+    pinOverview:
+      '`pinOverview` cannot be contributed through an object extension: whether the record page pins ' +
+      'the overview is declared on the object itself (`ObjectSchema.pinOverview`) by the package that ' +
+      'defines it.',
     membershipKeys:
       '`membershipKeys` cannot be contributed through an object extension: a membership key is ' +
       'declared by the package that owns the roster object whose rows define it. Declare the key on ' +
