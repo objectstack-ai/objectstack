@@ -168,8 +168,8 @@ export interface GroupFlowsOptions {
   noObjectLabel: string;
   /**
    * The objects in the order the app's navigation lists them
-   * (`navigationObjectOrder`); the groups follow it. Empty when the scope has
-   * no app (the package-less scope, a package without one): every group is
+   * (`navigationObjectOrder`); the groups follow it. Empty when the package
+   * has no app: every group is
    * then an unlisted one. Required, so no caller orders the rail by the
    * labels' alphabet by leaving it out (objectui#12612).
    */

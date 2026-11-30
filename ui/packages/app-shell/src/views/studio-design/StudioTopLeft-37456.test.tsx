@@ -23,6 +23,12 @@
  *  7. A page with no title row still offers the panel control; a page with
  *     one draws it there and nowhere else.
  *
+ * objectstack#38150 — the package-less scope (`~org`) is retired, and the
+ * Changes row this column drew for it alone went with it: no scope of Studio
+ * draws a Changes row here. A package's pending drafts are on 概览's Pending
+ * tab; the drafts of no package publish from Home's Publish all and from each
+ * item's own page.
+ *
  * The provider, the sidebar primitive and the popover are real; the package
  * list and the served apps are doubled.
  */
@@ -88,7 +94,6 @@ function clearCookies() {
 }
 
 interface Opts {
-  scopePending?: { count: number; onOpen: () => void } | null;
   packageId?: string | null;
   readOnly?: boolean;
   canCreate?: boolean;
@@ -105,7 +110,6 @@ function renderTopLeft(opts: Opts = {}) {
       <StudioMenuProvider>
         <StudioTopLeft
           packageId={packageId}
-          scope={packageId === null ? 'org' : undefined}
           openEntry={null}
           readOnly={opts.readOnly ?? false}
           canCreate={opts.canCreate ?? false}
@@ -114,7 +118,6 @@ function renderTopLeft(opts: Opts = {}) {
           beforeNavigate={beforeNavigate}
           navigate={navigate}
           packagePath={(id) => `/studio/${id}`}
-          scopePending={opts.scopePending ?? null}
         />
       </StudioMenuProvider>
     </MemoryRouter>,
@@ -234,9 +237,12 @@ describe('Studio top left — the package switcher (objectstack#37456)', () => {
     expect(within(menu).queryByTestId('studio-pkg-switcher-new')).toBeNull();
   });
 
-  it('names the scope in the package-less scope', () => {
+  // objectstack#38150 — rewritten on purpose: with no package open the row names the cross-package
+  // leg, the one scope left that names none. It read "Organization metadata", the retired
+  // package-less scope's name.
+  it('names the leg where no package is open', () => {
     renderTopLeft({ packageId: null });
-    expect(screen.getByTestId('studio-pkg-switcher-name')).toHaveTextContent(/^Organization metadata$/);
+    expect(screen.getByTestId('studio-pkg-switcher-name').textContent).toBe(t('engine.studio.menu.environment', 'en'));
     expect(screen.getByTestId('studio-pkg-switcher')).not.toHaveAttribute('data-package');
   });
 });
@@ -254,24 +260,18 @@ describe('Studio top left — the collapsed rail (objectstack#37456)', () => {
   });
 });
 
-describe('Studio top left — the package-less scope keeps its Changes (objectstack#37456)', () => {
-  it('~org with drafts pending: a Changes row with the count under the package row, which opens the sheet', () => {
-    const onOpen = vi.fn();
-    renderTopLeft({ packageId: null, scopePending: { count: 2, onOpen } });
+describe('Studio top left — no scope draws a Changes row (objectstack#38150)', () => {
+  // The row was the retired package-less scope's one door to its changes sheet (objectstack#37456).
+  it.each([[SALES], [null]])('package %s: no Changes row, expanded or as a rail', (packageId) => {
+    renderTopLeft({ packageId });
     const top = screen.getByTestId('studio-top-left');
-    const changes = within(top).getByRole('button', { name: /^Changes · 2$/ });
-    expect(changes).toHaveAttribute('data-testid', 'studio-scope-changes');
-    expect(within(top).getByTestId('studio-package-row').compareDocumentPosition(changes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    fireEvent.click(changes);
-    expect(onOpen).toHaveBeenCalledTimes(1);
-    // The rail keeps it, as an icon that still names the count.
-    fireEvent.click(screen.getByTestId('studio-menu-toggle'));
-    expect(within(screen.getByTestId('studio-rail-head')).getByRole('button', { name: /^Changes · 2$/ })).toBeInTheDocument();
-  });
-
-  it('CONTROL: none passed (a package, or nothing pending): no Changes row', () => {
-    renderTopLeft({ packageId: null });
+    expect(within(top).getByTestId('studio-package-row')).toBeInTheDocument();
     expect(screen.queryByTestId('studio-scope-changes')).toBeNull();
+    expect(screen.queryByTestId('studio-changes-count')).toBeNull();
+    expect(within(top).queryByRole('button', { name: /^Changes/ })).toBeNull();
+    fireEvent.click(screen.getByTestId('studio-menu-toggle'));
+    expect(screen.queryByTestId('studio-scope-changes')).toBeNull();
+    expect(within(screen.getByTestId('studio-rail-head')).queryByRole('button', { name: /^Changes/ })).toBeNull();
   });
 });
 
@@ -344,7 +344,7 @@ describe('Studio top left — the read-only reason is announced (objectstack#376
     expect(trigger).not.toHaveAccessibleDescription(t('engine.studio.pkg.readonlyHint', 'en'));
   });
 
-  it('CONTROL: the package-less scope is not a read-only package: no lock, no description', () => {
+  it('CONTROL: the cross-package leg is not a read-only package: no lock, no description', () => {
     renderTopLeft({ packageId: null, readOnly: true });
     expect(screen.queryByTestId('studio-pkg-readonly')).toBeNull();
     expect(screen.getByTestId('studio-pkg-switcher')).not.toHaveAttribute('aria-describedby');

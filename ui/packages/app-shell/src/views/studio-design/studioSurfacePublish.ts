@@ -4,8 +4,8 @@
  * The design surface's publish, moved out of `StudioDesignSurface.tsx`
  * unchanged by objectstack#37553 (a move-only split): the one publish every
  * door runs (概览's Pending tab, the review sheet), on a package's drafts
- * through the batch door or, in the package-less scope, flow by flow, and the
- * toast that says what went live, what was refused and what the backfill wrote.
+ * through the batch door, and the toast that says what went live, what was
+ * refused and what the backfill wrote.
  */
 
 import * as React from 'react';
@@ -19,11 +19,10 @@ import {
   extractDraftBody,
   formatMetadataError,
 } from '@object-ui/data-objectstack';
-import type { MetadataClient, MetadataError } from '@object-ui/data-objectstack';
+import type { MetadataClient } from '@object-ui/data-objectstack';
 import { canonicalMetaUrlType } from '@objectstack/spec/shared';
-import { resolveI18nLabel } from '@objectstack/spec/ui';
 import { toast } from 'sonner';
-import { fetchPendingDrafts, type UsePendingDraftsResult } from '../../preview/usePendingDrafts.js';
+import type { UsePendingDraftsResult } from '../../preview/usePendingDrafts.js';
 import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
 import type { DraftPublishOptions } from '../../preview/DraftChangesPanel.js';
 import { readEnvelopeFailureText } from '../../utils/apiErrorEnvelope.js';
@@ -36,7 +35,6 @@ import {
   type StudioRefusal,
 } from './metadataError.js';
 import type { StudioSaveCoordinator } from './studioSaveBar.js';
-import { isOrgScopeDraft } from './studioScope.js';
 import { NO_PUBLISH_REFUSALS, publishRefusalKey } from './studioSurfaceDrafts.js';
 
 /** The batch door's `backfillApplied` receipt, by reference to what the client returns (objectui#12929). */
@@ -96,9 +94,13 @@ export function useStudioPublishAction({
   const openAccessRef = React.useRef<() => void>(() => {});
 
   // `options` is the review sheet's (objectui#12929): its checked backfill
-  // choices, or nothing. Only the package batch door below carries it; the
-  // sheet offers no choice in the package-less scope.
+  // choices, or nothing.
   const doPublish = React.useCallback(async (options?: DraftPublishOptions) => {
+    // The publish is a package's: its two doors (概览's Pending tab, the review
+    // sheet) are drawn for a package only. A draft bound to no package is
+    // published on its item page, or with Home's Publish all
+    // (`usePublishAllDrafts`), never from here.
+    if (packageId === null) return;
     if (heldEdit !== null) {
       toast.error(tFormat('engine.studio.held.publish', locale, { clause: heldEdit }));
       return;
@@ -138,60 +140,6 @@ export function useStudioPublishAction({
       );
     };
     try {
-      if (packageId === null) {
-        // objectui#11553 — the package-less scope has no package to publish
-        // as a batch: `POST /packages/:id/publish-drafts` cannot reach a draft
-        // bound to none. Each package-less flow draft is promoted BY REFERENCE
-        // instead, through the single-item door the client documents for
-        // exactly that case (`publishDraft`), as Home's publish-all does for
-        // its package-less drafts. Read fresh, never from the header's count,
-        // and narrowed to what this scope reviewed: package-less flows.
-        const pending = (await fetchPendingDrafts(null)).filter(isOrgScopeDraft);
-        const failed: PublishFailure[] = [];
-        for (const d of pending) {
-          try {
-            await shellClient.publishDraft('flow', d.name);
-          } catch (e) {
-            failed.push({
-              type: 'flow',
-              name: d.name,
-              error: formatMetadataError(e),
-              issues: (e as Partial<MetadataError> | null)?.issues,
-            });
-          }
-        }
-        if (failed.length > 0) {
-          // Not all-or-nothing: the drafts that went live stay live, and the
-          // ones that did not keep their reason on their entries.
-          await keepRefusals(failed);
-        } else if (pending.length === 0) {
-          // objectui#11807 — nothing was pending by the time this read ran, so
-          // nothing went live: said as such, never as a success.
-          toast.info(t('engine.studio.publishNoneTitle', locale));
-          setChangesOpen(false);
-        } else {
-          // objectui#11807 — how many went live: every draft read above, as
-          // none failed.
-          // The toast names what went live: one flow in its title, several
-          // by count with their names in the description.
-          setPublishRefusals(NO_PUBLISH_REFUSALS);
-          const names = pending.map((d) => resolveI18nLabel(d.label, locale)?.trim() || d.name);
-          if (names.length === 1) {
-            toast.success(tFormat('engine.studio.publishedAllFlowsOne', locale, { label: names[0] }));
-          } else {
-            toast.success(tFormat('engine.studio.publishedAllFlows', locale, { count: names.length }), {
-              description: names.join(', '),
-            });
-          }
-          setChangesOpen(false);
-        }
-        setPublishNonce((n) => n + 1);
-        emitMetadataRefresh();
-        // The tail below the `finally` is the package path's; this one
-        // re-reads the count itself before leaving.
-        await refreshPending();
-        return;
-      }
       // objectui#10039 — through `MetadataClient`, not a bare `fetch`. The
       // route answers the runtime authoring gate's per-draft advisories on
       // each `published[]` element (objectstack#9343), and the client is the

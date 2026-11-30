@@ -11,7 +11,7 @@
  *     of the open package's published apps, or when its menu opens this item;
  *  2. otherwise the package's first published app;
  *  3. none: the package has no published app, or the item is in no package
- *     (the package-less scope and the cross-package leg). The item then opens
+ *     (the cross-package leg). The item then opens
  *     the generic item page (decision 3).
  *
  * An item of a customization pair (`<base>.custom`) with no published app of

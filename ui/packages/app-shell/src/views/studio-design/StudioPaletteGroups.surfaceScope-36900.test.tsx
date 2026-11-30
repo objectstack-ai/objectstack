@@ -259,7 +259,7 @@ describe("on a package, the palette lists the left menu and the package's items 
       'studio-entry type:hook',
       'studio-entry type:dashboard',
       'studio-entry type:flow',
-      'studio-entry orgFlows',
+      // objectstack#38150 — the organization's flows left the menu with their scope, so no entry here.
       // objectstack#37920 — the menu draws no datasource row, so neither does the palette.
       'studio-entry diagnostics',
       'studio-entry type:permission',
@@ -326,7 +326,6 @@ describe("on a package, the palette lists the left menu and the package's items 
 
   it('opens a menu entry where the menu entry goes, and the palette closes', async () => {
     expect(await openedBy('studio-entry type:hook')).toBe('/studio/com.acme.crm/metadata/hook?package=com.acme.crm');
-    expect(await openedBy('studio-entry orgFlows')).toBe('/studio/~org/metadata/flow?source=runtime');
     expect(await openedBy('studio-entry owd')).toBe('/studio/com.acme.crm/owd');
     expect(await openedBy('studio-entry diagnostics')).toBe('/studio/com.acme.crm/metadata/_diagnostics');
 
@@ -359,7 +358,7 @@ describe("on a package, the palette lists the left menu and the package's items 
     expect(values('studio-item ')).toEqual([`studio-item hook ${PAIR} on_lead_created`]);
 
     type(group('automation'));
-    expect(values('studio-entry ')).toEqual(['studio-entry type:flow', 'studio-entry orgFlows']);
+    expect(values('studio-entry ')).toEqual(['studio-entry type:flow']);
     expect(headings()).toEqual([group('automation')]);
   });
 
@@ -419,8 +418,8 @@ describe('on the cross-package leg, the menu joins every package\'s objects and 
     const { cacheReads } = mount('~all', { at: '/studio/~all/metadata/permission/admin?scope=environment&palette=1', packageScope: false });
     await waitFor(() => expect(values('studio-object ').length).toBeGreaterThan(0));
 
+    // objectstack#38150 — no entry for the retired package-less scope: the environment catalog's types alone.
     expect(values('studio-entry ')).toEqual([
-      'studio-entry orgFlows',
       'studio-entry type:permission',
       'studio-entry type:position',
     ]);

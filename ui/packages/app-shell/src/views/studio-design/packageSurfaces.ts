@@ -106,7 +106,7 @@ export async function loadPackageSurfaces(
 }
 
 /**
- * The rail entries for one metadata type in the PACKAGE-LESS scope
+ * The entries of one metadata type that belong to NO package
  * (objectui#11553): the published items that belong to no package, unioned
  * with the pending drafts that belong to no package, by the same merge.
  *

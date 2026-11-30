@@ -184,10 +184,11 @@ export interface SearchKnowledgeRefusedSource {
 /** A `search_knowledge` answer. */
 export interface SearchKnowledgeOutput {
   /**
-   * The hits, most relevant first, at most `topK`: passages, or one per
-   * record under `granularity: 'record'` (one per parent record, for a source
-   * that declares `documentBy`, its document unit), or one per group under
-   * `groupBy`.
+   * The hits, most relevant first (a source that declares `affinity` orders
+   * its own hits for the asker among the places they hold), at most `topK`:
+   * passages, or one per record under `granularity: 'record'` (one per parent
+   * record, for a source that declares `documentBy`, its document unit), or
+   * one per group under `groupBy`.
    * No count of what the permission re-check or the scope removed, and
    * nothing derived from one (ADR-0161 K9, rule 6).
    */

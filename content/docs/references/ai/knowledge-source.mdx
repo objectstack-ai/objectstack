@@ -23,12 +23,46 @@ See `content/docs/protocol/knowledge.mdx` for the design.
 ## TypeScript Usage
 
 ```typescript
-import { KnowledgeRefreshPolicySchema, KnowledgeSourceSchema, KnowledgeSplitSchema, KnowledgeSplitStrategySchema, ObjectKnowledgeSourceSchema } from '@objectstack/spec/ai';
-import type { KnowledgeRefreshPolicy, KnowledgeSource, KnowledgeSplit, KnowledgeSplitStrategy, ObjectKnowledgeSource } from '@objectstack/spec/ai';
+import { KnowledgeAffinityCallerSchema, KnowledgeAffinityEntrySchema, KnowledgeAffinityModeSchema, KnowledgeRefreshPolicySchema, KnowledgeSourceSchema, KnowledgeSplitSchema, KnowledgeSplitStrategySchema, ObjectKnowledgeSourceSchema } from '@objectstack/spec/ai';
+import type { KnowledgeAffinityCaller, KnowledgeAffinityEntry, KnowledgeAffinityMode, KnowledgeRefreshPolicy, KnowledgeSource, KnowledgeSplit, KnowledgeSplitStrategy, ObjectKnowledgeSource } from '@objectstack/spec/ai';
 
 // Validate data
-const result = KnowledgeRefreshPolicySchema.parse(data);
+const result = KnowledgeAffinityCallerSchema.parse(data);
 ```
+
+---
+
+## KnowledgeAffinityCaller
+
+### Allowed Values
+
+* `user`
+* `business_unit`
+
+
+---
+
+## KnowledgeAffinityEntry
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **field** | `string` | ✅ | A field listed in metadataFields, compared with the caller fact |
+| **caller** | `Enum<'user' \| 'business_unit'>` | ✅ | The caller fact compared: user or business_unit |
+| **mode** | `Enum<'boost' \| 'nearest'>` | ✅ | boost lifts a match by places; nearest puts the caller's own unit first, then its parents |
+| **places** | `integer` | optional | boost only: how many non-matching hits a match may pass, 1 to 20 |
+
+
+---
+
+## KnowledgeAffinityMode
+
+### Allowed Values
+
+* `boost`
+* `nearest`
+
 
 ---
 
@@ -81,6 +115,7 @@ const result = KnowledgeRefreshPolicySchema.parse(data);
 | **documentBy** | `string` | optional | Field linking each record to its parent document (a lookup or master_detail listed in metadataFields); record-level search answers one hit per parent |
 | **where** | `Record<string, any>` | optional |  |
 | **split** | `{ strategy: Enum<'whole' \| 'recursive' \| 'markdown'>; maxChars?: integer; minChars?: integer }` | optional | How the service cuts this object's documents into passages; omitted means recursive |
+| **affinity** | `{ field: string; caller: Enum<'user' \| 'business_unit'>; mode: Enum<'boost' \| 'nearest'>; places?: integer }[]` | optional | How this source's hits are ordered for the caller: boost (by places) or nearest (own business unit first), by position, never by score |
 
 ### Nested Shape: `KnowledgeSource.refresh`
 
@@ -130,6 +165,7 @@ const result = KnowledgeRefreshPolicySchema.parse(data);
 | **documentBy** | `string` | optional | Field linking each record to its parent document (a lookup or master_detail listed in metadataFields); record-level search answers one hit per parent |
 | **where** | `Record<string, any>` | optional |  |
 | **split** | `{ strategy: Enum<'whole' \| 'recursive' \| 'markdown'>; maxChars?: integer; minChars?: integer }` | optional | How the service cuts this object's documents into passages; omitted means recursive |
+| **affinity** | `{ field: string; caller: Enum<'user' \| 'business_unit'>; mode: Enum<'boost' \| 'nearest'>; places?: integer }[]` | optional | How this source's hits are ordered for the caller: boost (by places) or nearest (own business unit first), by position, never by score |
 
 ### Nested Shape: `ObjectKnowledgeSource.split`
 
@@ -138,6 +174,15 @@ const result = KnowledgeRefreshPolicySchema.parse(data);
 | **strategy** | `Enum<'whole' \| 'recursive' \| 'markdown'>` | ✅ | Split strategy: whole, recursive or markdown |
 | **maxChars** | `integer` | optional | Longest passage in characters; wins over the settings default, the embedder limit can lower it |
 | **minChars** | `integer` | optional | Adjacent pieces shorter than this are merged up to it (default 200); under markdown, only in a section that does not fit, since a section that fits is one passage; a value above the effective maxChars reads as maxChars |
+
+### Nested Shape: `ObjectKnowledgeSource.affinity[number]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **field** | `string` | ✅ | A field listed in metadataFields, compared with the caller fact |
+| **caller** | `Enum<'user' \| 'business_unit'>` | ✅ | The caller fact compared: user or business_unit |
+| **mode** | `Enum<'boost' \| 'nearest'>` | ✅ | boost lifts a match by places; nearest puts the caller's own unit first, then its parents |
+| **places** | `integer` | optional | boost only: how many non-matching hits a match may pass, 1 to 20 |
 
 
 ---
