@@ -1012,7 +1012,9 @@ describe('[ADR-0161 K8, note on item 12] a runtime-composed knowledge service is
       // The engine's own write (a package install, a seed) is admitted, and nothing calls the store.
       expect(await admit(knowledge, SYSTEM)).toEqual({ admitted: true });
       // A save with no identity is refused for the held state first: it names the deployment, not the caller.
-      expect((await admit(knowledge, undefined)).message).toContain(HELD);
+      // `null`, not `undefined`: `admit`'s default parameter would read `undefined` as the author's identity.
+      expect(await admit(knowledge, null)).toMatchObject({ admitted: false, status: 503, code: 'SERVICE_UNAVAILABLE' });
+      expect((await admit(knowledge, null)).message).toContain(HELD);
       expect(calls).toEqual([]);
     });
 

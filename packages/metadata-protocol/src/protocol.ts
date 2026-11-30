@@ -7808,6 +7808,8 @@ export class ObjectStackProtocolImplementation implements
         // [#25467 cut 5] The body moved to `protocol-lock-version-gates.ts` (see `LockVersionGateHost`).
         const host: ThisParameterType<typeof packagelessReadAddress> = {
             packagelessAddress: (...a) => this.packagelessAddress(...a),
+            readItemActiveRows: (...a) => this.readItemActiveRows(...a),
+            rethrowUnlessMetadataStoreUnprovisioned: (...a) => this.rethrowUnlessMetadataStoreUnprovisioned(...a),
             shippedArtifactsOf: (...a) => this.shippedArtifactsOf(...a),
         };
         return packagelessReadAddress.call(host, type, name, member);
