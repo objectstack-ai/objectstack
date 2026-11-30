@@ -13,7 +13,8 @@ import type { SemanticMigration } from '../../types.js';
 // served the holder registered last. No key is added, removed or re-shaped
 // and no stored row changes shape, so no tombstone and no D2 conversion. No
 // relevance question: the move turns on which installed packages hold a name,
-// which no question over one stack can name.
+// which no question over one stack can name. The known envelope deviation the
+// acceptance names is carried by #38659 (the printed guidance names no tracker).
 export const entry: SemanticMigration = {
   id: 'doc-bare-read-environment-entry-first',
   surface:
@@ -42,7 +43,7 @@ export const entry: SemanticMigration = {
     + 'read that names no package answers the environment\'s entry, and GET /api/v1/meta/doc/NAME?package=PACKAGE '
     + 'answers that package\'s doc. For every doc name two or more enabled packages hold with no such entry: every '
     + 'read that names no package, the in-process layered read included, answers 409 RESOURCE_CONFLICT naming each '
-    + 'holder, and each read naming a holder answers its own doc. Known deviation, tracked in #38659: the plain read '
+    + 'holder, and each read naming a holder answers its own doc. Known deviation, carried by a follow-up card: the plain read '
     + 'naming no package serves the environment\'s entry under a holder\'s envelope (`_packageId` that holder, '
     + '`_provenance` `package`), as it already did beside two or more holders; the content served is the entry\'s.',
 };
