@@ -247,6 +247,12 @@ export type StoredFormAddressPlan =
         readonly newlyClosed: boolean;
         /** Drafts of the served row, left behind as stored when it moves. */
         readonly draftsLeftBehind?: readonly StoredFormDraft[];
+        /**
+         * The form rows behind the served row that hold the upgrade where they
+         * are served: a held row is folded into no other row (ADR-0159 D7), so
+         * each is listed here and not in `behind`, and takes no part in the fold.
+         */
+        readonly heldApart?: readonly StoredFormRowRef[];
     })
     | (StoredFormAddressPlanBase & {
         readonly outcome: 'remove';
@@ -264,7 +270,11 @@ export type StoredFormAddressPlan =
     | (StoredFormAddressPlanBase & {
         readonly outcome: 'hold';
         readonly cause: StoredFormHoldCause;
-        /** The ensure door's own refusal, repeated. */
+        /**
+         * Why the row holds: the ensure door's own refusal, repeated; or, for a
+         * hold the planner gives, the slot it would claim with another plan or
+         * the addresses that serve it and what each would do with it.
+         */
         readonly refusal: string;
         /** The action for the cause. */
         readonly action: string;
@@ -277,7 +287,7 @@ export type StoredFormAddressPlan =
 /** A row that holds the upgrade: the precheck's one entry shape. */
 export interface StoredFormHold {
     readonly row: StoredFormRowRef;
-    /** The base whose pair the move needs; absent for an unreadable body. */
+    /** The base whose pair the move needs; absent for an unreadable body and for a hold the planner gives (a contested slot, a row served apart). */
     readonly base?: string;
     readonly cause: StoredFormHoldCause;
     readonly refusal: string;
@@ -624,8 +634,13 @@ export function storedFormHoldAction(
     cause: StoredFormHoldCause,
     detail: {
         base?: string; pair?: string; app?: string; earlierPair?: boolean; contested?: 'two_addresses' | 'slot';
-        /** A row served at addresses of more than one App: the Apps that can be read, and whether some address's App cannot. */
-        apps?: { named: readonly string[]; unreadable: boolean };
+        /**
+         * Where a held row is served, when that is not packages of one App that
+         * can be read: the Apps that can be read, the bases whose App cannot be,
+         * the packages this environment writes, and whether the environment's
+         * own address is among them.
+         */
+        apps?: StoredFormServedApps;
     } = {},
 ): string {
     switch (cause) {
@@ -640,22 +655,20 @@ export function storedFormHoldAction(
             return `Remove the cause the refusal names on this release, then run the upgrade command again: the row then moves`
                 + `${detail.pair !== undefined ? ` into '${detail.pair}'` : ' into the base\'s paired customization package'} with its body as written.`;
         case 'app_author':
+            // The slot case and a row served apart: no exit was measured, so the
+            // action promises none (step 4 of #38661; ruling 7250982640's precedent).
             if (detail.contested !== undefined && detail.apps !== undefined) {
-                const { named, unreadable } = detail.apps;
-                const which = [
-                    ...(named.length > 0 ? [`${named.length > 1 ? 'the Apps' : 'the App'} ${named.map((a) => `'${a}'`).join(' and ')}`] : []),
-                    ...(unreadable ? ['the App of each package named above whose App cannot be read'] : []),
-                ].join(', and ');
-                return `This row is served at packages of more than one App. Only their authors (${which}) can remove this cause. The deployment stays on`
-                    + ' the release it is running until one of them ships a version that leaves every address treating the row alike; every address'
-                    + ' keeps answering as it does today meanwhile.';
+                return `This row is served at ${servedAppsWords(detail.apps)}, so no one App's author can remove this cause alone.`
+                    + ` ${NO_MEASURED_EXIT}`;
             }
-            if (detail.contested !== undefined) {
+            if (detail.contested === 'slot') {
+                return `The cause is in the App${detail.app !== undefined ? ` '${detail.app}'` : ''}, its author's to remove. ${NO_MEASURED_EXIT}`;
+            }
+            if (detail.contested === 'two_addresses') {
+                // Measured (step 8 of #38661): a row read at two packages of one App is read at one once only one of them ships the form.
                 return `Only the author of the App${detail.app !== undefined ? ` '${detail.app}'` : ''} can remove this cause. The deployment stays on`
-                    + ' the release it is running until the App ships a version without it; every address keeps answering as it does today meanwhile.'
-                    + (detail.contested === 'two_addresses'
-                        ? ' Once one package of the App ships the form, the row is read at that address alone and takes what that address gives it.'
-                        : '');
+                    + ' the release it is running until the App ships the form from one of these packages only: the row is then read at that'
+                    + ' address alone and takes what that address gives it. Every address keeps answering as it does today meanwhile.';
             }
             return `Only the author of the App${detail.app !== undefined ? ` '${detail.app}'` : ''} can remove this cause. The deployment stays on`
                 + ' the release it is running until the App ships a version without it; the row keeps closing what it closes today meanwhile.';
@@ -668,6 +681,28 @@ export function storedFormHoldAction(
     }
 }
 
+/** The sentence of an action whose cause has no measured exit. */
+const NO_MEASURED_EXIT = 'No action on this release clears it, and no exit from it was measured. The deployment stays on the release it is'
+    + ' running, and every address keeps answering as it does today meanwhile.';
+
+/** Where a held row is served, when that is not packages of one App that can be read. */
+export interface StoredFormServedApps {
+    readonly named: readonly string[];
+    readonly unreadable: readonly string[];
+    readonly writable: readonly string[];
+    readonly environment: boolean;
+}
+
+function servedAppsWords(apps: StoredFormServedApps): string {
+    const quoted = (ids: readonly string[]): string => ids.map((id) => `'${id}'`).join(' and ');
+    return [
+        ...(apps.named.length > 0 ? [`packages of ${apps.named.length > 1 ? 'the Apps' : 'the App'} ${quoted(apps.named)}`] : []),
+        ...(apps.unreadable.length > 0 ? [`${quoted(apps.unreadable)}, whose App cannot be read`] : []),
+        ...(apps.writable.length > 0 ? [`${quoted(apps.writable)}, which this environment writes`] : []),
+        ...(apps.environment ? ['the environment'] : []),
+    ].join(', and ');
+}
+
 /** A row as a refusal names it. */
 function rowWords(row: StoredFormRowRef): string {
     return `${row.type} row '${row.name}'${row.packageId !== undefined ? ` bound to '${row.packageId}'` : ' bound to no package'}`;
@@ -678,13 +713,12 @@ function addressWords(address: StoredFormAddress): string {
     return address.kind === 'environment' ? 'the environment' : `'${address.packageId}'`;
 }
 
-/** The App an address is of, where its pair id can be read; `undefined` for the environment or a base whose App cannot be read. */
+/** The App a base is of, where its pair id can be read; `undefined` for a base whose App cannot be read. */
 function appAt(
-    address: StoredFormAddress,
+    address: StoredFormAddress & { kind: 'base' },
     pairFix: StoredFormPlanInput['pairFix'],
     installed: InstalledManifestLookup,
 ): string | undefined {
-    if (address.kind !== 'base') return undefined;
     const fix = pairFix(address.packageId);
     // A base whose pair the ensure door refuses still has the App's pair id
     // where its App can be read: the address is then of that App all the same.
@@ -692,18 +726,19 @@ function appAt(
     return pair === undefined ? undefined : customizationBasePackageId(pair) ?? undefined;
 }
 
-/** Turns a plan into the App author's hold, with the refusal and action given. */
+/** Turns a plan into a hold, with the refusal and action given (the App author's cause unless another is given). */
 function holdPlan(
     plans: { plan: StoredFormAddressPlan; rows: readonly OrderedFormRow[] }[],
     index: number,
     refusal: string,
     action: string,
+    cause: StoredFormHoldCause = 'app_author',
 ): void {
     const { plan, rows } = plans[index]!;
     plans[index] = {
         plan: {
             form: plan.form, address: plan.address, served: plan.served, behind: plan.behind, untouched: plan.untouched, alsoReadAt: plan.alsoReadAt,
-            outcome: 'hold', cause: 'app_author', refusal, action,
+            outcome: 'hold', cause, refusal, action,
         },
         rows,
     };
@@ -732,10 +767,16 @@ function holdContestedPairSlots(
     plans: { plan: StoredFormAddressPlan; rows: readonly OrderedFormRow[] }[],
     holds: StoredFormHold[],
 ): void {
-    const slotOf = (plan: StoredFormAddressPlan): string | undefined =>
-        (plan.outcome === 'keep' || plan.outcome === 'move') && (plan.destination.kind === 'pair_override' || plan.destination.kind === 'pair_form')
-            ? plan.destination.pair
-            : undefined;
+    // A slot is a pair's one row of the name: a declared override or the pair's
+    // own `form` item, and the pair's own row read at the pair's own address
+    // (a writable package's `form` row, declaring no `overrides`) as well.
+    const slotOf = (plan: StoredFormAddressPlan): string | undefined => {
+        if (plan.outcome !== 'keep' && plan.outcome !== 'move') return undefined;
+        const { destination } = plan;
+        if (destination.kind === 'pair_override' || destination.kind === 'pair_form') return destination.pair;
+        if (destination.kind === 'package_form' && customizationBasePackageId(destination.packageId) !== null) return destination.packageId;
+        return undefined;
+    };
     const bySlot = new Map<string, number[]>();
     plans.forEach(({ plan }, index) => {
         const slot = slotOf(plan);
@@ -756,8 +797,8 @@ function holdContestedPairSlots(
             const others = [...held].filter(([other]) => other !== place).map(([, entry]) => entry.row);
             const refusal = (at.length > 1
                 ? `The read serves ${rowWords(row)} at ${at.map(addressWords).join(' and ')}, and a move into '${pair}' under the name '${name}' is planned for it at more than one of them.`
-                : `${rowWords(row)} would move into '${pair}' under the name '${name}'.`)
-                + (others.length > 0 ? ` So would ${others.map(rowWords).join(' and ')}.` : '')
+                : `${rowWords(row)} ${plans[served[0]!]!.plan.outcome === 'keep' ? 'already stands in' : 'would move into'} '${pair}' under the name '${name}'.`)
+                + (others.length > 0 ? ` The same slot is claimed for ${others.map(rowWords).join(' and ')}.` : '')
                 + ' A pair holds one row of a type and name, and a row declares one base (ADR-0146 D2), so no destination can be given.';
             const app = customizationBasePackageId(pair) ?? undefined;
             const action = storedFormHoldAction('app_author', { contested: at.length > 1 ? 'two_addresses' : 'slot', ...(app !== undefined ? { app } : {}) });
@@ -781,11 +822,16 @@ function holdContestedPairSlots(
  * them), or one would move it and another remove it, every plan of the row
  * holds the upgrade, nothing is moved or removed, and every address answers
  * as it does today. The precheck names the row once, with every address,
- * unless one of its plans already holds and names it. The cause and the
- * action are the contested slot's ({@link holdContestedPairSlots}); the
- * action names the App where every address is of one App that can be read,
- * and otherwise says the row is served at packages of more than one App and
- * names each App that can be read.
+ * unless one of its plans already holds and names it.
+ *
+ * Where a plan of the row already holds (the pair door, or a contested
+ * slot), the other plans wait on that hold: they take its cause and its
+ * action, and the refusal names the address it stands at; clearing it is
+ * what lets the row be planned again. Otherwise the cause is the App
+ * author's (`app_author`) and no exit was measured: the action names the App
+ * where every address is a base of one App that can be read, and otherwise
+ * says where the row is served (each App that can be read, each base whose
+ * App cannot be, each package this environment writes) and promises nothing.
  */
 function holdRowsServedApart(
     name: string,
@@ -807,7 +853,6 @@ function holdRowsServedApart(
         const outcomes = served.map((index) => plans[index]!.plan.outcome);
         if (!outcomes.some((outcome) => outcome === 'move' || outcome === 'remove')) continue;
         if (outcomes.every((outcome) => outcome === 'move') || outcomes.every((outcome) => outcome === 'remove')) continue;
-        const named = outcomes.includes('hold');
         const held = served.filter((index) => plans[index]!.plan.outcome !== 'hold');
         const at = served.map((index) => plans[index]!.plan.address);
         const row = plans[held[0]!]!.plan.served;
@@ -819,17 +864,36 @@ function holdRowsServedApart(
         const refusal = `The read serves ${rowWords(row)} at ${at.map(addressWords).join(' and ')} under the name '${name}': it would be`
             + ` ${[...byWord].map(([word, addresses]) => `${word} at ${addresses.join(' and ')}`).join(', and ')}.`
             + ' A move or a removal takes the row from every address that serves it, so it is planned only where every one of them would do the same.';
-        const apps = new Set(at.map((address) => appAt(address, pairFix, installed)));
-        const app = apps.size === 1 ? [...apps][0] : undefined;
-        // With more than one App, or an address whose App cannot be read, the action names each App and says so.
-        const readable = [...apps].filter((a): a is string => a !== undefined);
-        const action = storedFormHoldAction('app_author', {
-            contested: app !== undefined && outcomes.includes('move') ? 'two_addresses' : 'slot',
-            ...(app !== undefined ? { app } : {}),
-            ...(apps.size > 1 ? { apps: { named: readable, unreadable: apps.has(undefined) } } : {}),
-        });
+        const waitsOn = served.find((index) => plans[index]!.plan.outcome === 'hold');
+        if (waitsOn !== undefined) {
+            // Another plan of the row already holds: this one waits on that hold, its cause and its action.
+            const holding = plans[waitsOn]!.plan as StoredFormAddressPlan & { outcome: 'hold' };
+            const waiting = `${refusal} It holds at ${addressWords(holding.address)}, so it is planned at none of them until that hold is cleared.`;
+            for (const index of held) holdPlan(plans, index, waiting, holding.action, holding.cause);
+            continue;
+        }
+        const named = new Set<string>();
+        const unreadable: string[] = [];
+        const writable: string[] = [];
+        let environment = false;
+        for (const address of at) {
+            if (address.kind === 'environment') environment = true;
+            else if (address.kind === 'package') {
+                const app = customizationBasePackageId(address.packageId);
+                if (app !== null) named.add(app);
+                else writable.push(address.packageId);
+            } else {
+                const app = appAt(address, pairFix, installed);
+                if (app !== undefined) named.add(app);
+                else unreadable.push(address.packageId);
+            }
+        }
+        const oneApp = named.size === 1 && unreadable.length === 0 && writable.length === 0 && !environment ? [...named][0] : undefined;
+        const action = storedFormHoldAction('app_author', oneApp !== undefined
+            ? { contested: outcomes.includes('move') ? 'two_addresses' : 'slot', app: oneApp }
+            : { contested: 'slot', apps: { named: [...named], unreadable, writable, environment } });
         for (const index of held) holdPlan(plans, index, refusal, action);
-        if (!named) holds.push({ row, cause: 'app_author', refusal, action });
+        holds.push({ row, cause: 'app_author', refusal, action });
     }
 }
 
@@ -1065,6 +1129,24 @@ export function planStoredForms(input: StoredFormPlanInput): StoredFormCensus {
 
         holdContestedPairSlots(name, plansOfName, holds);
         holdRowsServedApart(name, plansOfName, holds, input.pairFix, input.installed);
+
+        // A held row is folded into no other row (ADR-0159 D7): a row that holds
+        // where it is served and stands behind the row a plan keeps or moves is
+        // listed apart there, and the fold is read without it.
+        const heldRows = new Set(plansOfName.filter(({ plan }) => plan.outcome === 'hold').map(({ rows }) => rows[0]!.place));
+        plansOfName.forEach(({ plan, rows }, index) => {
+            if (plan.outcome !== 'keep' && plan.outcome !== 'move') return;
+            const [first, ...rest] = rows;
+            const apart = rest.filter((row) => row.holding.kind === 'form' && heldRows.has(row.place));
+            if (apart.length === 0) return;
+            const kept = rest.filter((row) => !apart.includes(row));
+            const behind = kept.filter((row) => row.holding.kind === 'form').map((row) => rowRef(row, name));
+            const { carries: _carries, newlyClosed: _newlyClosed, ...unfolded } = plan;
+            plansOfName[index] = {
+                plan: { ...unfolded, behind, heldApart: apart.map((row) => rowRef(row, name)), ...foldOf(first!, kept, plan.served, behind, plan.address, folded) },
+                rows,
+            };
+        });
 
         // Each plan names the rows another address reads too, and what it does.
         for (const { plan, rows } of plansOfName) {

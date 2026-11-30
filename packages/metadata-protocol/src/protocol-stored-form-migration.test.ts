@@ -610,6 +610,33 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
         ].sort());
         expect(census.precheck.canSwitch).toBe(false);
         expect(census.precheck.holds.map((h) => h.row.packageId).sort()).toEqual([SUITE, FORMER].sort());
+        // No exit was measured for a slot two rows claim (a package of the App already ships the form here): the action promises none.
+        for (const hold of census.precheck.holds) {
+            expect(hold.action).toContain('no exit from it was measured');
+            expect(hold.action).not.toMatch(/until the App ships/);
+        }
+    });
+
+    it('the pair\'s own row of the name, read at the pair\'s own address, claims the slot too: beside a row planned into that pair, both hold the upgrade (ruling record 7265816895)', () => {
+        // The pair's own item, declaring no `overrides`: an old-shape `view` row, and a stored `form` row.
+        for (const own of [viewFormRow(SUITE_PAIR, { enabled: true }), formRow(SUITE_PAIR, { enabled: true })]) {
+            const census = planStoredForms(input([own, viewFormRow(SUITE, { enabled: false })], over()));
+            expect(census.forms.map((f) => [f.address, f.served.packageId, f.outcome, 'cause' in f ? f.cause : undefined]).sort()).toEqual([
+                [{ kind: 'base', packageId: MODULE }, SUITE, 'hold', 'app_author'],
+                [{ kind: 'package', packageId: SUITE_PAIR }, SUITE_PAIR, 'hold', 'app_author'],
+            ].sort());
+            expect(census.precheck.canSwitch).toBe(false);
+            expect(census.precheck.counts.move + census.precheck.counts.keep).toBe(0);
+            expect(census.precheck.holds.map((h) => h.row.packageId).sort()).toEqual([SUITE, SUITE_PAIR].sort());
+        }
+    });
+
+    it('control: the pair\'s own row alone at the pair\'s address is planned there, and nothing holds', () => {
+        const census = planStoredForms(input([viewFormRow(SUITE_PAIR, { enabled: true })], over()));
+        expect(census.forms.map((f) => [f.address, f.outcome, destinationOf(f)])).toEqual([
+            [{ kind: 'package', packageId: SUITE_PAIR }, 'move', { kind: 'package_form', packageId: SUITE_PAIR }],
+        ]);
+        expect(census.precheck.canSwitch).toBe(true);
     });
 
     it('a withdrawal carried from such a row closes nothing newly: its own package\'s layer reads it today, whatever row is served ahead of it', () => {
@@ -808,35 +835,64 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
             expect(census.precheck.holds[0]!.action).not.toContain('author of the App');
         });
 
-        it('moved at one App\'s base, where the other base\'s App cannot be read: that address keeps the row (it holds there), so it holds at both', () => {
-            const census = planStoredForms(input([viewFormRow(undefined, { name: FORM, enabled: null, isDefault: true })], {
-                ships: bothLinked,
-                installed: (id: string) => twoApps[id],
-                pairFix: (base) => (base === OTHER ? { ok: false, cause: 'app_author', refusal: 'no single App' } : eachOwnPair(base)),
-            }));
-            expect(census.forms.map((f) => [f.address, f.outcome])).toEqual([
-                [{ kind: 'base', packageId: BASE }, 'hold'],
-                [{ kind: 'base', packageId: OTHER }, 'hold'],
-            ]);
-            expect(census.precheck.canSwitch).toBe(false);
-            expect(census.precheck.counts.move).toBe(0);
-            // Named once, by the hold that address already has; the plan held at BASE says which Apps can remove the cause.
-            expect(census.precheck.holds).toHaveLength(1);
-            const held = census.forms.find((f) => f.address.kind === 'base' && f.address.packageId === BASE)!;
-            expect('action' in held ? held.action : '').toContain(`the App '${BASE}', and the App of each package named above whose App cannot be read`);
-        });
-
-        it('moved at one App\'s base and held at another App\'s (its pair cannot be ensured): it is moved at neither, and named once', () => {
-            const census = planStoredForms(input([viewFormRow(undefined, { name: FORM, enabled: true })], {
-                ships: bothLinked,
-                pairFix: (base) => (base === OTHER ? { ok: false, cause: 'administrator', refusal: 'refused' } : eachOwnPair(base)),
+        it('removed at a package this environment writes and left in place at an App\'s base: it holds at both, and the action says where it is served and promises no exit', () => {
+            const census = planStoredForms(input(rows(), {
+                ships: { [FORM]: [shipped(OTHER, null), { packageId: WORKSPACE, writable: true, form: undefined }] },
+                installed,
+                pairFix: eachOwnPair,
             }));
             expect(census.forms.map((f) => [f.address, f.outcome, 'cause' in f ? f.cause : undefined])).toEqual([
-                [{ kind: 'base', packageId: BASE }, 'hold', 'app_author'],
-                [{ kind: 'base', packageId: OTHER }, 'hold', 'administrator'],
+                [{ kind: 'base', packageId: OTHER }, 'hold', 'app_author'],
+                [{ kind: 'package', packageId: WORKSPACE }, 'hold', 'app_author'],
             ]);
-            expect(census.precheck.counts.move).toBe(0);
+            expect(census.precheck.canSwitch).toBe(false);
+            expect(census.precheck.counts.remove).toBe(0);
             expect(census.precheck.holds).toHaveLength(1);
+            expect(census.precheck.holds[0]!.action).toContain(`packages of the App '${OTHER}', and '${WORKSPACE}', which this environment writes`);
+            expect(census.precheck.holds[0]!.action).toContain('no exit from it was measured');
+            expect(census.precheck.holds[0]!.action).not.toContain('author of the App');
+        });
+
+        it('moved at one App\'s base and held at another\'s pair door: the plan that would move waits on that hold, with its cause and its action, and the row is named once', () => {
+            for (const [refused, installedOf] of [
+                [{ ok: false, cause: 'administrator', refusal: 'refused' }, installed],
+                [{ ok: false, cause: 'app_author', refusal: 'no single App' }, (id: string) => twoApps[id]],
+            ] as const) {
+                const census = planStoredForms(input([viewFormRow(undefined, { name: FORM, enabled: true })], {
+                    ships: bothLinked,
+                    installed: installedOf,
+                    pairFix: (base) => (base === OTHER ? refused : eachOwnPair(base)),
+                }));
+                const [atBase, atOther] = census.forms as Array<StoredFormAddressPlan & { outcome: 'hold' }>;
+                expect([atBase!.address, atBase!.outcome, atOther!.address, atOther!.outcome]).toEqual([
+                    { kind: 'base', packageId: BASE }, 'hold', { kind: 'base', packageId: OTHER }, 'hold',
+                ]);
+                expect(atOther!.cause).toBe(refused.cause);
+                expect([atBase!.cause, atBase!.action]).toEqual([atOther!.cause, atOther!.action]);
+                expect(atBase!.refusal).toContain(`It holds at '${OTHER}'`);
+                expect(census.precheck.counts.move).toBe(0);
+                expect(census.precheck.holds).toEqual([expect.objectContaining({ base: OTHER, cause: refused.cause })]);
+            }
+        });
+
+        it('a held row is folded into no other row: where it stands behind the row a third address moves, it is listed apart there and the fold is read without it (ADR-0159 D7)', () => {
+            const THIRD = 'com.acme.third';
+            const census = planStoredForms(input([viewFormRow(undefined, { name: FORM, enabled: false }), viewFormRow(THIRD, { name: FORM, enabled: true })], {
+                ships: { [FORM]: [shipped(BASE, true), shipped(OTHER, true), shipped(THIRD, true)] },
+                pairFix: (base) => (base === OTHER ? { ok: false, cause: 'administrator', refusal: 'refused' } : eachOwnPair(base)),
+            }));
+            expect(census.forms.map((f) => [f.address, f.outcome, f.served.packageId])).toEqual([
+                [{ kind: 'base', packageId: BASE }, 'hold', undefined],
+                [{ kind: 'base', packageId: OTHER }, 'hold', undefined],
+                [{ kind: 'base', packageId: THIRD }, 'move', THIRD],
+            ]);
+            const third = census.forms[2] as StoredFormAddressPlan & { outcome: 'move' };
+            expect(third.behind).toEqual([]);
+            expect(third.heldApart).toEqual([expect.objectContaining({ name: FORM, withdraws: SLUG })]);
+            expect(third.heldApart![0]!.packageId).toBeUndefined();
+            // The held row's withdrawal is not carried into the moved row.
+            expect(third.carries).toBeUndefined();
+            expect(third.newlyClosed).toBe(false);
         });
 
         it('control: moved at both Apps\' bases, each into its own pair, it moves at both', () => {

@@ -423,6 +423,32 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
         ]);
     });
 
+    it('the pair\'s own row of the name, beside a row the census plans into that pair: the read serves each at its own address today, and the census holds the upgrade at both (ruling record 7265816895)', async () => {
+        for (const type of ['view', 'form'] as const) {
+            const { engine, protocol, snapshot } = await bootSuite();
+            const own = type === 'view'
+                ? { ...viewItem(SUITE_NAME, SUITE_OBJECT, sharing(true)), label: 'Pair own' }
+                : { name: SUITE_NAME, object: SUITE_OBJECT, label: 'Pair own', type: 'simple', sections: [{ fields: ['name'] }], ...sharing(true) };
+            await storeRow(engine, SUITE_NAME, own, SUITE_PAIR, type);
+            await storeRow(engine, SUITE_NAME, switchedOff, SUITE);
+            const before = snapshot();
+            // The read today: the row bound to the App is served at the module, and the pair's own row is
+            // read in the pair's own per-package layer.
+            expect(await servedForms(protocol)).toContainEqual([MODULE, 'Switched off']);
+            const perPackage = ((await protocol.getMetaItemsPerPackage({ type: 'form' })) as any).items
+                .filter((item: any) => item?.name === SUITE_NAME)
+                .map((item: any) => [item._packageId, item.label]);
+            expect(perPackage).toContainEqual([SUITE_PAIR, 'Pair own']);
+            const result = await census(protocol);
+            expect((await plansOf(protocol)).map((f: any) => [f.address.packageId, f.outcome, f.served.packageId, f.cause]).sort()).toEqual([
+                [MODULE, 'hold', SUITE, 'app_author'],
+                [SUITE_PAIR, 'hold', SUITE_PAIR, 'app_author'],
+            ].sort());
+            expect(result.precheck.canSwitch).toBe(false);
+            expect(snapshot()).toBe(before);
+        }
+    });
+
     it('served at two modules, left in place at one (an internal form ahead of a linked row) and moved at the other: the census holds the upgrade at both, the row named once (ruling record 7265816895)', async () => {
         const { engine, protocol, snapshot } = await bootSuite({ second: true, moduleForm: {} });
         await storeRow(engine, SUITE_NAME, { ...viewItem(SUITE_NAME, SUITE_OBJECT), label: 'Internal override', isDefault: true, ...declaring(SUITE) }, SUITE_PAIR);

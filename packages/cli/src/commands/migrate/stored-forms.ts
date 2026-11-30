@@ -68,11 +68,18 @@ const OUTCOME_WORD: Record<StoredFormAddressPlan['outcome'], string> = {
   left_in_place: 'is left in place',
 };
 
+/** A held row is folded into no other row (ADR-0159 D7): the report names it apart. */
+function heldApartText(rows: readonly StoredFormRowRef[] | undefined): string {
+  return rows !== undefined && rows.length > 0
+    ? `; not folded into it, because it holds the upgrade where it is served: ${rows.map(storedFormRowText).join('; ')}`
+    : '';
+}
+
 function storedFormPlanSentence(plan: StoredFormAddressPlan): string {
   const folded = plan.behind.length > 0 ? `; ${plan.behind.length} form row(s) behind it fold into it` : '';
   switch (plan.outcome) {
     case 'keep':
-      return `kept: ${storedFormRowText(plan.served)} is already the form row${folded}`
+      return `kept: ${storedFormRowText(plan.served)} is already the form row${folded}${heldApartText(plan.heldApart)}`
         + (plan.carries ? `; it takes the withdrawal of ${storedFormRowText(plan.carries.from)}` : '')
         + (plan.newlyClosed ? ` — NEWLY CLOSED: /forms/${plan.carries?.slug} is open today and answers 404 after the upgrade; switch it on again in Setup if it should stay open` : '');
     case 'move': {
@@ -83,7 +90,7 @@ function storedFormPlanSentence(plan: StoredFormAddressPlan): string {
           : plan.destination.kind === 'package_form'
             ? `a form row of package '${plan.destination.packageId}'`
             : 'a form row of the environment';
-      return `moves: ${storedFormRowText(plan.served)} → ${to}, its body as written${folded}`
+      return `moves: ${storedFormRowText(plan.served)} → ${to}, its body as written${folded}${heldApartText(plan.heldApart)}`
         + (plan.carries ? `; it takes the withdrawal of ${storedFormRowText(plan.carries.from)}` : '')
         + (plan.draftsLeftBehind && plan.draftsLeftBehind.length > 0 ? `; its draft is left behind as stored, and cannot be published after the upgrade` : '')
         + (plan.newlyClosed ? ` — NEWLY CLOSED: /forms/${plan.carries?.slug} is open today and answers 404 after the upgrade; switch it on again in Setup if it should stay open` : '');
@@ -99,7 +106,7 @@ function storedFormPlanSentence(plan: StoredFormAddressPlan): string {
           ? `. New and Edit of '${plan.object}' follow its field groups, ${plan.objectHasFieldGroups ? 'which it declares' : 'and it declares none'}`
           : '');
     case 'hold':
-      return `HOLDS THE UPGRADE: ${storedFormRowText(plan.served)} cannot move — ${plan.refusal} ${plan.action}`;
+      return `HOLDS THE UPGRADE: ${storedFormRowText(plan.served)} — ${plan.refusal} ${plan.action}`;
     case 'left_in_place':
       switch (plan.reason) {
         case 'served_no_form':
@@ -138,9 +145,12 @@ function holdText(hold: StoredFormHold): string {
  * Per form name and package address (the census of `listStoredFormsOf`,
  * `@objectstack/metadata-protocol`, whose module header holds the rules):
  * kept, moved (and where), removed (an internal record form), left in place,
- * or holding the upgrade — a row whose base's pair cannot be ensured, or a
- * body the projection cannot read, each with its cause and the action for it.
- * The rows behind the served one fold into it; a withdrawal a folded row
+ * or holding the upgrade — a row whose base's pair cannot be ensured, a body
+ * the projection cannot read, a slot of a pair more than one plan claims, or
+ * a row several addresses serve that would not all move it or all remove it,
+ * each with its cause and the action for it. The rows behind the served one
+ * fold into it, except a row that holds the upgrade, which the report lists
+ * apart; a withdrawal a folded row
  * carries that no layer reads today closes a form that is open today, and the
  * report names it newly closed.
  *
