@@ -660,6 +660,49 @@ export function TurnDrafts({ review, navigate }: {
   card.
 - Strings come from the `chatbot.draftReview.*` keys of `@object-ui/i18n`.
 
+### Continue a stopped turn
+
+An ask turn can stop before it is done, on a time, token or round limit,
+answering with what it read so far. When the server can carry that turn on, it
+ends the turn with one `data-turn-end` part (`TURN_END_PART_TYPE`, whose data
+is a `TurnEndSchema` object from `@objectstack/spec/ai`) and stores the same
+object on the turn's last message (`AiConversationMessageSchema.turnEnd`).
+`ChatbotEnhanced` reads it through that schema and draws a Continue control
+under the answer; a part the schema refuses draws nothing.
+
+```tsx
+import { ChatbotEnhanced, useObjectChat } from '@object-ui/plugin-chatbot';
+
+export function AskChat({ api, conversationId }: { api: string; conversationId: string }) {
+  const chat = useObjectChat({ api, conversationId });
+  return (
+    <ChatbotEnhanced
+      messages={chat.messages}
+      isLoading={chat.isLoading}
+      onSendMessage={chat.sendMessage}
+      onResumeTurn={chat.resumeTurn}   // API mode only; absent, no Continue is drawn
+    />
+  );
+}
+```
+
+- Continue is drawn only under the conversation's last answer, when the turn
+  end says `resumable: true` with `resumesLeft` above zero, nothing is
+  streaming and the view is not read-only. It shows how many resumes are left.
+  Whether a turn may be resumed is the server's call; the chat never reads it
+  from `reason`.
+- Pressing it calls `onResumeTurn` with the turn end's `turnId`.
+  `useObjectChat().resumeTurn` sends a chat request with
+  `resume: { turnId }` (`AiChatRequestSchema.resume`) and no new user message,
+  so no user bubble appears, and the rest of the answer streams into the same
+  answer. The newest turn end on that answer decides whether Continue is
+  offered again.
+- A message sent after the answer makes it no longer the last one, so Continue
+  goes away.
+- The turn end is one of `STORED_ANSWER_DATA_PARTS`, so Continue survives a
+  reload from server history and from the message cache.
+- Strings come from the `chatbot.continueTurn.*` keys of `@object-ui/i18n`.
+
 ## Examples
 
 ### Simple AI Chat
