@@ -23,7 +23,7 @@
  * public form may re-open), so a switch-off is never left in a `form` row the
  * pre-upgrade release does not read.
  *
- * ## The writes, in one transaction
+ * ## The writes
  *
  *  1. The pairs the moves land in are ensured through the ensure door, the
  *     only creation path (ADR-0146 D3), before anything else is written.
@@ -45,11 +45,15 @@
  * Writes go through the repository beneath the doors: a move is not a save.
  * ⛔ The `form` save door's address-clash refusal is not asked (ADR-0159 D7:
  * a retired form and its successor on one address are both moved as written,
- * and what the doors serve does not change). On an engine that can roll
- * back, steps 2 to 4 are one transaction, so a failure leaves every row as it
- * was; on one that cannot, a failure leaves what was written, and the next
- * run finishes it. A second run finds nothing to move (idempotent): every
- * moved row is then a stored `form` row at its destination (`keep`).
+ * and what the doors serve does not change). Steps 2 to 4 are one
+ * transaction, so a failure leaves every row as it was. The pairs of step 1
+ * are ensured before it and stay after a rollback: an empty pair changes no
+ * door's answer, and the next run reuses it. On an engine that cannot roll
+ * back, a run that would write or take a row is refused before anything is
+ * written (the pairs included), naming the driver: a run cut short there
+ * could leave a deployment that does not switch without a row it reads. A
+ * second run finds nothing to move (idempotent): every moved row is then a
+ * stored `form` row at its destination (`keep`).
  *
  * `sys_metadata_history` rows are never rewritten: each write appends its own.
  * The registry follows the store after the commit, as the doors heal it.
@@ -257,6 +261,18 @@ export async function applyStoredForms(host: StoredFormApplyHost, request: { act
         if (goes.has(key)) throw new Error(`A plan writes the row another plan takes away (${key.split('\u0000').join(' ')}); nothing was written.`);
     }
 
+    // All or nothing needs a database that can roll back: on one that cannot,
+    // a run cut short after an old row went would leave a deployment that
+    // does not switch without it. Refused before anything is written.
+    const engine = host.engine as unknown as { transaction?: (fn: () => Promise<void>) => Promise<void>; getDefaultDriverName?: () => string | undefined };
+    if ((writes.size > 0 || goes.size > 0) && !engineCanRollBack(engine)) {
+        const driver = engine.getDefaultDriverName?.();
+        throw new Error(
+            `The stored-form upgrade refuses --apply here: the default driver${driver !== undefined ? ` '${driver}'` : ''} cannot roll back a transaction, and the upgrade moves stored forms all or nothing. Nothing was written. `
+            + 'Run the upgrade against a database whose driver supports transactions, or stay on the current release; `os migrate stored-forms` still reports what the upgrade would move.',
+        );
+    }
+
     // Step 1: the pairs, through the ensure door, before any row is written.
     const registry = (host.engine as { registry?: { getPackage?: (id: string) => unknown } } | undefined)?.registry;
     const pairsEnsured: string[] = [];
@@ -275,7 +291,7 @@ export async function applyStoredForms(host: StoredFormApplyHost, request: { act
         await writeStoredFormCopies(host, [...writes.values()], request.actor);
         changed = await takeStoredFormRows(host, [...goes.values()], request.actor);
     };
-    const engine = host.engine as unknown as { transaction?: (fn: () => Promise<void>) => Promise<void> };
+    // Without a rollback nothing is written or taken here (refused above).
     if (engineCanRollBack(engine)) await retireOverlayCacheOnRollback(engine, () => engine.transaction!(run));
     else await run();
     const rowsChanged = changed;

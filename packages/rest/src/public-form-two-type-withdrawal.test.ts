@@ -1394,6 +1394,42 @@ describe('[ADR-0159 D7] the stored-form ceremony\'s --apply through both doors',
     ...extra,
   });
 
+  describe('on a database that cannot roll back a transaction, --apply is refused before anything is written', () => {
+    const bootedNoRollBack = async (ships: { forms?: unknown[]; views?: unknown[] }): Promise<Booted> => {
+      const b = await boot(ships, { canRollBack: false });
+      engines.push(b.engine);
+      expect((b.protocol as any).engine.getDriverByName((b.protocol as any).engine.getDefaultDriverName())?.supports?.transactionsUnsupported).toBe(true);
+      return b;
+    };
+
+    it('a row the census moves: the refusal names the driver and what to do, no pair is ensured, every stored row byte-equal, and both doors answer the same before and after (ablate: the refusal of --apply on an engine that cannot roll back)', async () => {
+      const b = await bootedNoRollBack({});
+      await b.seedRow('view', NAME, BASE, viewItem(true));
+      const census = await listStoredFormsOf(b.protocol);
+      expect(census.forms.filter((f: any) => f.form === NAME).map((f: any) => f.outcome)).toEqual(['move']);
+      expect(census.precheck.canSwitch).toBe(true);
+      const doors = async () => [answered(await b.get()), answered(await b.post())];
+      const before = await allRows(b);
+      const answers = await doors();
+      const driver = (b.protocol as any).engine.getDefaultDriverName();
+      const refused = await apply(b).then(() => undefined, (error: unknown) => error as Error);
+      expect(refused).toBeInstanceOf(Error);
+      expect(refused!.message).toContain(`'${driver}' cannot roll back`);
+      expect(refused!.message).toContain('Nothing was written');
+      expect(refused!.message).toContain('supports transactions');
+      expect(refused!.message).toContain('os migrate stored-forms');
+      expect((b.engine as any).registry?.getPackage?.(PAIR)).toBeFalsy();
+      expect(await allRows(b)).toBe(before);
+      expect(await doors()).toEqual(answers);
+    });
+
+    it('CONTROL: a run with nothing to write or take is not refused there', async () => {
+      const b = await bootedNoRollBack({ forms: [formItem(true)] });
+      const result = await apply(b);
+      expect(result).toMatchObject({ applied: true, written: [], removed: [], rowsChanged: [], pairsEnsured: [] });
+    });
+  });
+
   it('the switched-off form in a record-form slot, the stored twin: moved with its switch, not listed for removal, closed before and after (ablate: judge "public" by `sharing.enabled === true`)', async () => {
     const b = await booted({ views: [baseDefaultForm(sharing(true))] });
     await b.install(PAIR);
