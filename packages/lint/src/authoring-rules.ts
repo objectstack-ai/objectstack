@@ -3420,7 +3420,7 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     // the sandbox gates (`hook-body-capability-undeclared`); no object write
     // carries a hook.
     runtimeTypes: ['action', 'object', 'hook'],
-    run: (stack, ctx) => validateActionBodyCapabilities(stack, ctx),
+    run: (stack) => validateActionBodyCapabilities(stack),
   },
   // The same compile check over an L2 hook body and an L2 job body, in the
   // wrapper the runtime runs both in (`(async (ctx) => { SOURCE })`, built from

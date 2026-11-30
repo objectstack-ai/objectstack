@@ -1813,6 +1813,13 @@ const STUDIO_EN: Record<string, string> = {
   'engine.form.invalid': '(invalid)',
   'engine.form.notPublished': '(not published)',
   'engine.form.flaggedValue': '{value} {flag}',
+  'engine.form.retrievalMode.vector': 'Vector only (by meaning)',
+  'engine.form.retrievalMode.keyword': 'Keyword only (by words)',
+  'engine.form.retrievalMode.hybrid': 'Hybrid (both)',
+  'engine.form.retrievalMode.default': 'Store default',
+  'engine.form.retrievalMode.defaultIs': 'Store default ({mode})',
+  'engine.form.retrievalMode.notRun': '(this store does not run it)',
+  'engine.form.retrievalMode.undeclared': 'The store {store} declares no retrieval modes, so leave this blank.',
   'engine.form.searchIcons': 'Search icons…',
   'engine.form.chooseIcon': 'Choose an icon',
   // objectstack#35985: the object colour palette in the icon picker.

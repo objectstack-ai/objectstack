@@ -203,14 +203,19 @@ describe('bench instrument — segment seams over the real adapter and service',
     expect(extractRankingWhere('WITH cand AS (SELECT chunk_id, 0 AS distance FROM t WHERE x)', ['a', 1, 5])).toBeUndefined();
   });
 
-  it('a failed embed is counted, and the search answers no hit with the service\'s "search failed" line', async () => {
+  it('a failed embed is counted, and the search is refused SERVICE_UNAVAILABLE naming the source, with the service\'s "search failed" line', async () => {
     const { search, errors } = setup({ failEmbed: true });
     const outcome = await search({ query: 'leave policy', topK: TOP_K }, CALLER);
     const s = summarizeRecord(outcome);
     expect(s.embedFailures).toBe(1);
     expect(s.calls.ranking).toBe(0);
-    expect(s.ok).toBe(true);
-    expect(s.hits).toBe(0);
+    expect(s.ok).toBe(false);
+    expect(s.errorCode).toBe('SERVICE_UNAVAILABLE');
+    expect(outcome.error).toMatchObject({
+      code: 'SERVICE_UNAVAILABLE',
+      status: 503,
+      refused: [expect.objectContaining({ sourceId: 'clauses', code: 'SERVICE_UNAVAILABLE', status: 503 })],
+    });
     expect(errors.filter((m) => /search failed/.test(m))).toHaveLength(1);
   });
 });

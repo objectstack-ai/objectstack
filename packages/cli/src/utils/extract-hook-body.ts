@@ -506,6 +506,67 @@ const FORBIDDEN_PATTERNS: Array<{ rx: RegExp; reason: string; face?: LoweringFac
   },
 ];
 
+/**
+ * [#38690] The step from a receiver to its member as the publish rule
+ * (`validate-action-body-capabilities`) reads it: `?.` or `.`, whitespace
+ * allowed on either side. `ctx.log.info`, `ctx?.log.info`, `ctx.log?.info` and
+ * `ctx . log . info` reach the same sandbox gate, so each infers its token.
+ */
+const MEMBER_STEP = String.raw`\s*\??\.\s*`;
+
+/**
+ * [#38690] A `ctx`-anchored member-leaf gate: `RECEIVER.MEMBER.LEAF` through
+ * {@link MEMBER_STEP} on both steps. No call is required (`\b` after the leaf,
+ * as before): `ctx.log.info?.(…)` and `ctx.log.info (…)` match, and so does a
+ * bare read of the leaf, which over-infers a grant the sandbox never checks.
+ */
+function memberLeafRx(receiver: string, member: string, leaves: string): RegExp {
+  return new RegExp(String.raw`${receiver}${MEMBER_STEP}${member}${MEMBER_STEP}(?:${leaves})\b`);
+}
+
+/**
+ * [#38690] The source with each comment blanked to spaces (offsets and newlines
+ * kept), strings and template literals left as they are. The publish rule reads
+ * a body with its comments blanked, so `ctx./* … *\/log.info(…)` and a member
+ * step broken by a line comment are a gated call to it; the patterns below read
+ * this copy as well as the source itself, so a comment between the steps does
+ * not hide the call, and a spelling inside a comment still infers what it
+ * inferred before. The walk is the rule's own (`maskBodySource` in
+ * `@objectstack/lint`) minus its blanking of strings.
+ */
+function blankComments(source: string): string {
+  const out = source.split('');
+  const blank = (from: number, to: number): void => {
+    for (let k = from; k < to; k++) if (out[k] !== '\n') out[k] = ' ';
+  };
+  let i = 0;
+  while (i < source.length) {
+    const ch = source[i];
+    if (ch === '/' && source[i + 1] === '/') {
+      const nl = source.indexOf('\n', i);
+      const end = nl === -1 ? source.length : nl;
+      blank(i, end);
+      i = end;
+    } else if (ch === '/' && source[i + 1] === '*') {
+      const close = source.indexOf('*/', i + 2);
+      const end = close === -1 ? source.length : close + 2;
+      blank(i, end);
+      i = end;
+    } else if (ch === '"' || ch === "'" || ch === '`') {
+      let j = i + 1;
+      while (j < source.length && source[j] !== ch) {
+        if (source[j] === '\\') j++;
+        else if (ch !== '`' && source[j] === '\n') break;
+        j++;
+      }
+      i = j + 1;
+    } else {
+      i++;
+    }
+  }
+  return out.join('');
+}
+
 const CAPABILITY_PATTERNS: Array<{ rx: RegExp; cap: 'api.read' | 'api.write' | 'api.transaction' | 'crypto.uuid' | 'log' | 'email.send' | 'activity.append' }> = [
   // Match `ctx.api.object(...)` directly OR a local alias like
   // `const api = ctx.api;` then `api.object(...)`. We accept any
@@ -540,12 +601,12 @@ const CAPABILITY_PATTERNS: Array<{ rx: RegExp; cap: 'api.read' | 'api.write' | '
   // A read of a `transaction` FIELD (`ctx.input.transaction`) is no call and
   // infers nothing.
   { rx: /\.\s*transaction\s*(?:\?\.\s*)?\(|\{[^{}]*\btransaction\b[^{}]*\}(?:\s*\})*\s*=(?![=>])/, cap: 'api.transaction' },
-  { rx: /ctx\.crypto\.randomUUID\b/, cap: 'crypto.uuid' },
+  { rx: memberLeafRx('ctx', 'crypto', 'randomUUID'), cap: 'crypto.uuid' },
   // NO `ctx.crypto.hash` pattern: the `crypto.hash` token was removed in spec 17
   // (#4391) because the sandbox never installed the function. Inferring a
   // capability from a call that always threw is what let `os build` bless a
   // dead body — the inference was the amplifier, not the safety net.
-  { rx: /ctx\.log\.(?:info|warn|error|debug)\b/, cap: 'log' },
+  { rx: memberLeafRx('ctx', 'log', 'info|warn|error|debug'), cap: 'log' },
   // [#11293] `ctx.title(field)` — the RELATED-record form, and only that form.
   // `ctx.title()` resolves this record's title (formula included) from the
   // state the hook is already firing on — no read over its own columns, and
@@ -556,12 +617,14 @@ const CAPABILITY_PATTERNS: Array<{ rx: RegExp; cap: 'api.read' | 'api.write' | '
   // `ctx.api.object(...).findOne()` would do and gets the same token.
   //
   // `[^)\s]` after the paren is what distinguishes the two: `ctx.title()` and
-  // `ctx.title( )` do not match, `ctx.title('account_id')` does. Receiver-loose
+  // `ctx.title( )` do not match, `ctx.title('account_id')` does, and [#38690]
+  // so do the optional call `ctx.title?.('account_id')` and `ctx?.title(…)`,
+  // which the publish rule reads as the same call. Receiver-loose
   // like the `.object(...)` patterns above, for the same reason — a local alias
   // (`const t = ctx.title`) must not silently UNDER-infer, since that failure
   // arrives as a sandbox refusal at run time, far from its cause. Over-inferring
   // grants a token the body may not use, which the sandbox simply never checks.
-  { rx: /\.\s*title\s*\(\s*[^)\s]/, cap: 'api.read' },
+  { rx: /\.\s*title\s*(?:\?\.\s*)?\(\s*[^)\s]/, cap: 'api.read' },
   // The two platform doors: a call to the door is what its token grants.
   //
   // ⛔ An over-inferred `email.send` is NOT harmless on a hook. A hook body may
@@ -574,8 +637,11 @@ const CAPABILITY_PATTERNS: Array<{ rx: RegExp; cap: 'api.read' | 'api.write' | '
   // to take the spelling out of the hook handler, and mail on a record change
   // goes through an action, a job or a flow. An action or a job body is
   // granted the token as before.
-  { rx: /ctx\.email\.send\b/, cap: 'email.send' },
-  { rx: /ctx\.activity\.append\b/, cap: 'activity.append' },
+  // [#38690] Every spelling the publish rule reads counts here too, so
+  // `ctx?.email.send(…)` and `ctx.email?.send(…)` on a hook are refused at
+  // build like `ctx.email.send(…)`.
+  { rx: memberLeafRx('ctx', 'email', 'send'), cap: 'email.send' },
+  { rx: memberLeafRx('ctx', 'activity', 'append'), cap: 'activity.append' },
 ];
 
 /** The read leaves the `api.read` pattern above names, as one alternation. */
@@ -747,18 +813,22 @@ export function extractLoweredBody(
     );
   }
 
-  // Infer capabilities from API surface usage.
+  // Infer capabilities from API surface usage, [#38690] over the source and
+  // over its comment-blanked copy (see blankComments).
   const inferred = new Set<ExtractedBody['capabilities'][number]>();
-  for (const { rx, cap } of CAPABILITY_PATTERNS) {
-    if (rx.test(source)) inferred.add(cap);
+  const aliases = bodyMemberAliases(parsed, face);
+  for (const scanned of new Set([source, blankComments(source)])) {
+    for (const { rx, cap } of CAPABILITY_PATTERNS) {
+      if (rx.test(scanned)) inferred.add(cap);
+    }
+    // [#35143] [#38653] The `.object(...)` write and read shapes one regex cannot read; see the helper.
+    if (callsObjectWriteThroughHandle(scanned)) inferred.add('api.write');
+    if (callsObjectReadThroughHandle(scanned)) inferred.add('api.read');
+    // [#22837] The ctx-anchored patterns above spell `ctx.`; a rebound body
+    // reaches the same members through the handler's own names, and [#38690]
+    // any body through a local bound to `ctx.MEMBER` or destructured off `ctx`.
+    for (const cap of reboundCapabilities(scanned, rebind, aliases)) inferred.add(cap);
   }
-  // [#35143] [#38653] The `.object(...)` write and read shapes one regex cannot read; see the helper.
-  if (callsObjectWriteThroughHandle(source)) inferred.add('api.write');
-  if (callsObjectReadThroughHandle(source)) inferred.add('api.read');
-  // [#22837] The ctx-anchored patterns above spell `ctx.`; a rebound body
-  // reaches the same members through the handler's own names, and [#38690]
-  // any body through a local bound to `ctx.MEMBER` or destructured off `ctx`.
-  for (const cap of reboundCapabilities(source, rebind, bodyMemberAliases(parsed, face))) inferred.add(cap);
 
   return {
     source,
@@ -1172,26 +1242,21 @@ function reboundCapabilities(
   for (const l of aliases.title) {
     if (new RegExp(String.raw`${aliasRoot(l)}\s*(?:\?\.\s*)?\(\s*[^)\s]`).test(source)) out.push('api.read');
   }
+  // [#38690] Each step through MEMBER_STEP, like the ctx-anchored patterns.
   for (const r of rebind.contextRoots) {
-    if (new RegExp(String.raw`${root(r)}\.log\.(?:info|warn|error|debug)\b`).test(source)) out.push('log');
-    if (new RegExp(String.raw`${root(r)}\.crypto\.randomUUID\b`).test(source)) out.push('crypto.uuid');
-    if (new RegExp(String.raw`${root(r)}\.email\.send\b`).test(source)) out.push('email.send');
-    if (new RegExp(String.raw`${root(r)}\.activity\.append\b`).test(source)) out.push('activity.append');
+    for (const member of ['log', 'crypto', 'email', 'activity'] as const) {
+      const { leaves, cap } = MEMBER_LEAVES[member];
+      if (memberLeafRx(root(r), member, leaves).test(source)) out.push(cap);
+    }
   }
-  for (const l of rebind.memberLocals.log) {
-    if (new RegExp(String.raw`${root(l)}\.(?:info|warn|error|debug)\b`).test(source)) out.push('log');
-  }
-  for (const l of rebind.memberLocals.crypto) {
-    if (new RegExp(String.raw`${root(l)}\.randomUUID\b`).test(source)) out.push('crypto.uuid');
-  }
-  for (const l of rebind.memberLocals.email) {
-    if (new RegExp(String.raw`${root(l)}\.send\b`).test(source)) out.push('email.send');
-  }
-  for (const l of rebind.memberLocals.activity) {
-    if (new RegExp(String.raw`${root(l)}\.append\b`).test(source)) out.push('activity.append');
+  for (const member of ['log', 'crypto', 'email', 'activity'] as const) {
+    const { leaves, cap } = MEMBER_LEAVES[member];
+    for (const l of rebind.memberLocals[member]) {
+      if (new RegExp(String.raw`${root(l)}${MEMBER_STEP}(?:${leaves})\b`).test(source)) out.push(cap);
+    }
   }
   for (const l of rebind.memberLocals.title) {
-    if (new RegExp(String.raw`${root(l)}\s*\(\s*[^)\s]`).test(source)) out.push('api.read');
+    if (new RegExp(String.raw`${root(l)}\s*(?:\?\.\s*)?\(\s*[^)\s]`).test(source)) out.push('api.read');
   }
   return out;
 }

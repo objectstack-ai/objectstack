@@ -27,7 +27,7 @@ import React from 'react';
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, cleanup } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { HtmlCellRenderer, RICH_TEXT_CELL_RENDERERS } from '../richTextDisplay';
+import { DOCUMENT_TABLE_SCROLL_CLASS, HtmlCellRenderer, RICH_TEXT_CELL_RENDERERS } from '../richTextDisplay';
 import { RICH_TEXT_SANITIZE_SCHEMA } from '../sanitizedHtml';
 
 afterEach(cleanup);
@@ -180,9 +180,20 @@ const FORMATTED_DOCUMENT = [
   '<details><summary>More</summary><p>Hidden detail.</p></details>',
 ].join('');
 
+/**
+ * The same document as the document face draws it: byte for byte, except that
+ * the table sits in its own scroll box (objectstack#38717). The box's class is
+ * written the way `innerHTML` serialises an attribute, `&` as `&amp;`.
+ */
+const DRAWN_DOCUMENT = FORMATTED_DOCUMENT.replace(
+  '<table>',
+  `<div class="${DOCUMENT_TABLE_SCROLL_CLASS.replace(/&/g, '&amp;')}" data-html-table-scroll=""><table>`,
+).replace('</table>', '</table></div>');
+
 describe('html / richtext display: a formatted document keeps its formatting', () => {
   it('round-trips byte for byte', () => {
-    expect(renderHtml(FORMATTED_DOCUMENT).innerHTML).toBe(FORMATTED_DOCUMENT);
+    expect(DRAWN_DOCUMENT).not.toBe(FORMATTED_DOCUMENT);
+    expect(renderHtml(FORMATTED_DOCUMENT).innerHTML).toBe(DRAWN_DOCUMENT);
   });
 
   it('keeps the safe part of a mixed value', () => {
@@ -200,5 +211,74 @@ describe('html / richtext display: a formatted document keeps its formatting', (
 
   it('renders plain text that holds no markup as text', () => {
     expect(renderHtml('5 < 6 & 7 > 3').textContent).toBe('5 < 6 & 7 > 3');
+  });
+});
+
+/**
+ * objectstack#38717 — in the document face (the record page, a readonly form
+ * field) a stored table is drawn in its own horizontal scroll box, bounded by
+ * the text column, and its cells keep a minimum width: the box the markdown
+ * document face draws (objectstack#38702). Before, the table sat straight in
+ * the prose box, so a many-column table was squeezed until its CJK cells broke
+ * one character per line, and a wider one scrolled the whole page sideways.
+ *
+ * jsdom does no layout, so these pins read the element and class contract the
+ * scrolling rests on; the browser readings are in the pull request.
+ */
+describe('html / richtext display: a document-face table scrolls inside its own box', () => {
+  const header = Array.from({ length: 11 }, (_, i) => `<th>考核指标${i + 1}</th>`).join('');
+  const row = Array.from({ length: 11 }, () => '<td>考核内容</td>').join('');
+  const WIDE_TABLE = `<table><thead><tr>${header}</tr></thead><tbody><tr>${row}</tr></tbody></table>`;
+
+  it('wraps the table in a width-bounded horizontal scroll box with a cell minimum width', () => {
+    const prose = renderHtml(`<p>Intro.</p>${WIDE_TABLE}<p>After.</p>`);
+    expect(prose).toHaveAttribute('data-html-face', 'document');
+    const table = prose.querySelector('table');
+    expect(table).not.toBeNull();
+    const box = table!.parentElement!;
+    expect(box).toHaveAttribute('data-html-table-scroll');
+    expect(box).toHaveClass('max-w-full', 'overflow-x-auto', '[&_th]:min-w-[6em]', '[&_td]:min-w-[6em]');
+    // The box sits in the prose box itself, between the two paragraphs.
+    expect(box.parentElement).toBe(prose);
+    expect(box.previousElementSibling?.textContent).toBe('Intro.');
+    expect(box.nextElementSibling?.textContent).toBe('After.');
+    // The table keeps its content: 11 header cells, one body row.
+    expect(table!.querySelectorAll('thead th')).toHaveLength(11);
+    expect(table!.querySelectorAll('tbody tr')).toHaveLength(1);
+  });
+
+  it('draws one box per table, a nested table included', () => {
+    const prose = renderHtml(
+      `${WIDE_TABLE}<p>text</p><table><tbody><tr><td><table><tbody><tr><td>inner</td></tr></tbody></table></td></tr></tbody></table>`,
+    );
+    const tables = prose.querySelectorAll('table');
+    expect(tables).toHaveLength(3);
+    for (const table of tables) expect(table.parentElement).toHaveAttribute('data-html-table-scroll');
+  });
+
+  it('draws the box after the sanitiser: what a stored table carries is still neutralised', () => {
+    const prose = renderHtml(
+      '<table onclick="alert(1)" style="width:9999px"><tbody><tr><td onmouseover="alert(1)">x</td></tr></tbody></table>',
+    );
+    expect(prose.querySelector('[data-html-table-scroll] > table')).not.toBeNull();
+    expectInert(prose, 'table inside the scroll box');
+  });
+
+  it('CONTROL — a value with no table draws no box', () => {
+    const prose = renderHtml('<p>Just a <strong>paragraph</strong>.</p><ul><li>one</li></ul>');
+    expect(prose).toHaveClass('break-words');
+    expect(prose.querySelector('[data-html-table-scroll]')).toBeNull();
+  });
+
+  it('CONTROL — the cell face (a grid column) draws no box', () => {
+    const { container } = render(
+      <HtmlCellRenderer value={WIDE_TABLE} field={{ name: 'notes', type: 'html' } as never} inGridColumn />,
+    );
+    const face = container.querySelector<HTMLElement>('[data-html-face]')!;
+    expect(face).toHaveAttribute('data-html-face', 'cell');
+    const table = face.querySelector('table');
+    expect(table).not.toBeNull();
+    expect(table!.parentElement).toBe(face);
+    expect(face.querySelector('[data-html-table-scroll]')).toBeNull();
   });
 });
