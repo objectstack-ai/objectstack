@@ -177,8 +177,9 @@ async function boot() {
 /**
  * An App that ships no form, and its module that ships `SUITE_NAME`, linked and open, in the old shape;
  * `second`, a second module that ships it too; `moduleAs: 'form'`, the module ships it as a `form` item
- * instead; `appShipsForm`, the App ships it as a `form` item as well; `appOwnsObject`, the App owns the
- * object in the module's place; `moduleForm`, what the module's old-shape form carries beside its sections.
+ * instead; `appShipsForm`, the App ships it as a `form` item as well, carrying `appForm` beside its body;
+ * `appOwnsObject`, the App owns the object in the module's place; `moduleForm`, what the module's old-shape
+ * form carries beside its sections.
  */
 const SUITE = 'com.example.suite';
 const MODULE = 'com.example.suite.service';
@@ -187,8 +188,8 @@ const SUITE_PAIR = 'com.example.suite.custom';
 const SUITE_OBJECT = 'suite_ticket';
 const SUITE_NAME = `${SUITE_OBJECT}.contact`;
 
-async function bootSuite({ second = false, moduleAs = 'view', appShipsForm = false, appOwnsObject = false, moduleForm = sharing(true) }: {
-    second?: boolean; moduleAs?: 'view' | 'form'; appShipsForm?: boolean; appOwnsObject?: boolean; moduleForm?: Record<string, unknown>;
+async function bootSuite({ second = false, moduleAs = 'view', appShipsForm = false, appOwnsObject = false, moduleForm = sharing(true), appForm = sharing(true) }: {
+    second?: boolean; moduleAs?: 'view' | 'form'; appShipsForm?: boolean; appOwnsObject?: boolean; moduleForm?: Record<string, unknown>; appForm?: Record<string, unknown>;
 } = {}) {
     const engine = new ObjectQL();
     const { driver, stores } = makeMemoryDriver();
@@ -202,7 +203,7 @@ async function bootSuite({ second = false, moduleAs = 'view', appShipsForm = fal
     engine.registerApp({
         id: SUITE, name: 'suite', version: '3.0.0', type: 'app', namespace: 'suite',
         ...(appOwnsObject ? { objects: [objectOf(SUITE_OBJECT)] } : {}),
-        ...(appShipsForm ? { forms: [formItem] } : {}),
+        ...(appShipsForm ? { forms: [{ ...formItem, sharing: undefined, ...appForm }] } : {}),
     } as any);
     engine.registerApp({
         id: MODULE, name: 'suite-service', version: '3.1.0', type: 'module', namespace: 'suite',
@@ -436,6 +437,23 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
         ]);
         expect(result.precheck.canSwitch).toBe(false);
         expect(result.precheck.holds).toEqual([expect.objectContaining({ row: expect.objectContaining({ packageId: SUITE_PAIR }), cause: 'app_author' })]);
+        expect(snapshot()).toBe(before);
+    });
+
+    it('served at the App and at the module, removed at one and left in place at the other (an internal form ahead of a linked row): the census changes it at neither and holds the upgrade at both (ruling record 7265816895)', async () => {
+        const { engine, protocol, snapshot } = await bootSuite({ appShipsForm: true, appForm: {}, appOwnsObject: true, moduleForm: {} });
+        await storeRow(engine, SUITE_NAME, { ...viewItem(SUITE_NAME, SUITE_OBJECT), label: 'Internal', isDefault: true }, SUITE);
+        await storeRow(engine, SUITE_OBJECT, { name: SUITE_OBJECT, object: SUITE_OBJECT, formViews: { contact: formBody(SUITE_OBJECT, { label: 'Member', ...sharing(true) }) } }, SUITE);
+        const before = snapshot();
+        // The read today: the internal row's body at the App and at the module.
+        expect((await servedForms(protocol)).sort()).toEqual([[SUITE, 'Internal'], [MODULE, 'Internal']]);
+        const result = await census(protocol);
+        expect(result.forms.filter((f: any) => f.form === SUITE_NAME).map((f: any) => [f.address.packageId, f.outcome, f.served.packageId]).sort()).toEqual([
+            [SUITE, 'hold', SUITE],
+            [MODULE, 'hold', SUITE],
+        ]);
+        expect(result.precheck.canSwitch).toBe(false);
+        expect(result.precheck.counts.remove).toBe(0);
         expect(snapshot()).toBe(before);
     });
 

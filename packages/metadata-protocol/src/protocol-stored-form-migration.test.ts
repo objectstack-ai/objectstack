@@ -746,6 +746,21 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
         expect(census.precheck.canSwitch).toBe(false);
     });
 
+    it('a row two packages serve, removed at one and left in place at the other (an internal form ahead of a linked row), is changed at neither: it holds at both (ruling record 7265816895)', () => {
+        const name = `${OBJECT}.form`;
+        const unlinked = (pkg: string): ShippedForm => ({ packageId: pkg, writable: false, form: { name, object: OBJECT } });
+        const census = planStoredForms(input([viewFormRow(SUITE, { name, enabled: null, isDefault: true }), containerRow(SUITE, true)], {
+            ...over(), ships: { [name]: [unlinked(MODULE), unlinked(SUITE)] }, shipsView: () => [MODULE],
+        }));
+        expect(census.forms.map((f) => [f.address, f.outcome, f.served.packageId, f.served.grain])).toEqual([
+            [{ kind: 'base', packageId: MODULE }, 'hold', SUITE, 'item'],
+            [{ kind: 'base', packageId: SUITE }, 'hold', SUITE, 'item'],
+        ]);
+        expect(census.precheck.canSwitch).toBe(false);
+        expect(census.precheck.counts.remove).toBe(0);
+        expect(census.precheck.holds).toEqual([expect.objectContaining({ row: expect.objectContaining({ packageId: SUITE, grain: 'item' }), cause: 'app_author' })]);
+    });
+
     it('control: a package-less row two packages serve, internal over one and over a linked base at the other, holds at both', () => {
         const ships = { [NAME]: [shippedBy(MODULE, null), shippedBy(SECOND)] };
         const census = planStoredForms(input([viewFormRow(SUITE, { enabled: null, isDefault: true }), viewFormRow(undefined, { enabled: true })], { ...over(), ships }));

@@ -756,6 +756,61 @@ function holdContestedPairSlots(
 }
 
 /**
+ * [ADR-0159 D7-d, D7-e; ruling record 7265816895 on #38661] A row one
+ * address would remove and another address serves with any other outcome:
+ * THE one place this case is decided. A deletion is per row, so the removal
+ * would change what the other address answers; a row the read serves at two
+ * addresses is changed at neither. Every plan of the row holds the upgrade
+ * instead (an internal form left in place ahead of a linked row, ruling
+ * record 7249158572, among them), the precheck names the row once with every
+ * address, and nothing is removed. The cause and the action are the
+ * contested slot's ({@link holdContestedPairSlots}).
+ */
+function holdSplitRemovals(
+    name: string,
+    plans: { plan: StoredFormAddressPlan; rows: readonly OrderedFormRow[] }[],
+    holds: StoredFormHold[],
+    pairFix: StoredFormPlanInput['pairFix'],
+    installed: InstalledManifestLookup,
+): void {
+    const appOf = (address: StoredFormAddress): string | undefined => {
+        if (address.kind !== 'base') return undefined;
+        const fix = pairFix(address.packageId);
+        const pair = fix.ok ? fix.pair : (() => { const id = pairOf(address.packageId, installed); return id.ok ? id.value : undefined; })();
+        return pair === undefined ? undefined : customizationBasePackageId(pair) ?? undefined;
+    };
+    const byRow = new Map<StoredFormPlace, number[]>();
+    plans.forEach(({ rows }, index) => {
+        const place = rows[0]?.place;
+        if (place !== undefined) byRow.set(place, [...(byRow.get(place) ?? []), index]);
+    });
+    for (const served of byRow.values()) {
+        const outcomes = served.map((index) => plans[index]!.plan.outcome);
+        if (!outcomes.includes('remove') || outcomes.every((outcome) => outcome === 'remove' || outcome === 'hold')) continue;
+        const held = served.filter((index) => plans[index]!.plan.outcome !== 'hold');
+        const at = held.map((index) => plans[index]!.plan.address);
+        const row = plans[held[0]!]!.plan.served;
+        const refusal = `The read serves ${rowWords(row)} at ${at.map(addressWords).join(' and ')}: it would be removed at`
+            + ` ${held.filter((index) => plans[index]!.plan.outcome === 'remove').map((index) => addressWords(plans[index]!.plan.address)).join(' and ')}`
+            + ` and kept as it is at the other${at.length > 2 ? 's' : ''} under the name '${name}'. A deletion is per row, so it cannot be removed at one address and kept at another.`;
+        const apps = [...new Set(at.map(appOf))];
+        const app = apps.length === 1 ? apps[0] : undefined;
+        const action = storedFormHoldAction('app_author', { contested: 'slot', ...(app !== undefined ? { app } : {}) });
+        for (const index of held) {
+            const { plan, rows } = plans[index]!;
+            plans[index] = {
+                plan: {
+                    form: plan.form, address: plan.address, served: plan.served, behind: plan.behind, untouched: plan.untouched, alsoReadAt: plan.alsoReadAt,
+                    outcome: 'hold', cause: 'app_author', refusal, action,
+                },
+                rows,
+            };
+        }
+        holds.push({ row, cause: 'app_author', refusal, action });
+    }
+}
+
+/**
  * [ADR-0159 D7] The pure planner: one {@link StoredFormAddressPlan} per form
  * name and address, the holds, and the precheck. See the module header for
  * the rules.
@@ -986,6 +1041,7 @@ export function planStoredForms(input: StoredFormPlanInput): StoredFormCensus {
         }
 
         holdContestedPairSlots(name, plansOfName, holds, input.pairFix, input.installed);
+        holdSplitRemovals(name, plansOfName, holds, input.pairFix, input.installed);
 
         // Each plan names the rows another address reads too, and what it does.
         for (const { plan, rows } of plansOfName) {
