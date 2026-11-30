@@ -21,7 +21,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { TURN_END_PART_TYPE } from '@objectstack/spec/ai';
 import { ChatbotEnhanced, uiMessageToChatMessage } from '@object-ui/plugin-chatbot';
-import { hydratedMessagesToChatMessages } from '../AiChatPage';
+import { hydratedMessagesToChatMessages } from '../aiChatHydration';
 import { sanitizeChatMessagesForCache, toUIMessages } from '../../../hooks/useChatConversation';
 
 afterEach(cleanup);

@@ -1,5 +1,5 @@
 ---
-'@objectstack/spec': patch
+'@objectstack/spec': minor
 '@object-ui/plugin-chatbot': patch
 '@object-ui/app-shell': patch
 '@object-ui/i18n': patch
@@ -8,7 +8,7 @@
 feat(chat): a Continue control under an answer whose stopped turn the server can carry on
 
 Clause-②: yes (widening)
-Metadata-protocol: none
+Metadata-protocol: added
 
 An ask turn that stops on a limit answers with what it read so far. When the server can carry that turn on, the chat now offers Continue under the answer; pressing it streams the rest of the answer into the same turn, with no new user message.
 
