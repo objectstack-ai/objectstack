@@ -10,7 +10,8 @@
 
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
@@ -518,6 +519,14 @@ export default defineStack({
 });
 `;
 
+/**
+ * create-objectstack's `blank` template config, read from the tree as a fresh
+ * scaffold starts from it (its own `data: [articles]` sample rows included),
+ * so a change to the template's `data:` moves this suite's verdict.
+ */
+const HERE = dirname(fileURLToPath(import.meta.url));
+const BLANK_TEMPLATE_CONFIG = resolve(HERE, '../../../../create-objectstack/src/templates/blank/objectstack.config.ts');
+
 /** The `defineStack({ … })` literal's property names, and the module's import specifiers, read back with the compiler. */
 function stackShape(text: string): { keys: string[]; imports: string[]; data?: string } {
   const file = ts.createSourceFile('objectstack.config.ts', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -600,8 +609,53 @@ describe('exportGallery — the trial package: listing text, facet and sample da
   });
 
   it.each([
-    ['declares `data:` already', "import { defineStack } from '@objectstack/spec';\nexport default defineStack({ manifest: {}, data: [] });\n", /already declares `data:`/],
-    ['declares `data` as a shorthand property', "import { defineStack } from '@objectstack/spec';\nconst data = [];\nexport default defineStack({ manifest: {}, data });\n", /already declares `data:`/],
+    ['an empty list', 'data: []', `data: [...${SAMPLE_DATA_BINDING}]`],
+    ['a list of seeds', 'data: [articles]', `data: [articles, ...${SAMPLE_DATA_BINDING}]`],
+    ['a multi-line list with a trailing comma', 'data: [\n    articles,\n    faqs,\n  ]', `data: [\n    articles,\n    faqs, ...${SAMPLE_DATA_BINDING},\n  ]`],
+  ])("a config that declares `data:` as %s keeps it, with the card's rows spread in after its items", (_, declared, merged) => {
+    const text = `import { defineStack } from '@objectstack/spec';\nimport { articles, faqs } from './src/data';\n\nexport default defineStack({\n  manifest: { id: 'com.example.democrm' },\n  ${declared},\n});\n`;
+    const edited = withSampleData(ts, text);
+    const after = stackShape(edited);
+    expect(after.keys).toEqual(['manifest', 'data']);
+    expect(after.imports).toEqual(['@objectstack/spec', './src/data', `./${SAMPLE_DATA_FILE}`]);
+    expect(edited).toBe(text.replace(declared, merged).replace("from './src/data';", `from './src/data';\nimport ${SAMPLE_DATA_BINDING} from './${SAMPLE_DATA_FILE}';`));
+  });
+
+  it("a fresh `blank` scaffold's config, read from the template: its `data: [articles]` is kept and the card's seed rows are spread in", async () => {
+    const scaffold = readFileSync(BLANK_TEMPLATE_CONFIG, 'utf8');
+    expect(stackShape(scaffold).data).toBe('[articles]');
+    const card = loadCrm().card;
+    const files = new Map([['objectstack.config.ts', Buffer.from(scaffold)]]);
+    const ok = await trialPackageSource(files, card, new Set(['democrm_account', 'democrm_contact']));
+    const config = ok.files.get('objectstack.config.ts')!.toString('utf8');
+    const shape = stackShape(config);
+    expect(shape.data).toBe(`[articles, ...${SAMPLE_DATA_BINDING}]`);
+    expect(shape.keys.filter((k) => k === 'data')).toHaveLength(1);
+    expect(shape.imports).toEqual([...stackShape(scaffold).imports, `./${SAMPLE_DATA_FILE}`]);
+    expect(declaredInstallModes(ts, config)).toEqual({ modes: ['unmanaged'], declared: true });
+    const data = JSON.parse(ok.files.get(SAMPLE_DATA_FILE)!.toString('utf8')) as Array<{ object: string; records: unknown[] }>;
+    expect(data.map((d) => [d.object, d.records.length])).toEqual([
+      ['democrm_account', card.run.seed.account!.length],
+      ['democrm_contact', card.run.seed.contact!.length],
+    ]);
+  });
+
+  it("an export of a build that kept the `blank` scaffold's `data:` succeeds, and its config lists the scaffold's rows and the card's", async () => {
+    const { out, fx, opts } = await setup();
+    const config = join(scratchProjectDir(fx.work, fx.scenario.card), 'objectstack.config.ts');
+    writeFileSync(config, readFileSync(BLANK_TEMPLATE_CONFIG, 'utf8'));
+    const s = await exportGallery(opts());
+    expect(s.refused).toEqual([]);
+    const source = join(out, 'apps', CARD_ID, 'source');
+    expect(stackShape(readFileSync(join(source, 'objectstack.config.ts'), 'utf8')).data).toBe(`[articles, ...${SAMPLE_DATA_BINDING}]`);
+    const data = JSON.parse(readFileSync(join(source, SAMPLE_DATA_FILE), 'utf8')) as Array<{ object: string }>;
+    expect(data.map((d) => d.object)).toEqual(['democrm_account', 'democrm_contact']);
+  });
+
+  it.each([
+    ['declares `data:` as a binding, not a list written in place', "import { defineStack } from '@objectstack/spec';\nimport seeds from './seeds';\nexport default defineStack({ manifest: {}, data: seeds });\n", /already declares `data:` as something other than a list written in place/],
+    ['declares `data` as a shorthand property', "import { defineStack } from '@objectstack/spec';\nconst data = [];\nexport default defineStack({ manifest: {}, data });\n", /already declares `data:` as something other than a list written in place/],
+    ['declares `data:` twice', "import { defineStack } from '@objectstack/spec';\nexport default defineStack({ manifest: {}, data: [], 'data': [] });\n", /declares `data:` more than once/],
     ['spreads a value into the literal', "import { defineStack } from '@objectstack/spec';\nconst base = {};\nexport default defineStack({ ...base, manifest: {} });\n", /spreads a value/],
     ['default-exports a binding, not the call', "import { defineStack } from '@objectstack/spec';\nconst stack = defineStack({ manifest: {} });\nexport default stack;\n", /does not default-export `defineStack\(\{ … \}\)`/],
     ['hands `defineStack` no object literal', "import { defineStack } from '@objectstack/spec';\nimport base from './base';\nexport default defineStack(base);\n", /does not default-export `defineStack\(\{ … \}\)`/],
@@ -623,12 +677,14 @@ describe('exportGallery — the trial package: listing text, facet and sample da
     expect(ok.omitted).toEqual(['account.owner']);
   });
 
-  it('an export whose config already declares `data:` is refused with the reason, and no app directory is written', async () => {
+  it('an export whose config declares `data:` as a value it cannot read is refused with the reason, and no app directory is written', async () => {
     const { out, fx, opts } = await setup();
     const config = join(scratchProjectDir(fx.work, fx.scenario.card), 'objectstack.config.ts');
-    writeFileSync(config, "import { defineStack } from '@objectstack/spec';\nexport default defineStack({ manifest: { id: 'com.example.democrm', namespace: 'democrm' }, data: [] });\n");
+    writeFileSync(config, "import { defineStack } from '@objectstack/spec';\nimport seeds from './seeds';\nexport default defineStack({ manifest: { id: 'com.example.democrm', namespace: 'democrm' }, data: seeds });\n");
     const s = await exportGallery(opts());
-    expect(s.refused).toEqual([{ id: CARD_ID, reasons: ["objectstack.config.ts already declares `data:`, so the card's seed rows are not added as the sample data"] }]);
+    expect(s.refused).toEqual([
+      { id: CARD_ID, reasons: ["objectstack.config.ts already declares `data:` as something other than a list written in place (`data: [ … ]`), so its items cannot be read and the card's seed rows are not added as the sample data"] },
+    ]);
     expect(existsSync(join(out, 'apps', CARD_ID))).toBe(false);
   });
 
