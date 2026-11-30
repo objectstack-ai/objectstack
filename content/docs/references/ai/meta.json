@@ -21,6 +21,7 @@
     "draft-review",
     "object-query-source",
     "record-citation",
-    "record-context-tools"
+    "record-context-tools",
+    "turn-end"
   ]
 }
