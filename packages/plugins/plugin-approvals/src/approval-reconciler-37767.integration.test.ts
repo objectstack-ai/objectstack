@@ -1534,7 +1534,9 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
           expect(await field('crm_invoice', 'i_m5_real'), 'the last step: its decision stands').toBe('approved');
           expect(await marks('i_m5_real')).toEqual([false]);
           expect(notified('approval.flow_not_continued'), 'placed by the step last decided, with its notice').toEqual([['org_admin']]);
-        });
+          // 201 runs of the child flow through the real engine and its store:
+          // well over the default timeout on a loaded runner (12 s measured in CI).
+        }, 60_000);
       });
     });
   });
