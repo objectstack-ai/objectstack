@@ -94,7 +94,8 @@ export interface NamespaceRename {
      */
     copyNameRefusal(type: string, name: string): string | undefined;
     /**
-     * The body as the copy writes it: every name the copy renames rewritten,
+     * The body as the copy writes it: every name the copy renames rewritten
+     * (an object's, and a flow's at the sites that call a flow, #38595),
      * `name` set to {@link copyName}, a permission set's field-rule keys
      * following the renamed objects — or the collision that refuses it.
      * `item` is the body converted to today's protocol; `name` is its SOURCE
@@ -137,6 +138,21 @@ function isViewType(type: string): boolean {
 function isCapabilityType(type: string): boolean {
     return (PLURAL_TO_SINGULAR[String(type)] ?? String(type)) === 'capability';
 }
+
+/** A `flow` row, in either spelling of the type. */
+function isFlowType(type: string): boolean {
+    return (PLURAL_TO_SINGULAR[String(type)] ?? String(type)) === 'flow';
+}
+
+/**
+ * [#38595] The keys that name an action's EXECUTOR beside its `target`: `type`
+ * on an action (`ActionSchema`, an inline action, an `action:group` member, an
+ * API endpoint), `actionType` on an `action:button` / `action:icon` page block,
+ * whose `type` is the component itself. When the executor is `'flow'`, the
+ * `target` is a flow name ("the flow name to invoke", `ActionSchema`'s
+ * docblock), so it is a flow reference site. See `flowTargetSite` below.
+ */
+const FLOW_EXECUTOR_KEYS = ['type', 'actionType'] as const;
 
 /**
  * [#35157] The keys a body names capabilities under: a permission set GRANTS
@@ -463,10 +479,58 @@ export function planNamespaceRename(input: NamespaceRenameInput): NamespaceRenam
     const objectReferenceProperties = new Set(
         (REFERENCE_SITES.byTarget.get('object') ?? []).map((site) => site.property),
     );
-    type ReferenceCollision = { at: string; shape: 'key' | 'entry'; moved: string; met: string };
-    const deepRewrite = (v: any, collisions: ReferenceCollision[], atReference = false, at = ''): any => {
+
+    // [#38595] ⭐ A FLOW NAME FOLLOWS THE FLOW, AS AN OBJECT NAME FOLLOWS THE
+    // OBJECT. A package flow is copied under the prefix swap (`crm_child` →
+    // `crm2_child`), and a flow is called by name: a `subflow` step's
+    // `config.flowName`, a flow action's `target`. Left as written, the copy's
+    // step called `crm_child` — a flow no copy holds, so every run failed, or,
+    // with the source package still installed, the SOURCE's flow. So every
+    // value that names a flow this copy renames is rewritten to the copy's
+    // name, whole and only whole, at a flow reference site: the derived index's
+    // `flow` sites (`REFERENCE_SITES`, target `flow`: `flowName`, a
+    // translation's `flows` keys), read by property wherever it occurs, as the
+    // object sites are, since a node config is declared by a node descriptor
+    // the index reaches only through that property. A flow the package does
+    // not hold, or one the prefix swap keeps (no source prefix), is not
+    // renamed, so every name of it stays as written. A name that is not a
+    // renamed flow's falls through to the rules every string takes, so
+    // nothing that read the same before reads differently now.
+    //
+    // ⛔ REFUSED, NEVER MERGED, exactly as at an object site: a renamed flow
+    // name meeting one the item already holds there (a translation's `flows`
+    // keyed by both `crm_child` and `crm2_child`) is a collision.
+    const flowRenames = new Map<string, string>();
+    for (const item of items) {
+        if (!isFlowType(item?.type) || typeof item.name !== 'string') continue;
+        const nn = renameName(item.name);
+        if (nn !== item.name) flowRenames.set(item.name, nn);
+    }
+    const flowReferenceProperties = new Set(
+        (REFERENCE_SITES.byTarget.get('flow') ?? []).map((site) => site.property),
+    );
+    type ReferenceSiteRename = { readonly noun: 'object' | 'flow'; readonly renames: ReadonlyMap<string, string> };
+    const OBJECT_SITE: ReferenceSiteRename = { noun: 'object', renames: renameMap };
+    const FLOW_SITE: ReferenceSiteRename = { noun: 'flow', renames: flowRenames };
+    // ⚠️ THE ONE HAND-WRITTEN FLOW SITE: an action's `target` when its
+    // executor is `'flow'` ({@link FLOW_EXECUTOR_KEYS}). The derived index
+    // cannot carry it — `target` names a URL, a script, a page, an endpoint
+    // or a form on the other executors, so a property-wide site would rewrite
+    // those too, and its "Used by" answer (`findReferencesToMeta`) would list
+    // them as flow references. The site is keyed on the declared shape, the
+    // `target` beside a `'flow'` executor in one object, and nothing else.
+    const flowTargetSite = (node: Record<string, unknown>, key: string): ReferenceSiteRename | undefined =>
+        key === 'target' && typeof node.target === 'string'
+        && FLOW_EXECUTOR_KEYS.some((executor) => node[executor] === 'flow')
+            ? FLOW_SITE
+            : undefined;
+    const referenceSiteOf = (key: string): ReferenceSiteRename | undefined =>
+        objectReferenceProperties.has(key) ? OBJECT_SITE : flowReferenceProperties.has(key) ? FLOW_SITE : undefined;
+
+    type ReferenceCollision = { at: string; shape: 'key' | 'entry'; noun: 'object' | 'flow'; moved: string; met: string };
+    const deepRewrite = (v: any, collisions: ReferenceCollision[], site?: ReferenceSiteRename, at = ''): any => {
         if (typeof v === 'string') {
-            const whole = atReference ? renameMap.get(v) : undefined;
+            const whole = site ? site.renames.get(v) : undefined;
             if (whole !== undefined) return whole;
             const viewItem = viewItemRenames.get(v);
             if (viewItem !== undefined) return viewItem;
@@ -484,8 +548,8 @@ export function planNamespaceRename(input: NamespaceRenameInput): NamespaceRenam
             return last === 0 ? objectPass(v) : out + objectPass(v.slice(last));
         }
         if (Array.isArray(v)) {
-            const out = v.map((element, i) => deepRewrite(element, collisions, atReference, `${at}[${i}]`));
-            if (atReference) {
+            const out = v.map((element, i) => deepRewrite(element, collisions, site, `${at}[${i}]`));
+            if (site) {
                 const firstAt = new Map<string, number>();
                 out.forEach((element, i) => {
                     if (typeof element !== 'string') return;
@@ -493,7 +557,7 @@ export function planNamespaceRename(input: NamespaceRenameInput): NamespaceRenam
                     if (j === undefined) {
                         firstAt.set(element, i);
                     } else if (v[j] !== v[i]) {
-                        collisions.push({ at, shape: 'entry', moved: v[i] !== element ? v[i] : v[j], met: element });
+                        collisions.push({ at, shape: 'entry', noun: site.noun, moved: v[i] !== element ? v[i] : v[j], met: element });
                     }
                 });
             }
@@ -503,10 +567,10 @@ export function planNamespaceRename(input: NamespaceRenameInput): NamespaceRenam
             const o: any = {};
             const from = new Map<string, string>();
             for (const [k, val] of Object.entries(v)) {
-                const key = atReference ? (renameMap.get(k) ?? k) : k;
+                const key = site ? (site.renames.get(k) ?? k) : k;
                 const other = from.get(key);
                 if (other !== undefined) {
-                    collisions.push({ at, shape: 'key', moved: key === k ? other : k, met: key });
+                    collisions.push({ at, shape: 'key', noun: site?.noun ?? 'object', moved: key === k ? other : k, met: key });
                 }
                 from.set(key, k);
                 if (CAPABILITY_REFERENCE_KEYS.has(k)) {
@@ -515,7 +579,7 @@ export function planNamespaceRename(input: NamespaceRenameInput): NamespaceRenam
                 }
                 const entry = deepRewrite(
                     val, collisions,
-                    objectReferenceProperties.has(k) || (atReference && k === 'name'),
+                    referenceSiteOf(k) ?? (site && k === 'name' ? site : flowTargetSite(v, k)),
                     at ? `${at}.${k}` : k,
                 );
                 // ⭐ A RECORD ENTRY'S `name` FOLLOWS ITS KEY. An entry that
@@ -540,7 +604,7 @@ export function planNamespaceRename(input: NamespaceRenameInput): NamespaceRenam
         return v;
     };
     const describeCollision = (c: ReferenceCollision): string =>
-        `its \`${c.at}\` ${c.shape} '${c.moved}' follows the copied object to '${c.met}', `
+        `its \`${c.at}\` ${c.shape} '${c.moved}' follows the copied ${c.noun} to '${c.met}', `
         + `${c.shape === 'key' ? 'a key' : 'an entry'} it already holds there, which this copy does not rename. `
         + (c.shape === 'key'
             ? 'A record keeps one entry per key, so the copy would drop one of the two. '
