@@ -1319,7 +1319,7 @@ describe('[#38626] `409 FORM_ADDRESS_TAKEN` carries the holding form as data on 
     const res = makeRes();
     await put.handler({
       method: 'PUT', path: `/api/v1/meta/form/${SECOND}`, params: { type: 'form', name: SECOND },
-      query: { packageId: PAIR, mode: 'draft' }, body: { ...formItem(true), name: SECOND }, headers: {},
+      query: { package: PAIR, mode: 'draft' }, body: { ...formItem(true), name: SECOND }, headers: {},
     } as any, res);
     expect([res._status, res._json?.code]).toEqual([409, 'FORM_ADDRESS_TAKEN']);
     expect(res._json?.details?.holder).toEqual({ name: NAME, packageId: BASE });
