@@ -596,6 +596,20 @@ export class ProtocolPackageCommitsFacet {
                     // Derived from the stored row, never from the request; a key
                     // the rewrite above renamed is not the source's, and is judged.
                     ...(singular === 'permission' ? { inheritedGrantObjects: storedGrantObjectKeys(body) } : {}),
+                    // [#35143, #38595] Every flow this copy writes, under its
+                    // copy name: the rows go in one at a time, in stored order,
+                    // and the rename engine points a copied `subflow` / `map`
+                    // step at the COPY's flow, so a caller stored before its
+                    // callee would meet a publish gate that holds no such flow
+                    // yet. Stated on a flow write only, as the unmanaged
+                    // install leg states its own (`copyPlanFlowNames`).
+                    ...(singular === 'flow'
+                        ? {
+                            copyPlanFlowNames: rows
+                                .filter((r) => (PLURAL_TO_SINGULAR[String(r?.type)] ?? String(r?.type)) === 'flow' && typeof r?.name === 'string')
+                                .map((r) => rename.copyName(String(r.type), r.name)),
+                        }
+                        : {}),
                     ...(request.actor ? { actor: request.actor } : {}),
                 });
                 // [#32369] Read back BEFORE the row is answered copied: a read
