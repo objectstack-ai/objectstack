@@ -2,15 +2,21 @@
 
 /**
  * [ADR-0159 D5, card ② "Done when"; card ④] The public form of
- * `examples/app-crm` (`/forms/contact-us`, the `form` item
- * `crm_lead.web_to_lead` since card ④ moved it out of the lead container's
- * `formViews`) answers at its address as it did before the `form` type, on
- * the resolve door. The fixture `form-old-shape-before.json` (`crm-resolve`)
- * was taken by the same boot against the rename-only head `cb854ea4d`, which
- * serves no `form` type, and is never regenerated from this tree. One key
- * differs, by ADR-0159 D2: a `form` item binds its object with `object` and
- * authors no `data`, so the served form carries no `form.data`; the answer's
- * top-level `object` still names `crm_lead`. Every other byte is equal.
+ * `examples/app-crm` (the `form` item `crm_lead.web_to_lead` since card ④
+ * moved it out of the lead container's `formViews`) answers at its address as
+ * it did before the `form` type, on the resolve door. The fixture
+ * `form-old-shape-before.json` (`crm-resolve`) was taken by the same boot
+ * against the rename-only head `cb854ea4d`, which serves no `form` type, and
+ * is never regenerated from this tree. Two things differ:
+ *   - by ADR-0159 D2, a `form` item binds its object with `object` and
+ *     authors no `data`, so the served form carries no `form.data`; the
+ *     answer's top-level `object` still names `crm_lead`;
+ *   - the address: card ④ moved the form from `/forms/contact-us` to
+ *     `/forms/web-to-lead` (claim amendment 6), because the showcase's
+ *     `showcase_inquiry.contact` holds `/forms/contact-us` and two form items
+ *     may not share one public address. So the answer's `slug` and its
+ *     `form.sharing.publicLink` name the new address.
+ * Every other byte is equal.
  *
  * It reads the example's own sources, so it runs in the `repo` project
  * (`vitest.repo-tests.json`), a separate file from the door harness
@@ -54,7 +60,7 @@ describe('[ADR-0159 D5] examples/app-crm: the public form answers byte-equal on 
     for (const engine of engines) await engine.destroy().catch(() => {});
   });
 
-  it('GET /api/v1/forms/contact-us answers the fixture taken before the type, less `form.data`, and the form is an authored `form` item', async () => {
+  it('GET /api/v1/forms/web-to-lead answers the fixture taken before the type, less `form.data` and at its new address, and the form is an authored `form` item', async () => {
     const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true } as any);
     const engine = new ObjectQL();
     engines.push(engine);
@@ -70,16 +76,19 @@ describe('[ADR-0159 D5] examples/app-crm: the public form answers byte-equal on 
     rest.registerRoutes();
     const resolve = rest.getRoutes().find((r: any) => r.method === 'GET' && r.path === '/api/v1/forms/:slug')!;
     const res = makeRes();
-    await resolve.handler({ params: { slug: 'contact-us' }, query: {}, headers: {} } as any, res);
-    // Byte-equal but for `form.data` (ADR-0159 D2): the answer as the wire
-    // serializes it, key order included.
+    await resolve.handler({ params: { slug: 'web-to-lead' }, query: {}, headers: {} } as any, res);
+    // Byte-equal but for `form.data` (ADR-0159 D2) and the address (card ④):
+    // the answer as the wire serializes it, key order included.
     const expected = structuredClone(BEFORE['crm-resolve']);
     expect(expected.body.form.data).toEqual({ provider: 'object', object: 'crm_lead' });
     delete expected.body.form.data;
+    expect([expected.body.slug, expected.body.form.sharing.publicLink]).toEqual(['contact-us', '/forms/contact-us']);
+    expected.body.slug = 'web-to-lead';
+    expected.body.form.sharing.publicLink = '/forms/web-to-lead';
     expect(expected.body.object).toBe('crm_lead');
     expect(JSON.stringify({ status: res._status ?? 200, body: res._json })).toBe(JSON.stringify(expected));
     // Authored, not projected: the read-envelope mark of a projected item is absent.
-    const forms = ((await protocol.getMetaItems({ type: 'form' })).items as any[]).filter((f) => f?.sharing?.publicLink === '/forms/contact-us');
+    const forms = ((await protocol.getMetaItems({ type: 'form' })).items as any[]).filter((f) => f?.sharing?.publicLink === '/forms/web-to-lead');
     expect(forms.map((f) => [f.name, f._formDefinedIn])).toEqual([['crm_lead.web_to_lead', undefined]]);
   });
 });

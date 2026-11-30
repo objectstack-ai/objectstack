@@ -5,7 +5,7 @@ import { defineForm } from '@objectstack/spec';
 /**
  * PUBLIC / ANONYMOUS — Web-to-Lead, a `form` item (ADR-0159).
  *
- * Hosted at GET/POST `/api/v1/forms/contact-us` (+ `/submit`). An
+ * Hosted at GET/POST `/api/v1/forms/web-to-lead` (+ `/submit`). An
  * unauthenticated visitor — or an `EmbeddableForm` iframe on a marketing
  * site — submits it to create a `crm_lead`. `sharing.allowAnonymous` opens
  * the public endpoint, and this declaration is also what authorizes the
@@ -43,6 +43,6 @@ export const WebToLeadForm = defineForm({
   sharing: {
     enabled: true,
     allowAnonymous: true,
-    publicLink: '/forms/contact-us',
+    publicLink: '/forms/web-to-lead',
   },
 });
