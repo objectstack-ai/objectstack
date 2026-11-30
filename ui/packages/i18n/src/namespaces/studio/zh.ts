@@ -3109,6 +3109,10 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.aiDraft.discardTitle': '丢弃这一项未发布的草稿，回到已生效的版本',
   'engine.studio.aiDraft.discardConfirmUnsaved': '放弃 AI 的改动会一并丢掉本页还没保存的改动。仍要放弃吗？',
   'engine.studio.aiDraft.discardFailed': '没有放弃 AI 的改动：{reason}',
+  // objectstack#38302 — 见英文条目。
+  'engine.studio.aiDraft.discardTitleUnpublished': '这一项从未发布过，丢弃它的草稿会删除它',
+  'engine.studio.aiDraft.discardConfirmUnsavedUnpublished':
+    '这一项从未发布过，放弃 AI 的改动会删除它，并一并丢掉本页还没保存的改动。仍要放弃吗？',
   // objectstack#36511 — 见英文条目。
   'engine.studio.createLive': '创建',
   'engine.studio.held.lineExplicit': '还不能保存：{clause}。改动已保留在此处，补全后再点保存。',
@@ -3597,6 +3601,9 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.owd.aiDraftNotice': '这个对象有 AI 未发布的改动，保存这一行会让它们全部生效',
   'engine.studio.owd.aiDraftDiscardConfirmUnsaved':
     '放弃 AI 的改动会丢掉这个对象全部未发布的改动，以及这一行还没保存的改动。仍要放弃吗？',
+  // objectstack#38302 — 见英文条目。
+  'engine.studio.owd.aiDraftDiscardConfirmUnsavedUnpublished':
+    '这个对象从未发布过，放弃 AI 的改动会删除它，并一并丢掉这一行还没保存的改动。仍要放弃吗？',
   'engine.studio.owd.byParent': '跟随所属的{master}',
   'engine.studio.owd.cbpPrereqTitle': '将该关系设为必填？',
   'engine.studio.owd.cbpPrereqDesc':

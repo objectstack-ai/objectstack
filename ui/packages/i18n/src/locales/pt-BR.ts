@@ -4284,6 +4284,11 @@ const pt = {
       memberActions: 'Ações do membro',
       loadFailed: 'Falha ao carregar os membros',
     },
+    pendingInvitations: {
+      title: "Convites pendentes",
+      description: "Você foi convidado para participar destas organizações.",
+      open: "Ver convite",
+    },
     invitations: {
       title: "Convites",
       empty: "Nenhum convite encontrado.",

@@ -144,3 +144,117 @@ describe('objectExtensionItemRefusal — the save, publish and restore gate asks
         expect(err?.issues?.map((i) => i.path)).toEqual(['fieldGroups']);
     });
 });
+
+/**
+ * The maintainer's ruling on a `.custom` writer that is not the object's pair,
+ * verbatim: 「保存和安装都拒绝」. Where the door can read the installed packages
+ * (the save, restore and draft-promotion gate, through the engine's registry),
+ * the writer is judged by ROLE: `pairsOf` of the object's owner, the lookup the
+ * registry fold serves by. Each non-pair target kind is refused naming the
+ * object's pair in the first sentence; the pair and an older per-package pair
+ * on its own package's objects are admitted; a target whose owner the registry
+ * does not know is not judged by role.
+ */
+describe('objectExtensionItemRefusal — a `.custom` writer is judged by role where the registry knows the owner', () => {
+    const SALES = 'com.vendor.crm-sales';
+    const SERVICE = 'com.vendor.crm-service';
+    const LEGACY = `${SALES}.custom`;
+    const PARTNER_PAIR = `${PARTNER}.custom`;
+    const KERNEL = 'com.objectstack.platform';
+    const manifests: Record<string, Record<string, unknown>> = {
+        [BASE]: { id: BASE, type: 'app' },
+        [PAIR]: { id: PAIR, type: 'app', dependencies: { [BASE]: '*' } },
+        [SALES]: { id: SALES, type: 'module', dependencies: { [BASE]: '*' } },
+        [SERVICE]: { id: SERVICE, type: 'module', dependencies: { [BASE]: '*' } },
+        // The per-package pair an earlier version created for the sales module, still installed.
+        [LEGACY]: { id: LEGACY, type: 'app', dependencies: { [SALES]: '*' } },
+        [PARTNER]: { id: PARTNER, type: 'app', dependencies: { [BASE]: '*' } },
+        [PARTNER_PAIR]: { id: PARTNER_PAIR, type: 'app', dependencies: { [PARTNER]: '*' } },
+        [KERNEL]: { id: KERNEL, scope: 'system' },
+    };
+    /** object → its owner's package id (`null` = registered by no package). */
+    const owners: Record<string, string | null> = {
+        crm_lead: BASE,
+        crm_quote: SALES,
+        crm_case: SERVICE,
+        sys_user: KERNEL,
+        crm_region__c: PAIR,
+        loose_note: null,
+    };
+    const registry = {
+        getObject: (name: string) => (name in owners ? { name } : undefined),
+        getObjectOwner: (name: string) => (name in owners
+            ? { packageId: owners[name] ?? undefined, definition: { name } }
+            : undefined),
+        getPackage: (id: string) => (id in manifests ? { manifest: manifests[id] } : undefined),
+    };
+    const ask = (binding: string, target: string, body: Record<string, unknown>, reg: unknown = registry) =>
+        objectExtensionItemRefusal('object_extension', {
+            item: { extend: target, ...body }, name: target, binding, registry: reg as never, scope: undefined,
+        }) as (Error & { code?: string; status?: number; issues?: Array<{ path: string; message: string }> }) | undefined;
+    const firstSentence = (message: string | undefined) => (message ?? '').split('(ADR-0146 D10)')[0]!;
+
+    it.each([
+        ['an object of another App the writer\'s base depends on', PARTNER_PAIR, 'crm_lead', `is '${PAIR}'`],
+        ['a platform object', PAIR, 'sys_user', `is '${KERNEL}.custom'`],
+        ['an object the `.custom` package itself owns', PAIR, 'crm_region__c', 'has no paired `.custom` package'],
+        ['an object registered by no package', PAIR, 'loose_note', 'has no paired `.custom` package'],
+        ['a sibling module\'s object, from an older per-package pair', LEGACY, 'crm_case', `is '${PAIR}'`],
+    ])('%s: refused VALIDATION_ERROR / 400 at each key, the first sentence naming the object\'s pair', (_kind, writer, target, pair) => {
+        const err = ask(writer, target, { fieldGroups: GROUPS, relatedLists: TABS, actionLayout: LAYOUT });
+        expect(err?.code).toBe('VALIDATION_ERROR');
+        expect(err?.status).toBe(400);
+        expect(err?.issues?.map((i) => i.path)).toEqual(['fieldGroups', 'relatedLists', 'actionLayout']);
+        expect(firstSentence(err?.message)).toContain(`object '${target}'`);
+        expect(firstSentence(err?.message)).toContain(pair);
+        for (const issue of err?.issues ?? []) expect(issue.message.length).toBeLessThanOrEqual(500);
+    });
+
+    it('CONTROL: the object\'s App pair is admitted, on the App\'s object and on a module\'s', () => {
+        expect(ask(PAIR, 'crm_lead', { fieldGroups: GROUPS, relatedLists: TABS, actionLayout: LAYOUT })).toBeUndefined();
+        expect(ask(PAIR, 'crm_quote', { fieldGroups: GROUPS })).toBeUndefined();
+    });
+
+    it('CONTROL: an older per-package pair is admitted on its own package\'s object while it is installed', () => {
+        expect(ask(LEGACY, 'crm_quote', { fieldGroups: GROUPS, relatedLists: TABS })).toBeUndefined();
+        // …and once it is not installed, it is no pair of that object any more.
+        const { [LEGACY]: _gone, ...rest } = manifests;
+        const uninstalled = { ...registry, getPackage: (id: string) => (id in rest ? { manifest: rest[id] } : undefined) };
+        expect(ask(LEGACY, 'crm_quote', { fieldGroups: GROUPS }, uninstalled)?.status).toBe(400);
+    });
+
+    it('CONTROL: the same non-pair body without an arrangement key is admitted', () => {
+        expect(ask(PARTNER_PAIR, 'crm_lead', { fields: { tier__c: { type: 'text' } } })).toBeUndefined();
+    });
+
+    it('a registry that does not answer the owner leaves the role unasked: the suffix rule alone', () => {
+        const { getObjectOwner: _owner, ...noOwner } = registry;
+        expect(ask(PARTNER_PAIR, 'crm_lead', { fieldGroups: GROUPS }, noOwner)).toBeUndefined();
+        // The suffix rule still refuses a plain package there.
+        expect(ask(PARTNER, 'crm_lead', { fieldGroups: GROUPS }, noOwner)?.status).toBe(400);
+    });
+});
+
+describe('judgeExtensionArrangement — the pair lookup a door passes', () => {
+    it('absent: a `.custom` package is admitted by its suffix (the `os validate` / `os build` doors)', () => {
+        expect(judgeExtensionArrangement({ packageId: `${PARTNER}.custom`, objectExtensions: [{ extend: 'crm_lead', fieldGroups: GROUPS }] })).toEqual([]);
+    });
+
+    it('answering `undefined` for a target: that target is not judged by role, the others are', () => {
+        const refusals = judgeExtensionArrangement({
+            packageId: `${PARTNER}.custom`,
+            objectExtensions: [{ extend: 'ghost', fieldGroups: GROUPS }, { extend: 'crm_lead', relatedLists: TABS }],
+            pairsOf: (object) => (object === 'crm_lead' ? [PAIR] : undefined),
+        });
+        expect(refusals.map((r) => [r.path, r.object])).toEqual([['objectExtensions[1].relatedLists', 'crm_lead']]);
+        expect(refusals[0]!.message).toContain(`is '${PAIR}'`);
+    });
+
+    it('a plain package is refused with the suffix rule\'s sentence whatever the lookup answers', () => {
+        const refusals = judgeExtensionArrangement({
+            packageId: PARTNER, objectExtensions: [{ extend: 'crm_lead', fieldGroups: GROUPS }], pairsOf: () => [PAIR],
+        });
+        expect(refusals).toHaveLength(1);
+        expect(refusals[0]!.message).toContain('only the object extension of a base\'s paired `.custom` package');
+    });
+});

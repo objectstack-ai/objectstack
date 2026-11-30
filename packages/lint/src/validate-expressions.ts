@@ -120,6 +120,12 @@ import { bulkConfirmTemplateRoots } from '@objectstack/spec/ui';
 // is a `template` slot too, judged in its own module by the same judge.
 import { actionCopyTemplateIssues } from './validate-action-copy-templates.js';
 import { actionRefusalTemplateIssues, hookRefusalTemplateIssues } from './validate-hook-refusal-templates.js';
+import {
+  ruleMessages,
+  ruleMessageTemplateIssues,
+  ruleMessageTranslationIssues,
+  VALIDATION_MESSAGE_SLOT,
+} from './validate-rule-message-templates.js';
 import { workingDayElsewhereMessage, workingDayValueSiteIssues } from './validate-working-day-sites.js';
 // [#15137] The `value`-role half. Same two published primitives the engine
 // composes at `registerFlow` (`AutomationEngine.valueEnvelopeRefusals`), in the
@@ -2648,6 +2654,14 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   if (options.runtimeWriteType === 'page') {
     return actionCopyTemplateIssues(stack, { actions: false, objects: false, pages: true });
   }
+  // [#37909, ruling P3] On a `translation` write exactly ONE pass judges too —
+  // the translated validation-rule messages of the written item
+  // (`validate-rule-message-templates.ts`), each a `{{ }}` template over the
+  // judged record, against the door's live objects. Every other pass reads a
+  // collection a translation write does not carry.
+  if (options.runtimeWriteType === 'translation') {
+    return ruleMessageTranslationIssues(stack, { atSaveDoor: true, fields: buildFieldIndex(recordsOf(stack.objects)) });
+  }
   // [#33154] The extension door hands the objects as the registry SERVES
   // them, and a served definition carries the system columns the registry
   // injects (`created_at`, `owner_id`, …) as declared fields; the build reads
@@ -4110,6 +4124,22 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       checkNullGuards(`${locus} · ${p.label}`, p.label, p.raw, objectName, ruleOutcome);
       atSlot(p.key, first);
     }
+    // [#37909, ruling P3] The rule's `message` — and each nested branch's —
+    // is a `{{ }}` template over `record` / `previous`: a single-brace token,
+    // a hole over another root, a hole that is not one of the object's own
+    // fields one segment deep, logic and an unknown formatter are errors
+    // (`validate-rule-message-templates.ts`). The object's fields are read as
+    // served (`fieldIndex`), so a field an extension adds resolves.
+    const fields = objectName !== undefined ? fieldIndex.get(objectName) : undefined;
+    for (const { key, label, text } of ruleMessages(rule)) {
+      issues.push(...ruleMessageTemplateIssues(text, {
+        where: `${where} ${label}message`,
+        ...(rulePath ? { path: `${rulePath}.${key}` } : {}),
+        slot: VALIDATION_MESSAGE_SLOT,
+        objectName,
+        fields,
+      }));
+    }
   };
 
   // ── Object validation-rule + formula predicates ────────────────────
@@ -4931,6 +4961,11 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   // `defaultValue` (every run) or a seed record's expression value (off an
   // object write), the two value sites the passes above do not walk.
   issues.push(...workingDayValueSiteIssues(stack, { data: !objectWrite }));
+  // [#37909, ruling P3] Each translated validation-rule message
+  // (`objects.OBJECT._validations.RULE.message`), judged as the authored
+  // message is, off an object write (the object write's snapshot carries no
+  // bundle; a `translation` write ran this pass alone, above).
+  if (!objectWrite) issues.push(...ruleMessageTranslationIssues(stack, { atSaveDoor: false, fields: fieldIndex }));
 
   return issues;
 }

@@ -509,6 +509,122 @@ describe.each([
 });
 
 // ---------------------------------------------------------------------------
+// [#34440, ADR-0150 D3] A package-less row beside the rows of a disabled
+// holder and of enabled ones: every bare door gives the answer it gives when
+// the disabled holder is absent (#33210). Two enabled holders are refused
+// naming exactly them, never the disabled one, and the package-less row is
+// never served in their place; one enabled holder is served. Every save
+// order, both registration orders, before and after a reboot.
+//
+// Measured on `main` 7213177e (the card's re-measure): with E, F and D rows
+// and a package-less row, the plain read and the execution read followed save
+// order, `/published` served the package-less row and `/layers` refused 409
+// naming E, D and F; with E and D rows and a package-less row, the answer
+// followed save order, and the order D, package-less, E answered 404 on every
+// bare door. The CONTROL without a package-less row is the ruling-Q2 test
+// above (409 naming E and F).
+// ---------------------------------------------------------------------------
+
+describe.each([
+    { regOrder: 'disabled first', registered: [ROW_D, ROW_E, ROW_F] },
+    { regOrder: 'enabled first', registered: [ROW_E, ROW_F, ROW_D] },
+])('[#34440] a package-less row beside a disabled holder\'s row, packages registered $regOrder', ({ registered }) => {
+    const roots: string[] = [];
+    afterAll(() => { for (const dir of roots) rmSync(dir, { recursive: true, force: true }); });
+    const freshFile = () => {
+        const dir = mkdtempSync(join(tmpdir(), 'os-meta-pl-disabled-db-'));
+        roots.push(dir);
+        return join(dir, 'meta.sqlite');
+    };
+    const down = async (booted: Booted) => {
+        if (booted.kernel.getState() === 'running') await booted.kernel.shutdown();
+        roots.push(booted.root);
+    };
+    const label = (id: string | null) => (id === null ? 'package-less row' : `${rowTag(id)} row`);
+    const noTrace = (answers: ReadonlyArray<{ body: unknown }>, door: string) => {
+        noDisabledTrace(answers);
+        for (const answer of answers) expect(JSON.stringify(answer.body ?? null), door).not.toContain('package-less row');
+    };
+    const expectExactAddresses = async (b: Booted, name: string, enabled: readonly string[]) => {
+        for (const id of enabled) {
+            const exact = await get(b.kernel, `/meta/dashboard/${name}`, { package: id });
+            expect([exact.status, unwrap(exact.body)?.item?.label], JSON.stringify(exact.body)).toEqual([200, label(id)]);
+        }
+        const withheld = await get(b.kernel, `/meta/dashboard/${name}`, { package: ROW_D });
+        expect([withheld.status, codeOf(withheld.body)], JSON.stringify(withheld.body)).toEqual([404, 'RESOURCE_NOT_FOUND']);
+    };
+    const candidatesOf = (body: any) => [...(body?.error?.details?.candidates ?? [])].map((c: any) => c.packageId).sort();
+
+    const expectRefusedNamingEnabled = async (b: Booted, name: string) => {
+        const read = await get(b.kernel, `/meta/dashboard/${name}`);
+        expect([read.status, codeOf(read.body)], JSON.stringify(read.body)).toEqual([409, 'RESOURCE_CONFLICT']);
+        expect(candidatesOf(read.body), JSON.stringify(read.body)).toEqual([ROW_E, ROW_F].sort());
+        const layers = await get(b.kernel, `/meta/dashboard/${name}/layers`);
+        expect([layers.status, codeOf(layers.body)], JSON.stringify(layers.body)).toEqual([409, 'RESOURCE_CONFLICT']);
+        expect(candidatesOf(layers.body), JSON.stringify(layers.body)).toEqual([ROW_E, ROW_F].sort());
+        const published = await get(b.kernel, `/meta/dashboard/${name}/published`);
+        expect([published.status, codeOf(published.body)], JSON.stringify(published.body)).toEqual([409, 'RESOURCE_CONFLICT']);
+        for (const id of [ROW_E, ROW_F]) expect(JSON.stringify(published.body)).toContain(id);
+        noTrace([read, layers, published], name);
+        const protocol: any = b.kernel.getService('protocol');
+        const executed = await protocol.getMetaItemForExecution({ type: 'dashboard', name }).then(
+            (answer: unknown) => ({ answer }),
+            (error: any) => ({ error: { code: error?.code, httpStatus: error?.httpStatus, candidates: [...(error?.refusal?.candidates ?? [])].map((c: any) => c.packageId).sort() } }),
+        );
+        expect(executed).toEqual({ error: { code: 'RESOURCE_CONFLICT', httpStatus: 409, candidates: [ROW_E, ROW_F].sort() } });
+        await expectExactAddresses(b, name, [ROW_E, ROW_F]);
+    };
+
+    const expectServedEnabled = async (b: Booted, name: string) => {
+        const read = await get(b.kernel, `/meta/dashboard/${name}`);
+        expect([read.status, unwrap(read.body)?.item?.label, unwrap(read.body)?.packageId], JSON.stringify(read.body)).toEqual([200, 'enabled row', ROW_E]);
+        const layers = await get(b.kernel, `/meta/dashboard/${name}/layers`);
+        expect([layers.status, unwrap(layers.body)?.effective?.label], JSON.stringify(layers.body)).toEqual([200, 'enabled row']);
+        const published = await get(b.kernel, `/meta/dashboard/${name}/published`);
+        expect([published.status, unwrap(published.body)?.label], JSON.stringify(published.body)).toEqual([200, 'enabled row']);
+        noDisabledTrace([read, layers, published]);
+        const executed = await (b.kernel.getService('protocol') as any).getMetaItemForExecution({ type: 'dashboard', name });
+        expect(executed?.item?.label).toBe('enabled row');
+        await expectExactAddresses(b, name, [ROW_E]);
+    };
+
+    const run = async (name: string, saved: ReadonlyArray<string | null>, expectAnswer: (b: Booted, name: string) => Promise<void>) => {
+        const file = freshFile();
+        let booted = await bootRowKernel(registered, file);
+        try {
+            for (const id of saved) await layStoredRow(booted.engine, name, id, label(id));
+            booted.engine.registry.disablePackage(ROW_D);
+            await expectAnswer(booted, name);
+        } finally {
+            await down(booted);
+        }
+        booted = await bootRowKernel(registered, file);
+        try {
+            booted.engine.registry.disablePackage(ROW_D);
+            await expectAnswer(booted, name);
+        } finally {
+            await down(booted);
+        }
+    };
+
+    it.each([
+        { saveOrder: 'E, F, D, package-less', saved: [ROW_E, ROW_F, ROW_D, null] },
+        { saveOrder: 'package-less, D, F, E', saved: [null, ROW_D, ROW_F, ROW_E] },
+        { saveOrder: 'D, package-less, E, F', saved: [ROW_D, null, ROW_E, ROW_F] },
+    ])('two enabled holders, saved $saveOrder: every bare door refuses naming exactly E and F, before and after a reboot', async ({ saved }) => {
+        await run('pl_two_dash', saved, expectRefusedNamingEnabled);
+    }, 240_000);
+
+    it.each([
+        { saveOrder: 'E, D, package-less', saved: [ROW_E, ROW_D, null] },
+        { saveOrder: 'package-less, E, D', saved: [null, ROW_E, ROW_D] },
+        { saveOrder: 'D, package-less, E', saved: [ROW_D, null, ROW_E] },
+    ])('one enabled holder, saved $saveOrder: every bare door serves E\'s row and none names D, before and after a reboot', async ({ saved }) => {
+        await run('pl_one_dash', saved, expectServedEnabled);
+    }, 240_000);
+});
+
+// ---------------------------------------------------------------------------
 // [#32607 contract review M1, M2, n1] The no-disabled arm judges a name's
 // holders at the rows' grain alone, never united with the registry's one bare
 // slot. M1: a package's row and its customization pair's undeclared row are

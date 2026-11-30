@@ -125,11 +125,15 @@ const WALK_PUSHES: Record<string, string> = {
   actionRefusalTemplateIssues: "an action refusal's template sentences over its declared params: no rule or field expression",
   // [#35356] ADR-0157 D4/D6: working-day calls at value sites the engine loads no calendar for.
   workingDayValueSiteIssues: "a field's expression `defaultValue` and a seed record's expression values: no rule or formula `expression`",
+  // [#37909] A translation bundle's `_validations.RULE.message` templates.
+  ruleMessageTranslationIssues: "a translated validation-rule message's template holes: no rule or field expression",
 };
 
 /** The passes the walk pushes whole from INSIDE a site's regions: classified with that site's calls, in `SITE_CALLS`. */
 const WALK_PUSHES_IN_REGION: Record<string, ObjectSite> = {
   formulaCycleIssues: 'formula',
+  // [#37909] The rule's own `message` templates, judged in the rule pass.
+  ruleMessageTemplateIssues: 'validation',
 };
 
 /** An object whose own formulas read each other: a cycle the gate refuses on each of its members. */
@@ -228,6 +232,15 @@ const SITE_CALLS: Record<ObjectSite, Record<string, Classified>> = {
     checkNullGuards: {
       kind: 'pass',
       fixture: { objects: [REQ, BAL], expression: 'record.days > 3', severity: 'error', names: 'days' },
+    },
+    // [#37909] The rule's `message` is a `{{ }}` template the rule pass
+    // judges; the tool judges one predicate, and its probe rule carries a
+    // plain message (its own name), so the pass has nothing to say here.
+    ruleMessages: { kind: 'plumbing', why: "lists the rule's messages, nested branches included" },
+    ruleMessageTemplateIssues: {
+      kind: 'pass-silent-here',
+      why: "judges the rule's `message`, not its predicate; the probe rule's message is plain text",
+      fixture: { objects: [REQ, BAL], expression: "record.title == 'x'" },
     },
   },
   formula: {

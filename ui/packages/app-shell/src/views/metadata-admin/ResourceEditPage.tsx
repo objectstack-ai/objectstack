@@ -129,7 +129,7 @@ import {
 import { usePackageCreateAsk } from './PackageCreateAsk.js';
 // objectstack#36902 — Save takes effect at once; the AI draft's notice is the designers'.
 import { isAiDraft, publishDetailSave } from './detailSaveAtOnce.js';
-import { StudioAiDraftNotice } from '../studio-design/StudioAiDraftNotice.js';
+import { StudioAiDraftNotice, aiDraftDiscardConfirmUnsaved } from '../studio-design/StudioAiDraftNotice.js';
 import { publishFailureOf, publishRefusal, type StudioRefusal } from '../studio-design/metadataError.js';
 import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
 // objectstack#29148 — the one strip a Studio editor draws for a refused draft read.
@@ -2679,7 +2679,8 @@ function MetadataResourceEditPageImpl({
       setPendingConfirm({
         kind: 'discardAi',
         title: t('engine.studio.aiDraft.discard', locale),
-        description: t('engine.studio.aiDraft.discardConfirmUnsaved', locale),
+        // objectstack#38302 — an item that holds no layer was never published: the discard deletes it.
+        description: aiDraftDiscardConfirmUnsaved(locale, !holdsNoLayer(layered)),
         actionLabel: t('engine.studio.aiDraft.discard', locale),
         item: ownItemLabel() || `${type}/${name ?? ''}`,
       });
@@ -3373,6 +3374,7 @@ function MetadataResourceEditPageImpl({
             {aiDraft && (
               <StudioAiDraftNotice
                 locale={locale}
+                published={!holdsNoLayer(layered)}
                 onDiscard={canWrite ? discardAiDraft : undefined}
                 busy={discardingAiDraft || saving || publishing}
               />

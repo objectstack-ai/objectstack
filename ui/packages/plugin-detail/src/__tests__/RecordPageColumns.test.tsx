@@ -54,7 +54,7 @@ vi.mock('@object-ui/react', async (importOriginal) => {
 
 import { RecordPageColumns } from '../RecordPageColumns';
 import { useReportEmptyFields } from '../recordFieldList';
-import { buildDefaultPageColumns } from '../synth/recordPageColumns';
+import { buildDefaultPageColumns, recordPagePinsDetails } from '../synth/recordPageColumns';
 import { buildDefaultPageSchema } from '../synth/buildDefaultPageSchema';
 import { DetailView } from '../DetailView';
 import { InlineEditProvider } from '@object-ui/react';
@@ -648,5 +648,122 @@ describe('RecordPageColumns — the field area is one list (objectstack#36147)',
     harness.width = 600;
     const { container } = drawPage(columns, { footer: <p data-testid="meta-footer">meta</p> });
     expect(container.querySelector('[data-empty-fields-row]')).toBeNull();
+  });
+});
+
+/**
+ * ADR-0085 (Note of 2026-11-27) — the object's `pinOverview`. `false` on a
+ * full page: never pinned, the details its first tab, open by default, laid
+ * out by width (cap 3) — on a wide page, a narrow one, and one whose details
+ * hold a related table alike. Absent or `true`, the pin is derived. Without
+ * `fullPage` (the side preview) the key changes nothing.
+ */
+describe('RecordPageColumns — pinOverview, the object\'s layout switch', () => {
+  beforeEach(() => RelatedCountStore._reset());
+  const find = vi.fn(async () => ({ data: [], total: 0 }));
+  let draws = 0;
+  const drawPage = (extra: Record<string, unknown> = {}, pageColumns = columns) =>
+    render(
+      <RecordContextProvider
+        objectName="lead"
+        recordId={`lead-pin-${++draws}`}
+        dataSource={{ find, getObjectSchema: vi.fn(async () => ({ fields: {} })) } as any}
+      >
+        <RecordPageColumns tier="wide" columns={pageColumns} onEnlargeRelated={vi.fn()} {...extra} />
+      </RecordContextProvider>,
+    );
+  const capOf = (container: HTMLElement) =>
+    container.querySelector('[data-record-column="details"] [data-node="record:details"]')?.getAttribute('data-cap');
+  const shape = (container: HTMLElement) => ({
+    pinned: container.querySelector('[data-record-page-pinned]') !== null,
+    tabs: tabNames(),
+    selected: screen.queryByRole('tab', { selected: true })?.getAttribute('data-record-tab') ?? null,
+    shown: grid(container)?.getAttribute('data-record-columns-shown') ?? null,
+    cap: capOf(container) ?? null,
+  });
+
+  it('the decision: false never pins; absent and true leave it derived', () => {
+    expect(recordPagePinsDetails(1184, columns, true)).toBe(true);
+    expect(recordPagePinsDetails(1184, columns, true, true)).toBe(true);
+    expect(recordPagePinsDetails(1184, columns, true, false)).toBe(false);
+    expect(recordPagePinsDetails(600, columns, true, true)).toBe(false);
+  });
+
+  it('a wide full page pins when the key is absent or true', () => {
+    harness.width = 1184;
+    for (const extra of [{}, { pinOverview: true }]) {
+      const { container, unmount } = drawPage({ fullPage: true, ...extra });
+      expect(shape(container)).toEqual({
+        pinned: true,
+        tabs: ['task.lead_id', 'note.parent_id', 'timeline'],
+        selected: 'task.lead_id',
+        shown: 'details tabs',
+        cap: '1',
+      });
+      unmount();
+    }
+  });
+
+  it('false: the wide full page does not pin; the details are the first tab, open, laid out by width', () => {
+    harness.width = 1184;
+    const { container } = drawPage({ fullPage: true, pinOverview: false });
+    expect(shape(container)).toEqual({
+      pinned: false,
+      tabs: ['overview', 'task.lead_id', 'note.parent_id', 'timeline'],
+      selected: 'overview',
+      shown: 'details',
+      cap: '3',
+    });
+    expect(container.querySelectorAll('[data-node="record:details"]')).toHaveLength(1);
+  });
+
+  it('false changes nothing on the side preview (no fullPage)', () => {
+    harness.width = 1600;
+    const without = drawPage({});
+    const before = shape(without.container);
+    without.unmount();
+    const declared = drawPage({ pinOverview: false });
+    expect(shape(declared.container)).toEqual(before);
+    expect(before).toMatchObject({ pinned: false, selected: 'overview', cap: '1' });
+  });
+
+  it('false lays the fields out by width on every full page: a narrow one, and one whose details hold a related table', () => {
+    // A narrow full page never pins either way; `false` still gives the
+    // details their own width's columns.
+    harness.width = 600;
+    const narrow = drawPage({ fullPage: true });
+    expect(shape(narrow.container)).toMatchObject({ pinned: false, selected: 'overview', cap: '1' });
+    narrow.unmount();
+    const narrowDeclared = drawPage({ fullPage: true, pinOverview: false });
+    expect(shape(narrowDeclared.container)).toMatchObject({ pinned: false, selected: 'overview', cap: '3' });
+    narrowDeclared.unmount();
+
+    // A wide full page whose details hold a body table does not pin
+    // (objectstack#35889) and draws one column; `false` draws them by width.
+    harness.width = 1600;
+    const withTable = buildDefaultPageColumns(buildDefaultPageSchema(
+      { name: 'quote', fields: { name: { name: 'name', type: 'text' } } },
+      {
+        related: [
+          { objectName: 'quote_line', relationshipField: 'quote_id', title: 'Lines', isPrimary: true },
+          { objectName: 'task', relationshipField: 'quote_id', title: 'Tasks' },
+        ],
+      },
+    ))!;
+    const tableCaps = (container: HTMLElement) =>
+      Array.from(container.querySelectorAll('[data-record-column="details"] [data-node]'))
+        .map((n) => `${n.getAttribute('data-node')}:${n.getAttribute('data-cap')}`);
+    const derived = drawPage({ fullPage: true }, withTable);
+    expect(shape(derived.container)).toMatchObject({ pinned: false, selected: 'overview', cap: '1' });
+    expect(tableCaps(derived.container)).toEqual(['record:details:1', 'record:related_list:1']);
+    derived.unmount();
+    const declared = drawPage({ fullPage: true, pinOverview: false }, withTable);
+    expect(shape(declared.container)).toMatchObject({
+      pinned: false,
+      tabs: ['overview', 'task.quote_id', 'timeline'],
+      selected: 'overview',
+      cap: '3',
+    });
+    expect(tableCaps(declared.container)).toEqual(['record:details:3', 'record:related_list:3']);
   });
 });

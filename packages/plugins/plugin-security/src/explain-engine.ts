@@ -59,7 +59,7 @@ import type {
   ExplainRecordAttribution,
   TenancyPosture,
 } from '@objectstack/spec/security';
-import type { PermissionEvaluator } from './permission-evaluator.js';
+import type { PermissionEvaluator, FieldVoteSources } from './permission-evaluator.js';
 import { superuserBypassBitForOperation } from './permission-evaluator.js';
 import { rlsOperationForVerb } from './lifecycle-verb-rls-operation.js';
 import { ExplainObjectNotFoundError } from './errors.js';
@@ -422,6 +422,21 @@ export interface ExplainEngineDeps {
     object: string,
     mask: Record<string, { readable?: boolean; editable?: boolean }>,
     partialRules: Record<string, FieldMaskingRule>,
+    context: any,
+  ) => Promise<Set<string>>;
+  /**
+   * The computed fields the step 2.5 write gate refuses when a payload names
+   * them — the ones the caller is not served WHOLE (withheld for what they
+   * read, hidden, or served only through their masking rule):
+   * `computedFieldsNotServedWhole` over `computeQueryGuardFieldPerms`, the
+   * gate's own composition (`computeForbiddenFieldWrites`), never a
+   * re-derivation. The `fls` layer closes their edit channel. Absent → none
+   * are closed this way; the plugin's own wiring passes it.
+   */
+  getComputedFieldsNotServedWhole?: (
+    sets: PermissionSet[],
+    object: string,
+    delegatorSets: PermissionSet[] | null,
     context: any,
   ) => Promise<Set<string>>;
   /**
@@ -1206,6 +1221,70 @@ export function intersectFieldMasks(
     out[k] = { readable: ar && br, editable: ae && be };
   }
   return out;
+}
+
+type FieldChannelEntry = NonNullable<ExplainLayer['fieldChannels']>[number];
+
+/**
+ * [Field-axis split, ruling of record 6912661484] The `fls` layer's
+ * `fieldChannels`: per field, which channel cast the winning read and edit
+ * vote. The DECISION is `mask` (the enforcement mask, field capability gates
+ * folded in and, under ADR-0090 D10, intersected with the delegator's),
+ * `hidden` (what step 4 deletes) and `partial` (the fields served only through
+ * their masking rule, `deps.getPartialMaskRules`); `sources` (the principal's
+ * own sets, `PermissionEvaluator.fieldVoteSources`) only names who cast the
+ * vote the mask kept. A field the mask closes gets no channel on that axis,
+ * and a partially masked field gets no read channel: its value is not served
+ * whole, so no vote opened it.
+ *
+ * The edit axis follows the step 2.5 write gate (`computeForbiddenFieldWrites`),
+ * which refuses on two arms. Its edit-bit arm is `mask.editable`: a field
+ * capability gate folds to `{ readable: false, editable: false }` and the D10
+ * intersection ANDs the delegator's edit bit. Its second arm refuses a payload
+ * naming a computed field the caller is not served whole —
+ * `computedNotWhole`, the gate's own set (`deps.getComputedFieldsNotServedWhole`):
+ * a computed field withheld for what it reads, hidden, or served only through
+ * its masking rule. Nothing else in `hidden` blocks a write, so a row's
+ * `readable: false` on a stored field closes the read axis only: a write-only
+ * row reports an edit channel and no read channel.
+ *
+ * A row vote outranks the `viewAllFields` vote in the naming (the explicit
+ * row is the more specific answer); `other_set_row` is a row vote while
+ * another held set's row closes the field. A field the principal's sets do
+ * not name is `default`. Fields are listed in the schema's order, then any
+ * other field the mask, the sources or `hidden` names, by name.
+ */
+function fieldChannelsOf(
+  sources: Record<string, FieldVoteSources>,
+  mask: Record<string, { readable?: boolean; editable?: boolean }>,
+  hidden: ReadonlySet<string>,
+  partial: ReadonlySet<string>,
+  computedNotWhole: ReadonlySet<string>,
+  schemaFields: readonly string[],
+): FieldChannelEntry[] {
+  const names = [
+    ...schemaFields,
+    ...[...new Set([...Object.keys(mask), ...Object.keys(sources), ...hidden, ...partial])]
+      .filter((f) => !schemaFields.includes(f))
+      .sort(),
+  ];
+  return names.map((field) => {
+    const src = sources[field];
+    const entry: FieldChannelEntry = { field };
+    if (mask[field]?.readable !== false && !hidden.has(field) && !partial.has(field)) {
+      entry.read = !src
+        ? { channel: 'default' }
+        : src.readers.length > 0
+          ? { channel: src.hiders.length > 0 ? 'other_set_row' : 'own_row', sets: src.readers }
+          : { channel: 'view_all_fields', sets: src.viewAllFields };
+    }
+    if (mask[field]?.editable !== false && !computedNotWhole.has(field)) {
+      entry.edit = !src
+        ? { channel: 'default' }
+        : { channel: src.lockers.length > 0 ? 'other_set_row' : 'own_row', sets: src.editors };
+    }
+    return entry;
+  });
 }
 
 /**
@@ -3358,6 +3437,26 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
   const listFields = (fields: string[], label: (f: string) => string): string =>
     `[${fields.slice(0, 25).map(label).join(', ')}${fields.length > 25 ? ', …' : ''}]`;
   const maskNarrows = hidden.length > 0 || partial.length > 0;
+  const computedNotWhole = deps.getComputedFieldsNotServedWhole
+    ? await deps.getComputedFieldsNotServedWhole(sets, object, delegatorSets, context)
+    : new Set<string>();
+  const fieldChannels = fieldChannelsOf(
+    deps.evaluator.fieldVoteSources(object, sets),
+    mask,
+    new Set(hidden),
+    new Set(partial),
+    computedNotWhole,
+    Object.keys(schema?.fields ?? {}),
+  );
+  const reopened = fieldChannels.filter(
+    (e) => e.read?.channel === 'other_set_row' || e.read?.channel === 'view_all_fields',
+  );
+  const reopenedSentence =
+    reopened.length > 0
+      ? ` ${reopened.length} field(s) one held set's row hides are readable through another set: ` +
+        `${listFields(reopened.map((e) => `${e.field} (${e.read!.channel === 'view_all_fields' ? 'viewAllFields' : 'row'} of ` +
+          `${e.read!.sets!.map((s) => `"${s}"`).join(', ')})`), (f) => f)}.`
+      : '';
   // [#25866 / ruling of record 6408558941] An entry that carries a `when` is
   // judged per ROW by the write gate (the incoming row of an insert, the
   // stored row before an update); this report holds no row, so each such entry
@@ -3395,8 +3494,9 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
             .filter((s): s is string => s !== null)
             .join('; ') +
           (delegatorSets ? ' (intersection of agent + delegator masks, D10).' : '.')
-        : 'No field-level masking applies.') + conditionedSentence,
+        : 'No field-level masking applies.') + reopenedSentence + conditionedSentence,
     contributors: [],
+    fieldChannels,
   });
 
   // ── 5. owd_baseline ────────────────────────────────────────────────────
