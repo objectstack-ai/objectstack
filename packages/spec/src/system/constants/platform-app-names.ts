@@ -12,15 +12,17 @@
  * boots and applies.
  *
  * Structure mirrors `PLATFORM_PROVIDED_OBJECT_NAMES`: the contract package owns
- * the curated list, and the composition that serves the apps carries the
- * conformance pin (`@objectstack/plugin-dev`, `platform-app-names.pin.test.ts`),
- * which starts every app package of the stock boot loop and asserts this set
- * equals the app names they register. Scanning or importing those packages from
- * here would invert the spec → * dependency direction.
+ * the curated list, and each composition that serves the apps carries a
+ * conformance pin that parses its stock boot loop, starts every app package it
+ * names and asserts this set equals the app names they register:
+ * `packages/cli/src/commands/serve-platform-app-names.pin.test.ts` for
+ * `os serve` (which `os dev` runs as `serve --dev`), and
+ * `packages/plugins/plugin-dev/src/dev-plugin-literal-imports.pin.test.ts` for
+ * `DevPlugin`. Scanning or importing those packages from here would invert the
+ * spec → * dependency direction.
  *
  * Members are what a STOCK boot serves (ADR-0048: one app per package, the
- * `@objectstack/setup` and `@objectstack/account` loop in `plugin-dev` and in
- * `os serve`). `studio` is deliberately absent: its package is not
+ * `@objectstack/setup` and `@objectstack/account` loop in both compositions). `studio` is deliberately absent: its package is not
  * default-loaded (the console ships a dedicated Studio surface instead), so a
  * stock boot answers 404 for it and a key under it is read by nothing.
  *
@@ -30,8 +32,8 @@
  * faithful; a consumer that cannot see the composition judges the app name and
  * leaves the subtree below it alone, as it does for a platform object's fields.
  *
- * Maintenance contract: adding an app package to the stock boot loop, or
- * dropping one, means editing this set in the same change; the pin above fails
- * otherwise.
+ * Maintenance contract: adding an app package to either stock boot loop, or
+ * dropping one, means editing this set in the same change; that loop's pin
+ * fails otherwise.
  */
 export const PLATFORM_PROVIDED_APP_NAMES: ReadonlySet<string> = new Set(['account', 'setup']);
