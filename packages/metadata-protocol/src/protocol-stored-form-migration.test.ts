@@ -100,6 +100,7 @@ function input(places: StoredFormPlace[], over: Partial<StoredFormPlanInput> & {
         isWritable: (pkg) => pkg === WORKSPACE || pkg === PAIR,
         actionTargets: new Set(),
         pairFix: () => PAIR_OK,
+        sealedFormShippers: () => [],
         objectHasFieldGroups: () => true,
         unreadable: [],
         ...over,
@@ -295,6 +296,40 @@ describe('[ADR-0159 D7] planStoredForms — one outcome per form and address', (
         }));
         expect(census.forms[0]).toMatchObject({ outcome: 'hold', cause: 'administrator', address: { kind: 'base', packageId: OTHER } });
         expect(census.precheck.canSwitch).toBe(false);
+    });
+
+    describe('the store\'s seal (ADR-0131 D6): the census reads a destination the way the run\'s write meets it', () => {
+        const SHIPPER = 'com.example.shipper';
+        const sealedBy = (name: string): readonly string[] => (name === NAME ? [SHIPPER] : []);
+
+        it('the pair\'s own item, where another package ships the name as a `form` item: the row holds the upgrade, naming that package, and nothing moves', () => {
+            const census = planStoredForms(input([viewFormRow(OTHER, { enabled: true })], {
+                pairFix: (base) => ({ ok: true, pair: `${base}.custom`, basedOn: '2.0.0' }),
+                sealedFormShippers: sealedBy,
+            }));
+            expect(census.forms.map((f) => [f.address, f.outcome])).toEqual([[{ kind: 'base', packageId: OTHER }, 'hold']]);
+            expect(census.forms[0]).toMatchObject({ cause: 'app_author' });
+            expect(census.precheck).toMatchObject({ canSwitch: false, holds: [{ row: { packageId: OTHER, name: NAME }, cause: 'app_author' }] });
+            expect(census.precheck.holds[0]!.refusal).toContain(`'${SHIPPER}'`);
+            expect(census.precheck.holds[0]!.refusal).toContain('sealed');
+            expect(census.precheck.holds[0]!.action).toContain(`'${SHIPPER}'`);
+        });
+
+        it('CONTROL: the same row where no package ships a `form` item of the name moves into the pair', () => {
+            const census = planStoredForms(input([viewFormRow(OTHER, { enabled: true })], {
+                pairFix: (base) => ({ ok: true, pair: `${base}.custom`, basedOn: '2.0.0' }),
+                sealedFormShippers: () => [],
+            }));
+            expect(census.forms.map((f) => [f.outcome, destinationOf(f)])).toEqual([['move', { kind: 'pair_form', base: OTHER, pair: `${OTHER}.custom` }]]);
+        });
+
+        it('CONTROL: a declared override is written as the pair\'s own row and meets no seal, so the base shipping the name as a `form` item moves it', () => {
+            const census = planStoredForms(input([viewFormRow(PAIR, { enabled: false, overrides: BASE })], {
+                sealedFormShippers: (name) => (name === NAME ? [BASE] : []),
+            }));
+            expect(census.forms.map((f) => [f.outcome, (destinationOf(f) as { kind?: string } | undefined)?.kind])).toEqual([['move', 'pair_override']]);
+            expect(census.precheck.canSwitch).toBe(true);
+        });
     });
 
     it('move (ruling 7250977204): a pair\'s declared override of a base that ships no form of the name becomes the pair\'s own form — the door is not asked', () => {

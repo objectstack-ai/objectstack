@@ -22,7 +22,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
-import { ObjectStackProtocolImplementation, applyStoredFormsOf, resetEnvWritableMetadataTypes } from '@objectstack/metadata-protocol';
+import { ObjectStackProtocolImplementation, applyStoredFormsOf, listStoredFormsOf, resetEnvWritableMetadataTypes } from '@objectstack/metadata-protocol';
 import {
   SysMetadataAuditObject,
   SysMetadataCommitObject,
@@ -1571,6 +1571,31 @@ describe('[ADR-0159 D7] the stored-form ceremony\'s --apply through both doors',
     expect(moved).toBeDefined();
     expect(moved).not.toHaveProperty('overrides');
     expect(JSON.stringify(await b.get())).toBe(JSON.stringify(before));
+  });
+
+  it('the census and the run agree where the store seals the destination: the pair\'s own item for a row bound to a read-only package that ships no form of the name, where another package ships the name as a `form` item, holds the upgrade in the census, and --apply writes nothing (ablate: the census read of the store\'s seal)', async () => {
+    const b = await booted({});
+    const SHIPPER = 'com.example.shipper37111';
+    b.engine.registerApp({
+      id: SHIPPER, name: 'shipper37111', version: '1.0.0', type: 'app', namespace: 'fts',
+      dependencies: { [BASE]: '^1.0.0' },
+      forms: [formItem(true, {}, OTHER_SLUG)],
+    } as any);
+    await b.engine.syncSchemas();
+    await b.seedRow('view', NAME, BASE, viewItem(true));
+    const doors = async () => [answered(await b.get()), answered(await b.post()), answered(await b.get(OTHER_SLUG))];
+    const before = await allRows(b);
+    const answers = await doors();
+    const census = await listStoredFormsOf(b.protocol);
+    const plans = census.forms.filter((f: any) => f.form === NAME).map((f: any) => [f.address, f.outcome, (f as any).cause ?? null]);
+    expect(plans).toEqual([[{ kind: 'base', packageId: BASE }, 'hold', 'app_author']]);
+    expect(census.precheck.canSwitch).toBe(false);
+    expect(census.precheck.holds).toEqual([expect.objectContaining({ row: expect.objectContaining({ name: NAME, packageId: BASE }), cause: 'app_author' })]);
+    expect(census.precheck.holds[0]!.refusal).toContain(`'${SHIPPER}'`);
+    const result = await apply(b);
+    expect(result).toMatchObject({ applied: false, written: [], removed: [], rowsChanged: [], pairsEnsured: [] });
+    expect(await allRows(b)).toBe(before);
+    expect(await doors()).toEqual(answers);
   });
 
   for (const [shape, overrideOpen, boundOpen] of [

@@ -80,7 +80,12 @@
  *    D7-e: a row that stands over a linked base is never listed for removal).
  *    Not counted.
  *  - `hold` — the move needs the base's pair and the pair cannot be ensured
- *    (D7-c). Counted: the upgrade does not switch. The hold names the cause,
+ *    (D7-c). Counted: the upgrade does not switch. So does a move whose
+ *    destination row the store seals (ADR-0131 D6): every destination but a
+ *    declared override is written as an edit of the item a package ships at
+ *    the name, and a managed package that ships the name as a `form` item
+ *    seals it, so the census holds the row the run could not write
+ *    ({@link sealedDestinationHold}). The hold names the cause,
  *    repeats the ensure door's refusal, and gives the action for its cause.
  *    A slot of a pair that more than one plan claims holds too, at every
  *    claimant's address, the row named once ({@link holdContestedPairSlots};
@@ -377,6 +382,13 @@ export interface StoredFormPlanInput {
     /** Every name a `type: 'form'` action opens, anywhere it is declared. */
     readonly actionTargets: ReadonlySet<string>;
     readonly pairFix: (base: string) => PairFixReading;
+    /**
+     * [ADR-0131 D6] The managed packages that ship `name` as a `form` item,
+     * where the store seals a `form` row of the name against a write as that
+     * item's edit; `[]` where it does not. Read as the run's write meets it
+     * ({@link storedFormSealedShippers}).
+     */
+    readonly sealedFormShippers: (name: string) => readonly string[];
     readonly objectHasFieldGroups: (object: string) => boolean;
     /** The stored `view` bodies the projection cannot read. */
     readonly unreadable: readonly { readonly type: string; readonly name: string; readonly packageId?: string; readonly reason: string; readonly links: readonly string[] }[];
@@ -1290,6 +1302,12 @@ export function planStoredForms(input: StoredFormPlanInput): StoredFormCensus {
                     });
                     continue;
                 }
+                const sealedBy = sealedDestinationHold(name, served, destination, input);
+                if (sealedBy !== undefined) {
+                    push({ ...base, outcome: 'hold', cause: sealedBy.cause, refusal: sealedBy.refusal, action: sealedBy.action });
+                    holds.push(sealedBy);
+                    continue;
+                }
                 if (destination.kind === 'hold') {
                     const action = storedFormHoldAction(destination.cause, {
                         base: (address as { packageId: string }).packageId,
@@ -1423,6 +1441,34 @@ function pairFormDestination(
     return { kind: 'pair_form', base, pair: fix.pair };
 }
 
+/**
+ * [ADR-0131 D6] The hold of a move whose destination row the store seals. The
+ * run writes every destination but a declared override (ADR-0146 D2, a
+ * runtime write) as an edit of the item a package ships at the name, and the
+ * store refuses that write on a `form` a managed package ships: the census
+ * reads the same seal, so the row holds here instead of failing the run. The
+ * cause is in the shipping package, its author's to remove.
+ */
+function sealedDestinationHold(
+    name: string,
+    served: StoredFormRowRef,
+    destination: DestinationReading,
+    input: Pick<StoredFormPlanInput, 'sealedFormShippers'>,
+): StoredFormHold | undefined {
+    if (destination.kind === 'hold' || destination.kind === 'pair_override') return undefined;
+    const shippers = input.sealedFormShippers(name);
+    if (shippers.length === 0) return undefined;
+    const quoted = shippers.map((id) => `'${id}'`).join(' and ');
+    const into = destination.kind === 'pair_form' ? `'${destination.pair}'` : destination.kind === 'package_form' ? `'${destination.packageId}'` : 'the environment';
+    return {
+        row: served,
+        cause: 'app_author',
+        refusal: `The ${rowWords(served)} would move into ${into} as a \`form\` row '${name}', and ${quoted} ${shippers.length > 1 ? 'ship' : 'ships'}`
+            + ` a \`form\` item of that name: a managed package's item is sealed against every write onto it (ADR-0131 D6), so the row cannot be written there.`,
+        action: `The cause is in ${quoted}, its author's to remove. ${NO_MEASURED_EXIT}`,
+    };
+}
+
 /** The destination of a stored `form` override kept where it stands, when the pair door refuses an ensure now. */
 function keptDestination(address: StoredFormAddress, served: OrderedFormRow): StoredFormDestination {
     const overrides = isRecord(served.place.entry.data) ? served.place.entry.data.overrides : undefined;
@@ -1523,7 +1569,22 @@ function sharedSlugsOf(places: readonly StoredFormPlace[]): StoredFormCensus['sh
 // ── The host reading ────────────────────────────────────────────────────────
 
 /** The host members the census reads. */
-export type StoredFormCensusHost = FormReadHost & Pick<ProtocolHost, 'shippedArtifactsOf' | 'isWritablePackage' | 'findEnvironmentRows'>;
+export type StoredFormCensusHost = FormReadHost & Pick<ProtocolHost, 'shippedArtifactsOf' | 'isWritablePackage' | 'findEnvironmentRows' | 'isSealedManagedItem'>;
+
+/**
+ * [ADR-0131 D6] The managed packages that ship `name` as a `form` item, where
+ * the store seals a `form` row of the name: the predicate the protocol's doors
+ * ask ({@link ProtocolHost.isSealedManagedItem}), read for the census as the
+ * run's write meets it at the store. `[]` where nothing seals it.
+ */
+function storedFormSealedShippers(host: Pick<ProtocolHost, 'shippedArtifactsOf' | 'isSealedManagedItem'>, name: string): string[] {
+    if (!host.isSealedManagedItem('form', name)) return [];
+    const ids = host.shippedArtifactsOf('form', name)
+        .map((a) => (a as { _packageId?: unknown } | null)?._packageId)
+        .filter((id): id is string => typeof id === 'string' && id !== '');
+    const sorted = [...new Set(ids)].sort();
+    return sorted.length > 0 ? sorted : ['a managed package'];
+}
 
 /**
  * [N5] Why no pair id can be derived from a base, in the planner's own words:
@@ -1691,6 +1752,7 @@ export async function listStoredForms(host: StoredFormCensusHost): Promise<Store
         isWritable: (packageId) => host.isWritablePackage(packageId),
         actionTargets,
         pairFix: (base) => storedFormPairFix(host.engine, base),
+        sealedFormShippers: (name) => storedFormSealedShippers(host, name),
         objectHasFieldGroups: (object) => {
             const groups = (objects.get(object) as { fieldGroups?: unknown } | undefined)?.fieldGroups;
             return Array.isArray(groups) ? groups.length > 0 : isRecord(groups) && Object.keys(groups).length > 0;

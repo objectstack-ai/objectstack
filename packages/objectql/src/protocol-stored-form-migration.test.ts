@@ -383,14 +383,16 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
             newlyClosed: false,
         })]);
     });
-    it('ruling record 7250977204 stands for every row its premise holds for: the read serves the row at the package it is bound to, and the census plans it there', async () => {
+    it('ruling record 7250977204 stands for every row its premise holds for: the read serves the row at the package it is bound to, and the census plans it there; the module ships the name as a `form` item, so the pair\'s own row is sealed (ADR-0131 D6) and the row holds there', async () => {
         const { engine, protocol } = await bootSuite({ moduleAs: 'form' });
         await storeRow(engine, SUITE_NAME, { ...viewItem(SUITE_NAME, SUITE_OBJECT, sharing(true)), label: 'Stored' }, SUITE);
         // The read today: the stored body under the App it is bound to, the module's own form at the module.
         expect((await servedForms(protocol)).sort()).toEqual([[SUITE, 'Stored'], [MODULE, 'Shipped form']]);
-        expect((await plansOf(protocol)).map((f) => [f.address.packageId, f.served.packageId, f.outcome, f.destination])).toEqual([
-            [SUITE, SUITE, 'move', { kind: 'pair_form', base: SUITE, pair: SUITE_PAIR }],
+        const plans = await plansOf(protocol);
+        expect(plans.map((f) => [f.address.packageId, f.served.packageId, f.outcome, 'cause' in f ? f.cause : undefined])).toEqual([
+            [SUITE, SUITE, 'hold', 'app_author'],
         ]);
+        expect((plans[0] as { refusal?: string }).refusal).toContain(`'${MODULE}'`);
     });
 
     it('a stored `form` row the read serves at the package it is bound to is planned there', async () => {
