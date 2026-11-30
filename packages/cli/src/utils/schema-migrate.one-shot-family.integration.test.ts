@@ -99,6 +99,7 @@ import MigrateRecordedBy from '../commands/migrate/recorded-by.js';
 import MigrateResume from '../commands/migrate/resume.js';
 import MigrateSecurityCatalogOverlays from '../commands/migrate/security-catalog-overlays.js';
 import MigrateStoredExpressions from '../commands/migrate/stored-expressions.js';
+import MigrateStoredForms from '../commands/migrate/stored-forms.js';
 import MigrateStoredReferences from '../commands/migrate/stored-references/index.js';
 import MigrateStoredReferencesBind from '../commands/migrate/stored-references/bind.js';
 import MigrateSummaryNulls from '../commands/migrate/summary-nulls.js';
@@ -395,6 +396,12 @@ const CALLERS: Record<string, Caller> = {
     // nothing and `--apply` writes nothing — the boot is what these cases are about.
     noWrite: [{ label: 'migrate stored-expressions', argv: ['--database-url', '@DB@', '--json'] }],
     write: [{ label: 'migrate stored-expressions --apply', argv: ['--apply', '--yes', '--database-url', '@DB@', '--json'] }],
+  },
+  'commands/migrate/stored-forms.ts': {
+    run: invoke(MigrateStoredForms),
+    noWrite: [{ label: 'migrate stored-forms', argv: ['--database-url', '@DB@', '--json'] }],
+    write: [],
+    note: 'report-only: it has no writing mode',
   },
   'commands/migrate/stored-references/index.ts': {
     run: invoke(MigrateStoredReferences),

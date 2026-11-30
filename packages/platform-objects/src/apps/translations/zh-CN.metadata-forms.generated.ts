@@ -80,6 +80,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "记录页页签",
         helpText: "记录页在概览之后显示的页签，按顺序排列。每一项是子对象名称（例如 task）；当该子对象与本对象有多个关系时写 object.field；也可以是内置页签（sys_attachment、sys_approval_request、sys_activity），或带自己标题和列的一项（在应用搭建的对象设置里设置）。一旦列出任何一项，没有列出的相关列表就不显示页签（其他包添加的列表也一样），直到本对象列出它；附件只有列出时才显示。为空时，所有列表按默认顺序显示。不对应任何指向本对象的关系的名称，在保存对象时会被拒绝。"
       },
+      pinOverview: {
+        label: "固定概览",
+        helpText: "桌面宽屏记录页是否把概览（记录自己的字段）固定在左栏、其他页签排在旁边。未设置：只要页面够宽且有其他页签，就照旧固定；没动过的开关不写任何值，所以它显示为关闭，页面却仍然固定。设置为关闭后：桌面整页在任何宽度下都不再固定，概览是第一个页签并默认打开，字段按页面宽度最多排三列，概览里有子表时也一样。侧边预览和手机无论设不设都一样。"
+      },
       searchableFields: {
         label: "可搜索字段",
         helpText: "$search 查询匹配的字段名（ADR-0061）：记录选择器、列表快速搜索和全局搜索的默认范围，视图可以再收窄。未设置时，搜索使用名称/标题字段加上短文本字段。每一项都必须是本对象已存储的字段——未知的名称或虚拟的 formula 字段会在发布时被拒绝。"
@@ -3560,6 +3564,19 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "source.affinity": {
         label: "按提问人排序",
         helpText: "可选。列出把与提问人相关的命中往前排的条目，例如 [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] 先排提问人本单位，再按上级单位逐级，最后其余；[{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] 让提问人负责的命中最多越过 3 条其他命中（1 到 20）。每个字段须列在筛选字段中，并指向用户（caller 为 user）或业务单位（caller 为 business_unit）；nearest 最多一条。不会丢弃命中，也不改分数，设置它不会触发重建。\", \"places\": 3}] lets a hit they own pass up to 3 others (1 to 20). Each field must be in Filter fields and point at users (caller user) or business units (caller business_unit); at most one nearest. Nothing is dropped or scored differently, and setting it rebuilds nothing."
+      },
+      "source.retrieval": {
+        label: "检索",
+        helpText: "检索此来源时如何查找段落。留空则使用存储的默认方式。修改它不会触发重建。"
+      },
+      "source.retrieval.mode": {
+        label: "检索方式",
+        helpText: "留空：使用存储的默认方式（turso 和 pgvector 为混合）。向量按含义对段落排序；关键词按段落包含的词语排序，不调用嵌入服务，适合文件编号或条款编号；混合则合并两者。存储不支持的方式在保存时会被拒绝。",
+        options: {
+          vector: "仅向量（按含义）",
+          keyword: "仅关键词（按词语）",
+          hybrid: "混合（两者）"
+        }
       },
       "source.where": {
         label: "要索引的记录",

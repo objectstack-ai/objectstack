@@ -4201,6 +4201,11 @@ const de = {
       memberActions: 'Mitgliedsaktionen',
       loadFailed: 'Mitglieder konnten nicht geladen werden',
     },
+    pendingInvitations: {
+      title: "Ausstehende Einladungen",
+      description: "Sie wurden eingeladen, diesen Organisationen beizutreten.",
+      open: "Einladung ansehen",
+    },
     invitations: {
       title: "Einladungen",
       empty: "Keine Einladungen vorhanden.",

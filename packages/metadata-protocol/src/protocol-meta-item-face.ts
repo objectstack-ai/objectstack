@@ -273,14 +273,18 @@ const SERVED_HOLDER_JUDGED_ELSEWHERE: ReadonlySet<string> = new Set(['object', '
  * package ships no code item of the name (otherwise the shipped item is the
  * name's, ADR-0048 §3.3, and a row of another package never stands in for
  * it: {@link servedHolderAddressOf} and `packagelessContentPackage` judge
- * it), and when no package-less row and no
- * environment item is stored (a customization of no one holder, judged as
- * before). [#33210] On the item face (`options.refuseWithoutDisabled`) a
+ * it). [#33210] On the item face (`options.refuseWithoutDisabled`) a
  * package-less row, or the registry's environment item, beside rows bound to
  * two or more packages with no disabled package among them is judged with
  * those rows instead ({@link storedRowHoldersRefusal}), so it is refused
- * naming them; beside one holder, none, or a disabled holder the read is left
- * as it was. Then the holders are the registry's served holders and the
+ * naming them; beside one holder or none the read is left as it was.
+ * [#34440] Beside rows bound to two or more packages, with a disabled holder
+ * of the name (its own stored row among them, or the name in its code alone:
+ * contract review S4), it is judged below with those rows on every door, as
+ * the item face judges it with no disabled holder: a package-less row is no
+ * holder and no tie-break. Beside one bound package or none the read is left
+ * as it was.
+ * Then the holders are the registry's served holders and the
  * packages the active rows are bound to, less every disabled package:
  *
  *  - one → `{ kind: 'served' }`, read at its address, as the registry's
@@ -306,8 +310,7 @@ const SERVED_HOLDER_JUDGED_ELSEWHERE: ReadonlySet<string> = new Set(['object', '
  * package's address, so it makes that package no holder here: counted, it
  * re-addressed the read to an address that serves nothing, and two of them
  * were refused naming two such addresses. It still counts toward whether a
- * disabled package holds the name, and an unbound one still leaves the read
- * as it was.
+ * disabled package holds the name.
  *
  * [#32354 contract review N2, #32408] Nor does a row bound to a holder's
  * customization pair (`pairsOf`): a pair row is bound over every holder it
@@ -340,7 +343,11 @@ export async function servedRowHolderOf(
     if ([...shippingPackageIds(host.shippedArtifactsOf(type, name, undefined, member))].some((id) => !disabled(id))) return undefined;
     const environmentItem = typeof registry.getEnvironmentScopedItem === 'function'
         && registry.getEnvironmentScopedItem(type, name, member) !== undefined;
-    if (environmentItem && options.refuseWithoutDisabled !== true) return undefined;
+    // [#34440] Not left as it was here when a package is disabled: the
+    // environment item may be a package-less row beside rows bound to two or
+    // more packages, a disabled one among them, which is judged below over
+    // the served set on every door (the plain read's face, `/layers`'s
+    // refusal and the save door alike).
     // The item's active rows, read once: every row binds a holder, and only
     // the rows the reads serve make a served one (S4). An unprovisioned store
     // holds no row.
@@ -363,10 +370,20 @@ export async function servedRowHolderOf(
     const every: readonly string[] = registry.packageScopedHoldersOf(type, name, null, { includeDisabledPackages: true }) ?? [];
     const anyDisabled = [...every, ...rows.candidates].some(disabled);
     // [#33210] The no-disabled arm judges a package-less row itself
-    // ({@link storedRowHoldersRefusal}); beside a disabled holder it leaves
-    // the read as it was.
+    // ({@link storedRowHoldersRefusal}).
     if (!anyDisabled) return options.refuseWithoutDisabled === true ? storedRowHoldersRefusal(host, type, name, member, every, activeRows, rows.candidates) : undefined;
-    if (rows.unbound) return undefined;
+    // [#34440 contract review S2] Beside rows bound to one package or none, a
+    // package-less row leaves the read as it was, as its twin
+    // {@link storedRowHoldersRefusal} leaves it (`holding.unbound` with fewer
+    // than two candidates): whether the bare slot holds an environment item
+    // then moves no answer.
+    if (rows.unbound && rows.candidates.length < 2) return undefined;
+    // [#34440, ADR-0150 D3] Beside a disabled holder a package-less row is
+    // judged over the served set as it is with no disabled holder (#33210):
+    // two or more served holders are refused naming only them, one is served
+    // at its address, so every bare door gives the answer it gives when the
+    // disabled holder is absent. Left as it was, the read followed save
+    // order (one order answered 404) and `/layers` named the disabled package.
     const installed = installedManifestsOfEngine(host.engine);
     const pairRow = (row: { package_id?: unknown }): boolean =>
         typeof row.package_id === 'string' && every.some((holder) => pairsOf(holder, installed).includes(row.package_id as string));

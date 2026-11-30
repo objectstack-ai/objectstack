@@ -133,7 +133,7 @@ const result = ConditionalValidationSchema.parse(data);
 | **priority** | `integer` | optional (default: `100`) | Execution priority (lower runs first, default: 100) |
 | **tags** | `string[]` | optional | Categorization tags (e.g., "compliance", "billing") |
 | **severity** | `Enum<'error' \| 'warning' \| 'info'>` | optional (default: `"error"`) |  |
-| **message** | `string` | ✅ | Error message to display to the user |
+| **message** | `string` | ✅ | The sentence a refused write returns to the person: a `{{ }}` template (ADR-0032 §3) over the judged record. A hole names one of the object's own fields, one segment deep, under `record` (the merged record the rule judged) or, on update, `previous` (the stored row), with an optional whitelisted formatter: `Total {{ record.total_price \| currency }} is below what was received ({{ record.received_amount \| currency }}).` A single-brace `{…}` token, a hole over any other root or field, and logic in a hole are refused at `objectstack validate`, `compile` and the publish gate. Stays a string; translate it at `objects.OBJECT._validations.RULE.message`, which reads the same holes. |
 | **_lock** | `Enum<'none' \| 'no-overlay' \| 'no-delete' \| 'full'>` | optional | Item-level lock — controls overlay & delete (ADR-0010). |
 | **_lockReason** | `string` | optional | Human-readable reason shown when a write is refused by _lock. |
 | **_lockSource** | `Enum<'artifact' \| 'package' \| 'env-forced'>` | optional | Layer that set _lock (artifact \| package \| env-forced). |
@@ -158,7 +158,7 @@ const result = ConditionalValidationSchema.parse(data);
 | **priority** | `integer` | optional (default: `100`) | Execution priority (lower runs first, default: 100) |
 | **tags** | `string[]` | optional | Categorization tags (e.g., "compliance", "billing") |
 | **severity** | `Enum<'error' \| 'warning' \| 'info'>` | optional (default: `"error"`) |  |
-| **message** | `string` | ✅ | Error message to display to the user |
+| **message** | `string` | ✅ | The sentence a refused write returns to the person: a `{{ }}` template (ADR-0032 §3) over the judged record. A hole names one of the object's own fields, one segment deep, under `record` (the merged record the rule judged) or, on update, `previous` (the stored row), with an optional whitelisted formatter: `Total {{ record.total_price \| currency }} is below what was received ({{ record.received_amount \| currency }}).` A single-brace `{…}` token, a hole over any other root or field, and logic in a hole are refused at `objectstack validate`, `compile` and the publish gate. Stays a string; translate it at `objects.OBJECT._validations.RULE.message`, which reads the same holes. |
 | **_lock** | `Enum<'none' \| 'no-overlay' \| 'no-delete' \| 'full'>` | optional | Item-level lock — controls overlay & delete (ADR-0010). |
 | **_lockReason** | `string` | optional | Human-readable reason shown when a write is refused by _lock. |
 | **_lockSource** | `Enum<'artifact' \| 'package' \| 'env-forced'>` | optional | Layer that set _lock (artifact \| package \| env-forced). |
@@ -181,7 +181,7 @@ const result = ConditionalValidationSchema.parse(data);
 | **priority** | `integer` | optional (default: `100`) | Execution priority (lower runs first, default: 100) |
 | **tags** | `string[]` | optional | Categorization tags (e.g., "compliance", "billing") |
 | **severity** | `Enum<'error' \| 'warning' \| 'info'>` | optional (default: `"error"`) |  |
-| **message** | `string` | ✅ | Error message to display to the user |
+| **message** | `string` | ✅ | The sentence a refused write returns to the person: a `{{ }}` template (ADR-0032 §3) over the judged record. A hole names one of the object's own fields, one segment deep, under `record` (the merged record the rule judged) or, on update, `previous` (the stored row), with an optional whitelisted formatter: `Total {{ record.total_price \| currency }} is below what was received ({{ record.received_amount \| currency }}).` A single-brace `{…}` token, a hole over any other root or field, and logic in a hole are refused at `objectstack validate`, `compile` and the publish gate. Stays a string; translate it at `objects.OBJECT._validations.RULE.message`, which reads the same holes. |
 | **_lock** | `Enum<'none' \| 'no-overlay' \| 'no-delete' \| 'full'>` | optional | Item-level lock — controls overlay & delete (ADR-0010). |
 | **_lockReason** | `string` | optional | Human-readable reason shown when a write is refused by _lock. |
 | **_lockSource** | `Enum<'artifact' \| 'package' \| 'env-forced'>` | optional | Layer that set _lock (artifact \| package \| env-forced). |
@@ -206,7 +206,7 @@ const result = ConditionalValidationSchema.parse(data);
 | **priority** | `integer` | optional (default: `100`) | Execution priority (lower runs first, default: 100) |
 | **tags** | `string[]` | optional | Categorization tags (e.g., "compliance", "billing") |
 | **severity** | `Enum<'error' \| 'warning' \| 'info'>` | optional (default: `"error"`) |  |
-| **message** | `string` | ✅ | Error message to display to the user |
+| **message** | `string` | ✅ | The sentence a refused write returns to the person: a `{{ }}` template (ADR-0032 §3) over the judged record. A hole names one of the object's own fields, one segment deep, under `record` (the merged record the rule judged) or, on update, `previous` (the stored row), with an optional whitelisted formatter: `Total {{ record.total_price \| currency }} is below what was received ({{ record.received_amount \| currency }}).` A single-brace `{…}` token, a hole over any other root or field, and logic in a hole are refused at `objectstack validate`, `compile` and the publish gate. Stays a string; translate it at `objects.OBJECT._validations.RULE.message`, which reads the same holes. |
 | **_lock** | `Enum<'none' \| 'no-overlay' \| 'no-delete' \| 'full'>` | optional | Item-level lock — controls overlay & delete (ADR-0010). |
 | **_lockReason** | `string` | optional | Human-readable reason shown when a write is refused by _lock. |
 | **_lockSource** | `Enum<'artifact' \| 'package' \| 'env-forced'>` | optional | Layer that set _lock (artifact \| package \| env-forced). |
@@ -231,7 +231,7 @@ const result = ConditionalValidationSchema.parse(data);
 | **priority** | `integer` | optional (default: `100`) | Execution priority (lower runs first, default: 100) |
 | **tags** | `string[]` | optional | Categorization tags (e.g., "compliance", "billing") |
 | **severity** | `Enum<'error' \| 'warning' \| 'info'>` | optional (default: `"error"`) |  |
-| **message** | `string` | ✅ | Error message to display to the user |
+| **message** | `string` | ✅ | The sentence a refused write returns to the person: a `{{ }}` template (ADR-0032 §3) over the judged record. A hole names one of the object's own fields, one segment deep, under `record` (the merged record the rule judged) or, on update, `previous` (the stored row), with an optional whitelisted formatter: `Total {{ record.total_price \| currency }} is below what was received ({{ record.received_amount \| currency }}).` A single-brace `{…}` token, a hole over any other root or field, and logic in a hole are refused at `objectstack validate`, `compile` and the publish gate. Stays a string; translate it at `objects.OBJECT._validations.RULE.message`, which reads the same holes. |
 | **_lock** | `Enum<'none' \| 'no-overlay' \| 'no-delete' \| 'full'>` | optional | Item-level lock — controls overlay & delete (ADR-0010). |
 | **_lockReason** | `string` | optional | Human-readable reason shown when a write is refused by _lock. |
 | **_lockSource** | `Enum<'artifact' \| 'package' \| 'env-forced'>` | optional | Layer that set _lock (artifact \| package \| env-forced). |
@@ -255,7 +255,7 @@ const result = ConditionalValidationSchema.parse(data);
 | **priority** | `integer` | optional (default: `100`) | Execution priority (lower runs first, default: 100) |
 | **tags** | `string[]` | optional | Categorization tags (e.g., "compliance", "billing") |
 | **severity** | `Enum<'error' \| 'warning' \| 'info'>` | optional (default: `"error"`) |  |
-| **message** | `string` | ✅ | Error message to display to the user |
+| **message** | `string` | ✅ | The sentence a refused write returns to the person: a `{{ }}` template (ADR-0032 §3) over the judged record. A hole names one of the object's own fields, one segment deep, under `record` (the merged record the rule judged) or, on update, `previous` (the stored row), with an optional whitelisted formatter: `Total {{ record.total_price \| currency }} is below what was received ({{ record.received_amount \| currency }}).` A single-brace `{…}` token, a hole over any other root or field, and logic in a hole are refused at `objectstack validate`, `compile` and the publish gate. Stays a string; translate it at `objects.OBJECT._validations.RULE.message`, which reads the same holes. |
 | **_lock** | `Enum<'none' \| 'no-overlay' \| 'no-delete' \| 'full'>` | optional | Item-level lock — controls overlay & delete (ADR-0010). |
 | **_lockReason** | `string` | optional | Human-readable reason shown when a write is refused by _lock. |
 | **_lockSource** | `Enum<'artifact' \| 'package' \| 'env-forced'>` | optional | Layer that set _lock (artifact \| package \| env-forced). |
@@ -279,7 +279,7 @@ const result = ConditionalValidationSchema.parse(data);
 | **priority** | `integer` | optional (default: `100`) | Execution priority (lower runs first, default: 100) |
 | **tags** | `string[]` | optional | Categorization tags (e.g., "compliance", "billing") |
 | **severity** | `Enum<'error' \| 'warning' \| 'info'>` | optional (default: `"error"`) |  |
-| **message** | `string` | ✅ | Error message to display to the user |
+| **message** | `string` | ✅ | The sentence a refused write returns to the person: a `{{ }}` template (ADR-0032 §3) over the judged record. A hole names one of the object's own fields, one segment deep, under `record` (the merged record the rule judged) or, on update, `previous` (the stored row), with an optional whitelisted formatter: `Total {{ record.total_price \| currency }} is below what was received ({{ record.received_amount \| currency }}).` A single-brace `{…}` token, a hole over any other root or field, and logic in a hole are refused at `objectstack validate`, `compile` and the publish gate. Stays a string; translate it at `objects.OBJECT._validations.RULE.message`, which reads the same holes. |
 | **_lock** | `Enum<'none' \| 'no-overlay' \| 'no-delete' \| 'full'>` | optional | Item-level lock — controls overlay & delete (ADR-0010). |
 | **_lockReason** | `string` | optional | Human-readable reason shown when a write is refused by _lock. |
 | **_lockSource** | `Enum<'artifact' \| 'package' \| 'env-forced'>` | optional | Layer that set _lock (artifact \| package \| env-forced). |
@@ -302,7 +302,7 @@ const result = ConditionalValidationSchema.parse(data);
 | **priority** | `integer` | optional (default: `100`) | Execution priority (lower runs first, default: 100) |
 | **tags** | `string[]` | optional | Categorization tags (e.g., "compliance", "billing") |
 | **severity** | `Enum<'error' \| 'warning' \| 'info'>` | optional (default: `"error"`) |  |
-| **message** | `string` | ✅ | Error message to display to the user |
+| **message** | `string` | ✅ | The sentence a refused write returns to the person: a `{{ }}` template (ADR-0032 §3) over the judged record. A hole names one of the object's own fields, one segment deep, under `record` (the merged record the rule judged) or, on update, `previous` (the stored row), with an optional whitelisted formatter: `Total {{ record.total_price \| currency }} is below what was received ({{ record.received_amount \| currency }}).` A single-brace `{…}` token, a hole over any other root or field, and logic in a hole are refused at `objectstack validate`, `compile` and the publish gate. Stays a string; translate it at `objects.OBJECT._validations.RULE.message`, which reads the same holes. |
 | **_lock** | `Enum<'none' \| 'no-overlay' \| 'no-delete' \| 'full'>` | optional | Item-level lock — controls overlay & delete (ADR-0010). |
 | **_lockReason** | `string` | optional | Human-readable reason shown when a write is refused by _lock. |
 | **_lockSource** | `Enum<'artifact' \| 'package' \| 'env-forced'>` | optional | Layer that set _lock (artifact \| package \| env-forced). |
@@ -327,7 +327,7 @@ const result = ConditionalValidationSchema.parse(data);
 | **priority** | `integer` | optional (default: `100`) | Execution priority (lower runs first, default: 100) |
 | **tags** | `string[]` | optional | Categorization tags (e.g., "compliance", "billing") |
 | **severity** | `Enum<'error' \| 'warning' \| 'info'>` | optional (default: `"error"`) |  |
-| **message** | `string` | ✅ | Error message to display to the user |
+| **message** | `string` | ✅ | The sentence a refused write returns to the person: a `{{ }}` template (ADR-0032 §3) over the judged record. A hole names one of the object's own fields, one segment deep, under `record` (the merged record the rule judged) or, on update, `previous` (the stored row), with an optional whitelisted formatter: `Total {{ record.total_price \| currency }} is below what was received ({{ record.received_amount \| currency }}).` A single-brace `{…}` token, a hole over any other root or field, and logic in a hole are refused at `objectstack validate`, `compile` and the publish gate. Stays a string; translate it at `objects.OBJECT._validations.RULE.message`, which reads the same holes. |
 | **_lock** | `Enum<'none' \| 'no-overlay' \| 'no-delete' \| 'full'>` | optional | Item-level lock — controls overlay & delete (ADR-0010). |
 | **_lockReason** | `string` | optional | Human-readable reason shown when a write is refused by _lock. |
 | **_lockSource** | `Enum<'artifact' \| 'package' \| 'env-forced'>` | optional | Layer that set _lock (artifact \| package \| env-forced). |
@@ -352,7 +352,7 @@ const result = ConditionalValidationSchema.parse(data);
 | **priority** | `integer` | optional (default: `100`) | Execution priority (lower runs first, default: 100) |
 | **tags** | `string[]` | optional | Categorization tags (e.g., "compliance", "billing") |
 | **severity** | `Enum<'error' \| 'warning' \| 'info'>` | optional (default: `"error"`) |  |
-| **message** | `string` | ✅ | Error message to display to the user |
+| **message** | `string` | ✅ | The sentence a refused write returns to the person: a `{{ }}` template (ADR-0032 §3) over the judged record. A hole names one of the object's own fields, one segment deep, under `record` (the merged record the rule judged) or, on update, `previous` (the stored row), with an optional whitelisted formatter: `Total {{ record.total_price \| currency }} is below what was received ({{ record.received_amount \| currency }}).` A single-brace `{…}` token, a hole over any other root or field, and logic in a hole are refused at `objectstack validate`, `compile` and the publish gate. Stays a string; translate it at `objects.OBJECT._validations.RULE.message`, which reads the same holes. |
 | **_lock** | `Enum<'none' \| 'no-overlay' \| 'no-delete' \| 'full'>` | optional | Item-level lock — controls overlay & delete (ADR-0010). |
 | **_lockReason** | `string` | optional | Human-readable reason shown when a write is refused by _lock. |
 | **_lockSource** | `Enum<'artifact' \| 'package' \| 'env-forced'>` | optional | Layer that set _lock (artifact \| package \| env-forced). |
@@ -376,7 +376,7 @@ const result = ConditionalValidationSchema.parse(data);
 | **priority** | `integer` | optional (default: `100`) | Execution priority (lower runs first, default: 100) |
 | **tags** | `string[]` | optional | Categorization tags (e.g., "compliance", "billing") |
 | **severity** | `Enum<'error' \| 'warning' \| 'info'>` | optional (default: `"error"`) |  |
-| **message** | `string` | ✅ | Error message to display to the user |
+| **message** | `string` | ✅ | The sentence a refused write returns to the person: a `{{ }}` template (ADR-0032 §3) over the judged record. A hole names one of the object's own fields, one segment deep, under `record` (the merged record the rule judged) or, on update, `previous` (the stored row), with an optional whitelisted formatter: `Total {{ record.total_price \| currency }} is below what was received ({{ record.received_amount \| currency }}).` A single-brace `{…}` token, a hole over any other root or field, and logic in a hole are refused at `objectstack validate`, `compile` and the publish gate. Stays a string; translate it at `objects.OBJECT._validations.RULE.message`, which reads the same holes. |
 | **_lock** | `Enum<'none' \| 'no-overlay' \| 'no-delete' \| 'full'>` | optional | Item-level lock — controls overlay & delete (ADR-0010). |
 | **_lockReason** | `string` | optional | Human-readable reason shown when a write is refused by _lock. |
 | **_lockSource** | `Enum<'artifact' \| 'package' \| 'env-forced'>` | optional | Layer that set _lock (artifact \| package \| env-forced). |
@@ -405,7 +405,7 @@ const result = ConditionalValidationSchema.parse(data);
 | **priority** | `integer` | optional (default: `100`) | Execution priority (lower runs first, default: 100) |
 | **tags** | `string[]` | optional | Categorization tags (e.g., "compliance", "billing") |
 | **severity** | `Enum<'error' \| 'warning' \| 'info'>` | optional (default: `"error"`) |  |
-| **message** | `string` | ✅ | Error message to display to the user |
+| **message** | `string` | ✅ | The sentence a refused write returns to the person: a `{{ }}` template (ADR-0032 §3) over the judged record. A hole names one of the object's own fields, one segment deep, under `record` (the merged record the rule judged) or, on update, `previous` (the stored row), with an optional whitelisted formatter: `Total {{ record.total_price \| currency }} is below what was received ({{ record.received_amount \| currency }}).` A single-brace `{…}` token, a hole over any other root or field, and logic in a hole are refused at `objectstack validate`, `compile` and the publish gate. Stays a string; translate it at `objects.OBJECT._validations.RULE.message`, which reads the same holes. |
 | **_lock** | `Enum<'none' \| 'no-overlay' \| 'no-delete' \| 'full'>` | optional | Item-level lock — controls overlay & delete (ADR-0010). |
 | **_lockReason** | `string` | optional | Human-readable reason shown when a write is refused by _lock. |
 | **_lockSource** | `Enum<'artifact' \| 'package' \| 'env-forced'>` | optional | Layer that set _lock (artifact \| package \| env-forced). |
@@ -434,7 +434,7 @@ const result = ConditionalValidationSchema.parse(data);
 | **priority** | `integer` | optional (default: `100`) | Execution priority (lower runs first, default: 100) |
 | **tags** | `string[]` | optional | Categorization tags (e.g., "compliance", "billing") |
 | **severity** | `Enum<'error' \| 'warning' \| 'info'>` | optional (default: `"error"`) |  |
-| **message** | `string` | ✅ | Error message to display to the user |
+| **message** | `string` | ✅ | The sentence a refused write returns to the person: a `{{ }}` template (ADR-0032 §3) over the judged record. A hole names one of the object's own fields, one segment deep, under `record` (the merged record the rule judged) or, on update, `previous` (the stored row), with an optional whitelisted formatter: `Total {{ record.total_price \| currency }} is below what was received ({{ record.received_amount \| currency }}).` A single-brace `{…}` token, a hole over any other root or field, and logic in a hole are refused at `objectstack validate`, `compile` and the publish gate. Stays a string; translate it at `objects.OBJECT._validations.RULE.message`, which reads the same holes. |
 | **_lock** | `Enum<'none' \| 'no-overlay' \| 'no-delete' \| 'full'>` | optional | Item-level lock — controls overlay & delete (ADR-0010). |
 | **_lockReason** | `string` | optional | Human-readable reason shown when a write is refused by _lock. |
 | **_lockSource** | `Enum<'artifact' \| 'package' \| 'env-forced'>` | optional | Layer that set _lock (artifact \| package \| env-forced). |
@@ -464,7 +464,7 @@ const result = ConditionalValidationSchema.parse(data);
 | **priority** | `integer` | optional (default: `100`) | Execution priority (lower runs first, default: 100) |
 | **tags** | `string[]` | optional | Categorization tags (e.g., "compliance", "billing") |
 | **severity** | `Enum<'error' \| 'warning' \| 'info'>` | optional (default: `"error"`) |  |
-| **message** | `string` | ✅ | Error message to display to the user |
+| **message** | `string` | ✅ | The sentence a refused write returns to the person: a `{{ }}` template (ADR-0032 §3) over the judged record. A hole names one of the object's own fields, one segment deep, under `record` (the merged record the rule judged) or, on update, `previous` (the stored row), with an optional whitelisted formatter: `Total {{ record.total_price \| currency }} is below what was received ({{ record.received_amount \| currency }}).` A single-brace `{…}` token, a hole over any other root or field, and logic in a hole are refused at `objectstack validate`, `compile` and the publish gate. Stays a string; translate it at `objects.OBJECT._validations.RULE.message`, which reads the same holes. |
 | **_lock** | `Enum<'none' \| 'no-overlay' \| 'no-delete' \| 'full'>` | optional | Item-level lock — controls overlay & delete (ADR-0010). |
 | **_lockReason** | `string` | optional | Human-readable reason shown when a write is refused by _lock. |
 | **_lockSource** | `Enum<'artifact' \| 'package' \| 'env-forced'>` | optional | Layer that set _lock (artifact \| package \| env-forced). |
@@ -493,7 +493,7 @@ const result = ConditionalValidationSchema.parse(data);
 | **priority** | `integer` | optional (default: `100`) | Execution priority (lower runs first, default: 100) |
 | **tags** | `string[]` | optional | Categorization tags (e.g., "compliance", "billing") |
 | **severity** | `Enum<'error' \| 'warning' \| 'info'>` | optional (default: `"error"`) |  |
-| **message** | `string` | ✅ | Error message to display to the user |
+| **message** | `string` | ✅ | The sentence a refused write returns to the person: a `{{ }}` template (ADR-0032 §3) over the judged record. A hole names one of the object's own fields, one segment deep, under `record` (the merged record the rule judged) or, on update, `previous` (the stored row), with an optional whitelisted formatter: `Total {{ record.total_price \| currency }} is below what was received ({{ record.received_amount \| currency }}).` A single-brace `{…}` token, a hole over any other root or field, and logic in a hole are refused at `objectstack validate`, `compile` and the publish gate. Stays a string; translate it at `objects.OBJECT._validations.RULE.message`, which reads the same holes. |
 | **_lock** | `Enum<'none' \| 'no-overlay' \| 'no-delete' \| 'full'>` | optional | Item-level lock — controls overlay & delete (ADR-0010). |
 | **_lockReason** | `string` | optional | Human-readable reason shown when a write is refused by _lock. |
 | **_lockSource** | `Enum<'artifact' \| 'package' \| 'env-forced'>` | optional | Layer that set _lock (artifact \| package \| env-forced). |
@@ -521,7 +521,7 @@ const result = ConditionalValidationSchema.parse(data);
 | **priority** | `integer` | optional (default: `100`) | Execution priority (lower runs first, default: 100) |
 | **tags** | `string[]` | optional | Categorization tags (e.g., "compliance", "billing") |
 | **severity** | `Enum<'error' \| 'warning' \| 'info'>` | optional (default: `"error"`) |  |
-| **message** | `string` | ✅ | Error message to display to the user |
+| **message** | `string` | ✅ | The sentence a refused write returns to the person: a `{{ }}` template (ADR-0032 §3) over the judged record. A hole names one of the object's own fields, one segment deep, under `record` (the merged record the rule judged) or, on update, `previous` (the stored row), with an optional whitelisted formatter: `Total {{ record.total_price \| currency }} is below what was received ({{ record.received_amount \| currency }}).` A single-brace `{…}` token, a hole over any other root or field, and logic in a hole are refused at `objectstack validate`, `compile` and the publish gate. Stays a string; translate it at `objects.OBJECT._validations.RULE.message`, which reads the same holes. |
 | **_lock** | `Enum<'none' \| 'no-overlay' \| 'no-delete' \| 'full'>` | optional | Item-level lock — controls overlay & delete (ADR-0010). |
 | **_lockReason** | `string` | optional | Human-readable reason shown when a write is refused by _lock. |
 | **_lockSource** | `Enum<'artifact' \| 'package' \| 'env-forced'>` | optional | Layer that set _lock (artifact \| package \| env-forced). |
@@ -559,7 +559,7 @@ This schema accepts one of the following structures:
 | **priority** | `integer` | optional (default: `100`) | Execution priority (lower runs first, default: 100) |
 | **tags** | `string[]` | optional | Categorization tags (e.g., "compliance", "billing") |
 | **severity** | `Enum<'error' \| 'warning' \| 'info'>` | optional (default: `"error"`) |  |
-| **message** | `string` | ✅ | Error message to display to the user |
+| **message** | `string` | ✅ | The sentence a refused write returns to the person: a `{{ }}` template (ADR-0032 §3) over the judged record. A hole names one of the object's own fields, one segment deep, under `record` (the merged record the rule judged) or, on update, `previous` (the stored row), with an optional whitelisted formatter: `Total {{ record.total_price \| currency }} is below what was received ({{ record.received_amount \| currency }}).` A single-brace `{…}` token, a hole over any other root or field, and logic in a hole are refused at `objectstack validate`, `compile` and the publish gate. Stays a string; translate it at `objects.OBJECT._validations.RULE.message`, which reads the same holes. |
 | **_lock** | `Enum<'none' \| 'no-overlay' \| 'no-delete' \| 'full'>` | optional | Item-level lock — controls overlay & delete (ADR-0010). |
 | **_lockReason** | `string` | optional | Human-readable reason shown when a write is refused by _lock. |
 | **_lockSource** | `Enum<'artifact' \| 'package' \| 'env-forced'>` | optional | Layer that set _lock (artifact \| package \| env-forced). |
@@ -588,7 +588,7 @@ This schema accepts one of the following structures:
 | **priority** | `integer` | optional (default: `100`) | Execution priority (lower runs first, default: 100) |
 | **tags** | `string[]` | optional | Categorization tags (e.g., "compliance", "billing") |
 | **severity** | `Enum<'error' \| 'warning' \| 'info'>` | optional (default: `"error"`) |  |
-| **message** | `string` | ✅ | Error message to display to the user |
+| **message** | `string` | ✅ | The sentence a refused write returns to the person: a `{{ }}` template (ADR-0032 §3) over the judged record. A hole names one of the object's own fields, one segment deep, under `record` (the merged record the rule judged) or, on update, `previous` (the stored row), with an optional whitelisted formatter: `Total {{ record.total_price \| currency }} is below what was received ({{ record.received_amount \| currency }}).` A single-brace `{…}` token, a hole over any other root or field, and logic in a hole are refused at `objectstack validate`, `compile` and the publish gate. Stays a string; translate it at `objects.OBJECT._validations.RULE.message`, which reads the same holes. |
 | **_lock** | `Enum<'none' \| 'no-overlay' \| 'no-delete' \| 'full'>` | optional | Item-level lock — controls overlay & delete (ADR-0010). |
 | **_lockReason** | `string` | optional | Human-readable reason shown when a write is refused by _lock. |
 | **_lockSource** | `Enum<'artifact' \| 'package' \| 'env-forced'>` | optional | Layer that set _lock (artifact \| package \| env-forced). |
@@ -619,7 +619,7 @@ This schema accepts one of the following structures:
 | **priority** | `integer` | optional (default: `100`) | Execution priority (lower runs first, default: 100) |
 | **tags** | `string[]` | optional | Categorization tags (e.g., "compliance", "billing") |
 | **severity** | `Enum<'error' \| 'warning' \| 'info'>` | optional (default: `"error"`) |  |
-| **message** | `string` | ✅ | Error message to display to the user |
+| **message** | `string` | ✅ | The sentence a refused write returns to the person: a `{{ }}` template (ADR-0032 §3) over the judged record. A hole names one of the object's own fields, one segment deep, under `record` (the merged record the rule judged) or, on update, `previous` (the stored row), with an optional whitelisted formatter: `Total {{ record.total_price \| currency }} is below what was received ({{ record.received_amount \| currency }}).` A single-brace `{…}` token, a hole over any other root or field, and logic in a hole are refused at `objectstack validate`, `compile` and the publish gate. Stays a string; translate it at `objects.OBJECT._validations.RULE.message`, which reads the same holes. |
 | **_lock** | `Enum<'none' \| 'no-overlay' \| 'no-delete' \| 'full'>` | optional | Item-level lock — controls overlay & delete (ADR-0010). |
 | **_lockReason** | `string` | optional | Human-readable reason shown when a write is refused by _lock. |
 | **_lockSource** | `Enum<'artifact' \| 'package' \| 'env-forced'>` | optional | Layer that set _lock (artifact \| package \| env-forced). |
@@ -650,7 +650,7 @@ This schema accepts one of the following structures:
 | **priority** | `integer` | optional (default: `100`) | Execution priority (lower runs first, default: 100) |
 | **tags** | `string[]` | optional | Categorization tags (e.g., "compliance", "billing") |
 | **severity** | `Enum<'error' \| 'warning' \| 'info'>` | optional (default: `"error"`) |  |
-| **message** | `string` | ✅ | Error message to display to the user |
+| **message** | `string` | ✅ | The sentence a refused write returns to the person: a `{{ }}` template (ADR-0032 §3) over the judged record. A hole names one of the object's own fields, one segment deep, under `record` (the merged record the rule judged) or, on update, `previous` (the stored row), with an optional whitelisted formatter: `Total {{ record.total_price \| currency }} is below what was received ({{ record.received_amount \| currency }}).` A single-brace `{…}` token, a hole over any other root or field, and logic in a hole are refused at `objectstack validate`, `compile` and the publish gate. Stays a string; translate it at `objects.OBJECT._validations.RULE.message`, which reads the same holes. |
 | **_lock** | `Enum<'none' \| 'no-overlay' \| 'no-delete' \| 'full'>` | optional | Item-level lock — controls overlay & delete (ADR-0010). |
 | **_lockReason** | `string` | optional | Human-readable reason shown when a write is refused by _lock. |
 | **_lockSource** | `Enum<'artifact' \| 'package' \| 'env-forced'>` | optional | Layer that set _lock (artifact \| package \| env-forced). |
@@ -680,7 +680,7 @@ This schema accepts one of the following structures:
 | **priority** | `integer` | optional (default: `100`) | Execution priority (lower runs first, default: 100) |
 | **tags** | `string[]` | optional | Categorization tags (e.g., "compliance", "billing") |
 | **severity** | `Enum<'error' \| 'warning' \| 'info'>` | optional (default: `"error"`) |  |
-| **message** | `string` | ✅ | Error message to display to the user |
+| **message** | `string` | ✅ | The sentence a refused write returns to the person: a `{{ }}` template (ADR-0032 §3) over the judged record. A hole names one of the object's own fields, one segment deep, under `record` (the merged record the rule judged) or, on update, `previous` (the stored row), with an optional whitelisted formatter: `Total {{ record.total_price \| currency }} is below what was received ({{ record.received_amount \| currency }}).` A single-brace `{…}` token, a hole over any other root or field, and logic in a hole are refused at `objectstack validate`, `compile` and the publish gate. Stays a string; translate it at `objects.OBJECT._validations.RULE.message`, which reads the same holes. |
 | **_lock** | `Enum<'none' \| 'no-overlay' \| 'no-delete' \| 'full'>` | optional | Item-level lock — controls overlay & delete (ADR-0010). |
 | **_lockReason** | `string` | optional | Human-readable reason shown when a write is refused by _lock. |
 | **_lockSource** | `Enum<'artifact' \| 'package' \| 'env-forced'>` | optional | Layer that set _lock (artifact \| package \| env-forced). |
@@ -710,7 +710,7 @@ This schema accepts one of the following structures:
 | **priority** | `integer` | optional (default: `100`) | Execution priority (lower runs first, default: 100) |
 | **tags** | `string[]` | optional | Categorization tags (e.g., "compliance", "billing") |
 | **severity** | `Enum<'error' \| 'warning' \| 'info'>` | optional (default: `"error"`) |  |
-| **message** | `string` | ✅ | Error message to display to the user |
+| **message** | `string` | ✅ | The sentence a refused write returns to the person: a `{{ }}` template (ADR-0032 §3) over the judged record. A hole names one of the object's own fields, one segment deep, under `record` (the merged record the rule judged) or, on update, `previous` (the stored row), with an optional whitelisted formatter: `Total {{ record.total_price \| currency }} is below what was received ({{ record.received_amount \| currency }}).` A single-brace `{…}` token, a hole over any other root or field, and logic in a hole are refused at `objectstack validate`, `compile` and the publish gate. Stays a string; translate it at `objects.OBJECT._validations.RULE.message`, which reads the same holes. |
 | **_lock** | `Enum<'none' \| 'no-overlay' \| 'no-delete' \| 'full'>` | optional | Item-level lock — controls overlay & delete (ADR-0010). |
 | **_lockReason** | `string` | optional | Human-readable reason shown when a write is refused by _lock. |
 | **_lockSource** | `Enum<'artifact' \| 'package' \| 'env-forced'>` | optional | Layer that set _lock (artifact \| package \| env-forced). |

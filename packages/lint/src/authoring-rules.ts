@@ -922,8 +922,24 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     // build alike (`object 'TARGET' · objectExtensions[0] · validation 'N'`).
     // MEASURED first: 0 first-party `objectExtensions` entries carry a
     // validation rule (examples/**, packages/**, HotCRM).
+    //
+    // [#37909, ruling P3] A validation rule's `message` is a `{{ }}` template
+    // over `record` / `previous` (`validate-rule-message-templates.ts`): the
+    // object and extension walks judge each rule's message, nested branches
+    // included, so an `object` or `object_extension` write carrying a refused
+    // one answers 422. `translation` joins, for ONE pass: each translated rule
+    // message of the written item (`objects.OBJECT._validations.RULE.message`),
+    // judged as the authored message is; on a translation write
+    // `runStackExpressionPasses` runs that pass alone, by construction. Every
+    // finding is an `error` (a narrowing no conversion carries: the message
+    // stays a string, so a stored rule or bundle keeps loading until its next
+    // save). MEASURED first over the shipped corpus at `1fef2ed7c4`: 40 rule
+    // messages and 196 translations (examples/**, platform-objects, the
+    // plugins and services) → 3 refused, the showcase `support_config_shape`
+    // message and its two translations, reworded in the same change; 0 carry
+    // a `{{ }}` hole.
     surfaces: CLI_AND_RUNTIME,
-    runtimeTypes: ['flow', 'action', 'hook', 'object', 'view', 'page', 'object_extension'],
+    runtimeTypes: ['flow', 'action', 'hook', 'object', 'view', 'page', 'object_extension', 'translation'],
     run: (stack, ctx) =>
       runStackExpressionPasses(stack, {
         runtimeWriteType: ctx.runtimeWriteType,

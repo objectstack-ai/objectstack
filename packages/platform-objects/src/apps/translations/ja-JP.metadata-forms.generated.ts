@@ -80,6 +80,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "レコードページのタブ",
         helpText: "概要の後に表示するレコードページのタブを順番に並べます。各項目は子オブジェクト名（例: task）、その子オブジェクトがこのオブジェクトと複数の関係を持つ場合は object.field、組み込みタブ（sys_attachment、sys_approval_request、sys_activity）、または Studio のオブジェクト設定で独自のタイトルと列を設定した項目です。何か一つでも列挙すると、どの項目にも挙がっていない関連リストにはタブが表示されません（他のパッケージが追加したリストも同様）。このオブジェクトがそれを列挙するまで表示されません。添付ファイルは列挙した場合にのみ表示されます。空の場合は、すべてのリストが既定の順序で表示されます。このオブジェクトを指す関係に一致しない名前は、オブジェクトの保存時に拒否されます。"
       },
+      pinOverview: {
+        label: "概要を固定",
+        helpText: "デスクトップの広いレコードページで、概要（レコード自身の項目）を左の列に固定し、他のタブをその横に並べるかどうか。未設定：ページが十分に広く他のタブがあれば、これまでどおり固定されます。触れていないスイッチは何も書き込まないため、オフと表示されていてもページは固定されたままです。一度オフに設定すると：デスクトップの全画面ページはどの幅でも固定されず、概要が最初のタブとして既定で開き、項目は幅に合わせて最大 3 列で並びます。概要に関連テーブルがある場合も同じです。サイドプレビューとスマートフォンはどちらでも同じ表示です。"
+      },
       searchableFields: {
         label: "検索対象項目",
         helpText: "$search クエリが照合する項目名（ADR-0061）。レコードピッカー、一覧のクイック検索、グローバル検索の既定値で、ビューで絞り込めます。未設定の場合は名前／タイトル項目と短いテキスト項目で検索します。各項目はこのオブジェクトの保存済みの項目を指す必要があり、不明な名前や仮想の formula 項目は公開時に拒否されます。"
@@ -3560,6 +3564,19 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "source.affinity": {
         label: "質問者に合わせた並び順",
         helpText: "任意。質問者に関係するヒットを上位に移すエントリを並べます。例：[{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] は質問者自身の部門を先頭に、次に上位部門を順に、最後にその他を並べ、[{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] は質問者が所有するヒットを最大 3 件分上に移します（1〜20）。各フィールドはフィルターフィールドに含まれ、ユーザー（caller が user）またはビジネスユニット（caller が business_unit）を指す必要があります。nearest は 1 つまでです。ヒットを除外することもスコアを変えることもなく、設定しても再構築は行われません。\", \"places\": 3}] lets a hit they own pass up to 3 others (1 to 20). Each field must be in Filter fields and point at users (caller user) or business units (caller business_unit); at most one nearest. Nothing is dropped or scored differently, and setting it rebuilds nothing."
+      },
+      "source.retrieval": {
+        label: "検索",
+        helpText: "このソースを検索するときのパッセージの探し方。空欄にするとストアの既定になります。変更しても再構築は行われません。"
+      },
+      "source.retrieval.mode": {
+        label: "検索モード",
+        helpText: "空欄：ストアの既定（turso と pgvector ではハイブリッド）。ベクトルは意味でパッセージを順位付けし、キーワードは含まれる語句で順位付けします（埋め込みプロバイダーは呼び出さないため、文書番号や条項番号に向いています）。ハイブリッドは両方を統合します。ストアが実行しないモードは保存時に拒否されます。",
+        options: {
+          vector: "ベクトルのみ（意味で）",
+          keyword: "キーワードのみ（語句で）",
+          hybrid: "ハイブリッド（両方）"
+        }
       },
       "source.where": {
         label: "インデックス化するレコード",

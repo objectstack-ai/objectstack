@@ -4203,6 +4203,11 @@ const ja = {
       memberActions: 'メンバーの操作',
       loadFailed: 'メンバーの読み込みに失敗しました',
     },
+    pendingInvitations: {
+      title: "保留中の招待",
+      description: "次の組織から招待されています。",
+      open: "招待を表示",
+    },
     invitations: {
       title: "招待",
       empty: "招待はありません。",

@@ -297,6 +297,27 @@ whose details hold a related table, draws the details across the page. Narrower 
 the drawer and a phone draw one column: the tab row, **Details** first, and the open tab
 under it.
 
+An object that declares `pinOverview: false` keeps its desktop full page from pinning at any
+width: the page draws the tab row with **Details** first and open by default, and lays the
+fields out by the page's width in up to three columns, as a page whose details are its only tab
+does, also when the details hold a related table. Leaving the key out, or writing `true`, keeps
+the layout above. The drawer and a phone draw the same either way, and an object extension
+cannot write the key.
+
+```ts
+import { ObjectSchema, Field } from '@objectstack/spec/data';
+
+export const Policy = ObjectSchema.create({
+  name: 'policy',
+  label: 'Policy',
+  pinOverview: false,
+  fields: {
+    title: Field.text({ label: 'Title' }),
+    body: Field.markdown({ label: 'Body' }),
+  },
+});
+```
+
 The related lists load in steps, and the details never wait for them. The page asks every
 list's count in one request set, sent beside the record read, and draws each list's tab
 before those counts land; a list counted at 0 reads no rows, and its tab is muted, with no

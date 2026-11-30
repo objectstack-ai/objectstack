@@ -80,6 +80,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Pestañas de la página de registro",
         helpText: "Las pestañas de la página de registro después del resumen, en orden. Cada entrada es el nombre de un objeto hijo (p. ej., task), object.field cuando ese hijo tiene más de una relación con este objeto, una pestaña integrada (sys_attachment, sys_approval_request, sys_activity) o una entrada con su propio título y columnas, definida en la configuración del objeto en Studio. En cuanto se enumera algo, una lista relacionada que ninguna entrada nombra no muestra pestaña, incluida una lista que añade otro paquete, hasta que este objeto la nombre; los adjuntos solo se muestran si se enumeran. Vacío: todas las listas se muestran en el orden predeterminado. Un nombre que no coincide con ninguna relación que apunte a este objeto se rechaza al guardar el objeto."
       },
+      pinOverview: {
+        label: "Fijar resumen",
+        helpText: "Si la página de registro de escritorio ancha fija el resumen (los campos propios del registro) en una columna izquierda junto a las demás pestañas. Sin definir: se fija como antes siempre que la página sea lo bastante ancha y tenga otras pestañas; un interruptor sin tocar no escribe nada, por lo que aparece desactivado mientras la página sigue fijada. Desactivado una vez definido: la página completa de escritorio nunca se fija, en ningún ancho, y el resumen es su primera pestaña, abierta por defecto, con los campos dispuestos según el ancho en hasta tres columnas, también cuando el resumen contiene una tabla relacionada. La vista previa lateral y un teléfono se ven igual en ambos casos."
+      },
       searchableFields: {
         label: "Campos buscables",
         helpText: "Nombres de campo con los que coincide la consulta $search (ADR-0061): el valor predeterminado del selector de registros, la búsqueda rápida de listas y la búsqueda global; una vista puede acotarlo. Sin definir, la búsqueda usa el campo de nombre/título más los campos de texto corto. Cada entrada debe nombrar un campo almacenado de este objeto: un nombre desconocido o un campo formula virtual se rechaza al publicar."
@@ -3560,6 +3564,19 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "source.affinity": {
         label: "Orden según quien pregunta",
         helpText: "Opcional. Enumera entradas que suben en la respuesta los resultados relacionados con quien pregunta; por ejemplo, [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] pone primero su propia unidad, luego sus unidades superiores y después el resto, y [{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] deja que un resultado suyo adelante hasta 3 otros (de 1 a 20). Cada campo debe figurar en los campos de filtro y apuntar a usuarios (caller user) o a unidades de negocio (caller business_unit); como máximo un nearest. No se descarta ningún resultado ni cambia su puntuación, y configurarlo no reconstruye nada.\", \"places\": 3}] lets a hit they own pass up to 3 others (1 to 20). Each field must be in Filter fields and point at users (caller user) or business units (caller business_unit); at most one nearest. Nothing is dropped or scored differently, and setting it rebuilds nothing."
+      },
+      "source.retrieval": {
+        label: "Búsqueda",
+        helpText: "Cómo una búsqueda en esta fuente encuentra pasajes. Déjalo vacío para usar el modo predeterminado del almacén. Cambiarlo no reconstruye nada."
+      },
+      "source.retrieval.mode": {
+        label: "Modo de recuperación",
+        helpText: "Vacío: el modo predeterminado del almacén (híbrido en turso y pgvector). Vectorial ordena los pasajes por su significado; palabra clave por las palabras que contienen, sin llamar al proveedor de embeddings, lo que sirve para números de documento o de cláusula; híbrido combina ambos. Un modo que el almacén no ejecuta se rechaza al guardar.",
+        options: {
+          vector: "Solo vectorial (por significado)",
+          keyword: "Solo palabra clave (por palabras)",
+          hybrid: "Híbrido (ambos)"
+        }
       },
       "source.where": {
         label: "Registros que indexar",

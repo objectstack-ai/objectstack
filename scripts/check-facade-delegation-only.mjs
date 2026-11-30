@@ -227,6 +227,7 @@ const DECLARED_WATCH_HINTS = [
   'packages/objectql/src/engine.ts',
   'packages/drivers/driver-sql/src/sql-driver.ts',
   'packages/objectql/src/registry.ts',
+  'packages/services/service-knowledge/src/knowledge-service.ts',
 ];
 
 const CARD_REF = /^#[1-9][0-9]*$/;

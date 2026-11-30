@@ -340,13 +340,18 @@ export async function judgeBareActionRead(
  * slot (a stamp-less registration, or a hydrated or saved row stamped with
  * the store's sentinel) exempts the name: it is the environment's own item,
  * which answers first, as the registry and `MetadataFacade.get` serve it.
- * That entry is returned when two or more enabled packages hold the name,
+ * That entry is returned when one or more enabled packages hold the name,
  * because the layers must then serve it: the MetadataService keeps a doc by
- * name alone, so its copy is the holder registered last, and it answered
- * first ({@link bareDocServiceCopyDisplacesEntry}).
+ * name alone, so its copy is a holder's (the one registered last), and it
+ * answered first ({@link bareDocServiceCopyDisplacesEntry}).
  *
- * @returns the environment's entry beside two or more enabled holders, else
- *   `undefined` (no such entry, or a name one package or none holds).
+ * [#34452, ruling 6942962369] Beside ONE enabled holder too: the
+ * environment's own item answers first whatever number of packages hold the
+ * name, so the bare doors agree with the registry and `MetadataFacade.get`.
+ * They served the one holder's doc while those two served the entry.
+ *
+ * @returns the environment's entry beside one or more enabled holders, else
+ *   `undefined` (no such entry, or a name no enabled package holds).
  * @throws {PackageScopedNameRefusedError} two or more enabled package holders.
  */
 export function refuseAmbiguousBareDocRead(host: Pick<ProtocolHost, 'engine'>, name: string, member: string | undefined): unknown {
@@ -357,9 +362,9 @@ export function refuseAmbiguousBareDocRead(host: Pick<ProtocolHost, 'engine'>, n
     if (typeof registry?.resolveItem !== 'function') return undefined;
     const answer = registry.resolveItem('doc', name, null, member);
     // The registry's answer naming no package is the exempting entry (or a
-    // name one package or none holds, which the count below leaves alone).
+    // name no enabled package holds, which the count below leaves alone).
     if (answer === undefined || answer === null || storedItemPackageId(answer) !== undefined) return undefined;
-    return (registry.packageScopedHoldersOf?.('doc', name) ?? []).length >= 2 ? answer : undefined;
+    return (registry.packageScopedHoldersOf?.('doc', name) ?? []).length >= 1 ? answer : undefined;
 }
 
 /**
@@ -1372,8 +1377,8 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
                 && !(bareActionAnswer && (!serviceAnswerFitsBareAction(bareActionAnswer, fromService.data)
                     || await servedFromDisabledHolder(host, request.name, fromService.data)))
                 && !anotherPackagesCopy
-                // [#34248] …or, at a bare doc read the environment's own entry
-                // answers beside two holders, a package's copy
+                // [#34248, #34452] …or, at a bare doc read the environment's own
+                // entry answers beside one or more holders, a package's copy
                 // ({@link bareDocServiceCopyDisplacesEntry}): step 3 serves the entry.
                 && !bareDocServiceCopyDisplacesEntry(bareDocEnvironmentEntry, fromService.data)) {
                 // [#22877] …when it is the member this read addresses. The

@@ -137,6 +137,7 @@ import { useMetadataRefreshNonce } from './useMetadataRefreshNonce.js';
 import { type Surface } from './navSurface.js';
 import { useSurfaceActionDeepLink } from './useSurfaceDeepLink.js';
 import { t, tFormat, translateMetadataType, useMetadataLocale } from '../metadata-admin/i18n.js';
+import { aiDraftDiscardConfirmUnsaved, aiDraftDiscardTitle } from './StudioAiDraftNotice.js';
 import { InspectorShellHostProvider } from '../metadata-admin/inspectors/_shared.js';
 import type { DestructiveChangeIssue } from '@objectstack/spec/api';
 import {
@@ -1463,7 +1464,9 @@ export function DataPillar({
   const [discardingItemDraft, setDiscardingItemDraft] = React.useState(false);
   const discardItemDraft = React.useCallback(async () => {
     if (!current) return;
-    if (dirty && !window.confirm(t('engine.studio.aiDraft.discardConfirmUnsaved', locale))) return;
+    // objectstack#38302 — an object with no baseline (no published or code
+    // version) was never published: the discard deletes it, and the confirm says so.
+    if (dirty && !window.confirm(aiDraftDiscardConfirmUnsaved(locale, hasBaseline))) return;
     setDiscardingItemDraft(true);
     setError(null);
     try {
@@ -1480,7 +1483,7 @@ export function DataPillar({
     } finally {
       setDiscardingItemDraft(false);
     }
-  }, [client, current, dirty, locale, packageId, reloadObjDraft]);
+  }, [client, current, dirty, hasBaseline, locale, packageId, reloadObjDraft]);
   // 放弃全部未发布改动 — the package's discard door (`packages.discardDrafts`),
   // which drops every pending draft of the package, the author's own too; the
   // confirm says so. There is no per-turn undo.
@@ -2154,7 +2157,7 @@ export function DataPillar({
                         data-testid="studio-ai-draft-discard"
                         onClick={() => void discardItemDraft()}
                         disabled={discardingItemDraft || discardingDrafts || saving !== false}
-                        title={t('engine.studio.aiDraft.discardTitle', locale)}
+                        title={aiDraftDiscardTitle(locale, hasBaseline)}
                         className="font-medium text-amber-700 hover:underline disabled:opacity-50 dark:text-amber-300"
                       >
                         {t('engine.studio.aiDraft.discard', locale)}

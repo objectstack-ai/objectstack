@@ -43,6 +43,7 @@ import { judgeExtensionFieldSuffix, extensionFieldSuffixRefusalError } from './p
 import { judgeRedeclaredOwnerFields, redeclaredOwnerFieldRefusalError } from './protocol-extension-redeclared-owner-field.js';
 import { judgeExtensionArrangement, extensionArrangementRefusalError } from './protocol-extension-arrangement.js';
 import type { MetadataIssueEntry } from './protocol.js';
+import { installedManifestsOf, pairsOf } from '@objectstack/metadata-core';
 
 /** The metadata type of an object extension item. */
 export const OBJECT_EXTENSION_TYPE = 'object_extension' as const;
@@ -104,6 +105,8 @@ export interface ObjectExtensionRegistry {
     withdrawObjectExtension?(name: string, packageId: string): boolean;
     getObjectContributors?(name: string): Array<{ packageId: string; ownership: string; definition?: unknown }>;
     getObjectOwner?(name: string): { packageId: string | undefined; definition?: unknown } | undefined;
+    /** The installed package of an id: the manifests the pair lookup reads (`installedManifestsOf`). */
+    getPackage?(id: string): { readonly manifest?: unknown } | undefined;
 }
 
 type GateRefusal = Error & { code: 'VALIDATION_ERROR'; status: 400; issues?: MetadataIssueEntry[] };
@@ -164,9 +167,13 @@ export interface ObjectExtensionItemSubject {
  *     changes anything outside the display-property whitelist, with the
  *     prescription naming `fieldPatches`. A registry without `getObjectOwner`
  *     leaves it unasked, as the target checks above are.
- *  8. ADR-0146 D10's arrangement (`judgeExtensionArrangement`): `fieldGroups`
- *     or `relatedLists` written into a package that is not a base's paired
- *     `.custom` is refused, with the prescription naming `place`.
+ *  8. ADR-0146 D10's arrangement (`judgeExtensionArrangement`): `fieldGroups`,
+ *     `relatedLists` or `actionLayout` written into a package that is not a
+ *     base's paired `.custom` is refused, with the prescription naming
+ *     `place`; written into a `.custom` package that is not one of the
+ *     target's pairs (`pairsOf` of the owner `getObjectOwner` answers, over
+ *     the registry's installed manifests), it is refused naming the pair. A
+ *     registry without `getObjectOwner` leaves the pair unasked.
  *
  * Whether the package is writable is the door's own refusal
  * (`WRITABLE_PACKAGE_REQUIRED`), asked before any of this.
@@ -253,8 +260,16 @@ export function objectExtensionItemRefusal(
     }).map((r) => ({ ...r, path: r.path.slice('objectExtensions[0].'.length) }));
     if (redeclared.length > 0) return redeclaredOwnerFieldRefusalError(redeclared);
 
-    // 8.
-    const arrangement = judgeExtensionArrangement({ packageId: binding, objectExtensions: [item] })
+    // 8. By role where the registry knows the target's owner: the pairs the
+    //    registry fold serves (`pairsOf` of the owner over the installed
+    //    manifests), so a `.custom` package that is not the object's pair is
+    //    refused here instead of saved and skipped.
+    const installed = installedManifestsOf(registry);
+    const arrangement = judgeExtensionArrangement({
+        packageId: binding,
+        objectExtensions: [item],
+        pairsOf: () => (ownerContributor ? pairsOf(ownerContributor.packageId, installed) : undefined),
+    })
         .map((r) => ({ ...r, path: r.path.slice('objectExtensions[0].'.length) }));
     if (arrangement.length > 0) return extensionArrangementRefusalError(arrangement);
     return undefined;
