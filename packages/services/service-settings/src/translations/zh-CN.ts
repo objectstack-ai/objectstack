@@ -500,7 +500,7 @@ export const zhCN: PlatformTranslationData = {
         titles: { title: '会话标题', description: '为新会话自动生成简短的摘要标题。' },
         defaults: { title: '生成默认值', description: '当 Agent 或聊天请求未指定时使用。' },
         observability: { title: '可观测性' },
-        embedder: { title: '向量化', description: '知识库和 RAG 使用的文本→向量提供商,与上方聊天提供商相互独立。' },
+        embedder: { title: '向量化', description: '知识库和 RAG 使用的文本→向量提供商,与上方聊天提供商相互独立。保存提供商并重启服务器后,每个知识源列出的内容字段会按该知识源匹配的每一行发送给此提供商,并由提供商计费。' },
       },
       keys: {
         provider: {

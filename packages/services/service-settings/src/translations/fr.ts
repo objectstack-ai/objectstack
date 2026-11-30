@@ -543,7 +543,10 @@ export const fr: PlatformTranslationData = {
         observability: { title: 'Observabilité' },
         embedder: {
           title: 'Embedder',
-          description: 'Fournisseur texte → vecteur utilisé par les sources de connaissances et le RAG. Indépendant du fournisseur de chat ci-dessus.',
+          description:
+            'Fournisseur texte → vecteur utilisé par les sources de connaissances et le RAG. Indépendant du fournisseur de chat ci-dessus. ' +
+            'Une fois un fournisseur enregistré et le serveur redémarré, les champs de contenu listés par chaque source de connaissances ' +
+            'sont envoyés à ce fournisseur pour chaque ligne retenue par la source, et le fournisseur les facture.',
         },
       },
       keys: {

@@ -28,6 +28,12 @@ import {
  * the build's bound) or `interrupted` (its node stopped), which
  * `os knowledge status` then shows.
  *
+ * Where the server's boot read the knowledge service as not enabled (no
+ * embedder, or the deployment's store not mounted), the server starts no
+ * build and answers why, naming what is missing and the remedy (save an
+ * embedder provider, or mount the store, then restart); the command exits 1
+ * with that sentence.
+ *
  * The progress it reads is the source's sync state: one durable record per
  * source, the same whichever node answers a read, so behind a load balancer
  * every poll reads this build. A poll is matched to this build by its start
