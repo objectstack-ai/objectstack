@@ -24,8 +24,8 @@ import { APPROVAL_REVISE_NODE_TYPE } from '@objectstack/spec/automation';
 import { ObjectKernel } from '@objectstack/core';
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
-import { AutomationServicePlugin, type AutomationEngine } from '@objectstack/service-automation';
-import { ApprovalService, RECONCILER_AGE_BOUND_MS } from './approval-service.js';
+import { AutomationServicePlugin, MAX_PERSISTED_HISTORY_STEPS, type AutomationEngine } from '@objectstack/service-automation';
+import { ApprovalService, HISTORY_STEPS_KEPT, MAX_RUNS_READ_PER_APPROVAL, RECONCILER_AGE_BOUND_MS } from './approval-service.js';
 import { registerApprovalNode } from './approval-node.js';
 import { SysApprovalRequest } from './sys-approval-request.object.js';
 import { SysApprovalAction } from './sys-approval-action.object.js';
@@ -153,6 +153,14 @@ const FLOWS = [
     { id: 'each', type: 'map', label: 'Each', config: { flowName: 'child_one_step', collection: [{ id: 'm_line_1' }, { id: 'm_line_2' }], itemObject: 'crm_memo' } },
     step('second', 'approver2')],
   [edge('start', 'first'), edge('first', 'each', 'approve'), edge('first', 'end', 'reject'), edge('each', 'second'), ...decided('second', 'end')]),
+  // The only step, then a map of one item more than the engine names on a step; the items are not records.
+  flow('only_then_fan', [step('only', 'approver'),
+    { id: 'fan', type: 'map', label: 'Fan', config: { flowName: 'child_noop', collection: Array.from({ length: 201 }, (_, i) => i) } }],
+  [edge('start', 'only'), edge('only', 'fan', 'approve'), edge('only', 'end', 'reject'), edge('fan', 'end')]),
+  // A child between the two steps, one of whose nodes carries the id of the parent's last step.
+  flow('child_named_final', [mark('final')], [edge('start', 'final'), edge('final', 'end')]),
+  flow('gate_sub_final', [step('gate', 'approver'), { id: 'sub', type: 'subflow', label: 'Sub', config: { flowName: 'child_named_final' } }, step('final', 'approver2')],
+    [edge('start', 'gate'), edge('gate', 'sub', 'approve'), edge('gate', 'end', 'reject'), edge('sub', 'final'), ...decided('final', 'end')]),
 ];
 
 describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges what no door did', () => {
@@ -1352,6 +1360,106 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
           await decide('m_line_2', 'approve', 'approver');
           expect(await steps('t_s12_live')).toEqual([['first', 'approved'], ['second', 'pending']]);
           expect(kept((await requestsOn('t_s12_live')).at(-1))?.ended, 'an item run that ended is kept').toContain(item);
+        });
+
+        it('[N20] the step last decided is placed in its own flow: a node of another flow of the set that carries its id does not answer for it', async () => {
+          await start('gate_sub_final', 'crm_invoice', 'i_n20');
+          await decide('i_n20', 'approve', 'approver');
+          await withoutDoor(() => decide('i_n20', 'approve', 'approver2'));
+          const [, last] = await requestsOn('i_n20');
+          expect(await statusOf(last.record_run_id), 'the run went on to its end').toBe('completed');
+          // The set names the child's node `final`, which stands between the
+          // two steps, and not the parent's step of that id, which is the last.
+          const stamp = JSON.parse(String(last.between_steps_json));
+          expect(stamp).toContainEqual({ flow: 'child_named_final', node: 'final' });
+          expect(stamp).not.toContainEqual({ flow: 'gate_sub_final', node: 'final' });
+          expect(last.process_name, 'the request records the flow its step stands in').toBe('flow:gate_sub_final');
+
+          // No door judged, and the run that carries the record has no row any more.
+          trimmed.add(String(last.record_run_id));
+          await age('i_n20');
+          notices.length = 0;
+          expect((await svc.reconcileMarkedApprovals()).judged, 'placed by its last step: no step can follow it').toEqual({ finished: 1 });
+          expect(await field('crm_invoice', 'i_n20')).toBe('approved');
+          expect(notified('approval.flow_not_continued')).toEqual([['org_admin']]);
+        });
+
+        it('[N21] the number of steps the plugin takes the engine to keep of a long log is the engine\'s', () => {
+          expect(HISTORY_STEPS_KEPT).toBe(MAX_PERSISTED_HISTORY_STEPS);
+        });
+
+        it('[N22] the runs kept as open seed the next reading: a failure below one is found though the run above it has no row left', async () => {
+          await start('root_of_two_subs', 'crm_invoice', 'i_n22_seed');
+          throwOn.add('boom');
+          downFlows.add('child_boom_then_step');
+          await decide('i_n22_seed', 'approve', 'approver');
+          const [first] = await requestsOn('i_n22_seed');
+          const root: any = await automation.getRun(String(first.record_run_id));
+          const middle = String(root.steps.find((s: any) => s.nodeId === 'mid').childRunIds[0]);
+          expect(await field('crm_invoice', 'i_n22_seed'), 'the door cannot tell').toBe('pending');
+          expect([...kept(first).open].sort(), 'the root and the middle run ended over a child that was not read').toEqual([String(first.record_run_id), middle].sort());
+
+          // The store answers again, and the root's row is gone: only the
+          // kept reading still leads to the middle run and the child below it.
+          downFlows.clear();
+          trimmedFlows.add('root_of_two_subs');
+          expect((await svc.reconcileMarkedApprovals()).judged, 'the middle run is read from the kept reading').toEqual({ abandoned: 1 });
+          expect(await field('crm_invoice', 'i_n22_seed')).toBe('recalled');
+          expect(await marks('i_n22_seed')).toEqual([false]);
+        });
+
+        it('[M5, N22] a marked step that carries no list, as a history row whose links were shed: cannot tell, held to the bound and then placed', async () => {
+          await start('two_step', 'crm_invoice', 'i_m5_shed');
+          await decide('i_m5_shed', 'approve', 'approver');
+          await withoutDoor(() => decide('i_m5_shed', 'approve', 'approver2'));
+          const [, last] = await requestsOn('i_m5_shed');
+          const rootId = String(last.record_run_id);
+          // A double of the run store: after the last step the run went
+          // through a `map` whose step carries the engine's mark and no list.
+          const real = automation.getRun.bind(automation);
+          (automation as any).getRun = async (id: string, options?: { strict?: boolean }) => {
+            const run: any = await real(id, options);
+            if (id !== rootId || !run) return run;
+            const all = [...run.steps, { nodeId: 'fan', nodeType: 'map', status: 'success', startedAt: at, childRunIdsTruncated: true }];
+            return { ...run, steps: all, summary: folded(all) };
+          };
+          notices.length = 0;
+
+          expect((await svc.reconcileMarkedApprovals()).judged, 'within the bound').toEqual({ undetermined: 1 });
+          expect(await field('crm_invoice', 'i_m5_shed')).toBe('pending');
+          expect((await keptOn('i_m5_shed')).ended, 'its run is not done with').not.toContain(rootId);
+
+          await age('i_m5_shed');
+          expect((await svc.reconcileMarkedApprovals()).judged).toEqual({ finished: 1 });
+          expect(await field('crm_invoice', 'i_m5_shed')).toBe('approved');
+          expect(notified('approval.flow_not_continued')).toEqual([['org_admin']]);
+        });
+
+        it('[M5, N21, N22] on the real engine, a map of 201 items: its step names as many item runs as one judgement reads and is marked, so the approval is held and then placed', async () => {
+          await start('only_then_fan', 'crm_invoice', 'i_m5_real');
+          await decide('i_m5_real', 'approve', 'approver');
+          const [only] = await requestsOn('i_m5_real');
+          const rootId = String(only.record_run_id);
+          const root: any = await automation.getRun(rootId);
+          expect(root.status, 'the run went through the map to its end').toBe('completed');
+          const fanStep = root.steps.find((s: any) => s.nodeId === 'fan');
+          expect(fanStep.childRunIds, 'the engine names on one step as many child runs as one judgement reads').toHaveLength(MAX_RUNS_READ_PER_APPROVAL);
+          expect(fanStep.childRunIdsTruncated, 'and marks the step that started more').toBe(true);
+          expect(await field('crm_invoice', 'i_m5_real'), 'the door cannot tell').toBe('pending');
+          expect(await marks('i_m5_real')).toEqual([true]);
+          notices.length = 0;
+
+          expect((await svc.reconcileMarkedApprovals()).judged, 'within the bound').toEqual({ undetermined: 1 });
+          const read = await keptOn('i_m5_real');
+          expect(read.ended, 'every item run the step names was read to its end').toEqual(expect.arrayContaining(fanStep.childRunIds));
+          expect(read.ended, 'the run that carries the record is not done with: the item run its step does not name was never read').not.toContain(rootId);
+          expect(await field('crm_invoice', 'i_m5_real')).toBe('pending');
+
+          await age('i_m5_real');
+          expect((await svc.reconcileMarkedApprovals()).judged).toEqual({ finished: 1 });
+          expect(await field('crm_invoice', 'i_m5_real'), 'the last step: its decision stands').toBe('approved');
+          expect(await marks('i_m5_real')).toEqual([false]);
+          expect(notified('approval.flow_not_continued'), 'placed by the step last decided, with its notice').toEqual([['org_admin']]);
         });
       });
     });

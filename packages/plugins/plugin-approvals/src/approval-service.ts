@@ -1949,8 +1949,12 @@ type RunStepRead = {
  * last decided ({@link RECONCILER_AGE_BOUND_MS}; S11 of contract review
  * 7266979193). The kept list only grows and holds this many runs, so the
  * judgements that read on are numbered.
+ *
+ * It is also how many child runs the engine names on one step before it
+ * marks the step (`childRunIdsTruncated`); the suite ties the two on a real
+ * run (N21 of that review), for which it is exported from this module.
  */
-const MAX_RUNS_READ_PER_APPROVAL = 200;
+export const MAX_RUNS_READ_PER_APPROVAL = 200;
 
 /**
  * [ADR-0162 Execution item 8] How long an approval's marks stand before the
@@ -1988,9 +1992,12 @@ export const RECONCILER_AGE_BOUND_MS = 60 * 60 * 1000;
  * How many steps the engine keeps of a terminal run's log before the history
  * row bounds it by bytes (its `MAX_PERSISTED_HISTORY_STEPS`). Only read by
  * {@link stepLogCut}: were the engine to keep fewer, more logs would read as
- * cut, which is the safe side.
+ * cut, which is the safe side. Were it to keep more, a row cut to a length
+ * between the two numbers would compare as whole, so the suite pins this
+ * number to the engine's (N21 of contract review 7266979193), for which it
+ * is exported from this module.
  */
-const HISTORY_STEPS_KEPT = 200;
+export const HISTORY_STEPS_KEPT = 200;
 
 /**
  * [ADR-0162 Execution item 8; seat ruling 7258590209 on M5 of review record
