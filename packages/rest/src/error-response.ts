@@ -61,6 +61,7 @@ import {
     boundedDeclaredRefusalMessage,
     declaredHttpStatus,
     fiveXxArmDisplacesDeclared4xx,
+    formAddressRefusalHolder,
     isSandboxCrash,
     isSandboxOrigin,
     isSandboxOwnFault,
@@ -641,17 +642,25 @@ function resolveErrorResponse(error: any, object?: string, options?: RouteErrorO
                     : thrownCodeFields(error, error.status)),
                 ...(Array.isArray(error.issues) ? { issues: error.issues } : {}),
                 ...(object ? { object } : {}),
-                ...packageScopedCandidatesMember(error, options),
+                ...declaredDetailsMember(error, options),
             },
         });
     }
     return mapDataError(error, object);
 }
 
-/** [#32201] The `details.candidates` member {@link RouteErrorOptions} asks for, or nothing. */
-function packageScopedCandidatesMember(error: unknown, options: RouteErrorOptions | undefined): { details?: { candidates: readonly PackageScopedHolder[] } } {
+/**
+ * The `details` member of a declared-status refusal, or nothing: [#32201] the
+ * `details.candidates` {@link RouteErrorOptions} asks for, and [#38626] the
+ * form a `409 FORM_ADDRESS_TAKEN` names as holding the address
+ * (`details.holder`, read by `@objectstack/types`' one recogniser, as the
+ * dispatcher door's `resolveThrownHttpError` reads it), on every route.
+ */
+function declaredDetailsMember(error: unknown, options: RouteErrorOptions | undefined): { details?: Record<string, unknown> } {
     const candidates = options?.packageScopedCandidates ? packageScopedRefusalCandidates(error) : undefined;
-    return candidates ? { details: { candidates } } : {};
+    const holder = formAddressRefusalHolder(error);
+    const details = { ...(candidates ? { candidates } : {}), ...(holder ? { holder } : {}) };
+    return Object.keys(details).length > 0 ? { details } : {};
 }
 
 /**
