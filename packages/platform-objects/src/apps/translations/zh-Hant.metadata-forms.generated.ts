@@ -3581,6 +3581,19 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "Order for the asker",
         helpText: "Optional. Lists entries that move hits related to the person asking up the answer, for example [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] puts their own unit first, then its parent units, then the rest, and [{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] lets a hit they own pass up to 3 others (1 to 20). Each field must be in Filter fields and point at users (caller user) or business units (caller business_unit); at most one nearest. Nothing is dropped or scored differently, and setting it rebuilds nothing."
       },
+      "source.retrieval": {
+        label: "檢索",
+        helpText: "檢索此來源時如何查找段落。留空則使用儲存的預設方式。修改它不會觸發重建。"
+      },
+      "source.retrieval.mode": {
+        label: "檢索方式",
+        helpText: "留空：使用儲存的預設方式（turso 和 pgvector 為混合）。向量依含義排序段落；關鍵字依段落包含的詞語排序，不呼叫嵌入服務，適合文件編號或條款編號；混合則合併兩者。儲存不支援的方式在儲存時會被拒絕。",
+        options: {
+          vector: "僅向量（依含義）",
+          keyword: "僅關鍵字（依詞語）",
+          hybrid: "混合（兩者）"
+        }
+      },
       "source.where": {
         label: "Records to index",
         helpText: "An ObjectQL filter on the object, for example {\"status\": {\"$ne\": \"done\"}}. Only the records it matches are indexed. Blank: every record."

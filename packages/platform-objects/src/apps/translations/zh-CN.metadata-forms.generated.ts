@@ -3581,6 +3581,19 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "按提问人排序",
         helpText: "可选。列出把与提问人相关的命中往前排的条目，例如 [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] 先排提问人本单位，再按上级单位逐级，最后其余；[{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] 让提问人负责的命中最多越过 3 条其他命中（1 到 20）。每个字段须列在筛选字段中，并指向用户（caller 为 user）或业务单位（caller 为 business_unit）；nearest 最多一条。不会丢弃命中，也不改分数，设置它不会触发重建。\", \"places\": 3}] lets a hit they own pass up to 3 others (1 to 20). Each field must be in Filter fields and point at users (caller user) or business units (caller business_unit); at most one nearest. Nothing is dropped or scored differently, and setting it rebuilds nothing."
       },
+      "source.retrieval": {
+        label: "检索",
+        helpText: "检索此来源时如何查找段落。留空则使用存储的默认方式。修改它不会触发重建。"
+      },
+      "source.retrieval.mode": {
+        label: "检索方式",
+        helpText: "留空：使用存储的默认方式（turso 和 pgvector 为混合）。向量按含义对段落排序；关键词按段落包含的词语排序，不调用嵌入服务，适合文件编号或条款编号；混合则合并两者。存储不支持的方式在保存时会被拒绝。",
+        options: {
+          vector: "仅向量（按含义）",
+          keyword: "仅关键词（按词语）",
+          hybrid: "混合（两者）"
+        }
+      },
       "source.where": {
         label: "要索引的记录",
         helpText: "对该对象的 ObjectQL 筛选条件，例如 {\"status\": {\"$ne\": \"done\"}}。只有匹配的记录会被索引。留空：所有记录。"

@@ -54,6 +54,8 @@
     "ai/KnowledgeDocument",
     "ai/KnowledgeHit",
     "ai/KnowledgeRefreshPolicy",
+    "ai/KnowledgeRetrieval",
+    "ai/KnowledgeRetrievalMode",
     "ai/KnowledgeSource",
     "ai/KnowledgeSplit",
     "ai/KnowledgeSplitStrategy",

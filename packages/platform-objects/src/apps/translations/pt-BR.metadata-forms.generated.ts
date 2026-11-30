@@ -3581,6 +3581,19 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Order for the asker",
         helpText: "Optional. Lists entries that move hits related to the person asking up the answer, for example [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] puts their own unit first, then its parent units, then the rest, and [{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] lets a hit they own pass up to 3 others (1 to 20). Each field must be in Filter fields and point at users (caller user) or business units (caller business_unit); at most one nearest. Nothing is dropped or scored differently, and setting it rebuilds nothing."
       },
+      "source.retrieval": {
+        label: "Busca",
+        helpText: "Como uma busca nesta fonte encontra trechos. Deixe em branco para usar o padrão do armazenamento. Alterar não reconstrói nada."
+      },
+      "source.retrieval.mode": {
+        label: "Modo de recuperação",
+        helpText: "Em branco: o padrão do armazenamento (híbrido no turso e no pgvector). Vetorial ordena os trechos pelo significado; palavra-chave pelas palavras que contêm, sem chamar o provedor de embeddings, o que serve para números de documento ou de cláusula; híbrido combina os dois. Um modo que o armazenamento não executa é recusado ao salvar.",
+        options: {
+          vector: "Somente vetorial (pelo significado)",
+          keyword: "Somente palavra-chave (pelas palavras)",
+          hybrid: "Híbrido (ambos)"
+        }
+      },
       "source.where": {
         label: "Records to index",
         helpText: "An ObjectQL filter on the object, for example {\"status\": {\"$ne\": \"done\"}}. Only the records it matches are indexed. Blank: every record."

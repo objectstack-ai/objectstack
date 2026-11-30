@@ -2377,6 +2377,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/protocol.translation-apps-door-38649.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.translation-apps-door-38649.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.translation-apps-door-38649.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/protocol.translation-target-door-38623.test.ts",
       "verb": "delete",
       "pinned": 1
