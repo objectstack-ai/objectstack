@@ -498,3 +498,28 @@ describe('[#33214] lowerCallables — a handler hook\'s refusal catalogue', () =
     expect(r.error!.issues.find((i) => i.path.join('.') === 'body.source')?.message).toContain("reason 'plan_lockd'");
   });
 });
+
+// [#38653] `@objectstack/lint` tells an action body the build lowered from an
+// inline `target` function apart from an authored one by its shape alone — a
+// non-empty string `target` beside a body record (`isLoweredTargetBody` in
+// `validate-action-body-capabilities.ts`) — and judges only the first for
+// `api.write`. Its own pins build that shape by hand; this one holds it to what
+// `lowerActionCallable` really emits, top-level and object-owned, so a lowering
+// that stopped leaving the string ref would surface here, not as lint judging
+// inferred grants as authored ones.
+describe('[#38653] lowerCallables — a lowered action keeps a string `target` beside its minted body', () => {
+  const target = async (ctx: any) => {
+    await ctx.api.object('doc').updateById(ctx.input.id, { stamped: true });
+  };
+
+  it.each([
+    ['an object-owned action', { objects: [{ name: 'doc', actions: [{ name: 'stamp', type: 'script', target }] }] }, (l: any) => l.objects[0].actions[0]],
+    ['a top-level action', { actions: [{ name: 'stamp', type: 'script', target }] }, (l: any) => l.actions[0]],
+  ])('%s', (_where, input, pick) => {
+    const action = pick(lowerCallables(input).lowered);
+    expect(typeof action.target).toBe('string');
+    expect(action.target).not.toBe('');
+    expect(action.body).toEqual(expect.objectContaining({ language: 'js', capabilities: ['api.write'] }));
+    expect(Array.isArray(action.body)).toBe(false);
+  });
+});
