@@ -346,8 +346,13 @@
  *  - a field computed on read (`formula`): `assertGroupByTargetsAreStored`,
  *    which asks the spec's `isVirtualSearchField`.
  *
- * So the view saves and publishes, then opens on that error and renders no
- * group. The verdict asks those same three predicates
+ * So a grid list view grouped by one saves and publishes, then opens on that
+ * error and renders no group. Judged on a `grid` and on a list view with no
+ * `type` (the schema's default is `grid`) only, the kinds whose grouping is
+ * sent as that query ({@link groupingReachesAggregate}); every other kind
+ * (`kanban`, `gallery`, `calendar`, `timeline`, `gantt`, `map`, `chart`,
+ * `tree`, `timesheet`) is not judged. The verdict asks
+ * those same three predicates
  * ({@link groupByRefusedClass}, which the kanban hint above reads too), ⛔
  * never a type list of its own, so the linter refuses exactly the set the
  * engine refuses. Judged at an undotted name whose declaration resolves with
@@ -601,12 +606,29 @@ export const LIST_VIEW_FIELD_DOTTED = 'list-view-field-dotted';
 export const LIST_VIEW_GROUP_ORDER_UNORDERABLE = 'list-view-group-order-unorderable';
 
 /**
- * [#38433] A grouping level whose `field` names a field `engine.aggregate`
- * does not group by — a multi-value, a structured-JSON or a `formula` field —
- * so the grouped view's header query answers `400 INVALID_FIELD` and no group
- * renders. See the section of that name on this module.
+ * [#38433] A grouping level of a `grid` list view whose `field` names a field
+ * `engine.aggregate` does not group by — a multi-value, a structured-JSON or a
+ * `formula` field — so the grid's group header query answers `400
+ * INVALID_FIELD` and no group renders. See the section of that name on this
+ * module.
  */
 export const LIST_VIEW_GROUP_FIELD_UNGROUPABLE = 'list-view-group-field-ungroupable';
+
+/**
+ * [#38433] Does this list view's `grouping` reach `engine.aggregate`? Only a
+ * `grid` sends it as the group header query (objectui's `ListView.tsx` asks
+ * the header query only under `currentView === 'grid'`), and an absent `type`
+ * is a grid: `ListViewSchema`'s `type` defaults to `'grid'`. Every other kind
+ * reads `grouping` in the browser or not at all: a gallery buckets the cards
+ * it fetched, a kanban board takes `grouping.fields[0]` as its swimlane
+ * fallback and, when its one grouped count read is refused, keeps drawing its
+ * cards with page counts, and calendar, timeline, gantt and map do not read
+ * it. No other kind was measured to send it. So the grouping verdict is
+ * judged on a grid alone.
+ */
+function groupingReachesAggregate(listView: AnyRec): boolean {
+  return listView.type === undefined || listView.type === 'grid';
+}
 
 /**
  * [#38433] Why `engine.aggregate` refuses a `groupBy` over a field with this
@@ -1668,7 +1690,15 @@ export function validateListViewFieldRefs(
    * [#38433] One `grouping.fields[]` entry's `field` — see the section of that
    * name on this module: a declared field `engine.aggregate` does not group by.
    */
-  const checkGroupField = (entry: AnyRec, object: string, where: string, path: string, subject: string): void => {
+  const checkGroupField = (
+    listView: AnyRec,
+    entry: AnyRec,
+    object: string,
+    where: string,
+    path: string,
+    subject: string,
+  ): void => {
+    if (!groupingReachesAggregate(listView)) return;
     const written = strName(entry.field);
     if (!written || written.includes('.')) return;
     const verdict = resolveFieldPath(graph, object, written);
@@ -1682,7 +1712,7 @@ export function validateListViewFieldRefs(
       path,
       message:
         `${subject} "${written}" is ${refused} (\`${verdict.meta?.type}\`), which the engine does not group by: ` +
-        'the header query answers 400 INVALID_FIELD and no group renders',
+        "the grid's group header query answers 400 INVALID_FIELD and no group renders",
       hint: `Show "${written}" as a grid column, or group by a stored single-valued field of "${object}"`,
     });
   };
@@ -1793,7 +1823,7 @@ export function validateListViewFieldRefs(
           check(entry.field, bound, severity, hostWhere, `${entryPath}.field`, `${key}[${i}].field`, axis);
           // [#25786] The keys a `grouping.fields[]` entry carries beside `field`.
           if (block === 'grouping' && key === 'fields') {
-            checkGroupField(entry, bound, hostWhere, `${entryPath}.field`, `${key}[${i}].field`);
+            checkGroupField(listView, entry, bound, hostWhere, `${entryPath}.field`, `${key}[${i}].field`);
             for (const nested of GROUPING_ENTRY_POSITIONS) {
               checkGroupOrder(entry, nested, bound, hostWhere, `${entryPath}.${nested.key}`, `${key}[${i}].${nested.key}`);
             }

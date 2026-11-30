@@ -4499,18 +4499,21 @@ const LIST_VIEW_GROUP_ORDER_UNORDERABLE_EXPLANATION: RuleExplanation = {
 
 const LIST_VIEW_GROUP_FIELD_UNGROUPABLE_EXPLANATION: RuleExplanation = {
   rule: 'list-view-group-field-ungroupable',
-  covers: 'which fields a list view can be grouped by',
+  covers: 'which fields a grid list view can be grouped by',
   paragraphs: [
-    'A grouping level\'s `field` is one `groupBy` column of the group header query, which the engine runs as ' +
-      'one aggregate. The engine refuses to group by three kinds of field (`400 INVALID_FIELD`), before any ' +
-      'database is asked: a multi-valued field (`multiselect`, `checkboxes`, `tags`, or a `multiple` select or ' +
-      'reference), a JSON-stored field (`json`, `address`, `composite` and the like), and a `formula` field, ' +
-      'which is computed on read and stores no column. A list grouped by one saves and publishes, then opens ' +
-      'on that error and renders no group.',
-    'An error, so the publish is refused and `os validate` and `os build` fail. The verdict asks the same ' +
-      'spec predicates the engine asks, so it refuses exactly what the engine refuses. Not judged: a name ' +
-      'that resolves to nothing (`list-view-field-unknown`), a dotted name, and a field whose type is not ' +
-      'readable.',
+    'A grid list view sends its grouping to the engine as one aggregate: each grouping level\'s `field` is one ' +
+      '`groupBy` column of the group header query. The engine refuses to group by three kinds of field ' +
+      '(`400 INVALID_FIELD`), before any database is asked: a multi-valued field (`multiselect`, `checkboxes`, ' +
+      '`tags`, or a `multiple` select or reference), a JSON-stored field (`json`, `address`, `composite` and the ' +
+      'like), and a `formula` field, which is computed on read and stores no column. A grid grouped by one saves ' +
+      'and publishes, then opens on that error and renders no group.',
+    'An error, so the publish is refused and `os validate` and `os build` fail. The verdict asks the same spec ' +
+      'predicates the engine asks, so it refuses exactly the three storage classes the engine refuses. A dotted ' +
+      'name is refused by the engine on another ground, which this verdict does not report. Judged on a list view ' +
+      'whose `type` is `grid` or absent (the default is `grid`); any other kind is not judged, because none was ' +
+      'measured to send its grouping to the engine: a gallery groups the cards it fetched, and a kanban board ' +
+      'keeps drawing its cards when its grouped count read is refused. Not judged either: a name that resolves ' +
+      'to nothing (`list-view-field-unknown`) and a field whose type is not readable.',
     'To fix it, show the field as a grid column, or group by a stored single-valued field: a single-valued ' +
       '`select`, a boolean, a single-valued lookup, or a text, number or date field.',
   ],

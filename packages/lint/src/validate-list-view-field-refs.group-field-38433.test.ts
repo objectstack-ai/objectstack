@@ -11,6 +11,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { STRUCTURED_JSON_TYPES, isMultiValueField, isVirtualSearchField } from '@objectstack/spec/data';
+import { ListViewSchema } from '@objectstack/spec/ui';
 
 import { runAuthoringRules, splitBySeverity } from './authoring-rules.js';
 import { explainRule } from './rule-explanations.js';
@@ -105,6 +106,30 @@ describe('[#38433] a list view grouped by a field the engine does not group by',
     expect(ungroupable('account.tags')).toEqual([]);
     expect(ungroupable('account.name')).toEqual([]);
   });
+
+  // [M1 of the contract review] Only a grid sends its grouping to
+  // `engine.aggregate` (objectui's `ListView.tsx` asks the group header query
+  // under `currentView === 'grid'` alone). A gallery groups the cards it
+  // fetched; a kanban board keeps drawing its cards when its swimlane count
+  // read is refused; calendar, timeline, gantt and map do not read grouping.
+  it('an absent `type` is a grid, the schema\'s default, and is judged', () => {
+    const parsed = ListViewSchema.safeParse({ columns: ['title'] });
+    expect(parsed.success && (parsed.data as { type?: unknown }).type).toBe('grid');
+    const { type: _type, ...untyped } = groupedBy('labels');
+    const findings = validateListViewFieldRefs(stackWith(untyped)).filter((f) => f.rule === LIST_VIEW_GROUP_FIELD_UNGROUPABLE);
+    expect(findings.map((f) => [f.severity, f.path])).toEqual([['error', 'views[0].list.grouping.fields[0].field']]);
+  });
+
+  it.each(['kanban', 'gallery', 'calendar', 'timeline', 'gantt', 'map'])(
+    'CONTROL — a `%s` list view is not judged: its grouping does not reach the engine',
+    (type) => {
+      for (const field of ['labels', 'owners', 'meta', 'score']) {
+        const findings = validateListViewFieldRefs(stackWith({ ...groupedBy(field), type }))
+          .filter((f) => f.rule === LIST_VIEW_GROUP_FIELD_UNGROUPABLE);
+        expect(findings, `${type} grouped by ${field}`).toEqual([]);
+      }
+    },
+  );
 
   it('a name that resolves to nothing stays `list-view-field-unknown`', () => {
     expect(ungroupable('nope')).toEqual([]);
