@@ -177,7 +177,10 @@ describe('ENUMERATION: every ctx.MEMBER gate is inferred through each receiver s
  * build; the ENUMERATION above holds that the build infers it).
  */
 describe('PARITY: a lowered body draws no capability finding from the publish rule', () => {
-  const findings = (face: Face, body: ExtractedBody): string[] => {
+  // The body record the build writes beside the string ref: `lowerCallables`
+  // stores `{ language: 'js', source, capabilities }`.
+  const findings = (face: Face, extracted: Pick<ExtractedBody, 'source' | 'capabilities'>): string[] => {
+    const body = { language: 'js', source: extracted.source, capabilities: extracted.capabilities };
     const stack =
       face === 'hook'
         ? { hooks: [{ name: 'h', object: 'x', events: ['beforeUpdate'], handler: 'h_fn', body }] }
@@ -199,6 +202,61 @@ describe('PARITY: a lowered body draws no capability finding from the publish ru
             const ungranted = findings(face, { ...body, capabilities: [] });
             expect(ungranted.some((f) => f.includes(`'${gate.token}'`)), `the rule reads ${call}`).toBe(true);
             expect(findings(face, body), call).toEqual([]);
+          }
+        });
+      }
+    }
+  }
+});
+
+/**
+ * The rebound siblings (#22837): a hook handler that names its context
+ * parameter something else, or destructures it, reaches the same gates through
+ * its own names, and the build rebinds them (`var hookCtx = ctx;`,
+ * `var { log } = ctx;`). Every spelling of every call of the census through
+ * each rebound shape infers its token. Where the publish rule reads the
+ * rebound receiver (a destructure off `ctx`, which the prologue spells), the
+ * ungranted body draws the gate's finding and the lowered one draws none; the
+ * rule does not read a renamed root (`hookCtx.log`), so there the lowered body
+ * draws none and the over-inference is the build's own margin. The hook face
+ * alone: the action face runs `(input, ctx)` and is not rebound.
+ */
+const REBOUND: Array<{ shape: string; spell: (member: string) => { param: string; receiver: string }; ruleReads: boolean }> = [
+  { shape: 'a renamed context parameter', spell: (m) => ({ param: 'hookCtx', receiver: `hookCtx.${m}` }), ruleReads: false },
+  { shape: 'a renamed context parameter, ?.', spell: (m) => ({ param: 'hookCtx', receiver: `hookCtx?.${m}` }), ruleReads: false },
+  { shape: 'a renamed context parameter, whitespace', spell: (m) => ({ param: 'hookCtx', receiver: `hookCtx . ${m}` }), ruleReads: false },
+  { shape: 'a destructured parameter', spell: (m) => ({ param: `{ ${m} }`, receiver: m }), ruleReads: true },
+  { shape: 'a renamed destructured parameter', spell: (m) => ({ param: `{ ${m}: p_${m} }`, receiver: `p_${m}` }), ruleReads: true },
+];
+
+describe('REBOUND: every gate is inferred through the handler’s own names, and the rule draws nothing on the lowered body', () => {
+  const lower = (param: string, body: string, face: Face): ExtractedBody =>
+    extractLoweredBody(handler(`async (${param}) => { ${body} }`), `${face} 'h'`, face);
+  const judged = (face: Face, extracted: Pick<ExtractedBody, 'source' | 'capabilities'>): string[] => {
+    const body = { language: 'js', source: extracted.source, capabilities: extracted.capabilities };
+    const stack =
+      face === 'hook'
+        ? { hooks: [{ name: 'h', object: 'x', events: ['beforeUpdate'], handler: 'h_fn', body }] }
+        : { actions: [{ name: 'a', label: 'A', objectName: 'x', type: 'script', target: 'x_a', body }] };
+    return runAuthoringRules('build', { normalized: stack, parsed: stack, loweredHookRefs: new Set(['h_fn']) })
+      .filter((f) => [HOOK_BODY_CAPABILITY_UNDECLARED, ACTION_BODY_CAPABILITY_UNDECLARED, ACTION_BODY_WRITE_CAPABILITY_UNDECLARED].includes(f.rule))
+      .map((f) => `${f.rule}: ${f.message}`);
+  };
+
+  for (const gate of SANDBOX_CAPABILITY_GATES) {
+    for (const face of gate.kinds.filter((k): k is 'hook' => k === 'hook')) {
+      for (const { shape, spell, ruleReads } of REBOUND) {
+        it(`${gate.token} via ctx.${gate.member} through ${shape} (${face} face)`, () => {
+          const { param, receiver } = spell(gate.member);
+          // The body's own `ctx.input` is the context only where the parameter is named for it.
+          for (const call of gatedCalls(gate, receiver).map((c) => (param === 'hookCtx' ? c.replace(/^ctx\.input\./, 'hookCtx.input.') : c.replace(/^ctx\.input\.\w+ = /, 'void ')))) {
+            const body = lower(param, call, face);
+            expect(body.capabilities, call).toContain(gate.token);
+            if (face === 'hook' && gate.token === 'email.send') continue;
+            if (ruleReads) {
+              expect(judged(face, { ...body, capabilities: [] }).some((f) => f.includes(`'${gate.token}'`)), `the rule reads ${call}`).toBe(true);
+            }
+            expect(judged(face, body), call).toEqual([]);
           }
         });
       }
