@@ -414,15 +414,16 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
         ]);
         expect(result.precheck).toMatchObject({ canSwitch: false, holds: [{ row: { packageId: SUITE }, cause: 'app_author' }] });
     });
-    it('a member of a stored container is read at the package the container is bound to: the read serves the module\'s shipped form at the module, and the census plans the member at its own address', async () => {
+    it('a member of a stored container is read at the package the container is bound to: the read serves the module\'s shipped form at the module, and the census plans the member at its own address; a form no door serves today is left in place by the upgrade', async () => {
         const { engine, protocol } = await bootSuite({ appOwnsObject: true, moduleForm: {} });
         await storeRow(engine, SUITE_OBJECT, { name: SUITE_OBJECT, object: SUITE_OBJECT, formViews: { contact: formBody(SUITE_OBJECT, { layout: 'horizontal' }) } }, SUITE);
         // The read today: one form of the name, the module's own, under the module.
         const served = ((await protocol.getMetaItems({ type: 'form' })) as any).items.filter((item: any) => item?.name === SUITE_NAME);
         expect(served.map((item: any) => [item._packageId, item.layout])).toEqual([[MODULE, undefined]]);
         expect((await plansOf(protocol)).map((f) => [f.address.packageId, f.served.packageId, f.served.grain, f.outcome, f.destination])).toEqual([
-            [SUITE, SUITE, 'expansion', 'move', { kind: 'pair_form', base: SUITE, pair: SUITE_PAIR }],
+            [SUITE, SUITE, 'expansion', 'left_in_place', undefined],
         ]);
+        expect((await plansOf(protocol))[0]).toMatchObject({ reason: 'served_by_no_door' });
     });
 
     it('the pair\'s own row of the name, beside a row the census plans into that pair: today the module serves the bound row and the pair\'s own per-package layer reads its own row, and the census holds the upgrade at both (ruling record 7265816895)', async () => {

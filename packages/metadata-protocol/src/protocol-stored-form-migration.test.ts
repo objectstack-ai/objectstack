@@ -101,6 +101,7 @@ function input(places: StoredFormPlace[], over: Partial<StoredFormPlanInput> & {
         actionTargets: new Set(),
         pairFix: () => PAIR_OK,
         sealedFormShippers: () => [],
+        servedToday: () => true,
         objectHasFieldGroups: () => true,
         unreadable: [],
         ...over,
@@ -296,6 +297,17 @@ describe('[ADR-0159 D7] planStoredForms — one outcome per form and address', (
         }));
         expect(census.forms[0]).toMatchObject({ outcome: 'hold', cause: 'administrator', address: { kind: 'base', packageId: OTHER } });
         expect(census.precheck.canSwitch).toBe(false);
+    });
+
+    it('a form no door serves today is left in place by the upgrade: a row bound to a read-only package that ships no form of the name, where the read serves no form of the name at that package, moves nothing and holds nothing (ablate: the census read of the form served today)', () => {
+        const census = planStoredForms(input([viewFormRow(OTHER, { enabled: true })], {
+            pairFix: (base) => ({ ok: true, pair: `${base}.custom`, basedOn: '2.0.0' }),
+            servedToday: (name, packageId) => !(name === NAME && packageId === OTHER),
+        }));
+        expect(census.forms.map((f) => [f.address, f.outcome, 'reason' in f ? f.reason : undefined])).toEqual([
+            [{ kind: 'base', packageId: OTHER }, 'left_in_place', 'served_by_no_door'],
+        ]);
+        expect(census.precheck).toMatchObject({ canSwitch: true, holds: [] });
     });
 
     describe('the store\'s seal (ADR-0131 D6): the census reads a destination the way the run\'s write meets it', () => {

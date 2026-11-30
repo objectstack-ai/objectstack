@@ -101,7 +101,9 @@
  *    the served row carries no form at the name (a list, D7-d: every row of
  *    the name at the address stays as stored; a list alone over a base that
  *    ships the form is reported too), or the served row is internal and a row
- *    behind it declares a link ({@link INTERNAL_AHEAD_OF_LINKED_ROW}).
+ *    behind it declares a link ({@link INTERNAL_AHEAD_OF_LINKED_ROW}), or the
+ *    row is one no door serves today (`served_by_no_door`: a form no door
+ *    serves today is left in place by the upgrade).
  *
  * A body the projection cannot read (D6 rule 7) holds the upgrade wherever it
  * stands (D7-c, `unreadable`), and an address whose served row is one waits
@@ -140,6 +142,7 @@ import { installedManifestsOfEngine } from './installed-manifests.js';
 import { customizationPairEnsureRefusal, kernelPackageScope, type PairRegistry } from './protocol-customization-package.js';
 import {
     orderedFormRowsAt,
+    readEffectiveForms,
     storedFormPlaces,
     type FormReadHost,
     type OrderedFormRow,
@@ -209,7 +212,13 @@ export type StoredFormLeftReason =
     /** {@link INTERNAL_AHEAD_OF_LINKED_ROW}. */
     | 'internal_ahead_of_linked_row'
     /** The served row is a body the projection cannot read: the address waits on its hold. */
-    | 'served_unreadable';
+    | 'served_unreadable'
+    /**
+     * A form no door serves today is left in place by the upgrade: the row is
+     * bound to a read-only package that ships no form of the name, and the
+     * read serves no form of the name at that package ({@link StoredFormPlanInput.servedToday}).
+     */
+    | 'served_by_no_door';
 
 /** A folded row's withdrawal the destination carries (D7-d). */
 export interface StoredFormCarriedWithdrawal {
@@ -389,6 +398,11 @@ export interface StoredFormPlanInput {
      * ({@link storedFormSealedShippers}).
      */
     readonly sealedFormShippers: (name: string) => readonly string[];
+    /**
+     * Whether the read serves a form of `name` at `packageId` today: the
+     * effective `form` list the doors read ({@link readEffectiveForms}).
+     */
+    readonly servedToday: (name: string, packageId: string) => boolean;
     readonly objectHasFieldGroups: (object: string) => boolean;
     /** The stored `view` bodies the projection cannot read. */
     readonly unreadable: readonly { readonly type: string; readonly name: string; readonly packageId?: string; readonly reason: string; readonly links: readonly string[] }[];
@@ -1260,6 +1274,15 @@ export function planStoredForms(input: StoredFormPlanInput): StoredFormCensus {
             const firstBinding = bindings.get(first!.place);
             const unshipped = firstBinding?.kind === 'at' ? firstBinding.unshipped : undefined;
             const standsIn = unshipped !== undefined && first!.overrideOf !== undefined ? first!.place.packageId : undefined;
+            // A form no door serves today is left in place by the upgrade
+            // (ADR-0159 D7): the ruling of a row bound to a package that ships
+            // no form of the name holds on its premise, that the row is served
+            // today at the package it is bound to.
+            if (unshipped !== undefined && standsIn === undefined && address.kind === 'base'
+                && address.packageId === unshipped.base && !input.servedToday(name, unshipped.base)) {
+                push({ ...base, outcome: 'left_in_place', reason: 'served_by_no_door' });
+                continue;
+            }
             const destination: DestinationReading = unshipped !== undefined
                 ? pairFormDestination(address, unshipped.base, input, standsIn)
                 : ownOverride
@@ -1676,6 +1699,12 @@ function collectFormActionTargets(value: unknown, out: Set<string>, depth = 0): 
 export async function listStoredForms(host: StoredFormCensusHost): Promise<StoredFormCensus> {
     const places = await storedFormPlaces(host);
     const installed = installedManifestsOfEngine(host.engine);
+    // The forms the read serves today, by package and name: the list the doors read.
+    const servedNow = new Set<string>();
+    for (const item of await readEffectiveForms(host, { type: 'form' }, 'served')) {
+        const { name, _packageId: packageId } = (item ?? {}) as { name?: unknown; _packageId?: unknown };
+        if (typeof name === 'string' && typeof packageId === 'string') servedNow.add(`${packageId}\u0000${name}`);
+    }
     const registry = (host.engine as unknown as { registry?: { listItems?: (type: string) => unknown[] } }).registry;
     const list = (type: string): unknown[] => {
         try {
@@ -1753,6 +1782,7 @@ export async function listStoredForms(host: StoredFormCensusHost): Promise<Store
         actionTargets,
         pairFix: (base) => storedFormPairFix(host.engine, base),
         sealedFormShippers: (name) => storedFormSealedShippers(host, name),
+        servedToday: (name, packageId) => servedNow.has(`${packageId}\u0000${name}`),
         objectHasFieldGroups: (object) => {
             const groups = (objects.get(object) as { fieldGroups?: unknown } | undefined)?.fieldGroups;
             return Array.isArray(groups) ? groups.length > 0 : isRecord(groups) && Object.keys(groups).length > 0;

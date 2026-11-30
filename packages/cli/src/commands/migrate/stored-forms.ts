@@ -120,6 +120,8 @@ function storedFormPlanSentence(plan: StoredFormAddressPlan): string {
           return `left in place: ${storedFormRowText(plan.served)} is an internal record form, and it is not removed because ${plan.behind.filter((r) => r.link !== undefined).map(storedFormRowText).join('; ')}, which declares a public link, stands behind it; both rows stay as stored, and the address keeps answering 404`;
         case 'served_unreadable':
           return `waits: ${storedFormRowText(plan.served)} cannot be read (listed below)`;
+        case 'served_by_no_door':
+          return `left in place: ${storedFormRowText(plan.served)} is a form no door serves today, so the upgrade leaves it as stored and no row of it moves`;
       }
   }
 }

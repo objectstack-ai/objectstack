@@ -1609,6 +1609,26 @@ describe('[ADR-0159 D7] the stored-form ceremony\'s --apply through both doors',
     expect(await doors()).toEqual(answers);
   });
 
+  it('a form no door serves today is left in place by the upgrade: the row stays as stored, nothing is written, and both doors answer 404 before --apply and after it (ablate: the census read of the form served today)', async () => {
+    const b = await booted({});
+    b.engine.registerApp({
+      id: 'com.example.lister37111', name: 'lister37111', version: '1.0.0', namespace: 'lst',
+      views: [{ object: OBJECT, listViews: { contact: { type: 'grid', columns: ['name'], data: { provider: 'object', object: OBJECT } } } }],
+    } as any);
+    await b.engine.syncSchemas();
+    await b.seedRow('view', NAME, BASE, viewItem(true));
+    const before = await allRows(b);
+    const doors = async () => [answered(await b.get()), answered(await b.post())];
+    expect(await doors()).toEqual([[404, 'FORM_NOT_FOUND'], [404, 'FORM_NOT_FOUND']]);
+    const result = await apply(b);
+    expect(result.census.forms.filter((f: any) => f.form === NAME).map((f: any) => [f.address, f.outcome, f.reason])).toEqual([
+      [{ kind: 'base', packageId: BASE }, 'left_in_place', 'served_by_no_door'],
+    ]);
+    expect(result).toMatchObject({ applied: true, written: [], removed: [], rowsChanged: [] });
+    expect(await allRows(b)).toBe(before);
+    expect(await doors()).toEqual([[404, 'FORM_NOT_FOUND'], [404, 'FORM_NOT_FOUND']]);
+  });
+
   for (const [shape, overrideOpen, boundOpen] of [
     ['the pair\'s override withdraws the form, the bound row is open', false, true],
     ['the pair\'s override is open, the bound row withdraws the form (read today: closed, the withdrawal carried)', true, false],
