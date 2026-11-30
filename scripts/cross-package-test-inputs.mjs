@@ -1021,6 +1021,16 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
       'examples/app-showcase/src/ui/pages/task-visualizations.pages.ts',
       'examples/app-showcase/src/data/objects/task.object.ts',
       'examples/app-showcase/src/ui/views/task.view.ts',
+      //   src/runtime-gate.translation-apps-38649.test.ts (#38649) loads the
+      //     showcase's objects, extensions, permission sets and app LIVE beside
+      //     its translations (above) and holds the save door's verdict on the
+      //     real bundle at zero findings, so an edit to any of them must re-run
+      //     this package's suite.
+      'examples/app-showcase/src/data/objects/index.ts',
+      'examples/app-showcase/src/data/objects/external/index.ts',
+      'examples/app-showcase/src/data/extensions/account.extension.ts',
+      'examples/app-showcase/src/security/permission-sets.ts',
+      'examples/app-showcase/src/ui/apps/index.ts',
       'sdui.manifest.json',
       //   src/authored-site-expression.test.ts (#32872) IMPORTS the tree's one
       //     code/prose separator to list the calls the gate's walk makes at a

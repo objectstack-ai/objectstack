@@ -14,7 +14,8 @@
  * Edited since the move: `applySeedBodies`' failure receipt counts the rows the
  * loader wrote before it threw and names the seed that stopped it; and
  * [#33152] `collectBatchPendingDeclarations` collects the batch's
- * `object_extension` drafts too.
+ * `object_extension` drafts too, and [#38649] its `app` drafts when the batch
+ * carries a `translation` draft.
  *
  * ## How the moved bodies reach the class
  *
@@ -220,7 +221,7 @@ export async function collectBatchPendingDeclarations(
     // a collection: without them a sibling's formula or hop into a field the
     // batch's own extension adds read as unknown and rolled the batch back.
     const pending: { [K in keyof RuntimePendingDeclarations]-?: unknown[] } = {
-        objects: [], permissions: [], books: [], datasets: [], flows: [], objectExtensions: [],
+        objects: [], permissions: [], books: [], datasets: [], flows: [], objectExtensions: [], apps: [],
     };
     let any = false;
     // [#32666] A flow draft is read only to subtract it from the live flows an
@@ -228,6 +229,10 @@ export async function collectBatchPendingDeclarations(
     // else reads `pending.flows`. A batch with no object draft has no such
     // write, so it pays no flow-draft read and is folded exactly as before.
     const batchHasObjectDraft = drafts.some((d) => canonicalMetaType(d.type) === 'object');
+    // [#38649] An app draft is read only to join the served apps a TRANSLATION
+    // write of this batch is judged against; nothing else reads `pending.apps`.
+    // A batch with no translation draft pays no app-draft read.
+    const batchHasTranslationDraft = drafts.some((d) => canonicalMetaType(d.type) === 'translation');
     for (const d of drafts) {
         // The canonical fold, same boundary the promote applies: a stored
         // manifest-plural spelling must route to the same collection its
@@ -237,6 +242,7 @@ export async function collectBatchPendingDeclarations(
         const key = (CLOSURE_CONTEXT_KEY_BY_TYPE as Record<string, keyof RuntimePendingDeclarations>)[singular];
         if (!key) continue;
         if (key === 'flows' && !batchHasObjectDraft) continue;
+        if (key === 'apps' && !batchHasTranslationDraft) continue;
         const repo = this.getOverlayRepo();
         // ── The repository-shape guard, and why it degrades ALL-OR-NOTHING
         //

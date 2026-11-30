@@ -968,7 +968,7 @@
     "UnknownImportMappingTarget": "src/data/import-mapping-target.ts#UnknownImportMappingTarget (interface)",
     "UnorderedPaginationConformanceCase": "src/data/pagination-conformance.ts#UnorderedPaginationConformanceCase (interface)",
     "UserActionTransferResolution": "src/data/user-action-transfer.ts#UserActionTransferResolution (interface)",
-    "VALIDATION_MESSAGE_TEMPLATE_ROOTS": "src/data/validation.zod.ts#VALIDATION_MESSAGE_TEMPLATE_ROOTS (const)",
+    "VALIDATION_RULE_MESSAGE_TEMPLATE_ROOTS": "src/data/validation.zod.ts#VALIDATION_RULE_MESSAGE_TEMPLATE_ROOTS (const)",
     "VALID_AST_OPERATORS": "src/data/filter.zod.ts#VALID_AST_OPERATORS (const)",
     "VALUE_DOMAIN_FIELD_TYPES": "src/data/field.zod.ts#VALUE_DOMAIN_FIELD_TYPES (const)",
     "VALUE_ROUNDTRIP_CASES": "src/data/value-roundtrip-conformance.ts#VALUE_ROUNDTRIP_CASES (const)",
