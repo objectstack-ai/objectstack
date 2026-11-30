@@ -173,7 +173,6 @@ export const SnapshotTaskViews = defineView({
         { field: 'progress' },
         { field: 'done' },
       ],
-      bulkActions: ['showcase_mark_done', 'showcase_recalc_estimate'],
       bulkActionDefs: [
         { name: 'showcase_recalc_selection', operation: 'custom', execution: 'aggregate' },
       ],

@@ -155,13 +155,15 @@ export interface KnowledgeAdapterContractOptions {
      */
     keywordLeg?: boolean;
     /**
-     * `capabilities.retrieval` (ADR-0161, the dated note on retrieval modes):
+     * `capabilities.retrieval` (ADR-0161, the dated note of 2026-11-30 under K8):
      * the adapter reports the modes it runs and its default, and its search
      * honours `AdapterSearchOptions.retrieval`. The report is checked against
      * the three modes, and each listed mode is asserted by behaviour: `vector`
      * leaves out the passage only the keyword leg ranks, `keyword` ranks by
      * the query's words alone, `hybrid` answers what the default answers when
-     * it is the default. A `vector` or `keyword` case needs `keywordLeg`.
+     * it is the default. The `keyword` case needs `keywordLeg`; the `vector`
+     * case holds for a store with no keyword leg too, so a vector-only store
+     * (`modes: ['vector']`) attests.
      * Absent: `false`.
      */
     retrieval?: boolean;
@@ -587,7 +589,7 @@ export function runKnowledgeAdapterContract(opts: KnowledgeAdapterContractOption
     }
 
     if (opts.implements.retrieval === true) {
-      describe('retrieval modes (ADR-0161, the dated note on retrieval modes)', () => {
+      describe('retrieval modes (ADR-0161, the dated note of 2026-11-30 under K8)', () => {
         it('reports the modes it runs, each once and each one of the three, and a default it lists', async () => {
           const adapter: IKnowledgeAdapter = await make();
           const report = adapter.capabilities?.retrieval;
@@ -623,7 +625,6 @@ export function runKnowledgeAdapterContract(opts: KnowledgeAdapterContractOption
         it('`vector` runs the vector leg alone: the passage only the keyword leg ranks is not answered', async () => {
           const { adapter, a, listed } = await seeded();
           if (!listed.includes('vector')) return;
-          expect(opts.implements.keywordLeg, 'the vector case reads the keyword-leg fixture').toBe(true);
           const hits = await adapter.search(QUESTION, { source: a, topK: 3, retrieval: { mode: 'vector' } });
           expect(hits.map((h) => h.documentId)).not.toContain(`${a.name}:clause`);
           nonIncreasing(hits);

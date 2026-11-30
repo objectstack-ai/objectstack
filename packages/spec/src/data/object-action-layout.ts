@@ -25,6 +25,15 @@ import { strictObject } from '../shared/strict-object';
  *   actions `pinned` names come first, then those `more` names, then the rest
  *   as before. The selection bar's buttons, at most three, are the first of
  *   that order; a row's own inline button does not change.
+ * - `selection`: the actions that act on many records (placed at
+ *   `selection`), drawn on the selection bar a grid shows once two or more of
+ *   its rows are selected, on every grid view of the object
+ *   (objectstack#36496). `pinned` names the bar's buttons, in order; every
+ *   other entry, the built-in Delete and Change Owner included, is in the
+ *   bar's 「More」: a view's own `bulkActionDefs` first, then the actions
+ *   `more` names, then the rest. Without the arm, a view's own
+ *   `bulkActionDefs` lead the bar, as before, then the actions in their
+ *   default order, and the first three entries are buttons.
  *
  * An arm is a scope, not a page: one arm arranges one set of actions wherever
  * that set is drawn. The key only re-arranges, so it sits on the object as a
@@ -69,17 +78,18 @@ import { strictObject } from '../shared/strict-object';
 export const OBJECT_ACTION_LAYOUT_PINNED_LIMIT = 3;
 
 /** The action scopes an object's actions are arranged in. */
-export const OBJECT_ACTION_LAYOUT_SCOPES = ['list', 'record'] as const;
+export const OBJECT_ACTION_LAYOUT_SCOPES = ['list', 'record', 'selection'] as const;
 export type ObjectActionLayoutScope = (typeof OBJECT_ACTION_LAYOUT_SCOPES)[number];
 
 /**
  * The built-in buttons an arm may name beside the object's actions, per scope.
  * The list page's import and export are the console's own buttons, not object
- * actions; the record scope has none.
+ * actions; the record and selection scopes have none.
  */
 export const OBJECT_ACTION_LAYOUT_BUILTINS: Readonly<Record<ObjectActionLayoutScope, readonly string[]>> = {
   list: ['$import', '$export'],
   record: [],
+  selection: [],
 };
 
 /**
@@ -134,6 +144,7 @@ function moreEntries(scope: ObjectActionLayoutScope) {
 const PINNED_NONE: Readonly<Record<ObjectActionLayoutScope, string>> = {
   list: '`[]` pins none: every action goes to 「More」, and the list page still draws its own Import / Export menu.',
   record: '`[]` pins none: every action goes to 「More」; New, Edit and Delete keep their fixed places.',
+  selection: '`[]` pins none: every action goes to the selection bar\'s 「More」, Delete included.',
 };
 
 function layoutArm(scope: ObjectActionLayoutScope) {
@@ -194,7 +205,7 @@ export const OBJECT_ACTION_LAYOUT_SCHEMA = strictObject(
     surface: "this object's `actionLayout`",
     // Closed from its first release (objectstack#36366).
     history: 'Closed from its first release: no key here was ever dropped silently.',
-    aliases: { listPage: 'list', recordPage: 'record', detail: 'record' },
+    aliases: { listPage: 'list', recordPage: 'record', detail: 'record', bulk: 'selection', bulkActions: 'selection' },
   },
   {
     list: layoutArm('list')
@@ -214,11 +225,20 @@ export const OBJECT_ACTION_LAYOUT_SCHEMA = strictObject(
           "the rest as before). The selection bar's buttons, at most three, are the first of that order; a row's own " +
           'inline button does not change. Omit to draw each as before.',
       ),
+    selection: layoutArm('selection')
+      .optional()
+      .describe(
+        "The selection scope's arrangement: actions of the object placed at `selection`, as drawn on the " +
+          'selection bar a grid shows once two or more rows are selected, on every grid view of the object. ' +
+          "`pinned` names the bar's buttons, in order; the rest, Delete included, are in the bar's 「More」: a view's own " +
+          "`bulkActionDefs` first, then the actions `more` names, then the others. Omit to draw a view's own " +
+          '`bulkActionDefs` first and then the actions in their default order, the first three entries as buttons.',
+      ),
   },
 )
   .optional()
   .describe(
-    "The order of the object's actions and which are buttons, per action scope (`list`, `record`): `pinned` " +
+    "The order of the object's actions and which are buttons, per action scope (`list`, `record`, `selection`): `pinned` " +
       '(at most 3 buttons, in order) and `more` (the 「More」 menu order; unnamed actions follow in their default ' +
       "order). Omit to keep each surface's own choice (each action's `order`).",
   );

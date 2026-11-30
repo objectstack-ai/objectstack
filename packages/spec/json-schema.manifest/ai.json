@@ -108,6 +108,7 @@
     "ai/TokenUsageStats",
     "ai/Tool",
     "ai/ToolCall",
-    "ai/TransformPipelineStep"
+    "ai/TransformPipelineStep",
+    "ai/TurnEnd"
   ]
 }

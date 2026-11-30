@@ -245,7 +245,7 @@ export const actionForm = defineMetadataForm({
       columns: 2,
       fields: [
         // `bulkEnabled` input removed with the key (#3896 close-out): the
-        // multi-select toolbar reads the list view's bulkActions, never this.
+        // selection bar draws the actions placed at `selection`, never this.
         { field: 'ai', colSpan: 2, helpText: 'AI exposure (opt-in): set ai.exposed=true and write ai.description (≥40 chars) to make this callable by agents.' },
         { field: 'recordIdParam', visibleWhen: "data.type == 'api'", colSpan: 1, helpText: 'Body parameter name for record ID' },
         { field: 'recordIdField', visibleWhen: "data.type == 'api' && data.recordIdParam", colSpan: 1, helpText: 'Field to use as record ID (default: "id")' },

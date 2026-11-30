@@ -26,6 +26,7 @@
  * - Object-query source — the `source` block the Ask data tools answer beside their result
  * - Ask question    — the envelope a question tool's result carries, from which the console draws a question card
  * - Draft review    — the `data-draft-review` part listing the drafts an ask turn saved, drawn as a review card
+ * - Turn end        — the `data-turn-end` part saying why an ask turn ended and whether it may be resumed
  */
 
 export * from './agent.zod';
@@ -52,6 +53,7 @@ export * from './knowledge-document.zod';
 export * from './solution-blueprint.zod';
 export * from './ask-question.zod';
 export * from './draft-review.zod';
+export * from './turn-end.zod';
 
 // [#12414] entry-nameability: these factories' return types expand to mention
 // `/data`'s `FilterCondition` — public on its own subpath but not nameable

@@ -19,6 +19,7 @@ import type {
   DraftReviewListParsed,
   ObjectQuerySource,
   RecordCitationParsed,
+  TurnEndParsed,
 } from '@objectstack/spec/ai';
 
 /**
@@ -71,6 +72,13 @@ export interface ChatbotEnhancedMessage {
    * history rebuild does not carry it.
    */
   draftReview?: DraftReviewListParsed;
+  /**
+   * Why the turn ended and whether the server would carry it on, lifted from
+   * the message's `data-turn-end` part by `extractTurnEnd` (or from the stored
+   * turn end on a reload). Under the conversation's last answer, a resumable
+   * turn end with resumes left draws the Continue control (`onResumeTurn`).
+   */
+  turnEnd?: TurnEndParsed;
   /**
    * The turn the message belongs to: the id the server stored it under, which
    * the answer's rating routes address. A live answer takes the id of the user
@@ -316,6 +324,13 @@ export interface ChatbotEnhancedProps extends React.HTMLAttributes<HTMLDivElemen
   onStop?: () => void;
   /** Reload / retry the last assistant message */
   onReload?: () => void;
+  /**
+   * Carry the stopped turn named by the last answer's turn end on, from where
+   * it stopped: the host sends a chat request with `resume: { turnId }` and no
+   * new user message, and the rest of the answer streams into the same turn.
+   * Absent, no Continue control is drawn.
+   */
+  onResumeTurn?: (turnId: string) => void;
   /**
    * Called when the user clicks the upgrade / top-up CTA shown for an AI quota
    * refusal (429 from the cloud token guardrail). Hosts typically open the cloud

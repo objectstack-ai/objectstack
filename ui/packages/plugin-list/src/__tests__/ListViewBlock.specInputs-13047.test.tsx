@@ -569,11 +569,6 @@ describe('objectui#13047 — the grid keys, handed to the `object-grid` node `Li
     expect((await gridFor({ rowActions: ['complete_task', 'reassign'] })).rowActions).toEqual(['complete_task', 'reassign']);
   });
 
-  it('`bulkActions`: the action names reach the grid as its batch actions', async () => {
-    expect((await controlGrid()).batchActions).toBeUndefined();
-    expect((await gridFor({ bulkActions: ['complete_task'] })).batchActions).toEqual(['complete_task']);
-  });
-
   it('`bulkActionDefs`: the definitions reach the grid unchanged', async () => {
     expect((await controlGrid()).bulkActionDefs).toBeUndefined();
     const defs = [{ name: 'mark_doing', label: 'Mark doing', operation: 'update', patch: { stage: 'doing' } }];

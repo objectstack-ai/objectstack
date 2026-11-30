@@ -19,6 +19,14 @@
  * to the split one: every row lands, a failing statement leaves nothing stored,
  * the auto-number reservation is the batch's one reservation dealt in row
  * order, and a batch that fits one statement is still exactly one statement.
+ *
+ * Fixture cost. A row with an auto-number field takes its own reservation
+ * (about seven statements each) before any INSERT is built; on a 1200-row batch
+ * that is about 8,400 statements and some 95% of the case's time, while the
+ * split INSERTs themselves take tens of milliseconds. So a case whose subject is
+ * the split alone runs on {@link PLAIN}, which carries no auto-number, and a case
+ * whose subject is the reservation runs on the smallest batch past the row
+ * bound, {@link PAST_ROW_BOUND} rows: it still spans two statements.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -39,6 +47,15 @@ const TICKET = {
     notes: { type: 'text' },
   },
 } as any;
+
+/** {@link TICKET} without its auto-number: a batch of it takes no reservation. */
+const PLAIN = {
+  name: 'bound_plain',
+  fields: Object.fromEntries(Object.entries(TICKET.fields).filter(([field]) => field !== 'ticket_number')),
+} as any;
+
+/** The smallest batch SQLite cannot take as one INSERT: two statements, the second one row. */
+const PAST_ROW_BOUND = SQLITE_MAX_INSERT_ROWS + 1;
 
 /** 80 declared columns: a batch of 450 binds 36000+ parameters, past 32766, while under 500 rows. */
 const WIDE = {
@@ -71,7 +88,7 @@ describe('[#38236] bulkCreate on SQLite past one INSERT statement\'s bounds', ()
 
   beforeEach(async () => {
     driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
-    await driver.initObjects([TICKET, WIDE]);
+    await driver.initObjects([TICKET, PLAIN, WIDE]);
     sent = [];
     knex().on('query', (q: { sql: string }) => sent.push(q.sql.trim().toLowerCase()));
   });
@@ -82,18 +99,16 @@ describe('[#38236] bulkCreate on SQLite past one INSERT statement\'s bounds', ()
 
   it('inserts every row of a 1200-row batch, in order, as statements within both bounds', async () => {
     const rows = ticketRows(1200);
-    const result = await driver.bulkCreate(TICKET.name, rows);
+    const result = await driver.bulkCreate(PLAIN.name, rows);
     const statements = [...sent];
 
     expect(result).toHaveLength(1200);
     expect(result.map((r) => r.id)).toEqual(rows.map((r) => r.id));
-    expect(await rowCount(TICKET.name)).toBe(1200);
+    expect(await rowCount(PLAIN.name)).toBe(1200);
     // 500 + 500 + 200: the compound-SELECT bound is the one that binds here.
-    expect(insertsInto(TICKET.name)).toHaveLength(3);
-    // All three inside ONE transaction: the reservations are all taken before
-    // it opens, so it holds the three INSERTs and nothing else.
-    const first = statements.findIndex((sql) => sql.startsWith(`insert into \`${TICKET.name}\``));
-    expect(statements.slice(first - 1)).toEqual(['begin;', ...insertsInto(TICKET.name), 'commit;']);
+    expect(insertsInto(PLAIN.name)).toHaveLength(3);
+    // All three inside ONE transaction, which holds the three INSERTs and nothing else.
+    expect(statements).toEqual(['begin;', ...insertsInto(PLAIN.name), 'commit;']);
   });
 
   it('splits a wide batch by the parameter bound even under 500 rows', async () => {
@@ -110,13 +125,19 @@ describe('[#38236] bulkCreate on SQLite past one INSERT statement\'s bounds', ()
   });
 
   it('deals the batch\'s auto-numbers contiguously and in row order across statements', async () => {
-    const result = await driver.bulkCreate(TICKET.name, ticketRows(1200));
+    const result = await driver.bulkCreate(TICKET.name, ticketRows(PAST_ROW_BOUND));
+    const statements = [...sent];
 
-    const expected = Array.from({ length: 1200 }, (_, i) => `T-${String(i + 1).padStart(5, '0')}`);
+    const expected = Array.from({ length: PAST_ROW_BOUND }, (_, i) => `T-${String(i + 1).padStart(5, '0')}`);
     expect(result.map((r) => r.ticket_number)).toEqual(expected);
     const stored = await knex()(TICKET.name).select('id', 'ticket_number').orderBy('id');
     expect(stored.map((r: any) => r.ticket_number)).toEqual(expected);
-    expect(await lastValue()).toBe(1200);
+    expect(await lastValue()).toBe(PAST_ROW_BOUND);
+    // The reservations are all taken before the batch's ONE transaction opens,
+    // so it holds the two INSERTs and nothing else.
+    expect(insertsInto(TICKET.name)).toHaveLength(2);
+    const first = statements.findIndex((sql) => sql.startsWith(`insert into \`${TICKET.name}\``));
+    expect(statements.slice(first - 1)).toEqual(['begin;', ...insertsInto(TICKET.name), 'commit;']);
   });
 
   it('leaves nothing stored when the LAST statement fails, and burns the reservation once, as one statement does', async () => {
@@ -128,25 +149,27 @@ describe('[#38236] bulkCreate on SQLite past one INSERT statement\'s bounds', ()
     expect(await rowCount(TICKET.name)).toBe(0);
     expect(await lastValue()).toBe(3);
 
-    // A 1200-row batch whose row 1150 (in the third statement) repeats row 5's id.
-    const rows = ticketRows(1200);
-    rows[1150].id = rows[5].id;
+    // A batch whose last row (alone in the second statement) repeats row 5's id.
+    const rows = ticketRows(PAST_ROW_BOUND);
+    rows[PAST_ROW_BOUND - 1].id = rows[5].id;
     await expect(driver.bulkCreate(TICKET.name, rows)).rejects.toThrow(/UNIQUE constraint failed: bound_ticket\.id/);
-    expect(insertsInto(TICKET.name).length).toBeGreaterThanOrEqual(4); // the control's one, then the split batch's three
+    expect(insertsInto(TICKET.name).length).toBeGreaterThanOrEqual(3); // the control's one, then the split batch's two
     expect(await rowCount(TICKET.name)).toBe(0);
     // Burned once for the whole batch, exactly as the control burned its three.
-    expect(await lastValue()).toBe(3 + 1200);
+    expect(await lastValue()).toBe(3 + PAST_ROW_BOUND);
 
     // The next batch continues above the burned range, with no duplicate.
     const next = await driver.bulkCreate(TICKET.name, ticketRows(2, 9500));
-    expect(next.map((r) => r.ticket_number)).toEqual(['T-01204', 'T-01205']);
+    const above = 3 + PAST_ROW_BOUND;
+    expect(next.map((r) => r.ticket_number)).toEqual([above + 1, above + 2].map((n) => `T-${String(n).padStart(5, '0')}`));
   });
 
   it('runs inside the caller\'s transaction: the caller\'s rollback removes every statement\'s rows', async () => {
     const trx = await knex().transaction();
-    const result = await driver.bulkCreate(TICKET.name, ticketRows(1200), { transaction: trx } as any);
-    expect(result).toHaveLength(1200);
-    expect(Number((await trx(TICKET.name).count({ c: '*' }).first()).c)).toBe(1200);
+    const result = await driver.bulkCreate(TICKET.name, ticketRows(PAST_ROW_BOUND), { transaction: trx } as any);
+    expect(result).toHaveLength(PAST_ROW_BOUND);
+    expect(insertsInto(TICKET.name)).toHaveLength(2);
+    expect(Number((await trx(TICKET.name).count({ c: '*' }).first()).c)).toBe(PAST_ROW_BOUND);
     await trx.rollback();
     expect(await rowCount(TICKET.name)).toBe(0);
   });
@@ -154,8 +177,8 @@ describe('[#38236] bulkCreate on SQLite past one INSERT statement\'s bounds', ()
   it('undoes a failed split batch inside the caller\'s transaction and keeps the caller\'s own writes', async () => {
     const trx = await knex().transaction();
     await driver.bulkCreate(TICKET.name, ticketRows(1, 7000), { transaction: trx } as any);
-    const rows = ticketRows(1200);
-    rows[1150].id = rows[5].id;
+    const rows = ticketRows(PAST_ROW_BOUND);
+    rows[PAST_ROW_BOUND - 1].id = rows[5].id;
     await expect(driver.bulkCreate(TICKET.name, rows, { transaction: trx } as any)).rejects.toThrow(/UNIQUE constraint failed/);
     expect(Number((await trx(TICKET.name).count({ c: '*' }).first()).c)).toBe(1);
     await trx.commit();

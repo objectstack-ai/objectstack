@@ -181,6 +181,14 @@ that name (ADR-0161 K4):
   `VALIDATION_ERROR` (400), naming them. The adapter is placed where it is
   used, so a source registered before its store started finds it.
 
+**How a source is searched: `source.retrieval.mode`** (ADR-0161, the dated
+note of 2026-11-30 under K8). `'vector'` ranks by meaning alone, `'keyword'`
+by the question's words alone (the embedder is never called), `'hybrid'` runs
+both and merges them; omitted (or `retrieval: {}`), the adapter's default
+(`capabilities.retrieval.default`, `'hybrid'` on `turso` and `pgvector`). The
+mode is read by search alone: it enters neither the index fingerprint nor the
+recipe hash, so changing it rebuilds nothing.
+
 **What mounts the service.** A stack that ships a `knowledge_source` — any
 item in its `knowledgeSources`, at the top level or in a package — is served
 the knowledge service and the deployment's store, exactly as
@@ -744,10 +752,10 @@ service. It takes the service's passages, embeds them with the kernel's
 an exact scan.
 
 - **Which database.** The `url` option when it is given, else the platform
-  database when that is PostgreSQL (`OS_DATABASE_URL`). Its own small pool
-  (`poolMax`, default 4; a connection that takes more than
-  `connectTimeoutMs`, default 5000, fails); no pooled connection waits on the
-  embedder. Where organizations
+  database when that is PostgreSQL (`OS_DATABASE_URL`). Its own small pool,
+  per process, sized by `poolMax`, else the setting `OS_KNOWLEDGE_POOL_MAX`,
+  else 20 (a connection that takes more than `connectTimeoutMs`, default 5000,
+  fails); no pooled connection waits on the embedder. Where organizations
   have databases of their own, the store is still the ONE database the
   plugin connects to; organizations are kept apart by its
   `organization_id` column, which every search filters on before ranking.
@@ -781,6 +789,14 @@ an exact scan.
   are one `WHERE`, run in both legs before either ranks.
   `queryPrefix` is put before every query before it is embedded, for a model
   that embeds questions and passages differently.
+  The ranking statement runs in a transaction of its own under
+  `SET LOCAL statement_timeout` (`statementTimeoutMs`, else
+  `OS_KNOWLEDGE_STATEMENT_TIMEOUT_MS`, else 10000 ms), so the limit holds no
+  session state.
+  A search the database fails is refused by its SQLSTATE, never answered
+  empty: `TIMEOUT` (504) for a statement stopped or cancelled,
+  `SERVICE_UNAVAILABLE` (503) when no connection or capacity was available,
+  `DATABASE_ERROR` (500) for any other database error.
 - **Re-embedding.** A passage whose text is unchanged (its `chunk_hash`) is
   not embedded again; its row's metadata is rewritten.
 - **Rebuilds.** A write or a search under another fingerprint is refused

@@ -43,9 +43,9 @@
     },
     "locations": {
       "status": "live",
-      "verifiedAt": "2026-08-10",
+      "verifiedAt": "2026-11-29",
       "evidence": "objectui `actionRendersAt` (ui/packages/types/src/ui-action.ts) is the ONE placement predicate since objectui#3142 — `Array.isArray(declared) && declared.includes(location)` — consumed by action-bar.tsx and the record surfaces; `locations: []` therefore renders nowhere, which is the documented headless shape.",
-      "note": "The KEY is live; its VALUE SET was audited per-member in #6888 and `global_nav` was retired (no product surface read it — the console ⌘K palette composes its groups from nav items/objects/dashboards/pages/reports/recents/record search and reads no action metadata; the only renderer of the value was the Studio designer's mock preview frame). An enum-VALUE retirement leaves this row untouched in status: the key is still walked, still authorable and still enforced — see the conversion `action-global-nav-location-removed`."
+      "note": "The KEY is live; its VALUE SET was audited per-member in #6888 and `global_nav` was retired (no product surface read it — the console ⌘K palette composes its groups from nav items/objects/dashboards/pages/reports/recents/record search and reads no action metadata; the only renderer of the value was the Studio designer's mock preview frame). An enum-VALUE retirement leaves this row untouched in status: the key is still walked, still authorable and still enforced — see the conversion `action-global-nav-location-removed`. 2026-11-29 (objectstack#36496): the value `selection` was ADDED — the selection bar a grid shows once rows are selected, on every grid view of the object; read by ui/packages/plugin-grid/src/resolveBulkActions.ts#selectionBarActions through `actionRendersAt(action, 'selection')`. It replaced the view's retired `bulkActions` list."
     },
     "component": {
       "status": "live",

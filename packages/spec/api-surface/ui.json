@@ -374,6 +374,8 @@
     "PageAccordionProps (const)",
     "PageCardProps (const)",
     "PageComponent (type)",
+    "PageComponentActionLocation (type)",
+    "PageComponentActionLocationSchema (const)",
     "PageComponentParsed (type)",
     "PageComponentSchema (const)",
     "PageComponentSlotPosition (interface)",

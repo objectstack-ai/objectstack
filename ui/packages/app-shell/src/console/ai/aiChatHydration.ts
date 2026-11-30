@@ -170,7 +170,9 @@ export function hydratedMessagesToChatMessages(messages: HydratedUIMessage[]): C
     // objectstack#37487 — with every other kept data part
     // (`STORED_ANSWER_DATA_PARTS`): the persisted, already-verified
     // `data-record-citations` list, drawn again as chips, never re-verified.
-    const { charts, recordCitations } =
+    // objectstack#38609 — and the turn end the server stored with the turn's
+    // last answer, so Continue is offered again after a reload.
+    const { charts, recordCitations, turnEnd } =
       message.role === 'assistant' ? storedAnswerData(message.parts) : {};
 
     return {
@@ -180,6 +182,7 @@ export function hydratedMessagesToChatMessages(messages: HydratedUIMessage[]): C
       ...(toolInvocations.length > 0 ? { toolInvocations } : {}),
       ...(charts ? { charts } : {}),
       ...(recordCitations ? { recordCitations } : {}),
+      ...(turnEnd ? { turnEnd } : {}),
       // The turn the server stamped, which the answer's rating addresses.
       ...(message.turnId !== undefined ? { turnId: message.turnId } : {}),
     };

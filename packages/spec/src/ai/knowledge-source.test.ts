@@ -417,7 +417,7 @@ describe('KnowledgeSourceSchema — `source.affinity`, the order for the caller 
   });
 });
 
-describe('KnowledgeSourceSchema — `source.retrieval`, how a source is searched (ADR-0161, the dated note on retrieval modes)', () => {
+describe('KnowledgeSourceSchema — `source.retrieval`, how a source is searched (ADR-0161, the dated note of 2026-11-30 under K8)', () => {
   const withRetrieval = (retrieval: unknown): unknown => ({ ...SOURCE, source: { ...SOURCE.source, retrieval } });
 
   it('positive control: each of the three modes parses and is kept as written; absent stays absent', () => {

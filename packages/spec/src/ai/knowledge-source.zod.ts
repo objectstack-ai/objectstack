@@ -130,7 +130,7 @@ export const KnowledgeSplitSchema = lazySchema(() => strictObject(
 
 /**
  * The retrieval modes a knowledge source may declare (ADR-0161, the dated note
- * on retrieval modes; ruling 7270218011 on #38692):
+ * of 2026-11-30 under K8; ruling 7270218011 on #38692):
  *
  * - `vector`: only the vector leg runs, ranking passages by meaning.
  * - `keyword`: only the keyword leg runs, ranking passages by the words they
@@ -141,8 +141,8 @@ export const KnowledgeSplitSchema = lazySchema(() => strictObject(
  * - `hybrid`: both legs run, merged by the store's fusion.
  *
  * Which modes a store runs is the store's report (`AdapterCapabilities.retrieval`),
- * never configuration; a source that declares a mode its store does not run is
- * refused, never silently searched another way.
+ * never configuration. A source that declares a mode its store does not run is
+ * refused by the knowledge service, never silently searched another way.
  */
 export const KNOWLEDGE_RETRIEVAL_MODES = ['vector', 'keyword', 'hybrid'] as const;
 
@@ -156,7 +156,7 @@ export const KnowledgeRetrievalModeSchema = lazySchema(() => z.enum(KNOWLEDGE_RE
 }));
 
 /**
- * How a source is searched (ADR-0161, the dated note on retrieval modes):
+ * How a source is searched (ADR-0161, the dated note of 2026-11-30 under K8):
  * which legs the store runs. A declaration of the source, read on every search
  * and never by a build, so it enters neither the index fingerprint nor the
  * recipe hash: changing it rebuilds nothing. `retrieval: {}` declares nothing
@@ -172,10 +172,11 @@ export const KnowledgeRetrievalSchema = lazySchema(() => strictObject(
      * Which legs run: `vector`, `keyword` or `hybrid`
      * ({@link KNOWLEDGE_RETRIEVAL_MODES}). Omitted: the store's default
      * (`AdapterCapabilities.retrieval.default`; `hybrid` on turso and
-     * pgvector), today's behaviour. A store that does not list the mode
-     * refuses the source at save, at registration when its store already
-     * resolves, once after boot, and on every search (the source is listed as
-     * refused); a store that reports no modes accepts only the key left out.
+     * pgvector), today's behaviour. The knowledge service refuses a source
+     * whose store does not list the mode: at save, at registration when its
+     * store already resolves, once after boot, and on every search (the source
+     * is listed as refused). A store that reports no modes takes only a source
+     * that leaves the key out.
      */
     mode: KnowledgeRetrievalModeSchema.optional()
       .describe('Which legs a search runs: vector, keyword or hybrid; omitted means the store\'s default'),
@@ -504,7 +505,7 @@ export const ObjectKnowledgeSourceSchema = lazySchema(() => strictObject(
     affinity: z.array(KnowledgeAffinityEntrySchema).optional()
       .describe('How this source\'s hits are ordered for the caller: boost (by places) or nearest (own business unit first), by position, never by score'),
     /**
-     * [ADR-0161, the dated note on retrieval modes] How this source is
+     * [ADR-0161, the dated note of 2026-11-30 under K8] How this source is
      * searched: `retrieval.mode` names the legs the store runs
      * ({@link KnowledgeRetrievalSchema}). Beside {@link affinity} and before
      * it: the mode decides which passages the store ranks and their scores,

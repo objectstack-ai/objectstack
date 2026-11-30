@@ -11,7 +11,8 @@
  * A list view can wire the same declared action two ways, and the two deliver
  * OPPOSITE input to the same body:
  *
- *  - `bulkActions: ['<name>']` — the bare-string form. The renderer promotes
+ *  - the action placed at `selection` (protocol 19, objectstack#36496; until
+ *    then a view's bare-string `bulkActions: ['<name>']`). The renderer promotes
  *    the action to a def and dispatches it **once per selected row**: each call
  *    carries that row's `recordId` and **no** `_selectedIds`.
  *  - a `bulkActionDefs` entry with `execution: 'aggregate'` — **one** dispatch
@@ -75,9 +76,9 @@ export interface ActionDispatchContractFinding {
   severity: ActionDispatchContractSeverity;
   /** Diagnostic rule id. */
   rule: string;
-  /** Human-readable location, e.g. `view "crm_lead" · list "all" · bulkActions`. */
+  /** Human-readable location, e.g. `action "mark_done" · locations · selection`. */
   where: string;
-  /** Config path, e.g. `views[0].list.bulkActions[1]`. */
+  /** Config path, e.g. `actions[0].locations[2]` or `views[0].list.bulkActionDefs[1]`. */
   path: string;
   /** What is wrong. */
   message: string;
@@ -204,8 +205,8 @@ export function validateActionDispatchContract(stack: AnyRec): ActionDispatchCon
     // contract the body is written for) and why two wanted wirings are two
     // actions are `os explain action-dispatch-contract-mismatch`.
     const rewire = wired === 'perRecord'
-      ? `rewire it as \`bulkActionDefs: [{ name: '${name}', operation: 'custom', execution: 'aggregate' }]\``
-      : `drop the def and name it in the view's \`bulkActions: ['${name}']\``;
+      ? `move it from \`selection\` to \`bulkActionDefs: [{ name: '${name}', operation: 'custom', execution: 'aggregate' }]\``
+      : `drop the def and add \`'selection'\` to the action's \`locations\``;
 
     findings.push({
       severity: 'error',
@@ -238,13 +239,6 @@ export function validateActionDispatchContract(stack: AnyRec): ActionDispatchCon
     const list = container as AnyRec;
     const viewLabel = `${owner} · ${label}`;
 
-    const bare = Array.isArray(list.bulkActions) ? list.bulkActions : [];
-    for (let ai = 0; ai < bare.length; ai++) {
-      const name = strName(bare[ai]);
-      if (!name) continue;
-      check(name, 'perRecord', `${viewLabel} · bulkActions`, `${path}.bulkActions[${ai}]`);
-    }
-
     // Only an `execution: 'aggregate'` def NAMES an action (#4457): an
     // `update`/`delete` def is a data-plane mass mutation whose `name` is a
     // button id, and a hand-inlined `actionDef` carries its own dispatcher and
@@ -266,6 +260,29 @@ export function validateActionDispatchContract(stack: AnyRec): ActionDispatchCon
       );
     }
   };
+
+  // ── Actions placed at `selection`: the per-row wiring, declared on the action ──
+  // Protocol 19 (objectstack#36496) moved the bare-string wiring off the view:
+  // a selection runs every action placed at `selection` once per selected row.
+  const checkPlaced = (action: unknown, owner: string, path: string) => {
+    if (!action || typeof action !== 'object') return;
+    const a = action as AnyRec;
+    const name = strName(a.name);
+    if (!name || !Array.isArray(a.locations)) return;
+    const li = a.locations.indexOf('selection');
+    if (li < 0) return;
+    check(name, 'perRecord', `${owner}action "${name}" · locations · selection`, `${path}.locations[${li}]`);
+  };
+  const stackActions = recordsOf(stack.actions);
+  for (let i = 0; i < stackActions.length; i++) checkPlaced(stackActions[i], '', `actions[${i}]`);
+  const objectsWithActions = recordsOf(stack.objects);
+  for (let oi = 0; oi < objectsWithActions.length; oi++) {
+    const obj = objectsWithActions[oi];
+    if (!obj || typeof obj !== 'object') continue;
+    const embedded = recordsOf(obj.actions);
+    const owner = `object "${strName(obj.name) ?? `#${oi}`}" · `;
+    for (let i = 0; i < embedded.length; i++) checkPlaced(embedded[i], owner, `objects[${oi}].actions[${i}]`);
+  }
 
   // ── List views: `list` + each `listViews.<key>`, on views AND on objects ──
   const views = recordsOf(stack.views);
