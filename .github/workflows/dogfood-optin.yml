@@ -168,7 +168,7 @@ jobs:
             ${{ runner.os }}-turbo-dogfood-
 
       # ci.yml's closure step, without the seed-only and remote-cache lines.
-      - name: Build the dogfood package's dependency closure
+      - name: Build the dogfood closure for this opt-in shard
         env:
           NODE_OPTIONS: --report-on-signal --report-signal=SIGUSR2 --report-directory=${{ runner.temp }}/stall-reports
         run: |
@@ -181,7 +181,7 @@ jobs:
       # `OS_TEST_SHARD` (turbo.json hashes it into `@objectstack/dogfood#test`
       # only, and the dogfood vitest config hands it to vitest's `shard`), never
       # a `--` passthrough. The worker cap and the stall guard are the queue's.
-      - name: Boot example apps and exercise real user flows
+      - name: Run this opt-in shard of the dogfood battery
         env:
           NODE_OPTIONS: --report-on-signal --report-signal=SIGUSR2 --report-directory=${{ runner.temp }}/stall-reports
         run: |
