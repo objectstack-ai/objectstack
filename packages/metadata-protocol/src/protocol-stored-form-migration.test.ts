@@ -779,6 +779,12 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
             [OTHER]: { type: 'module', dependencies: { [OTHER_APP]: '*' } },
         };
         const installed = (id: string) => manifests[id];
+        // The same, with OTHER declaring a second App and no namespace: its App cannot be read.
+        const twoApps: Record<string, { type?: string; dependencies?: Record<string, string> }> = {
+            ...manifests,
+            [`${OTHER_APP}2`]: { type: 'app' },
+            [OTHER]: { type: 'module', dependencies: { [OTHER_APP]: '*', [`${OTHER_APP}2`]: '*' } },
+        };
         // A package-less internal row: over BASE (linked) it moves; over OTHER (no link) it is served ahead of
         // a row bound to OTHER_APP whose form declares a link, read there behind it.
         const rows = (): StoredFormPlace[] => [viewFormRow(undefined, { name: FORM, enabled: null, isDefault: true }), viewFormRow(OTHER_APP, { name: FORM, enabled: true })];
@@ -797,12 +803,15 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
             expect(census.precheck.holds).toEqual([expect.objectContaining({ row: expect.objectContaining({ name: FORM, grain: 'item' }), cause: 'app_author' })]);
             expect(census.precheck.holds[0]!.row.packageId).toBeUndefined();
             expect(census.precheck.holds[0]!.refusal).toContain(`'${BASE}' and '${OTHER}'`);
+            // The action names both Apps, and does not read as if there were one.
+            expect(census.precheck.holds[0]!.action).toContain(`the Apps '${BASE}' and '${OTHER}'`);
+            expect(census.precheck.holds[0]!.action).not.toContain('author of the App');
         });
 
-        it('the same where the other base\'s App cannot be read: that address keeps the row, so it holds at both', () => {
-            const census = planStoredForms(input(rows(), {
-                ships: linkedAndNot,
-                installed,
+        it('moved at one App\'s base, where the other base\'s App cannot be read: that address keeps the row (it holds there), so it holds at both', () => {
+            const census = planStoredForms(input([viewFormRow(undefined, { name: FORM, enabled: null, isDefault: true })], {
+                ships: bothLinked,
+                installed: (id: string) => twoApps[id],
                 pairFix: (base) => (base === OTHER ? { ok: false, cause: 'app_author', refusal: 'no single App' } : eachOwnPair(base)),
             }));
             expect(census.forms.map((f) => [f.address, f.outcome])).toEqual([
@@ -810,7 +819,11 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
                 [{ kind: 'base', packageId: OTHER }, 'hold'],
             ]);
             expect(census.precheck.canSwitch).toBe(false);
+            expect(census.precheck.counts.move).toBe(0);
+            // Named once, by the hold that address already has; the plan held at BASE says which Apps can remove the cause.
             expect(census.precheck.holds).toHaveLength(1);
+            const held = census.forms.find((f) => f.address.kind === 'base' && f.address.packageId === BASE)!;
+            expect('action' in held ? held.action : '').toContain(`the App '${BASE}', and the App of each package named above whose App cannot be read`);
         });
 
         it('moved at one App\'s base and held at another App\'s (its pair cannot be ensured): it is moved at neither, and named once', () => {

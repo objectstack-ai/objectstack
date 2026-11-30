@@ -482,6 +482,8 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
         expect(result.precheck.canSwitch).toBe(false);
         expect(result.precheck.counts.move).toBe(0);
         expect(result.precheck.holds).toEqual([expect.objectContaining({ row: expect.objectContaining({ name: NAME }), cause: 'app_author' })]);
+        // The action names both Apps, and does not read as if there were one.
+        expect(result.precheck.holds[0].action).toContain(`the Apps '${BASE}' and 'com.example.other'`);
         expect(snapshot()).toBe(before);
     });
 

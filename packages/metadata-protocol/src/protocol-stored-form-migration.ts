@@ -622,7 +622,11 @@ export const INTERNAL_AHEAD_OF_LINKED_ROW = {
  */
 export function storedFormHoldAction(
     cause: StoredFormHoldCause,
-    detail: { base?: string; pair?: string; app?: string; earlierPair?: boolean; contested?: 'two_addresses' | 'slot' } = {},
+    detail: {
+        base?: string; pair?: string; app?: string; earlierPair?: boolean; contested?: 'two_addresses' | 'slot';
+        /** A row served at addresses of more than one App: the Apps that can be read, and whether some address's App cannot. */
+        apps?: { named: readonly string[]; unreadable: boolean };
+    } = {},
 ): string {
     switch (cause) {
         case 'administrator':
@@ -636,6 +640,16 @@ export function storedFormHoldAction(
             return `Remove the cause the refusal names on this release, then run the upgrade command again: the row then moves`
                 + `${detail.pair !== undefined ? ` into '${detail.pair}'` : ' into the base\'s paired customization package'} with its body as written.`;
         case 'app_author':
+            if (detail.contested !== undefined && detail.apps !== undefined) {
+                const { named, unreadable } = detail.apps;
+                const which = [
+                    ...(named.length > 0 ? [`${named.length > 1 ? 'the Apps' : 'the App'} ${named.map((a) => `'${a}'`).join(' and ')}`] : []),
+                    ...(unreadable ? ['the App of each package named above whose App cannot be read'] : []),
+                ].join(', and ');
+                return `This row is served at packages of more than one App. Only their authors (${which}) can remove this cause. The deployment stays on`
+                    + ' the release it is running until one of them ships a version that leaves every address treating the row alike; every address'
+                    + ' keeps answering as it does today meanwhile.';
+            }
             if (detail.contested !== undefined) {
                 return `Only the author of the App${detail.app !== undefined ? ` '${detail.app}'` : ''} can remove this cause. The deployment stays on`
                     + ' the release it is running until the App ships a version without it; every address keeps answering as it does today meanwhile.'
@@ -769,7 +783,9 @@ function holdContestedPairSlots(
  * as it does today. The precheck names the row once, with every address,
  * unless one of its plans already holds and names it. The cause and the
  * action are the contested slot's ({@link holdContestedPairSlots}); the
- * action names the App where every address is of one App that can be read.
+ * action names the App where every address is of one App that can be read,
+ * and otherwise says the row is served at packages of more than one App and
+ * names each App that can be read.
  */
 function holdRowsServedApart(
     name: string,
@@ -805,9 +821,12 @@ function holdRowsServedApart(
             + ' A move or a removal takes the row from every address that serves it, so it is planned only where every one of them would do the same.';
         const apps = new Set(at.map((address) => appAt(address, pairFix, installed)));
         const app = apps.size === 1 ? [...apps][0] : undefined;
+        // With more than one App, or an address whose App cannot be read, the action names each App and says so.
+        const readable = [...apps].filter((a): a is string => a !== undefined);
         const action = storedFormHoldAction('app_author', {
             contested: app !== undefined && outcomes.includes('move') ? 'two_addresses' : 'slot',
             ...(app !== undefined ? { app } : {}),
+            ...(apps.size > 1 ? { apps: { named: readable, unreadable: apps.has(undefined) } } : {}),
         });
         for (const index of held) holdPlan(plans, index, refusal, action);
         if (!named) holds.push({ row, cause: 'app_author', refusal, action });
