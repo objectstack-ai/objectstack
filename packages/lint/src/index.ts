@@ -1167,7 +1167,11 @@ export {
 // `os explain` can carry an entry for each (the explanation table holds an
 // entry only for an id the barrel exports). The rules themselves run through
 // the registry and are not exported.
-export { ACTION_BODY_WRITE_CAPABILITY_UNDECLARED } from './validate-action-body-capabilities.js';
+export {
+  ACTION_BODY_WRITE_CAPABILITY_UNDECLARED,
+  ACTION_BODY_CAPABILITY_UNDECLARED,
+  HOOK_BODY_CAPABILITY_UNDECLARED,
+} from './validate-action-body-capabilities.js';
 export { SEED_RECORD_UNKNOWN_FIELD } from './validate-seed-record-keys.js';
 // [#35143] The Views, dashboards and app shell family's app-shell ids, all
 // advisory, exported for `os explain` as the two above; the rules run through
