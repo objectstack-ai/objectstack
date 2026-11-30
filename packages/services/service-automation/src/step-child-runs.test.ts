@@ -155,8 +155,14 @@ describe('[ADR-0162 item 8] a delegating step records the child runs it started'
  */
 function rowTable(): SuspendedRunStoreEngine & { rows: Map<string, any> } {
     const rows = new Map<string, any>();
+    // Equality only: an operator or a combinator is refused, never read as a
+    // field name.
     const matches = (row: any, where: Record<string, unknown> | undefined) =>
-        !where || Object.entries(where).every(([k, v]) => row[k] === v);
+        !where || Object.entries(where).every(([k, v]) => {
+            if (k.startsWith('$')) throw new Error(`rowTable: unsupported combinator ${k}`);
+            if (v !== null && typeof v === 'object') throw new Error(`rowTable: unsupported operator on ${k}`);
+            return row[k] === v;
+        });
     return {
         rows,
         async find(_object, options) {
