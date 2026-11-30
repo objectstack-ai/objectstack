@@ -6466,7 +6466,7 @@ const VIEW_COLUMN_STATE_RETIRED =
   + 'column widths in each reader\'s browser and saves a column order into the view itself. '
   + 'Delete the key. To ship a column order, list `columns` in that order (or set `fieldOrder`); to ship a '
   + 'width, set `width` on the column. '
-  + 'Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+  + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 
 /** The authoring surface `defineViewItem` and Studio's create form are judged by. */
 const VIEW_ITEM_SURFACE = {

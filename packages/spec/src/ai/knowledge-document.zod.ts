@@ -58,7 +58,7 @@ export const KnowledgeChunkSchema = lazySchema(() => z.object({
    * beside each passage.
    */
   metadata: retiredKey(
-    '`KnowledgeChunk.metadata` was removed in @objectstack/spec 18 (ADR-0049, ADR-0161 K8) — ' +
+    '`KnowledgeChunk.metadata` was removed in @objectstack/spec 19.0.0 (ADR-0049, ADR-0161 K8) — ' +
     'nothing ever wrote or read it: the knowledge service cuts the passages and sets no ' +
     'per-passage metadata, and no adapter consulted one. Delete the key. A passage takes its ' +
     "document's `metadata` (`KnowledgeDocument.metadata`), which is what adapters filter on.",
