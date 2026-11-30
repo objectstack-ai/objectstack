@@ -21,7 +21,10 @@
  *   build, with its counts while it runs and once it ended, and its record
  *   syncs that failed and are not yet repaired. Beside the sources, the
  *   record-sync messages waiting on the queue (`pendingRecordSyncs`, every
- *   source's together).
+ *   source's together). [#38692 phase 1a] Each source's retrieval reading
+ *   (`retrieval`: its effective mode and where it came from, the modes its
+ *   store runs, a refusal), each mounted store's modes (`adapters`) and the
+ *   store a source that names none binds to (`defaultAdapter`).
  *
  * Both run through the settings action door (`POST /api/settings/knowledge/ACTION`),
  * which gates an HTTP caller on the namespace's write permission,
@@ -48,7 +51,7 @@ import type { KnowledgeService, KnowledgeSourceDescription } from './knowledge-s
 import type { KnowledgeStoredBuild, KnowledgeSyncFailures } from './knowledge-sync-state.js';
 import { KNOWLEDGE_RECORD_SYNC_QUEUE } from './knowledge-record-sync-queue.js';
 import type { KnowledgeRetrievalReading } from './knowledge-retrieval-mode.js';
-import type { KnowledgeRetrievalMode } from '@objectstack/spec/ai';
+import type { KnowledgeRetrievalMode, KnowledgeSource } from '@objectstack/spec/ai';
 
 /** The `knowledge` settings action that starts a rebuild of one source. */
 export const KNOWLEDGE_REBUILD_ACTION = 'rebuild';
@@ -356,6 +359,9 @@ export function knowledgeIndexStatusActionHandler(service: KnowledgeBuildActions
         ...(retrieval === undefined ? {} : { retrieval }),
       });
     }
+    // The store a source that names none binds to (ADR-0161 K4), for a form
+    // that shows a new source's retrieval modes before it names a store.
+    const defaultAdapter = service.boundAdapterId({ name: '', label: '' } as unknown as KnowledgeSource);
     const adapters: KnowledgeIndexStatusAdapter[] = service.listAdapters().map((id) => {
       const report = service.getAdapter(id).capabilities?.retrieval;
       return { id, ...(report === undefined ? {} : { retrieval: { modes: [...report.modes], default: report.default } }) };
@@ -369,7 +375,12 @@ export function knowledgeIndexStatusActionHandler(service: KnowledgeBuildActions
       ok: true,
       severity: 'info',
       message: `${sources.length} source(s): ${due} need a build, ${running} building, ${failing} with failed syncs${pending}.`,
-      details: { sources, adapters, ...(queue === undefined ? {} : { queue }) },
+      details: {
+        sources,
+        adapters,
+        ...(defaultAdapter === undefined ? {} : { defaultAdapter }),
+        ...(queue === undefined ? {} : { queue }),
+      },
     };
   };
 }

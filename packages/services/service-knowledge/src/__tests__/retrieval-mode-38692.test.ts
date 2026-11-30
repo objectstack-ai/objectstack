@@ -304,7 +304,11 @@ describe('index_status carries each source\'s retrieval and each store\'s modes'
       payload: {},
       ctx: {},
     } as never);
-    const details = (answer as { details: { sources: Array<{ id: string; retrieval?: unknown }>; adapters: unknown } }).details;
+    const details = (answer as {
+      details: { sources: Array<{ id: string; retrieval?: unknown }>; adapters: unknown; defaultAdapter?: string };
+    }).details;
+    // Three stores and none marked the deployment's: a source naming none binds to none.
+    expect(details.defaultAdapter).toBeUndefined();
     const byId = Object.fromEntries(details.sources.map((s) => [s.id, s.retrieval]));
     expect(byId.dflt).toEqual({ mode: 'hybrid', from: 'adapter', modes: ALL_MODES, default: 'hybrid' });
     expect(byId.bad).toEqual({ declared: 'keyword', refused: true, modes: ['vector'], default: 'vector' });
@@ -314,5 +318,18 @@ describe('index_status carries each source\'s retrieval and each store\'s modes'
       { id: 'vec', retrieval: { modes: ['vector'], default: 'vector' } },
       { id: 'memory' },
     ]);
+  });
+
+  it('names the store a source that names none binds to: the deployment\'s, else the only one', async () => {
+    const marked = new KnowledgeService({ deploymentAdapter: 'turso' });
+    marked.registerAdapter('memory', adapterOf('memory'));
+    marked.registerAdapter('turso', adapterOf('turso', { modes: ALL_MODES, default: 'hybrid' }));
+    const only = new KnowledgeService();
+    only.registerAdapter('memory', adapterOf('memory'));
+    const ask = { namespace: 'knowledge', actionId: 'index_status', values: {}, payload: {}, ctx: {} } as never;
+    const read = async (svc: KnowledgeService) =>
+      ((await knowledgeIndexStatusActionHandler(svc)(ask)) as { details: { defaultAdapter?: string } }).details.defaultAdapter;
+    expect(await read(marked)).toBe('turso');
+    expect(await read(only)).toBe('memory');
   });
 });
