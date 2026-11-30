@@ -5806,9 +5806,12 @@ export function selfTest({ tier = 'full' } = {}) {
       && SERVED_KEY_SET_PINS['clone-flow-request-key-set'].schemas.join() === 'CloneFlowRequestSchema'
       && SERVED_KEY_SET_PINS['engine-option-key-set'].schemas.join() === 'BaseEngineOptionsSchema,EngineQueryOptionsSchema,EngineUpdateOptionsSchema,EngineDeleteOptionsSchema,EngineCountOptionsSchema,EngineAggregateOptionsSchema'
       && ['explain-verb-rows-value-set', 'explain-verb-class-value-set', 'explain-door-value-set'].every((k) => SERVED_KEY_SET_PINS[k].schemas.join() === 'ExplainOperationSchema'));
-  t('…and the ui spec-parity pins: thirty-nine registry props schemas, every one a ComponentPropsMap row, the doc nav arm and the union\'s arm list on two pins, the separator arm on the editor\'s, the translation groups, and the eight enum value sets on their tests',
-    SERVED_KEY_SET_PINS['registry-inputs-key-set'].schemas.length === 39
+  t('…and the ui spec-parity pins: forty-three registry schemas (the block list, the empty-by-design and retired rows among them), every one a component.zod.ts row, the doc nav arm and the union\'s arm list on two pins, the separator arm on the editor\'s, the translation groups, and the eight enum value sets on their tests',
+    SERVED_KEY_SET_PINS['registry-inputs-key-set'].schemas.length === 43
       && SERVED_KEY_SET_PINS['registry-inputs-key-set'].schemas.slice(0, 3).join() === 'ListViewPageProps,ElementRecordPickerPropsSchema,ElementTextInputPropsSchema'
+      && SERVED_KEY_SET_PINS['registry-inputs-key-set'].schemas.slice(-4).join() === 'RecordApprovalsProps,ElementFormPropsSchema,emptyProps,ComponentPropsMap'
+      && SERVED_KEY_SET_PINS['approval-config-zh-key-set'].schemas.join() === 'ApprovalNodeConfigSchema,DecisionConfigSchema'
+      && SERVED_KEY_SET_PINS['page-block-type-value-set'].schemas.join() === 'PageComponentType,RecordDetailsProps.sections'
       && SERVED_KEY_SET_PINS['registry-inputs-key-set'].schemas.every((n) => SERVED_KEY_SET_DECLARATIONS.find((d) => d.schema === n)?.path === 'packages/spec/src/ui/component.zod.ts')
       && SERVED_KEY_SET_PINS['nav-doc-arm-key-set'].schemas.join() === 'DocNavItemSchema,NavigationItemSchema'
       && SERVED_KEY_SET_PINS['nav-target-key-set'].schemas.join() === 'DocNavItemSchema,NavigationItemSchema,SeparatorNavItemSchema'
@@ -5982,7 +5985,13 @@ export function selfTest({ tier = 'full' } = {}) {
       ? `export const ${row.declares} = {\n${shape}\n} as const;\n`
       : row.call === 'z.object'
         ? `export const ${row.declares} = lazySchema(() => z.object({\n${shape}\n}));\n`
-        : `export const ${row.declares} = lazySchema(() => strictObject({ surface: 'this ${row.schema}' }, {\n${shape}\n}));\n`);
+        : `export const ${row.declares} = lazySchema(() => strictObject({ surface: 'this ${row.schema}' }, {\n${shape}${ksWithinOf(row).map((w) => `\n${w.within.map((st) => `  ${st.member}: ${st.call}({ surface: 'inner' }, {\n  a: z.string(),\n  }),`).join('\n')}`).join('')}\n}));\n`);
+  // The within rows that read into a plain schema row's own declaration (one record:details section entry, inside
+  // RecordDetailsProps): the plain row renders their member, and the two render as ONE declaration.
+  function ksWithinOf(row) {
+    return row.within !== undefined || row.schema === undefined ? [] : SERVED_KEY_SET_DECLARATIONS.filter((w) => w.within !== undefined && w !== row
+      && w.path === row.path && w.declares === row.declares && SERVED_KEY_SET_DECLARATIONS.every((t) => t.type === undefined || t.declares !== w.declares));
+  }
   const ksTypeDeclares = new Set(SERVED_KEY_SET_DECLARATIONS.filter((d) => d.type !== undefined).map((d) => d.declares));
   // A chained declaration renders once (from its first row), and none of it when `except` is one of its rows (the
   // caller renders the whole declaration with that row's shape); a spread row declared beside a schema renders too.
@@ -5994,6 +6003,7 @@ export function selfTest({ tier = 'full' } = {}) {
       // from its schema row, and not at all when either row is the caller's own.
       && !(except !== null && except.declares === d.declares && except.path === d.path && except.call === d.call)
       && !(d.spread !== undefined && SERVED_KEY_SET_DECLARATIONS.some((o) => o.schema !== undefined && o.path === d.path && o.declares === d.declares))
+      && !(d.within !== undefined && SERVED_KEY_SET_DECLARATIONS.some((o) => ksWithinOf(o).includes(d)))
       && !(ksChainRows(d).length > 1 && ksChainRows(d)[0] !== d))
     .map((d) => ksSchemaSrc(d)).join('');
   const KS_SHAPE = `  name: z.string(),\n  label: z.string(),\n${FK_PAIR_MEMBER}\n  ...MetadataProtectionFields,\n  ...OverrideDeclarationFields,`;
@@ -6132,7 +6142,8 @@ export function selfTest({ tier = 'full' } = {}) {
     const parts = SERVED_KEY_SET_DECLARATIONS
       .filter((d) => (d.schema !== undefined || (d.spread !== undefined && d.path !== FK_PROT.path && d.path !== KS_OVR.path)) && d.path === path
         && !(d.within !== undefined && ksTypeDeclares.has(d.declares)) && !(ksChainRows(d).length > 1 && ksChainRows(d)[0] !== d)
-        && !(d.spread !== undefined && SERVED_KEY_SET_DECLARATIONS.some((o) => o.schema !== undefined && o.path === d.path && o.declares === d.declares)))
+        && !(d.spread !== undefined && SERVED_KEY_SET_DECLARATIONS.some((o) => o.schema !== undefined && o.path === d.path && o.declares === d.declares))
+        && !(d.within !== undefined && SERVED_KEY_SET_DECLARATIONS.some((o) => ksWithinOf(o).includes(d))))
       .map((d) => (ksChainRows(d).length > 1
         ? ksChained(ksChainRows(d), Object.fromEntries(ksChainRows(d).filter((r) => bumped.includes(r.schema)).map((r) => [r.schema, KS_BUMP])))
         : ksSchemaSrc(d, bumped.includes(d.schema) ? KS_BUMP : undefined)));
@@ -6205,7 +6216,7 @@ export function selfTest({ tier = 'full' } = {}) {
   const liveKs = new Map(SERVED_KEY_SET_DECLARATIONS.map((d) => [d, declaredKeySet(readFileSync(nodePath.join(ROOT, d.path), 'utf8'), d)]));
   // A row whose literal is empty by design (`record:approvals` accepts no key, and its pin holds exactly that) reads
   // an empty set, never null: its pin reds on the first key added, so an empty reading is the reading it holds.
-  const KS_EMPTY_BY_DESIGN = Object.freeze(['RecordApprovalsProps']);
+  const KS_EMPTY_BY_DESIGN = Object.freeze(['RecordApprovalsProps', 'emptyProps']);
   t(`⭐ LIVE: every declaration row reads on this tree (${liveKs.size}), non-empty but for the empty-by-design ones`,
     [...liveKs.entries()].every(([d, keys]) => Array.isArray(keys) && (keys.length > 0 || KS_EMPTY_BY_DESIGN.includes(d.schema))));
   const liveSpreadRows = new Map(SERVED_KEY_SET_DECLARATIONS.filter((d) => d.spread !== undefined).map((d) => [`...${d.spread}`, liveKs.get(d) ?? []]));
@@ -6369,7 +6380,7 @@ export function selfTest({ tier = 'full' } = {}) {
     'explain-verb-rows-value-set': /\[\.\.\.ExplainOperationSchema\.options\]\.sort\(\)\)\.toEqual\(Object\.keys\(VERB_ROWS\)/,
     'explain-verb-class-value-set': /\[\.\.\.ExplainOperationSchema\.options\]\.sort\(\)\)\.toEqual\(Object\.keys\(VERB_CLASS\)/,
     'explain-door-value-set': /\[\.\.\.ExplainOperationSchema\.options\]\.sort\(\)\)\.toEqual\(Object\.keys\(DOORS\)/,
-    'registry-inputs-key-set': /Object\.keys\(ComponentPropsMap\)/,
+    'registry-inputs-key-set': /const specBlocks = Object\.keys\(ComponentPropsMap\)\.sort\(\)[\s\S]*if \(reason\.startsWith\('RETIRED UPSTREAM'\)\)[\s\S]*if \(reason\.startsWith\('EMPTY SPEC SHAPE'\)\)/,
     'nav-doc-arm-key-set': /Object\.keys\(SpecDocNavItemSchema\.shape\)[\s\S]*expect\(specDiscriminator\(\)\)\.toEqual\(TRIAGED_NAV_TYPES\)|expect\(specDiscriminator\(\)\)\.toEqual\(TRIAGED_NAV_TYPES\)[\s\S]*Object\.keys\(SpecDocNavItemSchema\.shape\)/,
     'nav-target-key-set': /expect\(\[\.\.\.NAV_ENTRY_TYPES\]\.sort\(\)\)\.toEqual\(\[\.\.\.SPEC_TYPES\]\.sort\(\)\)[\s\S]*for \(const key of SPEC_BASE_KEYS\) \{[\s\S]*expect\(BASE_VALUES\)\.toHaveProperty\(key\)[\s\S]*SPEC_MEMBERS\.find\(\(m\) => m\.type === 'separator'\)!\.keys[\s\S]*expect\(Object\.keys\(retyped\)\.sort\(\)\)\.toEqual\(\[\.\.\.separatorKeys\]\.sort\(\)\)/,
     'translation-groups-key-set': /const GROUPS = Object\.keys\(TranslationDataSchema\.shape\)[\s\S]*expect\(Object\.keys\(ONE_ENTRY\)\.sort\(\)\)\.toEqual\(\[\.\.\.GROUPS\]\.sort\(\)\)/,
@@ -6400,13 +6411,13 @@ export function selfTest({ tier = 'full' } = {}) {
   'script-body-key-set': /HookBodySchema\.options\.map\(\(shape\) => \[shape\.shape\.language\.value, Object\.keys\(shape\.shape\)\.sort\(\)\]\)[\s\S]*expect\(\[\.\.\.BODY_KEYS_BY_LANGUAGE\.keys\(\)\]\.sort\(\)\)\.toEqual\(\[\.\.\.specKeys\.keys\(\)\]\.sort\(\)\)/,
   'end-message-key-set': /Object\.keys\(\(EndConfigSchema as unknown as \{ shape: Record<string, unknown> \}\)\.shape\)/,
   'end-output-variable-key-set': /Object\.keys\(\(EndConfigSchema as unknown as \{ shape: Record<string, unknown> \}\)\.shape\)/,
-  'approval-config-zh-key-set': /\['approval', ApprovalNodeConfigSchema\][\s\S]*jsonSchemaToFlowFields\(z\.toJSONSchema\(schema, \{ io: 'input' \}\)\)[\s\S]*expect\(leftEnglish\)\.toEqual\(\[\]\)/,
+  'approval-config-zh-key-set': /\['approval', ApprovalNodeConfigSchema\],\s*\['decision', DecisionConfigSchema\][\s\S]*jsonSchemaToFlowFields\(z\.toJSONSchema\(schema, \{ io: 'input' \}\)\)[\s\S]*expect\(leftEnglish\)\.toEqual\(\[\]\)/,
   'package-source-value-set': /expect\(sorted\(PACKAGE_SOURCES\)\)\.toEqual\(sorted\(InstalledPackageSourceSchema\.options\)\)/,
   'access-scope-value-set': /\.OBJECT_ACCESS_SCOPES\)\.toEqual\(ObjectAccessScopeSchema\.options\)/,
   'color-variant-swatch-value-set': /const specVariants: string\[\] = enumOptions\(WidgetColorVariantSchema\)[\s\S]*\.map\(\(c\) => c\.value\)\)\.toEqual\(specVariants\)/,
   'color-variant-accent-value-set': /const specVariants: string\[\] = enumOptions\(WidgetColorVariantSchema\)[\s\S]*expect\(Object\.keys\(VARIANT_TEXT_CLASSES\)\.sort\(\)\)\.toEqual\(\[\.\.\.specVariants\]\.sort\(\)\)/,
   'filter-operator-key-set': /Object\.keys\(\(FieldOperatorsSchema as unknown as \{ shape\?: Record<string, unknown> \}\)\.shape \?\? \{\}\)[\s\S]*'FieldOperatorsSchema accepts these but no builder operator can author them',\s*\)\.toEqual\(\[\]\)/,
-  'page-block-type-value-set': /const specNames: string\[\] = enumOptions\(PageComponentType\)[\s\S]*!\(t in \(BLOCK_TYPE_META as Record<string, unknown>\)\) && !\(t in PALETTE_EXCLUSIONS\)[\s\S]*expect\(undecided\)\.toEqual\(\[\]\)/,
+  'page-block-type-value-set': /const specNames: string\[\] = enumOptions\(PageComponentType\)[\s\S]*!\(t in \(BLOCK_TYPE_META as Record<string, unknown>\)\) && !\(t in PALETTE_EXCLUSIONS\)[\s\S]*expect\(undecided\)\.toEqual\(\[\]\)|listedShapeKeys\(\s*arrayElementSchema\(resolvePropsShape\(RecordDetailsProps\)\?\.sections\)/,
   'page-kind-value-set': /\[\.\.\.\(PageTypeSchema as unknown as \{ options: readonly string\[\] \}\)\.options\]/,
   'aggregation-function-value-set': /expect\(Object\.keys\(CARRIES_FIELD_UNIT\)\.sort\(\)\)\.toEqual\(\[\.\.\.AggregationFunction\.options\]\.sort\(\)\)/,
   'list-gantt-block-key-set': /const declared = Object\.keys\(SpecListViewSchema\.shape\.gantt\.unwrap\(\)\.shape\)[\s\S]*for \(const k of declared\) expect\(node\.gantt\?\.\[k\], k\)\.toBe\(`BLOCK_\$\{k\}`\)/,
@@ -6429,8 +6440,21 @@ export function selfTest({ tier = 'full' } = {}) {
     t(`⭐ LIVE: ${k}'s test still reads its schema from the spec, and every schema the pin holds reads a non-empty set`,
       spelling.test(ksPinText(k)) && PIN[k].schemas.every((n) => (KS_EMPTY_BY_DESIGN.includes(n) ? Array.isArray(liveKs.get(ksRow(n))) : liveSet(n).length > 0)));
   }
-  t('…and the one empty-by-design row is empty on this tree, an array and not a lost place',
+  t('…and each empty-by-design row is empty on this tree, an array and not a lost place',
     KS_EMPTY_BY_DESIGN.every((n) => JSON.stringify(liveKs.get(ksRow(n))) === '[]'));
+  // The registry-inputs parity partitions ComponentPropsMap's block list: the row reads it from the literal after the
+  // `=`, every quoted block type by its content, and the blocks the pin's ledger rows stand for are members of it.
+  const KS_MAP = liveSet('ComponentPropsMap');
+  t(`⭐ LIVE: ComponentPropsMap's row reads the block list (${KS_MAP.length}), quoted keys by their content, the ledgered blocks among them`,
+    KS_MAP.length > 40 && ['record:approvals', 'element:form', 'element:filter', 'app:launcher', 'element:divider'].every((b) => KS_MAP.includes(b))
+      && KS_MAP.every((b) => /^[a-z][\w-]*(?::[\w-]+)?$/.test(b)));
+  t('⭐ LIVE: one record:details section entry reads through its `within` step, and holds the key the inspector test requires',
+    liveSet('RecordDetailsProps.sections').includes('name') && !liveSet('RecordDetailsProps').includes('name') && liveSet('RecordDetailsProps').includes('sections'));
+  t('⭐ LIVE: the retired element:form row reads its tombstoned names (a key retired in place keeps its name)',
+    JSON.stringify(liveSet('ElementFormPropsSchema')) === JSON.stringify(['aria', 'fields', 'mode', 'object', 'onSubmit', 'submitLabel']));
+  t('CONTROL: the section entry and its host render as ONE declaration in a fixture, the entry\'s member inside the host',
+    (ksSiblings(ksRow('RecordDetailsProps').path).match(/const RecordDetailsProps\b/g) ?? []).length === 1
+      && /sections: strictObject\(\{ surface: 'inner' \}/.test(ksSchemaSrc(ksRow('RecordDetailsProps'))));
   // A spelling that is a bare schema name holds only that the test still MENTIONS the schema: a test that stopped
   // comparing the set whole would keep it green. Each spelling names an operation on the set (a call or a member read).
   const ksBareSpellings = (spellings) => Object.entries(spellings).filter(([, re]) => !/\\[(.]/.test(re.source)).map(([k]) => k);

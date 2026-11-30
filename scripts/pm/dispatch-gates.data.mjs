@@ -1573,14 +1573,14 @@ export const CHANGE_KIND_ROWS = [
     ],
   },
   {
-    kind: "changes the KEY SET of a spec props schema the console registry-inputs parity holds whole (the list view entry, ListViewPageProps, its own keys or the ListViewSchema shape it spreads, ElementRecordPickerPropsSchema or ElementTextInputPropsSchema: a key added, removed or renamed, read from the DIFF against the merge base)",
+    kind: "changes what the console registry-inputs parity holds whole of ComponentPropsMap (the map's own block list: a block added, removed or renamed; or the KEY SET of one of the 42 props schemas its blocks map to that the pin holds, the list view entry's spread ListViewSchema shape and the shared emptyProps literal included: a key added, removed or renamed), read from the DIFF against the merge base",
     matches: 'registry-inputs-key-set',
     gates: [
       {
         name: 'pnpm --dir ui exec vitest run apps/console/src/__tests__/registry-inputs-spec-parity.test.ts',
         ciJob: 'Test UI',
         ciRunner: 'pnpm --dir ui exec vitest run',
-        why: "for every block ComponentPropsMap registers with declared inputs, it holds the registered inputs to the top-level keys the block's spec props schema declares, so a key added to one of those schemas reds the block's case until the registry publishes an input for it. ⚠ Measured on three of those schemas (the list view, the record picker and the text input); the rest of ComponentPropsMap is not read by this row, and a key added there still derives nothing. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by publishing the key as an input in the block's registration, or by justifying it in the test's unpublished set",
+        why: "it partitions ComponentPropsMap's blocks into judged, propless and ledgered, so a block added to or removed from the map reds it until the gate accounts for it; for every block registered with declared inputs it holds the registered inputs to the top-level keys the block's spec props schema declares, so a key added there reds the block's case until the registry publishes an input for it; and it holds every block ledgered as retired upstream (element:filter, element:form) or as an empty spec shape (record:approvals and the emptyProps blocks) to no authorable key, so a live key added to one of those reds it until the block is judged. Measured: a block added to the map reds it, and so does one key added to each of the 42 schemas the pin holds (the element:form, record:approvals and emptyProps ones each on its own). Three blocks the map carries stay out, each measured green on its own probe: the inline ai:suggestion shape, element:image and element:metadata_viewer (all three are in the test's EXPECTED_WITHOUT_INPUTS, which no key reaches); the four retiredComponentProps blocks are a z.never with no key set. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by publishing the key as an input in the block's registration, or by justifying it in the test's unpublished set; for a block added to or removed from the map, by judging it or ledgering it with its reason",
       },
     ],
   },
@@ -1953,14 +1953,14 @@ export const CHANGE_KIND_ROWS = [
     ],
   },
   {
-    kind: "changes the KEY SET of ApprovalNodeConfigSchema as the flow node config panel's Chinese-label census holds it (a key added, removed or renamed, read from the DIFF against the merge base)",
+    kind: "changes the KEY SET of ApprovalNodeConfigSchema or DecisionConfigSchema as the flow node config panel's Chinese-label census holds them (a key added, removed or renamed, read from the DIFF against the merge base)",
     matches: 'approval-config-zh-key-set',
     gates: [
       {
         name: 'pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/inspectors/flow-node-config.zhPanel-34818.test.ts',
         ciJob: 'Test UI',
         ciRunner: 'pnpm --dir ui exec vitest run',
-        why: "it serves the approval node config's JSON Schema through the flow config panel in zh-CN and requires every served string to read Chinese, so a key added to the schema reds it until the panel carries the key's Chinese label. Measured: one key added to the schema reds it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by adding the key's zh-CN label to the flow node config panel's approval strings",
+        why: "it serves the approval and the decision node configs' JSON Schemas through the flow config panel in zh-CN and requires every served string to read Chinese, so a key added to either schema reds it until the panel carries the key's Chinese label. Measured: one key added to each schema reds it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by adding the key's zh-CN label to the flow node config panel's approval or decision strings",
       },
     ],
   },
@@ -2025,14 +2025,14 @@ export const CHANGE_KIND_ROWS = [
     ],
   },
   {
-    kind: "changes PageComponentType's VALUE SET as the page designer's block palette holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
+    kind: "changes PageComponentType's VALUE SET as the page designer's block palette holds it (a value added, removed or renamed), or the KEY SET of one record:details section entry (RecordDetailsProps.sections[], a key added, removed or renamed) as the block inspector's section editor holds it, read from the DIFF against the merge base",
     matches: 'page-block-type-value-set',
     gates: [
       {
         name: 'pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/previews/__tests__/block-config.test.ts',
         ciJob: 'Test UI',
         ciRunner: 'pnpm --dir ui exec vitest run',
-        why: "it requires every spec page block type to be offered in BLOCK_TYPE_META or excluded in PALETTE_EXCLUSIONS, so a block type added to the enum reds it until the palette decides it. Measured: one value added to the enum reds it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by offering the type in BLOCK_TYPE_META (it needs a renderer) or excluding it in PALETTE_EXCLUSIONS with the reason",
+        why: "it requires every spec page block type to be offered in BLOCK_TYPE_META or excluded in PALETTE_EXCLUSIONS, so a block type added to the enum reds it until the palette decides it; and it requires an item editor in the record:details inspector for every key one sections[] entry declares, bar its deferred nine, so a key added to the section entry reds it until the inspector authors it. Measured: one value added to the enum reds it, and one key added to the section entry does. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by offering the type in BLOCK_TYPE_META (it needs a renderer) or excluding it in PALETTE_EXCLUSIONS with the reason; for a section key, by adding its item editor (or deferring it in the test with the reason)",
       },
     ],
   },
@@ -2491,6 +2491,22 @@ export const SERVED_KEY_SET_DECLARATIONS = Object.freeze([
   Object.freeze({ schema: 'MarketplaceBusinessFunctionSchema', path: 'packages/spec/src/marketplace/taxonomy.zod.ts', declares: 'MarketplaceBusinessFunctionSchema', call: 'z.enum', argument: 0 }),
   Object.freeze({ schema: 'MarketplaceIndustrySchema', path: 'packages/spec/src/marketplace/taxonomy.zod.ts', declares: 'MarketplaceIndustrySchema', call: 'z.enum', argument: 0 }),
   Object.freeze({ schema: 'MarketplaceSolutionTypeSchema', path: 'packages/spec/src/marketplace/taxonomy.zod.ts', declares: 'MarketplaceSolutionTypeSchema', call: 'z.enum', argument: 0 }),
+  // The registry-inputs parity's own population: ComponentPropsMap's block list (the literal after the `=`, its keys
+  // quoted block types), the two blocks it ledgers as retired upstream or empty that a live key reds, and the one
+  // literal every emptyProps block shares (a key added there gives all nine an authoring surface at once).
+  Object.freeze({ schema: 'ComponentPropsMap', path: 'packages/spec/src/ui/component.zod.ts', declares: 'ComponentPropsMap', call: null, argument: 0 }),
+  Object.freeze({ schema: 'ElementFormPropsSchema', path: 'packages/spec/src/ui/component.zod.ts', declares: 'ElementFormPropsSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'emptyProps', path: 'packages/spec/src/ui/component.zod.ts', declares: 'emptyProps', call: 'strictObject', argument: 1 }),
+  // One record:details section entry: the inline strictObject in RecordDetailsProps's `sections` member.
+  Object.freeze({
+    schema: 'RecordDetailsProps.sections',
+    path: 'packages/spec/src/ui/component.zod.ts',
+    declares: 'RecordDetailsProps',
+    call: 'strictObject',
+    argument: 1,
+    within: Object.freeze([Object.freeze({ member: 'sections', call: 'strictObject', argument: 1 })]),
+  }),
+  Object.freeze({ schema: 'DecisionConfigSchema', path: 'packages/spec/src/automation/schemaless-node-config.zod.ts', declares: 'DecisionConfigSchema', call: 'strictObject', argument: 1 }),
 ]);
 
 /**
@@ -2532,7 +2548,7 @@ export const SERVED_KEY_SET_DECLARATIONS = Object.freeze([
  * arm's `z.literal(…)` moves no row here and derives nothing (a miss, documented, not a quiet green). NOT in this
  * table: the TOMBSTONE sets the unauthorable-columns test holds whole. A key retired in place keeps its name in the
  * literal and changes only its VALUE (a `retiredKey(…)` call), so no key set moves; deriving it needs a member-value
- * reader, which no row here has. The ui spec-parity battery and the whole-set pins over schemas no metadata type nests are outside
+ * reader, which no row here has; follow-up card #38757 carries that reader. The ui spec-parity battery and the whole-set pins over schemas no metadata type nests are outside
  * this class and are rowed under the next paragraph.
  *
  * The pins OUTSIDE that class, measured at e4a02bee: the non-metadata whole-set pins are read (each test's assertion
@@ -2586,7 +2602,7 @@ export const SERVED_KEY_SET_DECLARATIONS = Object.freeze([
  * import the spec and enumerate one of them run, with the probes in three batches and once on the clean tree (all
  * green clean, so every red is a probe's). 46 files went red. 19 were rowed already (each derived before this
  * measure, dropped with that reading; the registry-inputs parity among them, its schema list grown from three to the
- * 39 props schemas a probe reds it on). 24 more are rowed here, one pin each: the package source set, the zh approval
+ * 39 props schemas a probe reds it on, and to 43 after the one-schema probes below). 24 more are rowed here, one pin each: the package source set, the zh approval
  * panel, the record-scope matrix, the widget colour variant twice (the swatch field and the dataset widget accent),
  * the script-body census, the end node's message and output variable, the marketplace taxonomy labels, the filter
  * operator table, the page block config and the page kind channel, the metric widget's aggregation functions, the list
@@ -2597,9 +2613,19 @@ export const SERVED_KEY_SET_DECLARATIONS = Object.freeze([
  * in both, a collision a real edit seldom makes, not a whole set); `object-gantt-properties-bag-10859-b6` went red by
  * the same collision, by its failures, and was not re-probed one schema at a time; `zod-mirror-parity` pairs eight
  * spec-only keys dynamically over ComponentPropsMap, which no row here attributes to one schema. ⚠ Green there means
- * green FOR THE KEY PROBED. Four ComponentPropsMap members stay out of the registry-inputs pin: the image, metadata
- * viewer and form elements (green under the probe: the parity ledgers them as unjudged), and record approvals, whose
- * row reads the empty set its own arms test holds. The two parity files whose suite reads the spec's DECLARATION files
+ * green FOR THE KEY PROBED. ⚠ A red file was attributed to the schema whose probe reddened it, and what ELSE it holds
+ * whole was not read in that pass; a batch probe can also hide a red behind an earlier one in the same loop (the
+ * registry parity's ledger case stops at its first failing block). The L2 review of this measure read two files that
+ * hold a second set, and a one-schema probe each, on the merge base's spec, settled every member the registry parity
+ * holds: the zh panel's case also holds DecisionConfigSchema and the block inspector's section editor one
+ * record:details section entry (a `within` step into RecordDetailsProps), both red on a key added and both rowed on
+ * their pins; the registry parity also partitions ComponentPropsMap's block list (red on a block added: the map's own
+ * literal is rowed), and holds the blocks it ledgers as retired upstream or as an empty spec shape to no authorable
+ * key, so a live key added to element:form, to record:approvals or to the literal every emptyProps block shares reds
+ * it (each red on its own probe, each rowed on the pin). Three of the map's blocks stay out, each green on its own
+ * probe: the inline ai:suggestion shape, element:image and element:metadata_viewer, all three in the test's
+ * EXPECTED_WITHOUT_INPUTS (registered with no inputs list, so no key reaches a direction); the four blocks whose row
+ * is retiredComponentProps are a z.never with no key set to read. The two parity files whose suite reads the spec's DECLARATION files
  * (`page-nav-misc`, `report-chart-query`) stayed green under probes of the navigation area, app context selector,
  * global filter, dashboard widget, chart type and action param schemas on a dist built with declarations: they derive
  * their sets from the spec by construction. The two dogfood tests that hold the explain verbs are rowed from their
@@ -2658,6 +2684,7 @@ export const SERVED_KEY_SET_PINS = Object.freeze({
       'ActionIconPropsSchema', 'ObjectGridPropsSchema', 'ObjectMetricPropsSchema', 'ObjectKanbanPropsSchema',
       'ObjectCalendarPropsSchema', 'ObjectFormPropsSchema', 'ObjectMasterDetailFormPropsSchema',
       'ObjectMapPropsSchema', 'ObjectGanttPropsSchema', 'ObjectTreePropsSchema', 'ObjectTimelinePropsSchema',
+      'RecordApprovalsProps', 'ElementFormPropsSchema', 'emptyProps', 'ComponentPropsMap',
     ]),
     throughSpreads: true,
   }),
@@ -2692,13 +2719,13 @@ export const SERVED_KEY_SET_PINS = Object.freeze({
   'script-body-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['HookBodySchema', 'ExpressionBodySchema', 'ScriptBodySchema']), throughSpreads: true }),
   'end-message-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['EndConfigSchema']), throughSpreads: true }),
   'end-output-variable-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['EndConfigSchema']), throughSpreads: true }),
-  'approval-config-zh-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ApprovalNodeConfigSchema']), throughSpreads: true }),
+  'approval-config-zh-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ApprovalNodeConfigSchema', 'DecisionConfigSchema']), throughSpreads: true }),
   'package-source-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['InstalledPackageSourceSchema']), throughSpreads: true }),
   'access-scope-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ObjectAccessScopeSchema']), throughSpreads: true }),
   'color-variant-swatch-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['WidgetColorVariantSchema']), throughSpreads: true }),
   'color-variant-accent-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['WidgetColorVariantSchema']), throughSpreads: true }),
   'filter-operator-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['FieldOperatorsSchema']), throughSpreads: true }),
-  'page-block-type-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['PageComponentType']), throughSpreads: true }),
+  'page-block-type-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['PageComponentType', 'RecordDetailsProps.sections']), throughSpreads: true }),
   'page-kind-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['PageTypeSchema']), throughSpreads: true }),
   'aggregation-function-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['AggregationFunction']), throughSpreads: true }),
   'list-gantt-block-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['GanttConfigSchema']), throughSpreads: true }),
