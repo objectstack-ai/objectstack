@@ -102,6 +102,17 @@ const layRow = (engine: ObjectQL, type: string, name: string, packageId: string 
     ...(type === 'email_template' && metadata.locale !== 'en-US' ? { bundle_member: metadata.locale } : {}),
     metadata: JSON.stringify({ name, ...metadata }),
 }, { context: { isSystem: true } } as any);
+// One `sys_metadata_history` version of the name, attributed to `packageId`'s slot, as a save into that package
+// records it: the next environment-wide `event_seq`, as the history writer numbers it.
+const layHistory = async (engine: ObjectQL, name: string, packageId: string, version: number, metadata: Record<string, unknown>) => {
+    const seqs = ((await engine.find('sys_metadata_history', { context: { isSystem: true } } satisfies EngineQueryOptions)) as any[])
+        .map((row) => Number(row.event_seq) || 0);
+    return engine.insert('sys_metadata_history', {
+        id: `hist_${name}_${version}`, event_seq: Math.max(0, ...seqs) + 1, type: 'email_template', name, version, package_id: packageId,
+        operation_type: 'update', metadata: JSON.stringify({ name, ...metadata }), checksum: `seeded_${name}_${version}`,
+        recorded_at: new Date().toISOString(), source: 'database-loader',
+    }, { context: { isSystem: true } } as any);
+};
 const layPair = async (engine: ObjectQL, name: string, base: string, dependent: string) => {
     await layRow(engine, 'email_template', name, base, template('en-US', 'base en'));
     await layRow(engine, 'email_template', name, dependent, template('en-US', 'addon en'));
@@ -274,16 +285,21 @@ describe('[#34681] the bare write doors follow the row-held base the bare read s
                 const name = `ro_destroy_${label}`;
                 await layPair(b.engine, name, A, D);
                 await layRow(b.engine, 'email_template', name, A, template('en-US', 'base drafted'), 'draft');
+                // A real version of the base's slot to restore, so the rollback is judged as a restore into the base.
+                await layHistory(b.engine, name, A, 1, template('en-US', 'base v1'));
                 const at = packageId === undefined ? {} : { packageId };
                 const discard = await settle(b.protocol.deleteMetaItem({ type: 'email_template', name, state: 'draft', ...at }));
                 const rollback = await settle(b.protocol.rollbackMetaItem({ type: 'email_template', name, toVersion: 1, ...at }));
+                const rolledRows = await rowsOf(b.engine, name);
                 const remove = await settle(b.protocol.deleteMetaItem({ type: 'email_template', name, ...at }));
-                seen[label] = { discard: outcome(discard), rollback: outcome(rollback), remove: outcome(remove), rows: await rowsOf(b.engine, name) };
+                seen[label] = { discard: outcome(discard), rollback: outcome(rollback), rolledRows, remove: outcome(remove), rows: await rowsOf(b.engine, name) };
                 if (label === 'bare') {
                     for (const answer of [discard, rollback, remove]) expect(answer.code, JSON.stringify(answer)).not.toBe('RESOURCE_CONFLICT');
                 }
             }
             expect(seen.bare, JSON.stringify(seen)).toEqual(seen.named);
+            // The rollback restored the seeded version into the base's row, the dependent's row untouched.
+            expect(seen.bare, JSON.stringify(seen)).toMatchObject({ rollback: ['resolved', true], rolledRows: [`active:${D}:addon en`, `active:${A}:base v1`] });
         });
 
         const versionedPair = async (name: string) => {
