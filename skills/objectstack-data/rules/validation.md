@@ -247,7 +247,7 @@ const taxIdCheck = defineHook({
 });
 ```
 
-## Messages — Record Values in `{{ }}` Holes
+## Messages — Record Values in Holes
 
 `message` is a `{{ }}` template: a hole names one of the object's own fields,
 one segment deep, under `record` (the record the rule judged) or `previous`
