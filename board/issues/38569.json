@@ -2,8 +2,8 @@
   "number": 38569,
   "kind": "issue",
   "title": "pm-dispatch(triage): lane seats do the mechanical triage of their own area themselves (unlock every round, first touch of cards they file), and triage reviews afterwards",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,20 +13,23 @@
   "labels": [
     "area:fleet",
     "domain:skills",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
-    "zhuangjianguo"
+    "os-warren"
   ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-11-29T10:35:58Z",
-  "updated_at": "2026-11-29T13:45:02Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-11-30T01:12:50Z",
+  "closed_at": "2026-11-30T01:10:36Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38569",
   "body": "triage#1 · zhuangjianguo · session_01QsR2jRH2X4frz9bBiZHNk4\n\nFiling gate: ③ the maintainer's direct task. Source: maintainer. The triage seat proposed the change in its session (below); the maintainer answered, verbatim: 「立卡改技能，现在就派发」.\n\n## 维护者速读\n- 问题：车道席现在要等分诊（每小时一轮）才能解锁被挡的卡、给自己立的卡补首触，今天 area:ai 有卡因此多等了一小时到数天。\n- 做什么：解锁和本车道自立卡的首触改由车道席自己做，分诊事后复核；跨车道路由、cloud、查重并卡、决策箱和定级复核仍归分诊。\n- 出错会怎样：车道给自己定级偏高或偏低，在分诊下一轮复核前有效；不碰 `domain:*`、p0 和人工地板。\n- 要你做什么：规则 PR 由你合并（技能常设规则须维护者明言长期有效或亲自合并）。\n\n## Business reason\n\nLane seats wait on the hourly triage fire for two steps that need no independent judgement. Measured on 2026-11-29 in `area:ai`:\n- #31889 and #31865 waited about an hour after their blocker #32644 closed, because that triage round re-checked new cards only, not every `pm:blocked` card.\n- #31450 and #33752 sat claimable-looking for days (`pm:queue` + `area:ai` + `priority:*`) with no `Triage:`-first record, so `card-pick.mjs` listed them as `no triage audit` and no seat could claim them.\n- Seat 5 already unlocked #38556 itself at 10:16Z the same morning; the references allow that only as an idle chore.\n\nWho benefits: every lane seat (no idle wait on unlocks or audits) and the triage seat (shorter rounds spent on cross-lane work and grade review). Without it, claimable work keeps waiting up to an hour per hop, and a missed audit stalls a card until someone notices.\n\n## The proposal the maintainer approved (triage seat's words, translated)\n\n- To lane seats: (1) **unlock**: when a blocker closes, move the waiting card back to `pm:queue`; (2) **first touch** of a card the lane seat filed itself that stays in its own area: fill area, type, grade, size and the audit record. Triage reviews in its next round; until then the lane's grade stands.\n- Stays with triage: cross-lane routing (above all whole-card hand-off of cloud cards), cross-lane dedupe and folding, sending to the decision box, and grade review.\n\n## What the references say today (origin/main d08d2ae9)\n\n- `triage-duties.md` 「车道席自分诊」: a lane may first-touch p1/p2 **only** when the card blocks its own in-flight work, with evidence, and asks triage to review; ⛔ no `domain:*`, no p0, no human floor.\n- `triage-duties.md` already says triage reads each round the self-triage records posted since the last one and confirms or re-grades each.\n- `execution-duties.md` 〈空闲杂务〉 ①: `Blocked-by:` all closed ⇒ re-verify and return to queue, but only as an idle chore; ⑥-row: a missing audit is a knock `Request: triage · #n · first-touch audit`.\n- `check-half-states.mjs` H74 already reads a `Triage:`-first record under a lane signature as an audit (battery row \"H74 control: the same `Triage:` opening under a LANE signature still reads (a self-triage record)\"), so no tool change should be needed for item 2; confirm it.\n\n## Do\n\n1. **Unlock, every round** (`execution-duties.md`, `state-machine.md` unlock line): a lane seat, at each patrol and before each claim, returns its own area's `pm:blocked` cards whose every line-leading `Blocked-by:` target is closed or merged to `pm:queue` in one `label-write` (replace), after reading the card's \"why it waits\" and the latest transition comment, as `state-machine.md` already requires. Move it out of the idle-chore list. Triage keeps its full unlock scan as the backstop.\n2. **First touch of the lane's own cards** (`triage-duties.md`, `filing-gate.md`, `area-lease.md` filing row): a card a lane seat files that stays in that seat's area is first-touched by that seat in the filing round: area, type, grade by `filing-gate.md`, size, and the English `Triage:`-first audit comment under the lane signature, ending with a line `Review: triage` (or the spelling the writer picks, stated once). Widen the existing 「车道席自分诊」 exception to cover this; keep its limits: ⛔ no `domain:*` change, no p0, no human-floor item, no cloud card, no decision-box card, no fold or close.\n3. **Missing audit on an already-graded own-area card**: when `card-pick.mjs` lists an own-area card as `no triage audit` and it already carries area, type and a grade, the lane seat writes the audit record itself instead of knocking (the grade is not changed, a person-set grade never is). A card missing a grade still knocks triage.\n4. **Triage's side** (`triage-duties.md`, `lanes/triage.md`): triage reviews each lane first-touch record in its next round, confirms or re-grades with a reason, and does the cross-lane checks (routing, cloud, dedupe/fold, decision box). State once where triage's review is recorded, so the review is machine-countable.\n5. Point the skills/spec/ui lane charters at the widened exception if they quote the old narrow one (#27326 did this for the previous wording).\n6. PR body quotes the maintainer's words above verbatim; card numbers and dates stay out of the reference text (`filing-gate.md`).\n\n## Acceptance\n\n- Each rule is stated once; the skills gates and governed-prose checks are green.\n- If item 3 or the `Review:` line needs a reader change, `check-half-states.mjs --self-test` gains red-before/green-after rows and an unsigned look-alike control.\n- The maintainer merges the rule PR.\n\n## Reader\n\n`domain:skills` (`.claude/skills/pm-dispatch/references/**`), the seat the maintainer dispatches it to.\n\nDedupe: `repo:objectstack-ai/objectstack is:issue self-triage` — 1016 hits; the related ones are #27061 (closed, the current narrow exception), #27326 (closed, charter pointers), #38395 (closed, the `Path:`-led audit reader). No open card changes this rule.\n\nGrade: area:fleet · Task · p2 · reach: every lane seat's claim step (measured 2026-11-29 on #31889, #31865, #31450, #33752) · evidence measured · size M (several references in one skill, possibly one reader pin)"

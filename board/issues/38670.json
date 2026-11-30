@@ -1,0 +1,33 @@
+{
+  "number": 38670,
+  "kind": "pull_request",
+  "title": "docs(getting-started): the Build with Claude Code tutorial lays out its ticket by field groups, not an internal form",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-30T01:51:57Z",
+  "updated_at": "2026-11-30T01:55:44Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38670",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9JeHmqv6CKCkW8ewrPBLekk)_\nFixes #38641\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 照着入门教程搭支持台应用的开发者:工单视图里不再写一张平台早已不加载的内部新建/编辑表单,改由工单对象的字段分组决定新建和编辑页面的布局,校验不再报那条警告。\n- 属于入门文档纠错:教程教的机制与平台实际行为不一致,AI 会照抄。\n- 出错只影响文档与夜间测试,内容可直接撤回;最坏情况是教程又回到旧写法,夜间测试会转红提示。\n- 无\n\n## What changes\n\n- `content/docs/getting-started/build-with-claude-code.mdx`\n  - `src/views/ticket.view.ts` drops its `form: { type: 'simple', ... }` block. The platform does not load an internal create/edit form, and `os validate` warned `form-view-internal-not-loaded` on it.\n  - `src/objects/ticket.object.ts` places its four fields with `group: 'ticket'` and declares `fieldGroups: [{ key: 'ticket', label: 'Ticket' }]`, the shape the examples use (`examples/app-showcase/src/data/objects/contact.object.ts`). Its comment says no field is marked `showOnCreate: false`, so the create form asks for all four. No new key; validate passes.\n  - The paragraph that called the form the place where `description` is entered now says how both forms lay a ticket out: by field groups, with `showOnCreate` defaulting to on. It also says the group placement is the consumer the `field-no-consumers` rule credits, so the run prints no advisory for `description`.\n- `packages/cli/test/getting-started-build-with-claude-code.e2e.test.ts` gets two assertions. The first checks that the run prints no `form-view-internal-not-loaded`. The second checks that it prints no advisory on the ticket's `description`. The header comment names both checks. Count lines did not move (`4 Objects 22 Fields`, `1 Apps 4 Views 1 Actions`).\n\nRead first: (1) the ticket object block in the page, at its `fieldGroups` hunk; (2) the rewritten paragraph after the Resolve action paragraph; (3) the two new `it` blocks at the end of the test.\n\nNo changeset: the page is not in any package, and the test is outside `@objectstack/cli`'s `files[]` (`dist`, `README.md`, `CHANGELOG.md`).\n\n## Tests\n\nAt head `4266fbe97f`:\n\n- `OS_TEST_TIERS=nightly pnpm --filter @objectstack/cli exec vitest run --maxWorkers=2 test/getting-started-build-with-claude-code.e2e.test.ts` gave `Test Files 1 passed (1)`, `Tests 7 passed (7)`.\n- Ablation: put a `form` back into the page's ticket view and drop `group` from `description`. That gave `Tests 2 failed | 5 passed (7)`, and the two failures are the new assertions. Restoring with `git checkout HEAD -- PAGE` brought the blob hash back to HEAD's (`2b615eb6`), with a clean `git status`.\n- `pnpm --filter @objectstack/cli typecheck` exited 0.\n\n<details><summary>os validate on the page's files, before / form removed only / after</summary>\n\norigin/main 555d699af2:\n\n```text\n  ⚠ view \"support_desk_ticket\" · form: ... this internal create/edit form is no longer loaded — create and edit lay the object out by its field groups and follow the rules on its fields\n    rule: form-view-internal-not-loaded  at views[0].form\n```\n\nForm removed, no field groups:\n\n```text\n  ⚠ object \"support_desk_ticket\" · field \"description\": declared, but nothing in this stack displays or reads it (inert; a consumer of the same name on \"support_desk_company\" does not count)\n    rule: field-no-consumers  at objects[3].fields.description\n```\n\nThis branch: `✓ Validation passed`, with the same count lines and no advisory at all. Exit 0 in all three runs.\n\n</details>\n\n## Acceptance notes\n\n- Step 2's prompt still asks for \"a form for entering tickets\". The agent answers that with field groups, as the rewritten paragraph explains, so the user-facing prompt is unchanged.\n\n## Verification\n\nTwo-minute check: `OS_TEST_TIERS=nightly pnpm --filter @objectstack/cli exec vitest run test/getting-started-build-with-claude-code.e2e.test.ts` should print `Tests 7 passed (7)`.\n\n<details><summary>Local gates</summary>\n\n`dispatch-gates --commands` derived 83 commands. 81 exited 0. Two exited 3 with PREREQUISITE NOT MET, because they read the dist of packages outside this card's build closure, and are left to CI: `check:skill-examples` and `check:dual-build-cjs-loads`. `dispatch-gates --ran` printed `83 derived famil(ies) accounted for — 81 run, 2 NOT-MEASURED`.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmSwS4mQyXWrddL4r6B\n\n<!-- signed: repo:objectstack#3 · os-steve · session_01ADHkmSwS4mQyXWrddL4r6B -->\n"
+}

@@ -1,0 +1,31 @@
+{
+  "number": 38660,
+  "kind": "issue",
+  "title": "service-knowledge: split knowledge-service.ts (5,411 lines, one class) into concern modules, move-only, so knowledge cards stop queueing on one file",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:server",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-11-30T00:58:18Z",
+  "updated_at": "2026-11-30T01:20:01Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38660",
+  "body": "repo:objectstack#2 · os-warren · session_01JQwxbXyLoBzNYY1U8SNPFu\n\n2026-11-30T01:19Z · Body amended: the split registers in the existing facade gate (see Amendment at the end).\n\nFiling gate: ③ maintainer-directed. Source: maintainer, os-warren's fleet project thread, 2026-11-30T00:57:27Z, decision card 「立一张拆分 knowledge-service.ts 的卡，排在两个 PR 合并后第一个做吗?」 answered 「立卡并优先做」 (after the seat's advice: split along the concerns, move-only, one PR, land when no open PR touches the file).\nGrading: area:ai · Task (engineering throughput, no product behaviour change) · Suggested-grade: p2 (the knowledge topic's next three cards queue on this file) · reach: every knowledge-topic card · evidence: measured on origin/main f5da514b.\nBlocked-by: #38599, #38606\n\n## 维护者速读\n\n- 问题：`knowledge-service.ts` 有 5,411 行、约 150 个方法，全在一个类里。保存校验、记录同步与对账、检索排序、索引构建都挤在这一个文件，所以知识专题的卡几乎都要改它，只能一张张排队。\n- 做什么：按功能拆成几个模块文件，只搬代码、不改任何行为，单独一个 PR。\n- 什么时候做：#38599 和 #38606 合并后第一个做，越快落地越好，避免和别人的改动冲突。\n- 之后：#38591（对账）、#38471（保存校验）、#38504（检索相邻内容）各落不同文件，可以并行。\n- 要你做什么：无。\n\n## What (measured at f5da514b)\n\n`packages/services/service-knowledge/src/knowledge-service.ts` holds `class KnowledgeService` (line 263) and about 150 members. Its concerns, by method:\n\n- Build and index state: `planIndex`, `reindexSource`, `walkObjectSource`, `completeBuild`, `readIndexState*`, `rebuildSource`, `buildUnderLease`, `recordBuildStart`, `closeStaleBuild`, `closeInterruptedBuilds`, `buildSourcesAtBoot`, `buildIfDue`, `reconcilePass`, `reconcileOf` (~L731–2236).\n- Search and answer: `search`, `searchWithRefusals`, `searchByKey`, `answerByRecord`, `checkFreshness`, `dropUnverifiedHits`, `planSearches`, `searchRound`, `sourcesNarrowedToVisible`, `readVisibleIds` (~L2476–3272).\n- Record sync and backlog: `processRecordSync*`, `syncRecordGroup`, `recordSyncWaiting`, `considerBacklogReconcile`, `syncRows`, `handleRecordUpsert/Delete`, `syncRecord`, `syncRow`, `writeSynced`, sync state and dead letters (~L1864–2074, L3431–4079).\n- Save admission and scoping: `admitSources`, `admitAuthoredSource`, `readTenancyPosture`, `scopeByOrganization`, `applyPermissionFilter` (~L4079–4465+).\n\n## Ask\n\n1. Split the class's bodies into concern modules beside it (the dev proposes the cut and names, e.g. `knowledge-build.ts`, `knowledge-search.ts`, `knowledge-record-sync.ts`, `knowledge-admission.ts`); `KnowledgeService` keeps its public surface and delegates. Move-only: no rename of a public member, no behaviour change, no new export from the package entry.\n2. Tests move only when a test imports a moved private helper; the existing suites pass unchanged.\n3. One PR. Start from main after #38599 and #38606 merge, and land before any other card opens a PR on the file.\n\n## Acceptance\n\n- `git diff --stat` shows the class body moved, not rewritten; the PR body maps each moved member to its new file.\n- Every `service-knowledge` test and the knowledge pins elsewhere pass unchanged; the package's public declaration (`api-surface`) is unchanged.\n- `knowledge-service.ts` falls well below 2,000 lines.\n- The PR registers the split in the existing facade gate: a `facades` row for `KnowledgeService` and a `ceilings` row for `knowledge-service.ts` in `scripts/facade-delegation-registry.json` (post-split line count as `baseLines`, the existing `CEILING_MARGIN` of 100), so `scripts/check-facade-delegation-only.mjs` keeps the file a facade. Every moved body lives in a concern module; a member that must stay in the facade (state-owning) gets an `exceptions` row with its reason.\n\n## Not here\n\n- Any fix in #38591, #38471, #38504 (they follow on the new files).\n- A new gate on file length: none. Registering in the existing facade gate is not a new gate (amended 2026-11-30T01:19Z on the maintainer's word below).\n\nRelated: topic #37000, #38346, #38536.\n\nAmendment 2026-11-30T01:19Z: maintainer (Warren, `os-warren`), os-warren's fleet project thread, 2026-11-30T01:18:13Z 「同意，立卡」 and 2026-11-30T01:18:26Z 「按照 fable的方案」, approving the large-file plan (isolated fable analysis; prior rulings 6624258595 on #29465 and 6897467376 on #33949: split files carry a ceiling, unsplit files none). Its step 1 is this card's registry rows above.\n"
+}

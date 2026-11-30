@@ -23,11 +23,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-11-29T09:35:14Z",
-  "updated_at": "2026-11-29T14:12:36Z",
+  "updated_at": "2026-11-29T21:08:35Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 5,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38558",
   "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5mzSTSPADAvwapnhxr\n\nFiling gate: ② fleet (found while fixing #38506, PR #38553; the area's acceptance note on #38506 records the reading). Not dispatched: the seat's ux area is winding down (maintainer 2026-11-29 「ux 专区也不再接新卡」); whoever picks it up judges whether the footer misleads.\nGrading: area:ux · Bug · p3 · reach: every kanban board grouped by a data lane (including the shipped lookup-field lane).\n\n## 维护者速读\n\n- 现象：按数据分道的看板，页脚只数交给看板的那一页（「25 条」加「只显示前 25 条」），而每一道的计数数的是整个查询（例如 70）。两处数字对不上。\n- 要你做的：无。是否算误导、要不要改页脚，由接卡的人判断。\n\n## Fact\n\n- On a kanban grouped by data lanes, the footer counts the page handed to the board (\"25 条\" plus \"只显示前 25 条\"), while each lane's count is over the whole query (e.g. 70). The lane sums equal the view's full record count (pinned by #38506's test); the footer does not.\n- Not caused by #38506; it predates it.\n\n## Acceptance\n\n- Decide whether the footer should state the full count (or say it counts the loaded page), then make footer and lanes read consistently; a test pins it.\n\nDedupe: `kanban footer count lanes` 0 open."

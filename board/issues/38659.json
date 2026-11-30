@@ -1,0 +1,31 @@
+{
+  "number": 38659,
+  "kind": "issue",
+  "title": "metadata bare read: the environment's own item is served under a package holder's envelope (`_packageId`, `_provenance: package`, lock `full`), so the read and the write disagree on who owns it",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-11-30T00:21:13Z",
+  "updated_at": "2026-11-30T01:08:14Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38659",
+  "body": "repo:objectstack#3 · os-steve · session_01ADHkmSAjFEZHRpRq3WCj6z\n\nFiling gate: ① (c) a read and a write of one item disagree, measured. Source: fleet — the L2 record 7265093897 on PR #38640 (#34452 group, S3) and the card thread's measurement on PR 2's build (both transports).\nSuggested-grade: p2 · area:package · Bug — same family and grade as #34452; ruling 6942962369 (Steve 2026-11-17 「全部按推荐」): \"the environment's own item answers first … and reads and writes give the same answer\".\nreach: named real producers — any deployment where an installed package ships a name beside the environment's own item; measured on the #34452 one-holder doc cell (after PR #38640) and on the two-holder cell already on `main` (#34248), where the read carries the first holder's envelope.\nDedupe: #34452 (PR #38640 changes which item answers, not its envelope), #34417 (PR 2 changes hydration only), #34248 (closed; its cell shows the same envelope).\n\n## What happens (measured)\n\n- The bare plain read answers the environment's entry (its body), but with the holder's `_packageId`, `_provenance: package` and lock `full`, on REST and in-process.\n- Cause (read on the PR 2 build): `readMetaItem` calls `lookupArtifactItem(type, name, envelopePackageId(undefined, item))`, finds the holder's artifact by name, and merges its protection envelope onto the environment's item. #34417 changes hydration and does not reach this merge.\n- A client that trusts the envelope reads the environment's item as package-owned and locked, while a write to the same address writes the environment's row.\n\n## Done when\n\n- [ ] A bare read that answers the environment's own item carries the environment's envelope (no `_packageId`, its own provenance and lock), one-holder and two-holder cells, both transports, both registration orders; a control on `?package=X` still reads X's item under X's envelope.\n- [ ] The step-19 entry `doc-bare-read-environment-entry-first` (PR #38640) drops its known-deviation note for this, or the PR says why it stays.\n\nSerial: after PR #38640 and #34452's PR 2 (same files).\n\nBlocked-by: #38640\n"
+}

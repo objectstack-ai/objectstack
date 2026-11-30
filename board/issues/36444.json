@@ -2,8 +2,8 @@
   "number": 36444,
   "kind": "issue",
   "title": "设置里新增「对外表单」：列出全部对外表单，能开关、复制地址、改字段和标题、新建（现在只能写在应用定义里）",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -21,9 +21,13 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-11-22T12:14:44Z",
-  "updated_at": "2026-11-26T12:38:45Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-11-30T01:09:25Z",
+  "closed_at": "2026-11-30T01:09:25Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
   "comments": 16,
   "locked": false,

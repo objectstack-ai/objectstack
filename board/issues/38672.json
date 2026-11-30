@@ -1,0 +1,33 @@
+{
+  "number": 38672,
+  "kind": "pull_request",
+  "title": "fix(scenarios): the gallery export merges the card's seed rows into the blank scaffold's data list",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-30T02:15:02Z",
+  "updated_at": "2026-11-30T02:18:12Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38672",
+  "body": "Fixes #38647\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:用默认空白模板搭建、保留了模板自带示例文章的应用,现在可以导出到应用画廊,导出包里同时带模板的示例文章和场景卡的示例数据;此前这类导出一律被拒。\n- 为什么做:属于“场景应用导出为可试用模板包”这条线,解决评测流水线从默认模板起步的应用进不了画廊的问题。\n- 出错会怎样:只影响画廊导出这一内部评测工具,出错时导出被拒并写明原因,不会写出半成品;改动可直接撤回。\n- 要你做什么:裁定测试读取模板文件所需的两行登记(见下方 Acceptance notes),在此之前一项仓库门禁为红。\n\n## What changes\n\nRoute: **merge into the existing array.** The `blank` template keeps declaring `data: [articles]`; the template and the getting-started page are untouched.\n\n`withSampleData` (`packages/qa/scenarios/src/export/trial-package.ts`) used to refuse any `defineStack({ … })` literal that declared `data`. Now, when that `data:` is an array literal, it keeps the list and spreads the card's rows in after its last item:\n\n- `data: [articles]` becomes `data: [articles, ...gallerySampleData]`\n- `data: []` becomes `data: [...gallerySampleData]`\n- a multi-line list keeps its layout and trailing comma: `faqs,` becomes `faqs, ...gallerySampleData,`\n\nThe import line is added as before. A literal with no `data:` still gets `data: gallerySampleData,` as its first property.\n\nThe refusal stays for the shapes the exporter cannot read safely, each with its reason:\n\n- a spread in the literal (existing pin, unchanged)\n- a default export that is not `defineStack` with an object literal (two existing pins, unchanged)\n- a binding already named `gallerySampleData` (existing pin, unchanged)\n- a `data:` that is not an array literal, such as a shorthand `data` or a binding. The shorthand pin is kept and its message is now more precise.\n- `data` declared twice (new pin)\n\nWhat the pins now expect, and why:\n\n- The `data: []` case of the refusal table used to expect a refusal. An empty list is now a list the exporter can read, so that case moved to the new merge table, which expects `[...gallerySampleData]`.\n- The refusal table's first row is now `data: seeds`, a binding, which is the non-literal shape the old row stood for.\n- The export-level refusal pin now writes `data: seeds` and pins the new full refusal text.\n\n## Tests\n\n- New merge table (3 cases): empty list, a list of seeds, and a multi-line list with a trailing comma. Each case is checked byte for byte against the expected edit.\n- New pin on a fresh `blank` scaffold. The test reads `packages/create-objectstack/src/templates/blank/objectstack.config.ts` from the tree and runs `trialPackageSource` on it. It checks that the result has exactly one `data`, equal to `[articles, ...gallerySampleData]`, that the imports gained the sample-data import, that `installModes` is `['unmanaged']`, and that `src/sample-data.json` holds the card's rows.\n- New export-level pin: the crm run's project gets the template config, `exportGallery` refuses nothing, and the exported config lists both sources.\n\n<details><summary>Package test + typecheck at dbd6328bef</summary>\n\n```\npnpm --filter @objectstack/scenarios build && pnpm --filter @objectstack/scenarios test && pnpm --filter @objectstack/scenarios typecheck\n Test Files  45 passed (45)\n      Tests  1430 passed (1430)\ntsc --noEmit (clean)\nos-verify-lock: VERDICT command-exit 0\n```\n</details>\n\n<details><summary>Ablation (scripts/ablation-replace.mjs)</summary>\n\nThe mutation changed `if (existing && !list) {` to `if (existing) {`, which brings back the old refusal of every `data:`.\n\n- Anchor hits: 1 before, 0 after. Blob `2454d1c63a07` became `9c86f7e97dae`.\n- `exporter.test.ts`: 5 failed, 69 passed. The 3 merge cases, the fresh-scaffold pin and the export-level scaffold pin went red.\n- After the restore the blob matched HEAD `2454d1c63a07` and `git diff HEAD` was empty.\n- The suite imports `src/` directly, so no dist leg was needed.\n</details>\n\n## Acceptance notes\n\n- **Named gap: `check:cross-package-test-inputs` is red on this head.** The pin reads the template file from the tree, as the dispatch asked. That makes `@objectstack/scenarios` read a path outside its own package, and the gate requires that path to be declared in two places:\n  - `scripts/cross-package-test-inputs.mjs`: one glob in the `@objectstack/scenarios` entry\n  - `turbo.json`: one `$TURBO_ROOT$/…` input on `@objectstack/scenarios#test`\n\n  Both files are outside this card's file surface, so they are not edited here. Two ways to close it:\n  - widen the surface to those two files (two lines, what the gate itself prescribes), or\n  - switch the pin to an inline copy of the template's `data:` shape, which gives up \"read from the tree\".\n- Template mode's gallery run (`templateSampleData`, `orchestrate.ts`) sends the card's rows **as** the manifest's `data[]`, replacing what the build declares. The exported package carries both the scaffold's `articles` and the card's rows. So the template-mode run does not install the scaffold's rows through the seed copy. The build's own boot does load them, since each boot inserts `data: [articles]`. They are a different object (the template's `blank_article`), so the two sources cannot collide on a row. Noted only, not filed.\n- The export README line \"Sample data: the card's N seed rows in M objects\" still counts the card's rows only. It is still true; it just does not mention the scaffold's rows.\n\n## Verification\n\nFiles to read first:\n1. `packages/qa/scenarios/src/export/trial-package.ts`: the `withSampleData` hunk (the `list` / `last` insertion point).\n2. `packages/qa/scenarios/test/export/exporter.test.ts`: the fresh `blank` scaffold pin.\n\nTwo-minute check: `pnpm --filter @objectstack/scenarios exec vitest run --maxWorkers=2 test/export/exporter.test.ts` should end with `Tests  74 passed (74)`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmQJUGAAa5rz9Yi2DvW\n"
+}

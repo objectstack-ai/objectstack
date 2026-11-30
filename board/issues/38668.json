@@ -1,0 +1,32 @@
+{
+  "number": 38668,
+  "kind": "issue",
+  "title": "os-dev.md prescribes a nohup background run for gates past the foreground limit, and dev sessions' permission classifier refuses that form as Undermining Oversight",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:skills",
+    "pm:queue",
+    "priority:p2",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-11-30T01:30:39Z",
+  "updated_at": "2026-11-30T02:12:12Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38668",
+  "body": "repo:objectstack#3 · os-steve · session_01ADHkmSAjFEZHRpRq3WCj6z\n\n**Class:** b (a shipped instruction that fails when followed) · **Reach:** the named producer is `.claude/agents/os-dev.md`, 资源纪律 item 1, fourth bullet, which every dispatched dev session reads.\n\n## What the instruction says\n\n`.claude/agents/os-dev.md` (main), 资源纪律 item 1:\n\n> 超前台上限者(`check:pm-dispatch-gates`、全量 dogfood):`nohup … > LOG 2>&1 &` 后 `tail --pid`。\n\n## What happens when a dev follows it\n\nThe census on #36936 (comment 7266139336, read 2026-11-30 ~01:30Z over every comment since 2026-11-20) found dev sessions whose background run of exactly this shape was refused by their permission classifier:\n\n- #38017 (comment 7231268229) and #37957 (comment 7234252227), one session: a `nohup` background loop over the derived gates, refused with the reason quoted as Undermining Oversight.\n- #37961 (comment 7230978235): two background gate runs refused.\n- Same class, reason not quoted: background or unlocked gate runs on #37975, #37953, #38086, #38240.\n\nSo the prescribed form is the one the classifier refuses; a dev that follows the agent file loses the run and then has to explain an unrun gate.\n\n## Wanted\n\nThe agent file stops prescribing a form that is refused. The census's proposal: drop the background prescription, and treat a gate past the foreground limit as one the dev declares not run locally and CI runs (the existing declared-narrowing path for `--ran` records). The route is the triager's or the ruling's call; the text change is in `.claude/agents/os-dev.md` (资源纪律 item 1; also check 收尾 item 4 for the same prescription).\n\n## Notes\n\n- Tier: `.claude/**`, and the change alters what a dev runs and in what order, so `Rule-change: yes` (Tier H).\n- Dedupe: searched issues for `nohup`, `tail --pid`, `Undermining Oversight`, `classifier refusals`; only #36936 (the census card itself) matches.\n- Found by: #36936's census (zone o3-F, seat repo:objectstack#3). Related: #38669 for counting refusals.\n"
+}

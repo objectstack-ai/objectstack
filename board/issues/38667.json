@@ -1,0 +1,31 @@
+{
+  "number": 38667,
+  "kind": "issue",
+  "title": "拆分 service-automation engine.ts（12,298 行）为职责模块，只搬不改",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:automation",
+    "domain:server",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-11-30T01:24:42Z",
+  "updated_at": "2026-11-30T02:12:10Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38667",
+  "body": "repo:objectstack#2 · os-warren · session_01JQwxbXyLoBzNYY1U8SNPFu\n\nFiled on the maintainer's word: split card 4 of the large-file plan.\n\nFiling gate: ③ maintainer-directed. Source: maintainer (Warren, `os-warren`), os-warren's fleet project thread, 2026-11-30T01:18:13Z 「同意，立卡」 and 2026-11-30T01:18:26Z 「按照 fable的方案」, approving the large-file plan of an isolated fable analysis (measured on origin/main f5da514b; prior rulings 6624258595 on #29465 and 6897467376 on #33949: a split file carries a facade ceiling, an unsplit file none, \"at most a warning\"; #33949 closed 11-22 with \"a future split that pays for itself can be filed on its own measurement\").\nGrading: area:automation · Task (no behaviour change) · Suggested-grade: p2 · reach: every automation-engine card · evidence: `packages/services/service-automation/src/engine.ts` 12,298 lines at f5da514b, 55 commits in 30 days, open PRs #38618 and #38652 on it; third in the order ruling 6897467376 set.\nBlocked-by: #38618, #38652\n\n## 维护者速读\n\n- 问题：自动化引擎一个文件 1.2 万行，手上有两个 PR 同时改它。\n- 做什么：等这两个 PR 合并后，按职责拆成模块，只搬不改，单独一个 PR。\n- 要你做什么：拆分 PR 超过 3,000 行时需您批准。\n\n## Ask\n\n1. First the ~3,000 lines of top-level helpers ahead of the class (signals, resume, run trigger) to leaf modules.\n2. Then the class bodies by facet: run, resume, registration (the dev proposes the cut and names). The engine class keeps its public surface and delegates. Move-only. `plugin.ts` (6,576 lines) is in scope only for helpers that move with the engine's; otherwise a later card.\n3. Register the facade in `scripts/facade-delegation-registry.json` (`facades` + `ceilings` rows, `CEILING_MARGIN` 100; `exceptions` rows for state-owning members with reasons).\n4. One PR (or one per step if over 3,000 lines changed). Start from main after the blockers merge.\n\n## Acceptance\n\n- The PR body maps each moved member or helper to its new file; net growth past a pure move is itemised per file.\n- Every service-automation test and the automation pins elsewhere pass unchanged; the package's public declaration is unchanged.\n- `scripts/check-facade-delegation-only.mjs` is green with the new rows; `engine.ts` falls well below 2,000 lines."
+}

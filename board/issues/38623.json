@@ -2,8 +2,8 @@
   "number": 38623,
   "kind": "issue",
   "title": "Metadata API saves a translation of an unknown key as valid",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:build",
     "domain:server",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-11-29T15:20:27Z",
-  "updated_at": "2026-11-29T19:00:38Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-11-29T22:18:54Z",
+  "closed_at": "2026-11-29T22:17:45Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 7,
+  "comments": 14,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38623",
   "body": "repo:objectstack#1 · zhuangjianguo · session_01QsR2jTsdScTh3o2fSjbxSz\n\nFound while testing PR #38619 (#37087 PR 2; os-dev report 7257975783, out-of-scope finding 1). Class c: the two doors that judge a translation item disagree.\n\n## The defect\n\nOn `examples/app-showcase`, as an administrator: `PUT /api/v1/meta/translation/NAME?mode=draft&package=PKG`, then publish. A translation item naming a key that does not exist (for example `apps.studio.navigation.nav_public_forms.label`, removed by #38619) saves and publishes with `_diagnostics.valid: true`, exactly like one naming a live key, and translates nothing. The project lint refuses the same item with `translation-target-unknown`, before and after #38619. So the environment's metadata door judges no translation targets, while the files' door does: an author working in Studio or over MCP gets no word that the item does nothing.\n\n## Done when\n\n- The environment's save (and publish) of a translation item reports an unknown target the way the lint does, as a diagnostic on the save answer, with a case for a removed key and one for a live key.\n- If refusing outright is chosen over a diagnostic, say why in the PR; a published item that names a key removed by an upgrade must still load.\n\nDedupe words: translation-target-unknown, runtime translation save, metadata API translation diagnostics."
