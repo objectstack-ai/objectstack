@@ -106,7 +106,11 @@ function storedFormPlanSentence(plan: StoredFormAddressPlan): string {
           ? `. New and Edit of '${plan.object}' follow its field groups, ${plan.objectHasFieldGroups ? 'which it declares' : 'and it declares none'}`
           : '');
     case 'hold':
-      return `HOLDS THE UPGRADE: ${storedFormRowText(plan.served)} — ${plan.refusal} ${plan.action}`;
+      return `HOLDS THE UPGRADE: ${storedFormRowText(plan.served)} — ${plan.refusal} ${plan.action}`
+        // A row kept as stored at another address under ruling 7249158572 is listed apart, whatever this plan holds for.
+        + (plan.heldApart !== undefined && plan.heldApart.length > 0
+          ? ` Listed apart, kept as stored at another address under ruling 7249158572: ${plan.heldApart.map(storedFormRowText).join('; ')}.`
+          : '');
     case 'left_in_place':
       switch (plan.reason) {
         case 'served_no_form':

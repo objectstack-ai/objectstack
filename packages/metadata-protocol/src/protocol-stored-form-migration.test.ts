@@ -1025,6 +1025,9 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
                 expect(held.refusal).toContain('7249158572');
                 expect(held.refusal).toContain(`folded into view row '${FORM}' bound to '${BASE}'`);
                 expect(held.action).toContain('no exit from it was measured');
+                // The row the precheck names is served at BASE only: the action does not say it is served at OTHER too.
+                expect(held.action).not.toContain('This row is served at');
+                expect(held.action).toContain(`The addresses this cause spans are packages of the Apps '${BASE}' and '${OTHER}'`);
                 expect(census.precheck.canSwitch).toBe(false);
                 expect(census.precheck.counts.move).toBe(0);
                 expect(census.precheck.holds.map((h) => [h.row.packageId, h.cause])).toEqual([[BASE, 'app_author']]);

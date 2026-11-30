@@ -638,12 +638,14 @@ export const INTERNAL_AHEAD_OF_LINKED_ROW = {
  * [ADR-0159 D7-c] The action an administrator reads for a hold's cause.
  * `contested`: the hold of a pair's slot that more than one plan claims
  * ({@link holdContestedPairSlots}), for a row read at two addresses or for
- * a slot other rows claim too.
+ * a slot other rows claim too; `kept`, the hold of a plan that would change a
+ * row kept as stored at another address ({@link holdChangesToKeptRows}),
+ * worded as the slot's where `app` is given.
  */
 export function storedFormHoldAction(
     cause: StoredFormHoldCause,
     detail: {
-        base?: string; pair?: string; app?: string; earlierPair?: boolean; contested?: 'two_addresses' | 'slot';
+        base?: string; pair?: string; app?: string; earlierPair?: boolean; contested?: 'two_addresses' | 'slot' | 'kept';
         /**
          * Where a held row is served, when that is not packages of one App that
          * can be read: the Apps that can be read, the bases whose App cannot be,
@@ -667,11 +669,16 @@ export function storedFormHoldAction(
         case 'app_author':
             // The slot case and a row served apart: no exit was measured, so the
             // action promises none (step 4 of #38661; ruling 7250982640's precedent).
+            if (detail.contested === 'kept' && detail.apps !== undefined) {
+                // The row the precheck names is served at the plan's address only; the kept row is kept at another.
+                return `The addresses this cause spans are ${servedAppsWords(detail.apps)}, so no one App's author can remove it alone.`
+                    + ` ${NO_MEASURED_EXIT}`;
+            }
             if (detail.contested !== undefined && detail.apps !== undefined) {
                 return `This row is served at ${servedAppsWords(detail.apps)}, so no one App's author can remove this cause alone.`
                     + ` ${NO_MEASURED_EXIT}`;
             }
-            if (detail.contested === 'slot') {
+            if (detail.contested === 'slot' || detail.contested === 'kept') {
                 return `The cause is in the App${detail.app !== undefined ? ` '${detail.app}'` : ''}, its author's to remove. ${NO_MEASURED_EXIT}`;
             }
             if (detail.contested === 'two_addresses') {
@@ -1044,7 +1051,7 @@ function holdChangesToKeptRows(
                 + ` (an internal form left in place ahead of a linked row: both rows stay as stored); at ${addressWords(plan.address)} it would be ${would}.`).join(' ')
                 + ` A row kept under that ruling is folded, moved or removed at no address, so the plan for '${name}' at ${addressWords(plan.address)} is not made.`;
             const { apps, oneApp } = servedAppsAt([plan.address, ...keepers.map((k) => plans[k]!.plan.address)], pairFix, installed);
-            const action = storedFormHoldAction('app_author', oneApp !== undefined ? { contested: 'slot', app: oneApp } : { contested: 'slot', apps });
+            const action = storedFormHoldAction('app_author', oneApp !== undefined ? { contested: 'kept', app: oneApp } : { contested: 'kept', apps });
             holdPlan(plans, index, refusal, action);
             holds.push({ row: plan.served, cause: 'app_author', refusal, action });
         }
