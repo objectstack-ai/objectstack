@@ -4131,10 +4131,10 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     // (`validate-rule-message-templates.ts`). The object's fields are read as
     // served (`fieldIndex`), so a field an extension adds resolves.
     const fields = objectName !== undefined ? fieldIndex.get(objectName) : undefined;
-    for (const m of ruleMessages(rule)) {
-      issues.push(...ruleMessageTemplateIssues(m.text, {
-        where: `${where} ${m.label}message`,
-        ...(rulePath ? { path: `${rulePath}.${m.key}` } : {}),
+    for (const { key, label, text } of ruleMessages(rule)) {
+      issues.push(...ruleMessageTemplateIssues(text, {
+        where: `${where} ${label}message`,
+        ...(rulePath ? { path: `${rulePath}.${key}` } : {}),
         slot: VALIDATION_MESSAGE_SLOT,
         objectName,
         fields,
