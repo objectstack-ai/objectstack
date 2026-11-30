@@ -1672,7 +1672,14 @@ not read again; a larger tree cannot tell on that reading and is read on at the
 next. That has an end: once the approval's marks have stood for an hour, the
 platform reads on only while a reading adds to the runs it does not read again
 (it keeps at most 200 of them), and the reading that adds none places the
-approval by the step last decided, below.
+approval by the step last decided, below. Two costs come with that. An approval
+whose runs the platform cannot finish reading is placed without having been
+read to its end, and that can begin at about 399 runs: for a `map` step of 199
+items that each call a `subflow`, every reading takes the run and its 199 item
+runs, and never the runs below them. And the cause is the shape of the flow, so
+the same approval submitted again can meet the same end: give one approval
+fewer runs to read, because submitting again does not help. Reading on can take
+up to 200 further sweeps, five minutes apart, after the hour.
 
 The platform trims every flow's run history in time. A run it read before that
 is not needed again. A run it never read counts as passed where the history of
@@ -1691,7 +1698,16 @@ can read in full, above;
 and a decided request whose run is still parked at that request's own step (a
 process stopped before the run was resumed), in the run that carries the record
 or in a `subflow` or `map` run below it. An hour after the approval's marks
-were set, each has stopped at the step last decided. Where a later step could
+were set, each has stopped at the step last decided, once two checks in a row
+find it in the same state. The hour is counted from the marks, not from when
+the run last moved, and a run the platform is resuming at that moment looks
+like one a stopped process left: a run with no history to read, or a paused run
+with nothing to resume it. An approval that waits longer than an hour between
+two steps by design (a `wait` node, a batch of records approved one by one) is
+past the hour whenever it resumes. So the check that first finds a run in such
+a state only notes it, and the next check places the run if it finds the same.
+A check made within the hour counts as the first, so this adds a sweep (five
+minutes) only where the check before did not find the same. Where a later step could
 follow that step, the approval is abandoned, above, and a run still parked
 there is cancelled, with the runs that wait on it, so nothing resumes it; the
 decisions already made stay on their requests, and the submitter submits again.
@@ -1699,8 +1715,8 @@ The cancel is not tried again once the record is put back: where it fails, the
 run stays parked, the approval stays abandoned, and continuing that run is
 refused. Where the step was the last, its decision is written and, once it is
 on the record, the organization's
-administrators are told that the flow did not go on after that step (the notice
-`approval.flow_not_continued`). The run's pause is left: where the run is still
+administrators are told that the flow could not be seen through to its end
+after that step (the notice `approval.flow_not_continued`). The run's pause is left: where the run is still
 paused, an operator can continue the flow's remaining nodes or cancel the run;
 where it has ended or no run is left, check that the steps after the decision
 were done. A write that a rule or a hook refuses sends no such notice; the
@@ -1739,7 +1755,8 @@ next page of a walk over every marked request, so that approvals that stay in
 progress do not keep the newer ones from being judged. Once the mark has stood
 for an hour, it also reads as stopped where it stood a run that reports paused
 while its pause is gone, and a run parked at a `subflow` or a `map` whose child
-run has ended or has no history left. That holds for a `map` over records too:
+run has ended or has no history left, each once two sweeps in a row find it
+so. That holds for a `map` over records too:
 the platform does not read such an item run's steps, which belong to the item's
 own approval, only whether the run has ended.
 Where nothing was held back it clears the mark and writes nothing; where it
