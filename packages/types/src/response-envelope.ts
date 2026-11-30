@@ -307,11 +307,9 @@ function writeErrorEnvelope(
 ): void {
   const body = { success: false, error: { code, message, ...extra } };
   // [#38567] A body carrying a `userMessage` says it varies by
-  // `Accept-Language`, as every other refusal exit does: asked here, at the
-  // one write, so a door re-sending a classified answer through `sendError`
-  // (change-owner, the recycle bin, packages, the analytics batch) cannot
-  // forget it. Appended, so a `Vary` another layer set keeps its tokens. The
-  // rule and its reasons are `answerVariesByLanguage`'s.
+  // `Accept-Language`, asked at the one write so no door re-sending a
+  // classified answer can forget it; appended, so other `Vary` tokens stay.
+  // The rule and its reasons are `answerVariesByLanguage`'s.
   if (answerVariesByLanguage(body)) res.header?.('Vary', [LOCALIZED_ANSWER_VARY]);
   res.status(status).json(body);
 }

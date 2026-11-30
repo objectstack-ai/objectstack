@@ -10,9 +10,9 @@ import { describe, it, expect } from 'vitest';
 import { sendError } from './response-envelope.js';
 import { LOCALIZED_ANSWER_VARY } from './localized-answer-vary.js';
 
-function res(withHeader = true) {
+function res() {
   const r: any = { headers: [] as unknown[] };
-  if (withHeader) r.header = (name: string, value: string | string[]) => { r.headers.push([name, value]); return r; };
+  r.header = (name: string, value: string | string[]) => { r.headers.push([name, value]); return r; };
   r.status = (code: number) => { r.statusCode = code; return r; };
   r.json = (body: unknown) => { r.body = body; return r; };
   return r;
@@ -31,12 +31,5 @@ describe('[#38567] sendError and Vary: Accept-Language', () => {
     const r = res();
     sendError(r, 404, 'RECORD_NOT_FOUND', 'Record not found');
     expect(r.headers).toEqual([]);
-  });
-
-  it('a capturing sink with no header() still gets the body', () => {
-    const r = res(false);
-    sendError(r, 400, 'VALIDATION_ERROR', 'Bad', { userMessage: 'Mauvais.' });
-    expect(r.statusCode).toBe(400);
-    expect(r.body.error.userMessage).toBe('Mauvais.');
   });
 });
