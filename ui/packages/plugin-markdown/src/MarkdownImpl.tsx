@@ -190,10 +190,33 @@ function MetadataFence({ source }: { source: string }) {
   )
 }
 
+// ── Wide GFM tables (objectstack#38702) ─────────────────────────────────
+// A table sitting straight in the prose box is squeezed to the text column
+// (`width: 100%` from the typography scale): every column drops to its
+// min-content width, which for CJK text is one character, and a table whose
+// min-content is still wider than the column overflows the prose box and
+// scrolls the whole page sideways. Each table is drawn in its own box instead:
+// `max-w-full overflow-x-auto` bounds it by the column and scrolls it inside,
+// and `min-w-[6em]` on every th / td is the floor a column is squeezed to (four
+// CJK characters after the cell padding), so a short phrase stays on one line
+// and a many-column table scrolls rather than breaking its cells.
+//
+// `@object-ui/fields` (`src/widgets/MarkdownContent.tsx`, the markdown field's
+// document face) draws the same box. Neither package depends on the other;
+// change the two together.
+const TABLE_SCROLL_CLASS = "max-w-full overflow-x-auto [&_td]:min-w-[6em] [&_th]:min-w-[6em]"
+
 // Intercept fenced ```mermaid / ```metadata blocks at the <pre> level (so no
 // <pre> wrapper is emitted) and render them as live views; every other block
 // renders normally.
 const mdComponents: Components = {
+  table({ node: _node, ...rest }) {
+    return (
+      <div className={TABLE_SCROLL_CLASS} data-markdown-table-scroll="">
+        <table {...rest} />
+      </div>
+    )
+  },
   pre({ node: _node, children, ...rest }) {
     const child = React.Children.toArray(children)[0]
     const className =

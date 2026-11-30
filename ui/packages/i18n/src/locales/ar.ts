@@ -4551,6 +4551,11 @@ const ar = {
       memberActions: 'إجراءات العضو',
       loadFailed: 'تعذّر تحميل الأعضاء',
     },
+    pendingInvitations: {
+      title: "دعوات معلّقة",
+      description: "تمت دعوتك للانضمام إلى هذه المؤسسات.",
+      open: "عرض الدعوة",
+    },
     invitations: {
       title: "الدعوات",
       empty: "لا توجد دعوات.",

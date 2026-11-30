@@ -65,6 +65,28 @@ describe('ExplainLayerSchema — the ten-layer pipeline + contributor shape', ()
     expect(() => ExplainLayerSchema.parse({ layer: 'rls', verdict: 'allows', detail: 'x' })).toThrow();
   });
 
+  it('[ruling 6912661484] fieldChannels: the read axis has exactly four channels, the edit axis three (viewAllFields is read-only)', () => {
+    const fieldShape = (ExplainLayerSchema as any).shape.fieldChannels.unwrap().element.shape;
+    expect([...fieldShape.read.unwrap().shape.channel.options].sort()).toEqual(
+      ['default', 'other_set_row', 'own_row', 'view_all_fields'],
+    );
+    expect([...fieldShape.edit.unwrap().shape.channel.options].sort()).toEqual(['default', 'other_set_row', 'own_row']);
+
+    const layer = (fieldChannels: unknown) => ExplainLayerSchema.safeParse({ layer: 'fls', verdict: 'neutral', detail: 'x', fieldChannels });
+    expect(layer([
+      { field: 'f', read: { channel: 'other_set_row', sets: ['finance'] }, edit: { channel: 'own_row', sets: ['finance'] } },
+      { field: 'g', read: { channel: 'view_all_fields', sets: ['auditor'] } },
+      { field: 'h', read: { channel: 'default' }, edit: { channel: 'default' } },
+      { field: 'i' },
+    ]).success).toBe(true);
+    // viewAllFields votes no edit, so it is refused on the edit axis.
+    expect(layer([{ field: 'f', edit: { channel: 'view_all_fields', sets: ['auditor'] } }]).success).toBe(false);
+    // View All / Modify All cast no field vote: not a channel on either axis.
+    expect(layer([{ field: 'f', read: { channel: 'view_all_records' } }]).success).toBe(false);
+    // Optional: a layer without the key still parses (pre-existing consumers).
+    expect(layer(undefined).success).toBe(true);
+  });
+
   it('contributors default to [] and carry kind / name / via / state', () => {
     const bare = ExplainLayerSchema.parse({ layer: 'principal', verdict: 'neutral', detail: 'x' });
     expect(bare.contributors).toEqual([]);

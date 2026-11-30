@@ -4455,6 +4455,11 @@ const zh = {
       memberActions: '成员操作',
       loadFailed: '加载成员失败',
     },
+    pendingInvitations: {
+      title: '待处理的邀请',
+      description: '以下组织邀请您加入。',
+      open: '查看邀请',
+    },
     invitations: {
       title: '邀请',
       empty: '暂无邀请。',

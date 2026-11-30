@@ -338,6 +338,11 @@ const CALLERS: Record<string, Classification> = {
     kind: 'not-a-served-read',
     reason: 'authoring-time static analysis of metadata; reads no record',
   },
+  // [#38537] A knowledge source's `documentBy` judged as a parent link: asks only whether a target is declared.
+  'packages/lint/src/validate-knowledge-source.ts': {
+    kind: 'not-a-served-read',
+    reason: 'authoring-time static analysis of metadata; reads no record',
+  },
   // [#35146] The post-publish build probes' two landed-data checks.
   'packages/metadata-protocol/src/build-probes.ts': {
     kind: 'not-a-served-read',

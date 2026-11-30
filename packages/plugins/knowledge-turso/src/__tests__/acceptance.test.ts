@@ -737,7 +737,7 @@ describe('knowledge-turso with a request bound (a remote database)', () => {
     store.closeAll();
   });
 
-  it('a request that stalls inside a write answers SERVICE_UNAVAILABLE naming requestTimeoutMs, and nothing of the write lands', async () => {
+  it('a request that stalls inside a write answers TIMEOUT naming requestTimeoutMs, and nothing of the write lands', async () => {
     const store = storeOf('file');
     const real = store.client();
     const s = source('stall');
@@ -763,7 +763,7 @@ describe('knowledge-turso with a request bound (a remote database)', () => {
     }) as Client;
     const adapter = new TursoKnowledgeAdapter({ id: 'under_test', client: hanging, embedder: new FakeEmbedder(), requestTimeoutMs: 80 });
     const err = await refusal(adapter.upsert([doc(s, 'a', 'otter pup'), doc(s, 'b', 'otter den')], ctx(s)));
-    expect(err).toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503, remedy: expect.stringContaining('requestTimeoutMs') });
+    expect(err).toMatchObject({ code: 'TIMEOUT', status: 504, remedy: expect.stringContaining('requestTimeoutMs') });
     await new Promise((r) => setTimeout(r, 100));
     expect((await plain.listDocuments(ctx(s), { limit: 10 })).documents.map((d) => d.documentId)).toEqual([`${s.name}:seed`]);
     // The next write goes through.

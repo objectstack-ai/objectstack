@@ -4285,6 +4285,11 @@ const fr = {
       memberActions: 'Actions du membre',
       loadFailed: 'Échec du chargement des membres',
     },
+    pendingInvitations: {
+      title: "Invitations en attente",
+      description: "Vous avez été invité à rejoindre ces organisations.",
+      open: "Voir l’invitation",
+    },
     invitations: {
       title: "Invitations",
       empty: "Aucune invitation.",

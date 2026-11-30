@@ -71,6 +71,7 @@ beforeEach(() => {
     isOrganizationsLoading: false,
     switchOrganization: vi.fn(),
     getAuthConfig: vi.fn().mockResolvedValue({ features: { multiOrgEnabled: true } }),
+    listUserInvitations: vi.fn().mockResolvedValue([]),
   };
 });
 
@@ -123,5 +124,87 @@ describe('OrganizationsPage — the card\'s "Manage" control (objectui#13461)', 
     fireEvent.click(manage);
     expect(navigate).toHaveBeenCalledWith('/organizations/alpha/members');
     expect(authState.switchOrganization).not.toHaveBeenCalled();
+  });
+});
+
+describe('OrganizationsPage — pending invitations (objectstack#38535)', () => {
+  const FUTURE = new Date(Date.now() + 86_400_000).toISOString();
+  const invitation = (over: Record<string, unknown> = {}) => ({
+    id: 'inv1',
+    organizationId: 'org-gamma',
+    organizationName: 'Gamma',
+    email: 'ada@example.test',
+    role: 'member',
+    status: 'pending',
+    expiresAt: FUTURE,
+    ...over,
+  });
+
+  it('lists a pending invitation as a row that opens its accept page', async () => {
+    authState.organizations = [
+      { id: 'o1', name: 'Alpha', slug: 'alpha' },
+      { id: 'o2', name: 'Beta', slug: 'beta' },
+    ];
+    authState.listUserInvitations = vi.fn().mockResolvedValue([invitation()]);
+    render(<OrganizationsPage />);
+    const row = await screen.findByTestId('pending-invitation-inv1');
+    expect(row).toHaveTextContent('Gamma');
+    fireEvent.click(screen.getByTestId('pending-invitation-open-inv1'));
+    expect(navigate).toHaveBeenCalledWith('/accept-invitation/inv1');
+  });
+
+  it('shows no section when nothing is pending', async () => {
+    authState.organizations = [
+      { id: 'o1', name: 'Alpha', slug: 'alpha' },
+      { id: 'o2', name: 'Beta', slug: 'beta' },
+    ];
+    render(<OrganizationsPage />);
+    await screen.findByTestId('organization-card-alpha');
+    expect(screen.queryByTestId('organizations-pending-invitations')).toBeNull();
+  });
+
+  it('a single-org user with a pending invitation stays on the page (no auto-skip)', async () => {
+    authState.organizations = [{ id: 'o1', name: 'Alpha', slug: 'alpha' }];
+    authState.listUserInvitations = vi.fn().mockResolvedValue([invitation()]);
+    render(<OrganizationsPage />);
+    await screen.findByTestId('pending-invitation-inv1');
+    expect(authState.switchOrganization).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('a zero-org user with a pending invitation is not pushed into the create dialog', async () => {
+    authState.listUserInvitations = vi.fn().mockResolvedValue([invitation()]);
+    render(<OrganizationsPage />);
+    await screen.findByTestId('pending-invitation-inv1');
+    expect(screen.queryByTestId('create-workspace-dialog')).toBeNull();
+  });
+
+  it('hides the section when the inbox refuses an unverified address, and first run proceeds', async () => {
+    authState.listUserInvitations = vi.fn().mockRejectedValue(
+      Object.assign(new Error('verify first'), {
+        code: 'EMAIL_VERIFICATION_REQUIRED_FOR_INVITATION',
+        status: 403,
+      }),
+    );
+    render(<OrganizationsPage />);
+    await waitFor(() =>
+      expect(screen.getByTestId('create-workspace-dialog')).toBeInTheDocument(),
+    );
+    expect(screen.queryByTestId('organizations-pending-invitations')).toBeNull();
+  });
+
+  it('does not offer an expired invitation, and names the organization by id when the listing carries no name', async () => {
+    authState.organizations = [
+      { id: 'o1', name: 'Alpha', slug: 'alpha' },
+      { id: 'o2', name: 'Beta', slug: 'beta' },
+    ];
+    authState.listUserInvitations = vi.fn().mockResolvedValue([
+      invitation({ id: 'old', expiresAt: new Date(Date.now() - 1000).toISOString() }),
+      invitation({ id: 'inv2', organizationName: undefined }),
+    ]);
+    render(<OrganizationsPage />);
+    const row = await screen.findByTestId('pending-invitation-inv2');
+    expect(row).toHaveTextContent('org-gamma');
+    expect(screen.queryByTestId('pending-invitation-old')).toBeNull();
   });
 });
