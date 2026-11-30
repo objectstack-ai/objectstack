@@ -1,0 +1,37 @@
+{
+  "number": 38796,
+  "kind": "pull_request",
+  "title": "feat(service-knowledge): index_status and rebuild say when the knowledge service is held",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-30T17:12:13Z",
+  "updated_at": "2026-11-30T18:29:41Z",
+  "closed_at": "2026-11-30T18:29:39Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-30T18:29:39Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38796",
+  "body": "Part of #38369 (PR 3b, the server half of the card's part 3. PR 3a, #38786, shipped the CLI reading and the embedder help text. Item 6, the skill, is its own governed PR.)\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：没启用知识服务（缺嵌入模型或知识存储没挂上）的私有部署上，管理员查看知识库状态时，第一行写明未启用、几个知识源被挂起、原因和怎么补，每个知识源显示「挂起」，不再误报「需要重建」；手动重建会被直接拒绝并给出补救办法。没有知识服务的部署，启动日志里的补救说明也补上了「保存嵌入模型后再重启一次」这一步。\n- 为什么做：知识服务「挂载不等于启用」那张卡的最后一块代码，让管理员看得见服务为什么没生效；同时修正了上一张 PR 审核时留下的三处小问题。\n- 出错会怎样：只影响状态查询和手动重建的回答，以及一行启动日志；已启用的部署和宿主自己挂载知识服务的部署回答不变。撤回这次合并即可恢复。\n- 要你做什么：无。\n\n## What changes\n\n- **`index_status`, while the service is held** (`knowledge-build-actions.ts`): each source's index reads the new state `held` (`heldIndexReading` in `knowledge-build.ts`: not due, with one sentence), and the store is **not** asked what it holds. On `main` a held read called the store adapter's `indexStatus` once per source, through `KnowledgeService.readIndexState`, and could answer \"it is built anew\" for a build that nothing would run. The answer gains `enablement` (`state: 'not-enabled'`, the `reason` naming each missing half and its remedy, `embedder` / `store`, `heldSources`), and its message leads with the reason and the held count. A service a host mounts itself, and an enabled one, answer exactly as before.\n- **`rebuild`, while held**: the service's own refusal of the build (`heldSourcesError` in `rebuildSource`) is now answered as a refusal (`ok: false`, which the settings door answers 400): `Rebuild of source 'X' is refused: [knowledge] the knowledge service is not enabled on this deployment: ... To enable it, save an embedder provider, then restart.` Before, it was answered `ok` as \"was not started\". No second refusal path is added: the action reads `heldReading()` only after `rebuildSource` threw.\n- `KnowledgeBuildActionsService` gains `heldReading` as an **optional** member, so a caller's own service double still fits.\n- **Carry-overs from the PR 2 contract review** (record 7257422588, routed here by L1 record 7257956376):\n  - N1: `knowledge-settings-contribution.test.ts`. The \"no identity\" assertion now passes `null`, because `undefined` hit the helper's default parameter and repeated the author's case. It asserts the held `503 SERVICE_UNAVAILABLE`, which pins that the held refusal comes ahead of the identity check.\n  - N2: the `admitAuthoredSource` jsdoc in `knowledge-service.ts` now says that `door` also decides whether the held refusal applies.\n  - N6: `packages/objectql/src/knowledge-source-unserved.ts`. The boot line of a deployment that holds `knowledge_source` items and runs no knowledge service now names the embedder step its save refusal already names: `Declare requires: ['knowledge'] in the stack and restart, then save an embedder provider and restart again`. This makes `knowledge-rag.mdx`'s \"and the same fix\" true again.\n- **Docs**: `content/docs/protocol/knowledge.mdx` gets the sentence that PR 3a dropped (it conflicted with #38730, which has since merged), now saying what both actions answer while held.\n\n## Tests\n\n- New `packages/services/service-knowledge/src/__tests__/held-status-38369.test.ts`. Both actions run through the settings service's action door on a kernel running the plugin as the runtime composes it:\n  - the not-enabled `enablement` with its reason, the embedder half and the held count;\n  - both halves at once;\n  - a host-mounted service and an enabled one answer no `enablement` and the old message;\n  - a held rebuild is refused with the remedy and no store call;\n  - an enabled rebuild is not refused.\n- On a service with a data engine bound and a counting store, while held: the index reads `held`, not due, with no \"built anew\", and **0 `indexStatus` calls**. Control, enabled: the same store is asked once (`new-fingerprint`).\n- `knowledge-source-unserved.test.ts` pins the embedder step in the boot line.\n\n## Acceptance notes\n\n- N2's other stale lines are in `packages/metadata-core/src/knowledge-source-save-admission.ts`: `noKnowledgeServiceRefusal`'s \"the token, a restart, then the save\" at :185, and the door docs at :84 and :115. That file is outside this claim's surface, so they are left for a follow-up.\n- The `new-fingerprint` detail \"it is built anew\" stays as it is for an enabled service, where it is true. While held, that reading is no longer produced.\n\n## Verification\n\n<details><summary>Local runs at 142f3f6659 (base c8b1dbb3)</summary>\n\n- `pnpm --filter @objectstack/service-knowledge test`: 29 files, 879 passed. `typecheck` exit 0 (it includes `check:test-typecheck`).\n- `pnpm --filter @objectstack/objectql exec vitest run src/knowledge-source-unserved.test.ts`: 7 passed. `pnpm --filter @objectstack/objectql typecheck`: exit 0.\n- Ablation 1: with `index_status` reading the store while held (the fix reverted), \"held, the store mounted: ... the store is never called\" fails (1 failed / 6 passed).\n- Ablation 2: with the held branch disabled (`heldOf` answering `undefined`), the four held pins fail (4 failed / 3 passed). Both restored; tree clean.\n- `dispatch-gates --ran`: 105 derived, 102 exit 0, 3 NOT MEASURED:\n  - `check:skill-examples`: no client-react dist;\n  - `check:dual-build-cjs-loads`: no scenarios/studio dist;\n  - `check:type-check-debt`: its `--re-measure` starts a whole-workspace build beyond the 10-minute cap; stopped, and CI runs it.\n- eslint over the changed `.ts` files: exit 0. `overlap-check` against `origin/main` 6cc2024e (with #38786 merged): clean; #38791 merges cleanly.\n\n</details>\n\nTwo-minute check: `pnpm --filter @objectstack/service-knowledge exec vitest run src/__tests__/held-status-38369.test.ts` should report 7 passed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmPDtfMCw4FJfyFfQ7v)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmPDtfMCw4FJfyFfQ7v\n<!-- signed: repo:objectstack#3 · os-steve · session_01ADHkmPDtfMCw4FJfyFfQ7v -->\n"
+}

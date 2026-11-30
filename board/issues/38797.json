@@ -1,0 +1,36 @@
+{
+  "number": 38797,
+  "kind": "pull_request",
+  "title": "chore(approvals): merge main into the approvals trunk again (#38497 refresh 2)",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "protocol:ai",
+    "protocol:data",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-30T19:17:01Z",
+  "updated_at": "2026-11-30T19:47:35Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38797",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9HqHpbnZfMBnSP27W5MzeEY)_\n\nPart of #37767\n\nClause-②: yes (narrowing)\nMetadata-protocol: added\n\nThe second refresh of the approvals trunk with `main`, so the trunk → `main` PR #38497 merges clean (claim amendment 6). Base: the trunk `claude/o5-data-approvals-trunk` at `fe50943d10`, which took #38791 as a squash. The declarations above are the trunk's; the merge adds none.\n\nCommits:\n- `134a682262` merges `origin/main` at `fc198b2847` into `ba57382ea6` (the head #38791 squashed) through `scripts/pm/os-regen-merge.sh`.\n- `25c63f5c3c` regenerates the outputs the merged tree moves.\n- `8ff2442358` merges that line onto the squashed trunk. The trunk's tree is `ba57382ea6`'s tree, so every conflict there was #38791's own hunks seen twice; the result is `25c63f5c3c`'s tree unchanged (`85aea4d1c2`).\n\n## 维护者速读\n\n- 改了什么：再把 main 合进审批主干一次（到 `fc198b2847`），解 1 处冲突，修正 1 处自动合并算错的计数，生成物重新生成。\n- 解冲突原则：两边的意思都保留，不加任何新行为；生成物不手改。\n- 谁受影响：没有新行为；主干 → main 的 #38497 因此又能和 main 对上（截至 `fc198b2847`）。\n- 要你做什么：无产品选择待裁；等 L1 审冲突的解法，由维护者落地。\n\n## Resolutions\n\n- `packages/platform-objects/src/apps/translations/object-lifecycle-panel-echo-decisions.test.ts` (text conflict): both sides' comments kept; translated 872 + 3 (`fieldTabs`, `main`) + 1 (`closedStates`, the trunk) = 876.\n- `packages/metadata-protocol/src/protocol.meta-types-degenerate-derivation.test.ts` (merged without a conflict, wrong): each side moved `object` 54 → 55 with a different key, and git kept 55. Corrected to 53 → 54 (`closedStates`) → 55 (`pinOverview`) → 56 (`fieldTabs`), both comments kept.\n\n## Regenerated (not hand-edited)\n\n`packages/spec/liveness/state-counts/object.md`, `packages/spec/authorable-surface/data.json` (now `closedStates`, `pinOverview` and `fieldTabs` together), `packages/spec/docs/references/api/metadata.md`, `packages/spec/docs/references/system/migration.md`, `packages/spec/docs/references/system/migration.part-2.md`, `content/docs/references/data/object.mdx`.\n\n## Measured, on tree `85aea4d1c2`\n\n- No side lost: every file that differs from `main` at `fc198b2847` is one the trunk touched since the merge base `c610020e2f`, and every file `134a682262` changes against `ba57382ea6` is one `main` touched since `59faf74c6f`.\n- `scripts/pm/dispatch-gates.mjs` against `main`: 147 derived, 147 run, 0 NOT-MEASURED, all exit 0.\n- Tests and typecheck green: objectql, metadata-protocol, platform-objects, plugin-approvals, core, service-automation, spec, runtime; cli tests green; dogfood 500 files / 4295 tests passed.\n\n## Out of scope\n\n`main` has moved past `fc198b2847`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmPpwJymVUdp5AnRPBq\n"
+}

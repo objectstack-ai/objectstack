@@ -2,9 +2,9 @@
   "number": 38732,
   "kind": "pull_request",
   "title": "docs(knowledge): search_knowledge says what a score means; the AI skill lists source.retrieval.mode",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -13,7 +13,7 @@
   "labels": [
     "documentation",
     "protocol:ai",
-    "size/xl",
+    "size/s",
     "tests",
     "tooling"
   ],
@@ -23,12 +23,16 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-11-30T08:21:21Z",
-  "updated_at": "2026-11-30T12:42:19Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 2,
+  "updated_at": "2026-11-30T17:01:34Z",
+  "closed_at": "2026-11-30T16:27:31Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-11-30T16:27:31Z",
+  "comments": 9,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/38732",
-  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ8QCBjsNDZa4iwo35VN5fKKg)_\n\nPart of #38692\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- AI 助手搜知识库时会被告知：分数只表示同一知识源内的先后，不表示相关程度；AI 作者文档写明了检索方式的用法。\n- 属于知识管理专题「一期 a：检索方式」。\n- 出错只会是说明文字不准，不影响搜索结果，可直接撤回。\n- 无。\n\n## Stack\n\nBase: `main`. Stacked on the service PR #38722 (and through it #38720); until those merge, this diff carries their commits. Lands after both and after the phase-0 ADR note (#38714).\n\n## What changes\n\n- `search_knowledge` description: one sentence, the ruling's 「分数只表示同一知识源内的先后，不表示相关程度」: \"A hit's `score` says only its order among the hits of its own source, not how relevant it is.\" The `score` member's doc says the same, with the one-leg rule (first hit scores 1).\n- `skills/objectstack-ai/SKILL.md`: a `source.retrieval.mode` row in the knowledge source key table; paid for in the same file (the `adapter` row's save refusal shortened, the one-slot sentence dropped, the closing rerank line made one clause and no longer says \"hybrid weighting\"). Ratchet row lowered 7248 → 7241.\n- `content/docs/ai/knowledge-rag.mdx`: the \"0.5 for one first in only one\" paragraph now says a source can run one leg alone, its first hit then scores 1, and scores order one source's hits only.\n- Patch changeset.\n\n## Tests\n\n- `service-knowledge`: 860 passed (no test pins the description text).\n- Skill gates: token ratchet, links, identifier liveness, frame sync and freshness, top-level keys, affected docs: all green.\n\n## Acceptance notes\n\nSkill readings (`skills/**` touched):\n\n| | before | after |\n|:--|--:|--:|\n| `skills/objectstack-ai/SKILL.md` lines | 507 | 507 |\n| `skills/objectstack-ai/SKILL.md` bytes / tokens | 29017 / 7248 | 28990 / 7241 |\n| all `skills/*/SKILL.md` lines | 3406 | 3406 |\n| all `skills/*/SKILL.md` bytes | 180659 | 180632 |\n\nNet growth zero: the new row is paid by deletion in the same file.\n\n## Verification\n\n- Two-minute check: `node scripts/check-skills-token-ratchet.mjs` → green, `objectstack-ai/SKILL.md` 7241 / 7241.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [ ] 4. One issue, one branch off an up-to-date `main`, one pull request. (Stacked: see \"Stack\" above.)\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01JQwxbaASqBozmmj1n5tbUf\n"
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ8QCBjsNDZa4iwo35VN5fKKg)_\n\nPart of #38692\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- AI 助手搜知识库时会被告知：分数只表示同一知识源内的先后，不表示相关程度；AI 作者文档写明了检索方式的用法。\n- 属于知识管理专题「一期 a：检索方式」。\n- 出错只会是说明文字不准，不影响搜索结果，可直接撤回。\n- 无。\n\n## Stack\n\nBase: `main`. Stacked on the service PR #38722 (and through it #38720); until those merge, this diff carries their commits. Lands after both and after the phase-0 ADR note (#38714).\n\n## What changes\n\n- `search_knowledge` description: one sentence, the ruling's 「分数只表示同一知识源内的先后，不表示相关程度」: \"A hit's `score` says only its order among the hits of its own source, not how relevant it is.\" The `score` member's doc says the same, with the one-leg rule (first hit scores 1).\n- `skills/objectstack-ai/SKILL.md`: a `source.retrieval.mode` row in the knowledge source key table; paid for in the same file (the `adapter` row's save refusal shortened, the one-slot sentence dropped, the closing rerank line made one clause and no longer says \"hybrid weighting\"). The row says an unsupported mode fails a run-time save and, for a shipped source, every search (503). Ratchet row lowered 7248 → 7247.\n- `content/docs/ai/knowledge-rag.mdx`: the \"0.5 for one first in only one\" paragraph now says a source can run one leg alone, its first hit then scores 1, and scores order one source's hits only.\n- Patch changeset, naming `@objectstack/service-knowledge` and `@objectstack/skills` (which ships the SKILL.md).\n\n## Tests\n\n- `service-knowledge`: 860 passed (no test pins the description text).\n- Skill gates: token ratchet, links, identifier liveness, frame sync and freshness, top-level keys, affected docs: all green.\n\n## Acceptance notes\n\nSkill readings (`skills/**` touched):\n\n| | before | after |\n|:--|--:|--:|\n| `skills/objectstack-ai/SKILL.md` lines | 507 | 507 |\n| `skills/objectstack-ai/SKILL.md` bytes / tokens | 29017 / 7248 | 28990 / 7241 |\n| all `skills/*/SKILL.md` lines | 3406 | 3406 |\n| all `skills/*/SKILL.md` bytes | 180659 | 180632 |\n\nNet growth zero: the new row is paid by deletion in the same file.\n\n## Verification\n\n- Two-minute check: `node scripts/check-skills-token-ratchet.mjs` → green, `objectstack-ai/SKILL.md` 7241 / 7241.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [ ] 4. One issue, one branch off an up-to-date `main`, one pull request. (Stacked: see \"Stack\" above.)\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01JQwxbaASqBozmmj1n5tbUf\n\n<!-- signed: repo:objectstack#2 · os-warren · session_01JQwxbaASqBozmmj1n5tbUf -->"
 }

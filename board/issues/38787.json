@@ -1,0 +1,37 @@
+{
+  "number": 38787,
+  "kind": "pull_request",
+  "title": "docs(skills): teach a validation rule message's {{ }} holes",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "security",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-30T15:51:18Z",
+  "updated_at": "2026-11-30T18:45:25Z",
+  "closed_at": "2026-11-30T18:43:57Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-11-30T18:43:56Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38787",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9SNzk6FfxPPrxLwCB5BftuN)_\n\nPart of #37909 — PR 3 of the ruling's sequencing (skills and docs), claim amendment 5 (7279412658). PR 1 (#38687, merged as 9cbb41b1) is the doors; PR 2 (#38736, merged as 49c09ed902) is the render. This PR teaches what the merged tree does.\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：没有运行时变化；技能 objectstack-data 与文档「Validation metadata」页开始教规则提示语里的 `{{ record.字段 }}` 占位、格式化器、币种规则（你选的 A）、看不到的字段留空、译文先填、提示语是纯文本。\n- 为什么做：维护者已裁（P3）；前两步已合入，这是第三步，让写元数据的 AI 和人知道怎么写、写了会显示什么。\n- 出错会怎样：最坏是教错一句，AI 写出的提示语被发布校验拒（会点名正确写法）或某个占位显示为空；不影响任何保存是否被拒。\n- 要你做什么：skills 是受管面，请 os-zhuang 审批；ratchet 行按「A:先削重复,余额按实测提高」抬了 235 个 token（先删了 699 字节重复）。\n\n## What changes\n\nRuling P3 (card comment 7239726323), the currency ruling A (7277046538), and the items PR 1's and PR 2's contract records left to this PR.\n\n- **`skills/objectstack-data/rules/validation.md`** gains § Messages — Record Values in Holes: the `record` / `previous` roots (`previous` empty on insert), one segment, own fields; the formatter whitelist with `| currency:EUR`; what the doors refuse (a single brace, a read through a field, another root, logic); a bare `| currency` in the organization's default currency, and with none set that hole empty while the server log names the setting (ruling A); a field holding its own currency names the code or uses `| number:2` (PR 2 contract record, E2); a field the person whose write was refused cannot read, or sees masked, renders empty, `default:` included; the translation takes the same holes and is filled first; the sentence is plain text (PR 2 contract record: \"PR 3's docs should say the sentence is text\").\n- **`content/docs/data-modeling/validation.mdx`** — the `message` row of Common Properties points at a new § Messages with a worked example, the two roots, the formatter table, currency, the field floor (including writes an automation makes on someone's behalf, and a person-less system write), translations and plain text.\n- **`content/docs/ui/translations.mdx`** — the one bullet that said a validation message is \"substituted whole — there is no interpolation … `{variable}` placeholders in it are not filled\", false since PR 2, now says a translation fills the same `{{ }}` holes, translation first, the fallback, and that a single brace is refused at publish.\n- **`packages/spec/src/migrations/entries/semantic/19.validation-rule-message-template-holes.ts`** — PR 1's contract record N3: the example renamed the field between FROM (`{received}`) and TO (`record.received_amount`); FROM now reads `{received_amount}`. One word; nothing else in the entry moves.\n\n### Token ratchet (`scripts/check-skills-token-ratchet.mjs`)\n\n`skills/objectstack-data/rules/validation.md` had no headroom (3862 / 3862). Paid down first inside the file: § Incorrect vs Correct and its table-of-contents entry are deleted, since its one example (a rule with no `events` runs on insert and update; scope it with `events: ['update']`) restates § Events, which stays. -699 bytes cut, +1638 added: 15448 -> 16387 bytes (+939) -> `ceil(16387 / 4)` = 4097 tokens; the row moves 3862 -> 4097, the measured remainder, pinned at the measurement. Raise path: the standing maintainer ruling 2026-10-27 「A:先削重复,余额按实测提高」 (ruling record 6513306068). `SKILL.md` gains no byte. No other row moves.\n\n### Outside the original claimed file surface\n\nThe seat widened the surface by its relay of 2026-11-30T13:21Z: `content/docs/ui/translations.mdx` (that one bullet), the ratchet row, the `.changeset` note, and the one word in the semantic entry.\n\n## Acceptance notes\n\n- Read before writing: the merged `rule-message-render.ts`, `engine-rule-message-rendering.ts`, the formula `templateEngine` formatters (`TEMPLATE_FORMATTERS`, `splitHoleFormatter`) and `ExecutionContext.timezone`.\n- Plain text: no console error or toast renderer in `ui/packages` puts a message through `dangerouslySetInnerHTML` (the files that use it are page HTML, rich text, charts, markdown and code blocks). `@object-ui/core`'s deprecated `ObjectValidationEngine` was not audited (PR 2 contract record, outside the diff).\n- Out of scope: PR 1's N4 (private copies of the hole grammar, a code dedupe) and PR 2's N3 (`packages/lint/src/seed-row-refusals.ts` prints blank holes), as the seat agreed; PR 2's N2 and N7 stand as recorded; N8 is #38759.\n- No eval case: the file surface holds no eval file.\n\n## Verification\n\nHead `17319d01f6c6dfc2eb9b7c9ef0daebf764eed391`, on main `49c09ed902`.\n\n- Full build: `bash scripts/pm/os-verify-lock.sh -c 'pnpm build --concurrency=2'` → VERDICT command-exit 0 (123/123 tasks).\n- Derived gates (`node scripts/pm/dispatch-gates.mjs --commands --repo objectstack-ai/objectstack`, re-derived after the last commit, same 133): each run with stdin closed, recorded `cmd :: exit N`. All 133 exit 0.\n  - First round on `995a1318c6`: 132 green, `pnpm check:skill-links` red — the table-of-contents link `#messages--record-values-in-holes` did not match the heading, whose code span slugs to `messages--record-values-in---holes`. Root fix in `17319d01f6`: the heading drops the code span (its body shows the holes), the link now resolves, and the ratchet row is pinned at the new measurement (4097). The 15 skills / changeset / ratchet gates were re-run on the new head, all exit 0; no other file changed.\n- `node scripts/pm/dispatch-gates.mjs --repo objectstack-ai/objectstack --ran=FILE` → 133 derived, 133 run, 0 NOT-MEASURED, 0 UNRUN.\n- `node scripts/check-skills-token-ratchet.mjs` and `--self-test` → exit 0; `node scripts/check-skill-links.mjs` → 290 links, 161 fragments resolve.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmQ6vV3YvhJWKF1gSDs\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmQ6vV3YvhJWKF1gSDs -->\n"
+}

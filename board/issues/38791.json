@@ -1,0 +1,43 @@
+{
+  "number": 38791,
+  "kind": "pull_request",
+  "title": "chore(approvals): merge main into the approvals trunk (#38497 refresh)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "ci/cd",
+    "dependencies",
+    "documentation",
+    "protocol:ai",
+    "protocol:data",
+    "protocol:system",
+    "protocol:ui",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-30T16:29:39Z",
+  "updated_at": "2026-11-30T19:06:29Z",
+  "closed_at": "2026-11-30T18:14:09Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-11-30T18:14:09Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38791",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9HqHpbnZfMBnSP27W5MzeEY)_\n\nPart of #37767\n\nClause-②: yes (narrowing)\nMetadata-protocol: added\n\nRefreshes the approvals trunk with `main` so the trunk → `main` PR #38497 merges clean (claim amendment 6, comment 7281135091). Base: the trunk `claude/o5-data-approvals-trunk` at `6e17a6a8e6`. One merge commit of `origin/main` at `59faf74c6f` (`a11638bfb6`, through `scripts/pm/os-regen-merge.sh`) and one commit regenerating the outputs the merged tree moves (`ba57382ea6`). The declarations above are the trunk's; the merge adds none.\n\n## 维护者速读\n\n- 改了什么：把 main 合进审批主干，解掉 6 处冲突，生成物按合并后的树重新生成。\n- 解冲突原则：两边的意思都保留，不加任何新行为；生成物不手改。\n- 谁受影响：无新行为；主干 → main 的 #38497 因此不再与 main 冲突（截至 `59faf74c6f`）。\n- 要你做什么：无产品选择待裁；待 L1 审冲突解法，由维护者落地。\n\n## Conflict resolutions\n\n- `packages/objectql/src/engine-update.ts`: the trunk moved the prior-row read earlier (the closed-state judge reads it); `main` added `tenantScopeCheck: opCtx.driverTenantScopeCheck` to the old read's `buildDriverOptions`. Kept the trunk's placement, dropped `main`'s copy of the old block, and gave the moved read `main`'s `tenantScopeCheck`.\n- `packages/objectql/src/engine-delete-and-aggregate.ts`: kept the trunk's `const doomed = await readDoomed();`; the `preOpts` that read uses gained `main`'s `tenantScopeCheck`. The closed-state lock's cross-object reads (`buildDriverOptions(master, context)`) are left as the trunk wrote them.\n- `content/docs/permissions/system-context.mdx`: both sides added a row `29g`. Kept `main`'s (validation rule message holes) as `29g` and renumbered the trunk's (the closed-state lock does not bind) to `29h`. The generated region below was regenerated (`check-system-context-census.mjs --write`).\n- `packages/metadata-protocol/src/protocol.meta-types-degenerate-derivation.test.ts`: `object` 53 → 54 (`closedStates`, the trunk) → 55 (`pinOverview`, `main`), both comments kept.\n- `packages/platform-objects/src/apps/translations/object-collapsed-sections-echo-decisions.test.ts`: both sides' comments kept; leaves 131 and `advanced` 118 (each side added one).\n- `packages/platform-objects/src/apps/translations/object-lifecycle-panel-echo-decisions.test.ts`: both sides' comments kept; translated 873.\n\n## Regenerated (not hand-edited)\n\n`packages/spec/liveness/state-counts/object.md`, `packages/spec/authorable-surface/data.json`, `packages/spec/docs/references/api/metadata.md`, `packages/spec/docs/references/system/migration.md`, `packages/spec/docs/references/system/migration.part-2.md`, `content/docs/references/data/object.mdx`, and the site register of `content/docs/permissions/system-context.mdx`.\n\n## Measured\n\n- No `main`-side change lost: every file that differs from `main` at `59faf74c6f` is one the trunk touched since the merge base `c610020e2f`.\n- `scripts/pm/dispatch-gates.mjs` against `main`: 147 derived, 147 run, 0 NOT-MEASURED, all exit 0.\n- Tests and typecheck green: objectql, metadata-protocol, platform-objects, plugin-approvals, core, service-automation, spec, runtime; cli tests green; dogfood 500 files / 4295 tests passed.\n\n## Out of scope\n\n`main` has moved since `59faf74c6f`; #38497 gets the next refresh if it needs one.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmPpwJymVUdp5AnRPBq\n"
+}

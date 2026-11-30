@@ -2,8 +2,8 @@
   "number": 38772,
   "kind": "issue",
   "title": "spec: the reranker contract — IReranker and RERANKER_SERVICE, mirroring the embedder contract (#38750 row 2, contract front)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-11-30T13:34:50Z",
-  "updated_at": "2026-11-30T14:07:23Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-11-30T16:58:10Z",
+  "closed_at": "2026-11-30T16:58:10Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38772",
   "body": "repo:objectstack#3 · os-steve · session_01ADHkmSAjFEZHRpRq3WCj6z\n\nRow 2's contract front, split from epic #38750 (knowledge retrieval rerank), filed by the epic's holder, seat `repo:objectstack#3` (7276605368). Row 1 (#38760) merged as PR #38764. Phase 1a's #38720 merged too, so the contract can go first; the rest of row 2 still waits on #38721, #38722 and #38745.\n\nAuthority: the maintainer's words quoted verbatim on #38750 (「有就用」, 「开了开关，一律重排」, 「立专题卡，交给3号座位」), 「全部同意」 for D1 to D6 (ruling comment 7276086125), and 「照常做,作为平台能力」.\n\n**Grade:** p2 (the epic's grade) · area:ai · `domain:spec` · review at `CONTRACT_REVIEW_TIER` (published contract).\n\n## What\n\n- Add `packages/spec/src/contracts/reranker.ts`, mirroring `packages/spec/src/contracts/embedder.ts`:\n  - `IReranker { id; rerank(query, documents, opts?: { signal }) }`, returning an array of `{ index, score }`;\n  - `RERANKER_SERVICE = 'reranker'`.\n- Export it from `packages/spec/src/contracts/index.ts` beside the embedder.\n- Regenerate the spec artifacts the export moves (api-surface, export-origins, and any others the gates name).\n- Add a changeset for `@objectstack/spec`: a widening, so `Clause-②: yes (widening)`.\n- The docblock states the ruled contract and no more:\n  - the model always comes from the deployment, never from a source;\n  - the service resolves it per search, as adapters resolve the embedder;\n  - one call per search, at most 50 documents;\n  - the caller passes an `AbortSignal` for its time limit.\n\n## Not in this card\n\n- The `retrieval.rerank` source key.\n- The service step and the `notReranked` marker.\n- The Studio form, the docs, and the tool output.\n- All of these are row 2's body, which waits on #38721, #38722 and #38745.\n- Not `IReranker.model` and not a vendor preset list (#38750, \"Not in v1\").\n\n## Carried to row 2's body\n\nFrom L2 nit N1 of #38764 (record 7279030801): row 2's acceptance must carry the epic's design lines. The service re-orders per source, by position, among that source's own places. The hit keeps its adapter score.\n\n## Acceptance\n\n- The interface's shape matches #38750's Design (\"Contract\") line exactly.\n- The export is reachable from `@objectstack/spec/contracts`.\n- A type-level test pins the shape.\n- No reader is wired and no runtime behaviour changes."

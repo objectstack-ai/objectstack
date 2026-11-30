@@ -1,0 +1,36 @@
+{
+  "number": 38781,
+  "kind": "pull_request",
+  "title": "fix(skills): platform eval case 20 no longer forbids the literal its expected answer prescribes",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-30T15:01:23Z",
+  "updated_at": "2026-11-30T15:54:28Z",
+  "closed_at": "2026-11-30T15:54:25Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-30T15:54:25Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38781",
+  "body": "repo:objectstack#3 · os-steve · session_01ADHkmPDtfMCw4FJfyFfQ7v\nFixes #38458\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:平台技能自带的一道评测题换了判分条件,技能文字和产品行为都不变。\n- 属于“技能瘦身”专题的评测配套:这道题的标准答案要求在最小预设下把两项服务列出来,判分却禁止写出这一列法,答对的回答被判错,干扰后续每个瘦身改动的评测读数。\n- 出错的话只是这一道题判分偏松或偏紧,不影响任何用户;撤回本改动即可复原。\n- 无\n\n## What changes\n\n- `skills/objectstack-platform/evals/config-plugins-ops.json`, case 20, `assertions` only: `must_not_contain` goes from `[\"requires: ['storage', 'settings']\"]` to `[]`. `must_contain: [\"--preset minimal\"]` is kept. Prompt, `expected_output` and the other 22 cases of the file are byte-identical.\n- Why dropped, not replaced: the grader (`gradeAnswer`, `packages/qa/scenarios/src/skill-evals/grade.ts`) matches literal, case-sensitive substrings. The right answer (\"no, except under `--preset minimal`, where you list them\") and the wrong one (\"yes, list them\") write the same `requires:` spelling; what differs is the sentence around it, which a substring cannot read. No literal was found that only a wrong answer writes. What still grades the intent is the kept `must_contain`: an answer passes only if it names `--preset minimal`, the one place the listing is right.\n- `.changeset/38458-platform-eval-case-20.md`: `@objectstack/skills` patch. The changeset gate went this way because `packages/skills` ships `skills/**` byte for byte under `dist/` (`sync-catalog.mjs`), eval files included, so the diff publishes.\n\n## Tests\n\nLive, `pnpm --filter @objectstack/scenarios skill-evals --case 'objectstack-platform/config-plugins-ops#20' --repeats 3`, the skill text of `main` (`f576dee5`) in both rounds, 3 repeats per arm:\n\n| round | runner commit | with-skill | no-skill |\n|:--|:--|--:|--:|\n| before (assertions of `main`) | `f576dee5` | 0/3 | 0/3 |\n| after (this PR's assertions) | `f9d7bd5e` | 3/3 | 0/3 |\n\n- Before: all three with-skill answers said no, named `--preset minimal`, and wrote `requires: ['storage', 'settings']` for that preset; each failed on the forbidden literal alone. Graded again by `gradeAnswer` under the new assertions, the same three recorded answers pass.\n- After: the three with-skill answers again write the literal and pass. The six no-skill answers of both rounds fail on the missing `--preset minimal`, before and after.\n- Three repeats is a small sample: it shows the case no longer fails a right answer, not a pass rate.\n- `skill-evals --regrade` on the before-round sets the case apart (its case hash moved), so the regrade above was done with `gradeAnswer` directly.\n\nHand-written answers through `gradeAnswer`, assertions of `f576dee5` against this PR's:\n\n| answer | before | after |\n|:--|:--|:--|\n| right, shows the minimal-preset `requires:` form | fail (forbidden literal) | pass |\n| right, no code literal | pass | pass |\n| wrong, tells a default-preset author to add `requires: ['storage', 'settings']` | fail (missing `--preset minimal`, forbidden literal) | fail (missing `--preset minimal`) |\n| wrong, no code literal | fail (missing `--preset minimal`) | fail (missing `--preset minimal`) |\n\nNo ablation: the diff changes eval data, no tested code behaviour.\n\n## Acceptance notes\n\n- Known limit of the new grading: a wrong answer that tells a default-preset author to list the two tokens and also mentions `--preset minimal` would pass. The old literal failed that answer only by also failing every right answer that shows the form. Not observed in the 12 live answers.\n- An any-of group for the always-on wording (`must_contain_any`, which the runner supports) was considered and left out: the card asks to keep `must_contain` as is and names dropping the literal, and a wording group adds a new way for a right answer to fail.\n- Same mechanism in another bundle, not touched here: `skills/objectstack-upgrade/evals/protocol-major-upgrade.json` cases 2 to 4 (thread comment 7256584550 on the card of this PR).\n\n## Verification\n\nSkills readings (`node scripts/check-skills-token-ratchet.mjs`, exit 0 on both trees):\n\n| | before (`f576dee5`) | after (`19ac2f97`) |\n|:--|--:|--:|\n| `config-plugins-ops.json`, lines | 399 | 397 |\n| `config-plugins-ops.json`, tokens | 6067 | 6053 |\n| all `skills/*/SKILL.md`, lines | 3406 | 3406 |\n| eval fixtures, tokens | 89819 | 89805 |\n| bundle total, tokens | 300941 | 300927 |\n\nNet change is a removal; no ceiling moves (eval fixtures are measured, not ratcheted).\n\n<details><summary>Local gates at head 19ac2f97</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` derived 46 commands for the two changed files; `--ran` reconciliation: 46 derived, 45 run (exit 0), 1 NOT MEASURED, 0 unrun.\n\n- Exit 0, among the 45: `check:skill-compatibility`, `check:skill-frame-sync`, `check:skill-identifier-liveness`, `check:skill-links`, `check:published-files`, `check:nul-bytes`, `check:doc-authoring`, `check:pm-governed-merges`, `check-empty-changeset.mjs --base origin/main`, `check-changeset-no-major.mjs --base origin/main`, `check-adr-0087-registration.mjs --base origin/main`, `check:changeset-gate-self-tests`.\n- `node scripts/check-skills-token-ratchet.mjs`: exit 0, \"61 authored bundle file(s) within their ceilings; 11 generator-owned file(s) and 42 eval fixture(s) measured, not ratcheted.\"\n- NOT MEASURED, to CI: `check:dual-build-cjs-loads` (exit 3, the gate's own prerequisite refusal: 68 packages have no `dist` in this worktree; a full build was not run for an evals-only diff).\n- `node scripts/pm/overlap-check.mjs`: clean against `origin/main`, 0 open PR heads share a file.\n- Not run locally: the package test suites. The diff touches no package source; `packages/qa/scenarios` reads eval files only in a live round.\n\n</details>\n\nTwo-minute check: `git diff origin/main...HEAD -- skills/` shows one hunk, 1 line added and 3 removed, inside case 20's `assertions`.\n\nRead first: `skills/objectstack-platform/evals/config-plugins-ops.json` case 20 (the hunk; the risk is the limit named under Acceptance notes), then the changeset.\n\nGoverned surface (`skills/**`, Tier H): this PR stays draft; no reviewer is requested and nothing is queued or armed by the author.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmPDtfMCw4FJfyFfQ7v)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmPDtfMCw4FJfyFfQ7v\n<!-- signed: repo:objectstack#3 · os-steve · session_01ADHkmPDtfMCw4FJfyFfQ7v -->\n"
+}

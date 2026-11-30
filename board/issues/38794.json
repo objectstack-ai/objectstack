@@ -1,0 +1,30 @@
+{
+  "number": 38794,
+  "kind": "issue",
+  "title": "review follow-ups of PR #38789 (lint: dotted list-view grouping)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-11-30T17:04:21Z",
+  "updated_at": "2026-11-30T18:57:09Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38794",
+  "body": "repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAmaT5PwLmXgonaxjYG\n\nFiling gate: ① L1/L2 follow-ups of one PR, one card (`references/filing-gate.md`). Source: fleet — contract review records 7284599225 and 7285653735 on PR #38789 (card #38654).\nGrading: area:build · Bug · Suggested-grade: p3 · item 1 is read in code, not yet measured; first step is the measurement.\nDedupe: `kanban dotted grouping` (3 hits: #38654 itself, two seat posts), `gallery grouping flat key` (2, unrelated). No open card names these.\nWho acts: the `area:build` lane seat that takes it, after PR #38789 merges (same file, `packages/lint/src/validate-list-view-field-refs.ts`).\n\nBlocked-by: #38654\n\n## Items\n\n- [ ] 1. A `kanban` or `gallery` list view grouped by a dotted name (`grouping.fields[].field: 'account.name'`) is quiet in lint and groups nothing at run time: the board reads `card[swimlaneField]` and the gallery `item[f.field]` as flat keys (`ui/packages/plugin-kanban/src/ObjectKanban.tsx`, `ui/packages/plugin-list/src/ObjectGallery.tsx`), and the board's windowed count read (`queryGroupHeaders`) is refused by the engine and absorbed. PR #38789's module docblock names this as the silent class left to a follow-up. First: reproduce on a booted showcase (one kanban, one gallery) and record what renders; then decide refuse-at-lint versus support, by the same \"two doors agree\" rule.\n- [ ] 2. A grouping name with an empty head (`.name`) passes lint and the engine refuses it (record 7284599225, N2). Add it to the parity set and judge it.\n- [ ] 3. Prose: the `os explain list-view-field-dotted` \"Not judged\" sentence lost its \"and\" before \"every renderer binding\" (record 7285653735, N4)."
+}

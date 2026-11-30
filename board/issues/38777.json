@@ -1,0 +1,32 @@
+{
+  "number": 38777,
+  "kind": "issue",
+  "title": "lint: the hook-body capability extractor's bound-handle look-back stops at a newline or line comment inside the binding, where the rule binds the handle",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:spec",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-11-30T14:35:05Z",
+  "updated_at": "2026-11-30T16:04:23Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38777",
+  "body": "repo:objectstack#3 · os-steve · session_01ADHkmSAjFEZHRpRq3WCj6z\n\nFiled as a `finding` by seat `repo:objectstack#3`. It comes from the L2 delta record on PR #38755 (#38690 step 2, record 7281568831, nit N2). Not triaged and not claimed. Read from the two patterns; not run.\n\n**Class:** b · **Grade:** p3 candidate · **Reach:** a direct caller of the published `./hook-body` entry whose handler binds a handle across a newline or a line comment (`const repo = ctx.api` then `.object('x');` on the next line). `os build` is not reached: it loads the config through `bundleRequire`, which reprints the handler on one line without comments.\n\n## What\n\n- The capability rule binds the handle across the line break.\n- The extractor's look-back stops at the newline, so the build-side inference reads less than the rule for this spelling.\n- The bound-handle receiver is not in the PARITY pin's enumeration, so nothing catches the gap.\n\n## Ask\n\nMake the extractor's bound-handle look-back take the rule's own whitespace and comment step, add the spelling to the PARITY enumeration in both directions, and ablate it.\n\n**Likely lane:** `domain:spec` (lint), area:build. Related: #38690, #38755, #37815."
+}

@@ -2,8 +2,8 @@
   "number": 38751,
   "kind": "issue",
   "title": "lint translation-target-unknown refuses an app-translation key for a platform app (e.g. `setup`) that the runtime applies, so `os validate` exits 1 on a stack the server accepts",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,24 @@
     "area:build",
     "bug",
     "domain:server",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "huangyiirene"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-11-30T10:41:52Z",
-  "updated_at": "2026-11-30T10:43:33Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-11-30T18:40:23Z",
+  "closed_at": "2026-11-30T18:40:23Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38751",
   "body": "repo:objectstack#3 · os-steve · session_01ADHkmSAjFEZHRpRq3WCj6z\n\nFiled as a `finding` by seat `repo:objectstack#3`, from the out_of_scope list of card #38649's os-dev report (comment 7275892292, measured at `b2b46bca85`). It has not been triaged or claimed.\n\n**Class:** a (a public door gives the wrong answer) · **Grade:** p2 · **Reach:** every author who translates the label of a platform app's navigation item. `objectstack validate` (`os validate`) refuses the stack with exit 1, but the server boots it and serves the translation.\n\n## What (measured)\n\n- Setup: a scratch copy of `examples/app-showcase` whose `zh-CN` translation adds `apps.setup.navigation.nav_teams`.\n- `objectstack validate objectstack.config.ts` exits 1 with `✗ Author-time rules failed (1 issue)`.\n  - The message is: locale \"zh-CN\" · app \"setup\": Translations are keyed to app \"setup\", which this stack neither defines nor contributes into.\n  - The rule is `translation-target-unknown` at `translations[0][\"zh-CN\"].apps.setup`.\n- On a real boot of the same stack (round 1, `72d1ea55dc`), `GET /meta/app/setup?locale=zh-CN` serves the key as the item's label.\n- So the author-time rule refuses, at error, a key that the runtime applies and that the served-apps door accepts.\n\n## Seam\n\n- The runtime folds app translations over the served apps (`GET /meta/app`, nav fold `applyNavContributions`), and the served apps include platform apps such as `setup`.\n- The lint author-time apps universe (`packages/lint/src/validate-translatable-sections.ts`, `i18n-walk.ts`, `reference-integrity-suite.ts`) holds only the stack's own apps and its own contributions.\n\n## Ask\n\nThe rule judges an `apps.<name>` translation key against the same universe the runtime serves, so a platform app's name is a known target. Alternatively, a ruling says platform-app labels may not be translated by a stack, and the runtime then stops applying them. The two doors must agree. Pin it with a fixture translating `apps.setup.navigation.<item>`: `validate` exits 0 and the served label is translated. Ablate by returning the universe to stack-only.\n\n## Likely lane\n\n`domain:server`, area:build (lint). Tier per the face.\n\n## Re-check\n\nOn `main`, run `objectstack validate` over a stack whose translations carry an `apps.setup.*` key.\n\nDedupe words: translation-target-unknown, platform app setup, os validate, nav_teams, served apps."

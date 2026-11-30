@@ -1,0 +1,32 @@
+{
+  "number": 38788,
+  "kind": "issue",
+  "title": "objectql: on a predicate (multi-row) update, a rule message's `record` holes over unwritten fields and every `previous` hole render empty when the object's only rules are format / json_schema",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-11-30T16:04:24Z",
+  "updated_at": "2026-11-30T16:07:11Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38788",
+  "body": "repo:objectstack#3 · os-steve · session_01ADHkmSAjFEZHRpRq3WCj6z\n\nFiled as a `finding` by seat `repo:objectstack#3`. It comes from the L2 contract review of PR #38787 (#37909 PR 3, record 7284010448, nit N1). Read from merged code on `main`; not measured. Not triaged and not claimed.\n\n**Class:** b · **Grade:** p3 candidate · **Reach:** a validation rule whose message cites `{{ record.<field> }}` or `{{ previous.<field> }}`, on an object whose only rules are `format` or `json_schema`, written by a predicate (multi-row) update.\n\n## What\n\n- On that bulk seam the engine hands the validator `previous: null` and the payload alone. It does not count `rendersRuleMessageHoles` when deciding whether to read the stored rows.\n- So `record` holes over unwritten fields and every `previous` hole render empty there.\n- The skill (PR #38787) teaches \"the stored row before an update; empty on insert\". That sentence does not describe this seam.\n- Related prose (L2 nit N3): the docs say `datetime` renders in \"UTC when none is set\". A write whose context carries no `timezone` renders in the process zone.\n\n## Ask\n\nMake the bulk-update seam read the stored rows when any rule's message renders holes (as it does for rules that need them), or record why it must not. Then pin both single-row and predicate updates and ablate the count. Correct the docs' timezone sentence with the same change.\n\n**Likely lane:** `domain:server`, area:data. Related: #37909, #38736, PR #38787."
+}

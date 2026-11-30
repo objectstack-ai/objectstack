@@ -1,0 +1,31 @@
+{
+  "number": 38785,
+  "kind": "issue",
+  "title": "app-shell: dead references to the retired package-less Studio scope — emptyListHint has no setter, and two DraftChangesPanel comments describe it",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-11-30T15:33:09Z",
+  "updated_at": "2026-11-30T15:36:32Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38785",
+  "body": "repo:objectstack#3 · os-steve · session_01ADHkmSAjFEZHRpRq3WCj6z\n\nFiled as a `finding` by seat `repo:objectstack#3`. It comes from zone o3-U's close-out of card #38620 (PR #38783), flagged by L1-b. Read on `main` at `8a7e65b4`. Not triaged and not claimed.\n\n**Class:** c (dead code and stale comments) · **Grade:** p3 candidate · **Reach:** none at runtime; it misleads the next author.\n\n## What\n\nThe package-less scope (`~org`) retired with PR #38598 (`0124851b`, #38150 PR-B2). Three places still describe it:\n- **`emptyListHint` has no setter.** It is declared in `ui/packages/app-shell/src/views/metadata-admin/metadataAreaHost.ts` (lines 60–64, \"objectstack#36903 — … the package-less scope's flow list says how a packaged flow is changed instead (ADR-0146 D11). Absent elsewhere.\") and read in `ResourceListPage.tsx` (around line 858, `hintedEmpty`, and line 1010). No host sets it now.\n- **`DraftChangesPanel.tsx`, around lines 1455–1458.** The `include` prop's doc says \"Studio's package-less scope passes its own predicate (package-less FLOW drafts, objectui#11553)…\".\n- **`DraftChangesPanel.tsx`, around lines 1822–1824.** The `backfillControl` comment says \"the package-less scope publishes by reference, a door with no `backfill`\".\n\n## Ask\n\n- Remove the `emptyListHint` declaration and both reads; the empty list then falls back to the type's own hint.\n- Say who passes `include` now. If nobody does, consider removing the prop.\n- Drop the package-less-scope reference from the `backfill` comment.\n- No behaviour change is expected: confirm it with the existing list and draft-panel tests.\n\n**Likely lane:** `domain:ui`, area:ux. Related: #38620, #38150, #36903, PR #38598."
+}

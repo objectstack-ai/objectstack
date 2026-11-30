@@ -1,0 +1,37 @@
+{
+  "number": 38786,
+  "kind": "pull_request",
+  "title": "feat(cli,settings): os knowledge status prints a held knowledge service's state; the embedder help text says what saving a provider sends",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-30T15:34:35Z",
+  "updated_at": "2026-11-30T17:09:10Z",
+  "closed_at": "2026-11-30T17:09:08Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-30T17:09:08Z",
+  "comments": 8,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38786",
+  "body": "Part of #38369 (PR 3a of the card's part 3: the CLI's reading of a held knowledge service and the embedder help text. The server half, the `index_status` answer and the `rebuild` refusal, is PR 3b and follows after the open retrieval-mode PRs land. Item 6, the skill, is its own PR.)\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：管理员在命令行查看知识库状态时，如果服务器报告知识服务未启用，第一行会写明未启用、有几个知识源被挂起以及原因和补救办法；设置页「AI 与嵌入模型」里嵌入模型一节的说明多了一句：保存提供商并重启后，每个知识源列出的内容字段会发给该提供商并由其计费（所有界面语言）。\n- 为什么做：知识服务「挂载不等于启用」那张卡的第三部分的前一半，让管理员看得见服务没启用、保存嵌入模型会发出什么数据。\n- 出错会怎样：只影响命令行状态输出的第一行和设置页一句说明文字；服务器还没发送这个状态时命令行输出和今天完全一样。撤回这次合并即可恢复。\n- 要你做什么：无。\n\n## What changes\n\n- **`os knowledge status`** reads an optional `enablement` field of the `index_status` answer (`KnowledgeEnablementView` in `packages/cli/src/utils/knowledge-actions.ts`). When it is present, the command prints `knowledge service: not enabled — N source(s) held, none built, synced or searched` and the reason with its remedy, before the sources. **The server does not send this field yet**: PR 3b adds it to the `index_status` answer. That is harmless: the field is optional and only read, and an answer without it prints exactly as today (pinned line by line).\n- **`os knowledge rebuild`**: docblock only. On `main` a held service's rebuild already answers the service's own sentence (`Rebuild of source 'X' was not started: [knowledge] the knowledge service is not enabled ... To enable it, save an embedder provider, then restart.`), and the command already exits 1 with it. A new test pins that the command prints that sentence and exits 1, whether the server answers it as `ok` with no build or as a refusal (the shape PR 3b gives it).\n- **Settings → AI, Embedder section** (`aiEmbedderSettingsSpecifiers` in `ai.manifest.ts`): the help text says that once a provider is saved and the server restarted, the content fields each knowledge source lists are sent to that provider for every row the source matches, and the provider bills for them. The sentence is in the English copy and in all 10 other shipped locales.\n- **Docs**: one sentence in `content/docs/ai/knowledge-rag.mdx` (the `os knowledge` section) on what the two commands do while the service is held. `content/docs/protocol/knowledge.mdx` is left untouched: a sentence there conflicted textually with the open PR #38730.\n\n## Tests\n\n- `packages/cli/src/commands/knowledge/knowledge.test.ts`: (1) an answer with `enablement` prints the not-enabled line and the reason first, then the sources; (2) an answer without it prints exactly the lines it printed before; (3) the existing full status case asserts no `knowledge service:` line; (4) a held rebuild exits 1 with the server's sentence, in both answer shapes.\n- `packages/services/service-settings/src/manifests/ai.manifest.test.ts` (new top-level `describe`): the section declaration and the English copy carry the sentence; every shipped locale's copy names the restart and the bill.\n\n## Acceptance notes\n\n- What the server answers is unchanged here; `Clause-②: yes (widening)` stays with PR 3b, which adds `enablement` to `index_status`.\n- A measurement for the seat, not acted on here: on `main`, with the service held and its store mounted (the no-embedder case), each `index_status` read calls the store adapter's `indexStatus` once per source (`knowledge-build-actions.ts:335` → `KnowledgeService.readIndexState`, `knowledge-service.ts:584` → `readIndexStateOf`, `knowledge-service-indexing.ts:712`), and the reading can say `due: true ... it is built anew` while nothing will build it.\n\n## Verification\n\n<details><summary>Local runs at b4b6e97de5</summary>\n\n- `pnpm --filter @objectstack/cli exec vitest run --maxWorkers=2 src/commands/knowledge/knowledge.test.ts`: 15 passed (12 before, plus 3 new). `pnpm --filter @objectstack/cli typecheck`: exit 0. The typecheck runs `check:test-typecheck`, so it covers the test file too.\n- `pnpm --filter @objectstack/service-settings exec vitest run --maxWorkers=2 src/manifests/ai.manifest.test.ts src/translations/settings-translation-coverage.test.ts`: 2 files, 204 passed. `pnpm --filter @objectstack/service-settings typecheck`: exit 0.\n- Ablation: with `status.ts` restored to `main`, the new held-status pin fails (1 failed, 14 passed); restored afterwards, tree clean.\n- `dispatch-gates --ran`: 104 derived, 101 exit 0, 3 NOT MEASURED, all for a prerequisite these paths do not touch: `check:skill-examples` (client-react dist), `check:dual-build-cjs-loads` (scenarios/studio dist) and `check:i18n-coverage` (the app-showcase config needs the service-print dist). `check:i18n`, `check:i18n-walk-parity` and `check:nul-bytes` passed with exit 0.\n- eslint over the changed `.ts` files: exit 0. `overlap-check`: clean against `origin/main` and #38732.\n\n</details>\n\nTwo-minute check: `pnpm --filter @objectstack/cli exec vitest run src/commands/knowledge/knowledge.test.ts -t \"held\"` should report 2 passed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmPDtfMCw4FJfyFfQ7v)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmPDtfMCw4FJfyFfQ7v\n<!-- signed: repo:objectstack#3 · os-steve · session_01ADHkmPDtfMCw4FJfyFfQ7v -->\n"
+}

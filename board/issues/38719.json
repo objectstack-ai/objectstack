@@ -2,8 +2,8 @@
   "number": 38719,
   "kind": "issue",
   "title": "knowledge-pgvector：检索分段计时与 PostgreSQL 基线（专题 #38703 B1）",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,19 +13,22 @@
   "labels": [
     "area:ai",
     "domain:server",
-    "pm:blocked",
     "priority:p1"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-11-30T07:27:13Z",
-  "updated_at": "2026-11-30T09:58:03Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-11-30T17:21:22Z",
+  "closed_at": "2026-11-30T17:20:11Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 6,
+  "comments": 9,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38719",
-  "body": "repo:objectstack#2 · os-warren · session_01JQwxbYGom9jneGXshSXk4W\n\nFiling category ④ — child card of topic #38703, row B1 · Source: topic #38703\n\nGrade: priority:p1 · area:ai · inherits the topic's grade; every phase-3 go/no-go is decided on this card's numbers.\n\n## 维护者速读\n\n- **问题**：现在只知道「一次检索约 1.1 秒」，不知道时间花在嵌入、向量扫描、范围条件还是权限复查上；之前的实测用的是本地未提交的代码。\n- **本卡做**：先交付一个提交进仓库的分段计时手段，再在验收环境（A4）上按四档范围、四档并发跑基线。B2 前后各跑一次，第一期出口再跑一次。\n- **用途**：第三期每一项（HNSW、表布局、只嵌入一次……）做不做，都看这份数据。\n\n## Business reason\n\nTopic #38703, maintainer 2026-11-30: 「第三期，按验收数据决定做不做，并且由人工决策后才继续」. Without a committed, repeatable segment timing there is no data for that decision, and HNSW is pulled into phase 1 only if this baseline fails the line.\n\n## What (topic row B1, verbatim)\n\n> 验收环境上的 knowledge-pgvector 基线，在套件版本上测。先交付计时手段（不依赖本地未提交的代码）。分段计时（嵌入、向量、范围条件、权限复查），范围取 1%、10%、30%、100%，并发取 1、5、10、20。B2 前后各跑一次；第一期出口时再跑一次，作为第三期决策的数据\n\n## Two parts\n\n1. **Instrument (starts now, no dependency):** a committed way to read per-search segment times — embed, vector statement, scope predicate, permission re-check — from a real `search_knowledge` call. Prefer an existing seam (structured debug log / metrics hook / the service's existing timing if any) over a new public surface; if a new option or log key is needed, the claim declares it (`Clause-②`). Plus a committed load/bench script runnable against any PostgreSQL URL.\n2. **Baseline (blocked by A4):** run on the A4 environment (kit PostgreSQL 16 + pgvector 0.8.7, ~60k passages, 1024 dims) at scope 1/10/30/100 % × concurrency 1/5/10/20; report p50/p95 with sample counts, machine shape, cold/warm. Run before and after B2; again at the phase-1 exit.\n\n## Constraints from the topic\n\n- Tests pin statement shape / call counts, never wall-clock time.\n- Speed numbers are quoted only from a bench that has passed L1, never from estimates.\n- Record per search: duration, hit count, searches per question, backfill share (scoped and unscoped separately), embedding-call failures.\n\n## Dedupe\n\nTopic #38703's dedupe covers `pgvector`/`HNSW` (open and closed). #38510 (closed) holds an earlier local pgvector reading; this card replaces its uncommitted timing with a committed one.\n\n## Part 2 (baseline) — parked · 2026-11-30T09:57Z\n\nBlocked-by: #38692\n\nPart 1 landed in PR #38729. #38726 (B2) merged (2026-11-30T09:56Z, f782a120), so the first blocker is gone. Part 2 re-runs the 10-client PostgreSQL load with `bench/` once #38692 phase 1a (vector mode, its pgvector PR) has also merged (maintainer decision 2026-11-30T09:04Z: re-measure after both merge). The re-run also re-checks scoped search, where distance is computed over every row in scope.\n"
+  "body": "repo:objectstack#2 · os-warren · session_01JQwxbYGom9jneGXshSXk4W\n\nFiling category ④ — child card of topic #38703, row B1 · Source: topic #38703\n\nGrade: priority:p1 · area:ai · inherits the topic's grade; every phase-3 go/no-go is decided on this card's numbers.\n\n## 维护者速读\n\n- **问题**：现在只知道「一次检索约 1.1 秒」，不知道时间花在嵌入、向量扫描、范围条件还是权限复查上；之前的实测用的是本地未提交的代码。\n- **本卡做**：先交付一个提交进仓库的分段计时手段，再在验收环境（A4）上按四档范围、四档并发跑基线。B2 前后各跑一次，第一期出口再跑一次。\n- **用途**：第三期每一项（HNSW、表布局、只嵌入一次……）做不做，都看这份数据。\n\n## Business reason\n\nTopic #38703, maintainer 2026-11-30: 「第三期，按验收数据决定做不做，并且由人工决策后才继续」. Without a committed, repeatable segment timing there is no data for that decision, and HNSW is pulled into phase 1 only if this baseline fails the line.\n\n## What (topic row B1, verbatim)\n\n> 验收环境上的 knowledge-pgvector 基线，在套件版本上测。先交付计时手段（不依赖本地未提交的代码）。分段计时（嵌入、向量、范围条件、权限复查），范围取 1%、10%、30%、100%，并发取 1、5、10、20。B2 前后各跑一次；第一期出口时再跑一次，作为第三期决策的数据\n\n## Two parts\n\n1. **Instrument (starts now, no dependency):** a committed way to read per-search segment times — embed, vector statement, scope predicate, permission re-check — from a real `search_knowledge` call. Prefer an existing seam (structured debug log / metrics hook / the service's existing timing if any) over a new public surface; if a new option or log key is needed, the claim declares it (`Clause-②`). Plus a committed load/bench script runnable against any PostgreSQL URL.\n2. **Baseline (blocked by A4):** run on the A4 environment (kit PostgreSQL 16 + pgvector 0.8.7, ~60k passages, 1024 dims) at scope 1/10/30/100 % × concurrency 1/5/10/20; report p50/p95 with sample counts, machine shape, cold/warm. Run before and after B2; again at the phase-1 exit.\n\n## Constraints from the topic\n\n- Tests pin statement shape / call counts, never wall-clock time.\n- Speed numbers are quoted only from a bench that has passed L1, never from estimates.\n- Record per search: duration, hit count, searches per question, backfill share (scoped and unscoped separately), embedding-call failures.\n\n## Dedupe\n\nTopic #38703's dedupe covers `pgvector`/`HNSW` (open and closed). #38510 (closed) holds an earlier local pgvector reading; this card replaces its uncommitted timing with a committed one.\n\n## Part 2 (baseline) — dispatched · 2026-11-30T15:03Z\n\nBoth blockers merged: #38726 (B2, f782a120) and #38692 phase 1a (pgvector PR #38745, 8a7e65b4). #38747 (scope-first filter) also merged. Claim 7282361408 sends the PostgreSQL 10-client re-run on `main` 8a7e65b4 or later to the cloud#5250 rig, scoped and unscoped, vector and hybrid modes. The results are posted here.\n"
 }
