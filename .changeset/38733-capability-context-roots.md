@@ -8,7 +8,7 @@ fix(cli,lint)!: a gated call reached through a local bound once to `ctx`, or thr
 Clause-②: no (narrowing)
 Metadata-protocol: narrowed
 
-<!-- adr-0087: already-registered hook-and-action-bodies-calling-an-ungranted-gate-refused -->
+<!-- adr-0087: not-required (already-registered hook-and-action-bodies-calling-an-ungranted-gate-refused) that entry already names any hook or action body source that calls a gated member without its token, through any receiver, with the declare-the-token remedy; this change widens which receivers the rule reads, not what it refuses -->
 
 **BREAKING** for the publish of a hook or action body that reaches a sandbox-gated member through a local bound once to `ctx` (`const c = ctx`), or, on a hook body the build lowered from a handler whose parameter is not named `ctx`, through that parameter, without the member's token in `body.capabilities`. `hook-body-capability-undeclared`, `action-body-capability-undeclared` and `action-body-write-capability-undeclared` read a gated call through receivers rooted at `ctx` alone, so `const c = ctx; c.log.info(…)`, `const c = ctx; const l = c.log; l.info(…)` and `const c = ctx; const { log } = c; log.info(…)` published clean, and the sandbox refused the call with `403 INSUFFICIENT_PRIVILEGES` every time the body reached it. Each receiver shape (`ROOT.MEMBER`, a local bound once to it, a destructure off `ROOT`, a handle bound once to `ROOT.api.object(…)`) is now read off each context root: `ctx`, and a local bound once to it and never assigned again. The body declares the token, or drops the call.
 
