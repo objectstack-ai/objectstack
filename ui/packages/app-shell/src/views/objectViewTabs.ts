@@ -80,27 +80,18 @@ export function defaultListColumnsFromObject(
 }
 
 /**
- * The action names a list view wires to its selection bar, as `ObjectGrid`
- * folds them from the two keys this page relays to it (`resolveBulkActions` in
- * `@object-ui/plugin-grid`), sorted and JSON-encoded so a memo keys on a
- * primitive (objectui#12462).
- *
- * - `bulkActions`: every non-empty name except `delete` (any case). The grid
- *   sends `delete` to its built-in bulk delete, never to an object action of
- *   that name, so the bar does not carry such an action.
- * - `bulkActionDefs`: the `name` of every entry the grid can render, which is
- *   an object with a non-empty string `name` (`isUsableBulkActionDef`).
- *
- * The legacy `batchActions` spelling is not read: this page never relays it.
+ * The action names a list view wires to its selection bar itself, as
+ * `ObjectGrid` folds them from the key this page relays to it
+ * (`resolveBulkActions` in `@object-ui/plugin-grid`), sorted and JSON-encoded
+ * so a memo keys on a primitive (objectui#12462): the `name` of every
+ * `bulkActionDefs` entry the grid can render, which is an object with a
+ * non-empty string `name` (`isUsableBulkActionDef`). The object's actions
+ * placed at `selection` are the bar's on every view (objectstack#36496); the
+ * header reads them off each action.
  */
 export function bulkWiredActionNamesKey(view: unknown): string {
-    const { bulkActions, bulkActionDefs } = (view ?? {}) as { bulkActions?: unknown; bulkActionDefs?: unknown };
+    const { bulkActionDefs } = (view ?? {}) as { bulkActionDefs?: unknown };
     const names = new Set<string>();
-    if (Array.isArray(bulkActions)) {
-        for (const name of bulkActions) {
-            if (typeof name === 'string' && name !== '' && name.toLowerCase() !== 'delete') names.add(name);
-        }
-    }
     if (Array.isArray(bulkActionDefs)) {
         for (const def of bulkActionDefs) {
             const name = def && typeof def === 'object' ? (def as { name?: unknown }).name : undefined;

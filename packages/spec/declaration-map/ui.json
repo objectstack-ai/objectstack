@@ -235,6 +235,8 @@
     "PageAccordionProps": "ui/PageAccordionProps",
     "PageCardProps": "ui/PageCardProps",
     "PageComponent": "ui/PageComponent",
+    "PageComponentActionLocation": "ui/PageComponentActionLocation",
+    "PageComponentActionLocationSchema": "ui/PageComponentActionLocation",
     "PageComponentSchema": "ui/PageComponent",
     "PageComponentType": "ui/PageComponentType",
     "PageContainerProps": "ui/PageContainerProps",

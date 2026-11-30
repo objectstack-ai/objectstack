@@ -612,6 +612,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "记录",
         helpText: "记录页头（记录页、侧边预览、手机底栏），写作 {\"pinned\": [...], \"more\": [...]}：放在记录页头或其「更多」菜单中的动作名称。最多固定 3 个。os validate 会拒绝不是本对象动作、或未放在记录页上的名称；这样的名称什么也不显示。"
       },
+      "actionLayout.selection": {
+        label: "选中项",
+        helpText: "网格选中两行或以上时显示的选中栏（本对象的每个网格视图都显示），写作 {\"pinned\": [...], \"more\": [...]}：放在 selection 的动作名。最多固定 3 个；[] 不固定任何动作，所有动作（包括删除）都进入选中栏的「更多」。设置后，视图自己的批量动作定义排在「更多」最前；未设置时排在选中栏最前。os validate 会拒绝不是本对象动作、或未放在 selection 的名称；这样的名称不会显示。"
+      },
       editMode: {
         label: "编辑方式",
         helpText: "该对象记录的编辑交互意图。留空则由渲染端自行选择默认方式。这是跨渲染端的意图声明，不是样式。",

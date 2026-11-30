@@ -12,18 +12,20 @@
  * selection bar AND that is record-scoped.
  *
  * Measured on HotCRM's Leads list: `create_campaign` ("Add to Campaign",
- * `locations: ['list', 'record_row']`) is wired by the `all_leads`
- * view's `bulkActions`, so the selection bar already carried it with rows
+ * `locations: ['list', 'record_row']`) was wired by the `all_leads`
+ * view's `bulkActions` (since objectstack#36496: placed at `selection`, on
+ * every grid of the object), so the selection bar already carried it with rows
  * ticked while the header also drew it at every selection. The selection bar is
  * the list toolbar in its selection mode, so the action stays at its declared
  * placement there; what leaves is the header's permanent copy, and with it the
  * `?runAction=` deep-link arming, which arms only what the header draws.
  *
  * The real chain throughout: the real `ObjectView`, the real `ObjectGrid` and
- * its selection actions (fed by `resolveBulkActions` from the view's own keys;
+ * its selection actions (fed by `resolveBulkActions` from the object's
+ * `selection` actions and the view's own defs;
  * on the list page they are drawn into the page bar, objectstack#35554),
  * the real `action:bar`. Every case is a differential on the view's wiring or
- * the action's placement, with the same object and the same rows.
+ * the action's placement, with the same rows.
  */
 
 import * as React from 'react';
@@ -107,8 +109,9 @@ const REFRESH_SCORES = {
 };
 
 const LIST_VIEWS = {
-  // HotCRM's wiring: the default Leads view names the action in `bulkActions`.
-  all_leads: { name: 'all_leads', label: 'All Leads', type: 'grid', columns: ['name'], bulkActions: ['create_campaign'] },
+  // HotCRM's wiring, moved onto the action: mounted with `create_campaign`
+  // placed at `selection` (objectstack#36496).
+  all_leads: { name: 'all_leads', label: 'All Leads', type: 'grid', columns: ['name'] },
   // The same action, wired through an authored `bulkActionDefs` entry instead.
   campaign_defs: {
     name: 'campaign_defs',
@@ -119,8 +122,8 @@ const LIST_VIEWS = {
   },
   // CONTROL: a view that does not wire it (HotCRM's `my_leads`).
   my_leads: { name: 'my_leads', label: 'My Leads', type: 'grid', columns: ['name'], selection: { type: 'multiple' } },
-  // CONTROL: an OBJECT-LEVEL action wired as bulk.
-  scoring: { name: 'scoring', label: 'Scoring', type: 'grid', columns: ['name'], bulkActions: ['refresh_scores'] },
+  // CONTROL: an OBJECT-LEVEL action placed at `selection` (mounted so).
+  scoring: { name: 'scoring', label: 'Scoring', type: 'grid', columns: ['name'] },
 };
 
 const LEADS = [
@@ -129,7 +132,8 @@ const LEADS = [
   { id: 'lead_3', name: 'Linus' },
 ];
 
-const OBJECTS = [
+/** The Leads object, with the named actions also placed at `selection`. */
+const objectsWith = (placedAtSelection: readonly string[] = []) => [
   {
     name: 'crm_lead',
     label: 'Lead',
@@ -138,7 +142,9 @@ const OBJECTS = [
       id: { type: 'text', label: 'Id' },
       name: { type: 'text', label: 'Name' },
     },
-    actions: [CREATE_CAMPAIGN, REFRESH_SCORES],
+    actions: [CREATE_CAMPAIGN, REFRESH_SCORES].map((action) =>
+      placedAtSelection.includes(action.name) ? { ...action, locations: [...action.locations, 'selection'] } : action,
+    ),
     listViews: LIST_VIEWS,
   },
 ];
@@ -150,7 +156,8 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
 });
 
-function mountLeads(viewName: keyof typeof LIST_VIEWS) {
+function mountLeads(viewName: keyof typeof LIST_VIEWS, placedAtSelection: readonly string[] = []) {
+  const OBJECTS = objectsWith(placedAtSelection);
   vi.stubGlobal('fetch', vi.fn(async () =>
     new Response(JSON.stringify({ data: [] }), { status: 200, headers: { 'content-type': 'application/json' } })));
   const i18n = createI18n({ defaultLanguage: 'en', detectBrowserLanguage: false });
@@ -223,8 +230,8 @@ async function tickRows(n: number): Promise<void> {
 const addToCampaignIn = (el: HTMLElement) => within(el).queryByRole('button', { name: /Add to Campaign/ });
 
 describe('objectui#12462 — a bulk-wired, record-scoped list action leaves the header for the selection bar', () => {
-  it('the view wires it in `bulkActions`: the plain action stays in the header, Add to Campaign is only in the bar', async () => {
-    mountLeads('all_leads');
+  it('the action is placed at `selection`: the plain action stays in the header, Add to Campaign is only in the bar', async () => {
+    mountLeads('all_leads', ['create_campaign']);
     const header = await headerWithToolbar();
     await rowBoxes();
 
@@ -253,7 +260,7 @@ describe('objectui#12462 — a bulk-wired, record-scoped list action leaves the 
     expect((await selectionBar()).names).toContain('create_campaign');
   });
 
-  it('CONTROL — a view that does not wire it keeps the header button, and its bar does not carry it', async () => {
+  it('CONTROL — an object that does not place it keeps the header button, and its bar does not carry it', async () => {
     mountLeads('my_leads');
     const header = await headerWithToolbar();
     expect(addToCampaignIn(header)).not.toBeNull();
@@ -264,7 +271,7 @@ describe('objectui#12462 — a bulk-wired, record-scoped list action leaves the 
   });
 
   it('CONTROL — an object-level action wired as bulk keeps its header button (and is in the bar too)', async () => {
-    mountLeads('scoring');
+    mountLeads('scoring', ['refresh_scores']);
     const header = await headerWithToolbar();
     // The record-scoped action is not wired by this view, so it stays as well.
     expect(addToCampaignIn(header)).not.toBeNull();
@@ -290,7 +297,7 @@ describe('objectui#12462 — the deep link arms only what the header draws', () 
 
   it('on the view that wires it as bulk, the link is not armed: nothing runs and the link stays in the URL', async () => {
     linkTo('all_leads');
-    mountLeads('all_leads');
+    mountLeads('all_leads', ['create_campaign']);
     // The header has drawn its toolbar and the grid its rows, so an armed link
     // would have run by now. `hidden: true`: an open param dialog takes the
     // page out of the accessibility tree, and this wait must not be what fails.

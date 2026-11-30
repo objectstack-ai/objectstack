@@ -195,7 +195,7 @@ describe('a flattened list overlay at the runtime publish gate (#9313)', () => {
     // (measured by ablation — crossing it left this test green). The
     // behavioural discriminator is the CONTAINER control below; the
     // declaration itself is pinned by the member-surface test.
-    const result = gate(overlay({ rowActions: ['close_case'], bulkActions: ['mass_close'] }));
+    const result = gate(overlay({ rowActions: ['close_case', 'mass_close'] }));
     expect(result.errors, JSON.stringify(result.errors)).toEqual([]);
     // The suite RAN — the zero above is a dispatch decision, not a dead gate.
     expect(result.rulesRun).toContain('validateReferenceIntegrity');
@@ -216,7 +216,6 @@ describe('a flattened list overlay at the runtime publish gate (#9313)', () => {
         data: { provider: 'object', object: 'crm_case' },
         columns: ['name', 'status'],
         rowActions: ['stack_level_close_case'],
-        bulkActions: ['stack_level_mass_close'],
       },
     };
     const result = gate(container);

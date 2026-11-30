@@ -23,7 +23,7 @@
  * | list toolbar | above the list — no record in scope |
  * | row kebab (`record_row`) | the `⋮` menu on each row |
  * | record header (`record` / `record_page`) | the detail page |
- * | selection bar | after ticking rows, from the view's `bulkActions` |
+ * | selection bar (`selection`) | after ticking rows, on every grid of the object |
  *
  * They have drifted before, in both directions: the selection bar ignored
  * `requiredPermissions` entirely, so an action the row kebab hid from an
@@ -96,7 +96,7 @@
  *    all evaluate on the record header and in its `⋯` overflow. Where the same
  *    action is also declared elsewhere it agrees: the row `⋮` menu matches the
  *    header on both specimens, and so does the selection bar for the six
- *    specimens the view names in `bulkActions`. `record` / `record_page`
+ *    specimens placed at `selection`. `record` / `record_page`
  *    hand the predicate to `evalRowPredicate` WHOLE, so the
  *    `{ dialect: 'cel' }` envelope `defineAction` normalizes to is routed to
  *    the canonical engine rather than flattened onto a dialect guess.
@@ -153,6 +153,13 @@ const echo = {
  */
 const RECORD_SURFACES = ['record'] as const;
 
+/**
+ * The record surfaces plus the selection bar (`selection`, objectstack#36496):
+ * the ten gates compared across all four surfaces, drawn on the bar of every
+ * grid of the object once rows are ticked.
+ */
+const SELECTION_SURFACES = [...RECORD_SURFACES, 'selection'] as const;
+
 // ───────────────────────────────────────────────────────────────────────────
 // 1 — Surface parity: ONE predicate over a relation field, on every surface
 // ───────────────────────────────────────────────────────────────────────────
@@ -171,8 +178,8 @@ const RECORD_SURFACES = ['record'] as const;
  * COLUMNS, so `gated_columns` (which shows `f_lookup` and not `f_lookups`)
  * expands exactly one side of this comparison while the default list expands
  * neither. Same records, same predicate, and before objectui#3501 two different
- * answers. Declared on all three record surfaces and named in both views'
- * `bulkActions`, so a disagreement shows up as a button in one place and not
+ * answers. Declared on all three record surfaces and placed at `selection`,
+ * so a disagreement shows up as a button in one place and not
  * another.
  *
  * Neither field is a column on the default list, which also puts the `$select`
@@ -190,7 +197,7 @@ export const ZooRelationGateAction = defineAction({
   visible:
     'has(record.f_lookup) && has(record.f_lookups) && record.f_lookups != null'
     + ' && record.f_lookups.size() > 0 && record.f_lookup == record.f_lookups[0]',
-  locations: [...RECORD_SURFACES],
+  locations: [...SELECTION_SURFACES],
   refreshAfter: false,
 });
 
@@ -219,7 +226,7 @@ export const ZooOwnerGateAction = defineAction({
   body: echo,
   successMessage: 'You own this specimen.',
   visible: 'has(record.owner_id) && record.owner_id == os.user.id',
-  locations: [...RECORD_SURFACES],
+  locations: [...SELECTION_SURFACES],
   refreshAfter: false,
 });
 
@@ -240,7 +247,7 @@ export const ZooUserIdentityGateAction = defineAction({
   body: echo,
   successMessage: 'You are the assigned user on this specimen.',
   visible: 'has(record.f_user) && record.f_user == os.user.id',
-  locations: [...RECORD_SURFACES],
+  locations: [...SELECTION_SURFACES],
   refreshAfter: false,
 });
 
@@ -259,7 +266,7 @@ export const ZooUserIdentityGateAction = defineAction({
  * | row `⋮` menu (`record`)           | OFFERED | absent |
  *
  * ⚠️ The selection bar is deliberately NOT a row of that table: this action is
- * not named in either view's `bulkActions` (`field-zoo.view.ts`), so it never
+ * not placed at `selection`, so it never
  * reaches that surface at all — an absence of DECLARATION, which would read as
  * an absence of dialect support if tabulated beside the other two. The
  * three-surface agreement is pinned instead by the neighbours that ARE declared
@@ -333,7 +340,7 @@ export const ZooVisibleStringAction = defineAction({
   type: 'script',
   body: echo,
   visible: 'has(record.f_boolean) && record.f_boolean == true',
-  locations: [...RECORD_SURFACES],
+  locations: [...SELECTION_SURFACES],
   refreshAfter: false,
 });
 
@@ -346,7 +353,7 @@ export const ZooVisibleTaggedAction = defineAction({
   type: 'script',
   body: echo,
   visible: P`has(record.f_boolean) && record.f_boolean == true`,
-  locations: [...RECORD_SURFACES],
+  locations: [...SELECTION_SURFACES],
   refreshAfter: false,
 });
 
@@ -359,7 +366,7 @@ export const ZooVisibleEnvelopeAction = defineAction({
   type: 'script',
   body: echo,
   visible: { dialect: 'cel', source: 'has(record.f_boolean) && record.f_boolean == true' },
-  locations: [...RECORD_SURFACES],
+  locations: [...SELECTION_SURFACES],
   refreshAfter: false,
 });
 
@@ -397,7 +404,7 @@ export const ZooPermHeldAction = defineAction({
   type: 'script',
   body: echo,
   requiredPermissions: ['showcase.export_data'],
-  locations: [...RECORD_SURFACES],
+  locations: [...SELECTION_SURFACES],
   refreshAfter: false,
 });
 
@@ -416,7 +423,7 @@ export const ZooPermMissingAction = defineAction({
   type: 'script',
   body: echo,
   requiredPermissions: ['showcase.restricted_ops'],
-  locations: [...RECORD_SURFACES],
+  locations: [...SELECTION_SURFACES],
   refreshAfter: false,
 });
 
@@ -433,7 +440,7 @@ export const ZooPermAndAction = defineAction({
   type: 'script',
   body: echo,
   requiredPermissions: ['showcase.export_data', 'showcase.restricted_ops'],
-  locations: [...RECORD_SURFACES],
+  locations: [...SELECTION_SURFACES],
   refreshAfter: false,
 });
 
@@ -451,7 +458,7 @@ export const ZooPermEmptyAction = defineAction({
   type: 'script',
   body: echo,
   requiredPermissions: [],
-  locations: [...RECORD_SURFACES],
+  locations: [...SELECTION_SURFACES],
   refreshAfter: false,
 });
 

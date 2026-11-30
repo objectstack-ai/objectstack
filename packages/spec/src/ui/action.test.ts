@@ -1509,6 +1509,7 @@ describe('ACTION_LOCATIONS — canonical source of truth', () => {
       'record_row',
       'record_related',
       'record_section',
+      'selection',
     ]);
   });
 
@@ -1557,7 +1558,7 @@ describe('ACTION_LOCATIONS — canonical source of truth', () => {
       // Anti-vacuity: the constant we just probed is the real one and still
       // carries the surviving members, so `not.toContain` cannot pass by
       // resolving an empty list.
-      expect(ACTION_LOCATIONS).toHaveLength(6);
+      expect(ACTION_LOCATIONS).toHaveLength(7);
       expect([...ACTION_LOCATIONS]).toContain('record_section');
     });
 

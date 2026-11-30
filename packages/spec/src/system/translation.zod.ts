@@ -714,8 +714,9 @@ export const ObjectTranslationDataSchema = lazySchema(() => strictObject({
      * an authored def is "left as-authored"), so the source-locale string was
      * the only string there was.
      *
-     * **Why this and not the `bulkActions: ['<name>']` promotion.** Naming a
-     * declared action instead DOES localize — that path runs through
+     * **Why this and not the `selection` promotion.** Placing a declared
+     * action at `selection` (until protocol 19, a view's `bulkActions` list)
+     * DOES localize — that path runs through
      * `translateAction` — but it is not the same capability: it dispatches the
      * action once per selected record, where a def is one data-plane
      * `updateMany`/`deleteMany` (or one `execution: 'aggregate'` call). Telling
