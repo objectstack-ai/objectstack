@@ -118,12 +118,15 @@ const PERMS = {
   fields: {},
 } as MePermissionsAuthenticatedResponse;
 
+/** The router's current search, written after each render the probe makes. */
+const probe = { search: '' };
 function LocationProbe() {
   const location = useLocation();
-  lastSearch = location.search;
+  React.useEffect(() => {
+    probe.search = location.search;
+  });
   return null;
 }
-let lastSearch = '';
 
 async function mount(search: string) {
   // The page opens a tab off the window's address (`openEnlargedRelated`), as
@@ -159,7 +162,7 @@ const originalScroll = HTMLElement.prototype.scrollIntoView;
 
 beforeEach(() => {
   scrolled = [];
-  lastSearch = '';
+  probe.search = '';
   HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
     scrolled.push(this);
   };
@@ -181,8 +184,8 @@ afterEach(async () => {
 });
 
 const marked = (root: HTMLElement) => Array.from(root.querySelectorAll<HTMLElement>(`[${RECORD_SECTION_TARGET_ATTR}]`));
-const openTab = () => new URLSearchParams(lastSearch).get('related');
-const citedSection = () => new URLSearchParams(lastSearch).get('section');
+const openTab = () => new URLSearchParams(probe.search).get('related');
+const citedSection = () => new URLSearchParams(probe.search).get('section');
 
 describe('a cited section inside a field tab (objectstack#37802)', () => {
   it('opens the field tab first, then marks the heading in it', async () => {
