@@ -5,7 +5,7 @@
  * `objects.OBJECT._validations.RULE.message` translations — as the ADR-0032 §3
  * `{{ }}` template it is, over the judged record.
  *
- * The roots are the spec's, `VALIDATION_MESSAGE_TEMPLATE_ROOTS`
+ * The roots are the spec's, `VALIDATION_RULE_MESSAGE_TEMPLATE_ROOTS`
  * (`@objectstack/spec/data`): `record`, the merged record the rule judged, and
  * `previous`, the stored row before an update. Three steps, the action copy
  * pass's two (`validate-action-copy-templates.ts`) and one that is the rule
@@ -35,7 +35,7 @@
 
 import { validateExpression } from '@objectstack/formula';
 import { closedScopeTemplateRefusal } from '@objectstack/spec/automation';
-import { VALIDATION_MESSAGE_TEMPLATE_ROOTS } from '@objectstack/spec/data';
+import { VALIDATION_RULE_MESSAGE_TEMPLATE_ROOTS } from '@objectstack/spec/data';
 import { nearestName } from './object-graph.js';
 import type { ExprIssue } from './validate-expressions.js';
 
@@ -55,7 +55,7 @@ const HOLE = /\{\{([^}]*)\}\}/g;
 /** A hole's path — the template engine's `PATH_ONLY_RE`; a hole that fails it is the compile step's to name. */
 const HOLE_PATH = /^[\w$.[\]]+$/;
 
-const ROOTS: ReadonlySet<string> = new Set(VALIDATION_MESSAGE_TEMPLATE_ROOTS);
+const ROOTS: ReadonlySet<string> = new Set(VALIDATION_RULE_MESSAGE_TEMPLATE_ROOTS);
 
 /** A path's segments as the engine resolves them (`[i]` read as `.i`). */
 function segmentsOf(path: string): string[] {
@@ -129,7 +129,7 @@ export function ruleMessageTemplateIssues(text: unknown, site: RuleMessageSite):
   const refuse = (message: string, source: string): void => {
     issues.push({ where: site.where, message, source, severity: 'error', ...(site.path ? { path: site.path } : {}) });
   };
-  const refusal = closedScopeTemplateRefusal(text, { slot: site.slot, roots: VALIDATION_MESSAGE_TEMPLATE_ROOTS });
+  const refusal = closedScopeTemplateRefusal(text, { slot: site.slot, roots: VALIDATION_RULE_MESSAGE_TEMPLATE_ROOTS });
   if (refusal !== undefined) {
     refuse(refusal, text);
     return issues;

@@ -12423,17 +12423,10 @@ export function objectLiteralMemberValue(masked, open, name) {
 }
 
 /**
- * The offset where argument number `argument` (from 0) of the first `call(` at or after `at` begins (its first
- * non-blank character), searched before `end`. Null when there is no such call, or it has fewer arguments.
- */
-function callArgumentStart(masked, at, call, argument, end = masked.length) {
-  return callArgumentAt(masked, at, call, argument, end)?.start ?? null;
-}
-
-/**
- * `callArgumentStart`, with the offsets of the call itself beside it: `{ callAt, paren, start }`, `callAt` the first
- * character of `call` (so `z` of `z.object`, `e` of `extend`) and `paren` its opening parenthesis, or null as that
- * function answers null.
+ * Where argument number `argument` (from 0) of the first `call(` at or after `at` begins, searched before `end`:
+ * `{ callAt, paren, start }`, `start` the argument's first non-blank character, `callAt` the first character of
+ * `call` (so `z` of `z.object`, `e` of `extend`) and `paren` its opening parenthesis. Null when there is no such
+ * call before `end`, or it has fewer arguments.
  */
 function callArgumentAt(masked, at, call, argument, end = masked.length) {
   const callAt = masked.indexOf(`${call}(`, at);
@@ -12489,13 +12482,29 @@ export function declaredKeySet(source, row) {
  * `within` step's call when there are steps) and `paren` that call's opening parenthesis; both null for a row with no
  * `call`, whose literal follows the `=`. Null when
  * the declaration is not where the row says it is. The one locator `declaredKeySet` and `declaredChainLinks` share.
+ * The call is searched for only inside the declaration's own statement (up to its `;` at depth zero, or the next
+ * top-level `export` / `const` / `let` / `var` / `function` line), so a call the declaration no longer makes (an arrow
+ * re-spaced, a call renamed) reads null rather than the same call in the NEXT declaration of the file.
  */
 function rowLiteral(masked, { declares, call = null, argument = 0, within = [] }) {
   const decl = new RegExp(`\\b(?:const|let|var)\\s+${declares}\\b[^=]*=`).exec(masked);
   if (!decl) return null;
   const at = decl.index + decl[0].length;
+  // The row's call is searched inside its own declaration only: up to the semicolon that ends the initializer at its
+  // own depth (or, unterminated, a top-level declaration that starts a later line). Unbounded, a call respelled out of
+  // the row's reach was found in the NEXT declaration that spells it, and its literal answered for this row.
+  let end = masked.length;
+  for (let k = at, depth = 0; k < masked.length; k++) {
+    const c = masked[k];
+    if (c === '{' || c === '[' || c === '(') depth++;
+    else if (c === '}' || c === ']' || c === ')') depth--;
+    else if (depth === 0 && (c === ';' || (c === '\n' && /^(?:export\s|const\s|let\s|var\s|function[\s*])/.test(masked.slice(k + 1, k + 10))))) {
+      end = k;
+      break;
+    }
+  }
   let found;
-  if (call !== null) found = callArgumentAt(masked, at, call, argument);
+  if (call !== null) found = callArgumentAt(masked, at, call, argument, end);
   else {
     const lead = masked.slice(at).search(/\S/);
     found = lead < 0 ? null : { callAt: null, paren: null, start: at + lead };

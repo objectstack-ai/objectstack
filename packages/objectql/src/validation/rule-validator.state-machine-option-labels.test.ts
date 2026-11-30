@@ -144,10 +144,14 @@ describe('state_machine invalid_transition — the built-in sentence names optio
     expect(err.message).toBe('Status不允许从 Presented 变更为 Draft');
   });
 
-  it('leaves an author-written message exactly as written — no holes are filled in it', () => {
+  // [#37909, ruling P3] An authored message is a template over `record` and
+  // `previous` only: a hole over the built-in sentence's own parameters
+  // (`from`, `to`) names another root, is refused at the doors, and renders
+  // empty here — the built-in wording's values never fill an authored hole.
+  it('never fills an author-written message with the built-in sentence\'s parameters', () => {
     const authored = 'Cannot move a quote from {{from}} to {{to}}.';
     const [err] = failing(quoteSchema(authored), { status: 'draft' }, { previous: { status: 'presented' } });
-    expect(err.message).toBe(authored);
+    expect(err.message).toBe('Cannot move a quote from  to .');
     expect(err.code).toBe('invalid_transition');
     expect(err.constraint).toEqual({ from: 'presented', to: 'draft' });
   });

@@ -44,6 +44,7 @@
     "AdapterListDocumentsOptions (interface)",
     "AdapterListDocumentsPage (interface)",
     "AdapterListedDocument (interface)",
+    "AdapterRetrievalCapability (interface)",
     "AdapterScopeTerm (type)",
     "AdapterSearchOptions (interface)",
     "AnalyticsDriverCapabilities (interface)",

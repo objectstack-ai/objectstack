@@ -81,6 +81,7 @@ import type {
 } from './engine-top-level.js';
 import { ObjectQLStatics as ObjectQL } from './engine.js';
 import type { InsertManyRowOutcome, ObjectQL as ObjectQLClass } from './engine.js';
+import { attachRuleMessageRendering } from './engine-rule-message-rendering.js';
 
 /**
  * The `ObjectQL` members the bodies of {@link InsertFacet} read — every one of
@@ -1190,6 +1191,9 @@ export class InsertFacet {
         // Locale + translation hooks for the rejection messages (#3957) —
         // resolved once for the batch, identical for every row.
         const msgCtx = this.validationMessageContext(object, opCtx.context);
+        // [#37909] What a rule message's `{{ }}` holes may show on this write,
+        // and the currency they format in — computed once, beside the context.
+        await attachRuleMessageRendering(msgCtx, this.facade, this.logger, object, schemaForValidation, opCtx.context);
         // [#3407 / #5126] This is the strip site both standing notes on
         // `insert()` pointed at, so both members of `WriteObservabilityOptions`
         // discharge here — the same one-per-call choice `update` offers, and by
