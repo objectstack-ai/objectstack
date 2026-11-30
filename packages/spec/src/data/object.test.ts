@@ -6,7 +6,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 // `activities`, … and the annotation stops being a contract check at all. This
 // only became visible when tsconfig.test.json put these files in front of tsc
 // (#5286).
-import { ObjectSchema, ObjectCapabilities, IndexSchema, ObjectFieldGroupSchema, ObjectExternalBindingSchema, ObjectAccessConfigSchema, LifecycleSchema, TenancyConfigSchema, isTenancyDisabled, isPublicSharingEnabled, resolveCrudAffordances, type ServiceObject } from './object.zod';
+import { ObjectSchema, ObjectExtensionSchema, ObjectCapabilities, IndexSchema, ObjectFieldGroupSchema, ObjectExternalBindingSchema, ObjectAccessConfigSchema, LifecycleSchema, TenancyConfigSchema, isTenancyDisabled, isPublicSharingEnabled, resolveCrudAffordances, type ServiceObject } from './object.zod';
 import { resolveInjectedSystemColumns } from './injected-system-columns';
 import { RETIRED_KEY_UPGRADE_GUIDE_SENTENCE } from '../shared/protocol-upgrade-guide';
 import { projectPublishedJsonSchema } from '../../scripts/lib/refinement-projection';
@@ -2003,6 +2003,42 @@ describe('ObjectSchema editMode (declared by maintainer ruling: the renderer rea
   it('is accepted by the authoring path (create()) as well as parse()', () => {
     const created = ObjectSchema.create({ name: 'task', fields: {}, editMode: 'page' });
     expect(created.editMode).toBe('page');
+  });
+});
+
+/**
+ * [ADR-0085, Note of 2026-11-27, a ruled exception] `pinOverview`: whether
+ * the desktop full standard record page pins the overview to a left column.
+ * The page's reading is pinned in `@object-ui/plugin-detail`
+ * (`RecordPageColumns.test.tsx`); here, the contract an author writes.
+ */
+describe('ObjectSchema.pinOverview — the record page layout switch', () => {
+  it('parses absent, true and false end to end, and carries the value', () => {
+    expect(ObjectSchema.parse({ name: 'policy', fields: {} }).pinOverview).toBeUndefined();
+    expect(ObjectSchema.parse({ name: 'policy', fields: {}, pinOverview: true }).pinOverview).toBe(true);
+    expect(ObjectSchema.parse({ name: 'policy', fields: {}, pinOverview: false }).pinOverview).toBe(false);
+    expect(ObjectSchema.create({ name: 'policy', fields: {}, pinOverview: false }).pinOverview).toBe(false);
+  });
+
+  it('refuses a value that is not a boolean, as a value error at pinOverview — never unrecognized_keys', () => {
+    for (const bad of ['false', 0, 1, null, { wide: false }] as const) {
+      const result = ObjectSchema.safeParse({ name: 'policy', fields: {}, pinOverview: bad });
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect(result.error.issues[0].code).toBe('invalid_type');
+        expect(result.error.issues[0].path).toEqual(['pinOverview']);
+      }
+    }
+  });
+
+  it('an object extension refuses it, naming the object key instead', () => {
+    const result = ObjectExtensionSchema.safeParse({ extend: 'crm_account', pinOverview: false });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      const issue = result.error.issues.find((i) => i.code === 'unrecognized_keys');
+      expect(issue).toBeDefined();
+      expect(issue!.message).toContain('ObjectSchema.pinOverview');
+    }
   });
 });
 

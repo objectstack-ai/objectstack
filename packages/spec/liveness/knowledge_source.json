@@ -33,7 +33,7 @@
       "status": "live",
       "verifiedAt": "2026-11-26",
       "evidenceScope": "in-repo",
-      "evidence": "packages/services/service-knowledge/src/knowledge-service.ts#reindexWith — the adapter the source's documents are written to and searched in is resolved by this id; packages/services/service-knowledge/src/knowledge-service.ts#dropMetadataSource — the adapter asked to drop the index of a removed item.",
+      "evidence": "packages/services/service-knowledge/src/knowledge-service-indexing.ts#reindexWith — the adapter the source's documents are written to and searched in is resolved by this id; packages/services/service-knowledge/src/knowledge-service-sources.ts#dropMetadataSource — the adapter asked to drop the index of a removed item.",
       "producer": "packages/metadata/src/plugin.ts — the stack's `knowledgeSources` collection reaches the metadata service as `knowledge_source` items; packages/services/service-knowledge/src/knowledge-service-plugin.ts#readPublishedSources reads the published items back and packages/services/service-knowledge/src/knowledge-source-loader.ts#KnowledgeSourceLoader registers each as a source (boot, a published change, a metadata reload).",
       "note": "Required until row 3b of topic #37000 makes it optional."
     },
@@ -56,14 +56,14 @@
           "status": "live",
           "verifiedAt": "2026-11-26",
           "evidenceScope": "in-repo",
-          "evidence": "packages/services/service-knowledge/src/knowledge-service.ts#objectSourcesFor — a written or deleted record is matched to its sources by this object; packages/services/service-knowledge/src/knowledge-service.ts#walkObjectSource — the object a build walks; packages/services/service-knowledge/src/knowledge-reap-guard.ts#guardedObjectsFor — the object the lifecycle reap guard is registered for.",
+          "evidence": "packages/services/service-knowledge/src/knowledge-service-top-level.ts#objectSourcesFor — a written or deleted record is matched to its sources by this object; packages/services/service-knowledge/src/knowledge-service-indexing.ts#walkObjectSource — the object a build walks; packages/services/service-knowledge/src/knowledge-reap-guard.ts#guardedObjectsFor — the object the lifecycle reap guard is registered for.",
           "producer": "packages/metadata/src/plugin.ts — the stack's `knowledgeSources` collection reaches the metadata service as `knowledge_source` items; packages/services/service-knowledge/src/knowledge-service-plugin.ts#readPublishedSources reads the published items back and packages/services/service-knowledge/src/knowledge-source-loader.ts#KnowledgeSourceLoader registers each as a source (boot, a published change, a metadata reload)."
         },
         "content": {
           "status": "live",
           "verifiedAt": "2026-11-26",
           "evidenceScope": "in-repo",
-          "evidence": "packages/services/service-knowledge/src/knowledge-service.ts#recordToDocument — the listed fields, in order, are the document's text; packages/services/service-knowledge/src/knowledge-source-admission.ts#servedFieldsOf — each is a field the caller must be allowed to query before the source is searched for them.",
+          "evidence": "packages/services/service-knowledge/src/knowledge-service-top-level.ts#recordToDocument — the listed fields, in order, are the document's text; packages/services/service-knowledge/src/knowledge-source-admission.ts#servedFieldsOf — each is a field the caller must be allowed to query before the source is searched for them.",
           "producer": "packages/metadata/src/plugin.ts — the stack's `knowledgeSources` collection reaches the metadata service as `knowledge_source` items; packages/services/service-knowledge/src/knowledge-service-plugin.ts#readPublishedSources reads the published items back and packages/services/service-knowledge/src/knowledge-source-loader.ts#KnowledgeSourceLoader registers each as a source (boot, a published change, a metadata reload).",
           "note": "A list of field names; the `'*'` member is refused at parse (ADR-0161 K5: embedding is egress)."
         },
@@ -76,14 +76,14 @@
           "status": "live",
           "verifiedAt": "2026-11-26",
           "evidenceScope": "in-repo",
-          "evidence": "packages/services/service-knowledge/src/knowledge-service.ts#recordToDocument — each listed field's value is carried in the document's metadata; packages/services/service-knowledge/src/knowledge-index-fingerprint.ts#computeRecipeHash — a change to the list changes the recipe hash and starts one rebuild; packages/services/service-knowledge/src/knowledge-search-scope.ts — a parent scope and `groupBy` resolve against the listed fields.",
+          "evidence": "packages/services/service-knowledge/src/knowledge-service-top-level.ts#recordToDocument — each listed field's value is carried in the document's metadata; packages/services/service-knowledge/src/knowledge-index-fingerprint.ts#computeRecipeHash — a change to the list changes the recipe hash and starts one rebuild; packages/services/service-knowledge/src/knowledge-search-scope.ts — a parent scope and `groupBy` resolve against the listed fields.",
           "producer": "packages/metadata/src/plugin.ts — the stack's `knowledgeSources` collection reaches the metadata service as `knowledge_source` items; packages/services/service-knowledge/src/knowledge-service-plugin.ts#readPublishedSources reads the published items back and packages/services/service-knowledge/src/knowledge-source-loader.ts#KnowledgeSourceLoader registers each as a source (boot, a published change, a metadata reload)."
         },
         "documentBy": {
           "status": "live",
           "verifiedAt": "2026-11-29",
           "evidenceScope": "in-repo",
-          "evidence": "packages/services/service-knowledge/src/knowledge-service.ts#documentKeyOf — a record-level search with no `groupBy` groups each hit of the source by the parent the field holds (read from the hit's stored metadata), one hit per parent; packages/services/service-knowledge/src/knowledge-tools.ts#hitOf — the `search_knowledge` hit carries that parent as `groupValue`; packages/services/service-knowledge/src/knowledge-service.ts#admitAuthoredSource — the save refuses a field that is not a single-valued parent link (`documentUnitOf`, the parent-link rule of knowledge-search-scope.ts).",
+          "evidence": "packages/services/service-knowledge/src/knowledge-service-top-level.ts#documentKeyOf — a record-level search with no `groupBy` groups each hit of the source by the parent the field holds (read from the hit's stored metadata), one hit per parent; packages/services/service-knowledge/src/knowledge-tools.ts#hitOf — the `search_knowledge` hit carries that parent as `groupValue`; packages/services/service-knowledge/src/knowledge-service-admission.ts#admitAuthoredSource — the save refuses a field that is not a single-valued parent link (`documentUnitOf`, the parent-link rule of knowledge-search-scope.ts).",
           "producer": "packages/metadata/src/plugin.ts — the stack's `knowledgeSources` collection reaches the metadata service as `knowledge_source` items; packages/services/service-knowledge/src/knowledge-service-plugin.ts#readPublishedSources reads the published items back and packages/services/service-knowledge/src/knowledge-source-loader.ts#KnowledgeSourceLoader registers each as a source (boot, a published change, a metadata reload).",
           "note": "Must be one of `metadataFields` (refused at parse otherwise). Enters neither the index fingerprint nor the recipe hash: adding it rebuilds nothing."
         },
@@ -91,7 +91,7 @@
           "status": "live",
           "verifiedAt": "2026-11-29",
           "evidenceScope": "in-repo",
-          "evidence": "packages/services/service-knowledge/src/knowledge-service.ts#affinityOrderFor — a search re-orders the source's units for the caller before the cut to `topK` (chunk granularity in `searchByKey`, record granularity in `answerByRecord`), by `orderByAffinity` (packages/services/service-knowledge/src/knowledge-affinity.ts), against the caller facts `resolveAffinityFacts` reads through `resolveCallerIdentity` (packages/core/src/caller-identity.ts) as the caller; packages/services/service-knowledge/src/knowledge-service.ts#admitAuthoredSource — the save refuses a `field` whose reference target is not the object its `caller` names (`affinityTargetRefusalText`).",
+          "evidence": "packages/services/service-knowledge/src/knowledge-service-search.ts#affinityOrderFor — a search re-orders the source's units for the caller before the cut to `topK` (chunk granularity in `searchByKey`, record granularity in `answerByRecord`), by `orderByAffinity` (packages/services/service-knowledge/src/knowledge-affinity.ts), against the caller facts `resolveAffinityFacts` reads through `resolveCallerIdentity` (packages/core/src/caller-identity.ts) as the caller; packages/services/service-knowledge/src/knowledge-service-admission.ts#admitAuthoredSource — the save refuses a `field` whose reference target is not the object its `caller` names (`affinityTargetRefusalText`).",
           "producer": "packages/metadata/src/plugin.ts — the stack's `knowledgeSources` collection reaches the metadata service as `knowledge_source` items; packages/services/service-knowledge/src/knowledge-service-plugin.ts#readPublishedSources reads the published items back and packages/services/service-knowledge/src/knowledge-source-loader.ts#KnowledgeSourceLoader registers each as a source (boot, a published change, a metadata reload).",
           "note": "Each `field` must be one of `metadataFields` and at most one entry is `nearest` (refused at parse otherwise). By position, never by score; enters neither the index fingerprint nor the recipe hash: adding it rebuilds nothing.",
           "children": {
@@ -124,7 +124,7 @@
         "retrieval": {
           "status": "planned",
           "verifiedAt": "2026-11-30",
-          "note": "PLANNED RECORD (ruling 7270218011 on #38692, phase 1a; ADR-0161, the dated note on retrieval modes): `retrieval: { mode }`, how a source is searched. CARRIED today: it parses at every door (strict, `retrieval: {}` allowed) and is kept by the parse. ACTED ON by nothing yet: the knowledge service resolves the effective mode (the source's declaration, else the adapter's `capabilities.retrieval.default`), refuses a mode the adapter does not list at the four points the ruling names, and hands it to the adapter as `AdapterSearchOptions.retrieval`; knowledge-turso and knowledge-pgvector run one leg or both. Those are the phase-1a PRs that follow this one. Flip to `live` on the commit that lands the service's reader, citing it. Enters neither the index fingerprint nor the recipe hash.",
+          "note": "PLANNED RECORD (ruling 7270218011 on #38692, phase 1a; ADR-0161, the dated note of 2026-11-30 under K8): `retrieval: { mode }`, how a source is searched. CARRIED today: it parses at every door (strict, `retrieval: {}` allowed) and is kept by the parse. ACTED ON by nothing yet: the knowledge service resolves the effective mode (the source's declaration, else the adapter's `capabilities.retrieval.default`), refuses a mode the adapter does not list at the four points the ruling names, and hands it to the adapter as `AdapterSearchOptions.retrieval`; knowledge-turso and knowledge-pgvector run one leg or both. Those are the phase-1a PRs that follow this one. Flip to `live` on the commit that lands the service's reader, citing it. Enters neither the index fingerprint nor the recipe hash.",
           "children": {
             "mode": {
               "status": "planned",
@@ -137,7 +137,7 @@
           "status": "live",
           "verifiedAt": "2026-11-26",
           "evidenceScope": "in-repo",
-          "evidence": "packages/services/service-knowledge/src/knowledge-service.ts#walkObjectSource — a build indexes only the records the filter selects; packages/services/service-knowledge/src/knowledge-service.ts#syncRecord — a written record is re-read under it, and one that no longer matches is de-indexed; packages/services/service-knowledge/src/knowledge-index-fingerprint.ts#computeRecipeHash — a changed filter starts one rebuild.",
+          "evidence": "packages/services/service-knowledge/src/knowledge-service-indexing.ts#walkObjectSource — a build indexes only the records the filter selects; packages/services/service-knowledge/src/knowledge-service-record-sync.ts#syncRecord — a written record is re-read under it, and one that no longer matches is de-indexed; packages/services/service-knowledge/src/knowledge-index-fingerprint.ts#computeRecipeHash — a changed filter starts one rebuild.",
           "producer": "packages/metadata/src/plugin.ts — the stack's `knowledgeSources` collection reaches the metadata service as `knowledge_source` items; packages/services/service-knowledge/src/knowledge-service-plugin.ts#readPublishedSources reads the published items back and packages/services/service-knowledge/src/knowledge-source-loader.ts#KnowledgeSourceLoader registers each as a source (boot, a published change, a metadata reload)."
         },
         "split": {
@@ -183,7 +183,7 @@
           "status": "live",
           "verifiedAt": "2026-11-26",
           "evidenceScope": "in-repo",
-          "evidence": "packages/services/service-knowledge/src/knowledge-service.ts#objectSourcesFor — `false` leaves the source out of the event sync and of the reap guard; packages/services/service-knowledge/src/knowledge-service.ts#buildIfDue — and out of the boot and reload builds: an external indexer owns its index.",
+          "evidence": "packages/services/service-knowledge/src/knowledge-service-top-level.ts#objectSourcesFor — `false` leaves the source out of the event sync and of the reap guard; packages/services/service-knowledge/src/knowledge-service-indexing.ts#buildIfDue — and out of the boot and reload builds: an external indexer owns its index.",
           "producer": "packages/metadata/src/plugin.ts — the stack's `knowledgeSources` collection reaches the metadata service as `knowledge_source` items; packages/services/service-knowledge/src/knowledge-service-plugin.ts#readPublishedSources reads the published items back and packages/services/service-knowledge/src/knowledge-source-loader.ts#KnowledgeSourceLoader registers each as a source (boot, a published change, a metadata reload)."
         },
         "cron": {

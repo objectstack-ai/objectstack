@@ -177,8 +177,8 @@ export interface AdapterSearchOptions {
    */
   index?: { fingerprint: string };
   /**
-   * The retrieval mode this search runs (ADR-0161, the dated note on
-   * retrieval modes): the EFFECTIVE mode, which the knowledge service resolves
+   * The retrieval mode this search runs (ADR-0161, the dated note of
+   * 2026-11-30 under K8): the EFFECTIVE mode, which the knowledge service resolves
    * from the source's `source.retrieval.mode`, else the adapter's
    * {@link AdapterCapabilities.retrieval} `default`. A per-request parameter,
    * as `topK` and `scope` are — not configuration (ADR-0161 K8, rule 4).
@@ -271,7 +271,7 @@ export interface AdapterCapabilities {
   chunks?: boolean;
   /**
    * The retrieval modes the adapter runs, and which one it runs when a
-   * source declares none (ADR-0161, the dated note on retrieval modes). A
+   * source declares none (ADR-0161, the dated note of 2026-11-30 under K8). A
    * report, not configuration: `default` is one of `modes`, and an adapter
    * that lists `hybrid` honours the source's vector share when that arrives.
    *

@@ -4203,6 +4203,11 @@ const ja = {
       memberActions: 'メンバーの操作',
       loadFailed: 'メンバーの読み込みに失敗しました',
     },
+    pendingInvitations: {
+      title: "保留中の招待",
+      description: "次の組織から招待されています。",
+      open: "招待を表示",
+    },
     invitations: {
       title: "招待",
       empty: "招待はありません。",
@@ -4686,6 +4691,14 @@ const ja = {
       more: 'ほか {{count}} 件',
       more_one: 'ほか {{count}} 件',
       more_other: 'ほか {{count}} 件',
+    },
+    // The Continue control under an answer the server says may be carried on.
+    continueTurn: {
+      label: '続けて調べる',
+      hint: 'この回答が止まったところから、読み込み済みの内容を保ったまま続けます',
+      left: 'あと {{count}} 回',
+      left_one: 'あと {{count}} 回',
+      left_other: 'あと {{count}} 回',
     },
     questionCard: {
       aiAsks: 'AI からの質問：',

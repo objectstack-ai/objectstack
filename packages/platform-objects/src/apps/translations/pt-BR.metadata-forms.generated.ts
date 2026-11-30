@@ -80,6 +80,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Abas da página do registro",
         helpText: "As abas da página do registro depois da visão geral, em ordem. Cada entrada é o nome de um objeto filho (por exemplo task), object.field quando esse filho tem mais de uma relação com este objeto, uma aba integrada (sys_attachment, sys_approval_request, sys_activity) ou uma entrada com título e colunas próprios, definida nas configurações do objeto no Studio. Assim que algo é listado, uma lista relacionada que nenhuma entrada nomeia não mostra aba, inclusive uma lista que outro pacote adiciona, até que este objeto a nomeie; os anexos só aparecem quando listados. Vazio: todas as listas aparecem na ordem padrão. Um nome que não corresponde a nenhuma relação que aponte para este objeto é recusado ao salvar o objeto."
       },
+      pinOverview: {
+        label: "Pin Overview",
+        helpText: "Whether the wide desktop record page pins the overview (the record's own fields) to a left column beside the other tabs. Unset: it pins as before wherever the page is wide enough and has other tabs; an untouched switch writes nothing, so it reads off while the page still pins. Off once set: the desktop full page never pins, at any width, and the overview is its first tab, open by default, its fields laid out by width in up to three columns, also when the overview holds a related table. The side preview and a phone draw the same either way."
+      },
       searchableFields: {
         label: "Campos pesquisáveis",
         helpText: "Nomes de campos que a consulta $search compara (ADR-0061): o padrão para o seletor de registros, a busca rápida da lista e a busca global; uma visualização pode restringi-lo. Quando não definido, a busca usa o campo de nome/título mais os campos de texto curto. Cada entrada deve nomear um campo armazenado deste objeto — um nome desconhecido ou um campo de fórmula virtual é recusado na publicação."
@@ -3560,6 +3564,19 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "source.affinity": {
         label: "Order for the asker",
         helpText: "Optional. Lists entries that move hits related to the person asking up the answer, for example [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] puts their own unit first, then its parent units, then the rest, and [{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] lets a hit they own pass up to 3 others (1 to 20). Each field must be in Filter fields and point at users (caller user) or business units (caller business_unit); at most one nearest. Nothing is dropped or scored differently, and setting it rebuilds nothing."
+      },
+      "source.retrieval": {
+        label: "Busca",
+        helpText: "Como uma busca nesta fonte encontra trechos. Deixe em branco para usar o padrão do armazenamento. Alterar não reconstrói nada."
+      },
+      "source.retrieval.mode": {
+        label: "Modo de recuperação",
+        helpText: "Em branco: o padrão do armazenamento (híbrido no turso e no pgvector). Vetorial ordena os trechos pelo significado; palavra-chave pelas palavras que contêm, sem chamar o provedor de embeddings, o que serve para números de documento ou de cláusula; híbrido combina os dois. Um modo que o armazenamento não executa é recusado ao salvar.",
+        options: {
+          vector: "Somente vetorial (pelo significado)",
+          keyword: "Somente palavra-chave (pelas palavras)",
+          hybrid: "Híbrido (ambos)"
+        }
       },
       "source.where": {
         label: "Records to index",

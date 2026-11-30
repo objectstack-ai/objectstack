@@ -130,7 +130,7 @@ export const KnowledgeSplitSchema = lazySchema(() => strictObject(
 
 /**
  * The retrieval modes a knowledge source may declare (ADR-0161, the dated note
- * on retrieval modes; ruling 7270218011 on #38692):
+ * of 2026-11-30 under K8; ruling 7270218011 on #38692):
  *
  * - `vector`: only the vector leg runs, ranking passages by meaning.
  * - `keyword`: only the keyword leg runs, ranking passages by the words they
@@ -156,7 +156,7 @@ export const KnowledgeRetrievalModeSchema = lazySchema(() => z.enum(KNOWLEDGE_RE
 }));
 
 /**
- * How a source is searched (ADR-0161, the dated note on retrieval modes):
+ * How a source is searched (ADR-0161, the dated note of 2026-11-30 under K8):
  * which legs the store runs. A declaration of the source, read on every search
  * and never by a build, so it enters neither the index fingerprint nor the
  * recipe hash: changing it rebuilds nothing. `retrieval: {}` declares nothing
@@ -504,7 +504,7 @@ export const ObjectKnowledgeSourceSchema = lazySchema(() => strictObject(
     affinity: z.array(KnowledgeAffinityEntrySchema).optional()
       .describe('How this source\'s hits are ordered for the caller: boost (by places) or nearest (own business unit first), by position, never by score'),
     /**
-     * [ADR-0161, the dated note on retrieval modes] How this source is
+     * [ADR-0161, the dated note of 2026-11-30 under K8] How this source is
      * searched: `retrieval.mode` names the legs the store runs
      * ({@link KnowledgeRetrievalSchema}). Beside {@link affinity} and before
      * it: the mode decides which passages the store ranks and their scores,

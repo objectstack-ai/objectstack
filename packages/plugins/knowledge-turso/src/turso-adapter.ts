@@ -35,6 +35,7 @@ import {
   legacyTable,
   passageTableDdl,
   quoted,
+  scopeSampleSql,
   dropVectorIndexDdl,
   organizationIndexDdl,
   vectorBackfillSql,
@@ -150,8 +151,8 @@ const VECTOR_RETRY_POOL = 10;
 
 /**
  * How many times the floor ({@link VECTOR_MIN_POOL} × topK) the first
- * approximate pass must be expected to keep in scope for a scope of record
- * terms alone to take it: its `topK × vectorIndexOverfetch` candidates times
+ * approximate pass must be expected to keep in scope for a scope (of record
+ * terms, of parent terms, or a metadata filter) to take it: its `topK × vectorIndexOverfetch` candidates times
  * the share of the passages in scope. A narrower scope goes straight to the
  * exact scan, which the record index serves from the rows in scope; the
  * one-bit pass reads every row of the table, and under such a scope it often
@@ -167,6 +168,13 @@ const VECTOR_RECORD_SCOPE_POOL = 1.25;
 
 /** At most how many of a record scope's ids the estimate of its passages counts ({@link VECTOR_RECORD_SCOPE_POOL}). */
 const VECTOR_SCOPE_SAMPLE = 256;
+
+/**
+ * How many rows of a passage table the estimate of a parent-term or filtered
+ * scope's share reads ({@link VECTOR_RECORD_SCOPE_POOL}): at the cut of 25%,
+ * a standard error of about 2.7 points.
+ */
+const VECTOR_SCOPE_ROW_SAMPLE = 256;
 
 /** How many passages one batch of a vector index's copy writes: each batch is a transaction of its own, so a search waits at most one batch. */
 const VECTOR_BACKFILL_BATCH = 2048;
@@ -264,28 +272,15 @@ function boundedClient(client: Client, ms: number): Client {
 }
 
 /**
- * `work`, or `SERVICE_UNAVAILABLE` when it has not settled within `ms`. A
- * statement that times out inside a transaction is followed by a rollback,
- * never a commit, so nothing it began lands; only a COMMIT that times out
- * (`commit`) may still land, and its refusal says so.
+ * `work`, or `TIMEOUT` (504) when it has not settled within `ms`. A statement
+ * that times out inside a transaction is followed by a rollback, never a
+ * commit, so nothing it began lands; only a COMMIT that times out (`commit`)
+ * may still land, and its refusal says so.
  */
 function withTimeout<T>(work: Promise<T>, ms: number, commit = false): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () =>
-        reject(
-          notReady(
-            'its database did not answer in time',
-            `A request to the libSQL database took longer than ${ms} ms (the store's \`requestTimeoutMs\`); check that ` +
-              'the database is reachable, or raise the bound.' +
-              (commit
-                ? ' It was the commit of a write: that write may still be applied. Writes are idempotent, so retry it.'
-                : ''),
-          ),
-        ),
-      ms,
-    );
+    timer = setTimeout(() => reject(timedOut(ms, commit)), ms);
   });
   // The stalled request settles on its own later; nothing waits for it.
   work.catch(() => undefined);
@@ -329,9 +324,13 @@ function withTimeout<T>(work: Promise<T>, ms: number, commit = false): Promise<T
  *   `topK` hits, is run once more over {@link VECTOR_RETRY_POOL} times the
  *   candidates when its pool says that can clear the floor and its scope is
  *   not of record terms alone, and is run again exactly otherwise, or when
- *   that pass falls short too. A scope of record terms alone that keeps too
- *   few passages for the first pass to be expected to clear the floor
- *   ({@link VECTOR_RECORD_SCOPE_POOL}) goes straight to the exact scan.
+ *   that pass falls short too. A scope that keeps too few passages for the
+ *   first pass to be expected to clear the floor ({@link
+ *   VECTOR_RECORD_SCOPE_POOL}) goes straight to the exact scan: a scope of
+ *   record terms alone counted through the record index, any other scope or
+ *   metadata filter estimated from {@link VECTOR_SCOPE_ROW_SAMPLE} rows.
+ *   The keyword leg is computed by the first statement of a search alone;
+ *   a vector statement after it binds the ranks that statement answered.
  * - The keyword leg: the query's terms ({@link keywordTerms}). A term of three
  *   characters or more is matched as one FTS5 phrase in the passage table's
  *   trigram index (so `X-200` is a phrase, never FTS5 syntax); a shorter one
@@ -345,6 +344,10 @@ function withTimeout<T>(work: Promise<T>, ms: number, commit = false): Promise<T
  * the exact scan and the keyword leg rank, after the approximate index,
  * which ranks every passage of the table first — so that index is never used
  * over the passages of two organizations, and its candidates are over-fetched.
+ * Under a record scope or a metadata filter that `WHERE` is read once a
+ * statement, into the set of the passages in scope (`scope`), and each leg
+ * and the keyword statistics read those passages from it by their key, so a
+ * metadata term's JSON is read once a statement, never once a leg.
  *
  * The keyword index of a passage table is made with the table, and for a
  * table made before it existed, by the first search of that table, from the
@@ -760,10 +763,24 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
       );
     }
     const inScope = where.length === 0 ? 'TRUE' : where.join(' AND ');
+    // A record scope or a metadata filter is read once a statement, into the
+    // `scope` set, and every part of the statement reads the passages in
+    // scope from it by their key: the metadata terms read each row's JSON,
+    // which costs a pass over the table, and the legs and the keyword
+    // statistics would otherwise each pay that pass again over every row. The
+    // organization filter alone is no narrowing (a table holds one
+    // organization's passages, or few) and is read where it stands.
+    const narrowed = opts.scope !== undefined || Object.keys(opts.filter ?? {}).length > 0;
+    const rowsInScope = narrowed ? 'chunk_id IN (SELECT chunk_id FROM scope)' : inScope;
     args.push(topK);
     const limit = `?${args.length}`;
+    // The values every statement of this search binds: the query vector, the
+    // scope and filter values, and `topK`. The keyword terms follow them in
+    // the first statement alone.
+    const shared = args.length;
     const tableName = generationTable(opts.source.name, active.generation);
     const table = quoted(tableName);
+    const scopeCte = `scope AS MATERIALIZED (SELECT chunk_id FROM ${table} WHERE ${inScope})`;
     const vectorIndex = vectorIndexNames(tableName);
 
     const legs: string[] = [];
@@ -774,14 +791,12 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
     // that are in scope (`pool`) — that index ranks before the filter, so its
     // candidates are filtered after, and the statement answers how many were
     // left. Either way the leg's ranks 1…topK feed the fusion below as they are.
-    const vectorCtes = (approximate: boolean): string[] => {
-      // The candidate count is bound for the approximate statement alone, after every other value.
-      const candidates = `?${args.length + 1}`;
+    const vectorCtes = (approximate: boolean, candidates: string): string[] => {
       const pool = approximate
-        ? `SELECT chunk_id, vector_distance_cos(embedding, vector32(?1)) AS distance FROM ${table} WHERE ${inScope}
+        ? `SELECT chunk_id, vector_distance_cos(embedding, vector32(?1)) AS distance FROM ${table} WHERE ${rowsInScope}
              AND chunk_id IN (SELECT chunk_id FROM ${quoted(vectorIndex.side)}
                ORDER BY vector_distance_cos(embedding, vector1bit(?1)) LIMIT ${candidates})`
-        : `SELECT chunk_id, vector_distance_cos(embedding, vector32(?1)) AS distance FROM ${table} WHERE ${inScope}`;
+        : `SELECT chunk_id, vector_distance_cos(embedding, vector32(?1)) AS distance FROM ${table} WHERE ${rowsInScope}`;
       const ranked = (from: string) => `vec AS (
         SELECT chunk_id, row_number() OVER (ORDER BY distance, chunk_id) AS pos FROM ${from}
          WHERE distance < 1 ORDER BY distance, chunk_id LIMIT ${limit})`;
@@ -807,10 +822,12 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
       // Passages of equal keyword score are ranked by cosine distance, so the
       // keyword leg never reorders by chunk id what the vector leg ranks.
       const distance = vectorLeg ? 'vector_distance_cos(embedding, vector32(?1))' : '0';
+      // The candidates are read once (MATERIALIZED): `stats` and `kw` both
+      // read them, and as a subquery each would match every term again.
       ctes.push(
-        `cand AS (SELECT chunk_id, ${distance} AS distance, ${matches.map((m, i) => `${m} AS h${i}`).join(', ')}
-           FROM ${table} WHERE ${inScope} AND (${matches.join(' OR ')}))`,
-        `stats AS (SELECT (SELECT count(*) FROM ${table} WHERE ${inScope}) AS n,
+        `cand AS MATERIALIZED (SELECT chunk_id, ${distance} AS distance, ${matches.map((m, i) => `${m} AS h${i}`).join(', ')}
+           FROM ${table} WHERE ${rowsInScope} AND (${matches.join(' OR ')}))`,
+        `stats AS (SELECT ${narrowed ? '(SELECT count(*) FROM scope)' : `(SELECT count(*) FROM ${table} WHERE ${inScope})`} AS n,
            ${matches.map((_, i) => `coalesce(sum(h${i}), 0) AS d${i}`).join(', ')} FROM cand)`,
         `kw AS (
           SELECT chunk_id, row_number() OVER (ORDER BY score DESC, distance, chunk_id) AS pos FROM (
@@ -819,16 +836,36 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
       );
       legs.push('SELECT chunk_id, NULL AS vpos, pos AS kpos FROM kw');
     }
-    // `candidates`: the approximate statement over that many one-bit candidates; absent, the exact one.
-    const statement = (candidates?: number): InStatement => ({
-      sql: `WITH ${[...(vectorLeg ? vectorCtes(candidates !== undefined) : []), ...ctes].join(',\n')}
+    // `candidates`: the approximate statement over that many one-bit
+    // candidates; absent, the exact one. `keyword`: the keyword leg's ranks
+    // an earlier statement of this search answered, bound as JSON and read
+    // as they are, so the leg is computed once a search however many vector
+    // statements follow; absent, the statement computes the leg itself.
+    const statement = (candidates?: number, keyword?: ReadonlyArray<readonly [string, number]>): InStatement => {
+      const bound: unknown[] = keyword === undefined ? [...args] : [...args.slice(0, shared), JSON.stringify(keyword)];
+      const keywordCtes =
+        keyword === undefined
+          ? ctes
+          : [`kw AS (SELECT json_extract(value, '$[0]') AS chunk_id, json_extract(value, '$[1]') AS pos FROM json_each(?${bound.length}))`];
+      // The candidate count is bound for the approximate statement alone, after every other value.
+      if (candidates !== undefined) bound.push(candidates);
+      const sql = `WITH ${[
+        ...(narrowed ? [scopeCte] : []),
+        ...(vectorLeg ? vectorCtes(candidates !== undefined, `?${bound.length}`) : []),
+        ...keywordCtes,
+      ].join(',\n')}
               SELECT p.chunk_id, p.document_id, p.source_record_id, p.content, p.title, p.metadata, p.doc_hash,
                      p.heading_path, u.vpos, u.kpos${candidates !== undefined ? ', (SELECT count(*) FROM pool) AS pool' : ''}
                 FROM (SELECT chunk_id, min(vpos) AS vpos, min(kpos) AS kpos FROM (${legs.join(' UNION ALL ')})
                        GROUP BY chunk_id) u
-                JOIN ${table} p ON p.chunk_id = u.chunk_id`,
-      args: (candidates !== undefined ? [...args, candidates] : args) as InArgs,
-    });
+                JOIN ${table} p ON p.chunk_id = u.chunk_id`;
+      return { sql, args: bound as InArgs };
+    };
+    // The keyword leg's ranks a statement answered, to bind into the next one.
+    const keywordRanks = (answered: ResultSet): Array<[string, number]> | undefined =>
+      terms.length === 0
+        ? undefined
+        : answered.rows.flatMap((r) => (r.kpos === null ? [] : [[String(r.chunk_id), Number(r.kpos)] as [string, number]]));
     const result = await this.queued(client, async () => {
       // The generation may have been switched while the query was embedded.
       const now = await this.generations(opts.source.name);
@@ -837,14 +874,18 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
       const instance = now.active.createdAt;
       if (vectorLeg && (await this.approximateSearchable(tableName, instance))) {
         const candidates = topK * this.vectorIndexOverfetch;
-        // A scope of record terms alone that the first pass is not expected
-        // to answer goes straight to the exact scan, which the record index
-        // serves from the rows in scope.
+        // A scope the first pass is not expected to answer goes straight to
+        // the exact scan, which reads the passages in scope by their key: a
+        // scope of record terms alone counted through the record index, any
+        // other scope or filter estimated from a sample of the table's rows.
         if (recordScope && (await this.recordScopeUnderCut(client, tableName, recordTerms))) return client.execute(statement());
+        if (narrowed && !recordScope && (await this.scopeUnderCut(client, tableName, inScope, args.slice(0, shared - 1)))) {
+          return client.execute(statement());
+        }
         // A failed approximate statement (its index gone under this process's
         // memory of it) forgets that memory and is answered by the exact scan.
-        const approximate = (candidates: number) =>
-          client.execute(statement(candidates)).catch(() => {
+        const approximate = (candidates: number, keyword?: ReadonlyArray<readonly [string, number]>) =>
+          client.execute(statement(candidates, keyword)).catch(() => {
             this.vectorIndexKnown.delete(vectorIndexKey(tableName, instance));
             return undefined;
           });
@@ -859,15 +900,18 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
         const near = await approximate(candidates);
         if (near === undefined) return client.execute(statement());
         if (stands(near)) return near;
+        // The statements after the first bind its keyword ranks, never compute them again.
+        const keyword = keywordRanks(near);
         // Such a leg tries VECTOR_RETRY_POOL times the candidates once, under
         // the same floor, when the first pool says the wider one can reach it;
         // otherwise, or short again, the exact scan answers. Not under a scope
         // of record terms alone: the record index serves that exact scan from
         // the rows in scope, which costs less than the wider pass.
         if (!recordScope && poolOf(near) * VECTOR_RETRY_POOL >= VECTOR_MIN_POOL * topK) {
-          const wide = await approximate(candidates * VECTOR_RETRY_POOL);
+          const wide = await approximate(candidates * VECTOR_RETRY_POOL, keyword);
           if (wide !== undefined && stands(wide)) return wide;
         }
+        return client.execute(statement(undefined, keyword));
       }
       return client.execute(statement());
     });
@@ -1309,6 +1353,23 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
     return inScope * this.vectorIndexOverfetch < VECTOR_RECORD_SCOPE_POOL * VECTOR_MIN_POOL * n;
   }
 
+  /**
+   * Whether a scope with a parent (metadata) term, or a metadata filter, of
+   * the `WHERE` `inScope` (whose values `args` binds from `?1`), keeps fewer
+   * of the passages of `table` than the first approximate pass needs, by the
+   * cut {@link recordScopeUnderCut} applies. Such a scope has no index, so its
+   * share is estimated on {@link VECTOR_SCOPE_ROW_SAMPLE} rows of the table at
+   * evenly spread rowids ({@link scopeSampleSql}): that many key lookups,
+   * never a pass over the table. Runs inside the client's queue.
+   */
+  private async scopeUnderCut(db: Pick<Client, 'execute'>, table: string, inScope: string, args: unknown[]): Promise<boolean> {
+    const counted = await db.execute({ sql: scopeSampleSql(table, inScope, VECTOR_SCOPE_ROW_SAMPLE), args: args as InArgs });
+    const { seen, hit } = counted.rows[0];
+    if (Number(seen) === 0) return true;
+    const share = Number(hit) / Number(seen);
+    return share * this.vectorIndexOverfetch < VECTOR_RECORD_SCOPE_POOL * VECTOR_MIN_POOL;
+  }
+
   /** Forgets what this process knew of the approximate vector index of every instance of the passage table `table`. */
   private forgetVectorIndex(table: string): void {
     const prefix = vectorIndexKey(table, '');
@@ -1729,6 +1790,27 @@ function vectorIndexNotOurs(table: string, sourceId: string, generation: number)
     `The database holds a table, index or trigger under '${side}', '${org}' or a '${table}-vec-*' trigger ` +
       `that is not this store's vector index, so it is not dropped, and generation ${generation} of source ` +
       `'${sourceId}' cannot be built, replaced or removed. Rename or remove it, or keep the store in a database of its own.`,
+  );
+}
+
+/**
+ * A request to the store's database that took longer than its bound: `TIMEOUT`
+ * (504, ADR-0112), never "not ready" — the database may be up and one
+ * statement slow, so the caller reads that this request timed out, not that
+ * the store is down. The message is one sentence with no database detail;
+ * the remedy is operator text.
+ */
+function timedOut(ms: number, commit: boolean): Error {
+  return Object.assign(
+    new Error(`The knowledge store (libSQL) did not answer in time: a request to its database took longer than ${ms} ms.`),
+    {
+      code: 'TIMEOUT',
+      status: 504,
+      remedy:
+        `A request to the libSQL database took longer than ${ms} ms (the store's \`requestTimeoutMs\`); check that ` +
+        'the database is reachable and answers its statements within the bound, or raise the bound.' +
+        (commit ? ' It was the commit of a write: that write may still be applied. Writes are idempotent, so retry it.' : ''),
+    },
   );
 }
 

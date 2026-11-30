@@ -266,6 +266,7 @@ ComponentRegistry.register('chatbot-enhanced',
       sendMessage,
       stop,
       reload,
+      resumeTurn,
       clear,
       isApiMode,
     } = useObjectChat({
@@ -306,6 +307,7 @@ ComponentRegistry.register('chatbot-enhanced',
         onClear={handleClear}
         onStop={isApiMode && isLoading ? stop : undefined}
         onReload={isApiMode ? reload : undefined}
+        onResumeTurn={resumeTurn}
         // The evaluated verdict, not the raw schema value — see the `chatbot`
         // registration above. `isLoading` travels on its own prop here.
         disabled={hostDisabled}
@@ -403,6 +405,7 @@ ComponentRegistry.register('chatbot-floating',
       sendMessage,
       stop,
       reload,
+      resumeTurn,
       clear,
       isApiMode,
     } = useObjectChat({
@@ -457,6 +460,7 @@ ComponentRegistry.register('chatbot-floating',
         onClear={handleClear}
         onStop={isApiMode && isLoading ? stop : undefined}
         onReload={isApiMode ? reload : undefined}
+        onResumeTurn={resumeTurn}
         // The evaluated verdict — see the head of this registration.
         disabled={hostDisabled}
         isLoading={isLoading}

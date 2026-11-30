@@ -258,6 +258,8 @@ interface CacheableChatMessage {
   charts?: StoredAnswerData['charts'];
   /** objectstack#37487 — the answer's verified record citations, cached as persisted. */
   recordCitations?: StoredAnswerData['recordCitations'];
+  /** objectstack#38609 — why the answer's turn ended and whether it may be resumed, cached as read. */
+  turnEnd?: StoredAnswerData['turnEnd'];
 }
 
 /**
@@ -429,7 +431,7 @@ export function sanitizeChatMessagesForCache(
       const parts: HydratedUIMessagePart[] = storedAnswerParts(
         message.content ?? '',
         message.role === 'assistant'
-          ? { charts: message.charts, recordCitations: message.recordCitations }
+          ? { charts: message.charts, recordCitations: message.recordCitations, turnEnd: message.turnEnd }
           : {},
       );
       if (message.role === 'assistant') {
@@ -514,6 +516,12 @@ interface ServerMessage {
   content: unknown;
   /** `AiConversationMessageSchema.turnId`: absent or null on a message stored with no turn. */
   turnId?: string | null;
+  /**
+   * `AiConversationMessageSchema.turnEnd`: on the turn's last message, why the
+   * turn ended and whether it may be resumed. Read through `TurnEndSchema` by
+   * `extractTurnEnd` once it is a `data-turn-end` part, never here.
+   */
+  turnEnd?: unknown;
 }
 
 export interface ServerConversation {
@@ -647,6 +655,12 @@ export function toUIMessages(rows: ServerMessage[] | undefined): HydratedUIMessa
           toolPartByCallId.set(callId, part);
         }
       }
+    }
+    // objectstack#38609 — the stored turn end goes back as the `data-turn-end`
+    // part the live stream gave (`STORED_ANSWER_DATA_PARTS.turnEnd`), so one
+    // reader, `storedAnswerData`, parses it on every path.
+    if (role === 'assistant' && row.turnEnd && typeof row.turnEnd === 'object') {
+      parts.push(...storedAnswerParts('', { turnEnd: row.turnEnd }));
     }
     out.push({
       id: row.id ?? `msg-${idx}`,

@@ -5097,6 +5097,11 @@ const en = {
       memberActions: 'Member actions',
       loadFailed: 'Failed to load members',
     },
+    pendingInvitations: {
+      title: 'Pending invitations',
+      description: 'You have been invited to join these organizations.',
+      open: 'View invitation',
+    },
     invitations: {
       title: 'Invitations',
       empty: 'No invitations found.',
@@ -5623,6 +5628,14 @@ const en = {
       more: '+{{count}} more',
       more_one: '+{{count}} more',
       more_other: '+{{count}} more',
+    },
+    // The Continue control under an answer the server says may be carried on.
+    continueTurn: {
+      label: 'Continue',
+      hint: 'Pick up where this answer stopped, keeping what it already read',
+      left: '{{count}} more times',
+      left_one: '{{count}} more time',
+      left_other: '{{count}} more times',
     },
     // The question card the AI asks a clarifying question on, in the composer's place.
     questionCard: {

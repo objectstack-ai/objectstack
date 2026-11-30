@@ -4284,6 +4284,11 @@ const pt = {
       memberActions: 'Ações do membro',
       loadFailed: 'Falha ao carregar os membros',
     },
+    pendingInvitations: {
+      title: "Convites pendentes",
+      description: "Você foi convidado para participar destas organizações.",
+      open: "Ver convite",
+    },
     invitations: {
       title: "Convites",
       empty: "Nenhum convite encontrado.",
@@ -4775,6 +4780,15 @@ const pt = {
       more_one: '+{{count}} outro',
       more_many: '+{{count}} outros',
       more_other: '+{{count}} outros',
+    },
+    // The Continue control under an answer the server says may be carried on.
+    continueTurn: {
+      label: 'Continuar',
+      hint: 'Retomar de onde esta resposta parou, mantendo o que já foi lido',
+      left: 'mais {{count}} vezes',
+      left_one: 'mais {{count}} vez',
+      left_many: 'mais {{count}} vezes',
+      left_other: 'mais {{count}} vezes',
     },
     questionCard: {
       aiAsks: 'A IA pergunta:',

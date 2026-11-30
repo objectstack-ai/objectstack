@@ -49,7 +49,12 @@ const rulesOf = (fs: Array<{ rule: string }>) => fs.map((f) => f.rule);
 describe('a translation write reaches the translation rule at the door (#38623)', () => {
   it('the write type dispatches the suite, and the suite dispatches exactly the translation member', () => {
     expect(stackKeyForType('translation')).toBe('translations');
-    expect(runtimeAuthoringRulesFor('translation').map((r) => r.name)).toEqual(['validateReferenceIntegrity']);
+    // [#37909] The expression rule joins for one pass, the translated
+    // validation-rule messages (`validate-rule-message-templates.test.ts`).
+    expect(runtimeAuthoringRulesFor('translation').map((r) => r.name)).toEqual([
+      'validateStackExpressions',
+      'validateReferenceIntegrity',
+    ]);
     const members = REFERENCE_INTEGRITY_RULES
       .filter((m) => (m.runtimeTypes ?? ['flow']).includes('translation'))
       .map((m) => m.name);
@@ -62,7 +67,7 @@ describe('a translation write reaches the translation rule at the door (#38623)'
     expect(rulesOf(result.advisories)).toEqual([TRANSLATION_TARGET_UNKNOWN]);
     expect(result.advisories[0]!.severity).toBe('warning');
     expect(result.advisories[0]!.path).toBe('translations[0].objects.crm_lead.fields.zzz_removed');
-    expect(result.rulesRun).toEqual(['validateReferenceIntegrity']);
+    expect(result.rulesRun).toEqual(['validateStackExpressions', 'validateReferenceIntegrity']);
   });
 
   it('⭐ LIT — an object, a validation rule and a milestone nothing declares are advised too', () => {

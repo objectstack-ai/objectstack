@@ -4289,6 +4289,11 @@ const es = {
       memberActions: 'Acciones del miembro',
       loadFailed: 'No se pudieron cargar los miembros',
     },
+    pendingInvitations: {
+      title: "Invitaciones pendientes",
+      description: "Te han invitado a unirte a estas organizaciones.",
+      open: "Ver invitación",
+    },
     invitations: {
       title: "Invitaciones",
       empty: "No hay invitaciones.",
@@ -4780,6 +4785,15 @@ const es = {
       more_one: '+{{count}} más',
       more_many: '+{{count}} más',
       more_other: '+{{count}} más',
+    },
+    // The Continue control under an answer the server says may be carried on.
+    continueTurn: {
+      label: 'Continuar',
+      hint: 'Seguir desde donde se detuvo esta respuesta, conservando lo que ya leyó',
+      left: '{{count}} veces más',
+      left_one: '{{count}} vez más',
+      left_many: '{{count}} veces más',
+      left_other: '{{count}} veces más',
     },
     questionCard: {
       aiAsks: 'La IA pregunta:',

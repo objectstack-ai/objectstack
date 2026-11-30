@@ -50,7 +50,7 @@ export interface KnowledgeTursoPluginOptions {
   /**
    * The longest one request to the database (a statement, a document's batch,
    * a commit) may take before the call answers
-   * `SERVICE_UNAVAILABLE`, for a remote database (`libsql://`, `https://`,
+   * `TIMEOUT` (504), for a remote database (`libsql://`, `https://`,
    * `wss://`), whose requests have no bound of their own. Applies to a
    * `client` given as it is only when set.
    * @default 10000 for a remote URL; none for a file or `:memory:`

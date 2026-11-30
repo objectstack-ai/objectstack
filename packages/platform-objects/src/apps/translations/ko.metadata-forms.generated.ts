@@ -80,6 +80,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "레코드 페이지 탭",
         helpText: "개요 뒤에 표시되는 레코드 페이지 탭을 순서대로 나열합니다. 각 항목은 하위 객체 이름(예: task), 그 하위 객체가 이 객체와 관계가 둘 이상이면 object.field, 기본 제공 탭(sys_attachment, sys_approval_request, sys_activity), 또는 Studio의 객체 설정에서 자체 제목과 열을 지정한 항목입니다. 하나라도 나열하면 어떤 항목에도 없는 관련 목록은 탭이 표시되지 않으며(다른 패키지가 추가한 목록 포함), 이 객체가 그것을 나열할 때까지 표시되지 않습니다. 첨부 파일은 나열된 경우에만 표시됩니다. 비어 있으면 모든 목록이 기본 순서로 표시됩니다. 이 객체를 가리키는 관계와 일치하지 않는 이름은 객체를 저장할 때 거부됩니다."
       },
+      pinOverview: {
+        label: "Pin Overview",
+        helpText: "Whether the wide desktop record page pins the overview (the record's own fields) to a left column beside the other tabs. Unset: it pins as before wherever the page is wide enough and has other tabs; an untouched switch writes nothing, so it reads off while the page still pins. Off once set: the desktop full page never pins, at any width, and the overview is its first tab, open by default, its fields laid out by width in up to three columns, also when the overview holds a related table. The side preview and a phone draw the same either way."
+      },
       searchableFields: {
         label: "검색 가능 필드",
         helpText: "$search 쿼리가 일치시키는 필드 이름입니다(ADR-0061). 레코드 선택기, 목록 빠른 검색, 전역 검색의 기본값이며 뷰에서 좁힐 수 있습니다. 설정하지 않으면 이름/제목 필드와 짧은 텍스트 필드로 검색합니다. 각 항목은 이 객체의 저장된 필드를 지정해야 하며, 알 수 없는 이름이나 가상 수식 필드는 게시할 때 거부됩니다."
@@ -3560,6 +3564,19 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "source.affinity": {
         label: "Order for the asker",
         helpText: "Optional. Lists entries that move hits related to the person asking up the answer, for example [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] puts their own unit first, then its parent units, then the rest, and [{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] lets a hit they own pass up to 3 others (1 to 20). Each field must be in Filter fields and point at users (caller user) or business units (caller business_unit); at most one nearest. Nothing is dropped or scored differently, and setting it rebuilds nothing."
+      },
+      "source.retrieval": {
+        label: "검색",
+        helpText: "이 소스를 검색할 때 구절을 찾는 방식입니다. 비워 두면 저장소의 기본값을 사용합니다. 변경해도 다시 빌드하지 않습니다."
+      },
+      "source.retrieval.mode": {
+        label: "검색 방식",
+        helpText: "비워 두면 저장소의 기본값(turso와 pgvector에서는 하이브리드)을 사용합니다. 벡터는 의미로 구절의 순위를 매기고, 키워드는 구절에 담긴 단어로 순위를 매기며 임베딩 제공자를 호출하지 않아 문서 번호나 조항 번호에 적합합니다. 하이브리드는 둘을 합칩니다. 저장소가 실행하지 않는 방식은 저장 시 거부됩니다.",
+        options: {
+          vector: "벡터만(의미 기준)",
+          keyword: "키워드만(단어 기준)",
+          hybrid: "하이브리드(둘 다)"
+        }
       },
       "source.where": {
         label: "Records to index",
