@@ -598,13 +598,13 @@ object on the turn's last message (`AiConversationMessageSchema.turnEnd`).
 under the answer; a part the schema refuses draws nothing.
 
 ```tsx
-import { ChatbotEnhanced, useObjectChat } from '@object-ui/plugin-chatbot';
+import { ChatbotEnhanced, toRuntimeMessages, useObjectChat } from '@object-ui/plugin-chatbot';
 
 export function AskChat({ api, conversationId }: { api: string; conversationId: string }) {
   const chat = useObjectChat({ api, conversationId });
   return (
     <ChatbotEnhanced
-      messages={chat.messages}
+      messages={toRuntimeMessages(chat.messages)}
       isLoading={chat.isLoading}
       onSendMessage={chat.sendMessage}
       onResumeTurn={chat.resumeTurn}   // API mode only; absent, no Continue is drawn
