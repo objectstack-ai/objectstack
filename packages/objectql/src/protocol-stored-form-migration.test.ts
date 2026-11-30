@@ -31,7 +31,7 @@
 import './__fixtures__/lint-root-preload.testkit.js';
 import { describe, expect, it } from 'vitest';
 import type { ServiceObject } from '@objectstack/spec/data';
-import { ObjectStackProtocolImplementation, listStoredFormsOf } from '@objectstack/metadata-protocol';
+import { ObjectStackProtocolImplementation, applyStoredFormsOf, listStoredFormsOf } from '@objectstack/metadata-protocol';
 import { SysMetadataAuditObject, SysMetadataCommitObject, SysMetadataHistoryObject } from '@objectstack/metadata-core';
 import { ObjectQL } from './engine.js';
 
@@ -576,4 +576,108 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
             })]);
         });
     }
+});
+
+/**
+ * [ADR-0159 D7; ruling records 7142585849 (items 2 and 3) and 7250977204] The
+ * ceremony's write half over the real protocol: `applyStoredFormsOf`, the
+ * `--apply` the major's upgrade command calls. The move, the fold, the
+ * removal, all or nothing with the switch, and a second run that moves
+ * nothing.
+ */
+describe('[ADR-0159 D7] applyStoredForms over the real protocol', () => {
+    const LIST_BODY = { type: 'grid', columns: ['name'], data: { provider: 'object', object: OBJECT } };
+    const stored = async (engine: ObjectQL, type: string, name: string): Promise<Array<{ packageId: string | null; body: any }>> =>
+        ((await engine.find('sys_metadata', { where: { type, name, state: 'active' } }, { context: { isSystem: true } })) as any[])
+            .map((r) => ({ packageId: r.package_id ?? null, body: typeof r.metadata === 'string' ? JSON.parse(r.metadata) : r.metadata }));
+    const formsAt = async (protocol: ObjectStackProtocolImplementation, name: string): Promise<Array<[string | undefined, unknown]>> =>
+        ((await protocol.getMetaItems({ type: 'form' })) as any).items
+            .filter((item: any) => item?.name === name)
+            .map((item: any) => [item._packageId, item.sharing?.enabled]);
+    const apply = (protocol: ObjectStackProtocolImplementation): Promise<any> => applyStoredFormsOf(protocol, { actor: null });
+
+    it('moves a package-less old-shape row over the base\'s linked form into the pair as its declared override, deletes the old row once the copy reads back, and a second run moves nothing', async () => {
+        const { engine, protocol, snapshot } = await boot();
+        await storeRow(engine, NAME, viewItem(NAME, OBJECT, sharing(false)));
+        // The read today: the base's linked form, switched off by the stored row.
+        expect(await formsAt(protocol, NAME)).toEqual([[BASE, false]]);
+        const result = await apply(protocol);
+        expect(result).toMatchObject({
+            applied: true,
+            pairsEnsured: [PAIR],
+            written: [{ form: NAME, row: { type: 'form', name: NAME, packageId: PAIR }, destination: { kind: 'pair_override', base: BASE, pair: PAIR, basedOn: '1.2.0' } }],
+            removed: [],
+            rowsChanged: [{ type: 'view', name: NAME, change: 'deleted' }],
+        });
+        expect(await stored(engine, 'view', NAME)).toEqual([]);
+        const [moved] = await stored(engine, 'form', NAME);
+        expect(moved).toMatchObject({ packageId: PAIR, body: { name: NAME, overrides: { package: BASE, basedOn: '1.2.0' }, sharing: { publicLink: `/forms/${SLUG}`, enabled: false } } });
+        // The address answers as before: the form, switched off.
+        expect(await formsAt(protocol, NAME)).toEqual([[BASE, false]]);
+        // Idempotent: the second run finds the row at its destination and writes nothing.
+        const after = snapshot();
+        const again = await apply(protocol);
+        expect(again).toMatchObject({ applied: true, pairsEnsured: [], written: [], removed: [], rowsChanged: [] });
+        expect(again.census.forms.filter((f: any) => f.form === NAME).map((f: any) => f.outcome)).toEqual(['keep']);
+        expect(snapshot()).toBe(after);
+    });
+
+    it('a container with lists and forms: the internal record form is removed, the public one moves, and the container is re-saved with its list byte-equal', async () => {
+        const { engine, protocol } = await boot();
+        await storeRow(engine, OBJECT, {
+            name: OBJECT, object: OBJECT, list: LIST_BODY,
+            form: formBody(OBJECT, { label: 'Edited' }), formViews: { contact: formBody(OBJECT, sharing(false)) },
+        });
+        const result = await apply(protocol);
+        expect(result.applied).toBe(true);
+        expect(result.removed).toEqual([expect.objectContaining({
+            form: `${OBJECT}.form`, object: OBJECT, objectHasFieldGroups: false,
+            body: expect.objectContaining({ label: 'Edited' }),
+        })]);
+        expect(result.written.map((w: any) => [w.form, w.row.packageId])).toEqual([[NAME, PAIR]]);
+        expect(result.rowsChanged).toEqual([{ type: 'view', name: OBJECT, change: 'resaved' }]);
+        const [container] = await stored(engine, 'view', OBJECT);
+        expect(container!.body).toEqual({ name: OBJECT, object: OBJECT, list: LIST_BODY });
+        expect(JSON.stringify(container!.body.list)).toBe(JSON.stringify(LIST_BODY));
+        expect((await apply(protocol))).toMatchObject({ written: [], removed: [], rowsChanged: [] });
+    });
+
+    it('an item-shaped internal record form is deleted, its body in the report, and no history row is rewritten', async () => {
+        const { engine, protocol } = await boot();
+        const name = `${OBJECT}.form`;
+        await storeRow(engine, name, { name, object: OBJECT, viewKind: 'form', isDefault: true, label: 'Internal', config: formBody(OBJECT, { label: 'Internal' }) });
+        await engine.insert('sys_metadata_history', {
+            id: 'h_seed', type: 'view', name, organization_id: null, package_id: null, version: 1,
+            metadata: JSON.stringify({ name, label: 'Older' }), checksum: 'seed', operation_type: 'create', recorded_at: '2026-01-01T00:00:00.000Z',
+        }, { context: { isSystem: true } }).catch(() => undefined);
+        const historyBefore = JSON.stringify(((await engine.find('sys_metadata_history', {}, { context: { isSystem: true } })) as any[]).filter((r) => r.id === 'h_seed'));
+        const result = await apply(protocol);
+        expect(result.removed).toEqual([expect.objectContaining({ form: name, object: OBJECT, body: expect.objectContaining({ label: 'Internal' }) })]);
+        expect(result.rowsChanged).toEqual([{ type: 'view', name, change: 'deleted' }]);
+        expect(await stored(engine, 'view', name)).toEqual([]);
+        expect(await stored(engine, 'form', name)).toEqual([]);
+        expect(JSON.stringify(((await engine.find('sys_metadata_history', {}, { context: { isSystem: true } })) as any[]).filter((r) => r.id === 'h_seed'))).toBe(historyBefore);
+    });
+
+    it('all or nothing: beside a row that holds the upgrade, nothing is written and no pair is ensured; with the cause removed, every row moves (ablate: move what can be moved and report the rest)', async () => {
+        const { engine, protocol, snapshot } = await boot();
+        await storeRow(engine, NAME, viewItem(NAME, OBJECT, sharing(false)));
+        const broken = `${OBJECT}.broken`;
+        await storeRow(engine, broken, { name: broken, viewKind: 'form', ...sharing(true) });
+        const before = snapshot();
+        const held = await apply(protocol);
+        expect(held).toMatchObject({ applied: false, pairsEnsured: [], written: [], removed: [], rowsChanged: [] });
+        expect(held.census.precheck.canSwitch).toBe(false);
+        expect(held.census.precheck.holds).toEqual([expect.objectContaining({ cause: 'unreadable', row: expect.objectContaining({ name: broken }) })]);
+        expect(snapshot()).toBe(before);
+        expect((engine.registry as any).getPackage(PAIR)).toBeUndefined();
+        expect(await formsAt(protocol, NAME)).toEqual([[BASE, false]]);
+        // The cause removed (the unreadable row gone), the run moves every row.
+        const [row] = (await engine.find('sys_metadata', { where: { name: broken } }, { context: { isSystem: true } })) as any[];
+        await engine.delete('sys_metadata', row.id, { context: { isSystem: true } });
+        const moved = await apply(protocol);
+        expect(moved).toMatchObject({ applied: true, written: [{ form: NAME, row: { packageId: PAIR } }] });
+        expect(await stored(engine, 'view', NAME)).toEqual([]);
+        expect(await formsAt(protocol, NAME)).toEqual([[BASE, false]]);
+    });
 });
