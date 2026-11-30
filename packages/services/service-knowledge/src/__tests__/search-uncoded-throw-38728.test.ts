@@ -1,6 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-// An adapter whose `search` throws without an ADR-0112 code (an embedder that
+// An adapter whose `search` throws without both an ADR-0112 `code` and `status` (an embedder that
 // cannot be reached, a timeout outside the store) is refused for that source,
 // never answered as zero hits: the caller reads a `refused` entry naming the
 // source, coded SERVICE_UNAVAILABLE (503), under a platform sentence; the
@@ -67,6 +67,41 @@ describe('knowledge search: an adapter throw without a code is refused for its s
     expect(thrown).toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
     expect(thrown?.refused).toEqual([expect.objectContaining({ sourceId: 'failing', code: 'SERVICE_UNAVAILABLE', status: 503 })]);
     expect(thrown?.message).not.toContain('sk-secret');
+  });
+
+  it('every searched source throws uncoded (an embedder outage): refused whole, 503, refused naming each', async () => {
+    const { svc } = setup([
+      adapter('first', async () => { throw new Error(INTERNAL); }),
+      adapter('second', async () => { throw new Error(INTERNAL); }),
+    ]);
+    const thrown = await svc.searchWithRefusals('q', { executionContext: SYSTEM }).then(
+      () => undefined,
+      (e: unknown) => e as { code?: string; status?: number; message: string; refused?: Array<{ sourceId: string; code: string }> },
+    );
+    expect(thrown).toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
+    expect(thrown?.refused?.map((r) => [r.sourceId, r.code])).toEqual([
+      ['first', 'SERVICE_UNAVAILABLE'],
+      ['second', 'SERVICE_UNAVAILABLE'],
+    ]);
+    expect(thrown?.message).not.toContain('sk-secret');
+  });
+
+  it('an uncoded throw beside a coded refusal, none answering: refused names both, top-level code is the first in source order', async () => {
+    const { svc } = setup([
+      adapter('failing', async () => { throw new Error(INTERNAL); }),
+      adapter('refusing', async () => {
+        throw Object.assign(new Error("Knowledge source 'refusing' needs a rebuild."), { code: 'KNOWLEDGE_REBUILD_REQUIRED', status: 409 });
+      }),
+    ]);
+    const thrown = await svc.searchWithRefusals('q', { executionContext: SYSTEM }).then(
+      () => undefined,
+      (e: unknown) => e as { code?: string; status?: number; message: string; refused?: Array<{ sourceId: string; code: string; status: number }> },
+    );
+    expect(thrown).toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
+    expect(thrown?.refused?.map((r) => [r.sourceId, r.code, r.status])).toEqual([
+      ['failing', 'SERVICE_UNAVAILABLE', 503],
+      ['refusing', 'KNOWLEDGE_REBUILD_REQUIRED', 409],
+    ]);
   });
 
   it('a coded refusal is unchanged: its own code, status and message', async () => {

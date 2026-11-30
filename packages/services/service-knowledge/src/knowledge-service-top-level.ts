@@ -281,15 +281,22 @@ export function describeName(input: unknown): string {
 /**
  * A source that refused a search (ADR-0161 K7, rule 5): its adapter answered
  * an ADR-0112 coded error — `KNOWLEDGE_REBUILD_REQUIRED` when its index holds
- * another fingerprint than the one the search carried.
+ * another fingerprint than the one the search carried — or threw without both
+ * an ADR-0112 `code` and `status`. For such an uncoded throw, `code`, `status`
+ * and `message` are the platform's (`SERVICE_UNAVAILABLE`, 503, a sentence
+ * naming the source), and the message is deliberately not the adapter's text,
+ * which goes to the operator's `error` line only.
  */
 export interface KnowledgeSearchRefusal {
   sourceId: string;
-  /** The adapter's error code. */
+  /** The adapter's error code; `SERVICE_UNAVAILABLE` for an uncoded throw. */
   code: string;
-  /** The adapter's HTTP-shaped status. */
+  /** The adapter's HTTP-shaped status; 503 for an uncoded throw. */
   status: number;
-  /** The adapter's message, which says what to do. */
+  /**
+   * The adapter's message, which says what to do; for an uncoded throw, the
+   * platform's sentence naming the source, never the adapter's text.
+   */
   message: string;
 }
 

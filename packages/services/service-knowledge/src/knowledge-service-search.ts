@@ -62,6 +62,7 @@ import {
   SEARCH_FRESHNESS_ROUNDS,
   SEARCH_REFILL_FACTOR,
   type SearchTarget,
+  UNMOUNTED_ADAPTER_CODE,
   UNPROVEN_CALLER_TEXT,
   UNPROVEN_OPERATOR_TEXT,
   type UnprovenEnd,
@@ -966,7 +967,7 @@ export async function searchRound(
       // sentence; the operator reads the adapter's own text here.
       refused.push({
         sourceId: source.name,
-        code: 'SERVICE_UNAVAILABLE',
+        code: UNMOUNTED_ADAPTER_CODE,
         status: 503,
         message: `[knowledge] source '${this.label(source)}' could not be searched: its adapter '${adapterId}' failed.`,
       });
