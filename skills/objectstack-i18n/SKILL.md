@@ -71,7 +71,7 @@ bundles; delete it and the shipped value returns.
 ## Key map
 
 `{path}`, `{column_path}` and `{list}` are the declared string as one key, dots included
-(`'event.related_to'`), its value a plain string.
+(`'event.related_to'`); `fields.{path}` and `{column_path}` hold plain strings.
 
 ```text
 objects.{object}: label, pluralLabel, description
@@ -103,7 +103,7 @@ hooks.{hook}: texts.{key}.message, and refusals as under _actions
 messages: flat dotted ids ('common.save'); dashboards, metadataForms, settingsCommon
 ```
 
-- `inlineTitle` (the grid a `master_detail` field draws on its parent's form) and
+- `inlineTitle` (the grid a `master_detail` or `lookup` field draws on its parent's form) and
   `relatedListTitle` (its related list on the parent's record page) are keys of the CHILD
   object, where the field lives: `objects.crm_opportunity_line_item.fields.opportunity.inlineTitle`.
   Untranslated, the authored text shows, never the child's plural label.
@@ -127,8 +127,8 @@ messages: flat dotted ids ('common.save'); dashboards, metadataForms, settingsCo
 1. **An option key is the stored `value`, never the label.** For
    `{ value: 'direct_mail', label: 'Direct Mail' }` write `options: { direct_mail: '直邮' }`;
    `'Direct Mail'` and `'direct-mail'` resolve to nothing and only warn.
-2. **Double braces only.** `t()` fills `{{variable}}`; a single-brace `{variable}` passes
-   through as written (a milestone `summary` keeps its `{field}` tokens). No ICU
+2. **Double braces only.** `t()` fills `{{variable}}`; a single-brace `{variable}` is left
+   as written (a milestone `summary` keeps its `{field}` tokens). No ICU
    MessageFormat: pick the plural form in code before `t()`.
 3. **`os i18n extract --locales=ja-JP --out=./src/translations` writes `objects` /
    `globalActions` only** (`--objects-only` defaults on) while `os i18n check` asks for
@@ -145,7 +145,7 @@ messages: flat dotted ids ('common.save'); dashboards, metadataForms, settingsCo
    `i18n.loadTranslations(locale, data)`, not on the stack.
 6. **Text the server writes is in the organization's language, never the caller's**: a
    `ctx.text` sentence (`texts`) and a flow field marked `{ dialect: 'template', source }`
-   (`records`) use the Localization setting if set, else `i18n.defaultLocale`.
+   (`records`) use the Localization setting, else `i18n.defaultLocale`.
 7. **An app-authored refusal has no `en` floor.** A `refusals` sentence answers in the
    caller's locale, negotiated over the locales the app's bundles hold, else as declared. Its
    translation keeps the `{{ name }}` holes; the runtime fills them after picking it.
@@ -157,4 +157,4 @@ messages: flat dotted ids ('common.save'); dashboards, metadataForms, settingsCo
 | A key or shape not above | `translation.zod.ts`: `.describe()` text, refusals |
 | `II18nService`; no adapter ships its optional `getFieldLabels`, `getCoverage`, `suggestTranslations` | `@objectstack/spec/contracts` |
 | Locale resolution and fallback | https://objectstack.ai/docs/protocol/kernel/i18n-standard |
-| What a key names; boot | **objectstack-data** (objects, fields, hooks), **objectstack-ui** (views, apps, actions), **objectstack-automation** (flows); **objectstack-platform** |
+| What a key names; boot | **objectstack-data** (and hooks), **objectstack-ui** (and actions), **objectstack-automation**; **objectstack-platform** |

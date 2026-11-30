@@ -994,11 +994,11 @@ export const CEILINGS = new Map([
   // is CUT behind a pointer, to the contract (`translation.zod.ts`, whose strict shapes refuse
   // a wrong key with the key to write), to `os validate` (`translation-target-unknown` is an
   // error) or to the published i18n standard page. No row rises and no row is added. The file
-  // is 25285 bytes (25258 priced) -> 8998 (8971 priced) -> 2243 tokens, pinned AT the
+  // is 25285 bytes (25258 priced) -> 8996 (8969 priced) -> 2243 tokens, pinned AT the
   // measurement; the sum of all ceilings falls by the same 4072.
   // Authority: the ruling of record that orders the entry file down to router size, decision
   // record #34691 S3 = A.
-  //   ceil(($(wc -c < skills/objectstack-i18n/SKILL.md) - 27) / 4) == ceil(8971 / 4)
+  //   ceil(($(wc -c < skills/objectstack-i18n/SKILL.md) - 27) / 4) == ceil(8969 / 4)
   ['skills/objectstack-i18n/SKILL.md', 2243],
   // 12705 -> 12984 (2026-08-31 app-repo-principles raise, see the block above).
   // The largest of the five and the frame the other four are read under: what an
