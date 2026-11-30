@@ -411,6 +411,8 @@ import { unmanagedInstallPostureRefusal, isWritablePackage, READ_ONLY_PACKAGE_SC
 // the predicate every package install asks of such an id — asked by the pair
 // install before the pair's ensure door.
 import { customizationPairManifestRefusal } from '@objectstack/metadata-protocol';
+// [ADR-0146 D10] The arrangement keys' install step (1c-arrangement), judged by role.
+import { installArrangementRefusals, type ArrangementInstallRegistry, type DeliveredPackageBody } from './marketplace-install-local-arrangement.js';
 // [ADR-0146 D2, #28410] The override write gate's one rule and its item walk,
 // asked at the managed install exactly as the publish doors ask them.
 import { judgeOverrideWrite, overrideWriteIdentityOf, overrideWriteItemsOf, type OverrideWriteItem, type OverrideWriteRule } from '@objectstack/metadata-protocol';
@@ -418,7 +420,6 @@ import { judgeOverrideWrite, overrideWriteIdentityOf, overrideWriteItemsOf, type
 // the arrangement judge beside it (step 1c-arrangement).
 import {
     judgeExtensionFieldSuffix,
-    judgeExtensionArrangement,
     judgeRedeclaredOwnerFields,
     redeclaredOwnerFieldInstallMessage,
     type ObjectOwnerDeclaration,
@@ -3247,19 +3248,24 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         //     the save door's judge (`judgeExtensionArrangement`):
         //     `fieldGroups` or `relatedLists` on an `objectExtensions` entry of
         //     a package that is not a `.custom` pair is refused, with the
-        //     prescription naming `place`. The answer is this door's own body
-        //     refusal, `VALIDATION_ERROR` / 422, one row per key in
+        //     prescription naming `place`; on a `.custom` package that is not
+        //     the extended object's pair it is refused naming the pair
+        //     (`installArrangementRefusals`). The answer is this door's own
+        //     body refusal, `VALIDATION_ERROR` / 422, one row per key in
         //     `details.refusals`. No code is minted.
         {
-            const bodies: Array<{ id: unknown; body: Record<string, any> }> = Array.isArray(manifest.packages)
+            const bodies: DeliveredPackageBody[] = Array.isArray(manifest.packages)
                 ? manifest.packages
                     .filter((entry: unknown) => isPlainObject(entry) && isPlainObject((entry as any).manifest))
-                    .map((entry: any) => ({ id: manifestIdOf(entry.manifest), body: flattenPackageBody(entry.manifest) }))
-                : [{ id: manifestId, body: flattenPackageBody(manifest) }];
-            const refusals = bodies.flatMap(({ id, body }) => judgeExtensionArrangement({
-                packageId: typeof id === 'string' ? id : undefined,
-                objectExtensions: body.objectExtensions,
-            }));
+                    .map((entry: any) => ({
+                        id: manifestIdOf(entry.manifest),
+                        body: flattenPackageBody(entry.manifest),
+                        declared: declaredPackageManifest(entry.manifest),
+                    }))
+                : [{ id: manifestId, body: flattenPackageBody(manifest), declared: declaredPackageManifest(manifest) }];
+            let registry: ArrangementInstallRegistry | undefined;
+            try { registry = ctx.getService<IObjectQLEngine>('objectql')?.registry as ArrangementInstallRegistry | undefined; } catch { /* no data engine — only delivered owners are known */ }
+            const refusals = installArrangementRefusals(bodies, registry);
             if (refusals.length > 0) {
                 const n = refusals.length;
                 return c.json({

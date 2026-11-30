@@ -4289,6 +4289,11 @@ const es = {
       memberActions: 'Acciones del miembro',
       loadFailed: 'No se pudieron cargar los miembros',
     },
+    pendingInvitations: {
+      title: "Invitaciones pendientes",
+      description: "Te han invitado a unirte a estas organizaciones.",
+      open: "Ver invitación",
+    },
     invitations: {
       title: "Invitaciones",
       empty: "No hay invitaciones.",
