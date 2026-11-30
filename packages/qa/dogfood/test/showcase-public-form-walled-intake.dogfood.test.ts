@@ -114,7 +114,7 @@ describe('showcase, walled posture: the public contact form is not offered, and 
   it('the administrator\'s read names why, located at the form\'s sharing', async () => {
     const warnings = ((await read())._diagnostics?.warnings ?? []) as Array<{ path: string; message: string }>;
     expect(warnings).toHaveLength(1);
-    expect(warnings[0].path).toBe('config.sharing');
+    expect(warnings[0].path).toBe('sharing');
     for (const named of ['/forms/contact-us', "'showcase_inquiry'", "'organization_id'", "'isolated'"]) {
       expect(warnings[0].message).toContain(named);
     }
