@@ -1,0 +1,36 @@
+{
+  "number": 38682,
+  "kind": "pull_request",
+  "title": "perf(app-shell): the form list's words load with the Studio list, not at boot",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-30T03:50:22Z",
+  "updated_at": "2026-11-30T08:07:15Z",
+  "closed_at": "2026-11-30T08:07:13Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-30T08:07:13Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38682",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ844kETyNGBBt9atKc1Snfzd)_\nPart of #37444\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：看不到界面变化。打开 Console 的每一页时，首屏不再提前下载 Studio 的翻译包（约 82 KiB）；表单列表的「开/关」文字在打开 Studio 列表时才加载。\n- 为什么做：#38484 之后，表单列表的列定义在启动时就静态引入了 Studio 翻译模块，把 #38429 已经挪出首屏的翻译包又带了回来（#37444 的固定对照测量发现，评论 7264938326）。\n- 效果：首屏少下载 82 KiB；但复测对象列表 LCP 只快 15 ms（p 0.54，误差内），仍比 2500 ms 超约 68 ms。所以本 PR 修掉回退，不关卡；列表剩下的差距在渲染 CPU，归 #37575。\n- 出错会怎样：最坏是表单列表「开/关」一栏首次显示时晚一帧；可直接撤回。\n- 要你做的：无。发布冻结期保持 draft。\n\n## What changes\n\n- `ui/packages/app-shell/src/views/studio-design/publicForm/formListColumns.tsx` no longer imports `../../metadata-admin/i18n.js` statically. The form list's On cell loads the designer string table with `React.lazy` on first draw; the Studio list has already loaded that module by then, so it resolves at once.\n- `services/builtinComponents.tsx` still registers `FORM_LIST_COLUMNS` at boot, but the boot closure no longer reaches the metadata-admin i18n module, so the built Console's `index.html` no longer preloads `i18n-ns-studio-en` (70.8 KiB) or the metadata-admin i18n chunk (10.3 KiB): 134 modulepreloads, list 229 → 225 scripts before LCP.\n- Pin: `ui/packages/app-shell/src/services/__tests__/builtinComponents.formListWordsOffBoot-37444.test.tsx` — (1) the walk sees the edge it guards (ResourceListPage reaches the designer table); (2) `builtinComponents.tsx` reaches no designer table through static imports; (3) the On cell renders \"On\"/\"Off\" after the lazy load.\n- Changeset: patch, `@object-ui/app-shell`.\n\n## Tests\n\nHead `e1bbe0b8` (reworded to `394a0455` for the commit-trailer check; identical tree):\n- Under the lock: the new pin plus `studio-design/publicForm` and `firstScreenStudioCatalogue-37444`: 4 files, 54/54 passed; `ui scripts/__tests__/check-i18n-call-site-keys.test.ts`: 152/152 passed.\n- Ablation (`scripts/ablation-replace.mjs`): a static `import { t } from '../../metadata-admin/i18n.js'` put back into `formListColumns.tsx` turns case 2 red (1 failed, 2 passed); restored, blob == HEAD.\n- `pnpm --filter @object-ui/app-shell type-check`: exit 0. `pnpm console:build`: exit 0; `index.html` has no `i18n-ns-studio` or metadata-admin i18n chunk.\n- Browser, branch production build: `/_console/studio/~all/metadata/form` shows \"On\" for `showcase_inquiry.contact` and `showcase_inquiry.feedback`.\n\n## Measurement (production build, HTTP/2, Lighthouse desktop, ruling conditions)\n\nOne session, arms branch / base `f5da514b` / control `1afd9c13`, 20 runs per arm per page; control list 2535.1 ms, inside the pre-set band, so scored; no block discarded.\n\n| page | branch | base | branch − base |\n|:--|--:|--:|--:|\n| object list | 2568.4 | 2583.4 | −15.0 ms (p 0.54, 95% CI −60…+71) |\n| record | 2446.9 | 2434.3 | +12.7 ms (p 0.81) |\n\nThe cut restores the bytes but has no measurable LCP effect; the done-when stays unmet on the list. Readings and instrument: project folder `card-37444/a-measure/recut/`; report comment 7266607998 on #37444.\n\n## Verification\n\n- `dispatch-gates --commands`: 38 derived, 38 run, all exit 0 (`ui scripts/` vitest re-run with `--maxWorkers=2` after an OOM kill while measurement servers were up: 172 passed, 2 skipped). `--ran`: 0 NOT-MEASURED.\n- `overlap-check.mjs`: clean against origin/main; `git merge-tree` against origin/main at push: clean.\n- CI check-runs: read on this PR.\n\nFiles to read first: `formListColumns.tsx` (the lazy On cell). Two-minute check: open Studio → Forms list; the On column reads \"On\"/\"Off\".\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01JQwxbamiNxp7695qyaEYsH\n\n<!-- signed: repo:objectstack#2 · os-warren · session_01JQwxbamiNxp7695qyaEYsH -->\n"
+}

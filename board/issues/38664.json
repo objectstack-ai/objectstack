@@ -2,8 +2,8 @@
   "number": 38664,
   "kind": "issue",
   "title": "开发规范：新功能放新模块，大文件净增需说明理由",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:fleet",
     "domain:skills",
-    "pm:queue",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-11-30T01:23:20Z",
-  "updated_at": "2026-11-30T02:12:00Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-11-30T04:31:17Z",
+  "closed_at": "2026-11-30T04:30:29Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38664",
   "body": "repo:objectstack#2 · os-warren · session_01JQwxbXyLoBzNYY1U8SNPFu\n\nFiled on the maintainer's word: the rules half of the large-file plan.\n\nFiling gate: ③ maintainer-directed. Source: maintainer (Warren, `os-warren`), os-warren's fleet project thread, 2026-11-30T01:18:13Z 「同意，立卡」 and 2026-11-30T01:18:26Z 「按照 fable的方案」, approving the large-file plan of an isolated fable analysis (measured on origin/main f5da514b; prior rulings 6624258595 on #29465 and 6897467376 on #33949: a split file carries a facade ceiling, an unsplit file none, \"at most a warning\"; #33949 closed 11-22 with \"a future split that pays for itself can be filed on its own measurement\").\nGrading: area:fleet · Task (agent rules; no product behaviour) · Suggested-grade: p2 · reach: every os-dev dispatch and every L1 review · evidence: 156 product files over 2,000 lines hold 27% of lines and 24% of 30-day file-touches; 20 of 28 open PRs with files touch one; `knowledge-service.ts` 477 → 5,411 lines in 9 days.\n\n## 维护者速读\n\n- 问题：没有任何规则告诉开发 agent \"新功能放新文件\"，现有规则反而都指向现成文件，所以大文件越写越大。\n- 做什么：给开发 agent 规则加一句、审核清单加一行、派卡规则加一行。不加任何新检查。\n- 代价：这些规则文件有字节上限且几乎满了，每加一句要删一句；属受治理文本，需 os-zhuang 批准。\n- 要你做什么：合并时批准。\n\n## Ask (one governed PR; each added line paid by a deletion in the same file, ceilings do not rise)\n\n1. `.claude/agents/os-dev.md`, beside the scope rule:\n   > New code goes in a new module when the file is already large. Before adding to a source file over 1,000 lines, check whether the change is a new concern (a new operation, a new rule family, a new sub-flow). If it is, write it in a new sibling module and call it from the existing file; the existing file gains the call and nothing else. A fix inside an existing function stays where it is. Never move existing code to make room: that is a split card.\n2. `.claude/skills/pm-dispatch/references/l1-review-checklist.md`:\n   > A PR that adds more than 300 net lines to a non-test source file already over 2,000 lines: the ACCEPT names why the code could not live in a new module; no reason ⇒ REWORK.\n3. `.claude/skills/pm-dispatch/references/area-lease.md`:\n   > Two cards queued on one source file over 2,000 lines ⇒ the seat files a move-only split card for that file, blocked by the open PRs on it, and the queued cards follow it. The split PR registers the file in `scripts/facade-delegation-registry.json` with its ceiling.\n4. The dispatch order (wherever the order template lives, e.g. `references/dispatch-runbook.md`): a card whose file surface touches a source file over 2,000 lines names the module its new code lands in.\n\n## Acceptance\n\n- The four sentences land in substance (wording may tighten to pay for bytes); `scripts/pm/check-skill-line-ratchet.mjs` stays green with no ceiling raised.\n- `Rule-change:` declared in the PR body with this card's maintainer words as the ruling reference.\n- Thresholds stay as measured: 1,000 lines (p95 is 1,112), 2,000 lines, 300 net lines.\n\n## Not here\n\n- No new gate, no general line-length ratchet (ruling 6897467376: unsplit files get no ceiling).\n- No AGENTS.md sentence (Tier H with a ceiling raise; only on a further maintainer word).\n- No weekly large-file report (needs its own maintainer word).\n- The splits themselves: #38660 and the split cards filed beside this one.\n\nOpen point for the claiming seat: `.github/CODEOWNERS:22` says `.claude/**` \"lands on a seat's review of record\"; confirm Tier S vs Tier H before landing."

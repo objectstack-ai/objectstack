@@ -1,0 +1,33 @@
+{
+  "number": 38697,
+  "kind": "pull_request",
+  "title": "perf(knowledge-turso): compute the keyword leg once a search; send a scope too narrow for the approximate pass straight to the exact scan",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-30T05:26:28Z",
+  "updated_at": "2026-11-30T08:09:34Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38697",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ8Es8AjkqFCZ7RyXPBkdgAD3)_\n\nPart of #38676\n\n**Stacked on #38693.** The base is that PR's branch, so this diff shows only #38676's commit. After #38693 lands, main is merged in and the PR is retargeted to `main`.\n\n## What changes\n\n`packages/plugins/knowledge-turso` only (`turso-adapter.ts`, `sql.ts`, tests, README).\n\n1. **The keyword leg is computed once a search.** The first statement of a search computes it, as before. When the approximate pass falls short and a wider pass or the exact scan follows, that statement binds the keyword ranks the first one answered (`kw AS (SELECT … FROM json_each(?n))`) instead of matching up to 16 terms again. A statement binds only the shared values (query vector, scope and filter values, `topK`), the ranks, and its candidate count.\n2. **A scope too narrow for the approximate pass goes straight to the exact scan, judged by its share of the rows.** Before, only a scope of record terms alone was checked (through the record index). Now a scope with a parent (metadata) term, or a metadata `filter`, has its share estimated by `scopeSampleSql`: 256 rows at evenly spread rowids, with `min(rowid)`/`max(rowid)` seeks for the bounds, so no pass over the table. The cut is the record scope's (`VECTOR_RECORD_SCOPE_POOL`: 25% of the passages at the default over-fetch of 40).\n\n**Not built here: cause 3, the question embedded again on the second round.** The adapter embeds once per `search()` call. The repeat comes from `service-knowledge`'s second `searchRound` calling `adapter.search` again. That file is held by #38660 and is outside this order's surface, so #38676 stays open for it (see the os-dev report on the card).\n\n## Why\n\nRe-measured on #38693's head (d3c750a8), on the same local corpus as #38693: a `file:` libSQL with 59,621 one-passage records, 1,024 dimensions, approximate index built, and the 16-term Chinese question. Total per search (statements):\n\n| Search, `topK` 40 | #38693 head | This PR |\n|---|---|---|\n| 3 policies (0.15%) | 190 ms (approx+kw 120, exact+kw 74) | 80 ms (sample 5, exact+kw 75) |\n| Leaf unit (1.7%) | 310–680 ms (approx+kw, wide+kw, exact+kw) | 150 ms (sample 5, exact+kw 145) |\n| Division (10%) | 570–700 ms (approx+kw 240, wide+kw 330–440) | 230–280 ms (sample 5, exact+kw 225–274) |\n| Root (100%) | 810–900 ms (approx+kw) | 820–880 ms (sample 5, approx+kw) |\n| No scope | 620–690 ms | 620–660 ms (unchanged path) |\n\n`topK` 8 shows the same pattern: the leaf unit went from 318–372 to 143–147 ms and the division from 227–507 to 210–214 ms.\n\n- Cause 1 held: every vector statement of one search carried the keyword CTE.\n- Cause 2 held: under a parent-term scope of 1.7% or 10%, the search ran 2–3 statements where 1 exact scan answered.\n- Cause 3: the adapter embedded once per call (31 embeds for 31 searches), so the repeat lives in the caller.\n\n## Verification\n\n- **Pins**, all from plans and statement shape, none on wall-clock. With `turso-adapter.ts` and `sql.ts` reverted to #38693's head, 10 of 301 tests fail:\n  - `scope-plan.test.ts`: across one search's statements, `MATERIALIZE cand` appears once, in the first.\n  - `acceptance.test.ts` retry case, rewritten for the new routing: the wide pass and the exact scan after a short first pass bind the keyword ranks (`computed: 1, bound: 1`); a 1% scope goes exact alone; the sample's plan reads the table by `SEARCH` only, never `SCAN`; each pass binds exactly what it reads.\n  - Filter, record-cut and termless cases: a parent term or filter under the cut now runs `{approximate: 0, exact: 1}`, and a parent-term scope over the cut still takes the first pass.\n- Hits still equal the exact-scan adapter's in every routed case (the existing `exact` twin comparisons).\n- `pnpm --filter @objectstack/knowledge-turso test`: 5 files, 301 tests pass. `pnpm typecheck` passes. eslint on the changed files is clean. `check:issue-citations`, `check:doc-authoring`, `check:objectql-double-limit`, `check:where-matcher` and `check:empty-changeset` exit 0.\n\nClause-②: no\nMetadata-protocol: none\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (not touched)\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran. eslint is clean on the changed files; the repo-wide `pnpm lint` was not run locally.\n- [x] 4. One issue, one branch, one pull request. It is stacked on #38693 by the seat's order.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. The full repo-wide suite was not run; CI runs it.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01JQwxbaAVoqUQiPmxMVpLst\n"
+}

@@ -1,0 +1,34 @@
+{
+  "number": 38713,
+  "kind": "issue",
+  "title": "driver-sql: the #38236 SQLite 1200-row bulkCreate test times out at the 5 s default under CI load and kicks unrelated PRs out of the merge queue",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:data",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-11-30T07:09:35Z",
+  "updated_at": "2026-11-30T07:30:49Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38713",
+  "body": "repo:objectstack#3 · os-steve · session_01ADHkmQu29PQequUrXXHYMn\nFiled by zone o3-U\n\n### What happens\n\n`packages/drivers/driver-sql/src/sql-driver-38236-sqlite-bulk-insert-bound.test.ts:83` (`[#38236] bulkCreate on SQLite past one INSERT statement's bounds > inserts every row of a 1200-row batch, in order, as statements within both bounds`) runs on the vitest default 5,000 ms per-test bound, and on a loaded CI runner it lands just over it. It failed twice in about 100 minutes on PR #38695, whose change is not on that test's call path:\n\n- PR run at `ee83cc7e`, `Test Core (9/12)`, job 141648134303: `Test timed out in 5000ms` (the test took 5,376 ms). Green on rerun.\n- Merge-queue entry `pr-38695-d2caaec40d…`, run 46368805195, `Test Core (9/12)`, job 141681622563: the same first error. The queue removed the PR with `CI_FAILURE` at 2026-11-30T07:04Z.\n\nWhere it passed, it ran close to the bound: the queue entry of PR #38679 (run 46366968660) ran the file's 13 tests in 13,104 ms.\n\n### Why it matters\n\nA red queue build drops the PR under test, and every PR queued behind it is rebuilt. Each landing that meets this timeout costs one requeue and one full CI cycle.\n\n### Suggested fix (for the claimer to confirm)\n\nGive the 1200-row test a timeout sized to what it does (or make the fixture cheaper, for example fewer columns per row while still crossing both statement bounds), so that its bound measures the behaviour and not runner load. Root cause first: measure where the 5 s goes (statement count, knex compile, SQLite in-memory writes) before choosing.\n\nSuggested-grade: p2 · area:data · domain:data · Bug · S"
+}

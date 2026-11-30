@@ -1,0 +1,37 @@
+{
+  "number": 38695,
+  "kind": "pull_request",
+  "title": "fix(types): sendError says Vary: Accept-Language when its body carries a userMessage",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-30T05:14:14Z",
+  "updated_at": "2026-11-30T07:36:35Z",
+  "closed_at": "2026-11-30T07:36:33Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-30T07:36:33Z",
+  "comments": 8,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38695",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi989QTdPpQXDnsMXYfukg9Sp)_\nFixes #38567\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：用户无感；改记录负责人、回收站、应用包、分析批量查询这几个接口在报错带翻译提示时，响应头里多了一个“按语言区分”的声明。\n- 为什么做：本地化报错这一组修复的收尾，防止缓存把一种语言的报错提示发给另一种语言的用户。\n- 出错会怎样：最坏是某个接口多带或少带这个响应头，报错内容和状态码都不变，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n- `sendError` (`@objectstack/types`) now asks `answerVariesByLanguage` of the nested envelope it is about to write and, when the body carries a `userMessage`, appends `Vary: Accept-Language` (the multi-value form, as every other exit in the family does). One root fix instead of per-door patches: every door that re-sends a classified answer through `sendError` is covered at once.\n- `EnvelopeResponse` gains an optional `header(name, value)` member with `IHttpResponse.header`'s shape. Optional because capturing sinks (the analytics batch's `houseEnvelopeResponse`, a row's `classifiedAnswer`) have no response to vary; every live response carries it. No caller changes.\n  - This member widens `@objectstack/types`' published face (`export * from './response-envelope.js'`, `index.ts:36`): every object that satisfied `EnvelopeResponse` still does. Declared `Clause-②: yes (widening)` after L1-a 7270364941; the level stays patch.\n- `houseEnvelopeResponse` (`analytics-routes.ts`, the batch door's wrapper) gains a `header()` that forwards to the wire, so a future `userMessage` refusal written on it keeps its `Vary` (L1-a non-blocking item; no gate on that wrapper sets a header today, so it has no pin).\n- The who-asks note in `localized-answer-vary.ts` names the new exit.\n- `scripts/engine-double-contract.pinned.json` records the new test's pinned engine double (`check-engine-double-contract.mjs --write`).\n\nDoors this covers (read on `origin/main` 25ac5dfa), each re-sending a `userMessage` through `sendError`:\n- `change-owner-routes.ts` `sendRefusal` (single and bulk, the card's door);\n- `recycle-bin-routes.ts` `answerThrown` (sandbox-fault and classified-refusal arms, via `nestedRefusalEnvelope`'s `extra.userMessage`);\n- `package-routes.ts` (`thrown.userMessage` into `extra`);\n- `analytics-routes.ts` `sendWholeBatchRefusal` (written on the real `wire`).\n\nNo door sets `Vary` itself and then calls `sendError`, so no token is doubled (checked: every `LOCALIZED_ANSWER_VARY` caller writes with `res.json`).\n\n## Tests\n\n- `packages/rest/src/change-owner-vary-38567.test.ts`: through the real `POST /data/:object/:id/change-owner` handler, a missing record answers 404 `RECORD_NOT_FOUND` with a `userMessage` and exactly one `Vary: [Accept-Language]`; CONTROL, a 403 `PERMISSION_DENIED` with no `userMessage` gets none.\n- `packages/types/src/send-error-vary-38567.test.ts`: the writer itself, with and without a `userMessage`.\n- Ablation: deleting the one `res.header?.('Vary', …)` line (`ablation-replace.mjs`), rebuilding `@objectstack/types`, dist preflight `--absent` green, turned both positive cases red (`expected [] to deeply equal [ [ 'Vary', [ 'Accept-Language' ] ] ]`) and left both controls green; restore leg rebuilt, preflight present in 2 built files, 2/2 and 2/2 green.\n\n## Acceptance notes\n\n- Other `sendError` doors were read for a `userMessage` in `extra`: `external-datasource-routes.ts`, `meta-qualified-item-route.ts`, `meta-record-currency-backfill-route.ts`, `meta-unit-code-backfill-route.ts` pass none today; if they ever do, the root fix covers them.\n- Per-door tests for recycle bin, packages and analytics were not added (line budget); the writer-level pin plus the change-owner route pin cover the one shared line.\n\n## Verification\n\n<details><summary>Local readings at ee83cc7ea (delta 51af122cc: `@objectstack/rest` analytics + change-owner Vary 32 files / 487 tests passed, typecheck 0, overlap-check clean)</summary>\n\n- `@objectstack/types` test: 43 files / 965 tests passed; typecheck exit 0.\n- `@objectstack/rest` (change-owner Vary, change-owner routes, #38542 Vary, analytics fault userMessage): 4 files / 55 tests passed.\n- `dispatch-gates --ran`: 74 derived families accounted for. Non-zero: `check-plugin-teardown-shape.mjs --self-test` exit 3 (shallow clone cannot reach its pinned fixture commit) and `check:dual-build-cjs-loads` exit 3 (needs a full `pnpm build`): both NOT MEASURED locally, left to CI.\n</details>\n\nRead first: `packages/types/src/response-envelope.ts` (`writeErrorEnvelope`, the one risk hunk), then the change-owner test.\n\nTwo-minute check: `pnpm --filter @objectstack/rest exec vitest run --maxWorkers=2 src/change-owner-vary-38567.test.ts` shows 2 passed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmQu29PQequUrXXHYMn)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmQu29PQequUrXXHYMn\n<!-- signed: repo:objectstack#3 · os-steve · session_01ADHkmQu29PQequUrXXHYMn -->\n"
+}

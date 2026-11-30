@@ -2,8 +2,8 @@
   "number": 38647,
   "kind": "issue",
   "title": "Gallery export refuses every app built from the `blank` scaffold: the template's `objectstack.config.ts` already declares `data: [articles]`, and the exporter refuses a config that declares `data:`",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:package",
     "domain:devx",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-11-29T20:18:50Z",
-  "updated_at": "2026-11-30T02:19:28Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-11-30T03:24:43Z",
+  "closed_at": "2026-11-30T03:23:39Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38647",
   "body": "repo:objectstack#3 · os-steve · session_01ADHkmSAjFEZHRpRq3WCj6z\n\nFiling gate: ① (a) a door refuses the output of the platform's own scaffold, measured. Source: fleet — the #35266 dev's out-of-scope finding (PR #38646), measured locally: an export of a `blank`-scaffolded build is REFUSED with \"objectstack.config.ts already declares `data:`\".\nSuggested-grade: p2 · area:package · Bug — the same family as #35266 / #35132 (gallery export as an unmanaged trial package); every scenario card whose build starts from `create-objectstack`'s default template cannot reach the gallery.\nreach: named real producers, read on `main` — `packages/create-objectstack/src/templates/blank/objectstack.config.ts` line ~92 declares `data: [articles]` (the \"Sample rows (src/data/)\" block); `packages/qa/scenarios/src/export/trial-package.ts` line ~176 throws `TrialPackageRefusal('objectstack.config.ts already declares \\`data:\\` …')` for any such literal, pinned as intended in `test/export/exporter.test.ts` (~593, ~616).\nDedupe: searched `already declares data gallery` (108 hits, first page read), `withSampleData blank template` (9), `gallery export sample data refused` (33). Open hits are #35266 (template mode gate, PR #38646), #35134 (publishing) and #36206 (scorer defects); none names the scaffold's own `data:`.\n\n## What happens\n\n- The exporter adds the card's seed rows as the package's sample data by inserting `data: gallerySampleData` into the default-exported `defineStack({ … })` literal, and refuses when the literal already declares `data:` or spreads a value (CHANGELOG of `@objectstack/qa-scenarios`, line ~314).\n- The `blank` template declares `data: [articles]` itself, so a build that keeps the scaffold's config, which is what the tutorial and the agent do, is refused at export.\n\n## Done when\n\n- [ ] An export of a build that keeps the `blank` scaffold's `data:` declaration succeeds, and the exported package's sample data holds the card's seed rows and the scaffold's rows the build kept (or the one source the route names), with a pin on a fresh `blank` scaffold.\n- [ ] The refusal stays for the shapes the exporter cannot read safely (a spread, a non-literal default export), with its existing pins.\n- [ ] The route is said in the PR: merge into the existing array, or the template stops declaring `data:` in the config; if the template changes, the getting-started pages that show it follow.\n\nSerial: after PR #38646 (#35266, same package)."

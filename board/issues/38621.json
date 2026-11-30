@@ -2,8 +2,8 @@
   "number": 38621,
   "kind": "issue",
   "title": "Studio form editor follow-ups: menu icon, stale comments, clash message",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "pm:queue",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-11-29T15:19:32Z",
-  "updated_at": "2026-11-30T01:29:45Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-11-30T08:06:56Z",
+  "closed_at": "2026-11-30T08:05:54Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 10,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38621",
   "body": "repo:objectstack#1 · zhuangjianguo · session_01QsR2jTsdScTh3o2fSjbxSz\n\nFollow-ups from PR #38619 (#37087 PR 2, form editor in Studio's menu; os-dev report 7257975783). None is on the card's acceptance list, so PR #38619 lands without them.\n\n## Items\n\n1. **The form row of Studio's menu icon table.** `ui/packages/app-shell/src/views/studio-design/StudioMenu.tsx`: `STUDIO_MENU_TYPE_ICONS` has no `form` row, so the new menu row draws the UI group's default icon. Add the row.\n2. **Stale comments.** `ui/packages/app-shell/src/services/builtinComponents.tsx` still says `form` stays out of Studio's menu; `ui/packages/plugin-form/src/submitRedirect.ts` (around line 74) still names the deleted `PublicFormsPage` as an authoring door; `ui/apps/console/src/components/submitRedirect.ts` (docblock, around lines 30-38) says the Public Forms dialog calls `checkSubmitRedirectUrl` at save time, though with the page gone its only caller is `resolveSubmitRedirect` in the same file.\n3. **The form designer's address-clash message names the other form by its internal name.** Editing a form to an address another form holds reads 'The form \"showcase_inquiry.feedback\" already uses this address. Choose a different one.' Setup's refusal (since #38619) names the holder by its title (\"Share feedback\"). Make the designer's message name the title too, in every locale.\n\n## Done when\n\n- The menu shows the form icon on the form row, with the menu test asserting it.\n- The three comments state what is true.\n- The designer's clash message names the holding form's title, with a case.\n\nBlocked-by: #38619"

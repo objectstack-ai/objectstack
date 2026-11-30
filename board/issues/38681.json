@@ -1,0 +1,36 @@
+{
+  "number": 38681,
+  "kind": "pull_request",
+  "title": "fix(list): a data-laned kanban's footer counts the whole query, as its lanes do",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-30T03:50:16Z",
+  "updated_at": "2026-11-30T08:05:55Z",
+  "closed_at": "2026-11-30T08:05:52Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-30T08:05:52Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38681",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ844kETyNGBBt9atKc1Snfzd)_\nFixes #38558\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：列表里按查找字段或文本字段分道的看板，页脚现在显示整个视图的记录数（例如 70 条），与各道计数之和一致；只有看板确实只画了第一页的道时，才保留「只显示前 N 条」。\n- 为什么做：同一块看板上页脚写 25 条、各道加起来却是 70 条，两个数字互相矛盾（看板页脚计数卡）。\n- 出错会怎样：最坏是页脚数字或「只显示前 N 条」提示显示错，不影响数据本身；可直接撤回本 PR。\n- 要你做的：无。\n\n## What changes\n\n- `ui/packages/plugin-list/src/ListView.tsx`, the record-count bar under a board the list hands its window to (`kanbanLaneStatisticHosted`). With a numeric `fetchedTotal`, the count is the query's total instead of the window's length, which is the number the board's lanes add up to. The same figure feeds the view switcher's count (`leadingRecordCount`).\n- The \"Showing first N\" line is dropped only where the board reaches every record by itself (`kanbanHostedBoardReachesEveryRecord`): lanes from the data, a lookup or text lane field, no declared lanes, no swimlanes, and a source with `queryGroupHeaders`. Number, boolean and date lane fields, declared lanes, swimlanes and a source with no grouped door draw only the page's lanes, so the line stays there. i18n wording is unchanged.\n- Pin: a new top-level describe in the shared harness `ui/packages/app-shell/src/__tests__/listKanbanEveryRecord-12619.test.tsx` (AGENTS.md shared-harness rule). Text-laned and lookup-laned boards read \"70 records\" with no warning, and the text board's lane sum equals the footer figure. CONTROLs: a number-laned board and a source with no grouped door keep \"Showing first 25 records\".\n- Changeset `.changeset/38558-kanban-footer-count.md` (patch, `@object-ui/plugin-list`).\n\n## Tests\n\nHead `e4b485a5`, after building the `@object-ui/app-shell^...` closure under os-verify-lock (command-exit 0):\n\n- `pnpm exec vitest run --maxWorkers=2 packages/app-shell/src/__tests__/listKanbanEveryRecord-12619.test.tsx` (under the lock): 1 file, 49 tests passed (45 existing, the #38506 pin included and still green, plus 4 new).\n- `pnpm exec vitest run --maxWorkers=2 packages/plugin-list/`: 190 files, 2083 tests passed.\n- `@object-ui/plugin-list` `type-check` (tsc + tsconfig.test.json): exit 0.\n- Ablation A1 (`hostedBoardTotal` forced to null): all 4 new tests red (footer lacks \"70 records\"). Ablation A2 (the warning gate's `&& kanbanHostedBoardReachesEveryRecord` removed): 2 CONTROLs red, 2 pins green. Both restored, blob == HEAD.\n\n## Acceptance notes\n\n- The warning gate is static: if the lane read is refused or cut at runtime, the board shows page counts marked `+` and no lane past the page, while the footer reads the full total with no \"Showing first N\". The total is still true, but past-page records are not reachable on the board in that state.\n\n## Verification\n\n- `dispatch-gates --commands` at `e4b485a5`: 38 derived families, 38 run, all exit 0 (the `ui scripts/` vitest under the lock: 172 files passed, 2 skipped; 5159 tests passed). `--ran`: 0 NOT-MEASURED.\n- `overlap-check.mjs` at `e4b485a5` against origin/main `0ba5e06a`: clean (#38550 shares ListView.tsx and merges cleanly).\n- CI check-runs: read on this PR.\n\nFiles to read first: `ListView.tsx` hunks at `kanbanHostedBoardReachesEveryRecord` and `hostedBoardTotal` (the risk is the warning gate).\nTwo-minute check: open a list-view kanban laned by a lookup field with more records than its page size. The footer should read the full count, equal to the sum of the lane badges, with no \"Showing first N\".\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01JQwxbamiNxp7695qyaEYsH\n\n<!-- signed: repo:objectstack#2 · os-warren · session_01JQwxbamiNxp7695qyaEYsH -->\n"
+}

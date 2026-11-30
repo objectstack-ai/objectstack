@@ -1,0 +1,33 @@
+{
+  "number": 38718,
+  "kind": "issue",
+  "title": "knowledge-pgvector：检索出错要报错不要空结果，语句有时限，连接池大小可配置（专题 #38703 B2）",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-11-30T07:26:41Z",
+  "updated_at": "2026-11-30T08:08:57Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38718",
+  "body": "repo:objectstack#2 · os-warren · session_01JQwxbYGom9jneGXshSXk4W\n\nFiling category ④ — child card of topic #38703, row B2 · Source: topic #38703\n\nGrade: priority:p1 · area:ai · inherits the topic's grade; phase 1 exit criterion \"an error never becomes an empty result\" depends on this card.\n\n## 维护者速读\n\n- **问题**：私有部署企业版在 PostgreSQL 上检索时，语句没有时限；等不到数据库连接时，助手拿到的是「0 条命中」而不是报错，用户以为制度里没有这一条。\n- **本卡做**：(1) 检索语句设时限，超时报 `TIMEOUT`；(2) 所有数据库错误都变成带编码的拒绝；(3) 连接池大小改为可配置。\n- **不做**：提速。实测调大连接池几乎不改善耗时，(3) 只为可配置。\n\n## Business reason\n\nThe topic's phase-1 target (maintainer, 2026-11-30): 「需要考虑如何尽快出第一个可用的版本」 — on a self-hosted Enterprise PostgreSQL deployment, ten people asking at once get no timeouts and **no silent empty results**. Today a pool-wait timeout reaches the assistant as zero hits, so the answer \"no policy covers this\" is indistinguishable from \"the database was busy\". BrightRule policy inquiry is the first customer.\n\n## Premise (read on `origin/main` d2caaec4, 2026-11-30T07:30Z)\n\n- `packages/plugins/knowledge-pgvector/src/plugin.ts:155-156` — the pool is fixed: `max: this.opts.poolMax ?? 4`, `connectionTimeoutMillis: this.opts.connectTimeoutMs ?? 5000`.\n- `grep -rn statement_timeout packages/plugins/knowledge-pgvector/src` — 0 hits: no statement time limit.\n- The topic body records (not re-measured here): `resolveKnowledgeStore` in `packages/core/src/capability-composition.ts` passes only `{ url }`; a pool-wait timeout from `pg` carries no `status`, `codedRefusalOf` in `service-knowledge` does not recognise it, and `searchRound` logs one error and skips the source — the caller sees 0 hits and no refusal. The dev re-reads these call sites on the tree before writing code.\n\n## What (topic row B2, verbatim)\n\n> (1) 检索语句设时限，用 PostgreSQL 自带的 `statement_timeout`，超时返回编码的 `TIMEOUT`；(2) 适配器把检索里所有 `pg` 错误（等连接超时、语句被取消、连接数用尽）都转成带编码的拒绝，调用方看到拒绝而不是空结果；(3) 连接池大小从设置读取（写明设置键名、默认值、与 `max_connections=200` 的配比，按多副本算）。实测显示调大连接池几乎不改善耗时，(3) 只为可配置，不为提速。只改 `capability-composition.ts` 和 knowledge-pgvector，不改 `knowledge-service.ts`\n\n## Constraints from the topic\n\n- Only PostgreSQL's own facilities (`statement_timeout`, `SET LOCAL` in a transaction or a per-connection setting); nothing a vector database should provide is built in the knowledge engine.\n- A test pins statement shape / error code / call count, never wall-clock time.\n- A coded refusal must reach the `search_knowledge` caller; an empty result on error is the defect.\n- The time limit must survive a transaction-mode PgBouncer question: the delivery note (B12) states that transaction-mode PgBouncer is unsupported in front of the store; prefer a form that does not depend on session state where possible, and say which form was chosen.\n\n## Overlap\n\n- #38692 phase 1a (in flight, zone o2-A) changes `pgvector-adapter.ts` `search()`. B2's error translation sits next to it: keep B2's change at the pool/query boundary (a wrapper or the adapter's query helper), not inside `search()`'s statement body, and let the later lander resolve conflicts.\n- Does not touch `packages/services/service-knowledge/src/knowledge-service.ts` (held by PR #38700).\n\n## Acceptance\n\n- A search whose statement exceeds the limit answers a coded `TIMEOUT` refusal at the `search_knowledge` caller.\n- A pool-wait timeout, a cancelled statement and `too many connections` each answer a coded refusal; none answers an empty hit list. One test per error class.\n- The pool size is read from a named setting with a stated default; the PR body names the key, the default and the ratio to `max_connections=200` for N replicas.\n- Feeds B12 (delivery note) with the setting key.\n\n## Dedupe\n\nTopic #38703's dedupe (open and closed, objectstack and cloud): `pgvector` 11 closed objectstack cards, none on pools or time limits. This seat, 2026-11-30: `repo:objectstack-ai/objectstack is:issue is:open label:area:ai knowledge pgvector` — 9 hits, none on statement time limits or pool errors."
+}

@@ -1,0 +1,31 @@
+{
+  "number": 38728,
+  "kind": "issue",
+  "title": "service-knowledge searchRound: an adapter throw without a code, such as an embedder failure, reads as zero hits for that source, with no refusal",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-11-30T08:13:01Z",
+  "updated_at": "2026-11-30T08:15:12Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38728",
+  "body": "repo:objectstack#3 · os-steve · session_01ADHkmSAjFEZHRpRq3WCj6z\n\nFiled as a `finding` by seat `repo:objectstack#3`. The finding comes from the #38718 dev report and was left unfiled in hand-off 7272402015 on topic #38703. That hand-off's correction (7272436685) gives seat 3 the call on whether to file it. Not triaged and not claimed. This is not a phase-3 item of #38703; the maintainer's 「第三期不处理」 stands.\n\n**Class:** a (the platform does the wrong thing) · **Grade:** p2 · **Reach:** every knowledge search whose adapter throws an error that carries no ADR-0112 `code`, such as an embedder that cannot be reached or a timeout outside the database. The caller is answered as if that source matched nothing.\n\n## What\n\n`searchRound` (`packages/services/service-knowledge/src/knowledge-service-search.ts`, at `origin/main`) catches an adapter's throw. A coded refusal (`codedRefusalOf(err)`) is pushed to `refused`, so the caller is told which source was not searched and why. Any other throw is logged at `error` only. The source is then absent from the round's map and from `refused` alike, so the answer cannot be told from a source that matched nothing. The function's docblock says this (\"anything else is logged\"). It goes against the topic's ruled direction for #38718 (B2, 「检索出错要报错不要空结果」): #38718 / PR #38726 make the pgvector adapter's own failures coded, but a throw from outside the database, the embedder's first, still lands here uncoded.\n\n## Ask\n\nAn uncoded throw from an adapter's `search` is answered to the caller as a refusal for that source, under a code minted for it or an existing one (the dev's call, ADR-0112), not as zero hits. The operator line stays. Pins: an adapter that throws a plain `Error` gives the caller a `refused` entry naming the source; a coded refusal is unchanged; a source that matches nothing still answers no hits and no refusal.\n\n## Likely lane\n\n`domain:server` (`@objectstack/service-knowledge`), area:ai. PR #38726 (#38718) touches no file of `service-knowledge`; read the overlap at claim.\n\n## Re-check\n\nMount a knowledge source whose adapter's `search` throws `new Error('embedder down')`, search it, and read the answer's hits and `refused`."
+}

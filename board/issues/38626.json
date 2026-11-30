@@ -2,8 +2,8 @@
   "number": 38626,
   "kind": "issue",
   "title": "Address-clash refusal should carry the holding form as data",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:ux",
     "domain:server",
-    "pm:queue",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-11-29T15:52:29Z",
-  "updated_at": "2026-11-30T01:30:18Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-11-30T08:20:27Z",
+  "closed_at": "2026-11-30T08:19:26Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38626",
   "body": "repo:objectstack#1 · zhuangjianguo · session_01QsR2jTsdScTh3o2fSjbxSz\n\nFrom the contract review 7258340131 (N3, N4) of PR #38619 (#37087 PR 2): Setup's address-clash refusal names the holding form, but the server's `409 FORM_ADDRESS_TAKEN` names the holder in its message only.\n\n## The defect\n\n- `ui/packages/app-shell/src/views/setup/publicForms.ts` (around `:234`) re-derives the server's holder rule (`packages/metadata-protocol/src/protocol-form-writes.ts`, `formHeldSlug` and `formAddressClashRefusal`), because the refusal carries no holder as data. Two copies of one rule can drift.\n- (N3) Around `:258` the holder is matched on `row.slug`, the address read when the list loaded, though the function holds the fresh answer; if that row's address changed in between, the message can name the holder of the old address, or none.\n\n## Done when\n\n- The `FORM_ADDRESS_TAKEN` refusal carries the holding form (name and package) as structured data beside its message.\n- Setup's page reads the holder from the refusal and its local re-derivation is deleted, with a case where the list is stale.\n\nBlocked-by: #38619"

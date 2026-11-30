@@ -1,0 +1,36 @@
+{
+  "number": 38715,
+  "kind": "pull_request",
+  "title": "fix(ui): a wide markdown table scrolls inside its own box instead of squeezing its cells or scrolling the page",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-30T07:20:53Z",
+  "updated_at": "2026-11-30T08:07:15Z",
+  "closed_at": "2026-11-30T08:07:13Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-30T08:07:13Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38715",
+  "body": "Fixes #38702\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 记录页上 Markdown 字段里的宽表格,改为在表格自己的框里左右滚动;中文短语不再一字一行,整页也不再被撑得横向滚动。\n- 替用户解决:从 Word 转成 Markdown 的文档里,多列表格在记录页上难以阅读。\n- 出错时只影响 Markdown 表格的显示宽度,数据不受影响,可直接撤回本改动。\n- 无\n\n## What changes\n\n- `ui/packages/fields/src/widgets/MarkdownContent.tsx`: the document face (record page, readonly form field) now passes a `components.table` that draws each GFM table inside its own box, `max-w-full overflow-x-auto`, so a table wider than the text column scrolls inside that box. The same box gives every `th` / `td` a `6em` minimum width (four CJK characters after the cell padding), so a short phrase is not broken one character per line and a many-column table becomes wider than the column and scrolls instead. The cell face (`CELL_COMPONENTS`, a grid column) is unchanged. `richTextDisplay.tsx` is not touched: the minimum width lives on the table box, so the shared document class (also read by the html / richtext pipeline, which has no such box) is unchanged.\n- `ui/packages/plugin-markdown/src/MarkdownImpl.tsx`: `mdComponents` had no table entry (it only intercepted `pre`), so the same box is added there. The two packages do not depend on each other; each comment names the other copy.\n- Root cause: the typography scale gives a table `width: 100%` with automatic layout and no scroll container, so the table first squeezes every column to its min-content width (one character for CJK text), then overflows the prose box once even that is wider than the column.\n- `.changeset/38702-markdown-table-scroll.md`: patch for `@object-ui/fields` and `@object-ui/plugin-markdown`.\n\nRead first (by risk):\n1. `ui/packages/fields/src/widgets/MarkdownContent.tsx`, the `DOCUMENT_COMPONENTS.table` hunk: the face switch now passes a map in both faces.\n2. `ui/packages/plugin-markdown/src/MarkdownImpl.tsx`, the `table` entry in `mdComponents`.\n\nTwo-minute check: open a record whose `markdown` field holds the 11-column table from the issue. Expected: the header 「考核内容」 sits on one line and the table scrolls sideways inside its own box; the page header and tab bar stay put.\n\n## Tests\n\n- `ui/packages/fields/src/__tests__/markdownTableScroll-38702.test.tsx` (new): the document face wraps each table in the scroll box (`overflow-x-auto`, `max-w-full`, the cell minimum width), one box per table, the box is a direct child of the prose box; CONTROLs: a paragraph-only value draws no box and keeps `break-words`; the cell face draws no box.\n- `ui/packages/plugin-markdown/src/markdown-render.test.tsx`: new top-level `describe` (the component's shared harness) pinning the same box on `MarkdownImpl`, plus a no-table CONTROL.\n- Ablation: with both source files restored to `origin/main` and the new tests kept, 4 tests go red (the 3 fields wrapper pins and the plugin-markdown wrapper pin) and the 3 CONTROLs stay green; restored, all pass.\n\n## Acceptance notes\n\n- The test environment does no layout, so the pins hold the element and class contract. Browser readings (Chromium, the Tailwind 4.3.3 + typography classes compiled from this diff, a 760 px column in a `flex flex-col min-w-0` row like the record page's wide-field row) are below.\n- The box keeps the table from overflowing the column. It cannot stop an ancestor that is a flex or grid item without `min-w-0` from growing to the table's min-content width: overflow on a descendant does not change the ancestor's intrinsic size. A plain-CSS probe confirms this (a `flex: 1 1 0%` item without `min-width: 0` still grows). The record page's field rows already carry `min-w-0`. `contain: inline-size` on the box would stop that growth, but it collapses the table to zero width in a shrink-to-fit parent (the mobile label/value row is one), so it is deliberately not used.\n- The html / richtext document face (`renderSanitizedHtml`) draws tables straight into the same prose box with no scroll container. That is read from the code only, not reproduced through a public door, and is outside this claim's file surface.\n- Live record page in the running Console: NOT MEASURED, reason: no backend and Console were booted for this S card. The readings come from a static page built with the compiled classes.\n\n## Verification\n\n<details><summary>Browser reading (Chromium, compiled Tailwind classes, 760 px column)</summary>\n\n```\nBASE cols=11  th 考核内容 lines=2  table parent overflow-x=visible  page scrollWidth=1000\nBASE cols=28  th 考核内容 lines=4  table scrollWidth=984 > 760 (overflows the column)\nFIX  cols=11  th 考核内容 lines=1  th min-width=72px  box overflow-x=auto  box 760 / scroll 792  page scrollWidth=1000\nFIX  cols=28  th 考核内容 lines=1  th min-width=72px  box overflow-x=auto  box 760 / scroll 2016 page scrollWidth=1000\nparagraph overflow-wrap: break-word (unchanged)\n```\n\n</details>\n\n<details><summary>Tests and type check</summary>\n\nRun at `c1af564328` (the test and type-check runs were taken at `3809fc194c`; the later commit adds only the changeset).\n\n```\nvitest run packages/fields/ packages/plugin-markdown/  -> Test Files 341 passed | 1 skipped (342) · Tests 5161 passed | 7 skipped (5168) · VERDICT command-exit 0\nvitest run (the two pinned files)                      -> Test Files 2 passed (2) · Tests 31 passed (31)\nablation (both sources at origin/main)                 -> Tests 4 failed | 27 passed (31) · VERDICT command-exit 1\npnpm --filter @object-ui/fields --filter @object-ui/plugin-markdown run type-check -> both Done · VERDICT command-exit 0\nlocal gates: check:nul-bytes, check-empty-changeset, check-changeset-no-major, check-adr-0087-registration, check:changeset-fixed, check-closing-keyword-parity -> exit 0 each\nthe other derived gate families: left to CI (dispatch scoped local runs to the two packages' tests and type check)\n```\n\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmQu29PQequUrXXHYMn)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmQu29PQequUrXXHYMn\n\n<!-- signed: repo:objectstack#3 · os-steve · session_01ADHkmQu29PQequUrXXHYMn -->\n"
+}

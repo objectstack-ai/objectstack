@@ -1,0 +1,37 @@
+{
+  "number": 38678,
+  "kind": "pull_request",
+  "title": "fix(app-shell): Studio form follow-ups: form menu icon, clash messages name forms by title (#38621)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-30T03:39:09Z",
+  "updated_at": "2026-11-30T05:48:53Z",
+  "closed_at": "2026-11-30T05:48:50Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-30T05:48:50Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38678",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi989QTdPpQXDnsMXYfukg9Sp)_\n\nRefs #38621 (items 1–6, 8)\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 搭建工作台菜单里的「表单」一行换上自己的图标;表单设计器和设置页在网址冲突时用表单标题称呼对方,两张同名表单再补上所属软件包,不再露出内部名称。\n- 为什么做:收尾表单进入工作台菜单那次改动留下的显示问题与过时注释。\n- 出错会怎样:最坏是冲突提示里的称呼不对或图标不对,不影响保存与开关,可直接撤回。\n- 要你做什么:无。\n\n## What changes\n\n- **Item 1.** `STUDIO_MENU_TYPE_ICONS` gets a `form` row (`FormInput`, the icon Setup's Public forms page already uses), so the menu's form row no longer draws the UI group's default icon.\n- **Items 3 + 4, one rule.** New `addressHolderShownName(holder, asking)` in `publicFormDesign.ts`: the holder is named by its shown name; when that equals the asking form's shown name, the holder's package display name is added (`Contact us (Support desk)`), read from the package list (packages-io `fetchListedPackageManifests`); the package id stands in only when no name can be read; nothing is added for the asking form's own package. The item name is never shown.\n  - Designer: `takenAddresses()` now maps slug to `{ name, title, packageId }` (title from the existing `publicFormShownName`); `addressProblem` compares `holder.name`. Draft-only forms carry the package their draft listing names.\n  - Setup: `addressTakenText` calls the same helper instead of printing `title (name)`.\n  - No i18n key or string changed: both messages keep their keys and their texts; only the value passed in changes.\n- **Item 2.** Three comments now say what is true: `builtinComponents.tsx` (form is listed under UI in Studio's menu); `plugin-form/src/submitRedirect.ts` (no longer names the deleted `PublicFormsPage`); `apps/console/src/components/submitRedirect.ts` (its only caller is `resolveSubmitRedirect`; no console door calls the check at save time).\n- **Item 5.** `packages/cli/src/utils/console.ts`: the two comments on the public form page's `frame-ancestors` exception no longer cite the retired public-forms screen. The CSP behaviour is unchanged; whether the exception stays is left to the maintainer. `platform-core.json`: Studio's component surfaces list the form designer instead of Public Forms.\n- **Item 6.** `registerDeveloperComponents.tsx` cites ADR-0159 D9 for the retirement.\n- **Item 8.** `de-quote-pairing-3876.test.ts`: the two pack-wide literal count pins (`okSpans` 134, `open/close/rdq` 134/134/0) and the history comments that synced them are deleted. They are replaced by relations with no count in them: `okSpans === openers` (the regex method agrees with a plain count of the opening quote), `close === open + rdq` (kept), `rdqKeys === []` (kept), and a presence floor of 40 openers on each. Three header sentences that pointed at the literal counts are corrected.\n\n## Tests\n\n<details><summary>vitest, 5 files, at b48a2ffe</summary>\n\n`npx vitest run --maxWorkers=2` on `StudioMenu.test.tsx`, `publicForm/` (designer + rules), `PublicFormsSetupPage.test.tsx`, `de-quote-pairing-3876.test.ts`: Test Files 5 passed (5), Tests 112 passed (112).\n\nNew or changed cases:\n- `StudioMenu.test.tsx`: the form row's drawn icon equals a rendered `FormInput` and differs from the UI group's `Layers`.\n- `PublicFormsDesigner.test.tsx`: the clash message names \"Event RSVP\", not `crm_lead.event_rsvp`; a new case where the holder shares the open form's title reads \"Contact us (Support desk)\" and contains neither the item name nor the package id.\n- `PublicFormsSetupPage.test.tsx`: the equal-title case now reads \"Contact us (Support desk)\" and contains neither `crm_lead.newsletter` nor the package id.\n- `publicFormDesign.test.ts`: `takenAddresses` carries name, shown name and package; a unit case covers the fallback to the id, a different title, and the same package.\n\nAblation round 1 (icon row and title-only helper reverted on disk, then restored): 3 failed | 70 passed. Round 2 at b48a2ffe (the name lookup replaced by undefined): 3 failed | 56 passed (both pins and the new unit case); restored tree is clean.\n</details>\n\n<details><summary>type-check</summary>\n\n`pnpm --filter @object-ui/app-shell type-check` and `pnpm --filter @object-ui/i18n type-check`: exit 0.\n</details>\n\n## Acceptance notes\n\n- The tie-break names the holder's package by its display name, as Studio's header names a package (L1-a must-fix 1, 7268631311); the id appears only when the package list gives no name. The designer reads `GET /api/v1/packages` once per form-list load (packages-io deduplicates requests in flight). Two forms with the same title in the same package still read the same name: nothing shown to a user tells them apart, and the item name is ruled out.\n- Line budget: about 130 added or changed lines; item 8 also deletes about 410 lines of history comments, so the raw diff is over the small-card budget by deletions only.\n- Item 7 is not in this PR.\n\n## Verification\n\nRead first: `publicFormDesign.ts` (`addressHolderShownName`, `takenAddresses`), `PublicFormsDesigner.tsx` (`holderText`), `de-quote-pairing-3876.test.ts` (the two replaced assertions).\n\nTwo-minute check: in Studio open a form, set its address to one another form uses. The message names the other form by its title, for example: The form \"Event RSVP\" already uses this address.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmQu29PQequUrXXHYMn)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmQu29PQequUrXXHYMn\n<!-- signed: repo:objectstack#3 · os-steve · session_01ADHkmQu29PQequUrXXHYMn -->\n"
+}

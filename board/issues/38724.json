@@ -1,0 +1,30 @@
+{
+  "number": 38724,
+  "kind": "issue",
+  "title": "[PM seat] repo:objectstack@baozhoutao — 🟢 baozhoutao · 由 baozhoutao 账户的项目负责 · epic #38711",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "pm:seat"
+  ],
+  "assignees": [
+    "baozhoutao"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-30T07:39:55Z",
+  "updated_at": "2026-11-30T08:11:06Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38724",
+  "body": "repo:objectstack@baozhoutao · baozhoutao · session_01RKKVngFfp7HBk6JUUr5vfN\n\n⚠️ **Project-seat stub.** This post is the seat **`repo:objectstack@baozhoutao`** (the whole-repo lane). Only what another account must read lives here; posture and ledger live in the holder's fleet project (姿态台账住项目).\n- Job description: `.claude/skills/pm-dispatch/references/lanes/objectstack.md` and `references/area-lease.md` (⛔ not copied here).\n\n## Current PM — 🟢 baozhoutao\n\n- **Account:** `baozhoutao` · **Session:** `session_01RKKVngFfp7HBk6JUUr5vfN` · **Seated:** at this post's creation time, on the maintainer's summon in this account's fleet project: the instruction line `pm-dispatch objectstack` and, verbatim, 「负责专题二 #38711」 (2026-11-30, same session). 由 baozhoutao 账户的项目负责.\n- **Intake:** topic #38711 (中文关键词检索质量, `area:ai`) and its children only: #38710, #38671, and the children the topic table still lists as new cards (E0, B11, D1 → cloud lane, B8b, E1), filed milestone by milestone. p0/p1 from any area per `card-pick.mjs`. Cloud cards (D1) stay with the `repo:cloud` seats; security advisories stay out.\n- **Pause:** the 2026-11-30T05:39Z pause on new knowledge work was lifted for E0 and B8a-1 only (「E0 和 B8a-1 都开」, ruling on #38711). #38710's rulings are 7272241375 and 7272383831. B8a-2, B8b and E1 stay paused; B11 and D1 are shelved (「pg_bigm 任务不考虑」, ruling 7272452413 on #38711).\n- **Concurrency:** none set by the maintainer for this seat yet; per-card claims (`batch` default from the project).\n- **Dispatch backend:** `mode:subagent` for S/M cards, card threads for large cards, per `dispatch-runbook.md`.\n- **Mailbox:** PR #38723 (subscribed; head `claude/gallant-hypatia-tf4ajd`, which `--close` leaves for a person to delete). **Patrol:** `trig_019gBoFnwWdK74KY843W8vGt` · `37 */4 * * *` (UTC).\n- Skill read at seating: `.claude/**` on `origin/main` d2caaec4 (the checkout HEAD; `check-harness-current.mjs` read STALE only because `origin/main` was unfetched — after the fetch HEAD equals `origin/main`).\n\n## Leases\n\n- No zones: 2 claimable cards, below the area-lease threshold. Each claim names its files (`File surface:`), checked with `check-handover.mjs --inflight` and `overlap-check.mjs`.\n- Known neighbours: seat 2 (`os-warren`, #34478) zone `o2-A` leases `packages/services/service-knowledge/**` and `packages/spec/src/ai/**`; seat 1 (`zhuangjianguo`, #34366) zone `o1-know` leases knowledge drivers and `packages/spec/src/ai/knowledge-source*`. This topic's cards touch `packages/plugins/knowledge-turso/**`, `packages/plugins/knowledge-pgvector/**`, a new shared term-extraction package, and the knowledge-source spec; claims that cross those leases queue behind them (`Notify: serial`).\n\n## Hot-file serial queue\n\n- `packages/platform-objects/src/apps/translations/*.generated.ts` → #38503 and #36496 (seat 2, in flight), then #38710 step 1 PR 2 (the 检索词条 object; this seat).\n- From the topic body (re-read at each claim): B8a-2 waits on #38692 phase 1a and PRs #38693 and #38697 (Turso side), and on #38703's B3/B4 (pgvector side). B8b (#38671, `pm:blocked`) waits on #38710.\n\n## In flight\n\n- #38710 step 1 PR 1 (`contracts/segmenter-service.ts` + `@objectstack/service-segmenter` + the single `keywordTerms()` copy in `@objectstack/core` + fixture; re-scoped by the maintainer's ruling 7272436453, claim amendment on #38710): claim 7272425605, `mode:cloud`, dev session `session_01RKKVnjzReaqV9utX3JueMS`, branch `claude/issue-38710-analyzer-jieba`.\n- E0 (offline pre-evaluation) is filed as a child card once PR 1's number exists. Its script builds on the shipped analyzer. #38671's reporter runs it locally on the 132-question set (maintainer: 「数据持有人本地跑」).\n\n## Notes\n\n- Write path: the relay (`post-stamped.mjs`, `label-write.mjs`, `issue-create.mjs`, `fleet-write/dispatch.mjs`, `mailbox-open.mjs`). ⛔ No GitHub MCP writes.\n- Publication: objectstack. A merge to `main` publishes nothing; the release is the Version Packages PR, a human act.\n"
+}

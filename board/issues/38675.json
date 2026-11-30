@@ -1,0 +1,36 @@
+{
+  "number": 38675,
+  "kind": "issue",
+  "title": "knowledge-turso：远程 Turso 上带检索范围的 search_knowledge 稳定超时（单条 SQL 超过 10 秒），不带范围也要 25 秒",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "baozhoutao",
+    "id": 6194462,
+    "type": "User"
+  },
+  "labels": [
+    "area:ai",
+    "domain:server",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-11-30T03:05:13Z",
+  "updated_at": "2026-11-30T07:42:34Z",
+  "closed_at": "2026-11-30T07:36:35Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38675",
+  "body": "在云端环境 os-4kjpqy.objectos.app（BrightRule 制度问询，知识存储为远程 Turso/libSQL）上，`search_knowledge` 只要带检索范围（`scope`）就稳定报错：\n\n```\n[knowledge] no source could be searched: source 'brightrule-policy_clause' refused (SERVICE_UNAVAILABLE): The knowledge store (libSQL) is not ready: its database did not answer in time.\n```\n\n不带范围的检索能返回结果，但单次也要 25 秒左右。员工在问制度页面看到的是「在知识库中查找 · 出错」，AI 回答里写成「部分检索因知识库暂时不可用而失败，所以这个结论并不完整」。\n\n## 复现\n\n2026-11-30 北京时间上午 11 点前后，用已登录的浏览器会话直接调该环境的 `/api/v1/mcp` → `tools/call search_knowledge`。五次请求依次发出，没有并发：\n\n| # | 参数 | 耗时 | 结果 |\n|---|---|---|---|\n| A | 中文长问句，`scope: [{object: \"sys_business_unit\", ids: [1 个单位]}]`，`groupBy: \"clause_hash\"`，topK 8 | 13.2 s | 超时报错 |\n| B | 同一问句，不带 `scope` | 25.6 s | 有结果 |\n| C | 短问句「AI工具账号开通」，同 A 的单位范围 | 30.6 s | 超时报错 |\n| D | `scope: [{object: \"brightrule_policy\", ids: [3 份制度]}]` | 31.8 s | 超时报错 |\n| E | 同 A，但不带 `groupBy` | 19.2 s | 超时报错 |\n\n另外一次单独调用 A 时，21.7 s 后报同样的错。\n\n原始对话 `conv_885e2bb7-dafe-48ec-8e38-2fbf5a49a42a` 一共发了 11 次 `search_knowledge`，其中 2 次是这个超时，分别带单位范围和 3 份制度范围。成功的几次每批也要 20 到 38 秒。\n\n知识源 `policy_clause` 每条制度条款一段，约 5.5 万段（#38671 里的统计是 59,621 段），嵌入维度 1024。\n\n## 已知事实（读的是 framework main 1fef2ed7c4）\n\n- 报错来自 `packages/plugins/knowledge-turso/src/turso-adapter.ts` 里的 `withTimeout`。对远程库，每一条 SQL 的上限是 `DEFAULT_REQUEST_TIMEOUT_MS = 10_000`（`plugin.ts:148`）。所以报错说明有一条检索 SQL 在 Turso 上执行超过了 10 秒，不是连接没建好。\n- 所有检索在同一个 client 上用 `serial()` 排队一条一条执行，因此同一轮里并发的几次检索会互相拖慢总耗时。不过本次复现里每次请求都是单独发的，照样超时。\n- 带范围时，`WHERE` 里有一段按行做 `json_each(metadata)` 的子查询（单位范围是 metadata 条件），或者 `source_record_id IN (...)`。这段条件在向量一路、关键词一路的 `cand`、以及 `stats` 的 `count(*)` 里各算一遍。\n- #38469（2026-11-29 合入）把中文问句在关键词一路切成最多 16 个二字、三字片段。三字片段走 FTS5 trigram 索引，二字片段走 `content LIKE`，对范围内每一行逐行匹配。那个 PR 的耗时数字是在本地 libSQL 上测的（关键词一路 p95 约 0.5 s），没有在远程 Turso 上测过。\n- 近似向量索引（#38056）只在「单一组织」的段落表上启用。这个环境的段落表是否满足这个条件、索引有没有建起来，我们从外面看不到。\n\n## 怀疑的原因（需要平台确认）\n\n1. 远程 Turso 上，带范围的那条主检索 SQL 要逐行算 `json_each`，或者按 id 列表匹配，再叠加 16 个关键词片段里二字片段的 `LIKE` 全扫，单条执行超过 10 秒。#38469 合入后关键词一路变重，可能是主要诱因。\n2. 段落表没有用上近似向量索引（多组织，或者表是靠增量同步涨过 2 万段、从来没在完整构建时建过索引），每次都走 5 万多行 1024 维向量的精确扫描。\n\n## 期望\n\n- 带范围的 `search_knowledge` 在这个量级（约 6 万段、1024 维、远程 Turso）上能在 10 秒上限内返回，而且整体耗时回到几秒的量级。\n- 报错文字别写成「store is not ready」。实际情况是单条查询超时，现在的说法会让模型和员工以为知识库挂了。\n\n## 我们这边的情况\n\n同一次对话里还有 1 次报错是模型自己传了 `scope` 但 `ids` 为空。平台的拒绝是对的，这一条由 BrightRule 自己处理，不需要平台改。\n\n相关：#38469、#38671、#38056\n"
+}

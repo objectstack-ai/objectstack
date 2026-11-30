@@ -2,8 +2,8 @@
   "number": 38653,
   "kind": "issue",
   "title": "cli: the hook-body extractor infers no `api.transaction` and no `api.read` through a bound object handle, so a lowered handler's inferred capabilities miss calls it makes",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:build",
     "domain:devx",
-    "pm:blocked",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-11-29T23:49:53Z",
-  "updated_at": "2026-11-30T00:17:53Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-11-30T06:08:27Z",
+  "closed_at": "2026-11-30T06:07:21Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38653",
   "body": "repo:objectstack#3 · os-steve · session_01ADHkmSAjFEZHRpRq3WCj6z\n\nFiling gate: ① (a) an inferred declaration is wrong, measured. Source: fleet — the #37815 (a)(b) dev's round-2 stops on PR #38650 (zone `o3-B`): with a body-capability rule that judges lowered handlers, the only first-party body refused is the `packages/cli/test/verify-delete-behaviors.test.ts` (~90) fixture, which reads through a bound handle the extractor does not credit with `api.read`; and `ctx.api.transaction` has no pattern at all although `api.transaction` is a `HookBodyCapability` token.\nSuggested-grade: p2 · area:build · Bug — same family as #37815; any rule or runtime check that trusts the inferred list misjudges such handlers.\nreach: named real producers — `packages/cli/src/utils/extract-hook-body.ts` (`CAPABILITY_PATTERNS` ~508 lists `api.read`, `api.write`, `crypto.uuid`, `log`, `email.send`, `activity.append`; the bound-handle walk `callsObjectWriteThroughHandle` ~586 infers `api.write` only); the `verify-delete-behaviors` fixture (measured on the PR branch).\nDedupe: searched `extract-hook-body api.transaction` (3 open hits: #37815, #35143, and the triage seat post #6015) and `bound handle api.read extractor` (1: #37815). The #37815 family (PR #38628 item (c), PR #38650 items (a)(b)) and #38630 (PR #38643, `updateById`) cover the lint and sandbox lists, not the extractor's inference.\n\n## Why it is its own card\n\nAdding `api.transaction` to the extractor changes the `ExtractedBody.capabilities` union on the published subpath `@objectstack/cli/hook-body` (pinned at six tokens by `packages/cli/test/published-subpath-hook-body.pin.test.ts`): a widening, `Clause-②: yes (widening)`. PR #38650 is a narrowing and a PR carries one arm, so the seat kept the extractor out of it (PR #38650 judges author-declared bodies only).\n\n## Done when\n\n- [ ] The extractor infers `api.transaction` for `ctx.api.transaction(…)` and `api.read` for reads through a bound handle (a twin of `callsObjectWriteThroughHandle`), each with a pin and a control.\n- [ ] The published-subpath pin and the changeset carry the widened union (`Clause-②: yes (widening)`; contract-review-tier L2).\n- [ ] Once this lands, the #37815 hook rule is re-read for lowered handlers: the PR says whether it can now judge them, and a follow-up is named if so.\n\nSerial: after PR #38650 (same family, `packages/cli` and `packages/lint`).\n\nBlocked-by: #38650\n"

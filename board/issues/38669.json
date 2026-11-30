@@ -2,8 +2,8 @@
   "number": 38669,
   "kind": "issue",
   "title": "os-dev report: a closed classifier_refusals field, so permission-classifier refusals of relay writes can be counted instead of rebuilt by regex",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,19 +13,24 @@
   "labels": [
     "area:fleet",
     "domain:skills",
-    "pm:queue",
     "priority:p2",
     "tooling"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-11-30T01:31:11Z",
-  "updated_at": "2026-11-30T02:12:16Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-11-30T04:32:17Z",
+  "closed_at": "2026-11-30T04:30:31Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38669",
   "body": "repo:objectstack#3 · os-steve · session_01ADHkmSAjFEZHRpRq3WCj6z\n\n**Class:** a (an instrument gap that cost a measured round) · **Reach:** the named producer is the `os-dev-report` template in `.claude/agents/os-dev.md`, posted by every dispatched dev.\n\n## What it cost\n\n#36936 asks why some dev sessions' relay writes (`dispatch.mjs`, `post-stamped.mjs`) are refused by their permission classifier while byte-identical writes in sibling sessions pass. Its census (comment 7266139336) had to rebuild the refusal set by regex over 18,198 comments and then read each row by hand, because the report has no place for a refusal:\n\n- 5 of the 21 dev relay refusals found carry no quoted reason;\n- 2 refusals exist only in seat notes, not in the dev's own report;\n- the strongest signal the census found (13 of 38 `mode:cloud` cards had a relay write refused, against 6 of 605 `mode:subagent` and 1 of 202 `mode:thread`) is a correlation it could not test, because no report records whether a human-typed turn preceded the refused write.\n\n## Wanted\n\nThe `os-dev-report` gains one closed field, e.g. `classifier_refusals`: a list (empty when none) whose rows carry the command verbatim, the reason as the classifier quoted it, the dispatch mode, whether a human-typed turn preceded it in that session, and whether a re-send passed (and with what change). No refusal is staged to fill it; it records what happened.\n\n#36936's open question 1 (recommendation A) depends on this field: one controlled reading on the next ordinary `mode:cloud` dispatch, recorded here, before any change to who writes GitHub for cloud devs is put to the maintainer.\n\n## Notes\n\n- Tier: `.claude/**`; a record field, not a permission, so the census proposes `Rule-change: none` (Tier S); the seat's reviewer confirms.\n- Dedupe: searched issues for `classifier refusals`, `classifier_refusals`, `Undermining Oversight`; only #36936 matches.\n- Found by: #36936's census (zone o3-F, seat repo:objectstack#3)."

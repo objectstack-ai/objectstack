@@ -13,18 +13,20 @@
   "labels": [
     "area:ai",
     "domain:spec",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-warren"
+  ],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-11-29T14:41:38Z",
-  "updated_at": "2026-11-29T15:32:19Z",
+  "updated_at": "2026-11-30T07:32:49Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38609",
   "body": "Filing gate: ③ maintainer-directed, the spec and console half of objectstack-ai/cloud#5239. Source: maintainer. Verbatim, in that session: 「只是给一个继续按钮 应该是最通用的做法吧」 then 「立卡」.\nGrading: area:ai · Feature · p2 · reach: the console ask chat, every turn that ends in a wrap-up on its limits · evidence: read (objectstack `696d02f5`), independent design review; nothing built.\nReader: the seat working `packages/spec/src/api/protocol.zod.ts` / `packages/spec/src/ai/` and `ui/packages/plugin-chatbot`.\nDedupe: `resume turnId`, `continue button`, `data-turn-end` → none open; related #37871 (question card, another end-of-turn part), #38048 (closed, the `data-draft-review` precedent this follows).\n\n## 维护者速读\n\n- cloud#5239 让 ask 触顶后在服务端续跑同一轮（保留已读工具结果、给新预算）。前端要一个按钮，协议要两样东西。\n- 协议：chat 请求加 `resume: { turnId }`；新增回合末部件 `data-turn-end`，内容为 `{ reason, wrapUp, resumable, resumesLeft, turnId }`；会话消息带上 turnEnd，刷新后按钮不丢。\n- 界面：只在最后一条助手消息且 `resumable` 时显示「继续查」。点击不新增用户气泡，流追加到同一轮。\n\n## Spec (lands first; cloud#5239 step 3 and the UI depend on it)\n\n- Chat request body: optional `resume: { turnId: string }` (`packages/spec/src/api/protocol.zod.ts` ~`4585-4587`).\n- New end-of-turn part schema `data-turn-end`, modelled on `ai/draft-review.zod.ts:60`.\n- `AiConversationMessageSchema` gains an optional `turnEnd` (`protocol.zod.ts` ~`4644-4649`).\n- Pin tests and generated baselines updated.\n\n## UI (`ui/packages/plugin-chatbot`, app-shell hydration)\n\n- Extract `data-turn-end` in `mapMessages.ts` (~`278-289`, `594-606`); render the button in `ChatbotEnhanced.tsx` (~`1004`).\n- Send `resume` through `useObjectChat.ts` (`withTurnId` ~`144-161`, ~`900-912`); no user bubble; the stream appends to the same turn.\n- Hydration carries `turnEnd` (`app-shell/src/console/ai/aiChatHydration.ts` ~`184`, `hooks/useChatConversation.ts` ~`515-655`) so the button survives a refresh.\n- Hidden when not the last assistant message, when `resumable` is false or no resumes are left, or once the user has sent a new message. zh / en copy. E2E covers show, click, refresh, hide.\n\n## Done when\n\n- Spec merged and released in the pin cloud consumes.\n- UI merged with the e2e above, verified against cloud#5239's resume endpoint.\n\n## Not here\n\n- Server-side resume, turnEnd persistence and the ADR-0013 D3 amendment: cloud#5239.\n"

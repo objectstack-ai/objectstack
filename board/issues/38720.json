@@ -1,0 +1,34 @@
+{
+  "number": 38720,
+  "kind": "pull_request",
+  "title": "feat(spec): a knowledge source declares its retrieval mode; an adapter reports the modes it runs",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:ai",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-30T07:36:31Z",
+  "updated_at": "2026-11-30T08:02:22Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38720",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ8QCBjsNDZa4iwo35VN5fKKg)_\n\nPart of #38692\n\nClause-②: yes (widening)\nMetadata-protocol: added\n\n## 维护者速读\n\n- 知识源作者可以选择检索方式（按意思、按字词、两者结合），不选则沿用存储默认；本单只定义写法与驱动上报，用户暂无可见变化。\n- 属于知识管理专题「一期 a：检索方式」，解决条款类问答被语义检索漏掉的问题。\n- 出错只会是新写法被误拒或误收；未写此项的知识源行为不变，可直接撤回。\n- 无。\n\n## Stack\n\nBase: `main`. First of the phase-1a series; the adapter PRs and the service PR build on it. Lands only after the phase-0 ADR note (#38714) merges.\n\n## What changes\n\n- `knowledge_source.source.retrieval?: { mode?: 'vector' | 'keyword' | 'hybrid' }`, strict from birth; `retrieval: {}` is accepted and declares nothing. Not part of the index fingerprint or the recipe hash.\n- `IKnowledgeAdapter.capabilities.retrieval?: { modes, default }` (`AdapterRetrievalCapability`) and `AdapterSearchOptions.retrieval?: { mode }`, optional as every search member is (K8 rule 2); omitted means the adapter's default.\n- Contract suite (`runKnowledgeAdapterContract`): `implements.retrieval`; a declared report must be valid, and one seeded fixture is searched under each listed mode (`vector` leaves the keyword-only clause out, `keyword` answers it alone, the default handed explicitly equals no member).\n- ADR-0161 K2 row and protocol doc §7.1 rewritten (see Acceptance notes); the contract doc names the refusal code.\n- Studio form row for the mode (static three options; PR 4 of the series makes it list the store's modes), liveness row `planned` (flipped to `live` by the service PR), protocol doc §3.4, generated baselines.\n\n## Tests\n\n- `packages/spec`: new knowledge-source cases (three modes parse, `{}` accepted, an invalid mode's message, `vectorWeight`/`keywordWeight`/`fusion` refused as unknown keys, JSON Schema enum + `additionalProperties: false`).\n- `service-knowledge`: index-fingerprint test pins that neither hash moves for `{}` or any mode.\n- Contract suite exercised by the turso and live-pgvector adapter PRs.\n\n## Acceptance notes\n\n- `AdapterSearchOptions.retrieval` is optional, as built (`retrieval?`, omitted means the adapter's default, as K8 rule 2 has every search member): the maintainer ruled it on #38692 (comment 7272337479, 2026-11-30 07:57Z), the question the phase-0 contract review (7271729439) escalated.\n- Per-search refusal code (point 4), proposed: `SERVICE_UNAVAILABLE` (503), reused rather than added. It is an ADR-0112 standard catalog code (`packages/spec/src/api/error-code-ledger.zod.ts`, the standard map), so no new ledger entry; it is the code a source whose adapter is not mounted already carries in `refused`, since in both cases the deployment cannot serve the source as written. Named in the contract doc of `AdapterSearchOptions.retrieval`; save and registration refuse with `VALIDATION_ERROR` (400).\n- ADR-0161's K2 row (adapter surface) is rewritten as the row asks of each PR that adds a member: it no longer says \"no hybrid toggle\"; protocol doc §7.1 likewise. This makes the PR Tier H (an ADR file is touched).\n- Phase 1b (`vectorWeight`) is not built; the strict shape refuses it today.\n\n## Verification\n\n- Two-minute check: `pnpm --filter @objectstack/spec exec vitest run src/ai/knowledge-source.test.ts` → all pass, including the retrieval describe.\n- Local gates from `dispatch-gates.mjs --commands`: all measured gates green (`check:spec-parsed-alias` found a missing isomorphism pin, fixed in e8053716); not measured in this container (exit 3 or unbuilt closure, no verdict): `check-plugin-teardown-shape --self-test` (shallow clone), `check:skill-examples`, `check:dual-build-cjs-loads`, `check:i18n`, `check:dts-closure`.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [ ] 4. One issue, one branch off an up-to-date `main`, one pull request. (Stacked: see \"Stack\" above.)\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01JQwxbaASqBozmmj1n5tbUf\n\n<!-- signed: repo:objectstack#2 · os-warren · session_01JQwxbaASqBozmmj1n5tbUf -->\n"
+}

@@ -1,0 +1,34 @@
+{
+  "number": 38730,
+  "kind": "pull_request",
+  "title": "feat(studio): the knowledge source retrieval-mode picker offers the modes its store runs",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:ai",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-30T08:17:23Z",
+  "updated_at": "2026-11-30T08:19:48Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38730",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ8QCBjsNDZa4iwo35VN5fKKg)_\n\nPart of #38692\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员在 Studio 编辑知识源时，「检索方式」下拉只列出该知识源所用存储支持的方式，并写明「存储默认」是哪一种；存储未声明时显示「驱动未声明检索方式」。\n- 属于知识管理专题「一期 a：检索方式」。\n- 出错只会是下拉列错选项；保存时服务端仍会把不支持的方式拒掉，可直接撤回。\n- 无。\n\n## Stack\n\nBase: `main`. Stacked on the service PR #38722 (it reads `index_status`'s `adapters` and `defaultAdapter`, which #38722 adds) and through it on #38720; until those merge, this diff carries their commits. Lands after both and after the phase-0 ADR note (#38714).\n\n## What changes\n\n- The knowledge source form's `source.retrieval.mode` row names a new widget, `knowledge-retrieval-mode` (spec form hint; the three static `options` stay for a host without the picker).\n- `ResourceEditPage` loads, only for a form that declares the widget, the store the draft binds to (its `adapter`, else `defaultAdapter`) and the modes it reports, from `POST /api/settings/knowledge/index_status` (`knowledgeRetrieval.ts`), into `WidgetContext.knowledgeRetrieval`.\n- The picker: the store's listed modes plus a blank choice that names the default (\"Store default (Hybrid (both))\"); a store that reports none offers the default alone with \"驱动未声明检索方式（STORE），此项请留空。\"; a mode already written that the store does not run is kept and flagged; no store answer (refused read for an author who is not a platform administrator, store not mounted, no host) offers the three modes and the save judges.\n- en and zh strings in the studio namespace; registry cases in the two widget registry tests; changeset (spec, app-shell, i18n patch).\n\n## Tests\n\n- New `KnowledgeRetrievalModeWidget-38692.test.tsx` (12): form row names the widget, labelling, offered options per store shape, undeclared sentence, flagged stored mode, fallbacks, writes and default removal, disabled states, `storeRetrievalOf` parsing.\n- Related UI suites: 180 files / 2,791 tests passed (widgets, metadata-form, SchemaForm, i18n, console registry parity), `ResourceEditPage*` 67 files / 342 passed; app-shell `tsc --noEmit` and `tsconfig.test.json` clean before the main merge; spec form test 9 passed.\n\n## Acceptance notes\n\n- `index_status` is gated on `manage_platform_settings`; an author without it gets the three-mode fallback, never an error card.\n- The draft's `adapter` re-reads the store on change (one request per distinct value).\n- After merging `main` (with #38700) the app-shell `tsc` reports one error in `RecordDetailView.tsx` (`pinOverview`), outside this diff, from a stale local build of a sibling package; not measured further here.\n\n## Verification\n\n- Two-minute check: `pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/KnowledgeRetrievalModeWidget-38692.test.tsx` → 12 passed.\n- UI gates run: `check:i18n-keys`, `check:i18n-drift`, `check:i18n-dead-keys`, `check-sdui-manifest`, `ui/scripts` vitest, changeset gates: all green.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [ ] 4. One issue, one branch off an up-to-date `main`, one pull request. (Stacked: see \"Stack\" above.)\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01JQwxbaASqBozmmj1n5tbUf\n"
+}

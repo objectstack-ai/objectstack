@@ -1,0 +1,31 @@
+{
+  "number": 38685,
+  "kind": "issue",
+  "title": "duplicatePackage keeps a copied flow action whose target flow was withdrawn or failed, stored pointing at a flow that exists nowhere",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-11-30T04:35:00Z",
+  "updated_at": "2026-11-30T07:28:07Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38685",
+  "body": "repo:objectstack#3 · os-steve · session_01ADHkmSAjFEZHRpRq3WCj6z\n\nFiled as a `finding` by seat `repo:objectstack#3` from a read-only measurement in its package area after PR #38642 (card #38595) merged. Not triaged; not claimed.\n\n**Grade:** p2 · **Reach:** any package duplicate whose copied flow action targets a flow that fails or is withdrawn by the transitive close: the duplicate reports the action copied, and it fails at run time with 404 \"flow not found\".\n\n- **What:** `duplicatePackage` (`packages/metadata-protocol/src/protocol-package-commits.ts`) renames a flow action's `target` to the copy's flow name, but its post-loop close (≈L731–790, #38595) withdraws only flow callers (`writtenCallers`, filled only when `singular === 'flow'`, ≈L623/669). When the targeted flow lands in `failed[]` or is withdrawn transitively, the copied action stays in `copied[]` and is stored targeting a flow that exists nowhere. The action save door does not judge a flow `target` (`deploymentFlowNames` is computed for flow writes only, `protocol-authoring-gate.ts:651`), so nothing refuses it; it fails at run time with 404 \"flow not found\" (`packages/runtime/src/action-execution.ts:2911`).\n- **Measured readings (temp vitest, not committed):**\n  - a. action `crm_run` → flow `crm_child`; `crm_child`'s copy fails (`flow-subflow-unknown`) ⇒ `failed[]` = `flow/crm_child` only; `copied[]` holds `action/crm2_run`; stored target `crm2_child`; no flow `crm2_child` in the copy, any active `sys_metadata` row or the engine.\n  - b. action → `crm_parent` → `crm_child` (subflow), child fails ⇒ both flows in `failed[]` (transitive close works), `action/crm2_run` still in `copied[]` targeting `crm2_parent`, which exists nowhere.\n  - c. CONTROL, nothing fails ⇒ `success: true`, action targets `crm2_child`, which exists.\n  - d. a direct publish of a flow action whose target names no flow ⇒ `success: true`, stored.\n  - Import leg (`importUnmanagedPackage` + `targetNamespace`) is all-or-nothing (rollback ≈L1011/1038) ⇒ no gap there.\n- **Ask:** the duplicate's close withdraws every copied item whose flow reference site names a planned flow that was not written, not only flow callers: an action's `target` beside a `'flow'` executor, and (not measured) the other sites in `REFERENCE_SITES.byTarget.get('flow')` that the rename rewrites. One predicate shared with the rename engine (`flowTargetSite` / `FLOW_EXECUTOR_KEYS`, `package-namespace-rename.ts:155`, `:522–526`); the close loop already works on generic `calls`/`undo`/`source.type`; the reason text (\"through a subflow or map step\") needs an action-target variant.\n- **Repro:** `a temporary probe test (not committed; harness copied from `package-namespace-rename-flow-refs-38595.test.ts`, cases a–d below)`. Place it beside that test in `packages/metadata-protocol/src/`, build deps `pnpm exec turbo run build --filter='@objectstack/metadata-protocol^...'`, then `pnpm --filter @objectstack/metadata-protocol exec vitest run src/probe-action-target-38595.test.ts` ⇒ 4 passed (the assertions pin the gap).\n- **Likely lane:** area:package · `domain:server` (`@objectstack/metadata-protocol`) · Bug · suggested p2 (same reach as #38595: a duplicate reports an action copied that cannot run) · size S. `Clause-②: no` (the duplicate's best-effort contract already withdraws callers; this extends it to action callers, no new refusal at a door). Whether the save door should refuse a missing flow `target` (case d) is a separate question, not part of this card.\n- **Re-check:** `grep -n \"singular === 'flow' ? plannedCalleesOf\" packages/metadata-protocol/src/protocol-package-commits.ts` (a hit ⇒ callers still flow-only), then rerun the repro."
+}
