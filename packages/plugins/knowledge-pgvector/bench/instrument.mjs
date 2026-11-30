@@ -8,9 +8,9 @@
  * | segment            | seam                                                        |
  * |:-------------------|:------------------------------------------------------------|
  * | `embed`            | the adapter's `embedder` option (an `IEmbedder` wrapper)    |
- * | `pool_wait`        | the adapter's `pool` option (a `PgPoolLike` wrapper)        |
- * | `ranking`          | the same pool: the ranking statement's execution            |
- * | `other_sql`        | the same pool: every other statement of a search            |
+ * | `pool_wait`        | the adapter's `pool` option (a `PgPoolLike` wrapper): each checkout, one-shot or held |
+ * | `ranking`          | the same pool: the ranking statement's execution, one-shot or inside a transaction |
+ * | `other_sql`        | the same pool: every other statement of a search, a transaction's own included |
  * | `visible_ids`      | the service's `dataEngine` option: the caller's readable ids |
  * | `permission_recheck` | the same engine: the re-read of every hit as the caller   |
  * | `system_read`      | the same engine: reads the service runs as the system       |
@@ -103,6 +103,7 @@ export function classifyStatement(text) {
   if (/SELECT generation, fingerprint, recipe_hash, dim, state FROM/.test(text)) return 'generations';
   if (text.includes('to_regclass')) return 'table_check';
   if (text.includes('FROM pg_extension')) return 'extension';
+  if (/^\s*(BEGIN|COMMIT|ROLLBACK|SET LOCAL)\b/i.test(text)) return 'transaction';
   return 'other';
 }
 
@@ -172,30 +173,20 @@ export function timedEmbedder(embedder, recorder) {
 }
 
 /**
- * A `PgPoolLike` over `base` (a `poolFromPg(pg.Pool)`, or any pool of that
- * shape) whose one-shot `query` is taken apart as a pooled query is: a
- * checkout (timed into `pool_wait`), the statement on that connection (timed
- * into `ranking` or `other_sql` by {@link classifyStatement}), the release —
- * with the error, when the statement failed, as `pg.Pool#query` does.
- * `connect` and `connectSession` (the store's transactions and builder lock)
- * are passed through untimed: a search uses neither.
+ * A checked-out connection whose `query` is timed into `ranking` or
+ * `other_sql` by {@link classifyStatement} — the transaction's own `BEGIN`,
+ * `SET LOCAL …` and `COMMIT` / `ROLLBACK` included, as `transaction` — and
+ * whose `release` is the connection's own, called with what the caller passes.
  */
-export function timedPool(base, recorder) {
+function timedClient(client, recorder) {
   return {
     async query(text, params) {
-      const waitStarted = performance.now();
-      const client = await base.connect().finally(() => recorder.add('pool_wait', performance.now() - waitStarted));
       const kind = classifyStatement(text);
       const started = performance.now();
-      let failed;
       try {
         return await client.query(text, params);
-      } catch (err) {
-        failed = err instanceof Error ? err : new Error(String(err));
-        throw err;
       } finally {
         const ms = performance.now() - started;
-        client.release(failed);
         const record = recorder.current();
         if (record !== undefined) {
           if (kind === 'ranking') {
@@ -212,7 +203,48 @@ export function timedPool(base, recorder) {
         }
       }
     },
-    connect: () => base.connect(),
+    release: (err) => client.release(err),
+  };
+}
+
+/**
+ * A `PgPoolLike` over `base` (a `poolFromPg(pg.Pool)`, or any pool of that
+ * shape), timing BOTH ways the store sends a statement:
+ *
+ * - a one-shot `query`, taken apart as a pooled query is: a checkout (timed
+ *   into `pool_wait`), the statement on that connection, the release — with
+ *   the error, when the statement failed, as `pg.Pool#query` does;
+ * - a checkout the store holds itself (`connect`, its transactions — the
+ *   ranking statement runs in one once it carries a `SET LOCAL` time limit):
+ *   the checkout timed into `pool_wait`, every statement on the connection
+ *   timed as above, `release` passed through as the store calls it.
+ *
+ * `connectSession` (a build's builder lock, a connection outside the pool) is
+ * passed through untimed: a search takes none.
+ */
+export function timedPool(base, recorder) {
+  const checkout = async () => {
+    const waitStarted = performance.now();
+    try {
+      return timedClient(await base.connect(), recorder);
+    } finally {
+      recorder.add('pool_wait', performance.now() - waitStarted);
+    }
+  };
+  return {
+    async query(text, params) {
+      const client = await checkout();
+      let failed;
+      try {
+        return await client.query(text, params);
+      } catch (err) {
+        failed = err instanceof Error ? err : new Error(String(err));
+        throw err;
+      } finally {
+        client.release(failed);
+      }
+    },
+    connect: checkout,
     ...(typeof base.connectSession === 'function' ? { connectSession: () => base.connectSession() } : {}),
   };
 }

@@ -150,7 +150,8 @@ describe('bench instrument — segment seams over the real adapter and service',
     expect(s.calls.permission_recheck).toBe(2);
     // The caller's readable ids, read once before ranking (unscoped search).
     expect(s.calls.visible_ids).toBe(1);
-    expect(s.calls.pool_wait).toBe(s.calls.ranking + s.calls.other_sql);
+    // Every ranking statement went out on a timed checkout, one-shot or held for a transaction.
+    expect(s.calls.pool_wait).toBeGreaterThanOrEqual(s.calls.ranking);
     expect(s.embedFailures).toBe(0);
   });
 
@@ -204,5 +205,93 @@ describe('bench instrument — segment seams over the real adapter and service',
     expect(s.ok).toBe(true);
     expect(s.hits).toBe(0);
     expect(errors.filter((m) => /search failed/.test(m))).toHaveLength(1);
+  });
+});
+
+describe('bench instrument — the pool seam, both ways a statement is sent', () => {
+  const RANKING =
+    'WITH vec AS (SELECT chunk_id, row_number() OVER (ORDER BY distance, chunk_id) AS pos FROM (SELECT chunk_id, ' +
+    'embedding <=> $3 AS distance FROM t WHERE source_id = $1 AND generation = $2) ranked) SELECT 1';
+
+  /** A base pool that counts checkouts and releases, and answers every statement after a turn of the event loop. */
+  function countingBase({ fail } = {}) {
+    const released = [];
+    const sent = [];
+    let checkouts = 0;
+    const base = {
+      async connect() {
+        checkouts += 1;
+        await new Promise((r) => setImmediate(r));
+        return {
+          async query(text) {
+            sent.push(text);
+            await new Promise((r) => setImmediate(r));
+            if (fail !== undefined && text === fail) throw new Error('statement failed');
+            return { rows: [] };
+          },
+          release: (err) => released.push(err),
+        };
+      },
+    };
+    return { base, released, sent, checkouts: () => checkouts };
+  }
+
+  /** The store's transaction shape: BEGIN, SET LOCAL statement_timeout, the statement, COMMIT, release. */
+  async function inTransaction(pool) {
+    const client = await pool.connect();
+    await client.query('BEGIN');
+    await client.query('SET LOCAL statement_timeout = 1000');
+    await client.query(RANKING, ['s', 1, '[1]']);
+    await client.query('COMMIT');
+    client.release();
+  }
+
+  it('a held checkout: one checkout timed, the ranking statement inside the transaction is ranking, its own three statements are transaction, release passed through', async () => {
+    const recorder = createSearchRecorder();
+    const counted = countingBase();
+    const pool = timedPool(counted.base, recorder);
+    const { record, error } = await recorder.run({}, () => inTransaction(pool));
+    expect(error).toBeUndefined();
+    expect(record.calls.pool_wait).toBe(1);
+    expect(record.calls.ranking).toBe(1);
+    expect(record.calls.other_sql).toBe(3);
+    expect(record.otherSqlKinds).toEqual({ transaction: 3 });
+    expect(record.rankings.map((r) => r.shape.vectorLeg)).toEqual([true]);
+    expect(counted.sent).toHaveLength(4);
+    expect(counted.released).toEqual([undefined]);
+  });
+
+  it('a one-shot query: one checkout, one statement, released once — with the error when the statement fails', async () => {
+    const recorder = createSearchRecorder();
+    const counted = countingBase({ fail: 'SELECT broken' });
+    const pool = timedPool(counted.base, recorder);
+    const { record } = await recorder.run({}, async () => {
+      await pool.query(RANKING, ['s', 1, '[1]']);
+      await pool.query('SELECT broken').catch(() => undefined);
+    });
+    expect(record.calls.pool_wait).toBe(2);
+    expect(record.calls.ranking).toBe(1);
+    expect(record.calls.other_sql).toBe(1);
+    expect(counted.released).toHaveLength(2);
+    expect(counted.released[0]).toBeUndefined();
+    expect(counted.released[1]).toBeInstanceOf(Error);
+  });
+
+  it('concurrent searches through one pool are each attributed their own checkouts and statements; a call outside any search is not recorded', async () => {
+    const recorder = createSearchRecorder();
+    const counted = countingBase();
+    const pool = timedPool(counted.base, recorder);
+    const [a, b] = await Promise.all([
+      recorder.run({}, async () => {
+        await inTransaction(pool);
+        await inTransaction(pool);
+      }),
+      recorder.run({}, () => pool.query(RANKING, ['s', 1, '[1]'])),
+      inTransaction(pool),
+    ]);
+    expect([a.record.calls.pool_wait, a.record.calls.ranking, a.record.calls.other_sql]).toEqual([2, 2, 6]);
+    expect([b.record.calls.pool_wait, b.record.calls.ranking, b.record.calls.other_sql]).toEqual([1, 1, 0]);
+    expect(counted.checkouts()).toBe(4);
+    expect(counted.released).toHaveLength(4);
   });
 });
