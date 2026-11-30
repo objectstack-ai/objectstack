@@ -4692,6 +4692,14 @@ const ja = {
       more_one: 'ほか {{count}} 件',
       more_other: 'ほか {{count}} 件',
     },
+    // The Continue control under an answer the server says may be carried on.
+    continueTurn: {
+      label: '続けて調べる',
+      hint: 'この回答が止まったところから、読み込み済みの内容を保ったまま続けます',
+      left: 'あと {{count}} 回',
+      left_one: 'あと {{count}} 回',
+      left_other: 'あと {{count}} 回',
+    },
     questionCard: {
       aiAsks: 'AI からの質問：',
       progress: '質問 {{current}}/{{total}}',

@@ -13,6 +13,7 @@ import { DefaultChatTransport } from 'ai';
 import { generateUniqueId } from './utils';
 import { emitAiUsageRefresh } from './aiUsageEvents';
 import { assignTurnIds, storedAnswerParts, uiMessagesToChatMessages } from './mapMessages';
+import { resumeAddressesLastAnswer, resumeTurnRequest } from './resumeTurn';
 import { toRuntimeRole, toRuntimeTimestamp } from './chatMessageAdapter';
 import type { SeamChatMessage, SeamToolInvocation } from './chatMessageAdapter';
 
@@ -139,6 +140,12 @@ export async function sendAwareFetch(
  * reconstruct exactly what the default transport would send and only ADD
  * `turnId`; otherwise the server receives no `messages` array (400).
  *
+ * A resume (`body.resume`, `AiChatRequestSchema.resume`) gets NO `turnId`: it
+ * names its turn itself, and the top-level key is not read on a resume. Here
+ * it would be wrong besides: live it is the id of the very turn being resumed,
+ * which the D1 dedup answers from store instead of running, and after a reload
+ * it is a store row id, not a turn id.
+ *
  * Exported for unit testing.
  */
 export function withTurnId(req: {
@@ -149,6 +156,7 @@ export function withTurnId(req: {
   messageId?: string;
 }): { body: Record<string, unknown> } {
   const lastUser = [...req.messages].reverse().find((m) => m.role === 'user');
+  const resuming = typeof req.body?.resume === 'object' && req.body.resume !== null;
   return {
     body: {
       // Replicate the transport's default body (see HttpChatTransport.sendMessages)…
@@ -157,8 +165,8 @@ export function withTurnId(req: {
       messages: req.messages,
       trigger: req.trigger,
       messageId: req.messageId,
-      // …then add the per-turn idempotency key.
-      ...(lastUser ? { turnId: lastUser.id } : {}),
+      // …then add the per-turn idempotency key (never on a resume).
+      ...(lastUser && !resuming ? { turnId: lastUser.id } : {}),
     },
   };
 }
@@ -349,6 +357,16 @@ export interface UseObjectChatReturn {
   stop: () => void;
   /** Reload / retry the last assistant message */
   reload: () => void;
+  /**
+   * Carry a stopped turn on (API mode only; undefined in local mode): sends
+   * `resume: { turnId }` with no new user message, and the rest of the answer
+   * streams into the same turn. Offered by the Continue control under an
+   * answer whose turn end says it may be resumed. Also undefined while the
+   * runtime's no-message send would write into another message than the last
+   * answer (an earlier answer still holding an answered approval), so no
+   * Continue is drawn then.
+   */
+  resumeTurn?: (turnId: string) => void;
   /** Clear all messages */
   clear: () => void;
   /**
@@ -795,6 +813,7 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
         const parts: SdkChatMessage['parts'] = storedAnswerParts(normalized.content, {
           charts: msg.charts,
           recordCitations: msg.recordCitations,
+          turnEnd: msg.turnEnd,
         });
         if (msg.reasoning) {
           parts.push({ type: 'reasoning', text: msg.reasoning });
@@ -1085,6 +1104,17 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
     [aiSendMessage, onSend, apiMessages],
   );
 
+  // A resume adds no user message: the SDK sends the conversation as it
+  // stands and streams into the message it addresses (see
+  // `resumeTurnRequest`). Offered only while that is the last answer.
+  const resumeAvailable = resumeAddressesLastAnswer(aiMessages);
+  const resumeTurn = useCallback(
+    (turnId: string) => {
+      void aiSendMessage(undefined, resumeTurnRequest(turnId));
+    },
+    [aiSendMessage],
+  );
+
   // objectui#8342 — the honest half of the deliberately-loose surface. The
   // published member takes `unknown[]`; the SDK's own `setMessages` takes only
   // its `UIMessage[]`, and parameters are contravariant, so passing the SDK
@@ -1174,6 +1204,7 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
       sendMessage,
       stop,
       reload: regenerate,
+      resumeTurn: resumeAvailable ? resumeTurn : undefined,
       clear,
       // ADR-0013 D2: let the host re-hydrate the thread from the server after
       // a stream-transport failure (the reply may already be persisted
