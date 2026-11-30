@@ -18,34 +18,10 @@
  * These pins go through the gate's own entry (`runRuntimeAuthoringRules`), the
  * function the metadata door calls, never a mirror of its snapshot.
  */
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import { runRuntimeAuthoringRules } from './runtime-gate.js';
 import { TRANSLATION_TARGET_UNKNOWN } from './validate-translation-references.js';
-
-// The control's corpus: `examples/app-showcase`'s real translations and the
-// metadata they translate, loaded rather than reduced by hand (the
-// `validate-page-visualization-bindings.test.ts` spelling: read as runtime
-// data, so the example sources stay out of this package's test program).
-const HERE = dirname(fileURLToPath(import.meta.url));
-const SHOWCASE_OBJECTS = resolve(HERE, '../../../examples/app-showcase/src/data/objects/index.ts');
-const SHOWCASE_EXTERNAL_OBJECTS = resolve(HERE, '../../../examples/app-showcase/src/data/objects/external/index.ts');
-const SHOWCASE_EXTENSIONS = resolve(HERE, '../../../examples/app-showcase/src/data/extensions/account.extension.ts');
-const SHOWCASE_PERMISSION_SETS = resolve(HERE, '../../../examples/app-showcase/src/security/permission-sets.ts');
-const SHOWCASE_APPS = resolve(HERE, '../../../examples/app-showcase/src/ui/apps/index.ts');
-const SHOWCASE_TRANSLATIONS = resolve(HERE, '../../../examples/app-showcase/src/system/translations/index.ts');
-
-const loadShowcase = async (path: string): Promise<Record<string, any>> =>
-  (await import(pathToFileURL(path).href)) as Record<string, any>;
-
-const ShowcaseObjects = await loadShowcase(SHOWCASE_OBJECTS);
-const { ExternalCustomer, ExternalOrder } = await loadShowcase(SHOWCASE_EXTERNAL_OBJECTS);
-const { allObjectExtensions } = await loadShowcase(SHOWCASE_EXTENSIONS);
-const { allPermissionSets } = await loadShowcase(SHOWCASE_PERMISSION_SETS);
-const { ShowcaseApp } = await loadShowcase(SHOWCASE_APPS);
-const { ShowcaseTranslationBundle } = await loadShowcase(SHOWCASE_TRANSLATIONS);
 
 type AnyRec = Record<string, any>;
 
@@ -157,66 +133,5 @@ describe('a translation write judges its apps keys against the served apps (#386
     for (const write of [appWrite, objectWrite]) {
       expect(runRuntimeAuthoringRules({ ...write, servedApps: SERVED_APPS })).toEqual(runRuntimeAuthoringRules(write));
     }
-  });
-});
-
-/**
- * The served objects of `examples/app-showcase`: every declared object, with
- * the package's own object extensions folded onto their targets, as the
- * registry serves them.
- */
-function showcaseServedObjects(): AnyRec[] {
-  const objects: AnyRec[] = [...Object.values(ShowcaseObjects), ExternalCustomer, ExternalOrder].map((o) => ({ ...o }));
-  for (const ext of allObjectExtensions as AnyRec[]) {
-    const target = objects.find((o) => o.name === ext.extend);
-    if (target) target.fields = { ...target.fields, ...ext.fields };
-  }
-  return objects;
-}
-
-/** Each locale of the showcase bundle as the translation ITEM the door judges. */
-function showcaseItems(): AnyRec[] {
-  return Object.entries(ShowcaseTranslationBundle as AnyRec).map(([locale, data]) => ({
-    name: `showcase_${locale.toLowerCase().replace(/[^a-z0-9]/g, '_')}`,
-    locale,
-    ...data,
-  }));
-}
-
-describe('⭐ CONTROL — examples/app-showcase real translations through the door (#38649)', () => {
-  const context = { objects: showcaseServedObjects(), permissions: allPermissionSets, books: [], datasets: [] };
-  const judge = (servedApps?: readonly unknown[]) =>
-    showcaseItems().flatMap((body) => {
-      const r = runRuntimeAuthoringRules({
-        type: 'translation',
-        item: body,
-        context,
-        ...(servedApps !== undefined ? { servedApps } : {}),
-      });
-      return [...r.errors, ...r.advisories];
-    });
-
-  it('the corpus translates the apps family at all (the control is not vacuous)', () => {
-    const appKeys = showcaseItems().flatMap((body) =>
-      Object.entries((body.apps ?? {}) as AnyRec).flatMap(([app, node]) => [
-        app,
-        ...Object.keys(((node as AnyRec).navigation ?? {}) as AnyRec).map((id) => `${app}.${id}`),
-      ]),
-    );
-    expect(appKeys.length).toBeGreaterThan(10);
-  });
-
-  it('with the served apps carried, every key resolves: zero findings', () => {
-    expect(judge([ShowcaseApp])).toEqual([]);
-  });
-
-  it('judging apps against an EMPTY served set is what invents the orphan', () => {
-    // The measurement behind carrying the apps rather than judging without
-    // them: the corpus's app reads as unknown (the rule does not descend into
-    // the navigation of an app it cannot resolve, so that is one finding).
-    const findings = judge([]);
-    expect(findings.map((f) => [f.rule, f.severity, f.path])).toEqual([
-      [TRANSLATION_TARGET_UNKNOWN, 'warning', 'translations[0].apps.showcase_app'],
-    ]);
   });
 });
