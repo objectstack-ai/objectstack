@@ -4899,7 +4899,9 @@ const OBJECT_FIELD_REF_UNKNOWN_EXPLANATION: RuleExplanation = {
       'not have never gets one, so it stays gated for good) and, through `param` or the bare name, ' +
       'against the referenced object ' +
       '(the picker scopes its candidates by that key). The referenced object is judged only on ' +
-      '`lookup`, `master_detail` and `user` fields, the types that render the picker, and a bare ' +
+      '`lookup`, `master_detail` and `user` fields, the types that render the picker, except for the ' +
+      '`dependsOn` filter key, which is also judged on a `tree` field, since an import scopes a tree ' +
+      'cell by it too; a bare ' +
       '`dependsOn` name that misses on the owning object is reported once, there. The `dependsOn` ' +
       'filter key is refused too when it names a field of the referenced object computed on read, ' +
       'such as a `formula`: the engine cannot filter on it, so every picker query the entry scopes is ' +
