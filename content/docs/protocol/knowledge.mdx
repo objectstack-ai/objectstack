@@ -1504,7 +1504,9 @@ followed (§4.1, §4.2) are the adapters to run in production.
 
 ### 7.1 Non-goals for Phase 1
 
-- Reranker hooks, hybrid retrieval toggles, MMR — adapter-private.
+- Reranker hooks, MMR — adapter-private. Which legs a search runs is not:
+  a source declares it (`source.retrieval.mode`, §3.1); how the legs are
+  weighted is not authorable yet.
 - Field-level masking inside a passage. A source serving a field the caller
   may not query is not searched for that caller at all (§5, source
   admission); a passage is never re-projected or redacted per caller.

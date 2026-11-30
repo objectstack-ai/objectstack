@@ -192,6 +192,11 @@ export interface AdapterSearchOptions {
    * The service hands only a mode the adapter lists in
    * `capabilities.retrieval.modes`, and never hands this member to an adapter
    * that reports no `capabilities.retrieval`. Absent: the adapter's default.
+   * A source declaring a mode its adapter does not list is never searched
+   * another way: the knowledge service lists it in a search's `refused` with
+   * `SERVICE_UNAVAILABLE` (503, the ADR-0112 standard code a source whose
+   * adapter is not mounted is refused with there), and refuses it at its save
+   * and registration with `VALIDATION_ERROR` (400).
    * Scores need only not increase with rank within one source's answer; under
    * a one-leg mode they reflect rank alone.
    */
