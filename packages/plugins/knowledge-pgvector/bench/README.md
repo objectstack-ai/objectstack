@@ -47,9 +47,9 @@ code already takes — no file under either package's `src/` is changed:
 | segment | seam | what it is |
 |:--|:--|:--|
 | `embed` | the adapter's `embedder` option | each embed call of the search (one per round per source) |
-| `pool_wait` | the adapter's `pool` option | the checkout of a pooled connection for each statement |
-| `ranking` | the same pool | the ranking statement's execution: vector leg, keyword leg when the query has keyword terms, and the scope predicate |
-| `other_sql` | the same pool | the store's other statements (the generation read) |
+| `pool_wait` | the adapter's `pool` option | each checkout of a pooled connection: a one-shot query's, or one the store holds for a transaction |
+| `ranking` | the same pool | the ranking statement's execution, one-shot or inside the store's transaction: vector leg, keyword leg when the query has keyword terms, and the scope predicate |
+| `other_sql` | the same pool | the store's other statements: the generation read, and a transaction's own `BEGIN`, `SET LOCAL` and `COMMIT` |
 | `visible_ids` | the service's `dataEngine` option | the caller's readable record ids, read before ranking |
 | `permission_recheck` | the same engine | every hit re-read as the caller after ranking |
 | `system_read` | the same engine | reads the service runs as the system (freshness, verification) |
