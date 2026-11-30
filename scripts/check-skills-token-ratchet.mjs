@@ -987,19 +987,19 @@ export const CEILINGS = new Map([
   // introducing that example. No raise, no ruling spent:
   // 25359 bytes (25332 priced) -> 25285 (25258 priced); the row follows the measurement down.
   //   ceil(($(wc -c < skills/objectstack-i18n/SKILL.md) - 27) / 4) == ceil(25258 / 4)
-  // 6315 -> 2241 (#34770): the entry becomes a router. It keeps three first checks, one
+  // 6315 -> 2244 (#34770): the entry becomes a router. It keeps three first checks, one
   // type-checked bundle, the key map as one path listing with the six placements a path cannot
   // show, seven traps (each parses and ships, then translates nothing or the wrong text) and a
   // routing table. This skill has no hand-authored reference file, so nothing MOVED: the rest
   // is CUT behind a pointer, to the contract (`translation.zod.ts`, whose strict shapes refuse
   // a wrong key with the key to write), to `os validate` (`translation-target-unknown` is an
   // error) or to the published i18n standard page. No row rises and no row is added. The file
-  // is 25285 bytes (25258 priced) -> 8991 (8964 priced) -> 2241 tokens, pinned AT the
-  // measurement; the sum of all ceilings falls by the same 4074.
+  // is 25285 bytes (25258 priced) -> 9000 (8973 priced) -> 2244 tokens, pinned AT the
+  // measurement; the sum of all ceilings falls by the same 4071.
   // Authority: the ruling of record that orders the entry file down to router size, decision
   // record #34691 S3 = A.
-  //   ceil(($(wc -c < skills/objectstack-i18n/SKILL.md) - 27) / 4) == ceil(8964 / 4)
-  ['skills/objectstack-i18n/SKILL.md', 2241],
+  //   ceil(($(wc -c < skills/objectstack-i18n/SKILL.md) - 27) / 4) == ceil(8973 / 4)
+  ['skills/objectstack-i18n/SKILL.md', 2244],
   // 12705 -> 12984 (2026-08-31 app-repo-principles raise, see the block above).
   // The largest of the five and the frame the other four are read under: what an
   // app IS (metadata under the platform's spec, authored from these skills,

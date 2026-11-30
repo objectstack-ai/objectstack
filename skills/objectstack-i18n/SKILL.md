@@ -65,9 +65,9 @@ export default defineStack({
 ```
 
 With no redeploy, the same groups plus a required `locale` are a **`translation` metadata
-item** (Studio or the metadata API; `defineTranslation`, `TranslationItemSchema`): loaded
-at boot and on every publish, layered over the file bundles. Delete it and the shipped
-value returns.
+item**, in Studio or the metadata API: author with `defineTranslation`
+(`TranslationItemSchema`). It loads at boot and on every publish, layered over the file
+bundles; delete it and the shipped value returns.
 
 ## Key map
 
@@ -138,8 +138,8 @@ messages: flat dotted ids ('common.save'); dashboards, metadataForms, settingsCo
    and names each stale file.
 5. **A generated module exports an `objects` subtree, not a `TranslationData`**: wrap it,
    and pass `withSourceFallback` (`@objectstack/platform-objects/apps`) the `--source-hashes`
-   companion 4th, or a leaf whose source moved serves the superseded fill under a green check
-   forever. With `enSource = { objects: enObjects }`:
+   companion 4th, or a leaf whose source moved serves the superseded fill under a green check.
+   With `enSource = { objects: enObjects }`:
    `defineTranslationBundle({ en: enSource, 'zh-CN': withSourceFallback({ objects: zhCNObjects }, enSource, undefined, zhCNGeneratedSourceHashes) })`.
    A plugin that owns its objects loads its bundle from its own `kernel:ready` hook,
    `i18n.loadTranslations(locale, data)` (deep-merge), not on the stack.
