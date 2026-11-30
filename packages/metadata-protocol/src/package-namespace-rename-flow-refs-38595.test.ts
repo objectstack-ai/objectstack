@@ -354,4 +354,62 @@ describe('duplicatePackage of a parent-first package — the publish gate resolv
         const copy = itemsOf(table, 'com.example.crm2');
         expect(Object.keys(copy).filter((k) => k.startsWith('flow/'))).toEqual(['flow/crm2_child', 'flow/crm2_parent']);
     });
+
+    /** Every stored flow of the copy whose `subflow` step calls a flow the deployment does not hold. */
+    const danglingCalls = (table: (name: string) => Row[], engineFlows: readonly string[]) => {
+        const stored = table('sys_metadata').filter((r) => r.type === 'flow' && r.state === 'active').map((r) => r.name);
+        const held = new Set([...engineFlows, ...stored]);
+        return Object.entries(itemsOf(table, 'com.example.crm2'))
+            .filter(([k, body]) => k.startsWith('flow/') && typeof calledBy(body) === 'string' && !held.has(calledBy(body) as string))
+            .map(([k]) => k);
+    };
+
+    it('a caller whose planned callee fails is withdrawn with it: no copied flow calls a flow that exists nowhere', async () => {
+        // `crm_child` calls `crm_ghost`, which the engine holds at the source
+        // install and no longer at the copy, so the copy of `crm_child` fails.
+        const engineFlows = ['other_flow', 'crm_ghost', 'crm_child', 'crm_parent'];
+        const { protocol, table } = makeProtocol(engineFlows);
+        await protocol.importUnmanagedPackage({
+            manifest: callerBody([flow('crm_parent', 'crm_child'), flow('crm_child', 'crm_ghost')]),
+            targetPackageId: 'com.example.crm-base',
+        });
+        engineFlows.splice(engineFlows.indexOf('crm_ghost'), 1);
+
+        const duplicated = await protocol.duplicatePackage({
+            sourcePackageId: 'com.example.crm-base', targetPackageId: 'com.example.crm2', targetNamespace: 'crm2',
+        });
+
+        expect(duplicated.failed.map((f: { type: string; name: string }) => `${f.type}/${f.name}`).sort())
+            .toEqual(['flow/crm_child', 'flow/crm_parent']);
+        const parent = duplicated.failed.find((f: { name: string }) => f.name === 'crm_parent');
+        expect(parent.error).toContain("'crm2_child'");
+        expect(duplicated.copied.filter((c: { type: string }) => c.type === 'flow')).toEqual([]);
+        expect(Object.keys(itemsOf(table, 'com.example.crm2')).filter((k) => k.startsWith('flow/'))).toEqual([]);
+        expect(danglingCalls(table, engineFlows)).toEqual([]);
+        // The copy's other items are still copied: the withdrawal is the callers' alone.
+        expect(itemsOf(table, 'com.example.crm2')['object/crm2_lead']).toBeDefined();
+    });
+
+    it('transitive: in a chain a → b → c whose c fails, all three are withdrawn, and a flow outside the chain is copied', async () => {
+        const engineFlows = ['other_flow', 'crm_ghost', 'crm_a', 'crm_b', 'crm_c', 'crm_solo'];
+        const { protocol, table } = makeProtocol(engineFlows);
+        await protocol.importUnmanagedPackage({
+            manifest: callerBody([
+                flow('crm_a', 'crm_b'), flow('crm_b', 'crm_c'), flow('crm_c', 'crm_ghost'), flow('crm_solo'),
+            ]),
+            targetPackageId: 'com.example.crm-base',
+        });
+        engineFlows.splice(engineFlows.indexOf('crm_ghost'), 1);
+
+        const duplicated = await protocol.duplicatePackage({
+            sourcePackageId: 'com.example.crm-base', targetPackageId: 'com.example.crm2', targetNamespace: 'crm2',
+        });
+
+        expect(duplicated.failed.map((f: { type: string; name: string }) => `${f.type}/${f.name}`).sort())
+            .toEqual(['flow/crm_a', 'flow/crm_b', 'flow/crm_c']);
+        expect(duplicated.failed.find((f: { name: string }) => f.name === 'crm_a').error).toContain("'crm2_b'");
+        expect(duplicated.failed.find((f: { name: string }) => f.name === 'crm_b').error).toContain("'crm2_c'");
+        expect(Object.keys(itemsOf(table, 'com.example.crm2')).filter((k) => k.startsWith('flow/'))).toEqual(['flow/crm2_solo']);
+        expect(danglingCalls(table, engineFlows)).toEqual([]);
+    });
 });
