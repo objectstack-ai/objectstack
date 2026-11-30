@@ -646,9 +646,10 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
       await settle(withoutResume(() => decide('i_norow_mid', 'approve', 'approver')));
       const [first] = await requestsOn('i_norow_mid');
       trimmed.add(String(first.record_run_id));
+      expect((await svc.reconcileMarkedApprovals()).judged, 'within the bound: cannot tell').toEqual({ undetermined: 1 });
       await age('i_norow_mid');
       notices.length = 0;
-      expect((await svc.reconcileMarkedApprovals()).judged).toEqual({ abandoned: 1 });
+      expect((await svc.reconcileMarkedApprovals()).judged, 'past the bound, and the judgement before read the same').toEqual({ abandoned: 1 });
       expect(await steps('i_norow_mid'), 'the decision stays on its request').toEqual([['first', 'approved']]);
       expect(await field('crm_invoice', 'i_norow_mid')).toBe('recalled');
       expect(notified('approval.abandoned')).toEqual([['owner']]);
@@ -1333,9 +1334,11 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
           // The tree of two map steps, whose first reading keeps 199 item runs.
           tree(String(last.record_run_id), [fan('fan_a', ids('run_a')), fan('fan_b', ids('run_b'))],
             (id) => (/^run_[ab]_\d+$/.test(id) ? ended(id, `line_of_${id}`) : undefined));
+          expect((await svc.reconcileMarkedApprovals()).judged, 'within the bound: the tree is too large to read, and what was read is kept').toEqual({ undetermined: 1 });
+          expect((await keptOn('i_s11_unkept')).ended).toHaveLength(199);
           await age('i_s11_unkept');
-          // The store refuses the kept reading, on every try: the next
-          // judgement would start from nothing again, and so would every one after it.
+          // From here the store refuses the kept reading, on every try: a
+          // judgement that reads on would find the next one where it is itself.
           const update = ql.update.bind(ql);
           (ql as any).update = async (o: string, data: any, options?: any) => {
             if (o === 'sys_approval_request' && String(data?.node_config_json ?? '').includes('__runsRead')) throw new Error('the store refused the write');
@@ -1344,7 +1347,7 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
           notices.length = 0;
 
           expect((await svc.reconcileMarkedApprovals()).judged, 'what it read is not on the request, so it does not wait for a next reading').toEqual({ finished: 1 });
-          expect((await keptOn('i_s11_unkept'))?.ended ?? [], 'nothing was kept').toEqual([]);
+          expect((await keptOn('i_s11_unkept')).ended, 'the one run more it read to its end was not kept').toHaveLength(199);
           expect(await field('crm_invoice', 'i_s11_unkept')).toBe('approved');
           expect(await marks('i_s11_unkept')).toEqual([false, false]);
           expect(notified('approval.flow_not_continued')).toEqual([['org_admin']]);
@@ -1396,10 +1399,11 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
           // The item run ends, and nothing resumes the batch.
           await automation.cancelRun(item);
           expect([await statusOf(item), await statusOf(batch)]).toEqual(['cancelled', 'paused']);
+          expect((await svc.reconcileMarkedApprovals()).judged, 'within the bound: the engine may still be resuming the batch').toEqual({ in_progress: 1 });
           expect(await marks('t_s12')).toEqual([true]);
 
           await age('t_s12');
-          expect((await svc.reconcileMarkedApprovals()).judged, 'the batch is parked between two steps on a run that has ended').toEqual({ ended: 1 });
+          expect((await svc.reconcileMarkedApprovals()).judged, 'the batch is parked between two steps on a run that has ended, as the judgement before read it').toEqual({ ended: 1 });
           expect(await marks('t_s12'), 'the ticket closes on another field, so nothing was held back: the hold ends').toEqual([false]);
           expect(await steps('t_s12'), 'the decision stays on its request').toEqual([['first', 'approved']]);
           expect((await svc.reconcileMarkedApprovals()).scanned, 'nothing left to judge').toBe(0);
@@ -1459,6 +1463,7 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
 
           // No door judged, and the run that carries the record has no row any more.
           trimmed.add(String(last.record_run_id));
+          expect((await svc.reconcileMarkedApprovals()).judged, 'within the bound: cannot tell').toEqual({ undetermined: 1 });
           await age('i_n20');
           notices.length = 0;
           expect((await svc.reconcileMarkedApprovals()).judged, 'placed by its last step: no step can follow it').toEqual({ finished: 1 });
@@ -1576,8 +1581,8 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
               readAs: ['paused', undefined], judged: { undetermined: 1 }, marks: [true],
             });
             expect(await steps('t_s14_live'), 'the run went on to its second step').toEqual([['first', 'approved'], ['second', 'pending']]);
-            expect(await marks('t_s14_live'), 'the approval is still held').toEqual([true, false]);
-            expect((await svc.reconcileMarkedApprovals()).judged, 'the second step is pending').toEqual({ in_progress: 1 });
+            expect(await marks('t_s14_live'), 'the opening of the second step answers the mark of the first, as any opening does').toEqual([false, false]);
+            expect((await svc.reconcileMarkedApprovals()).scanned, 'the approval is in its second step: nothing is left to judge').toBe(0);
           });
 
           it('[S14] a run with no row on one judgement and back on the next is not placed; one that stays without a row is placed by the judgement after', async () => {
@@ -1626,6 +1631,34 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
             expect(await marks('i_s14_held')).toEqual([false]);
           });
 
+          it('[S14] a judgement whose reading cannot be kept leaves nothing for the next to stand on: the approval is held until one is kept, and placed by the judgement after', async () => {
+            await start('two_step', 'crm_invoice', 'i_s14_unkept');
+            await decide('i_s14_unkept', 'approve', 'approver');
+            await withoutDoor(() => decide('i_s14_unkept', 'approve', 'approver2'));
+            const [, last] = await requestsOn('i_s14_unkept');
+            trimmed.add(String(last.record_run_id));
+            await age('i_s14_unkept');
+            const update = ql.update.bind(ql);
+            let refuse = true;
+            (ql as any).update = async (o: string, data: any, options?: any) => {
+              if (refuse && o === 'sys_approval_request' && String(data?.node_config_json ?? '').includes('__runsRead')) throw new Error('the store refused the write');
+              return update(o, data, options);
+            };
+            notices.length = 0;
+
+            for (const pass of ['the first judgement', 'the one after it']) {
+              expect((await svc.reconcileMarkedApprovals()).judged, `${pass}: what it read is not on the request`).toEqual({ undetermined: 1 });
+              expect(await keptOn('i_s14_unkept'), pass).toBeUndefined();
+              expect(await field('crm_invoice', 'i_s14_unkept'), pass).toBe('pending');
+            }
+            refuse = false;
+            expect((await svc.reconcileMarkedApprovals()).judged, 'the reading is kept').toEqual({ undetermined: 1 });
+            expect((await keptOn('i_s14_unkept')).stood, 'with the state it read, and the run').toEqual([`no_row ${String(last.record_run_id)}`]);
+            expect((await svc.reconcileMarkedApprovals()).judged, 'read the same twice in a row').toEqual({ finished: 1 });
+            expect(await field('crm_invoice', 'i_s14_unkept')).toBe('approved');
+            expect(notified('approval.flow_not_continued')).toEqual([['org_admin']]);
+          });
+
           it('[S14] a batch over records parked on an item that has just ended is not placed by the first judgement that reads it so, and goes on when the engine resumes it', async () => {
             await seedLines();
             await start('first_then_records', 'crm_ticket', 't_s14');
@@ -1648,8 +1681,65 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
             const next = await itemOf(batch);
             expect(next, 'the batch waits on another item').not.toBe(item);
             expect(await statusOf(next)).toBe('paused');
-            expect((await svc.reconcileMarkedApprovals()).judged, 'parked on an item that has not ended').toEqual({ in_progress: 1 });
+            expect(await marks('t_s14'), 'the approval is still held').toEqual([true]);
+
+            // That item ends in turn before a judgement comes. The batch is
+            // parked on a run that has ended, as the judgement before read
+            // it; but on another run, so it is read anew.
+            await automation.cancelRun(next);
+            expect((await svc.reconcileMarkedApprovals()).judged, 'parked on another item that has ended: not the state read before').toEqual({ in_progress: 1 });
             expect(await marks('t_s14')).toEqual([true]);
+            // Nothing resumes the batch this time, and the judgement after reads the same.
+            expect((await svc.reconcileMarkedApprovals()).judged, 'read the same twice in a row: the hold ends').toEqual({ ended: 1 });
+            expect(await marks('t_s14')).toEqual([false]);
+          });
+
+          it('[S14] a run parked at the step of a request that is still open has not stopped there: what is read while the request is open does not stand once it is decided', async () => {
+            await start('two_step', 'crm_invoice', 'i_s14_open');
+            // The door after the first decision reads the runs with the second request open.
+            await decide('i_s14_open', 'approve', 'approver');
+            const [, open] = await requestsOn('i_s14_open');
+            expect([open.status, kept(open)?.stood], 'read with the request open: no state is kept').toEqual(['pending', undefined]);
+            // The second step is decided, and the process stops before its
+            // run is resumed and before the door judges.
+            await withoutDoor(() => settle(withoutResume(() => decide('i_s14_open', 'approve', 'approver2'))));
+            const [, last] = await requestsOn('i_s14_open');
+            expect([last.status, (await automation.suspensionOf(String(last.flow_run_id)))?.nodeId], 'decided, and its run still parked at its step').toEqual(['approved', 'second']);
+            expect(kept(last)?.stood, 'nothing read while it was open is kept as a state').toBeUndefined();
+            await age('i_s14_open');
+            notices.length = 0;
+
+            expect((await svc.reconcileMarkedApprovals()).judged, 'the first judgement to read the run as stopped at its own step').toEqual({ undetermined: 1 });
+            expect(await field('crm_invoice', 'i_s14_open')).toBe('pending');
+            expect((await svc.reconcileMarkedApprovals()).judged, 'read the same twice in a row: placed by its last step').toEqual({ finished: 1 });
+            expect(await field('crm_invoice', 'i_s14_open')).toBe('approved');
+            expect(notified('approval.flow_not_continued')).toEqual([['org_admin']]);
+          });
+
+          it('[S14] a state read before a later request opened does not stand for the judgement after it', async () => {
+            await start('wait_between', 'crm_ticket', 't_s14_later');
+            await decide('t_s14_later', 'approve', 'approver');
+            const [first] = await requestsOn('t_s14_later');
+            const runId = String(first.record_run_id);
+            // A judgement reads no row for the run, and keeps that on the first request.
+            trimmed.add(runId);
+            expect((await svc.reconcileMarkedApprovals()).judged).toEqual({ undetermined: 1 });
+            expect(kept((await requestsOn('t_s14_later'))[0]).stood).toEqual([`no_row ${runId}`]);
+            trimmed.delete(runId);
+            // The run goes on: the second request opens and is decided, with
+            // no door judging, and the run reaches its end.
+            await automation.resume(runId);
+            await withoutDoor(() => decide('t_s14_later', 'approve', 'approver2'));
+            expect(await statusOf(runId)).toBe('completed');
+            expect(await marks('t_s14_later')).toEqual([false, true]);
+
+            // Its row is gone again when the first judgement after comes, past the bound.
+            trimmed.add(runId);
+            await age('t_s14_later');
+            expect((await svc.reconcileMarkedApprovals()).judged, 'what was read before the second request opened does not stand').toEqual({ undetermined: 1 });
+            expect(await marks('t_s14_later')).toEqual([false, true]);
+            expect((await svc.reconcileMarkedApprovals()).judged, 'read the same twice in a row').toEqual({ finished: 1 });
+            expect(await marks('t_s14_later')).toEqual([false, false]);
           });
         });
       });
