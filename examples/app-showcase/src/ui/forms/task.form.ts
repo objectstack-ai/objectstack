@@ -14,10 +14,10 @@ import { defineForm, P } from '@objectstack/spec';
  * page — is the caller's open mode, never the form's.
  *
  *   showcase_task.form    ← Log Time, New Task, the Overview page's Create Task
- *   showcase_task.tabbed  ← Open Tabbed Form (task list toolbar)
- *   showcase_task.wizard  ← Open Wizard Form (task list toolbar)
- *   showcase_task.split   ← Open Split Form (task list toolbar)
- *   showcase_task.quick   ← Quick Edit Form (task record header)
+ *   showcase_task.tabbed  ← New Task (Tabbed), the task list toolbar
+ *   showcase_task.wizard  ← New Task (Wizard), the task list toolbar
+ *   showcase_task.split   ← Edit in Tabs, a task row's actions
+ *   showcase_task.quick   ← Quick Edit, a task row's actions
  */
 
 // simple ── single-section form ──────────────────────────────────────

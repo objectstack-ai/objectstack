@@ -332,8 +332,8 @@ export const NewTaskAction = defineAction({
  * [ADR-0159 D1] One door per form layout. A `form` item is a named form that
  * something opens, so each of the task's layout forms (`ui/forms/task.form.ts`)
  * is opened by one `type: 'form'` action: the two create layouts from the task
- * list's toolbar, the two edit layouts from a task's record page, where the
- * form page loads the record it was opened on.
+ * list's toolbar, the two edit layouts from a task's row, where the form page
+ * loads the record it was opened on (`?recordId=`).
  */
 export const NewTaskTabbedAction = defineAction({
   name: 'showcase_new_task_tabbed',
@@ -364,7 +364,7 @@ export const EditTaskInTabsAction = defineAction({
   objectName: task,
   type: 'form',
   target: 'showcase_task.split',
-  locations: ['record_page'], component: 'action:menu',
+  locations: ['record_row'],
   refreshAfter: true,
 });
 
@@ -375,7 +375,7 @@ export const QuickEditTaskAction = defineAction({
   objectName: task,
   type: 'form',
   target: 'showcase_task.quick',
-  locations: ['record_page'], component: 'action:menu',
+  locations: ['record_row'],
   refreshAfter: true,
 });
 
