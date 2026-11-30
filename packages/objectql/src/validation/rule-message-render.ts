@@ -20,14 +20,24 @@
  *
  * A hole names one of the object's own fields, one segment deep, and shows its
  * value only when that field is in {@link RuleMessageRendering.showable}: the
- * fields the caller may read, unmasked (the engine computes the set once per
- * write, `engine-rule-message-rendering.ts`). Every other hole renders empty:
- * a field the caller cannot read, a field masked for it, a credential or
- * internal field, a field the object does not declare, a read through a field
- * (`{{ record.account.name }}`), a bare root and a hole over any other root.
- * With no {@link RuleMessageRendering} at all, every hole renders empty. The
- * scope the engine evaluates over holds the showable values only, so a hole is
- * empty twice over: blanked before the render, and absent from its scope.
+ * fields the person the refusal is worded for may read, unmasked (the engine
+ * computes the set once per write, `engine-rule-message-rendering.ts`). Every
+ * other hole renders empty: a field that person cannot read, a field masked
+ * for them, a credential or internal field, a field the object does not
+ * declare, a read through a field (`{{ record.account.name }}`), a bare root
+ * and a hole over any other root. With no {@link RuleMessageRendering} at all,
+ * every hole renders empty. The scope the engine evaluates over holds the
+ * showable values only, so a hole is empty twice over: blanked before the
+ * render, and absent from its scope.
+ *
+ * What the deployment is told, through {@link RuleMessageRendering.warn}: a
+ * hole no reader could ever see filled — over another root, a bare root, a
+ * read through a field, a field the object does not declare: a message stored
+ * before the doors judged it — is named with its rule, so it can be rewritten.
+ * A hole empty only for this reader (a field they cannot read, or see masked)
+ * is ⛔ never reported: that is the floor working, not a fault. When the field
+ * security could not be asked at all ({@link RuleMessageRendering.unanswered}),
+ * the cause is written once.
  *
  * The verdict never depends on this: the rule was judged before its message is
  * rendered, and the rendered sentence is the violation's `message` alone —
@@ -52,10 +62,23 @@ import { VALIDATION_RULE_MESSAGE_TEMPLATE_ROOTS } from '@objectstack/spec/data';
 export interface RuleMessageRendering {
   /**
    * The fields of the object a hole may show the value of: the fields the
-   * caller may read, unmasked, less every credential and internal field. A
-   * hole over any other field renders empty.
+   * person the refusal is worded for may read, unmasked, less every
+   * credential and internal field. A hole over any other field renders empty.
    */
   readonly showable: ReadonlySet<string>;
+  /**
+   * The fields the object declares. A hole over a field outside it is one no
+   * reader could see filled, and {@link warn} names it; without this set, no
+   * hole is reported for its field.
+   */
+  readonly declared?: ReadonlySet<string>;
+  /**
+   * Why no field is showable on this write, when the field security could not
+   * be asked (no security service, one that does not answer, the grants of the
+   * person an elevated write was made for unreadable). Written to {@link warn}
+   * when a hole renders empty for it.
+   */
+  readonly unanswered?: string;
   /**
    * The tenant default currency (`ExecutionContext.currency`, the organization's
    * `localization.currency`) a `currency` hole with no argument formats in;
@@ -64,7 +87,10 @@ export interface RuleMessageRendering {
   readonly currency?: string;
   /** The reference timezone a `datetime` hole renders in (`ExecutionContext.timezone`). */
   readonly timezone?: string;
-  /** Where a message that does not render as authored is reported (the write's logger). */
+  /**
+   * Where a message that does not render as authored is reported (the write's
+   * logger; the engine writes each distinct line once per write).
+   */
   readonly warn?: (message: string) => void;
 }
 
@@ -112,13 +138,29 @@ function showableValues(row: Record<string, unknown> | null | undefined, showabl
  * read does, and the deployment is told which setting fills it; ⛔ the amount
  * is never formatted in a currency nobody chose, nor shown unformatted.
  */
-function tenantCurrencyHole(hole: string, warn: ((message: string) => void) | undefined): string {
+function tenantCurrencyHole(hole: string, subject: string, warn: ((message: string) => void) | undefined): string {
   warn?.(
-    `rule message hole ${hole} formats in the tenant default currency, and the organization has none: the hole `
-    + 'renders empty. Set the default currency in Setup → Localization (`localization.currency`), or name the '
-    + 'currency in the hole (`currency:EUR`).',
+    `${subject}: the hole ${hole} formats in the tenant default currency, and none reached this write (the `
+    + 'organization has none set, or the write carried none): the hole renders empty. Set the default currency '
+    + 'in Setup → Localization (`localization.currency`), or name the currency in the hole (`currency:EUR`).',
   );
   return '';
+}
+
+/**
+ * Why a hole can never show a value, whoever reads it, or `undefined` when it
+ * can: the doors refuse each of these, so only a message stored before them
+ * carries one.
+ */
+function structuralBlank(segments: readonly string[], declared: ReadonlySet<string> | undefined): string | undefined {
+  const [root, field] = segments;
+  if (root === undefined || !ROOTS.has(root)) {
+    return `reads \`${root ?? ''}\`, which is not a root a rule message reads (${[...ROOTS].map((r) => `\`${r}\``).join(', ')})`;
+  }
+  if (field === undefined) return `names the root \`${root}\` alone, not one of its fields`;
+  if (segments.length > 2) return 'reads through a field; a hole reads one of the object\'s own fields, one segment deep';
+  if (declared !== undefined && !declared.has(field)) return `names \`${field}\`, which the object does not declare`;
+  return undefined;
 }
 
 /**
@@ -130,6 +172,7 @@ function blankUnshowableHoles(
   template: string,
   values: RuleMessageValues,
   rendering: RuleMessageRendering | undefined,
+  subject: string,
 ): string {
   return template.replace(HOLE, (hole, inner: string) => {
     const bar = inner.indexOf('|');
@@ -137,16 +180,28 @@ function blankUnshowableHoles(
     // Not a path: the compile names it, and the template does not render.
     if (!HOLE_PATH.test(path)) return hole;
     const segments = path.replace(/\[(\w+)\]/g, '.$1').split('.').filter((segment) => segment !== '');
-    const [root, field] = segments;
-    if (rendering === undefined || segments.length !== 2 || root === undefined || !ROOTS.has(root)) return '';
-    if (field === undefined || !rendering.showable.has(field)) return '';
+    if (rendering === undefined) return '';
+    const structural = structuralBlank(segments, rendering.declared);
+    if (structural !== undefined) {
+      rendering.warn?.(`${subject}: the hole ${hole} ${structural}, so it renders empty for every reader. Rewrite it; \`objectstack validate\` names it.`);
+      return '';
+    }
+    const [root, field] = segments as [string, string];
+    if (!rendering.showable.has(field)) {
+      // Empty for this reader only: the floor, reported only when the field
+      // security could not be asked at all.
+      if (rendering.unanswered !== undefined) {
+        rendering.warn?.(`rule message holes render empty on this write: ${rendering.unanswered}.`);
+      }
+      return '';
+    }
     if (root === 'previous' && (values.previous === null || values.previous === undefined)) return '';
     if (bar !== -1) {
       const formatter = inner.slice(bar + 1).trim();
       const colon = formatter.indexOf(':');
       const name = (colon === -1 ? formatter : formatter.slice(0, colon)).trim();
       if (name === 'currency' && colon === -1 && currencyDefaultRefusal(hole, rendering.currency) !== null) {
-        return tenantCurrencyHole(hole, rendering.warn);
+        return tenantCurrencyHole(hole, subject, rendering.warn);
       }
     }
     return hole;
@@ -159,16 +214,19 @@ function blankUnshowableHoles(
  * A message carrying no `{{` comes back as written. Otherwise each hole that
  * may not show a value is blanked, and the rest render through the template
  * engine in `locale` (the refusal's negotiated locale) over the showable
- * values of `values.record` and `values.previous`.
+ * values of `values.record` and `values.previous`. `subject` names the
+ * message in what {@link RuleMessageRendering.warn} is told (the rule, its
+ * object, and which translation).
  */
 export function renderRuleMessage(
   template: string,
   values: RuleMessageValues,
   rendering: RuleMessageRendering | undefined,
   locale: string | undefined,
+  subject = 'a validation rule message',
 ): RuleMessageRender {
   if (!carriesTemplateHole(template)) return { ok: true, text: template };
-  const source = blankUnshowableHoles(template, values, rendering);
+  const source = blankUnshowableHoles(template, values, rendering, subject);
   const showable = rendering?.showable ?? new Set<string>();
   const record = showableValues(values.record, showable);
   const previous = showableValues(values.previous, showable);

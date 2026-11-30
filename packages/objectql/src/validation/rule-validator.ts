@@ -4116,20 +4116,22 @@ function authoredRuleMessage(
   messages: ValidationMessageContext | undefined,
   values: RuleMessageValues,
 ): string {
+  const object = messages?.objectName ?? '?';
   const translated = translatedRuleMessage(rule, messages);
   if (translated !== undefined && translated !== rule.message) {
-    const filled = renderRuleMessage(translated, values, messages?.rendering, messages?.locale);
+    const translation = `the ${messages?.locale ?? '?'} translation of validation rule '${rule.name}' on object `
+      + `'${object}' (objects.${object}._validations.${rule.name}.message)`;
+    const filled = renderRuleMessage(translated, values, messages?.rendering, messages?.locale, translation);
     if (filled.ok) return filled.text;
     messages?.rendering?.warn?.(
-      `the ${messages.locale ?? '?'} translation of validation rule '${rule.name}' on object `
-      + `'${messages.objectName ?? '?'}' (objects.${messages.objectName ?? '?'}._validations.${rule.name}.message) `
-      + `does not render (${filled.reason}): the authored message is shown instead.`,
+      `${translation} does not render (${filled.reason}): the authored message is shown instead.`,
     );
   }
-  const authored = renderRuleMessage(rule.message, values, messages?.rendering, messages?.locale);
+  const subject = `the message of validation rule '${rule.name}' on object '${object}'`;
+  const authored = renderRuleMessage(rule.message, values, messages?.rendering, messages?.locale, subject);
   if (authored.ok) return authored.text;
   messages?.rendering?.warn?.(
-    `the message of validation rule '${rule.name}' on object '${messages?.objectName ?? '?'}' does not render `
+    `${subject} does not render `
     + `(${authored.reason}): it is shown as written. Run \`objectstack validate\`, which names the hole to fix.`,
   );
   return rule.message;

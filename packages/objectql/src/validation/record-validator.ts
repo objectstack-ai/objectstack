@@ -448,8 +448,11 @@ export interface ValidationMessageContext {
    * language: `i18n.sourceLocale`, else `defaultLocale`). So a request in the
    * authored language reads the label as written, never the `defaultLocale`
    * row `t()` would fall to, and a refusal names a field with the word the
-   * form showed. A thunk, asked only when a refusal names something: building
-   * the bundle reads every locale the service holds.
+   * form showed. A thunk, asked when a refusal names something, and [#37909]
+   * once per write to an object that has a rule and no `{{` in an authored
+   * message, to learn whether a translation of one carries a hole
+   * (`rendersRuleMessageHoles`): building the bundle reads every locale the
+   * service holds.
    *
    * Absent, or answering `undefined` (no i18n service, no locale): the
    * declared labels.
