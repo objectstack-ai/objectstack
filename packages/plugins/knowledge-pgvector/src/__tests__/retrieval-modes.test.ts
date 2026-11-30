@@ -18,9 +18,11 @@ import { FakeEmbedder } from './live-pg.testkit.js';
 const source = { name: 'modes', label: 'modes', adapter: 'pgvector', source: { kind: 'object', object: 'a', content: ['b'] } } as KnowledgeSource;
 
 /** A store with one active generation whose ranking statement is recorded and answers nothing. */
-function recordingPool(): { pool: PgPoolLike; rankings: string[] } {
+function recordingPool(): { pool: PgPoolLike; rankings: string[]; statements: string[] } {
   const rankings: string[] = [];
+  const statements: string[] = [];
   const answer = async <R>(text: string): Promise<{ rows: R[] }> => {
+    statements.push(text);
     if (text.includes('FROM pg_extension')) return { rows: [{ schema: 'public', version: '0.8.0' }] as R[] };
     if (text.includes('to_regclass')) return { rows: [{ present: 'x' }] as R[] };
     if (/SELECT generation, fingerprint, recipe_hash, dim, state FROM/.test(text)) {
@@ -30,7 +32,7 @@ function recordingPool(): { pool: PgPoolLike; rankings: string[] } {
     return { rows: [] as R[] };
   };
   const client = (): PgClientLike => ({ query: answer, release: () => undefined });
-  return { pool: { query: answer, connect: async () => client() }, rankings };
+  return { pool: { query: answer, connect: async () => client() }, rankings, statements };
 }
 
 async function searched(mode: 'vector' | 'keyword' | 'hybrid' | undefined, query = 'granite quarry') {
@@ -43,7 +45,7 @@ async function searched(mode: 'vector' | 'keyword' | 'hybrid' | undefined, query
     index: { fingerprint: 'fp' },
     ...(mode === undefined ? {} : { retrieval: { mode } }),
   });
-  return { hits, embedder, rankings: store.rankings };
+  return { hits, embedder, rankings: store.rankings, statements: store.statements };
 }
 
 describe('knowledge-pgvector retrieval modes', () => {
@@ -69,6 +71,19 @@ describe('knowledge-pgvector retrieval modes', () => {
     expect(rankings[0]).toContain('vec AS (');
     expect(rankings[0]).not.toContain('kw AS (');
     expect(embedder.calls).toBe(1);
+  });
+
+  it('vector writes no keyword condition into any statement, not just none into the fusion', async () => {
+    // Measured on PG17 + pgvector 0.8.7 over 59,949 clauses: the keyword terms (sixteen
+    // LIKEs over every row in scope) were most of a hybrid statement's cost.
+    const hybrid = await searched('hybrid', 'granite quarry w3x 出差');
+    expect(hybrid.rankings[0]).toMatch(/\bI?LIKE\b/);
+    const { statements } = await searched('vector', 'granite quarry w3x 出差');
+    expect(statements.length).toBeGreaterThan(0);
+    for (const text of statements) {
+      expect(text).not.toMatch(/\bI?LIKE\b/);
+      expect(text).not.toMatch(/tsquery|@@/);
+    }
   });
 
   it('keyword writes the keyword leg alone and never calls the embedder', async () => {
