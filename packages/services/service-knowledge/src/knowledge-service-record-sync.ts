@@ -641,12 +641,19 @@ export async function sourceRowCount(
  * ({@link coveredByBuild}) complete without a read once it ends. A source
  * the reconcile does not walk ({@link reconcileExclusion}) is never
  * scheduled. Never rejects.
+ *
+ * [#38591] Where the estimate is no larger than the source's rows (a bulk
+ * import or update: about one message per record), the walk is deferred
+ * until the backlog has drained ({@link backlogDrained}): the drain embeds
+ * and writes each of those records once, and the walk then writes only the
+ * rows no message reached. Only a backlog that outnumbers the source's rows
+ * is walked beside the drain.
  */
 export async function considerBacklogReconcile(
   this: Pick<
     KnowledgeRecordSyncHost,
     'backlogReconciles' | 'builds' | 'buildsStopped' | 'enqueueReconcile' | 'held' | 'options' |
-    'reconcileExclusion' | 'recordSyncWaiting' | 'registry' | 'sourceRowCount'
+    'pendingRecordSyncs' | 'reconcileExclusion' | 'recordSyncWaiting' | 'registry' | 'sourceRowCount'
   >,
   group: RecordSyncGroup,
   batchLength: number,
@@ -667,33 +674,117 @@ export async function considerBacklogReconcile(
 
   const next = { running: true, notBefore: Number.POSITIVE_INFINITY, failures: state?.failures ?? 0 };
   this.backlogReconciles.set(key, next);
+  // [#38591] A backlog no larger than the source's rows (a bulk import, a bulk
+  // update) is about one message per record, so the drain already embeds each
+  // of them once, and a walk beside it would embed the same records again: it
+  // could cover only the messages published RECORD_SYNC_COVER_MARGIN_MS before
+  // it began, and the drain syncs every message it takes while the walk runs.
+  // So the walk waits until the backlog has drained, and then writes only the
+  // rows no message reached (the walk skips a document the drain already wrote
+  // unchanged). A backlog that outnumbers the rows (repeated saves, rows that
+  // left `where` or were deleted) is walked beside the drain, as before: one
+  // walk is cheaper than its messages, and it covers them.
+  const deferred = estimate <= rows;
   this.options.logger?.info?.(
-    `[knowledge] source '${entry.face}': about ${estimate} record syncs are waiting for its ${rows} row(s), so one ` +
-      'reconcile of the source is scheduled; record syncs go on meanwhile, and those it covers complete without a ' +
-      'read once it ends.',
+    deferred
+      ? `[knowledge] source '${entry.face}': about ${estimate} record syncs are waiting for its ${rows} row(s), so one ` +
+        'reconcile of the source is scheduled for when they have drained: they sync those records meanwhile, and the ' +
+        'reconcile then writes only the rows no record sync reached.'
+      : `[knowledge] source '${entry.face}': about ${estimate} record syncs are waiting for its ${rows} row(s), so one ` +
+        'reconcile of the source is scheduled; record syncs go on meanwhile, and those it covers complete without a ' +
+        'read once it ends.',
   );
-  void this.enqueueReconcile(() => {
-    const current = this.registry.byIndexKey(key);
-    return current === undefined ? [] : [current];
-  })
-    .then(() => undefined, () => undefined)
-    .then(() => {
+  const share = group.items.length / batchLength;
+  const ready = deferred ? backlogDrained.call(this, key, share) : Promise.resolve(true);
+  void ready.then(async (walk) => {
+    if (!walk) {
+      // Stopped, held, or the source is gone or no longer walked: nothing
+      // ran, so a later backlog may ask again at once.
       next.running = false;
-      const build = this.builds.get(key);
-      if (build?.status === 'done' && typeof build.result?.purged === 'number') {
-        next.failures = 0;
-        next.notBefore = Date.now() + RECORD_SYNC_BACKLOG_REWALK_MS;
-        return;
+      next.notBefore = Date.now();
+      return;
+    }
+    await this.enqueueReconcile(() => {
+      const current = this.registry.byIndexKey(key);
+      return current === undefined ? [] : [current];
+    }).then(() => undefined, () => undefined);
+    next.running = false;
+    const build = this.builds.get(key);
+    if (build?.status === 'done' && typeof build.result?.purged === 'number') {
+      next.failures = 0;
+      next.notBefore = Date.now() + RECORD_SYNC_BACKLOG_REWALK_MS;
+      return;
+    }
+    next.failures++;
+    const wait = Math.min(RECORD_SYNC_BACKLOG_RETRY_MS * 2 ** (next.failures - 1), RECORD_SYNC_BACKLOG_RETRY_MAX_MS);
+    next.notBefore = Date.now() + wait;
+    this.options.logger?.warn?.(
+      `[knowledge] source '${entry.face}': the reconcile scheduled for its record-sync backlog ended ` +
+        `${build?.status ?? 'without a build'}${build?.status === 'done' ? ' with no purge' : ''}, so its record syncs are ` +
+        `drained one by one; another is not scheduled for ${Math.round(wait / 60_000)} min.`,
+    );
+  });
+}
+
+/**
+ * [#38591] When the deferred reconcile of {@link considerBacklogReconcile}
+ * may walk the source under `key`: `true` once its record-sync backlog has
+ * drained, that is once the queue's waiting count (read afresh every
+ * {@link RECORD_SYNC_BACKLOG_READ_INTERVAL_MS}), times `share`, the source's
+ * share of the batch that scheduled the reconcile, is under one message. A
+ * count that fails is read as not drained. A queue that does not drain within
+ * {@link RECORD_SYNC_BACKLOG_RETRY_MAX_MS} (other sources' syncs keep it
+ * busy) cannot hold the walk off for good: it answers `true` then. `false`,
+ * and nothing is walked, once builds are stopped, the service is held, or
+ * the source is gone or no longer walked. Never rejects.
+ */
+export function backlogDrained(
+  this: Pick<
+    KnowledgeRecordSyncHost,
+    'buildsStopped' | 'held' | 'options' | 'pendingRecordSyncs' | 'reconcileExclusion' | 'registry'
+  >,
+  key: string,
+  share: number,
+): Promise<boolean> {
+  const until = Date.now() + RECORD_SYNC_BACKLOG_RETRY_MAX_MS;
+  return new Promise<boolean>((resolve) => {
+    const wait = (): void => {
+      const timer = setTimeout(() => { void check(); }, RECORD_SYNC_BACKLOG_READ_INTERVAL_MS);
+      (timer as { unref?: () => void }).unref?.();
+    };
+    const check = async (): Promise<void> => {
+      try {
+        const entry = this.registry.byIndexKey(key);
+        if (!entry || this.buildsStopped || this.held || this.reconcileExclusion(entry) !== undefined) {
+          resolve(false);
+          return;
+        }
+        let waiting: number | undefined;
+        try {
+          waiting = await this.pendingRecordSyncs();
+        } catch {
+          waiting = undefined;
+        }
+        if (waiting !== undefined && waiting * share < 1) {
+          resolve(true);
+          return;
+        }
+        if (Date.now() >= until) {
+          this.options.logger?.info?.(
+            `[knowledge] source '${entry.face}': the record-sync queue has not drained in ` +
+              `${Math.round(RECORD_SYNC_BACKLOG_RETRY_MAX_MS / 60_000)} min, so the reconcile scheduled for its backlog ` +
+              'starts now, beside the record syncs still waiting.',
+          );
+          resolve(true);
+          return;
+        }
+        wait();
+      } catch {
+        resolve(false);
       }
-      next.failures++;
-      const wait = Math.min(RECORD_SYNC_BACKLOG_RETRY_MS * 2 ** (next.failures - 1), RECORD_SYNC_BACKLOG_RETRY_MAX_MS);
-      next.notBefore = Date.now() + wait;
-      this.options.logger?.warn?.(
-        `[knowledge] source '${entry.face}': the reconcile scheduled for its record-sync backlog ended ` +
-          `${build?.status ?? 'without a build'}${build?.status === 'done' ? ' with no purge' : ''}, so its record syncs are ` +
-          `drained one by one; another is not scheduled for ${Math.round(wait / 60_000)} min.`,
-      );
-    });
+    };
+    wait();
+  });
 }
 
 /**
