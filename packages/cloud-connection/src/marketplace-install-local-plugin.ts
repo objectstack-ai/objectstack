@@ -321,10 +321,6 @@ import {
     // override gate's pair lookup reads.
     installedManifestsOf,
     type InstalledManifestLookup,
-    // [ADR-0146 D10, ruling 「保存和安装都拒绝」] The pairs of an object's owner —
-    // what the arrangement judge admits a `.custom` writer by, as the
-    // registry fold serves it.
-    pairsOf,
     // [epic cloud#3652 Q3, #30884] The ONE comparison of two package versions —
     // the one the dry run and `os diff` read — which step 2c′'s verdict reads.
     comparePackageVersions,
@@ -415,6 +411,8 @@ import { unmanagedInstallPostureRefusal, isWritablePackage, READ_ONLY_PACKAGE_SC
 // the predicate every package install asks of such an id — asked by the pair
 // install before the pair's ensure door.
 import { customizationPairManifestRefusal } from '@objectstack/metadata-protocol';
+// [ADR-0146 D10] The arrangement keys' install step (1c-arrangement), judged by role.
+import { installArrangementRefusals, type ArrangementInstallRegistry, type DeliveredPackageBody } from './marketplace-install-local-arrangement.js';
 // [ADR-0146 D2, #28410] The override write gate's one rule and its item walk,
 // asked at the managed install exactly as the publish doors ask them.
 import { judgeOverrideWrite, overrideWriteIdentityOf, overrideWriteItemsOf, type OverrideWriteItem, type OverrideWriteRule } from '@objectstack/metadata-protocol';
@@ -422,8 +420,6 @@ import { judgeOverrideWrite, overrideWriteIdentityOf, overrideWriteItemsOf, type
 // the arrangement judge beside it (step 1c-arrangement).
 import {
     judgeExtensionFieldSuffix,
-    judgeExtensionArrangement,
-    type ExtensionArrangementRefusal,
     judgeRedeclaredOwnerFields,
     redeclaredOwnerFieldInstallMessage,
     type ObjectOwnerDeclaration,
@@ -3254,11 +3250,22 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         //     a package that is not a `.custom` pair is refused, with the
         //     prescription naming `place`; on a `.custom` package that is not
         //     the extended object's pair it is refused naming the pair
-        //     ({@link arrangementRefusalsOf}). The answer is this door's own
+        //     (`installArrangementRefusals`). The answer is this door's own
         //     body refusal, `VALIDATION_ERROR` / 422, one row per key in
         //     `details.refusals`. No code is minted.
         {
-            const refusals = this.arrangementRefusalsOf(ctx, manifest, manifestId);
+            const bodies: DeliveredPackageBody[] = Array.isArray(manifest.packages)
+                ? manifest.packages
+                    .filter((entry: unknown) => isPlainObject(entry) && isPlainObject((entry as any).manifest))
+                    .map((entry: any) => ({
+                        id: manifestIdOf(entry.manifest),
+                        body: flattenPackageBody(entry.manifest),
+                        declared: declaredPackageManifest(entry.manifest),
+                    }))
+                : [{ id: manifestId, body: flattenPackageBody(manifest), declared: declaredPackageManifest(manifest) }];
+            let registry: ArrangementInstallRegistry | undefined;
+            try { registry = ctx.getService<IObjectQLEngine>('objectql')?.registry as ArrangementInstallRegistry | undefined; } catch { /* no data engine — only delivered owners are known */ }
+            const refusals = installArrangementRefusals(bodies, registry);
             if (refusals.length > 0) {
                 const n = refusals.length;
                 return c.json({
@@ -5576,70 +5583,6 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         };
         return bodies.flatMap(({ id, body, prefix }) => judgeRedeclaredOwnerFields({
             packageId: id, objectExtensions: body.objectExtensions, ownerOf, at: prefix,
-        }));
-    };
-
-    /**
-     * [ADR-0146 D10] Step 1c-arrangement of {@link handleInstall}: every
-     * arrangement key (`fieldGroups`, `relatedLists`, `actionLayout`) the
-     * artifact's `objectExtensions` carry — each `packages[]` entry's under its
-     * own id, or the body's own under `manifestId` — judged by
-     * `@objectstack/metadata-protocol`'s `judgeExtensionArrangement`, by role:
-     * a `.custom` package is admitted on an object only when it is one of the
-     * object's pairs, `pairsOf` of the object's owner as the registry fold
-     * reads it. The maintainer's ruling, verbatim: 「保存和安装都拒绝」.
-     *
-     * This act's artifact is read FIRST, the registry second, for both
-     * questions, so the answer is the one the fold gives once it is installed:
-     *
-     *  - the owner: a package of this artifact that declares the object, else
-     *    the installed owner (`getObjectOwner`); a target neither knows is not
-     *    judged by role (the fold stays the backstop);
-     *  - the manifests the pair lookup reads: a delivered package's own, else
-     *    the installed one — so a per-package pair an earlier version created,
-     *    delivered by this very act, counts as installed and still installs.
-     */
-    private arrangementRefusalsOf = (
-        ctx: PluginContext,
-        manifest: Record<string, any>,
-        manifestId: string,
-    ): ExtensionArrangementRefusal[] => {
-        const bodies: Array<{ id: unknown; body: Record<string, any>; declared: Record<string, any> }> = Array.isArray(manifest.packages)
-            ? manifest.packages
-                .filter((entry: unknown) => isPlainObject(entry) && isPlainObject((entry as any).manifest))
-                .map((entry: any) => ({
-                    id: manifestIdOf(entry.manifest),
-                    body: flattenPackageBody(entry.manifest),
-                    declared: declaredPackageManifest(entry.manifest),
-                }))
-            : [{ id: manifestId, body: flattenPackageBody(manifest), declared: declaredPackageManifest(manifest) }];
-        if (!bodies.some(({ body }) => Array.isArray(body.objectExtensions))) return [];
-        const deliveredOwner = new Map<string, string | undefined>();
-        const deliveredManifest = new Map<string, Record<string, any>>();
-        for (const { id, body, declared } of bodies) {
-            const packageId = typeof id === 'string' && id !== '' ? id : undefined;
-            if (packageId !== undefined && !deliveredManifest.has(packageId)) deliveredManifest.set(packageId, declared);
-            const objects = body.objects;
-            const list = Array.isArray(objects) ? objects : isPlainObject(objects) ? Object.entries(objects).map(([name, o]) => (isPlainObject(o) ? { name, ...o } : o)) : [];
-            for (const object of list) {
-                if (isPlainObject(object) && typeof object.name === 'string' && !deliveredOwner.has(object.name)) {
-                    deliveredOwner.set(object.name, packageId);
-                }
-            }
-        }
-        let registry: { getObjectOwner?(fqn: string): { packageId?: string } | undefined; getPackage?(id: string): { readonly manifest?: unknown } | undefined } | undefined;
-        try { registry = ctx.getService<IObjectQLEngine>('objectql')?.registry as typeof registry; } catch { /* no data engine — only delivered owners are known */ }
-        const installedRegistry = installedManifestsOf(registry);
-        const manifestOf: InstalledManifestLookup = (id) => deliveredManifest.get(id) ?? installedRegistry(id);
-        const pairsOfObject = (object: string): readonly string[] | undefined => {
-            if (deliveredOwner.has(object)) return pairsOf(deliveredOwner.get(object), manifestOf);
-            const installed = registry?.getObjectOwner?.(object);
-            return installed ? pairsOf(installed.packageId, manifestOf) : undefined;
-        };
-        return bodies.flatMap(({ id, body }) => judgeExtensionArrangement({
-            packageId: typeof id === 'string' ? id : undefined,
-            objectExtensions: body.objectExtensions,
-            pairsOf: pairsOfObject,
         }));
     };
 
