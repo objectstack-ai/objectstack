@@ -751,7 +751,10 @@ export class QuickJSScriptRunner implements ScriptRunner {
       const objectName = vm.getString(nameH);
       const wrap = vm.newObject();
       const READ = ['find', 'findOne', 'count', 'aggregate'] as const;
-      const WRITE = ['insert', 'update', 'delete', 'updateMany', 'deleteMany', 'upsert'] as const;
+      // `updateById` is the id-first single-record write `HookObjectApi` and
+      // `IScopedObjectRepository` declare; its id argument is judged at the
+      // crossing ({@link ID_ARGUMENT_INDEX}).
+      const WRITE = ['insert', 'update', 'updateById', 'delete', 'updateMany', 'deleteMany', 'upsert'] as const;
       for (const m of READ) installApiMethod(vm, wrap, m, objectName, ctx, caps, 'api.read', origin, txState, deferreds, crossing);
       for (const m of WRITE) installApiMethod(vm, wrap, m, objectName, ctx, caps, 'api.write', origin, txState, deferreds, crossing);
       return wrap;
@@ -1495,6 +1498,7 @@ function installApiMethod(
   crossing: QueryArgumentCrossing,
 ): void {
   const queryAt = QUERY_ARGUMENT_INDEX.get(method);
+  const idAt = ID_ARGUMENT_INDEX.get(method);
   const fn = vm.newFunction(method, (...argHandles) => {
     // Capability gate — throw synchronously so the VM sees a normal exception at
     // the call site (mirrors ctx.log / ctx.crypto gating).
@@ -1510,6 +1514,7 @@ function installApiMethod(
     if (!apiAny || typeof apiAny.object !== 'function') {
       throwSandboxFault(vm, `ctx.api unavailable in ${origin.kind} '${origin.name}'`);
     }
+    if (idAt !== undefined) refuseNonScalarIdArgument(vm, argHandles[idAt], objectName, method);
     // Dump args now, while the handles are alive — they are freed when this
     // function returns, long before the async work below runs. The query
     // argument keeps every filter key the body wrote ({@link dumpQueryArgument}).
@@ -1567,6 +1572,55 @@ const QUERY_ARGUMENT_INDEX: ReadonlyMap<string, number> = new Map([
   ['delete', 0],
   ['update', 1],
 ]);
+
+/**
+ * The argument of each `ctx.api.object(name)` verb that carries a record id:
+ * `updateById(id, data)`. The declared type is `string | number`
+ * (`HookObjectApi.updateById`), and no filter key is read out of it, so
+ * {@link QUERY_ARGUMENT_INDEX} does not reach it. The host repository puts it
+ * into `where: { id }`, where an object, an array or a missing value is a
+ * filter shape rather than an address. {@link refuseNonScalarIdArgument} refuses
+ * such an id before the host is called.
+ */
+const ID_ARGUMENT_INDEX: ReadonlyMap<string, number> = new Map([['updateById', 0]]);
+
+/** The code and status a refused id argument is answered with: the caller's input is invalid. */
+const ID_ARGUMENT_REFUSAL_CODE = 'VALIDATION_ERROR';
+const ID_ARGUMENT_REFUSAL_STATUS = 400;
+
+/**
+ * Refuse an id argument that is not a record id: anything but a non-empty
+ * string or a finite non-zero number. `0` and `''` are of the declared type,
+ * and `HookObjectApi.updateById` already declares them a refusal (they identify
+ * no row). Thrown at the call site, before any host call, as a refusal of the
+ * body's own input (a coded error, like a capability denial), never as a
+ * sandbox fault.
+ */
+function refuseNonScalarIdArgument(
+  vm: QuickJSContext,
+  h: QuickJSHandle | undefined,
+  objectName: string,
+  method: string,
+): void {
+  const kind = h === undefined ? 'undefined' : vm.typeof(h);
+  if (kind === 'string' && vm.getString(h!).length > 0) return;
+  const n = kind === 'number' ? vm.getNumber(h!) : Number.NaN;
+  if (Number.isFinite(n) && n !== 0) return;
+  const shown =
+    kind === 'string' ? 'an empty string'
+      : kind === 'number' ? (n === 0 ? '0' : 'a number that is not finite')
+        : kind === 'object' ? (h !== undefined && vm.dump(h) === null ? 'null' : 'an object or array')
+          : kind;
+  const refusal = Object.assign(
+    new Error(
+      `ctx.api.object('${objectName}').${method}(id, data) needs the id of one record (a non-empty string or a ` +
+        `non-zero number) and was given ${shown}, so nothing was written. To write every row a filter matches, ` +
+        `call update(data, { where, multi: true }).`,
+    ),
+    { code: ID_ARGUMENT_REFUSAL_CODE, status: ID_ARGUMENT_REFUSAL_STATUS },
+  );
+  throw hostErrorToVm(vm, refusal);
+}
 
 /**
  * The keys whose value is a filter, wherever they sit in a query or options

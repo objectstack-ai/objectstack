@@ -3385,7 +3385,7 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     run: (stack) => validateActionBodyCompiles(stack),
   },
   // [#35143] An L2 action body that calls a write leaf of `ctx.api` (`insert`,
-  // `update`, `delete`, `updateMany`, `deleteMany`, `upsert`) without granting
+  // `update`, `updateById`, `delete`, `updateMany`, `deleteMany`, `upsert`) without granting
   // itself `api.write` (`action-body-write-capability-undeclared`). The sandbox
   // refuses the call at the call site, so the action answers 403 on every click
   // that reaches it. Gating: the grant and the refusal are both facts. Read,

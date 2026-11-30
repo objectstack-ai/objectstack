@@ -1506,10 +1506,10 @@ const ACTION_BODY_WRITE_CAPABILITY_UNDECLARED_EXPLANATION: RuleExplanation = {
   covers: 'the grant a script action body\'s writes need',
   paragraphs: [
     'A script action body runs in the QuickJS sandbox with only the capabilities its `body.capabilities` ' +
-      'lists (none by default). The sandbox installs the six `ctx.api` write leaves (`insert`, `update`, ' +
-      '`delete`, `updateMany`, `deleteMany`, `upsert`) behind `api.write`, and a call the body was not ' +
-      'granted throws at the call site: the action answers `403 INSUFFICIENT_PRIVILEGES` every time it ' +
-      'reaches the call, and nothing is written.',
+      'lists (none by default). The sandbox installs the `ctx.api` write leaves (`insert`, `update`, ' +
+      '`updateById`, `delete`, `updateMany`, `deleteMany`, `upsert`) behind `api.write`, and a call the ' +
+      'body was not granted throws at the call site: the action answers `403 INSUFFICIENT_PRIVILEGES` ' +
+      'every time it reaches the call, and nothing is written.',
     'The rule reads the body\'s source with comments, strings and template literals blanked, and finds ' +
       'a write leaf called through `ctx.api` (with `?.` allowed), through a local bound once to `ctx.api` ' +
       '(`const api = ctx.api`, or `api` destructured from `ctx`), or through a handle bound once to ' +
