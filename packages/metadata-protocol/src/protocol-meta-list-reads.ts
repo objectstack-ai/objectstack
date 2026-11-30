@@ -20,6 +20,7 @@
 
 import { ITEM_KEY_DISCRIMINATORS, isTenantAuthored, packageDependencyClosure, pairsOf } from '@objectstack/metadata-core';
 import { PLURAL_TO_SINGULAR, SINGULAR_TO_PLURAL } from '@objectstack/spec/shared';
+import type { MetadataPackageBinding } from '@objectstack/spec/contracts';
 import { isAggregatedViewContainer } from '@objectstack/spec/ui';
 import {
     type ItemAddress,
@@ -747,7 +748,19 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
         const services = host.getServicesRegistry?.();
         const metadataService = services?.get('metadata');
         if (metadataService && typeof metadataService.list === 'function') {
-            let runtimeItems = await metadataService.list(request.type);
+            // [#38573, #37039] A stored row's copy the service holds (a hosted
+            // kernel's primed `MetadataManager`) is filed under its row's
+            // package column, as the stored rows above are ({@link withRowBinding}),
+            // ⛔ never under the `_packageId` its body carries: that stamp put
+            // the copy in another package's slot (the row listed twice, and
+            // under the stamp's package in a list scoped to it) and a legacy
+            // row with no column under the stamp's package. A service without
+            // `listPackageBindings` cannot tell the two apart; its bodies are
+            // read as before. An item no row holds keeps its registration's body.
+            let runtimeItems = typeof metadataService.listPackageBindings === 'function'
+                ? (await metadataService.listPackageBindings(request.type)).items.map(({ data, packageId: column, source }: MetadataPackageBinding) =>
+                    (source === 'row' ? withRowBinding(data, column) : data))
+                : await metadataService.list(request.type);
             // [#23645] The service's copy of a stored object row is not the
             // base this merge lays the stored rows over: the rows above
             // already serve every live one, and a copy of a deleted one
