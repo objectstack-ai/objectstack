@@ -230,9 +230,9 @@ describe('knowledge-pgvector: a failed search is a coded refusal', () => {
 describe('knowledge-pgvector: the pool size and the time limit are settings', () => {
   it('reads OS_KNOWLEDGE_POOL_MAX and OS_KNOWLEDGE_STATEMENT_TIMEOUT_MS; a plugin option wins; unset or blank keeps the default', () => {
     expect(resolveStoreSettings({ env: {} })).toMatchObject({ poolMax: DEFAULT_POOL_MAX, statementTimeoutMs: 10000 });
-    expect(DEFAULT_POOL_MAX).toBe(4);
+    expect(DEFAULT_POOL_MAX).toBe(20);
     expect(resolveStoreSettings({ env: { [POOL_MAX_ENV]: ' ', [STATEMENT_TIMEOUT_ENV]: '' } })).toMatchObject({
-      poolMax: 4,
+      poolMax: 20,
       statementTimeoutMs: 10000,
     });
     expect(resolveStoreSettings({ env: { [POOL_MAX_ENV]: '12', [STATEMENT_TIMEOUT_ENV]: '3000' } })).toMatchObject({

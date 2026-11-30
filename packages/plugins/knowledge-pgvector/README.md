@@ -24,7 +24,7 @@ A source is usually a `knowledge_source` metadata item (a `*.knowledge-source.ts
 | `id` | `'pgvector'` | The adapter id a source names in `adapter`. |
 | `url` | the platform database | A `postgres://` URL. Absent: `OS_DATABASE_URL` (else the legacy `DATABASE_URL`) when it is PostgreSQL. |
 | `schema` | `'os_knowledge'` | The schema the store's tables live in. |
-| `poolMax` | the setting `OS_KNOWLEDGE_POOL_MAX`, else `4` | Connections in the store's own pool, per process (per replica). See [Pool size and time limit](#pool-size-and-time-limit). |
+| `poolMax` | the setting `OS_KNOWLEDGE_POOL_MAX`, else `20` | Connections in the store's own pool, per process (per replica). See [Pool size and time limit](#pool-size-and-time-limit). |
 | `connectTimeoutMs` | `5000` | How long a new connection may take before it fails, and how long a search waits for a free connection of the pool; boot waits on the store's first check. |
 | `statementTimeoutMs` | the setting `OS_KNOWLEDGE_STATEMENT_TIMEOUT_MS`, else `10000` | The longest a search's ranking statement may run, in milliseconds (PostgreSQL's `statement_timeout`). |
 | `queryPrefix` | `''` | Text put before every query before it is embedded (BGE's `'Represent this sentence for searching relevant passages: '`). Passages are embedded as they are. |
@@ -69,7 +69,7 @@ Two settings, read from the environment at boot when the plugin option is not gi
 
 | Setting | Default | |
 |:--|:--|:--|
-| `OS_KNOWLEDGE_POOL_MAX` | `4` | Connections in the store's own pool, in each process. |
+| `OS_KNOWLEDGE_POOL_MAX` | `20` | Connections in the store's own pool, in each process. |
 | `OS_KNOWLEDGE_STATEMENT_TIMEOUT_MS` | `10000` | The longest a search's ranking statement may run. |
 
 A value that is not a positive integer stops the boot, naming the setting; a blank one reads as unset.
@@ -80,7 +80,7 @@ A value that is not a positive integer stops the boot, naming the setting; a bla
 replicas × (OS_DATABASE_POOL_MAX + OS_KNOWLEDGE_POOL_MAX + builds running at once) + headroom ≤ max_connections
 ```
 
-where the headroom covers migrations, admin sessions and `superuser_reserved_connections`. With `max_connections = 200` and 20 kept as headroom, each replica may hold `180 / replicas` connections: `OS_KNOWLEDGE_POOL_MAX` up to 84 with 2 replicas, 54 with 3, 39 with 4 (platform pool at its default of 5, one build running). A search holds a connection only while its statement runs; a search that finds every connection busy for `connectTimeoutMs` is refused `SERVICE_UNAVAILABLE`, never answered empty. A larger pool lets more searches wait in the database instead of in the pool: it does not make one search faster.
+where the headroom covers migrations, admin sessions and `superuser_reserved_connections`. With `max_connections = 200` and 20 kept as headroom, each replica may hold `180 / replicas` connections. The default is a ceiling, not a count opened at boot: the pool opens a connection only when a search finds none idle, and closes idle ones again. Under load, a replica at the defaults reaches up to 26 (5 for the platform, 20 for the store, one build), so the store takes up to `20 × replicas`: 60 with 3 replicas (78 with the platform pools and a build each). That fits up to 6 replicas (6 × 26 = 156 ≤ 180; 7 × 26 = 182 does not). A deployment that sets nothing used to stop at 4 store connections per replica and may now reach 20. With more replicas or a smaller server, lower `OS_KNOWLEDGE_POOL_MAX` (its ceiling is 84 with 2 replicas, 54 with 3, 39 with 4) or raise `max_connections`: a server out of connection slots refuses new connections (`too_many_connections`, class 53), and the searches that needed them are refused `SERVICE_UNAVAILABLE`. The default of 20 is measured: over 59,949 indexed passages with hybrid search, a pool of 4 left a third of the searches at 20 concurrent callers waiting past `connectTimeoutMs`, and a pool of 20 left none. A search holds a connection only while its statement runs; a search that finds every connection busy for `connectTimeoutMs` is refused `SERVICE_UNAVAILABLE`, never answered empty. A larger pool lets more searches wait in the database instead of in the pool: it does not make one search faster.
 
 **The time limit** is set with `SET LOCAL statement_timeout` inside the search statement's own transaction, so it lasts exactly as long as that statement, touches no session setting and holds behind a transaction-mode pooler. (The store as a whole still needs a direct or session-mode connection for its builder lock; see [Rebuilds](#rebuilds).) Only the ranking statement is limited: the catalog reads around it are cheap, and writes and builds are not limited by it.
 

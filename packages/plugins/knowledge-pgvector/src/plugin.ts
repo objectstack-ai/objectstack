@@ -13,10 +13,17 @@ export const POOL_MAX_ENV = 'OS_KNOWLEDGE_POOL_MAX';
 export const STATEMENT_TIMEOUT_ENV = 'OS_KNOWLEDGE_STATEMENT_TIMEOUT_MS';
 /**
  * The store's pool size when neither `poolMax` nor {@link POOL_MAX_ENV} is
- * set. ⛔ Not moved: an unset setting is the upgrade path of every running
- * deployment, and this number is how many connections each of its replicas opens.
+ * set. Raised from 4 on a measurement (PostgreSQL 17 + pgvector 0.8.7, 59,949
+ * indexed passages, hybrid search): a pool of 4 left a third of the searches
+ * at 20 concurrent callers waiting past `connectTimeoutMs`, and a pool of 20
+ * left none. It is a ceiling, not a count: `pg.Pool` opens a connection only
+ * when a search finds none idle, and closes idle ones again. Every deployment
+ * that sets nothing may now reach 20 per replica under load instead of 4; the
+ * README shows that this fits up to 6 replicas against `max_connections=200`,
+ * and that a smaller server or more replicas lowers it, since a server out of
+ * connection slots refuses searches `SERVICE_UNAVAILABLE` (class 53).
  */
-export const DEFAULT_POOL_MAX = 4;
+export const DEFAULT_POOL_MAX = 20;
 
 /** Options of {@link KnowledgePgvectorPlugin}. */
 export interface KnowledgePgvectorPluginOptions {
@@ -33,7 +40,7 @@ export interface KnowledgePgvectorPluginOptions {
   schema?: string;
   /**
    * Connections in the store's own pool, per process. Absent: the setting
-   * `OS_KNOWLEDGE_POOL_MAX`, else 4. A search waits for a free one at most
+   * `OS_KNOWLEDGE_POOL_MAX`, else 20. A search waits for a free one at most
    * `connectTimeoutMs`, and is refused `SERVICE_UNAVAILABLE` past it.
    */
   poolMax?: number;
@@ -178,7 +185,7 @@ export function poolFromPg(pool: pg.Pool): PgPoolLike {
  * with the host's `IKnowledgeService` during `start()`.
  *
  * It opens a small pool of its own (`poolMax`, else the setting
- * `OS_KNOWLEDGE_POOL_MAX`, default 4) to the store's
+ * `OS_KNOWLEDGE_POOL_MAX`, default 20) to the store's
  * database: the `url` it is given, else the platform database when that is
  * PostgreSQL. A connection that takes longer than `connectTimeoutMs` (default
  * 5000) fails, so an unreachable host does not hold boot. When the database cannot hold the store yet (no pgvector

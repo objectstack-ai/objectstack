@@ -738,7 +738,7 @@ an exact scan.
 - **Which database.** The `url` option when it is given, else the platform
   database when that is PostgreSQL (`OS_DATABASE_URL`). Its own small pool,
   per process, sized by `poolMax`, else the setting `OS_KNOWLEDGE_POOL_MAX`,
-  else 4 (a connection that takes more than `connectTimeoutMs`, default 5000,
+  else 20 (a connection that takes more than `connectTimeoutMs`, default 5000,
   fails); no pooled connection waits on the embedder. Where organizations
   have databases of their own, the store is still the ONE database the
   plugin connects to; organizations are kept apart by its
