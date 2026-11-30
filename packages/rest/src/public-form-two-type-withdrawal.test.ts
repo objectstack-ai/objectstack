@@ -1416,7 +1416,7 @@ describe('[ADR-0159 D7] the stored-form ceremony\'s --apply through both doors',
   }
 
   for (const shape of ['a `.custom` switch-only override', 'a member of a stored container'] as const) {
-    it(`the ceremony keeps a withdrawal closed: withdrawn by ${shape}, the form answers 404 after it (ablate: the carry of the \`sharing\` block in the move)`, async () => {
+    it(`the ceremony keeps a withdrawal closed: withdrawn by ${shape}, the form answers 404 after it, the moved row carries the stored body without the read's provenance, and a second run finds nothing (ablate: the provenance strip; the emptied container's deletion)`, async () => {
       const b = await booted({ views: [container(true)] });
       if (shape === 'a `.custom` switch-only override') {
         await b.install(PAIR);
@@ -1437,6 +1437,18 @@ describe('[ADR-0159 D7] the stored-form ceremony\'s --apply through both doors',
       await closedOnBothDoors(b);
     });
   }
+
+  it('a `.custom` view override that withdraws a form the base ships as a `form` item: moved into the pair as that form\'s declared override, written as the pair\'s own row and not as an edit of the shipped item, closed before and after (ablate: judge the declared override\'s write as an override of the shipped item)', async () => {
+    const b = await booted({ forms: [formItem(true)] });
+    await b.install(PAIR);
+    await b.saveBeforeTheGate('view', PAIR, viewItem(false, overrides));
+    await closedOnBothDoors(b);
+    const result = await apply(b);
+    expect(result.written.map((w: any) => [w.form, w.row.type, w.row.packageId, w.destination.kind])).toEqual([[NAME, 'form', PAIR, 'pair_override']]);
+    expect(await activeBodies(b, 'form', NAME, PAIR)).toEqual([expect.objectContaining({ sharing: sharing(false), overrides: overrides.overrides })]);
+    expect(await rawRows(b, 'view', NAME, PAIR)).toEqual([]);
+    await closedOnBothDoors(b);
+  });
 
   it('the fold keeps the served body and only narrows: an open override in the pair beside a package-less row that withdraws the form is closed before and after, and the destination keeps its link with the switch off (ablate: the carry of the folded row\'s switch)', async () => {
     const b = await booted({ views: [container(true)] });
