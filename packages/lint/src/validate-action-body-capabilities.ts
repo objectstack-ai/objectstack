@@ -45,10 +45,16 @@
  *     `const repo = ctx.api.object('x')` then `repo.update(…)` — declared once
  *     and never reassigned.
  *
- * Anything else is not judged (a dynamic method, `ctx.api['object']`, an alias
- * of an alias): a missed finding, never a false one. A regular-expression
- * literal is not blanked; one that spells a whole write call is the accepted
- * remainder.
+ * [#38733] `ctx` in each shape is a context root: `ctx` itself, or a local
+ * bound once to it (`const c = ctx`, then `c.api.object(…)`, `const api =
+ * c.api` or `const { api } = c`), declared once and never reassigned. A hook
+ * body `os build` lowered from a handler whose parameter is not named `ctx`
+ * opens with `var NAME = ctx;`, so its parameter is such a local.
+ *
+ * Anything else is not judged (a dynamic method, `ctx.api['object']`, a local
+ * bound to such a local, an alias of a member alias): a missed finding, never a
+ * false one. A regular-expression literal is not blanked; one that spells a
+ * whole write call is the accepted remainder.
  *
  * ## Severity
  *
@@ -94,10 +100,11 @@
  * rule reads it: every gate of {@link SANDBOX_CAPABILITY_GATES}, through each
  * receiver (`ctx.MEMBER`, a local bound once to it, a destructure off `ctx`, a
  * handle bound once to `.object(…)`, a hook handler's destructured context,
- * which the build rebinds to a destructure off `ctx`), with `?.` or whitespace
- * on either side of a step, the optional call `LEAF?.(…)`, and a comment
- * between steps; it reads more besides (a renamed context root, a spelling
- * inside a string). Its parity pin in
+ * which the build rebinds to a destructure off `ctx`, and [#38733] each of
+ * those off a local bound once to `ctx` or off a hook handler's renamed
+ * parameter), with `?.` or whitespace on either side of a step, the optional
+ * call `LEAF?.(…)`, and a comment between steps; it reads more besides (a local
+ * bound to such a local, a spelling inside a string). Its parity pin in
  * `@objectstack/cli` judges each of those spellings through this rule twice,
  * ungranted (a finding) and lowered (none). So a fresh build of an inline
  * handler draws no finding here, and a lowered body this rule refuses is one

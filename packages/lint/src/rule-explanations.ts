@@ -1515,7 +1515,8 @@ const ACTION_BODY_WRITE_CAPABILITY_UNDECLARED_EXPLANATION: RuleExplanation = {
     'The rule reads the body\'s source with comments, strings and template literals blanked, and finds ' +
       'a write leaf called through `ctx.api` (with `?.` allowed), through a local bound once to `ctx.api` ' +
       '(`const api = ctx.api`, or `api` destructured from `ctx`), or through a handle bound once to ' +
-      '`.object(…)` (`const repo = ctx.api.object(\'x\'); repo.update(…)`). It does not parse or run ' +
+      '`.object(…)` (`const repo = ctx.api.object(\'x\'); repo.update(…)`). Each of those is also read ' +
+      'off a local bound once to `ctx` itself (`const c = ctx; c.api.object(…)`). It does not parse or run ' +
       'the body: the runtime save door may load no parser. A write spelled another way is not found, ' +
       'which leaves the author where the sandbox would.',
     'To fix it, add `\'api.write\'` to the action\'s `body.capabilities` (Studio\'s action inspector ' +
@@ -1540,7 +1541,8 @@ const BODY_GATES_READING =
   'The rule reads the body\'s source with comments, strings and template literals blanked, and finds a gated ' +
   'call on the `ctx` member itself (with `?.` allowed), on a local bound once to it (`const log = ctx.log`, or ' +
   '`log` destructured from `ctx`), or, for the `ctx.api.object(…)` leaves, on a handle bound once to ' +
-  '`.object(…)`. It does not parse or run the body: the runtime save door may load no parser. A call spelled ' +
+  '`.object(…)`; each of those also off a local bound once to `ctx` itself (`const c = ctx; c.log.info(…)`). ' +
+  'It does not parse or run the body: the runtime save door may load no parser. A call spelled ' +
   'another way is not found, which leaves the author where the sandbox would.';
 
 const ACTION_BODY_CAPABILITY_UNDECLARED_EXPLANATION: RuleExplanation = {
