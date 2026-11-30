@@ -20,6 +20,7 @@ import type {
 } from '@objectstack/spec/ai';
 import { KnowledgeService } from '../knowledge-service.js';
 import { KnowledgeServicePlugin } from '../knowledge-service-plugin.js';
+import { KnowledgeSourceLoader } from '../knowledge-source-loader.js';
 import { knowledgeIndexStatusActionHandler } from '../knowledge-build-actions.js';
 import {
   RETRIEVAL_UNSUPPORTED_CODE,
@@ -185,7 +186,7 @@ describe('a declared mode the adapter does not run — the four refusal points',
     expect((ok as { message?: string }).message ?? '').not.toContain('retrieval.mode');
   });
 
-  it('2 · registration refuses it only when its adapter already resolves', () => {
+  it('2 · registration in code refuses it only when its adapter already resolves; the loader takes it', () => {
     const { svc, vec } = bootLike();
     svc.registerAdapter('vec', vec);
     let refused: unknown;
@@ -197,8 +198,9 @@ describe('a declared mode the adapter does not run — the four refusal points',
     expect(refused).toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
     expect(String((refused as Error).message)).toContain("registerSource refused source 's1': its `retrieval.mode` is 'keyword'");
     expect(svc.getSource('s1')).toBeUndefined();
-    expect(() => svc.registerMetadataSource(source('s2', 'vec', 'hybrid'))).toThrow(/knowledge_source loader refused source 's2'/);
-    expect(svc.getSource('s2')).toBeUndefined();
+    // A published item meets no save and is not refused by the loader: 3 and 4 hold it.
+    svc.registerMetadataSource(source('s2', 'vec', 'hybrid'));
+    expect(svc.getSource('s2')).toBeDefined();
     // A store not registered yet is no verdict: the source is taken.
     svc.registerSource(source('s3', 'pgvector', 'keyword'));
     expect(svc.getSource('s3')).toBeDefined();
@@ -251,6 +253,46 @@ describe('a declared mode the adapter does not run — the four refusal points',
     expect(res.ok).toBe(true);
     expect(res.indexed).toBe(1);
     expect(vec.upsertSpy).toHaveBeenCalledOnce();
+  });
+
+  it('a published item (the loader, its store already started) is registered and indexed, named at error, refused on every search', async () => {
+    const { lines, logger } = logged();
+    const find = vi.fn(async (_o: string, query: { where?: unknown }) =>
+      query.where === undefined ? [{ id: 'r1', title: 'T1', notes: 'N1' }] : [],
+    );
+    const svc = new KnowledgeService({ logger, dataEngine: { find } as unknown as IDataEngine });
+    const vec = adapterOf('vec', { modes: ['vector'], default: 'vector' });
+    // The loader runs at kernel:ready and on metadata:reloaded, after every store's start().
+    svc.registerAdapter('vec', vec);
+    const loader = new KnowledgeSourceLoader({
+      service: svc,
+      logger,
+      readItems: async () => [source('pkg_bad', 'vec', 'keyword'), source('pkg_good', 'vec')],
+      namespaceOf: () => undefined,
+      buildOnReload: false,
+    });
+    const pass = await loader.reconcile('boot');
+    expect(pass.added.sort()).toEqual(['pkg_bad', 'pkg_good']);
+    expect(svc.getSource('pkg_bad')).toBeDefined();
+    expect(lines.filter(([level, m]) => level === 'warn' && m.includes('pkg_bad'))).toEqual([]);
+
+    // Still indexes: the mode is read by search alone.
+    expect(await svc.reindexSource('pkg_bad')).toMatchObject({ ok: true, indexed: 1 });
+    expect(vec.upsertSpy).toHaveBeenCalledOnce();
+
+    // 3 · the boot reading names it at error.
+    expect(svc.reportUnsupportedRetrieval()).toEqual(['pkg_bad']);
+    const errors = lines.filter(([level]) => level === 'error').map(([, m]) => m);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain("[knowledge] source 'pkg_bad' is not searched: its `retrieval.mode` is 'keyword'");
+
+    // 4 · every search lists it in `refused` and never runs it.
+    const both = await svc.searchWithRefusals('q', { executionContext: SYSTEM });
+    expect(both.hits.map((h) => h.sourceId)).toEqual(['pkg_good']);
+    expect(both.refused).toEqual([
+      expect.objectContaining({ sourceId: 'pkg_bad', code: RETRIEVAL_UNSUPPORTED_CODE, status: 503 }),
+    ]);
+    expect(vec.searchSpy.mock.calls.map(([, o]) => (o as { source: KnowledgeSource }).source.name)).toEqual(['pkg_good']);
   });
 
   it('a source on a store not mounted is named by the unmounted reading, not this one', () => {
