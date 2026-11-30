@@ -102,6 +102,9 @@ describe("a Studio cross-package address (studioAllLegSetupRedirect)", () => {
       '/studio/~all/metadata/flow?package=all',
       '/studio/crm/metadata',
       '/studio/~allx/metadata',
+      // objectstack#38150 — the Loose list of flows stays in Studio; so does a retired `~org`
+      // address, which is not this mapping's to move (`studioOrgScopeRetired.ts` redirects it).
+      '/studio/~all/metadata/flow?source=loose',
       '/studio/~org/metadata/flow?source=runtime',
     ]) {
       expect(studioAddressAfterSetupMove(address), address).toBe(address);

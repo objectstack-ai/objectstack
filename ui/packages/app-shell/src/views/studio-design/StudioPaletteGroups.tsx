@@ -28,7 +28,7 @@
  */
 
 import * as React from 'react';
-import { List, Building2, Share2, Activity, LayoutGrid, type LucideIcon } from 'lucide-react';
+import { List, Share2, Activity, LayoutGrid, type LucideIcon } from 'lucide-react';
 import { CommandGroup, CommandItem } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { matchesPaletteQuery } from '../../chrome/paletteMatch.js';
@@ -52,7 +52,6 @@ import {
 /** The icon each menu entry draws in the palette: a type's list, or the page it opens. */
 const ENTRY_ICONS: Record<StudioMenuEntry['kind'], LucideIcon> = {
   type: List,
-  orgFlows: Building2,
   owd: Share2,
   diagnostics: Activity,
   // objectstack#37360 — the menu's 全部类型 row; the palette lists only the menu's groups, so it draws none today.
@@ -115,7 +114,7 @@ function useStudioPaletteItems(
 }
 
 export interface StudioPaletteGroupsComponentProps extends StudioPaletteGroupsProps {
-  /** The `/studio/:segment` the palette is open on: a package id, `~org` or `~all`. */
+  /** The `/studio/:segment` the palette is open on: a package id or `~all`. */
   segment: string;
   /** The open package's name, as the header shows it; its `.custom` items are named "Customization of" it. */
   packageLabel?: string;

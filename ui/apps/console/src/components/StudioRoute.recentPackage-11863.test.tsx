@@ -193,9 +193,12 @@ describe('/studio/PKG/TAB records the package as a recent entry (objectui#11863)
     expect(recent()).toEqual(JSON.parse(before ?? '[]'));
   });
 
-  it("the package-less scope is not a package, and Studio's entry is not a visit: neither records anything", async () => {
+  // objectstack#38150 — the package-less scope is retired: its address redirects to the Loose
+  // list of flows on the cross-package leg, which is no package either and records nothing.
+  it("the retired package-less scope's address is not a package, and Studio's entry is not a visit: neither records anything", async () => {
     renderStudio('/studio/~org/automations');
     await screen.findByTestId('studio-pillar-builder');
+    expect(screen.getByTestId('pathname').textContent).toBe('/studio/~all/metadata/flow');
     cleanup();
 
     renderStudio('/studio');

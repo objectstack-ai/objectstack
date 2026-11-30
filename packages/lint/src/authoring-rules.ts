@@ -3400,8 +3400,11 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     commands: ALL,
     source: 'packages/lint/src/validate-action-body-capabilities.ts',
     surfaces: CLI_AND_RUNTIME,
-    runtimeTypes: ['action', 'object'],
-    run: (stack) => validateActionBodyCapabilities(stack),
+    // [#37815] `hook`: the same judgement over an L2 hook body, every token
+    // the sandbox gates (`hook-body-capability-undeclared`); no object write
+    // carries a hook.
+    runtimeTypes: ['action', 'object', 'hook'],
+    run: (stack, ctx) => validateActionBodyCapabilities(stack, ctx),
   },
   // The same compile check over an L2 hook body and an L2 job body, in the
   // wrapper the runtime runs both in (`(async (ctx) => { SOURCE })`, built from

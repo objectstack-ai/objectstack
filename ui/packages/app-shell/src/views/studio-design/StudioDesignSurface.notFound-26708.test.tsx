@@ -114,10 +114,10 @@ function SetupPackages() {
   return <div data-testid="setup-packages">{search}</div>;
 }
 
-/** Studio's package-less scope (`~org`), with the address it was opened at. */
-function OrgScope() {
+/** Studio's cross-package leg (`~all`), with the address it was opened at. */
+function CrossPackageLeg() {
   const { pathname, search } = useLocation();
-  return <div data-testid="org-scope">{`${pathname}${search}`}</div>;
+  return <div data-testid="cross-package-leg">{`${pathname}${search}`}</div>;
 }
 
 /** Holds the two capabilities Setup → Packages is shown under. */
@@ -139,7 +139,7 @@ function renderAt(
       <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path="/apps/setup/component/developer/packages" element={<SetupPackages />} />
-          <Route path="/studio/~org/metadata/*" element={<OrgScope />} />
+          <Route path="/studio/~all/metadata/*" element={<CrossPackageLeg />} />
           {/* objectstack#36904, objectstack#36903 — `/data` and `/automations` land on the area's object and flow lists. */}
           <Route path="/studio/:packageId/metadata/*" element={React.cloneElement(surface as React.ReactElement<{ area?: 'metadata' }>, { area: 'metadata' })} />
           <Route path="/studio/:packageId/:tab" element={<StudioPillarRedirect>{surface}</StudioPillarRedirect>} />
@@ -204,7 +204,9 @@ describe('Studio: a package id no package has renders "package not found" (objec
     expect(screen.queryByTestId('studio-menu-toggle')).toBeNull();
     expect(screen.queryByTestId('studio-mobile-strip')).toBeNull();
     expect(screen.queryByRole('button', { name: new RegExp(t('engine.studio.publish', 'en')) })).toBeNull();
-    expect(screen.queryByRole('button', { name: new RegExp(t('engine.studio.changes', 'en')) })).toBeNull();
+    // objectstack#38150 — the Changes row retired with the package-less scope; none is drawn here either.
+    expect(screen.queryByRole('button', { name: /^Changes/ })).toBeNull();
+    expect(screen.queryByTestId('studio-scope-changes')).toBeNull();
     expect(screen.queryByTitle(t('engine.studio.app.noneTitle', 'en'))).toBeNull();
     // The one list read the builder already makes — no second request.
     expect(packageListReads(fetchMock)).toBe(1);
@@ -218,14 +220,16 @@ describe('Studio: a package id no package has renders "package not found" (objec
     expect(await screen.findByTestId('setup-packages')).toHaveTextContent('?face=admin');
   });
 
-  // objectstack#37565 — the cross-package directory moved to Setup; the way out is the package-less scope, for now.
-  it('for a principal who may enter Studio but not Setup → Packages, it opens the package-less scope, never Setup (objectstack#36908)', async () => {
+  // objectstack#37565 — the cross-package directory moved to Setup. objectstack#38150 — the
+  // package-less scope the way out opened next is retired: it opens the Loose list of flows,
+  // where that scope's addresses land.
+  it('for a principal who may enter Studio but not Setup → Packages, it opens the Loose list of flows, never Setup (objectstack#36908)', async () => {
     servePackages();
     renderAt(`/studio/${PHANTOM}/data`, <StudioDesignSurface />, STUDIO_ONLY);
     const notFound = await screen.findByTestId('studio-package-not-found');
     expect(within(notFound).queryByRole('button', { name: t('engine.studio.notFound.packageList', 'en') })).toBeNull();
     within(notFound).getByRole('button', { name: t('engine.studio.notFound.allMetadata', 'en') }).click();
-    expect(await screen.findByTestId('org-scope')).toHaveTextContent('/studio/~org/metadata/flow?source=runtime');
+    expect((await screen.findByTestId('cross-package-leg')).textContent).toBe('/studio/~all/metadata/flow?source=loose');
     expect(screen.queryByTestId('setup-packages')).toBeNull();
   });
 
@@ -235,13 +239,17 @@ describe('Studio: a package id no package has renders "package not found" (objec
     await listAnswered(fetchMock);
     expect(screen.queryByTestId('studio-package-not-found')).toBeNull();
     // objectstack#36899 — the left menu drawn. objectstack#37201 — the 常用 groups of the served
-    // types (object, flow, permission), and the 「高级」 fold holding the four entries that are not a type.
+    // types (object, flow, permission), and the 「高级」 fold holding the entries that are not a type.
+    // objectstack#38150 — two of them now, diagnostics and the sharing overview: the organization's
+    // flows retired with the package-less scope, and the fold's 自动化 Automation group with it.
     for (const group of ['data', 'automation', 'security']) {
       expect(within(menu()).getByTestId(`studio-menu-group-${group}`)).toBeInTheDocument();
     }
-    for (const group of ['automation', 'system', 'security']) {
+    for (const group of ['system', 'security']) {
       expect(within(menu()).getByTestId(`studio-menu-advanced-group-${group}`)).toBeInTheDocument();
     }
+    expect(within(menu()).queryByTestId('studio-menu-advanced-group-automation')).toBeNull();
+    expect(within(menu()).queryByTestId('studio-menu-entry-orgFlows')).toBeNull();
   });
 
   it('CONTROL — a kernel package the Studio landing hides is installed, never "not found"', async () => {

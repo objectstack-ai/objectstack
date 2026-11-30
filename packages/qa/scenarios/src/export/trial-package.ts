@@ -23,7 +23,9 @@
  *    unmanaged install's seed copy read.
  *  - `objectstack.config.ts` reads that file into its `data:`
  *    ({@link withSampleData}): one import line and one property, spliced
- *    into the default-exported `defineStack({ … })` literal, every other byte
+ *    into the default-exported `defineStack({ … })` literal, or, when that
+ *    literal already lists its own `data: [ … ]` (the `blank` scaffold's
+ *    sample rows), one spread item appended to that list; every other byte
  *    as the AI wrote it.
  *
  * A user-handle field (`run.userHandleFields`, `account.owner` = `u_sam`) is
@@ -177,10 +179,18 @@ export async function trialPackageSource(
  * import, and `data: BINDING,` as the first property of the object literal the
  * default export hands `defineStack`. Every other byte is kept.
  *
+ * A literal that already declares `data:` as a list written in place keeps
+ * it, and the card's rows are spread in after its last item: the `blank`
+ * scaffold's `data: [articles]` becomes `data: [articles, ...BINDING]`, so the
+ * package arrives with the scaffold's rows the build kept and the card's seed
+ * rows, both loaded by the same install.
+ *
  * Refused, each with its reason, when the edit cannot be proved safe: the
  * default export is not `defineStack({ … })` with an object literal; that
- * literal already declares `data` or spreads another value (which may carry
- * one); or the binding name is already used in the file.
+ * literal spreads another value (which may carry a `data:`), declares `data`
+ * more than once, or declares it as anything but an array literal (a
+ * shorthand `data`, a binding, a call), whose items cannot be read as
+ * written; or the binding name is already used in the file.
  */
 export function withSampleData(ts: Ts, source: string): string {
   const file = parseConfig(ts, source);
@@ -190,9 +200,18 @@ export function withSampleData(ts: Ts, source: string): string {
       'objectstack.config.ts does not default-export `defineStack({ … })` with an object literal, so the sample data cannot be added to its `data:`',
     );
   }
+  const declared: import('typescript').ObjectLiteralElementLike[] = [];
   for (const p of literal.properties) {
     if (ts.isSpreadAssignment(p)) throw new TrialPackageRefusal('objectstack.config.ts spreads a value into `defineStack({ … })`, which may declare `data:` already, so the sample data is not added');
-    if (propertyName(ts, p) === 'data') throw new TrialPackageRefusal('objectstack.config.ts already declares `data:`, so the card\'s seed rows are not added as the sample data');
+    if (propertyName(ts, p) === 'data') declared.push(p);
+  }
+  if (declared.length > 1) throw new TrialPackageRefusal('objectstack.config.ts declares `data:` more than once in `defineStack({ … })`, so the card\'s seed rows are not added as the sample data');
+  const existing = declared[0];
+  const list = existing && ts.isPropertyAssignment(existing) && ts.isArrayLiteralExpression(existing.initializer) ? existing.initializer : undefined;
+  if (existing && !list) {
+    throw new TrialPackageRefusal(
+      'objectstack.config.ts already declares `data:` as something other than a list written in place (`data: [ … ]`), so its items cannot be read and the card\'s seed rows are not added as the sample data',
+    );
   }
   let used = false;
   const visit = (n: import('typescript').Node): void => {
@@ -205,8 +224,13 @@ export function withSampleData(ts: Ts, source: string): string {
   const imports = file.statements.filter(ts.isImportDeclaration);
   const importLine = `import ${SAMPLE_DATA_BINDING} from '${SAMPLE_DATA_SPECIFIER}';`;
   const brace = literal.getStart(file) + 1;
+  const last = list?.elements[list.elements.length - 1];
   const edits: Array<{ at: number; text: string }> = [
-    { at: brace, text: `\n  // The card's seed rows, the sample data an install loads (added by the gallery export).\n  data: ${SAMPLE_DATA_BINDING},` },
+    !list
+      ? { at: brace, text: `\n  // The card's seed rows, the sample data an install loads (added by the gallery export).\n  data: ${SAMPLE_DATA_BINDING},` }
+      : last
+        ? { at: last.getEnd(), text: `, ...${SAMPLE_DATA_BINDING}` }
+        : { at: list.getStart(file) + 1, text: `...${SAMPLE_DATA_BINDING}` },
     imports.length > 0 ? { at: imports[imports.length - 1]!.getEnd(), text: `\n${importLine}` } : { at: 0, text: `${importLine}\n` },
   ];
   let out = source;

@@ -3162,7 +3162,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.desktopHint': '应用搭建专为桌面屏幕设计。',
   'engine.studio.notFound.package': '未找到包。本部署没有安装 ID 为“{id}”的包，因此无处可构建。',
   'engine.studio.notFound.packageList': '打开软件包列表',
-  'engine.studio.notFound.allMetadata': '打开「组织流程」',
+  'engine.studio.notFound.allMetadata': '打开散落的流程',
   'engine.studio.notFound.pillar': '页面不存在。应用搭建没有“{pillar}”这一栏，请在上方选择数据、自动化、界面、权限或全部元数据。',
   // objectui#12725 — Studio 右栏（属性面板）。
   'engine.studio.slot.label': '右栏',
@@ -3185,7 +3185,6 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.menu.expand': '展开菜单',
   'engine.studio.menu.collapse': '收起菜单',
   'engine.studio.menu.itemCount': '{count} 项',
-  'engine.studio.menu.orgFlows': '组织级流程',
   'engine.studio.menu.owd': '默认共享',
   'engine.studio.menu.diagnostics': '诊断',
   'engine.studio.menu.environment': '岗位与权限',
@@ -3238,8 +3237,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.interfacesRetired.sentence': '界面的修改已经搬到应用里',
   'engine.studio.interfacesRetired.backToApp': '回到应用',
   'engine.studio.interfacesRetired.dismiss': '关闭',
-  // Header · package-level publish + app bridge
-  'engine.studio.changes': '变更',
+  // Header · app bridge
   'engine.studio.backToApp': '返回应用',
   'engine.studio.backToAppTitle': '离开应用搭建，回到 {app}',
   'engine.studio.backToAppTitleNoApp': '离开应用搭建，回到你的应用',
@@ -3251,7 +3249,6 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.pkg.search': '搜索软件包',
   'engine.studio.pkg.noMatches': '没有匹配的软件包',
   'engine.studio.pkg.newPackage': '新建软件包',
-  'engine.studio.pkg.orgScope': '组织元数据',
   // objectstack#37139 — 应用名或包名右侧的「⋯」软件包菜单。
   'engine.studio.packageMenu.trigger': '软件包操作',
   'engine.studio.packageMenu.editInfo': '编辑软件包信息',
@@ -3327,11 +3324,6 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.landing.dupDefaultName': '{name} 副本',
   'engine.studio.landing.dupNamePlaceholder': '副本名称',
   'engine.studio.landing.dupIdPlaceholder': '副本包 ID',
-  // objectui#11553 — the package-less scope: the organization's own flows.
-  'engine.studio.org.name': '组织流程',
-  'engine.studio.org.hint': '不属于任何软件包的流程',
-  'engine.studio.org.description': '本组织自有、不属于任何软件包的流程,例如软件包流程的克隆副本。可直接编辑。',
-  'engine.studio.org.none': '没有不属于软件包的流程。要修改软件包中的流程，请打开它所在的软件包，使用“新建类似”。',
   // objectstack#36748 — the package dialog's new-app step, run by 「同时创建应用」 (objectstack#37134).
   'engine.studio.newApp.nameTaken': '应用「{label}」已经在用标识「{name}」。请在“高级”中换一个命名空间。',
   'engine.studio.newApp.appFailed': '「{name}」已创建，但应用没能上线：{reason}。可以在软件包菜单里打开「应用」，点「新建」重试。',
@@ -3347,8 +3339,6 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.area.formEditor.usedByOther': '发布后，这里的修改会影响基于此数据集的 {count} 项：',
   'engine.studio.area.formEditor.usedByNone': '目前没有仪表盘、报表或其他内容使用此数据集。',
   'engine.studio.area.formEditor.usedByError': '无法读取哪些仪表盘和报表在使用此数据集，因此不知道这里的修改会影响什么。',
-  'engine.studio.publishedAllFlows': '已发布 {count} 个流程',
-  'engine.studio.publishedAllFlowsOne': '已发布流程「{label}」',
   'engine.studio.designer.search': '搜索…',
   'engine.studio.designer.select': '请选择…',
   'engine.studio.designer.pickDate': '选择日期…',

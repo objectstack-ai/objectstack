@@ -143,7 +143,14 @@ import { useListDraftMarks } from './listDraftMarks.js';
 import { ListChangedCell } from './ListChangedCell.js';
 import { StudioListHeader } from './StudioListHeader.js';
 import { STUDIO_MENU_TYPE_ICONS } from '../studio-design/StudioMenu.js';
-import { STUDIO_SOURCE_KEY, studioListSource, studioSourceKind, type StudioSourceKind } from './studioListSource.js';
+import {
+  STUDIO_SOURCE_KEY,
+  isWritablePackageItem,
+  studioListSource,
+  studioSourceKind,
+  useWritablePackageIds,
+  type StudioSourceKind,
+} from './studioListSource.js';
 
 /**
  * objectui#12982 — the Clone dialog of a declaration-only catalog
@@ -322,6 +329,9 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   // override, "added" for the rest), filterable to those alone. A pending or
   // failed read draws no mark; Setup (no host) reads nothing.
   const customizations = usePackageCustomizations(host?.packageId ?? null);
+  // objectstack#38150 — the packages the author can write, which the Studio
+  // list's Source reads (`studioListSource.ts`). Setup's list asks nothing.
+  const writablePackages = useWritablePackageIds(studioList);
   const pairId = React.useMemo(() => {
     if (!host?.packageId) return null;
     const pair = customizationPackageId(host.packageId);
@@ -786,12 +796,14 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
     customizations.status === 'read' && (markedCount > 0 || customizationTotal(customizations.read) > 0);
   const filteringCustomized = onlyCustomized && showCustomizedFilter;
   // objectstack#37918 — what the Studio list's Source says of a row
-  // (`studioListSource.ts`): its mark first, then its provenance. Its source
+  // (`studioListSource.ts`): its mark first, then whether its package is one
+  // the author can write (objectstack#38150), then its provenance. Its source
   // filter's "modified and new" and "system-shipped" are this, so "only
   // customizations" is folded into it there and not offered beside it.
   const studioKindOf = React.useCallback(
-    (row: ItemRow): StudioSourceKind => studioSourceKind(row.source, markOf(row)),
-    [markOf],
+    (row: ItemRow): StudioSourceKind =>
+      studioSourceKind(row.source, markOf(row), isWritablePackageItem(row.item, writablePackages)),
+    [markOf, writablePackages],
   );
   const sourceOf = React.useCallback(
     (row: ItemRow): 'artifact' | 'runtime' => (studioList ? studioListSource(studioKindOf(row)) : row.source),
@@ -841,10 +853,8 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
       <X className="h-3 w-3" aria-hidden="true" />
     </Button>
   ) : null;
-  // objectstack#36903 — a host that says what its empty list means (the
-  // package-less scope, whose list is its source filter's narrowing of the
-  // environment's rows) reads an unsearched, empty list as empty, not as a
-  // search with no match.
+  // objectstack#36903 — a host that says what its empty list means reads an
+  // unsearched, empty list as empty, not as a search with no match.
   const hintedEmpty = !!host?.emptyListHint && !query.trim() && filtered.length === 0;
   // The list context every row link carries to its detail (decision 10).
   const listContext = listContextQuery(listState);
@@ -1263,6 +1273,11 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
         baseName: customizations.baseName ?? '',
         pair: customizations.index.pairId,
       });
+    }
+    // objectstack#38150 — a row its writable package makes "new" was authored
+    // here: its badge is not explained as shipped by a code package.
+    if (row.source === 'artifact' && isWritablePackageItem(row.item, writablePackages)) {
+      return `${t('engine.list.source.runtimeDesc', locale)} (${String(row.item._packageId)})`;
     }
     return provenanceDesc(row);
   };

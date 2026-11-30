@@ -47,7 +47,8 @@ import {
 import { STUDIO_CHANGES_PARAM, STUDIO_CHANGES_REVIEW } from './studioChangesLink.js';
 import { STUDIO_NEW_PACKAGE_VALUE, STUDIO_NEW_PARAM } from './studioNewPackage.js';
 import { retiredInterfacesTarget } from './studioInterfacesRetired.js';
-import { studioOrgScopePath } from './studioScope.js';
+import { packageLessItemPath } from './studioScope.js';
+import { retiredOrgScopeTarget } from './studioOrgScopeRetired.js';
 import { studioMetadataItemPath } from './metadataArea.js';
 import { accessPillarRedirect } from './accessPillarRedirect.js';
 import { studioPillarRedirect } from './studioPillarRedirectModel.js';
@@ -125,9 +126,10 @@ describe("today's addresses, byte for byte", () => {
   });
 
   it('the repointed module builders keep their addresses', () => {
-    // objectstack#36903 — the package-less scope's flows, on its leg of the area.
-    expect(studioOrgScopePath()).toBe('/studio/~org/metadata/flow?source=runtime');
-    expect(studioOrgScopePath({ type: 'flow', name: 'a:b' })).toBe('/studio/~org/metadata/flow/a%3Ab?source=runtime');
+    // objectstack#38150 — the retired package-less scope's addresses land on the Loose list of
+    // flows; an item of no package opens on the cross-package leg.
+    expect(retiredOrgScopeTarget()).toBe('/studio/~all/metadata/flow?source=loose');
+    expect(packageLessItemPath({ type: 'flow', name: 'a:b' })).toBe('/studio/~all/metadata/flow/a%3Ab');
     expect(studioMetadataItemPath('crm', { type: 'object', name: 'account' })).toBe('/studio/crm/metadata/object/account');
   });
 });
@@ -238,7 +240,7 @@ describe('the mapping table agrees with the code (objectstack#36895)', () => {
     const ids = STUDIO_ADDRESS_FAMILIES.map((f) => f.id);
     expect(new Set(ids).size).toBe(ids.length);
     const builders = new Set([
-      'studioLandingPath', 'studioPackagePath', 'studioPillarPath', 'studioOrgScopePath',
+      'studioLandingPath', 'studioPackagePath', 'studioPillarPath', 'retiredOrgScopeTarget',
       'studioMetadataAreaRoot', 'studioMetadataTypePath', 'studioMetadataItemAddress', 'studioChangesReviewPath',
       'studioItemReviewPath', 'retiredInterfacesTarget', 'studioOwdOverviewPath', 'studioPackageOverviewPath',
     ]);

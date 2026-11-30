@@ -617,8 +617,8 @@ export {
 // `/studio` routes mounts it as their index.
 export { StudioEntryRedirect } from './views/studio-design/StudioEntryRedirect.js';
 // objectstack#36909 — a retired pillar address (`/studio/<package>`,
-// `/studio/<package>/data`, `/automations`, `/access`, `/interfaces`,
-// `/studio/~org/...`) lands on the page that replaced it in one redirect. A
+// `/studio/<package>/data`, `/automations`, `/access`, `/interfaces`, and
+// every `/studio/~org/...`) lands on the page that replaced it in one redirect. A
 // host that declares the `/studio` routes mounts it on `:packageId` and
 // `:packageId/:tab`, with the builder as its children.
 export { StudioPillarRedirect } from './views/studio-design/StudioPillarRedirect.js';
@@ -629,15 +629,16 @@ export {
   StudioEntryPermissionsProvider,
   useStudioEntryPermissions,
 } from './views/studio-design/studioEntryPermissions.js';
-// The one Studio scope that is not a package (objectui#11553): the
-// organization's own package-less flows, listed at
-// `/studio/~org/metadata/flow?source=runtime` (objectstack#36903; the old
-// `/studio/~org/automations` redirects there). A host that declares the
-// `/studio` routes reads the reserved segment from here.
+// objectstack#38150 — Studio's package-less scope (`/studio/~org/...`) is
+// retired: every address of it lands on the Loose list of flows on the
+// cross-package leg, `/studio/~all/metadata/flow?source=loose`. The surface
+// and `StudioPillarRedirect` redirect the addresses they mount on; a host
+// that declares the `/studio` routes reads the reserved segment and the
+// target from here, to answer those addresses on a route of its own.
 export {
-  STUDIO_ORG_SCOPE_SEGMENT,
-  studioOrgScopePath,
-} from './views/studio-design/studioScope.js';
+  RETIRED_ORG_SCOPE_SEGMENT,
+  retiredOrgScopeTarget,
+} from './views/studio-design/studioOrgScopeRetired.js';
 // Studio's "All metadata" area (objectstack ADR-0146 D1): per package, at
 // `/studio/<package>/metadata/*`, and across packages at the
 // reserved `/studio/~all/metadata/*`. A host that declares the `/studio` routes
