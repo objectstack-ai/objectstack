@@ -125,6 +125,19 @@ describe('knowledge-turso retrieval modes', () => {
     expect(rankings(sql, at)).toHaveLength(0);
   });
 
+  it('a mode it does not list is refused before anything is read or embedded', async () => {
+    const { s, adapter, embedder, sql } = await seeded();
+    const from = sql.length;
+    const calls = embedder.calls;
+    const refused = await adapter
+      .search('granite w3x', { source: s, topK: 5, retrieval: { mode: 'rerank' as never }, index: FP })
+      .catch((e: unknown) => e);
+    expect(refused).toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
+    expect(String((refused as Error).message)).toContain("does not run the retrieval mode 'rerank'");
+    expect(embedder.calls).toBe(calls);
+    expect(rankings(sql, from)).toEqual([]);
+  });
+
   it('keyword never reads the approximate index of a generation that has one', async () => {
     const { s, adapter, sql } = await seeded({ vectorIndexThreshold: 40 });
     const from = sql.length;
