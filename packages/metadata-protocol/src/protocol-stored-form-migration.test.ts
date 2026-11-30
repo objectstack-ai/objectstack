@@ -16,6 +16,7 @@ import { storedViewRowHoldings, type StoredFormPlace } from './protocol-form-rea
 import {
     INTERNAL_AHEAD_OF_LINKED_ROW,
     planStoredForms,
+    storedFormPairFix,
     type PairFixReading,
     type ShippedForm,
     type StoredFormAddressPlan,
@@ -1117,4 +1118,22 @@ describe('[ADR-0159 D7-d] the fold\'s "closed today" reading, and the pair\'s ow
         expect(declared.forms).toEqual([expect.objectContaining({ outcome: 'hold', cause: 'app_author', refusal: 'no version' })]);
         expect(declared.precheck.canSwitch).toBe(false);
     });
+});
+
+describe('[ADR-0159 D7-c] N5: where no pair id can be derived, the refusal is the planner\'s own sentence, with no raw reason code', () => {
+    const engineOf = (packages: Array<{ id: string; type?: string; dependencies?: Record<string, string> }>) => ({
+        registry: { getAllPackages: () => packages.map((m) => ({ manifest: { version: '1.0.0', ...m } })), getPackage: () => undefined },
+    });
+    for (const [base, words] of [
+        ['com.example.forms.custom', 'is itself a paired customization package'],
+        ['Not A Package Id', 'is not a valid package id'],
+    ] as const) {
+        it(`base '${base}': the sentence names why, in words`, () => {
+            const fix = storedFormPairFix(engineOf([]) as never, base);
+            expect(fix.ok).toBe(false);
+            const refusal = (fix as Extract<PairFixReading, { ok: false }>).refusal;
+            expect(refusal).toContain(words);
+            expect(refusal).not.toMatch(/base_[a-z_]+/);
+        });
+    }
 });

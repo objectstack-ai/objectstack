@@ -117,7 +117,7 @@
  * input): no write, no registry mutation.
  */
 
-import { pairOf, pairsOf, type InstalledManifestLookup } from '@objectstack/metadata-core';
+import { pairOf, pairsOf, type InstalledManifestLookup, type PairOfRefusal } from '@objectstack/metadata-core';
 import { deriveViewContainerObject } from '@objectstack/spec';
 import {
     customizationBasePackageId,
@@ -1526,6 +1526,17 @@ function sharedSlugsOf(places: readonly StoredFormPlace[]): StoredFormCensus['sh
 export type StoredFormCensusHost = FormReadHost & Pick<ProtocolHost, 'shippedArtifactsOf' | 'isWritablePackage' | 'findEnvironmentRows'>;
 
 /**
+ * [N5] Why no pair id can be derived from a base, in the planner's own words:
+ * one clause per reason `pairOf` gives, never the raw reason code.
+ */
+const PAIR_ID_REFUSAL_WORDS: Readonly<Record<PairOfRefusal, string>> = {
+    no_single_app: 'declares several Apps and its namespace picks none',
+    base_id_missing: 'has no package id',
+    base_is_customization_package: 'is itself a paired customization package, and a pair has no pair of its own',
+    base_id_invalid: 'is not a valid package id, and the pair\'s id is derived from it',
+};
+
+/**
  * [ADR-0159 D7-c] Whether `base`'s pair can be ensured for the move, read
  * from the ensure door's own judgement (`customizationPairEnsureRefusal`, its
  * kernel verdict included) and the base's recorded version (`basedOn`); a
@@ -1538,9 +1549,7 @@ export function storedFormPairFix(engine: ProtocolHost['engine'], base: string):
         return {
             ok: false,
             cause: 'app_author',
-            refusal: pairId.reason === 'no_single_app'
-                ? `Package '${base}' declares several Apps and its namespace picks none, so it has no paired customization package (ADR-0146 D3).`
-                : `Package '${base}' has no paired customization package: ${pairId.reason} (ADR-0146 D3).`,
+            refusal: `Package '${base}' ${PAIR_ID_REFUSAL_WORDS[pairId.reason]}, so it has no paired customization package (ADR-0146 D3).`,
         };
     }
     const pair = pairId.value;
