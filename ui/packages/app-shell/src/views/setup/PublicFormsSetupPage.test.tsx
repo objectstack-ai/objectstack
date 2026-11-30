@@ -273,8 +273,9 @@ describe('PublicFormsSetupPage', () => {
       warn.mockRestore();
     });
 
-    it('two forms shown under one name are told apart by the holder\'s item name', async () => {
-      fake.items = [form(false), holder({ label: 'Contact us', title: 'Contact us' })];
+    it('two forms shown under one name are told apart by the holder\'s package name, never an item name or package id', async () => {
+      fake.items = [form(false), holder({ label: 'Contact us', title: 'Contact us', _packageId: 'support' })];
+      fake.packages.set('support', { id: 'support', name: 'Support desk', writable: true, manifest: { id: 'support', name: 'Support desk' } } as never);
       fake.layered = () => ({ code: form(false), effective: form(false) });
       fake.packages.set('crm', { writable: true, manifest: { id: 'crm' } });
       fake.save = async () => {
@@ -284,7 +285,9 @@ describe('PublicFormsSetupPage', () => {
       render(<PublicFormsSetupPage />, { wrapper: host(ADMIN) });
       fireEvent.click(await screen.findByTestId('public-form-switch-web_to_lead'));
       await waitFor(() => expect(fake.toast.error).toHaveBeenCalledTimes(1));
-      expect(said()).toContain('«publicFormsSetup.refusalAddressTaken» {\\"holder\\":\\"Contact us (crm_lead.newsletter)\\"}');
+      expect(said()).toContain('«publicFormsSetup.refusalAddressTaken» {\\"holder\\":\\"Contact us (Support desk)\\"}');
+      expect(said()).not.toContain('crm_lead.newsletter');
+      expect(said()).not.toContain('(support)');
       warn.mockRestore();
     });
 

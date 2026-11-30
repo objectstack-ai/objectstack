@@ -28,17 +28,12 @@
  * ## Both layers ask the same question here (objectui#4990)
  *
  * "The spec enforces point 1 at the authoring door" is only true of a door that
- * ASKS it. This repo ships one — the console's Public Forms dialog — and it
- * enforced exactly one of the seven refusal families (empty), writing the other
- * six into view metadata unexamined. So the parse below is exported as
- * {@link checkSubmitRedirectUrl} and called there at save time: one parse, two
- * callers, one spelling of a security rule. The author now reads the spec's
- * prescription at the moment they can still fix the value, and the submitter
- * never meets a destination the door let past.
- *
- * The door needs the verdict on the string alone — there is no record at
+ * ASKS it. The parse below is exported as {@link checkSubmitRedirectUrl} so
+ * that a door can ask it on the string alone — there is no record at
  * authoring time — which is why the shape check and the substitution are
- * separate exports rather than one function with an optional scope.
+ * separate exports rather than one function with an optional scope. Today no
+ * console door calls it: its only caller is {@link resolveSubmitRedirect},
+ * below, so the submitter never meets a destination the spec refuses.
  *
  * ## The shape verdict is the spec's, not a copy of it
  *
