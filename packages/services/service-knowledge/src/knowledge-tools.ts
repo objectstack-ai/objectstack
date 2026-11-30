@@ -170,14 +170,18 @@ export interface SearchKnowledgeHit {
 /**
  * A source that could not be searched for this call (ADR-0161 K7, rule 5):
  * its index needs a rebuild, or is being rebuilt, or its store refused for
- * another coded reason. Its passages are missing from `hits` — not absent
+ * another coded reason, or its adapter failed without a code (answered as
+ * `SERVICE_UNAVAILABLE`). Its passages are missing from `hits` — not absent
  * from the source.
  */
 export interface SearchKnowledgeRefusedSource {
   sourceId: string;
   /** The refusal's ADR-0112 code, e.g. `KNOWLEDGE_REBUILD_REQUIRED`. */
   code: string;
-  /** What the store said. */
+  /**
+   * What the store said; for an adapter that failed without a code, the
+   * platform's sentence naming the source, never the adapter's own text.
+   */
   message: string;
 }
 
