@@ -6948,10 +6948,11 @@ function refusePlacementsTheArrangementReplaces(
 const CUSTOM_ARRANGEMENT_WRITER =
   'Written only by the object extension of the paired `.custom` package of the App the object belongs to ' +
   '(ADR-0146 D10). An extension in a package that is not a `.custom` package is refused at publish, by ' +
-  '`os validate` / `os build` and at install, with the prescription to place what it brings with `place`, and ' +
-  'the registry merge skips it with a warning. A `.custom` package that is not this object\'s pair is not ' +
-  'refused at those doors: the registry merge does not apply what it writes here, alone or beside the pair, ' +
-  'and the boot log names it.';
+  '`os validate` / `os build` and at install, with the prescription to place what it brings with `place`. A ' +
+  '`.custom` package that is not this object\'s pair is refused at publish (and so at a package duplicate) and ' +
+  'at install, the refusal naming the object\'s pair; `os validate` / `os build` cannot read the installed ' +
+  'packages and judge it by suffix alone. What reaches the registry past these doors is not applied, alone or ' +
+  'beside the pair, and the boot log names it.';
 
 /** [#36366, ADR-0146 D10] The extension's `actionLayout` description. */
 function objectExtensionActionLayoutDescription(): string {
@@ -6961,7 +6962,8 @@ function objectExtensionActionLayoutDescription(): string {
     '(ADR-0146 D10). An extension in a package that is not a `.custom` package is refused at publish, by ' +
     '`os validate` / `os build` and at install, and the registry merge skips it with a warning; an action that ' +
     'package brings is placed by its own `locations` and `order`. A `.custom` package that is not this object\'s ' +
-    'pair is not applied. Each arm written replaces the arm the object serves for that scope, whole, after ' +
+    'pair is refused at publish (and so at a package duplicate) and at install, the refusal naming the pair, and ' +
+    'is not applied where it reaches the registry past them. Each arm written replaces the arm the object serves for that scope, whole, after ' +
     'every other layer; an arm not written stays as the object gives it, and removing the key, or uninstalling ' +
     'or disabling the package, restores it.'
   );
