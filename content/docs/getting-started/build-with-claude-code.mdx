@@ -132,12 +132,13 @@ export const Ticket = ObjectSchema.create({
   description: 'A customer support request.',
 
   fields: {
-    subject: Field.text({ label: 'Subject', required: true, searchable: true, maxLength: 200 }),
-    description: Field.textarea({ label: 'Description' }),
+    subject: Field.text({ label: 'Subject', required: true, searchable: true, maxLength: 200, group: 'ticket' }),
+    description: Field.textarea({ label: 'Description', group: 'ticket' }),
 
     priority: Field.select({
       label: 'Priority',
       required: true,
+      group: 'ticket',
       options: [
         { label: 'Low', value: 'low', default: true },
         { label: 'Normal', value: 'normal' },
@@ -149,6 +150,7 @@ export const Ticket = ObjectSchema.create({
     status: Field.select({
       label: 'Status',
       required: true,
+      group: 'ticket',
       options: [
         { label: 'Open', value: 'open', color: '#3B82F6', default: true },
         { label: 'Pending', value: 'pending', color: '#F59E0B' },
@@ -157,6 +159,11 @@ export const Ticket = ObjectSchema.create({
       ],
     }),
   },
+
+  // The create and edit forms lay a ticket out by these groups: one section,
+  // its fields in declaration order. No field is marked `showOnCreate: false`,
+  // so the create form asks for all four.
+  fieldGroups: [{ key: 'ticket', label: 'Ticket' }],
 
   sharingModel: 'private',      // org-wide default (OWD) — required by the security gate
   enable: { apiEnabled: true, searchable: true },
@@ -211,17 +218,6 @@ export const TicketViews = defineView({
       filter: [{ field: 'status', operator: 'equals', value: 'open' }],
       sort: [{ field: 'priority', order: 'desc' }],
     },
-  },
-  form: {
-    type: 'simple',
-    data,
-    sections: [
-      {
-        name: 'ticket',
-        label: 'Ticket',
-        fields: [{ field: 'subject' }, { field: 'description' }, { field: 'priority' }, { field: 'status' }],
-      },
-    ],
   },
 });
 ```
@@ -306,11 +302,16 @@ passes an unregistered one, the `os dev` boot log warns
 fails when clicked (the
 [two paths](/docs/ui/actions#give-it-server-behavior--two-paths) a handler takes).
 
-The view file also declares the create and edit **form**, and the form is where the
-long-text `description` is entered and shown. The list columns leave it out, so the
-form is the only metadata that names it. A field that no consumer names (a view, a form, a
-flow, a formula or an action, among the others the rule counts) gets an advisory
-`field-no-consumers` warning from `os validate`.
+The view file declares lists only: no file declares a create or edit **form**.
+Both forms lay a ticket out by the object's `fieldGroups`, so each field's
+`group: 'ticket'` puts it in the one **Ticket** section, in the order the
+fields are declared. No field is marked `showOnCreate: false`, so the create
+form asks for all four, the long-text `description` among them. The list
+columns leave `description` out, so its group is the only metadata that names
+it, and that placement counts as a consumer: a field that no consumer names (a
+view column, a field group, a flow, a formula or an action, among the others
+the rule counts) gets an advisory `field-no-consumers` warning from
+`os validate`, and the run below prints none for `description`.
 
 The agent also **exports each new file from its directory's barrel**: one line
 at the end of each of the three `index.ts` files, beside the lines the starter
