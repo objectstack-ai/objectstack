@@ -218,9 +218,10 @@ describe('[ADR-0162 item 8] the links a step carries are bounded (seat ruling 72
 
     it('a map of 1,600 items, stored and read back after a restart: the history row keeps every step the run logged', async () => {
         // [M5 of review record 7258563513] 1,600 run ids named whole are more
-        // than the row's 64 KB alone: the row then kept only a tail of the log,
-        // `end` here, and lost the `map` step with its links. Bounded, the row
-        // keeps the four steps it kept before steps named their child runs.
+        // than the row's 64 KB alone: halving the log from its head reached
+        // the `map` step, the last one logged, and the row stored no step at
+        // all. Bounded, the row keeps the three steps it kept before steps
+        // named their child runs (an `end` node logs no step).
         const table = rowTable();
         const engine = rig(new ObjectStoreSuspendedRunStore(table, createTestLogger()));
         engine.registerFlow('item', chain('item', [NOOP]) as any);
@@ -233,7 +234,7 @@ describe('[ADR-0162 item 8] the links a step carries are bounded (seat ruling 72
         const restarted = rig(new ObjectStoreSuspendedRunStore(table, createTestLogger()));
         const stored: any = await restarted.getRun(runId);
         expect(stored?.status).toBe('completed');
-        expect(stored.steps.map((s: any) => s.nodeId)).toEqual(['start', 'prepare', 'each', 'end']);
+        expect(stored.steps.map((s: any) => s.nodeId)).toEqual(['start', 'prepare', 'each']);
         const each = stored.steps[2];
         expect(each.childRunIds).toHaveLength(MAX_STEP_CHILD_RUN_IDS);
         expect(each.childRunIdsTruncated).toBe(true);
