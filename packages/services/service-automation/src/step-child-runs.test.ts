@@ -25,6 +25,7 @@ import type { AutomationContext } from '@objectstack/spec/contracts';
 import type { ExecutionStepLog } from '@objectstack/spec/automation';
 import type { RunRecord, StepLogEntry } from './engine.js';
 import { withLoaderSetFromPull } from './loader-set.test-support.js';
+import { assertEngineUpdateDispatch } from '@objectstack/metadata-core';
 
 function createTestLogger(): any {
     const l: any = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
@@ -172,7 +173,10 @@ function rowTable(): SuspendedRunStoreEngine & { rows: Map<string, any> } {
             return data;
         },
         async update(_object, data, options) {
-            const id = String(options?.where?.id ?? data.id);
+            // As strict as `ObjectQL.update`: the store updates its row by id.
+            const dispatch = assertEngineUpdateDispatch(data, options);
+            if (dispatch.kind !== 'by-id') throw new Error('rowTable: an update by id only');
+            const id = String(dispatch.id);
             rows.set(id, { ...(rows.get(id) ?? { id }), ...data });
             return rows.get(id);
         },
