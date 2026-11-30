@@ -7,7 +7,7 @@ feat(lint)!: a hook body's gated calls, and an action body's calls to every gate
 
 Clause-②: no (narrowing)
 Metadata-protocol: narrowed
-Skills-docs: follow-up owed — skills/objectstack-ui/rules/actions.md, skills/objectstack-data/references/data-hooks.md
+Skills-docs: follow-up #38655
 
 <!-- adr-0087: registered hook-and-action-bodies-calling-an-ungranted-gate-refused -->
 
