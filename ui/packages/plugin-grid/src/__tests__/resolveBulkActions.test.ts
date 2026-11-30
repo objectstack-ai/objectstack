@@ -7,7 +7,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { resolveBulkActions, resolvePromotedBulkParams, PROMOTED_BULK_BATCH_SIZE } from '../resolveBulkActions';
+import { resolveBulkActions, resolvePromotedBulkParams, selectionBarActions, PROMOTED_BULK_BATCH_SIZE } from '../resolveBulkActions';
 import type { BulkActionDef } from '@object-ui/types';
 
 const PUSH_DOWN = {
@@ -365,5 +365,52 @@ describe('resolveBulkActions', () => {
       expect(defs).toHaveLength(1);
       expect(defs[0].execution).toBe('aggregate');
     });
+  });
+});
+
+// objectstack#36496 — the object's actions placed at `selection` are the
+// selection bar's, on every grid of the object, in `actionLayout.selection`'s
+// order; an authored def still claims its name first.
+describe('selectionBarActions (objectstack#36496)', () => {
+  const at = (name: string, extra: Record<string, unknown> = {}) => ({ name, label: name, type: 'script', locations: ['selection'], ...extra });
+
+  it('takes only actions placed at `selection`, by `order` then as served, the first of a name', () => {
+    const { actions, pinned } = selectionBarActions(
+      [
+        at('b', { order: 2 }),
+        { name: 'rec', label: 'rec', type: 'script', locations: ['record'] },
+        at('a', { order: 1 }),
+        at('c'),
+        at('a', { label: 'shadow' }),
+      ],
+      undefined,
+    );
+    expect(actions.map((a) => a.name)).toEqual(['c', 'a', 'b']);
+    expect(pinned).toBeUndefined();
+  });
+
+  it('leads with the arm, `pinned` then `more`, and hands the pins on; a name it does not place draws nothing', () => {
+    const { actions, pinned } = selectionBarActions(
+      [at('a'), at('b'), at('c'), at('d')],
+      { pinned: ['c', 'ghost'], more: ['b'] },
+    );
+    expect(actions.map((a) => a.name)).toEqual(['c', 'b', 'a', 'd']);
+    expect(pinned).toEqual(['c', 'ghost']);
+  });
+
+  it('resolveBulkActions promotes them after authored defs and before a block\'s names', () => {
+    const selection = [at('push_down'), at('archive')];
+    const { defs } = resolveBulkActions({
+      selectionActions: selection,
+      bulkActions: ['block_only'],
+      bulkActionDefs: [AUTHORED],
+      objectActions: [...selection, { name: 'block_only', label: 'Block', type: 'script' }],
+    });
+    // `archive` is the authored def's name: the def keeps it, the action does not draw twice.
+    expect(defs.map((d) => [d.name, d.operation])).toEqual([
+      ['archive', 'update'],
+      ['push_down', 'custom'],
+      ['block_only', 'custom'],
+    ]);
   });
 });

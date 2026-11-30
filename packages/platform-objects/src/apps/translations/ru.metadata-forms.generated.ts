@@ -612,6 +612,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Запись",
         helpText: "Заголовок записи (страница записи, боковой просмотр, нижняя панель на телефоне), в виде {\"pinned\": [...], \"more\": [...]}: имена действий в заголовке записи или его меню «Ещё». Не более 3 закреплённых. os validate отклоняет имя, которое не является действием этого объекта или не размещено на странице записи; такое имя ничего не показывает."
       },
+      "actionLayout.selection": {
+        label: "Selection",
+        helpText: "The selection bar a grid shows once two or more rows are selected, on every grid view of this object, as {\"pinned\": [...], \"more\": [...]}: action names placed at selection. At most 3 pinned; [] pins none, so every action, Delete included, goes to the bar's More. A view's own bulk action defs lead the bar. os validate refuses a name that is no action of this object or is not placed at selection; such a name draws nothing."
+      },
       editMode: {
         label: "Режим редактирования",
         helpText: "Намерение по взаимодействию при редактировании записей этого объекта. Если отсутствует, отрисовщик выбирает своё значение по умолчанию. Намерение для всех отрисовщиков, а не оформление.",

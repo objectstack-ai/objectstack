@@ -301,7 +301,7 @@ const namedViewReadsIn = (slice: string): string[] =>
  * bucket ①.
  */
 const FENCE_NAMED_VIEW_READS = [
-  'addRecord', 'allowPrinting', 'appearance', 'aria', 'bulkActionDefs', 'bulkActions', 'columns',
+  'addRecord', 'allowPrinting', 'appearance', 'aria', 'bulkActionDefs', 'columns',
   'compactToolbar', 'conditionalFormatting', 'data', 'description', 'emptyState', 'exportOptions',
   'fieldOrder', 'grouping', 'hiddenFields', 'inlineEdit', 'label', 'navigation',
   'pagination', 'resizable', 'rowActions', 'rowColor', 'rowHeight', 'searchableFields', 'selection',
@@ -318,6 +318,13 @@ const PROTOCOL_RUNGS_READ_UPSTREAM = ['filter', 'sort', 'type'];
 
 describe('the fence reads the named view first for every protocol member it relays (objectui#10758)', () => {
   const protocol = Object.keys(SpecObjectListViewSchema.shape);
+  // A RETIRED protocol member (its slot is a `[REMOVED]` tombstone) cannot be
+  // carried by a named view — the protocol refuses it there — so its rung has no
+  // named view to read first. `bulkActions` (objectstack#36496) is the one the
+  // fence still relays, off the host node, for the objectui#5097 exemption.
+  const retired = protocol.filter((k) => ((SpecObjectListViewSchema.shape as Record<string, { description?: string }>)[k]?.description ?? '')
+    .startsWith('[REMOVED]'));
+  const liveProtocol = protocol.filter((k) => !retired.includes(k));
 
   it('the named-view reads inside the fence are exactly the pinned set — by name', () => {
     expect(namedViewReadsIn(regionSlice())).toEqual(FENCE_NAMED_VIEW_READS);
@@ -325,7 +332,9 @@ describe('the fence reads the named view first for every protocol member it rela
 
   it('every rung for a protocol member reads the named view, except the three read upstream', () => {
     const rungs = namedViewRungs();
-    const protocolRungs = Object.keys(rungs).filter((k) => protocol.includes(k)).sort();
+    expect(retired).toContain('bulkActions');
+    expect(rungs.bulkActions, 'the retired `bulkActions` rung reads the named view').toBe(false);
+    const protocolRungs = Object.keys(rungs).filter((k) => liveProtocol.includes(k)).sort();
     const skipping = protocolRungs.filter((k) => !rungs[k]);
     expect(
       skipping,

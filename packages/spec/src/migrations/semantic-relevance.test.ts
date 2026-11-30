@@ -65,6 +65,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:action-locations-page-parts-retired': ['actions', 'objects', 'pages'],
   '19:agent-model-provider-retired': ['agents'],
   '19:knowledge-source-publish-refuses-missing-references-and-gated-objects': ['knowledgeSources'],
+  '19:view-bulk-actions-declared-on-the-action': ['views', 'objects', 'pages'],
 };
 
 /** The keys the evaluation reads as carriers of other definitions, never as a family. */
@@ -87,12 +88,12 @@ describe('which entries carry a relevance question (ENUMERATION)', () => {
     expect(actual).toEqual(EXPECTED_RELEVANCE);
   });
 
-  it('is 30 entries: 5 of protocol 17, 22 of protocol 18 and 3 of protocol 19', () => {
+  it('is 31 entries: 5 of protocol 17, 22 of protocol 18 and 4 of protocol 19', () => {
     const keys = Object.keys(EXPECTED_RELEVANCE);
-    expect(keys).toHaveLength(30);
+    expect(keys).toHaveLength(31);
     expect(keys.filter((k) => k.startsWith('17:'))).toHaveLength(5);
     expect(keys.filter((k) => k.startsWith('18:'))).toHaveLength(22);
-    expect(keys.filter((k) => k.startsWith('19:'))).toHaveLength(3);
+    expect(keys.filter((k) => k.startsWith('19:'))).toHaveLength(4);
   });
 
   it('the table names only registered entries (anti-vacuity for the comparison above)', () => {

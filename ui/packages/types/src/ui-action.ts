@@ -87,9 +87,11 @@ const RECORD_SURFACES: readonly ActionLocation[] = ['record_page', 'record_row']
  * function; add a fifth caller rather than a fifth dialect.
  *
  * A locationless action is still reachable where placement comes from
- * somewhere other than `locations`: the selection bar driven by a view's
- * `bulkActions` / `bulkActionDefs` (naming it there IS the declaration), and
- * the `systemActions` chrome slot, which is placed by the host, not authored.
+ * somewhere other than `locations`: a view's own `bulkActionDefs` on the
+ * selection bar (naming it there IS the declaration), and the `systemActions`
+ * chrome slot, which is placed by the host, not authored. A list view's
+ * `bulkActions` is retired (objectstack#36496): an action reaches the
+ * selection bar of every grid of its object by declaring `selection`.
  *
  * `location: undefined` means the caller is not filtering by location at all
  * (e.g. an `action:bar` rendering an explicitly-supplied list) — every action

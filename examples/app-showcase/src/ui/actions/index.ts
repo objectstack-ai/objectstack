@@ -92,7 +92,8 @@ export const MarkDoneAction = defineAction({
   visible: 'has(record.done) && record.done != true',
   // No `record_section`: the Task Detail header already draws it, and its
   // quick-actions bar carries only what the header does not (one action row).
-  locations: ['record'],
+  // `selection`: the selection bar of every task grid (objectstack#36496).
+  locations: ['record', 'selection'],
   refreshAfter: true,
 });
 
@@ -197,8 +198,9 @@ export const RecalcEstimateAction = defineAction({
   // takes the standard page, which draws no `record_section` action — the
   // ⋯ overflow is where the action is found there. The authored header lists
   // its action ids and leaves this one out, so the full page still draws it
-  // once, in the bar.
-  locations: ['record_section', 'record_page'], component: 'action:menu',
+  // once, in the bar. `selection`: the selection bar of every task grid
+  // (objectstack#36496), one POST per selected record.
+  locations: ['record_section', 'record_page', 'selection'], component: 'action:menu',
   // The endpoint is record-scoped and rejects a body without an id. On a
   // record surface the page supplies it; invoked from a LIST ROW (see the
   // `legacy_row_actions` view) nothing else can, so name the body key the
@@ -212,7 +214,7 @@ export const RecalcEstimateAction = defineAction({
  * (objectui#3139). Since #17319 the ACTION declares the contract its body is
  * written for (`execution: 'aggregate'`, below) and the VIEW performs the
  * dispatch through a `bulkActionDefs` entry naming it with the same key and
- * value (see `task.view.ts` → `bulk_actions`); a bare-string wiring of it is
+ * value (see `task.view.ts` → `bulk_actions`); a `selection` placement of it is
  * now refused at authoring time instead of quietly recalculating one row. The
  * renderer then dispatches it ONCE for the whole selection, with every
  * selected id in `params._selectedIds` — the recalc endpoint's flow runs the
@@ -250,7 +252,7 @@ export const RecalcSelectionAction = defineAction({
   // #17319 — ONE dispatch for the whole selection, every id in
   // `params._selectedIds`. The view's `bulkActionDefs` entry still performs
   // the dispatch; this declares what the body was written to receive, so a
-  // bare-string `bulkActions` wiring of it is refused rather than silently
+  // `selection` placement of it is refused rather than silently
   // recalculating one row out of ten.
   execution: 'aggregate',
   // This toast shows only at the single-record placement below: the selection

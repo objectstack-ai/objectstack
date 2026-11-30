@@ -33,7 +33,7 @@
  *     ever renders inside a parent record, which is the scope `record_related`
  *     names (objectstack-ai/objectstack#20937, triage `5919625056`: row
  *     placement, inside a record only). Naming an action here does not bypass
- *     location filtering (only a list view's selection bar is placed by
+ *     location filtering (only a view's aggregate `bulkActionDefs` entry is placed by
  *     naming), so an id whose action declares none of the three is REFUSED
  *     rather than drawn somewhere or dropped.
  *   - ORDER is the author's, within each surface.

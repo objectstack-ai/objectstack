@@ -65,9 +65,11 @@ export const FieldZooViews = defineView({
       },
     ],
 
-    /**
-     * The selection-bar half of the matrix. Each name resolves against the
-     * object's declared actions and is promoted into a selection-bar button
+    /*
+     * The selection-bar half of the matrix: the ten gate actions are placed at
+     * `selection` (`predicate-matrix.action.ts`), so this view and every other
+     * grid of the object draw them once rows are ticked (objectstack#36496).
+     * Each is promoted into a selection-bar button
      * carrying that action's label, icon, `visible` AND `requiredPermissions` —
      * the last of which the bar used to drop on the floor (objectui#3492), so
      * an action hidden in the row kebab reappeared here the moment a row was
@@ -95,18 +97,6 @@ export const FieldZooViews = defineView({
      *   • `showcase_zoo_perm_empty` — always present; an empty declaration
      *     passes.
      */
-    bulkActions: [
-      'showcase_zoo_relation_gate',
-      'showcase_zoo_owner_gate',
-      'showcase_zoo_user_gate',
-      'showcase_zoo_visible_string',
-      'showcase_zoo_visible_tagged',
-      'showcase_zoo_visible_envelope',
-      'showcase_zoo_perm_held',
-      'showcase_zoo_perm_missing',
-      'showcase_zoo_perm_and',
-      'showcase_zoo_perm_empty',
-    ],
   },
 
   listViews: {
@@ -131,18 +121,6 @@ export const FieldZooViews = defineView({
         { field: 'f_boolean' },
         { field: 'f_rating' },
       ],
-      bulkActions: [
-        'showcase_zoo_relation_gate',
-        'showcase_zoo_owner_gate',
-        'showcase_zoo_user_gate',
-        'showcase_zoo_visible_string',
-        'showcase_zoo_visible_tagged',
-        'showcase_zoo_visible_envelope',
-        'showcase_zoo_perm_held',
-        'showcase_zoo_perm_missing',
-        'showcase_zoo_perm_and',
-        'showcase_zoo_perm_empty',
-      ],
     },
 
     /**
@@ -152,9 +130,9 @@ export const FieldZooViews = defineView({
      * specimens it acts on Full and reports Minimal as skipped, rather than
      * quietly including it.
      *
-     * #17319 — `showcase_zoo_visible_string` is wired BOTH ways in this file: as a
-     * bare string in the two `bulkActions` lists above (per-record) and here as an
-     * aggregate def. That is deliberate and it stays UNDECLARED: its body
+     * #17319 — `showcase_zoo_visible_string` is wired BOTH ways: placed at
+     * `selection` (per-record, on every grid of the object) and here as an
+     * aggregate def, which claims its name on this view's bar. That is deliberate and it stays UNDECLARED: its body
      * (`predicate-matrix.action.ts`) reads `ctx.recordId` AND `input._selectedIds`
      * and copes with either, which is the one honest reason to omit `action.execution`.
      * ⛔ Declaring either contract on it would make the OTHER wiring a lint error

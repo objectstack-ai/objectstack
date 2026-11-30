@@ -525,8 +525,10 @@ const NOT_RELAYED: Record<string, NotRelayed> = {
   rowHeight: { kind: 'not-inherited', reason: "Row density. Whether users may change density is the page's `userActions.rowHeight`; the starting density is not part of the spec's columns/filter/sort inheritance, and the page config has no density key." },
   selection: { kind: 'not-inherited', reason: "Row selection mode, which exists to feed bulk actions. Actions on this surface are the page's `buttons`, so there is no bulk affordance for a selection to drive." },
   rowActions: { kind: 'not-inherited', reason: "Per-row action names. Actions on this surface are the page config's `buttons`, object actions the page author chose (ADR-0047); the view's action set is the object page's." },
-  bulkActions: { kind: 'not-inherited', reason: "Selection-bar action names. Actions on this surface are the page config's `buttons`; the view's bulk actions are the object page's." },
-  bulkActionDefs: { kind: 'not-inherited', reason: "Selection-bar action definitions, the resolved twin of `bulkActions`. Not taken here for the same reason: the page's actions are its `buttons`." },
+  // `bulkActions` was answered here (`not-inherited`) until objectstack#36496:
+  // the spec retires it (an action placed at `selection` is drawn on every grid
+  // of its object) and `ListView` reads it no longer, so it left the population.
+  bulkActionDefs: { kind: 'not-inherited', reason: "Selection-bar action definitions. Actions on this surface are the page config's `buttons`; the view's bulk actions are the object page's." },
   sharing: { kind: 'not-inherited', reason: "The stored view record's own visibility, shown as a badge. The audience of THIS page is the page's; a badge describing the referenced view's sharing would mislabel it." },
 
   // ── Keys a stored view row cannot carry ─────────────────────────────────

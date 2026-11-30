@@ -245,15 +245,18 @@ describe('§3 the members hold the list view\'s own defs, and the measured vocab
     expect(grid().columns.unwrap()._zod.def).toBe(listView().columns._zod.def);
   });
 
-  it('object-grid selection, rowActions and bulkActions are the list view\'s own members — the same defs', () => {
+  it('object-grid selection and rowActions are the list view\'s own members — the same defs', () => {
     expect(grid().selection.unwrap()._zod.def).toBe(SelectionConfigSchema._zod.def);
     expect(grid().selection.unwrap()._zod.def).toBe(listView().selection.unwrap()._zod.def);
     expect(grid().rowActions.unwrap()._zod.def).toBe(listView().rowActions.unwrap()._zod.def);
-    expect(grid().bulkActions.unwrap()._zod.def).toBe(listView().bulkActions.unwrap()._zod.def);
   });
 
+  // [#36496] The list view's `bulkActions` is a tombstone since protocol 19;
+  // the block keeps its own action-name list, by value.
   it('object-grid batchActions holds bulkActions\'s def — one capability, one accept set', () => {
-    expect(grid().batchActions.unwrap()._zod.def).toBe(listView().bulkActions.unwrap()._zod.def);
+    expect(grid().batchActions.unwrap()._zod.def).toBe(grid().bulkActions.unwrap()._zod.def);
+    expect(grid().bulkActions.unwrap()._zod.def.type).toBe('array');
+    expect(listView().bulkActions.unwrap()._zod.def.type).toBe('never');
   });
 
   it('object-calendar calendar is the list view\'s own calendar member — CalendarConfigSchema', () => {
