@@ -18,6 +18,8 @@
  */
 
 export const jaJPGeneratedSourceHashes: Readonly<Record<string, string>> = {
+  "metadataForms.object.fields.pinOverview.helpText": "3d71012bb1870355",
+  "metadataForms.object.fields.pinOverview.label": "901b14e51cd49243",
   "objects.sys_email.fields.bcc_addresses.label": "8674899b7b6d5126",
   "objects.sys_email.fields.cc_addresses.label": "02946d952cf15623",
   "objects.sys_email.fields.message_id.label": "14cd089a4062f4b1",

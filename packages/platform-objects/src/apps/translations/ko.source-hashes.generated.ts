@@ -92,6 +92,8 @@ export const koGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "metadataForms.knowledge_source.sections.records.label": "9e5814dbd123f1c1",
   "metadataForms.knowledge_source.sections.refresh.description": "79311cb3f9e55b89",
   "metadataForms.knowledge_source.sections.refresh.label": "1b63ae2e002930a6",
+  "metadataForms.object.fields.pinOverview.helpText": "3d71012bb1870355",
+  "metadataForms.object.fields.pinOverview.label": "901b14e51cd49243",
   "metadataForms.permission.fields.fields.helpText": "887a0bae04a950e2",
   "metadataForms.permission.fields.objects.helpText": "e2512cfb3b501aae",
   "metadataForms.permission.fields.tabPermissions.helpText": "8942e2aebe59897c",
