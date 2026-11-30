@@ -19,26 +19,27 @@ metadata:
 
 # Expressions (CEL) — ObjectStack Formula Protocol
 
-Every computed value and condition in metadata is **CEL** in one envelope,
-`{ dialect, source }` (`Expression`, `shared/expression.zod.ts`). Dialects: `cel`, `cron`,
-`template`; there is no `js` (a hook body is objectstack-data).
+Every expression in metadata is one envelope, `{ dialect, source }` (`Expression`,
+`shared/expression.zod.ts`); a computed value or a condition is **CEL**. Dialects: `cel`,
+`cron`, `template`; there is no `js`.
 
 ## First checks
 
-1. **Read first**: the object's declared fields (every `record.<field>` must be one, and whether
+1. **Version.** Where the installed `@objectstack/spec` version differs from this skill's
+   `compatibility` line, the installed contract is right.
+2. **Read first**: the object's declared fields (every `record.<field>` must be one, and whether
    it is nullable decides its guard) and the contract of the key that takes the expression
    ([references/_index.md](./references/_index.md)). Never recall a function: the list below
    is the advertised bare-callable set, and an unknown name fails `os build`.
-2. **Bare CEL under a tag**: `F` for a formula field's `expression`, `P` for a predicate,
+3. **Bare CEL under a tag**: `F` for a formula field's `expression`, `P` for a predicate,
    `cel` for a seed or default value. Never wrap a field reference in braces: `{…}` is a CEL
    map literal, a parse error. Structured-output JSON carries the envelope, never a bare
    string; a bare-string `defaultValue` is a literal. Salesforce spellings fail the build:
    `AND` / `OR` / `NOT` are `&&` / `||` / `!`, `=` / `<>` are `==` / `!=`, `ISBLANK(x)` is
    `isBlank(record.x)`, `OLD.x` / `NEW.x` are `previous.x` / `record.x`, a bare field is
    `record.field`.
-3. **Verify**: `os validate` and `os build` judge every expression in the stack (syntax, fields,
-   functions, the refusals below); the `validate_expression` agent tool judges one before it
-   is saved.
+4. **Verify**: `os validate` and `os build` judge every expression in the stack; the
+   `validate_expression` agent tool judges one before it is saved.
 
 <!-- os:check -->
 ```ts
@@ -72,10 +73,10 @@ metadata-form row), `current_user` (alias `user`), `os.user.id`, `os.org.id`, `o
 
 ## Traps
 
-1. **`has()` is not a null check.** A server-evaluated predicate (validation rule, `requiredWhen`,
-   `readonlyWhen`, option `visibleWhen`, hook `condition`, a record-triggered flow) reads a record
-   total over the declared fields: an empty one is `null`, `has(record.f)` is always true, and
-   the guard is `!= null` or `!isBlank()`:
+1. **`has()` is not a null check.** A server-evaluated predicate (validation, `requiredWhen`,
+   `readonlyWhen`, option `visibleWhen`, hook `condition`, a record-triggered flow) reads a
+   record total over the declared fields: an empty one is `null`, `has(record.f)` is always
+   true, and the guard is `!= null` or `!isBlank()`:
    `record.start_date != null && record.end_date != null && record.end_date < record.start_date`.
    The build refuses a validation, hook or record-triggered flow predicate with an ordering or
    arithmetic operator on a nullable field (no `required`, no default) and no such test in the
@@ -119,11 +120,11 @@ metadata-form row), `current_user` (alias `user`), `os.user.id`, `os.org.id`, `o
    read null.
 7. **A dynamic seed value is `` cel`…` ``, never a JavaScript date**: that is evaluated at
    build, so every customer gets the author's clock and two builds differ.
-8. **`template` and `cron` are not CEL.** A template is `{{ path }}` or
-   `{{ path | formatter[:arg] }}`: double braces only, no conditionals, a missing path renders
-   empty; the formatters are `TEMPLATE_FORMATTERS` (`@objectstack/formula`). `currency` takes
-   a literal code (`currency:EUR`); only an email template may read it from the send's data,
-   `{{ amount | currency:@currency_code }}`. Cron is 5 or 6 fields, or an alias like `@daily`.
+8. **A `template` is not CEL.** It is `{{ path }}` or `{{ path | formatter[:arg] }}`: double
+   braces only, no conditionals, a missing path renders empty; the formatters are
+   `TEMPLATE_FORMATTERS` (`@objectstack/formula`). `currency` takes a literal code
+   (`currency:EUR`); only an email template may read it from the send's data,
+   `{{ amount | currency:@currency_code }}`.
 
 ## Where to go
 
