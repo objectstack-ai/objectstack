@@ -3,6 +3,7 @@
 '@object-ui/plugin-detail': minor
 '@object-ui/app-shell': minor
 '@objectstack/platform-objects': minor
+'@objectstack/metadata-core': minor
 ---
 
 feat: an object can keep its record page from pinning the overview, with `pinOverview: false`
