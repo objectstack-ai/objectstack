@@ -264,28 +264,15 @@ function boundedClient(client: Client, ms: number): Client {
 }
 
 /**
- * `work`, or `SERVICE_UNAVAILABLE` when it has not settled within `ms`. A
- * statement that times out inside a transaction is followed by a rollback,
- * never a commit, so nothing it began lands; only a COMMIT that times out
- * (`commit`) may still land, and its refusal says so.
+ * `work`, or `TIMEOUT` (504) when it has not settled within `ms`. A statement
+ * that times out inside a transaction is followed by a rollback, never a
+ * commit, so nothing it began lands; only a COMMIT that times out (`commit`)
+ * may still land, and its refusal says so.
  */
 function withTimeout<T>(work: Promise<T>, ms: number, commit = false): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () =>
-        reject(
-          notReady(
-            'its database did not answer in time',
-            `A request to the libSQL database took longer than ${ms} ms (the store's \`requestTimeoutMs\`); check that ` +
-              'the database is reachable, or raise the bound.' +
-              (commit
-                ? ' It was the commit of a write: that write may still be applied. Writes are idempotent, so retry it.'
-                : ''),
-          ),
-        ),
-      ms,
-    );
+    timer = setTimeout(() => reject(timedOut(ms, commit)), ms);
   });
   // The stalled request settles on its own later; nothing waits for it.
   work.catch(() => undefined);
@@ -345,6 +332,10 @@ function withTimeout<T>(work: Promise<T>, ms: number, commit = false): Promise<T
  * the exact scan and the keyword leg rank, after the approximate index,
  * which ranks every passage of the table first — so that index is never used
  * over the passages of two organizations, and its candidates are over-fetched.
+ * Under a record scope or a metadata filter that `WHERE` is read once a
+ * statement, into the set of the passages in scope (`scope`), and each leg
+ * and the keyword statistics read those passages from it by their key, so a
+ * metadata term's JSON is read once a statement, never once a leg.
  *
  * The keyword index of a passage table is made with the table, and for a
  * table made before it existed, by the first search of that table, from the
@@ -760,10 +751,20 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
       );
     }
     const inScope = where.length === 0 ? 'TRUE' : where.join(' AND ');
+    // A record scope or a metadata filter is read once a statement, into the
+    // `scope` set, and every part of the statement reads the passages in
+    // scope from it by their key: the metadata terms read each row's JSON,
+    // which costs a pass over the table, and the legs and the keyword
+    // statistics would otherwise each pay that pass again over every row. The
+    // organization filter alone is no narrowing (a table holds one
+    // organization's passages, or few) and is read where it stands.
+    const narrowed = opts.scope !== undefined || Object.keys(opts.filter ?? {}).length > 0;
+    const rowsInScope = narrowed ? 'chunk_id IN (SELECT chunk_id FROM scope)' : inScope;
     args.push(topK);
     const limit = `?${args.length}`;
     const tableName = generationTable(opts.source.name, active.generation);
     const table = quoted(tableName);
+    const scopeCte = `scope AS MATERIALIZED (SELECT chunk_id FROM ${table} WHERE ${inScope})`;
     const vectorIndex = vectorIndexNames(tableName);
 
     const legs: string[] = [];
@@ -778,10 +779,10 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
       // The candidate count is bound for the approximate statement alone, after every other value.
       const candidates = `?${args.length + 1}`;
       const pool = approximate
-        ? `SELECT chunk_id, vector_distance_cos(embedding, vector32(?1)) AS distance FROM ${table} WHERE ${inScope}
+        ? `SELECT chunk_id, vector_distance_cos(embedding, vector32(?1)) AS distance FROM ${table} WHERE ${rowsInScope}
              AND chunk_id IN (SELECT chunk_id FROM ${quoted(vectorIndex.side)}
                ORDER BY vector_distance_cos(embedding, vector1bit(?1)) LIMIT ${candidates})`
-        : `SELECT chunk_id, vector_distance_cos(embedding, vector32(?1)) AS distance FROM ${table} WHERE ${inScope}`;
+        : `SELECT chunk_id, vector_distance_cos(embedding, vector32(?1)) AS distance FROM ${table} WHERE ${rowsInScope}`;
       const ranked = (from: string) => `vec AS (
         SELECT chunk_id, row_number() OVER (ORDER BY distance, chunk_id) AS pos FROM ${from}
          WHERE distance < 1 ORDER BY distance, chunk_id LIMIT ${limit})`;
@@ -807,10 +808,12 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
       // Passages of equal keyword score are ranked by cosine distance, so the
       // keyword leg never reorders by chunk id what the vector leg ranks.
       const distance = vectorLeg ? 'vector_distance_cos(embedding, vector32(?1))' : '0';
+      // The candidates are read once (MATERIALIZED): `stats` and `kw` both
+      // read them, and as a subquery each would match every term again.
       ctes.push(
-        `cand AS (SELECT chunk_id, ${distance} AS distance, ${matches.map((m, i) => `${m} AS h${i}`).join(', ')}
-           FROM ${table} WHERE ${inScope} AND (${matches.join(' OR ')}))`,
-        `stats AS (SELECT (SELECT count(*) FROM ${table} WHERE ${inScope}) AS n,
+        `cand AS MATERIALIZED (SELECT chunk_id, ${distance} AS distance, ${matches.map((m, i) => `${m} AS h${i}`).join(', ')}
+           FROM ${table} WHERE ${rowsInScope} AND (${matches.join(' OR ')}))`,
+        `stats AS (SELECT ${narrowed ? '(SELECT count(*) FROM scope)' : `(SELECT count(*) FROM ${table} WHERE ${inScope})`} AS n,
            ${matches.map((_, i) => `coalesce(sum(h${i}), 0) AS d${i}`).join(', ')} FROM cand)`,
         `kw AS (
           SELECT chunk_id, row_number() OVER (ORDER BY score DESC, distance, chunk_id) AS pos FROM (
@@ -821,7 +824,7 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
     }
     // `candidates`: the approximate statement over that many one-bit candidates; absent, the exact one.
     const statement = (candidates?: number): InStatement => ({
-      sql: `WITH ${[...(vectorLeg ? vectorCtes(candidates !== undefined) : []), ...ctes].join(',\n')}
+      sql: `WITH ${[...(narrowed ? [scopeCte] : []), ...(vectorLeg ? vectorCtes(candidates !== undefined) : []), ...ctes].join(',\n')}
               SELECT p.chunk_id, p.document_id, p.source_record_id, p.content, p.title, p.metadata, p.doc_hash,
                      p.heading_path, u.vpos, u.kpos${candidates !== undefined ? ', (SELECT count(*) FROM pool) AS pool' : ''}
                 FROM (SELECT chunk_id, min(vpos) AS vpos, min(kpos) AS kpos FROM (${legs.join(' UNION ALL ')})
@@ -1729,6 +1732,27 @@ function vectorIndexNotOurs(table: string, sourceId: string, generation: number)
     `The database holds a table, index or trigger under '${side}', '${org}' or a '${table}-vec-*' trigger ` +
       `that is not this store's vector index, so it is not dropped, and generation ${generation} of source ` +
       `'${sourceId}' cannot be built, replaced or removed. Rename or remove it, or keep the store in a database of its own.`,
+  );
+}
+
+/**
+ * A request to the store's database that took longer than its bound: `TIMEOUT`
+ * (504, ADR-0112), never "not ready" — the database may be up and one
+ * statement slow, so the caller reads that this request timed out, not that
+ * the store is down. The message is one sentence with no database detail;
+ * the remedy is operator text.
+ */
+function timedOut(ms: number, commit: boolean): Error {
+  return Object.assign(
+    new Error(`The knowledge store (libSQL) did not answer in time: a request to its database took longer than ${ms} ms.`),
+    {
+      code: 'TIMEOUT',
+      status: 504,
+      remedy:
+        `A request to the libSQL database took longer than ${ms} ms (the store's \`requestTimeoutMs\`); check that ` +
+        'the database is reachable and answers its statements within the bound, or raise the bound.' +
+        (commit ? ' It was the commit of a write: that write may still be applied. Writes are idempotent, so retry it.' : ''),
+    },
   );
 }
 
