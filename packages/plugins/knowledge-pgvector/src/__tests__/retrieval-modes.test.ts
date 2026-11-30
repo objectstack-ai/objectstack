@@ -114,6 +114,50 @@ describe('knowledge-pgvector retrieval modes', () => {
   });
 });
 
+describe('knowledge-pgvector: a question vector the service hands', () => {
+  /** {@link recordingPool}, keeping the parameters of each ranking statement. */
+  function paramPool(): { pool: PgPoolLike; rankingParams: unknown[][] } {
+    const rankingParams: unknown[][] = [];
+    const { pool } = recordingPool();
+    const answer = async <R>(text: string, params?: unknown[]): Promise<{ rows: R[] }> => {
+      if (text.includes('GROUP BY chunk_id')) rankingParams.push(params ?? []);
+      return pool.query<R>(text, params);
+    };
+    const client = (): PgClientLike => ({ query: answer, release: () => undefined });
+    return { pool: { query: answer, connect: async () => client() }, rankingParams };
+  }
+
+  it('embedQuery embeds the query as search does: the query prefix, then the query', async () => {
+    const embedder = new FakeEmbedder();
+    const adapter = new PgvectorKnowledgeAdapter({ pool: paramPool().pool, embedder, queryPrefix: 'query: ' });
+    const vector = await adapter.embedQuery('granite quarry');
+    expect(embedder.texts).toEqual(['query: granite quarry']);
+    expect(vector).toHaveLength(embedder.dimensions);
+  });
+
+  it('a handed queryVector is the one bound into the ranking, and the embedder is not called', async () => {
+    const store = paramPool();
+    const embedder = new FakeEmbedder();
+    const adapter = new PgvectorKnowledgeAdapter({ pool: store.pool, embedder });
+    const handed = await new FakeEmbedder().embed(['basalt column']).then(([v]) => v!);
+    await adapter.search('granite quarry', { source, topK: 5, index: { fingerprint: 'fp' }, queryVector: handed });
+    expect(embedder.calls).toBe(0);
+    expect(store.rankingParams).toHaveLength(1);
+    expect(store.rankingParams[0]).toContain(`[${handed.join(',')}]`);
+    // The control: without one, the query is embedded once.
+    await adapter.search('granite quarry', { source, topK: 5, index: { fingerprint: 'fp' } });
+    expect(embedder.calls).toBe(1);
+  });
+
+  it('a handed queryVector of another width is refused, as a vector the embedder answered is', async () => {
+    const adapter = new PgvectorKnowledgeAdapter({ pool: paramPool().pool, embedder: new FakeEmbedder() });
+    const refused = await adapter
+      .search('granite', { source, topK: 5, index: { fingerprint: 'fp' }, queryVector: [1, 0] })
+      .catch((e: unknown) => e);
+    expect(String((refused as Error).message)).toContain('2-wide query vector');
+  });
+});
+
 describe('knowledge-pgvector fusion under the retrieval modes', () => {
   type Row = { chunk_id: string; vpos: number | null; kpos: number | null };
 

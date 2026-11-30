@@ -1832,4 +1832,24 @@ describe('knowledge-turso through KnowledgeService: the question is embedded onc
     expect(searches).toHaveLength(2);
     expect(embedder.calls).toBe(calls);
   });
+
+  it('a handed queryVector is ranked with, and the embedder is not called; a vector of another width is refused', async () => {
+    const embedder = new FakeEmbedder();
+    const adapter = new TursoKnowledgeAdapter({ id: 'under_test', client: store.client(), embedder });
+    const s = source('handed');
+    await adapter.upsert([doc(s, '1', 'granite quarry'), doc(s, '2', 'basalt column')], ctx(s));
+    const basalt = await adapter.embedQuery('basalt');
+    const calls = embedder.calls;
+    const hits = await adapter.search('granite', { source: s, topK: 1, retrieval: { mode: 'vector' }, queryVector: basalt });
+    expect(hits.map((h) => h.documentId)).toEqual([`${s.name}:2`]);
+    expect(embedder.calls).toBe(calls);
+    // The control: without the vector, the query itself is embedded and ranked.
+    const own = await adapter.search('granite', { source: s, topK: 1, retrieval: { mode: 'vector' } });
+    expect(own.map((h) => h.documentId)).toEqual([`${s.name}:1`]);
+    expect(embedder.calls).toBe(calls + 1);
+    const refused = await adapter
+      .search('granite', { source: s, topK: 1, queryVector: basalt.slice(1) })
+      .catch((e: unknown) => e as Error);
+    expect(String((refused as Error).message)).toContain('63-wide query vector');
+  });
 });
