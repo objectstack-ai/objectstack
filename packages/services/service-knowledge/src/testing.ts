@@ -728,7 +728,7 @@ export function runKnowledgeAdapterContract(opts: KnowledgeAdapterContractOption
       });
 
       for (const mode of KNOWLEDGE_RETRIEVAL_MODES) {
-        it(`'${mode}' declared: handed to the adapter when it lists it, refused at registration and at every search when it does not`, async () => {
+        it(`'${mode}' declared: handed to the adapter when it lists it; when it does not, refused at registration in code and at every search, and a published item still indexes`, async () => {
           const source = withMode(`mode_${mode}`, mode);
           const probe: IKnowledgeAdapter = await make();
           const listed = probe.capabilities?.retrieval?.modes.includes(mode) === true;
@@ -760,6 +760,22 @@ export function runKnowledgeAdapterContract(opts: KnowledgeAdapterContractOption
             expect.objectContaining({ sourceId: source.name, code: 'SERVICE_UNAVAILABLE', status: 503 }),
           ]);
           expect(search).not.toHaveBeenCalled();
+
+          // A published item, loaded after its store started (the loader's door): never refused
+          // there, it is registered and indexes, and the boot's reading and every search refuse it.
+          const published = new KnowledgeService({ dataEngine: rowsEngine(ROWS) });
+          const store: IKnowledgeAdapter = await make();
+          const storeSearch = vi.spyOn(store, 'search');
+          published.registerAdapter('under_test', store);
+          published.registerMetadataSource(source);
+          expect(published.getSource(source.name)).toBeDefined();
+          expect(await published.reindexSource(source.name)).toMatchObject({ ok: true, indexed: 1 });
+          expect(published.reportUnsupportedRetrieval()).toEqual([source.name]);
+          const refusedSearch = await published
+            .search('alpine meadow', { topK: 1, executionContext: SYSTEM })
+            .catch((e: unknown) => e);
+          expect(refusedSearch).toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
+          expect(storeSearch).not.toHaveBeenCalled();
         });
       }
     });

@@ -14,10 +14,13 @@ modes.
 
 A source that declares a mode its store does not run is never searched
 another way. It is refused at its save (`400 VALIDATION_ERROR`, listing the
-modes the store runs), at registration when its store is already registered,
+modes the store runs), at registration in code (`registerSource`) when its
+store is already registered,
 once after boot at `error` (`reportUnsupportedRetrieval`), and on every search,
 where it is listed in `refused` with `SERVICE_UNAVAILABLE` (503). It still
-builds and syncs its index. A store that reports no modes (knowledge-memory)
+builds and syncs its index: a published item (a package install, the stack's
+`knowledgeSources`) meets no save and is registered and indexed as usual, and
+the boot's reading and every search refuse it. A store that reports no modes (knowledge-memory)
 takes only a source that leaves the mode out.
 
 Clause-②: no
