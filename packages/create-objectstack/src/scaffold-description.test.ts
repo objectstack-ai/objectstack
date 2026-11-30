@@ -30,20 +30,22 @@ const TSX = path.join(REPO_ROOT, 'node_modules', '.bin', 'tsx');
 const INDEX_TS = path.join(PKG_ROOT, 'src', 'index.ts');
 
 const TEMPLATE_DESCRIPTION_CONFIG =
-  'Companies and contacts, with tasks and notes from the platform in the menu.';
+  'Companies, contacts and help articles, with tasks and notes from the platform in the menu.';
 const TEMPLATE_DESCRIPTION_MANIFEST =
-  'ObjectStack environment that starts with companies and contacts, with tasks and notes from the platform in the menu.';
+  'ObjectStack environment that starts with companies, contacts and help articles, with tasks and notes from the platform in the menu.';
 
 let tmp: string;
 let projectDir: string;
+/** What the scaffolder printed, colour codes stripped. */
+let printed: string;
 
 beforeEach(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'create-objectstack-desc-'));
-  execFileSync(
+  printed = execFileSync(
     TSX,
     [INDEX_TS, 'support-desk', '--template', 'blank', '--skip-install', '--skip-skills'],
-    { cwd: tmp, stdio: 'pipe' },
-  );
+    { cwd: tmp, stdio: 'pipe', encoding: 'utf8' },
+  ).replace(/\u001b\[[0-9;]*m/g, '');
   projectDir = path.join(tmp, 'support-desk');
 }, 30_000);
 
@@ -118,5 +120,65 @@ describe('scaffolded project description (#9263)', () => {
       ts.flattenDiagnosticMessageText(d.messageText, '\n'),
     );
     expect(messages).toEqual([]);
+  });
+});
+
+// The closing "Your project starts with:" block lists what a new project holds
+// on day one. Its expected entries are derived from the template, not listed
+// here: every object file under the template's `src/objects/` must be named by
+// its plural label, and a template that seeds sample data must point at
+// `src/data/`. So the next object added to the template fails this until the
+// summary in index.ts names it.
+describe('the scaffolder\'s closing summary names every object the template ships', () => {
+  const OBJECTS_DIR = path.join(PKG_ROOT, 'src', 'templates', 'blank', 'src', 'objects');
+  const DATA_INDEX = path.join(PKG_ROOT, 'src', 'templates', 'blank', 'src', 'data', 'index.ts');
+
+  /** The printed block: the lines after the heading, up to the first blank line. */
+  function summaryBlock(): string {
+    const lines = printed.split('\n');
+    const start = lines.findIndex((l) => l.trim() === 'Your project starts with:');
+    expect(start, 'the scaffolder no longer prints "Your project starts with:"').toBeGreaterThanOrEqual(0);
+    const end = lines.findIndex((l, i) => i > start && l.trim() === '');
+    return lines.slice(start + 1, end).join('\n');
+  }
+
+  /** Each template object file's `pluralLabel`, one per file. */
+  function templateObjectLabels(): string[] {
+    const files = fs.readdirSync(OBJECTS_DIR).filter((f) => f.endsWith('.object.ts'));
+    return files.map((f) => {
+      const label = /\bpluralLabel:\s*'([^']+)'/.exec(fs.readFileSync(path.join(OBJECTS_DIR, f), 'utf8'))?.[1];
+      expect(label, `${f} declares no pluralLabel, so the summary cannot be checked against it`).toBeTruthy();
+      return label as string;
+    });
+  }
+
+  it('names each template object by its plural label', () => {
+    const block = summaryBlock();
+    const labels = templateObjectLabels();
+    // Control: the derivation read real files, so a moved directory cannot pass vacuously.
+    expect(labels).toEqual(expect.arrayContaining(['Companies', 'Contacts', 'Articles']));
+    for (const label of labels) {
+      expect(block, `the summary does not name ${label}, an object the template ships`).toMatch(
+        new RegExp(`\\b${label}\\b`),
+      );
+    }
+  });
+
+  it('names each template object in the printed Template line too', () => {
+    // The line comes from the template registry's description, printed before
+    // the files are written; it describes the same tree, so it is held to it.
+    const line = printed.split('\n').find((l) => l.trim().startsWith('Template: blank'));
+    expect(line, 'the scaffolder no longer prints "Template: blank — …"').toBeDefined();
+    for (const label of templateObjectLabels()) {
+      expect(line, `the Template line does not name ${label}, an object the template ships`).toMatch(
+        new RegExp(`\\b${label}\\b`, 'i'),
+      );
+    }
+  });
+
+  it('points at src/data/ while the template seeds sample data', () => {
+    const seeds = /^export\s/m.test(fs.readFileSync(DATA_INDEX, 'utf8'));
+    expect(seeds, 'control: the template seeds sample data').toBe(true);
+    expect(summaryBlock()).toContain('src/data/');
   });
 });

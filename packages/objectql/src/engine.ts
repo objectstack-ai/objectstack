@@ -297,7 +297,7 @@ import {
   planStoredExpressions,
 } from './engine-top-level.js';
 import type {
-  AdmittedValueShapeViolationTally, AutonumberReaders, CascadeDeleteSet, CascadeIssuedDelete, DatasourceDef,
+  AdmittedValueShapeViolationTally, AutonumberReaders, CascadeDeleteSet, CascadeIssuedDelete, DatasourceDef, DriverTenantScopeCheck,
   EngineMiddleware, EngineMiddlewareEntry, EngineMiddlewareOptions, EngineReadOptions, FieldOwnedFileReadAuthorizer,
   FormulaFaultSink, FormulaPlanEntry,
   FormulaRelated, FunctionEntry, FunctionRegistrationOptions, HeldFileResolver, HookEntry, HookHandler,
@@ -310,7 +310,7 @@ export {
   ENGINE_OPTION_KEY_SETS, ENGINE_WHERE_SLOTS, type EngineMiddleware, type EngineReadOptions,
   type FieldOwnedFileReadAuthorizer, type FormulaPlanEntry, type FunctionEntry, type FunctionRegistrationOptions,
   HOOK_EVENT_DISPATCH_VOCABULARY, type HeldFileResolver, type HookEntry, type HookHandler, type MigrationFlagRead,
-  type OperationContext, type PermissionResolution, type PostHookWriteImageCheck, type ReadableIdsChain,
+  type OperationContext, type PermissionResolution, type PostHookWriteImageCheck, type DriverTenantScopeCheck, type ReadableIdsChain,
   type ReadableIdsSecurity, SECURITY_SERVICE_SOURCE_SLOT, type UnservableControlledByParentMaster,
   type WriteWallRowVerdict, type WriteWallVerdict, assembledViewItemRefusal, cascadeMemberKey, cascadeSetAdd,
   cascadeSetHas, collectionItemOwnerStampRefusal, declaredDatetimeLowering, declaredMultiValued, droppedFieldEvents,
@@ -1958,7 +1958,7 @@ export class ObjectQL implements IObjectQLEngine {
     object: string,
     execCtx?: ExecutionContext,
     base?: any,
-    scope: { writeTarget?: boolean; recordedVerdict?: unknown } = {},
+    scope: { writeTarget?: boolean; recordedVerdict?: unknown; tenantScopeCheck?: DriverTenantScopeCheck } = {},
   ): any {
     // [#25522 cut 12] The body moved to `engine-driver-options.ts`, its docblock with it (see `DriverOptionsHost`).
     const readTxStore = () => this.txStore;
@@ -4752,9 +4752,10 @@ export class ObjectQL implements IObjectQLEngine {
     id: unknown,
     context: ExecutionContext | undefined,
     base?: unknown,
+    tenantScopeCheck?: DriverTenantScopeCheck,
   ): Promise<Record<string, unknown> | null> {
     // [#29986 codemod] The body moved to `engine-insert.ts` (see `InsertHost`).
-    return InsertFacet.readUpdatePriorRow.call(insertHost.of(this), object, id, context, base);
+    return InsertFacet.readUpdatePriorRow.call(insertHost.of(this), object, id, context, base, tenantScopeCheck);
   }
 
   /**

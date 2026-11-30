@@ -370,7 +370,7 @@
  *     the approval carries to this head. The comment is read by its own GET
  *     (`/repos/{repo}/issues/comments/{id}`); a comment on another pull, by
  *     another author, or naming another head lifts nothing. Nor does one with
- *     a seat signature (`LANE#N · ACCOUNT · SESSION`) on ANY line, not only the first:
+ *     a seat signature (`LANE@ACCOUNT · ACCOUNT · SESSION`, or an old `LANE#N` one) on ANY line, not only the first:
  *     an authorised account is agent-operated too (AGENTS.md Prime Directive
  *     #14), and a seat's knock or record quoting the head is no confirmation
  *     by the maintainer's own hand.
@@ -399,7 +399,7 @@
  *     here can run: the seat states it in `reason`, and the audit comment
  *     carries it;
  *   - `seat-asks`: the pull's LANDING seat asks. The landing seat is the one
- *     the pull's own body names in its signed trailer (`<!-- signed: LANE#N ·
+ *     the pull's own body names in its signed trailer (`<!-- signed: LANE@ACCOUNT ·
  *     ACCOUNT · SESSION -->` on its last non-empty line, `readPrBodyTrailer`);
  *     a body whose trailer names no seat is refused. The proof is a fleet
  *     comment on the pull whose first non-empty line is a seat signature
@@ -1712,7 +1712,9 @@ function seatOf(sig) {
 /**
  * Is `signature` (a `readSignatureLine` reading) the pull's landing seat — the same lane, seat mark (the number, or
  * `@account` for a seat named by its account: the two never match each other) and account as `landing`, the
- * reading of the pull body's signed trailer — under `session`? The `seat-asks` proof (header). Pure.
+ * reading of the pull body's signed trailer — under `session`? The `seat-asks` proof (header). The executor hands
+ * in both readings as readers compare them (`comparedSignature`, `check-half-states.mjs`), so a seat renamed
+ * after it signed the trailer under its old number is still that pull's landing seat. Pure.
  */
 export function signedByLandingSeat(signature, landing, session) {
   return Boolean(signature && landing) && signature.session === session && signature.lane === landing.lane && signature.seat === landing.seat && signature.account === landing.account;
@@ -2247,8 +2249,8 @@ const publishes = (c) => c.to === ADVISORY_PUBLISHED_STATE;
 export const ADVISORY_NOTE_STAMP_SHAPE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 
 /**
- * A seat signature line in ANY lane — `LANE#N · ACCOUNT · SESSION`, or `LANE@ACCOUNT` as its seat (the second
- * accepted seat mark), the lane any word without a space. A superset of
+ * A seat signature line in ANY lane — `LANE@ACCOUNT · ACCOUNT · SESSION`, or the old seat mark `LANE#N` as its
+ * seat, the lane any word without a space. A superset of
  * `SEAT_SIGNATURE_LINE` (`check-half-states.mjs`): every line that check accepts, this one does too
  * (`validate.mjs --self-test` pins it). Looser on purpose: retiring a lane word from that list would let notes already
  * signed under it pass a fence that read the live list, so lane words are only ever added there, and this shape does

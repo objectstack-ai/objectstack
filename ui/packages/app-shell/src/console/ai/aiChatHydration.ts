@@ -180,6 +180,8 @@ export function hydratedMessagesToChatMessages(messages: HydratedUIMessage[]): C
       ...(toolInvocations.length > 0 ? { toolInvocations } : {}),
       ...(charts ? { charts } : {}),
       ...(recordCitations ? { recordCitations } : {}),
+      // The turn the server stamped, which the answer's rating addresses.
+      ...(message.turnId !== undefined ? { turnId: message.turnId } : {}),
     };
   });
 }

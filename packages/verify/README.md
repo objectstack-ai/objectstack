@@ -450,6 +450,17 @@ await expect(shipped.hooks.run('crm_lead', 'insert', { last_name: 'Ada' }, { sys
   in-process here as under `objectstack start`. `objectstack build
   --strict-body` refuses it at build time instead, and its artifact is
   body-only.
+- The `metadata` slot is the door `objectstack dev` composes for an artifact:
+  a `MetadataPlugin` that loads the same file, registered ahead of the app,
+  which leaves the four security collections to it. So a seed reads the
+  metadata copy `os dev` reads: each object as its own package wrote it, with
+  a field another package adds through `objectExtensions` in the engine's
+  folded schema only. A `MetadataPlugin` you pass in `extraPlugins` takes the
+  door's place, and is registered in the same slot, ahead of the app, so one
+  that loads an artifact has loaded it before the app's inline seed runs.
+  Before this, the door loaded after the seed (or was not composed), the seed
+  read the registry's folded copy, and a verify boot could resolve a seed
+  reference that `os dev` stored as the raw natural key.
 - Refused before anything boots: an artifact that cannot be loaded
   (`RESOURCE_NOT_FOUND` / 404; the boot never falls back to the source), one
   built from another app (`RESOURCE_CONFLICT` / 409), and a configuration

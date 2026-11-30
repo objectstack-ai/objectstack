@@ -68,7 +68,7 @@ import { AggregationFunction } from '../data/query.zod';
 // `{ formats }` while the grid reads `.formats` and lifts nothing. Declared
 // outside the `ui` barrel so the two carriers share it without publishing it.
 import { ListViewExportOptionsSchema } from './list-view-export-options';
-import { ActionSchema, ActionType, InlineActionSchema, ActionLocationSchema } from './action.zod';
+import { ActionSchema, ActionType, InlineActionSchema, ActionLocationSchema, RecordQuickActionsLocationSchema } from './action.zod';
 import { ASK_AI_RETIRED } from './action-ask-ai-retired';
 import { CONFIRM_BESIDE_PARAMS_REFUSAL, declaresConfirmBesideParams } from './action-confirm-beside-params';
 import { ACTION_TARGET_ALIASES } from './action-target-aliases';
@@ -2499,7 +2499,7 @@ export const RecordQuickActionsProps = strictObject({
 }, {
   actionNames: z.array(z.string()).optional().describe('Names of actions declared on this object (`actions[]`), in display order. The engine still location-filters named actions. Measured: when omitted (and the host supplies nothing) the bar resolves NO actions and renders its empty placeholder — it does not fall back to "every action at this location", whatever the registration\'s input list claims.'),
   requiredPermissions: z.array(z.string()).optional().describe(RECORD_BLOCK_REQUIRED_PERMISSIONS_DESCRIPTION),
-  location: ActionLocationSchema.optional().describe('Which declared action location this bar renders (renderer default: `record_page`). At `record_page` it draws the record page\'s actions that are not folded into its ⋯ menu (`component: \'action:menu\'`); an action placed at `record` is drawn at `record_page` and at `record_row`.'),
+  location: RecordQuickActionsLocationSchema.optional().describe('Which single place this bar draws actions for (renderer default: `record_page`) — any action location but `record`: on an action that word says what the action acts on (the record page and each list row), and a bar sits in one place. At `record_page` it draws the record page\'s actions that are not folded into its ⋯ menu (`component: \'action:menu\'`); an action placed at `record` is drawn by a bar at `record_page` and at `record_row`.'),
   align: z.enum(['start', 'center', 'end']).optional().describe('Horizontal alignment of the button row (renderer default: `end`).'),
   inline: z.boolean().optional().describe('Render in the flow instead of pulling up into the record-header band. The page header sets this itself when it hosts the bar in its own action slot.'),
   variant: z.enum(['default', 'destructive', 'outline', 'secondary', 'ghost', 'link']).optional().describe('Button variant for every action — the Button primitive\'s own vocabulary; a per-action `variant` on the resolved def wins (renderer default: `default`).'),

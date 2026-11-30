@@ -136,17 +136,32 @@ export const WORD_MIN_CHARS = 3;
 
 /**
  * A character the `simple` parser does not split a run of text at: Han,
- * Hiragana, Katakana and Hangul. A run of them is one `tsvector` word, so a
- * term holding one is matched as a substring ({@link containsOperator}), never as a word.
+ * Hiragana, Katakana and Hangul, and the marks 々, 〆 and 〇 a run holds. A run
+ * of them is one `tsvector` word, so a term holding one is matched as a
+ * substring ({@link containsOperator}), never as a word.
  */
-export const UNSEGMENTED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+export const UNSEGMENTED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3005-\u3007]/u;
 
 /**
  * A run of characters written without spaces between words: Han, Hiragana,
  * Katakana (with the prolonged sound mark, which belongs to no script) and
- * Hangul.
+ * Hangul, and the three marks written inside a word in the CJK symbols block,
+ * 々 (U+3005), 〆 (U+3006) and 〇 (U+3007), named whatever their script (〆
+ * belongs to none).
  */
-const UNSEGMENTED_RUN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u30fc\uff70]+/gu;
+const UNSEGMENTED_RUN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3005-\u3007\u30fc\uff70]+/gu;
+
+/**
+ * Where the keyword leg splits a query into terms: white space, punctuation
+ * that never sits inside a code (see {@link keywordTerms}), the general
+ * punctuation quotes and the ellipsis, the punctuation of the fullwidth forms,
+ * and the members of the CJK symbols block (U+3000–303F) that are neither a
+ * letter nor a number (`\p{L}`, `\p{N}`): 、, 。, the brackets, the tone marks.
+ * The block's letters and numbers stay inside a term: 々, 〆, 〇, 〻, the kana
+ * repeat marks 〱–〵, 〼 and the Hangzhou numerals 〡–〩 and 〸–〺.
+ * The same class as the libSQL store's.
+ */
+export const KEYWORD_SEPARATORS = /[\s,;:!?()[\]{}<>"'`|\\=*~^$%&\u3000-\u3004\u3008-\u3020\u302a-\u3030\u3036\u3037\u303d-\u303f\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65\u2018-\u201f\u2026]+/u;
 
 /**
  * The terms of a query for the keyword leg: split at white space and at
@@ -174,7 +189,7 @@ export function keywordTerms(query: string): string[] {
     const stripped = text.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
     if (stripped !== '') words.push(stripped);
   };
-  for (const term of query.split(/[\s,;:!?()[\]{}<>"'`|\\=*~^$%&\u3000-\u303f\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65\u2018-\u201f\u2026]+/u)) {
+  for (const term of query.split(KEYWORD_SEPARATORS)) {
     let at = 0;
     for (const run of term.matchAll(UNSEGMENTED_RUN)) {
       word(term.slice(at, run.index));

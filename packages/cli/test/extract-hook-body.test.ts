@@ -72,6 +72,24 @@ describe('extractHookBody', () => {
     expect(extractHookBody(fn, 'hook c2').capabilities).toEqual(['api.write']);
   });
 
+  // `updateById` is a sandbox `api.write` leaf too, the id-first write the spec
+  // contract declares. `update\b` does not match inside the name, so the verb is
+  // named in the pattern; a handler whose only write is it must get the grant.
+  it('infers api.write from a lone updateById', () => {
+    const fn = async (ctx: any) => {
+      await ctx.api.object('crm_deal').updateById(ctx.recordId, { stage: 'won' });
+    };
+    expect(extractHookBody(fn, 'hook c3').capabilities).toEqual(['api.write']);
+  });
+
+  it('infers api.write from updateById on a bound handle', () => {
+    const fn = async (ctx: any) => {
+      const deals = ctx.api.object('crm_deal');
+      await deals.updateById(ctx.recordId, { stage: 'won' });
+    };
+    expect(extractHookBody(fn, 'hook c4').capabilities).toEqual(['api.write']);
+  });
+
   // [#35143] The shapes the publish check `action-body-write-capability-undeclared`
   // reads (`bodyApiWriteCalls`) beyond a direct chain. Each lowered without a
   // grant before, so `os build` lowered a handler and then refused it.
@@ -414,7 +432,7 @@ describe('extractHookBody', () => {
   // Same family as `sudo()` above, one layer over. The host `ObjectRepository`
   // aliases `create(data)` to `insert(data)` and the spec contract
   // `IScopedObjectRepository` declares `insert` only, while the VM installs
-  // `insert / update / delete / updateMany / deleteMany / upsert` and no
+  // `insert / update / updateById / delete / updateMany / deleteMany / upsert` and no
   // `create` leaf — so a lowered body's `.create()` TypeErrors on its first
   // run and, under a hook's default `onError: 'abort'`, aborts the triggering
   // write. What made it worse than an omission: the extractor ledger in
@@ -442,7 +460,7 @@ describe('extractHookBody', () => {
       message = (err as Error).message;
     }
     expect(message).toMatch(/`\.insert\(\{ \.\.\. \}\)`/);
-    expect(message).toMatch(/`insert` \/ `update` \/ `delete` \/ `updateMany` \/ `deleteMany` \/ `upsert`/);
+    expect(message).toMatch(/`insert` \/ `update` \/ `updateById` \/ `delete` \/ `updateMany` \/ `deleteMany` \/ `upsert`/);
     expect(message).toMatch(/no `create` leaf/);
     // The carve-out is stated in the refusal itself, so an author who hits it
     // over an `Object.create()` false positive is told it is not the subject.

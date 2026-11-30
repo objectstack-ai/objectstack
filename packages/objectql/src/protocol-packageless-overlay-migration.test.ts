@@ -803,16 +803,22 @@ describe('[#29392] the census and the move reach a row bound to the read-only ba
     });
 });
 
-describe('[#28413] adopt-orphans leaves a shipped name to the ceremony', () => {
-    it('adopting into a writable package skips the shipped-name row and rebinds an environment one', async () => {
+// [#38150] The adopt-orphans door retired; the move door that replaced it
+// (`moveIntoPackage`) refuses the shipped-name row `NOT_LOOSE`, pinned on a
+// booted stack in `qa/dogfood/test/package-move-in.dogfood.test.ts` ("a
+// `.custom` pair item and a served overlay are not loose").
+describe('[#28413] the move door leaves a shipped name to the ceremony', () => {
+    it('a dry run into a writable package refuses the shipped-name row and would move an environment one', async () => {
         const { engine, protocol, rows } = await boot();
         await (protocol as any).installPackage({ manifest: { id: WORKSPACE, name: 'workspace', version: '0.1.0', type: 'app' } });
         await storeRow(engine, VIEW, 'showcase_task', UNBOUND_COLUMNS);
         await storeRow(engine, ENV_VIEW, 'showcase_task', UNBOUND_COLUMNS);
-        const result = await (protocol as any).reassignOrphanedMetadata({ targetPackageId: WORKSPACE });
-        expect(result.reassigned).toEqual([{ type: 'view', name: ENV_VIEW }]);
+        const shipped = await (protocol as any).moveIntoPackage({ targetPackageId: WORKSPACE, items: [{ type: 'view', name: VIEW }], dryRun: true });
+        expect(shipped.refused.map((r: any) => `${r.name}:${r.code}`)).toEqual([`${VIEW}:NOT_LOOSE`]);
+        const own = await (protocol as any).moveIntoPackage({ targetPackageId: WORKSPACE, items: [{ type: 'view', name: ENV_VIEW }], dryRun: true });
+        expect(own.outcome).toBe('would_move');
         expect(rows(VIEW)).toEqual([[null, 'active']]);
-        expect(rows(ENV_VIEW)).toEqual([[WORKSPACE, 'active']]);
+        expect(rows(ENV_VIEW)).toEqual([[null, 'active']]);
     });
 });
 

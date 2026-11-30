@@ -12,7 +12,9 @@ import {
   ACTION_BODY_WRITE_UNPROVISIONED_ANCHOR,
   ACTION_RECORD_WRITE_DISCARDED,
   ACTION_BODY_SOURCE_UNPARSEABLE,
+  ACTION_RECORD_WRITE_REMEDY_METHOD,
 } from './validate-action-body-writes.js';
+import { SANDBOX_API_WRITE_METHODS } from './validate-action-body-capabilities.js';
 import {
   extractHookBodyWrites,
   HOOK_BODY_WRITE_PATTERNS,
@@ -347,7 +349,21 @@ describe('validateActionBodyWrites — discarded ctx.record writes (#4345)', () 
     expect(explanationOf(ACTION_RECORD_WRITE_DISCARDED)).toContain(
       "The snapshot stays read-only by design: an action's write channel is `ctx.api`.",
     );
-    expect(findings[0].hint).toContain('updateById');
+    expect(findings[0].hint).toContain(`.${ACTION_RECORD_WRITE_REMEDY_METHOD}(`);
+  });
+
+  it('prescribes a write the sandbox installs, addressed to ctx.recordId', () => {
+    // The remedy is code an author pastes into a body, so the member it names
+    // must be one the sandbox's `ctx.api.object(…)` actually has. It once named
+    // `updateById`, which the host repository has and the sandbox does not:
+    // following the hint was a `TypeError: not a function` on the first run.
+    // `SANDBOX_API_WRITE_METHODS` is pinned to the runner's own `WRITE` list.
+    expect(SANDBOX_API_WRITE_METHODS).toContain(ACTION_RECORD_WRITE_REMEDY_METHOD);
+    const [finding] = validateActionBodyWrites(stackWith("ctx.record.stage = 'won';"));
+    const called = [...finding.hint.matchAll(/\.object\('<object>'\)\.(\w+)\(/g)].map((m) => m[1]);
+    expect(called).toEqual([ACTION_RECORD_WRITE_REMEDY_METHOD]);
+    // The single-record `update` form reads the primary key from the payload.
+    expect(finding.hint).toMatch(/\(\{ id: ctx\.recordId, stage: /);
   });
 
   it('reads from ctx.record do not rescue the write', () => {

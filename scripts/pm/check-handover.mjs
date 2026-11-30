@@ -181,9 +181,10 @@ import {
   proxyRearmPlan,
   readSignatureLine,
   resolveSweepRepo,
-  seatIdOf,
+  signedSeatId,
   stripMarkdownCode,
   stripSignatureLine,
+  withSeatNumbers,
 } from './check-half-states.mjs';
 import { enqueuerFromTimeline } from './check-governed-queue-guard.mjs';
 import { classifyRulingComment } from './check-prior-rulings.mjs';
@@ -873,7 +874,7 @@ export function inflightSurface(issue, comments) {
   const paths = [...current];
   const excluded = [...excludedAll];
   const sig = readSignatureLine(String(claim?.body ?? ''));
-  return { verdict: 'held', claim, session: claimSession(claim?.body), seat: sig ? seatIdOf(sig.lane, sig.seat) : null, declared, paths, excluded };
+  return { verdict: 'held', claim, session: claimSession(claim?.body), seat: sig ? signedSeatId(sig) : null, declared, paths, excluded };
 }
 
 /** `--paths=a,b` → the dispatch's surface entries (code-span backticks tolerated), or the usage error. */
@@ -1581,6 +1582,8 @@ export function selfTest() {
   t('inflight: ⭐ a held claim names its session (the `Session:` line), its seat (the signature) and its paths', heldIf.verdict === 'held' && heldIf.session === 'session_01L9qibyUSf2nKJWW6qBemSU' && heldIf.seat === 'repo:objectstack#3' && heldIf.paths.join() === 'scripts/pm/dispatch-gates.mjs,scripts/pm/dispatch-gates.data.mjs');
   const acctClaim = (sig) => inflightSurface(IF_CARD(), [comment(40, 0, `${sig}\n\nClaim: PM loop round 1 · 2026-11-27T07:39Z\nSession: \`session_01L9qibyUSf2nKJWW6qBemSU\`\nFile surface: \`scripts/pm/dispatch-gates.mjs\``)]);
   t('inflight: ⭐ a held claim signed by a seat named by its account names that seat `lane@account` (ruling record 7249169754); ⛔ a `#N` claim stays the numbered seat\'s, and a line signed for another account\'s seat names no seat', acctClaim('repo:objectstack@os-tesla · os-tesla · session_01L9qibyUSf2nKJWW6qBemSU').seat === 'repo:objectstack@os-tesla' && acctClaim('repo:objectstack@Os-Tesla · os-tesla · session_01L9qibyUSf2nKJWW6qBemSU').seat === 'repo:objectstack@os-tesla' && heldIf.seat === 'repo:objectstack#3' && acctClaim('repo:objectstack@os-bill · os-tesla · session_01L9qibyUSf2nKJWW6qBemSU').seat === null);
+  const T3 = [{ lane: 'repo:objectstack', number: 3, account: 'os-tesla' }];
+  t('inflight: ⭐ after a rename the seat\'s old `#3` claim, signed by its account, names the account seat (`seat-numbers.mjs`); ⛔ an EARLIER holder\'s `#3` claim and a vacant seat\'s `#1` claim stay numbered, and with no row so does the old claim', withSeatNumbers(T3, () => acctClaim('repo:objectstack#3 · os-tesla · session_01L9qibyUSf2nKJWW6qBemSU').seat) === 'repo:objectstack@os-tesla' && withSeatNumbers(T3, () => acctClaim('repo:objectstack#3 · os-old · session_01L9qibyUSf2nKJWW6qBemSU').seat) === 'repo:objectstack#3' && withSeatNumbers(T3, () => acctClaim('repo:objectstack#1 · os-tesla · session_01L9qibyUSf2nKJWW6qBemSU').seat) === 'repo:objectstack#1' && withSeatNumbers([], () => acctClaim('repo:objectstack#3 · os-tesla · session_01L9qibyUSf2nKJWW6qBemSU').seat) === 'repo:objectstack#3');
   const amended = inflightSurface(IF_CARD(), [IF_CLAIM('File surface: `scripts/pm/card-pick.mjs`'), comment(41, 60, `${IF_SIG}\n\nClaim amendment: slice 2 · 2026-11-19T15:06Z\nFile surface: slice 2 only: \`scripts/pm/landing-k.mjs\` (new). Not \`card-pick.mjs\`.`)]);
   t('inflight: a later `Claim amendment` re-declares the surface — its paths join the claim\'s, its fence (a bare name too) removes from the union', amended.paths.join() === 'scripts/pm/landing-k.mjs' && amended.excluded.join() === 'card-pick.mjs' && inflightSurface(IF_CARD(), [IF_CLAIM('File surface: `scripts/pm/card-pick.mjs`'), comment(41, 60, `${IF_SIG}\n\nClaim amendment: rider\nFile surface: \`package.json\` added.`)]).paths.join() === 'scripts/pm/card-pick.mjs,package.json');
   t('inflight: ⛔ not in flight — a `Release:` newer than the claim (whoever wrote it), no claim, another state, a closed card', inflightSurface(IF_CARD(), [IF_CLAIM('File surface: `a/b.mjs`'), comment(42, 90, 'Release: back to the queue')]).verdict === 'released' && inflightSurface(IF_CARD(), [comment(43, 0, 'a note')]).verdict === 'unclaimed' && inflightSurface(IF_CARD(['pm:queue']), [IF_CLAIM('File surface: `a/b.mjs`')]).verdict === 'out' && inflightSurface(IF_CARD(undefined, { state: 'closed' }), [IF_CLAIM('File surface: `a/b.mjs`')]).verdict === 'out');

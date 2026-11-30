@@ -33,7 +33,6 @@ const SettingsHub = lazy(() => import('./pages/settings/SettingsHub').then(m => 
 const SettingsView = lazy(() => import('./pages/settings/SettingsView').then(m => ({ default: m.SettingsView })));
 const ApiConsolePage = lazy(() => import('./pages/developer/ApiConsolePage').then(m => ({ default: m.ApiConsolePage })));
 const FlowRunsPage = lazy(() => import('./pages/developer/FlowRunsPage').then(m => ({ default: m.FlowRunsPage })));
-const PublicFormsPage = lazy(() => import('./pages/developer/PublicFormsPage').then(m => ({ default: m.PublicFormsPage })));
 const IntegrationsPage = lazy(() => import('./pages/developer/IntegrationsPage').then(m => ({ default: m.IntegrationsPage })));
 // ADR-0048 — package docs are viewed inside their package container:
 // /apps/:packageId/docs/:name (DocPage is a default export), with an
@@ -187,6 +186,22 @@ function SystemCatalogRedirect({ type }: { type: 'position' | 'permission' }) {
 }
 
 /**
+ * Forwards the retired `developer/public-forms` page (objectstack#37087) onto
+ * Studio's list of forms across every package, in the "All metadata" area.
+ *
+ * The page listed an environment's public forms and edited each one in a
+ * dialog. Forms are a metadata type of their own now (ADR-0159): a form is
+ * designed in Studio's form editor, which that list opens, and its public link
+ * is switched on or off in Setup → Public forms (D4, D6). The page read no
+ * query, so `location.search` / `location.hash` are not forwarded. The
+ * `developer:public-forms` component key lands on the same list
+ * (`registerDeveloperComponents.tsx`).
+ */
+function RetiredPublicFormsRedirect() {
+  return <Navigate to={setupMetadataStudioPath('form', '') ?? SETUP_PACKAGES_PATH} replace />;
+}
+
+/**
  * The bare `…/system` landing: forwards onto `…/system/settings`, the settings
  * hub (objectui#3743).
  *
@@ -252,7 +267,8 @@ export const systemRoutes = (
         below stay for bookmarks and deep links. */}
     <Route path="developer/api-console" element={<Suspense fallback={<LoadingScreen />}><ApiConsolePage /></Suspense>} />
     <Route path="developer/flow-runs" element={<Suspense fallback={<LoadingScreen />}><FlowRunsPage /></Suspense>} />
-    <Route path="developer/public-forms" element={<Suspense fallback={<LoadingScreen />}><PublicFormsPage /></Suspense>} />
+    {/* objectstack#37087 — the Public Forms page is retired: a bookmark lands on Studio's list of forms. */}
+    <Route path="developer/public-forms" element={<RetiredPublicFormsRedirect />} />
     <Route path="developer/integrations" element={<Suspense fallback={<LoadingScreen />}><IntegrationsPage /></Suspense>} />
     {/* ADR-0048 — package docs under the package container: app-scoped index
         (/apps/:packageId/docs) + single-doc viewer (/apps/:packageId/docs/:name) */}

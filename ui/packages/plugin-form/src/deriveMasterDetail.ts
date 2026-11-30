@@ -22,7 +22,7 @@ import {
   deriveInlineRowFormFields,
 } from '@objectstack/spec/data';
 import { summaryDeclaresCurrency, type BooleanValueLabel, type GridColumn } from '@object-ui/fields';
-import { effectiveUiReadonlyWhen, fieldStaticallyReadOnlyByHand, isExpressionComputedField } from '@object-ui/core';
+import { effectiveUiReadonlyWhen, fieldReadOnlyByHand, fieldStaticallyReadOnlyByHand, isExpressionComputedField } from '@object-ui/core';
 
 /**
  * Minimal shape of a MASTER-DETAIL CHILD object's schema, as returned by
@@ -566,6 +566,42 @@ export function childLinesOpenUnderParentHandLock(childSchema: ChildObjectSchema
     (d) => !!d && typeof d === 'object' && childFieldOwnsHandLock(d as Record<string, unknown>)
       && !fieldStaticallyReadOnlyByHand(d as Record<string, unknown>),
   );
+}
+
+/**
+ * Whether the PARENT's whole-record hand lock holds over the parent row, for a
+ * line host that has the parent's served definition and row at hand: the record
+ * page's `record:line_items` panel and its edit state's body-table editor
+ * (objectstack#38521), the same verdict `MasterDetailForm` reads for the edit
+ * form (objectstack#38249). It is `fieldReadOnlyByHand` of a field that
+ * declares nothing, i.e. the object's `uiReadonlyWhen` itself, over the row
+ * with every parent field seeded `null` (as the form seeds it) and `previous`
+ * the stored row. `false` when the parent declares no `uiReadonlyWhen`. With no
+ * row yet the predicate is judged over an empty record, which locks: the hand
+ * lock fails closed, since nothing on the server judges it.
+ */
+export function parentHandLockHolds(
+  parentSchema: { uiReadonlyWhen?: unknown; fields?: unknown } | null | undefined,
+  parentRow: Record<string, unknown> | null | undefined,
+  context: { previous?: Record<string, unknown>; scope?: Record<string, unknown>; parentObjectName?: string },
+): boolean {
+  const lock = parentSchema?.uiReadonlyWhen;
+  if (lock == null) return false;
+  const ruleRecord: Record<string, unknown> = {};
+  if (parentRow) {
+    const fields = parentSchema?.fields;
+    const names = Array.isArray(fields)
+      ? fields.map((f) => (f as { name?: unknown } | null)?.name).filter((n): n is string => typeof n === 'string')
+      : fields && typeof fields === 'object' ? Object.keys(fields) : [];
+    for (const name of names) ruleRecord[name] = null;
+    for (const [k, v] of Object.entries(parentRow)) if (v !== undefined) ruleRecord[k] = v;
+  }
+  return fieldReadOnlyByHand({}, ruleRecord, {
+    object: { uiReadonlyWhen: lock },
+    previous: context.previous ?? parentRow ?? undefined,
+    scope: context.scope,
+    fieldContext: `object '${context.parentObjectName ?? 'parent'}' uiReadonlyWhen`,
+  });
 }
 
 /**

@@ -625,3 +625,33 @@ export function uiMessagesToChatMessages(
     }),
   );
 }
+
+/**
+ * Stamp each message with the turn it belongs to (`ChatbotEnhancedMessage.turnId`),
+ * the id the answer's rating routes address.
+ *
+ * - A message `restored` names (a history message the host handed in) takes
+ *   the turn id the history carried, `null` when it carried none: a restored
+ *   message's own id is the store row's, never its turn's, so it is not a
+ *   fallback.
+ * - Any other user message started a live turn, and its id IS the turn id:
+ *   `withTurnId` sends the triggering user message's id as `turnId`.
+ * - Any other assistant or system message belongs to the turn of the nearest
+ *   user message above it, the one `withTurnId` read when that turn was sent;
+ *   `null` when there is none.
+ */
+export function assignTurnIds<M extends Pick<ChatMessage, 'id' | 'role' | 'turnId'>>(
+  messages: readonly M[],
+  restored: ReadonlyMap<string, string | null>,
+): M[] {
+  let lastUserId: string | null = null;
+  return messages.map((message) => {
+    if (message.role === 'user') lastUserId = message.id;
+    const turnId = restored.has(message.id)
+      ? (restored.get(message.id) ?? null)
+      : message.role === 'user'
+        ? message.id
+        : lastUserId;
+    return { ...message, turnId };
+  });
+}

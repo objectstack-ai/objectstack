@@ -41,13 +41,12 @@ const OBJECT_SCHEMA = {
   },
 };
 
-function viewEnvelope(fields: unknown[], columns: number) {
+function formItem(fields: unknown[], columns: number) {
   return {
     name: 'showcase_task.intake',
     object: 'showcase_task',
-    viewKind: 'form',
     label: 'Task intake',
-    config: { type: 'simple', sections: [{ label: 'Task', columns, fields }] },
+    ...{ type: 'simple', sections: [{ label: 'Task', columns, fields }] },
   };
 }
 
@@ -72,7 +71,7 @@ function renderForm(fields: unknown[], columns = 2) {
   vi.stubGlobal(
     'fetch',
     stubFetch([
-      { match: '/meta/view/', body: viewEnvelope(fields, columns) },
+      { match: '/meta/form/', body: formItem(fields, columns) },
       { match: '/meta/object/', body: OBJECT_SCHEMA },
     ]),
   );

@@ -63,8 +63,11 @@ const TRANSFER_BODY_KEYS = new Set(['toUserId', 'objects']);
  * withheld and is logged, and nothing here is a second rule.
  */
 function rowFailureAnswer(err: unknown, object: string): { code: string; message: string } {
-    const sink: { body?: Record<string, unknown>; status(code: number): typeof sink; json(body: Record<string, unknown>): typeof sink } = {
+    // [#38542] `header()` too: the door says `Vary: Accept-Language` on a body
+    // carrying a `userMessage`, and a row's answer has no response to vary.
+    const sink: { body?: Record<string, unknown>; status(code: number): typeof sink; header(name: string, value: string | string[]): typeof sink; json(body: Record<string, unknown>): typeof sink } = {
         status() { return sink; },
+        header() { return sink; },
         json(body) { sink.body = body; return sink; },
     };
     handleRouteError(sink, err, object);

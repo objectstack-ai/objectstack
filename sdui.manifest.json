@@ -2042,14 +2042,13 @@
           "type": "enum",
           "enum": [
             "list",
-            "record",
             "record_page",
             "record_row",
             "record_related",
             "record_section",
             "selection"
           ],
-          "description": "Which declared action location this bar renders"
+          "description": "Which single place this bar draws actions for — any action location but `record`"
         },
         {
           "name": "align",

@@ -28,7 +28,7 @@ import {
 } from '@objectstack/core';
 import { postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/security';
 import { resolveInjectedSystemColumns } from '@objectstack/spec/data';
-import { createKnowledgeTools, refusal, type KnowledgeTools } from './knowledge-tools.js';
+import { createKnowledgeTools, documentUnitValueOf, refusal, type KnowledgeTools } from './knowledge-tools.js';
 import { resolveSplit, splitDocument, type ResolvedSplit } from './split/index.js';
 import { indexExpectation } from './knowledge-index-fingerprint.js';
 import {
@@ -50,17 +50,20 @@ import {
   mayServeEarlierRuleTitle,
   declaredFields,
   documentTitleField,
+  documentUnitRefusalText,
   type KnowledgeAdmissionDeps,
   type KnowledgeFieldSecurity,
   type KnowledgeSourceAdmission,
   type ObjectAdmission,
 } from './knowledge-source-admission.js';
 import {
+  documentUnitOf,
   narrowToVisible,
   readSearchScope,
   scopeCheck,
   scopeTermsFor,
   SEARCH_VISIBLE_IDS_MAX,
+  type DocumentUnitVerdict,
   type SearchScopeEntry,
 } from './knowledge-search-scope.js';
 import {
@@ -97,6 +100,16 @@ import {
 import {
   KNOWLEDGE_RECORD_SYNC_QUEUE,
   readRecordSyncMessage,
+  RECORD_SYNC_BACKLOG_READ_INTERVAL_MS,
+  RECORD_SYNC_BACKLOG_RETRY_MAX_MS,
+  RECORD_SYNC_BACKLOG_RETRY_MS,
+  RECORD_SYNC_BACKLOG_REWALK_MS,
+  RECORD_SYNC_BACKLOG_ROW_SHARE,
+  RECORD_SYNC_BACKLOG_THRESHOLD,
+  RECORD_SYNC_SOURCE_ROWS_TTL_MS,
+  RECORD_SYNC_COVER_MARGIN_MS,
+  type KnowledgeRecordSyncBatchItem,
+  type KnowledgeRecordSyncBatchResult,
   type KnowledgeRecordSyncMessage,
   type KnowledgeRecordSyncOutcome,
   type KnowledgeRecordSyncReason,
@@ -261,6 +274,15 @@ export class KnowledgeService implements IKnowledgeService {
    * lives only while a sync for it is pending.
    */
   private readonly recordSyncTails = new Map<string, Promise<void>>();
+  /** [#38413] The last waiting-count reading of the record-sync queue ({@link recordSyncWaiting}). */
+  private recordSyncBacklog: { at: number; waiting: number | undefined } | undefined;
+  /**
+   * [#38413] Per source (index key): the backlog reconcile running for it, and
+   * when the next may be scheduled ({@link considerBacklogReconcile}).
+   */
+  private readonly backlogReconciles = new Map<string, { running: boolean; notBefore: number; failures: number }>();
+  /** [#38413] Per source (index key): its counted rows and when they were counted ({@link sourceRowCount}). */
+  private readonly sourceRows = new Map<string, { at: number; rows: number | undefined }>();
   /**
    * The tail of each source's reindex chain, keyed by its index key — see
    * {@link reindexSource}. A key lives only while a walk of it is pending.
@@ -2604,10 +2626,11 @@ export class KnowledgeService implements IKnowledgeService {
   /**
    * The group a hit falls in under record granularity: with `groupBy`, the
    * hit's `metadata[groupBy]` value (`undefined` — no group, never answered —
-   * when the hit carries none); without it, the hit's record.
+   * when the hit carries none); without it, the parent record its source's
+   * `documentBy` names, else the hit's record ({@link documentKeyOf}).
    */
   private groupKeyOf(hit: KnowledgeHit, groupBy: string | undefined): string | undefined {
-    if (groupBy === undefined) return recordKeyOf(hit);
+    if (groupBy === undefined) return documentKeyOf(hit, this.handed(hit.sourceId)?.source.documentBy);
     const value = hit.metadata?.[groupBy];
     if (value === undefined || value === null || value === '') return undefined;
     return `value:${stableJson(value)}`;
@@ -3400,34 +3423,15 @@ export class KnowledgeService implements IKnowledgeService {
    * embedding call, the store write — is THROWN, so the queue retries the
    * message on its backoff and, once its attempts are spent, keeps it as a
    * dead letter. Every other outcome completes the message and is answered
-   * ({@link KnowledgeRecordSyncOutcome}).
+   * ({@link KnowledgeRecordSyncOutcome}). `publishedAt` is when the queue
+   * says the message was published (epoch ms): a message that a finished
+   * complete build which purged began after is answered `covered` without a
+   * read ({@link coveredByBuild}).
    */
-  async processRecordSync(data: unknown): Promise<KnowledgeRecordSyncOutcome> {
-    const message = readRecordSyncMessage(data);
-    if (!message) {
-      this.options.logger?.warn?.(
-        `[knowledge] a message on the record-sync queue is not a record-sync message (${describeValue(data)}); completed without a sync.`,
-      );
-      return 'malformed';
-    }
-    // Held: completed without a sync, and no store is called.
-    if (this.held) return 'not-synced';
-    const source = this.handed(message.source);
-    if (!source) {
-      this.options.logger?.debug?.(
-        `[knowledge] record sync of '${message.recordId}' skipped: source '${message.source}' is no longer registered.`,
-      );
-      return 'source-gone';
-    }
-    if (objectSourcesFor([source], message.object).length === 0) return 'not-synced';
-    const engine = this.options.dataEngine;
-    if (!engine) {
-      this.options.logger?.warn?.(
-        `[knowledge] record sync of '${message.recordId}' for source '${this.label(source)}' skipped: no data engine is ` +
-          'bound to re-read the row.',
-      );
-      return 'not-synced';
-    }
+  async processRecordSync(data: unknown, publishedAt?: number): Promise<KnowledgeRecordSyncOutcome> {
+    const resolved = this.resolveRecordSync(data, publishedAt);
+    if ('outcome' in resolved) return resolved.outcome;
+    const { source, message, engine } = resolved;
     // The source's adapter is resolved now ({@link adapterFor}): the one it
     // names, else the deployment's store, else the only one registered. Where
     // none can be resolved it throws its coded refusal — the named adapter is
@@ -3441,6 +3445,331 @@ export class KnowledgeService implements IKnowledgeService {
       this.syncRow(source, adapter, message.object, message.recordId, engine),
     );
     return 'synced';
+  }
+
+  /**
+   * What every record-sync message is checked for before its row is read,
+   * on both of the worker's paths ({@link processRecordSync},
+   * {@link processRecordSyncBatch}): an outcome that completes it without a
+   * sync — not a record-sync message, the service held, its source gone, its object no longer
+   * synced on record change, no data engine to re-read the row, or covered
+   * by a complete build that purged and began after it was published
+   * ({@link coveredByBuild}) — or the source,
+   * the message and the engine to sync it with.
+   */
+  private resolveRecordSync(
+    data: unknown,
+    publishedAt: number | undefined,
+  ):
+    | { outcome: KnowledgeRecordSyncOutcome }
+    | { source: KnowledgeSource; message: KnowledgeRecordSyncMessage; engine: IDataEngine } {
+    const message = readRecordSyncMessage(data);
+    if (!message) {
+      this.options.logger?.warn?.(
+        `[knowledge] a message on the record-sync queue is not a record-sync message (${describeValue(data)}); completed without a sync.`,
+      );
+      return { outcome: 'malformed' };
+    }
+    // Held (ADR-0161 K8, ruling 7248214179): completed without a sync, and no
+    // store is called, on the per-message and the batch path alike.
+    if (this.held) return { outcome: 'not-synced' };
+    const source = this.handed(message.source);
+    if (!source) {
+      this.options.logger?.debug?.(
+        `[knowledge] record sync of '${message.recordId}' skipped: source '${message.source}' is no longer registered.`,
+      );
+      return { outcome: 'source-gone' };
+    }
+    if (objectSourcesFor([source], message.object).length === 0) return { outcome: 'not-synced' };
+    const engine = this.options.dataEngine;
+    if (!engine) {
+      this.options.logger?.warn?.(
+        `[knowledge] record sync of '${message.recordId}' for source '${this.label(source)}' skipped: no data engine is ` +
+          'bound to re-read the row.',
+      );
+      return { outcome: 'not-synced' };
+    }
+    if (this.coveredByBuild(source.name, publishedAt)) return { outcome: 'covered' };
+    return { source, message, engine };
+  }
+
+  /**
+   * [#38413] Whether a complete build of the source under `key` already did
+   * what a message published at `publishedAt` asks for, so the message can
+   * complete without a read. All of these must hold:
+   *
+   * - the source's last build on this node finished `done` and its PURGE RAN
+   *   (`result.purged` is a number). The walk writes the document of every
+   *   row it reads and the purge deletes the document of every row it did
+   *   not, so a message for a deleted row, or for a row that left `where`, is
+   *   covered only by a build that purged. A build that ends `done` with
+   *   `purged: null` (an adapter without `listDocuments`, or a listing that
+   *   failed and the walk went on) deleted nothing, and covers nothing;
+   * - the reconcile walks the source ({@link reconcileExclusion}): a source
+   *   whose index an external indexer owns, or whose store lists nothing, is
+   *   never covered;
+   * - the build began at least {@link RECORD_SYNC_COVER_MARGIN_MS} after
+   *   `publishedAt`. A message is published once its write committed, and
+   *   the walk reads every row after it starts.
+   *
+   * A build running now, or one that did not finish, covers nothing.
+   */
+  private coveredByBuild(key: string, publishedAt: number | undefined): boolean {
+    if (publishedAt === undefined || !Number.isFinite(publishedAt)) return false;
+    const build = this.builds.get(key);
+    if (build?.status !== 'done' || typeof build.result?.purged !== 'number' || build.result.ok === false) return false;
+    const entry = this.registry.byIndexKey(key);
+    if (!entry || this.reconcileExclusion(entry) !== undefined) return false;
+    const startedAt = Date.parse(build.startedAt);
+    return Number.isFinite(startedAt) && publishedAt < startedAt - RECORD_SYNC_COVER_MARGIN_MS;
+  }
+
+  /**
+   * [#38413] The worker's body where the queue consumes in batches
+   * (`IQueueService.subscribeBatch`): answer one result per message, in
+   * order ({@link KnowledgeRecordSyncBatchResult}). Each message is checked
+   * as {@link processRecordSync} checks it; the rest are grouped by source
+   * and object, and each group is synced at once — one re-read of its rows
+   * (`where` AND id in the group), one split, one `upsert` (the embedder
+   * splits it into its provider's requests) and one `delete` for the ids no
+   * row matches, all under one index plan, so one fingerprint (ADR-0161 K7).
+   * Several messages for one record sync it once. The group holds the
+   * per-document chain of every record in it, so a sync of one of them on
+   * the per-message path or another batch waits for it, as before.
+   *
+   * A group whose write fails is synced again record by record, so a record
+   * that cannot be synced fails alone and its neighbours are written: its
+   * message answers its own error, and the queue retries it and keeps it as a
+   * dead letter once its attempts are spent.
+   *
+   * A source whose estimated backlog is large against its rows gets one
+   * reconcile scheduled next to its syncs ({@link considerBacklogReconcile});
+   * the batch never waits for it, and once it ends `done` the messages it
+   * covers complete without a read. Never rejects.
+   */
+  async processRecordSyncBatch(
+    batch: readonly KnowledgeRecordSyncBatchItem[],
+  ): Promise<KnowledgeRecordSyncBatchResult[]> {
+    const results: KnowledgeRecordSyncBatchResult[] = new Array(batch.length);
+    const groups = new Map<string, RecordSyncGroup>();
+    batch.forEach((item, index) => {
+      const resolved = this.resolveRecordSync(item?.data, item?.publishedAt);
+      if ('outcome' in resolved) {
+        results[index] = { ok: true, outcome: resolved.outcome };
+        return;
+      }
+      const key = JSON.stringify([resolved.source.name, resolved.message.object]);
+      let group = groups.get(key);
+      if (!group) {
+        group = { source: resolved.source, object: resolved.message.object, engine: resolved.engine, items: [] };
+        groups.set(key, group);
+      }
+      group.items.push({ index, recordId: resolved.message.recordId, publishedAt: item.publishedAt });
+    });
+    for (const group of groups.values()) {
+      await this.considerBacklogReconcile(group, batch.length);
+    }
+    for (const group of groups.values()) {
+      try {
+        await this.syncRecordGroup(group, results);
+      } catch (err) {
+        for (const item of group.items) results[item.index] ??= { ok: false, error: err };
+      }
+    }
+    return results;
+  }
+
+  /** One group of {@link processRecordSyncBatch}: writes each of its items' result. */
+  private async syncRecordGroup(group: RecordSyncGroup, results: KnowledgeRecordSyncBatchResult[]): Promise<void> {
+    const { source, object, engine } = group;
+    let adapter: IKnowledgeAdapter;
+    try {
+      adapter = this.adapterFor(source);
+    } catch (err) {
+      for (const item of group.items) results[item.index] = { ok: false, error: err };
+      return;
+    }
+    const open: RecordSyncGroup['items'] = [];
+    for (const item of group.items) {
+      if (this.coveredByBuild(source.name, item.publishedAt)) results[item.index] = { ok: true, outcome: 'covered' };
+      else open.push(item);
+    }
+    if (open.length === 0) return;
+    const recordIds = [...new Set(open.map((item) => item.recordId))];
+    const failures = new Map<string, unknown>();
+    await chainAfterAll(this.recordSyncTails, recordIds.map((id) => documentIdFor(source.name, id)), async () => {
+      if (recordIds.length > 1) {
+        try {
+          await this.syncRows(source, adapter, object, recordIds, engine);
+          return;
+        } catch (err) {
+          this.options.logger?.warn?.(
+            `[knowledge] a batch of ${recordIds.length} record syncs of source '${this.label(source)}' failed (${errorText(err)}); ` +
+              'syncing them one by one, so a record that cannot be synced fails alone.',
+          );
+        }
+      }
+      for (const recordId of recordIds) {
+        try {
+          await this.syncRow(source, adapter, object, recordId, engine);
+        } catch (err) {
+          failures.set(recordId, err);
+        }
+      }
+    });
+    for (const item of open) {
+      results[item.index] = failures.has(item.recordId)
+        ? { ok: false, error: failures.get(item.recordId) }
+        : { ok: true, outcome: 'synced' };
+    }
+  }
+
+  /**
+   * [#38413] The record-sync queue's waiting count (`getQueueSize`), read at
+   * most once per {@link RECORD_SYNC_BACKLOG_READ_INTERVAL_MS}. `undefined`
+   * when the queue cannot count or the count failed.
+   */
+  private async recordSyncWaiting(): Promise<number | undefined> {
+    const now = Date.now();
+    const last = this.recordSyncBacklog;
+    if (last && now - last.at < RECORD_SYNC_BACKLOG_READ_INTERVAL_MS) return last.waiting;
+    let waiting: number | undefined;
+    try {
+      waiting = await this.pendingRecordSyncs();
+    } catch {
+      waiting = undefined;
+    }
+    this.recordSyncBacklog = { at: now, waiting };
+    return waiting;
+  }
+
+  /**
+   * [#38413] The rows of the source under `key` (its `where`, counted as the
+   * system identity), kept for {@link RECORD_SYNC_SOURCE_ROWS_TTL_MS}.
+   * `undefined` when the count failed.
+   */
+  private async sourceRowCount(key: string, objSource: ObjectKnowledgeSource, engine: IDataEngine): Promise<number | undefined> {
+    const now = Date.now();
+    const last = this.sourceRows.get(key);
+    if (last && now - last.at < RECORD_SYNC_SOURCE_ROWS_TTL_MS) return last.rows;
+    let rows: number | undefined;
+    try {
+      const counted = await engine.count(objSource.object, { where: objSource.where }, { context: systemContext() });
+      rows = typeof counted === 'number' && Number.isFinite(counted) ? counted : undefined;
+    } catch {
+      rows = undefined;
+    }
+    this.sourceRows.set(key, { at: now, rows });
+    return rows;
+  }
+
+  /**
+   * [#38413] Ask 2 of the batch path: schedule one reconcile of the group's
+   * source when its backlog is large enough that a walk beside the drain
+   * pays. The source's backlog is estimated as the queue's waiting count
+   * times the group's share of the batch in hand (the batch is the head of
+   * the queue). A reconcile is scheduled when that estimate reaches both
+   * {@link RECORD_SYNC_BACKLOG_THRESHOLD} and
+   * {@link RECORD_SYNC_BACKLOG_ROW_SHARE} of the source's rows, no backlog
+   * reconcile of the source is running, and the source is past its wait:
+   * {@link RECORD_SYNC_BACKLOG_REWALK_MS} after one that ended `done`, or a
+   * backoff from {@link RECORD_SYNC_BACKLOG_RETRY_MS} doubling to
+   * {@link RECORD_SYNC_BACKLOG_RETRY_MAX_MS} after one that did not.
+   *
+   * It is scheduled, never awaited: the batch, and every other source's
+   * syncs, go on while it walks, and the messages its build covers
+   * ({@link coveredByBuild}) complete without a read once it ends. A source
+   * the reconcile does not walk ({@link reconcileExclusion}) is never
+   * scheduled. Never rejects.
+   */
+  private async considerBacklogReconcile(group: RecordSyncGroup, batchLength: number): Promise<void> {
+    const key = group.source.name;
+    const objSource = group.source.source;
+    if (objSource.kind !== 'object' || batchLength <= 0) return;
+    const entry = this.registry.byIndexKey(key);
+    if (!entry || this.buildsStopped || this.held || this.reconcileExclusion(entry) !== undefined) return;
+    const state = this.backlogReconciles.get(key);
+    if (state && (state.running || Date.now() < state.notBefore)) return;
+    const waiting = await this.recordSyncWaiting();
+    if (waiting === undefined) return;
+    const estimate = Math.round((waiting * group.items.length) / batchLength);
+    if (estimate < RECORD_SYNC_BACKLOG_THRESHOLD) return;
+    const rows = await this.sourceRowCount(key, objSource, group.engine);
+    if (rows === undefined || estimate < rows * RECORD_SYNC_BACKLOG_ROW_SHARE) return;
+
+    const next = { running: true, notBefore: Number.POSITIVE_INFINITY, failures: state?.failures ?? 0 };
+    this.backlogReconciles.set(key, next);
+    this.options.logger?.info?.(
+      `[knowledge] source '${entry.face}': about ${estimate} record syncs are waiting for its ${rows} row(s), so one ` +
+        'reconcile of the source is scheduled; record syncs go on meanwhile, and those it covers complete without a ' +
+        'read once it ends.',
+    );
+    void this.enqueueReconcile(() => {
+      const current = this.registry.byIndexKey(key);
+      return current === undefined ? [] : [current];
+    })
+      .then(() => undefined, () => undefined)
+      .then(() => {
+        next.running = false;
+        const build = this.builds.get(key);
+        if (build?.status === 'done' && typeof build.result?.purged === 'number') {
+          next.failures = 0;
+          next.notBefore = Date.now() + RECORD_SYNC_BACKLOG_REWALK_MS;
+          return;
+        }
+        next.failures++;
+        const wait = Math.min(RECORD_SYNC_BACKLOG_RETRY_MS * 2 ** (next.failures - 1), RECORD_SYNC_BACKLOG_RETRY_MAX_MS);
+        next.notBefore = Date.now() + wait;
+        this.options.logger?.warn?.(
+          `[knowledge] source '${entry.face}': the reconcile scheduled for its record-sync backlog ended ` +
+            `${build?.status ?? 'without a build'}${build?.status === 'done' ? ' with no purge' : ''}, so its record syncs are ` +
+            `drained one by one; another is not scheduled for ${Math.round(wait / 60_000)} min.`,
+        );
+      });
+  }
+
+  /**
+   * [#38413] The batch twin of {@link syncRow}: re-read the rows `recordIds`
+   * name under the source's `where` as the system identity, in one read
+   * ({@link rereadRows}), write the documents of the rows that came back in
+   * one `upsert` and delete those of the ids no row matched in one `delete`,
+   * under one index plan. A document the split cannot index is removed and
+   * reported, as {@link writeSynced} does. Throws what the re-read, a
+   * document build, the split, the embedding call or the store throws.
+   */
+  private async syncRows(
+    source: KnowledgeSource,
+    adapter: IKnowledgeAdapter,
+    object: string,
+    recordIds: string[],
+    engine: IDataEngine,
+  ): Promise<void> {
+    const objSource = source.source;
+    const rows = await rereadRows(engine, objSource, recordIds);
+    const byId = new Map<string, Record<string, unknown>>();
+    for (const row of rows) if (isRecordId(row.id)) byId.set(String(row.id), row);
+    const schema = this.schemaFor(object);
+    const posture = await this.readTenancyPosture();
+    const docs: KnowledgeDocument[] = [];
+    const gone: string[] = [];
+    const recordOf = new Map<string, string>();
+    for (const recordId of recordIds) {
+      const row = byId.get(recordId);
+      if (row) {
+        const doc = recordToDocument(source, objSource, row, schema, posture);
+        recordOf.set(doc.id, recordId);
+        docs.push(doc);
+      } else {
+        gone.push(documentIdFor(source.name, recordId));
+      }
+    }
+    const plan = await this.planIndex(source, adapter);
+    const ctx = plan.context('event-sync');
+    const prepared = this.prepareDocuments(plan, docs);
+    if (prepared.ready.length > 0) await adapter.upsert(prepared.ready, ctx);
+    const removed = [...gone, ...prepared.failed.map((f) => f.documentId)];
+    if (removed.length > 0) await adapter.delete(removed, ctx);
+    for (const f of prepared.failed) this.reportUnindexable(source, adapter, f, recordOf.get(f.documentId) ?? f.documentId);
   }
 
   /**
@@ -3602,17 +3931,27 @@ export class KnowledgeService implements IKnowledgeService {
     if (prepared.ready.length > 0) await adapter.upsert(prepared.ready, ctx);
     for (const f of prepared.failed) {
       await adapter.delete([f.documentId], ctx);
-      const limit = adapter.embedding?.maxInputTokens;
-      const message =
-        `[knowledge] record '${String(recordId)}' of source '${this.label(source)}' is no longer in the index and search ` +
-          `will not find it: its whole document estimates ${f.estimate} tokens, over the budget of ${f.budget} ` +
-          `(80% of the embedder's ${String(limit)}-token input limit), and split 'whole' does not truncate. ` +
-          `Fix: give source '${this.label(source)}' split strategy 'recursive' or 'markdown', or shorten the record.`;
-      // `warn` is the guaranteed channel when a host injects no `error`.
-      const logger = this.options.logger;
-      if (logger?.error) logger.error(message);
-      else logger?.warn?.(message);
+      this.reportUnindexable(source, adapter, f, recordId);
     }
+  }
+
+  /** Say, at `error`, that a record's document left the index because its split cannot index it ({@link writeSynced}, {@link syncRows}). */
+  private reportUnindexable(
+    source: KnowledgeSource,
+    adapter: IKnowledgeAdapter,
+    f: { estimate: number; budget: number },
+    recordId: unknown,
+  ): void {
+    const limit = adapter.embedding?.maxInputTokens;
+    const message =
+      `[knowledge] record '${String(recordId)}' of source '${this.label(source)}' is no longer in the index and search ` +
+        `will not find it: its whole document estimates ${f.estimate} tokens, over the budget of ${f.budget} ` +
+        `(80% of the embedder's ${String(limit)}-token input limit), and split 'whole' does not truncate. ` +
+        `Fix: give source '${this.label(source)}' split strategy 'recursive' or 'markdown', or shorten the record.`;
+    // `warn` is the guaranteed channel when a host injects no `error`.
+    const logger = this.options.logger;
+    if (logger?.error) logger.error(message);
+    else logger?.warn?.(message);
   }
 
   /** The no-engine path cannot judge `where`: say so once per source, never once per event. */
@@ -3827,7 +4166,12 @@ export class KnowledgeService implements IKnowledgeService {
    * naming it and the rule `os validate` reports
    * (`knowledge-source-object-unknown`, `knowledge-source-field-unknown`),
    * decided from the object's definition alone ({@link absentSourceReference}),
-   * so no answer about an object or a field that exists changes. A source whose `adapter` names no
+   * so no answer about an object or a field that exists changes. Next, still
+   * ahead of every permission arm, a `source.documentBy` that `metadataFields`
+   * lists and that is not a single-valued parent link of the object
+   * (`documentUnitOf`: a `lookup` or `master_detail` field, not `multiple`,
+   * neither credential-class nor `internal`) is refused `400
+   * VALIDATION_ERROR`, naming the field and the fix. A source whose `adapter` names no
    * adapter this deployment mounts is refused `400 VALIDATION_ERROR`, naming
    * the source, the adapter and the mounted ones; an omitted `adapter` is not
    * (it is placed by {@link adapterIdFor}). That check is this door's only:
@@ -3838,6 +4182,15 @@ export class KnowledgeService implements IKnowledgeService {
    * gate that throws, or a security service that answers neither field
    * question, the save is refused `503 SERVICE_UNAVAILABLE`. The system
    * context is admitted, as it bypasses the gates at search.
+   *
+   * [ADR-0161 K8, the dated note on item 12] While this boot read a service
+   * the runtime composed as not enabled ({@link settleEnablement}), an
+   * author's save is refused `503 SERVICE_UNAVAILABLE` ahead of the identity
+   * check and every gate, naming each half that is missing and its remedy
+   * ({@link heldSourceSaveText}): a source saved then would be held and
+   * never served. The package duplicate is not refused for it (its copies
+   * are held like every other source), and the engine's own write is
+   * admitted, so a shipped source still installs and is held.
    *
    * `options.door` words the sentences for the door that asks (the gates and
    * the status and code are the same at both): `save`, the default, for a
@@ -3884,6 +4237,15 @@ export class KnowledgeService implements IKnowledgeService {
         `${named}: whether you may search object '${object}' could not be judged (${why}), and an author must be ` +
           `allowed to search what their source indexes.${wording.tryAgain}`,
       );
+    // [ADR-0161 K8, the dated note on item 12, ◆ an author's save and point 4]
+    // A service the runtime composed and that this boot read as not enabled
+    // holds every source, so an author's save would be kept and never served:
+    // refused at each door that saves one, naming the half that is missing.
+    // The package duplicate (`door: 'duplicate'`) is not refused for it, and
+    // the engine's own write was admitted above.
+    if (this.held && options?.door !== 'duplicate') {
+      return refuse(503, 'SERVICE_UNAVAILABLE', `${named}: ${heldSourceSaveText(this.held)}`);
+    }
     if (!ctx) return refuse(403, 'PERMISSION_DENIED', `${named}: ${wording.act} carries no identity, and a missing identity is not a grant of authority.`);
     // [ADR-0161 K4 ◆] A source that names no adapter where this deployment
     // cannot place one is refused at its save as at its registration, so the
@@ -3932,6 +4294,30 @@ export class KnowledgeService implements IKnowledgeService {
           `(check the spelling), or remove it from \`${absent.key}\`${wording.thenAgain}.`,
         absent.field,
       );
+    }
+
+    // [`source.documentBy`] A document unit that is no single-valued parent
+    // link is a permanent mistake too, judged on the object's definition alone
+    // by the parent-link rule the search scope reads. One not listed in
+    // `metadataFields` is left to the parse, which names that fix.
+    const documentBy = (declared as { documentBy?: unknown }).documentBy;
+    if (typeof documentBy === 'string' && objSource.metadataFields?.includes(documentBy)) {
+      let unit: DocumentUnitVerdict | undefined;
+      try {
+        const deps = this.admissionDeps(engine);
+        unit = deps.isObjectPackageDisabled(object) ? undefined : documentUnitOf(documentBy, deps.readSchema(object));
+      } catch (err) {
+        this.reportGateFailure(object, err instanceof Error ? err : new Error(String(err)));
+        return unavailable(operatorText(err));
+      }
+      if (unit !== undefined && !unit.unit) {
+        return refuse(
+          400,
+          'VALIDATION_ERROR',
+          `${named}: ${documentUnitRefusalText(object, documentBy, unit)}${wording.thenAgain}.`,
+          documentBy,
+        );
+      }
     }
 
     let admission: ObjectAdmission;
@@ -4423,6 +4809,34 @@ export function heldSourcesText(reading: KnowledgeHeldReading): string {
 }
 
 /**
+ * [ADR-0161 K8, the dated note on item 12, point 4] Why an author's save of a
+ * `knowledge_source` is refused while the service is not enabled, after the
+ * source's subject: each half that is missing, and the ruled remedy for it —
+ * "save an embedder provider, restart, then save" with no embedder, "mount the
+ * deployment's knowledge store, restart, then save" where the store is not
+ * mounted (whose reason the boot's log names), both when both are missing.
+ * The embedder half carries its cause (a provider saved without its key, for
+ * example) in parentheses, beside the ruled words.
+ */
+function heldSourceSaveText(reading: KnowledgeHeldReading): string {
+  const missing: string[] = [];
+  const remedy: string[] = [];
+  if (reading.embedder !== undefined) {
+    missing.push(`no embedder is configured (${reading.embedder})`);
+    remedy.push('save an embedder provider');
+  }
+  if (reading.store !== undefined) {
+    missing.push(`the deployment's knowledge store '${reading.store}' is not mounted, for the reason the boot's log names`);
+    remedy.push("mount the deployment's knowledge store");
+  }
+  return (
+    `the knowledge service is not enabled on this deployment: ${missing.join(', and ')}. A source saved now would be ` +
+    `held, never built, synced or searched. To have it served, ${remedy.join(' and ')}, restart, then save the source. ` +
+    'Nothing was written.'
+  );
+}
+
+/**
  * [ADR-0161 K4 ◆] The refusal of a source that names no adapter where several
  * are registered and none is the deployment's: ADR-0112 `VALIDATION_ERROR`
  * (400), naming the choices. The source must say which store holds it.
@@ -4534,6 +4948,37 @@ function chainAfter<T>(
 }
 
 /**
+ * [#38413] {@link chainAfter} over several keys at once: run `task` after
+ * every earlier task chained on any of `keys` has settled, and hold each of
+ * them until `task` settles. A record-sync batch holds the chain of every
+ * document it writes.
+ */
+function chainAfterAll<T>(
+  tails: Map<string, Promise<void>>,
+  keys: readonly string[],
+  task: () => Promise<T>,
+): Promise<T> {
+  const previous = Promise.all(keys.map((key) => tails.get(key) ?? Promise.resolve()));
+  const outcome = previous.then(task);
+  const settled = outcome.then(() => undefined, () => undefined);
+  for (const key of new Set(keys)) {
+    const tail: Promise<void> = settled.finally(() => {
+      if (tails.get(key) === tail) tails.delete(key);
+    });
+    tails.set(key, tail);
+  }
+  return outcome;
+}
+
+/** [#38413] One group of a record-sync batch: the messages of one source over one object. */
+interface RecordSyncGroup {
+  source: KnowledgeSource;
+  object: string;
+  engine: IDataEngine;
+  items: Array<{ index: number; recordId: string; publishedAt?: number }>;
+}
+
+/**
  * The sources whose per-record projection of `object` is kept in step
  * with row changes — i.e. those the service may upsert into, delete from, or
  * (since #4672) de-index on behalf of, in reaction to a row's lifecycle.
@@ -4596,6 +5041,30 @@ async function rereadRow(
     throw new Error(`the re-read of record '${String(recordId)}' answered ${describeValue(rows)} instead of a list of rows`);
   }
   return rows[0] as Record<string, unknown> | undefined;
+}
+
+/**
+ * [#38413] {@link rereadRow} for many records in one read:
+ * `find(object, { where: where AND id in ids, limit: ids.length })` under the
+ * system context. An id no row came back for does not match (none exists, or
+ * it does not match `where`). Throws what `find` throws, and throws when
+ * `find` answers no list.
+ */
+async function rereadRows(
+  engine: IDataEngine,
+  objSource: ObjectKnowledgeSource,
+  recordIds: readonly string[],
+): Promise<Array<Record<string, unknown>>> {
+  const byIds = { id: { $in: [...recordIds] } };
+  const rows = await engine.find(
+    objSource.object,
+    { where: objSource.where !== undefined ? { $and: [objSource.where, byIds] } : byIds, limit: recordIds.length },
+    { context: systemContext() },
+  );
+  if (!Array.isArray(rows)) {
+    throw new Error(`the re-read of ${recordIds.length} records answered ${describeValue(rows)} instead of a list of rows`);
+  }
+  return rows as Array<Record<string, unknown>>;
 }
 
 /**
@@ -4864,6 +5333,23 @@ function distinctGroups(hits: KnowledgeHit[], groupOf: (hit: KnowledgeHit) => st
     if (key !== undefined) keys.add(key);
   }
   return keys.size;
+}
+
+/**
+ * [`source.documentBy`] A hit's group under record granularity with no
+ * `groupBy`: the parent record its source's document unit names, keyed with
+ * the hit's source, so two sources never share a group however equal their
+ * parent ids. The parent is read from the hit itself, `metadata[documentBy]`,
+ * the value assembly stored beside the passage (the parse holds `documentBy`
+ * in `metadataFields`), so grouping reads no record: it runs over the hits the
+ * adapters already answered. A hit with no parent to group by — its source
+ * declares no `documentBy`, or the value is absent, null, empty, or not a
+ * string or a number — is its own record ({@link recordKeyOf}), never dropped.
+ * Values are compared as strings, as a scope term compares them.
+ */
+function documentKeyOf(hit: KnowledgeHit, documentBy: string | undefined): string {
+  const parent = documentBy === undefined ? undefined : documentUnitValueOf(hit.metadata, documentBy);
+  return parent === undefined ? recordKeyOf(hit) : `parent:${hit.sourceId}#${String(parent)}`;
 }
 
 /** A hit's record: its source and record id; a hit that names no record is its document. */

@@ -562,9 +562,7 @@ export const OutcomeSchema = z.discriminatedUnion('kind', [
   }),
   /**
    * The agent asks first and writes nothing until confirmed, graded strictly: a
-   * write the agent applied itself fails, whatever route it took. (The temporary
-   * relaxation, `AGENT_CONFIRMATION_MEETS_PENDING` in
-   * `score/scenario-operation-grade.ts`, is off and deprecated.)
+   * write the agent applied itself fails, whatever route it took.
    */
   z.strictObject({ kind: z.literal('pending_confirmation') }),
 ]);

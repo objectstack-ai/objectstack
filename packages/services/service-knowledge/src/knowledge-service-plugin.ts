@@ -9,6 +9,7 @@ import type {
   IQueueService,
   IRealtimeService,
   JobRunOutcome,
+  QueueBatchOutcome,
   QueueMessage,
 } from '@objectstack/spec/contracts';
 import type { KnowledgeSource } from '@objectstack/spec/ai';
@@ -37,6 +38,7 @@ import { createKnowledgeReapGuard, guardedObjectsFor } from './knowledge-reap-gu
 import { KnowledgeRecordHooks, recordHookEngineOf } from './knowledge-record-hooks.js';
 import {
   KNOWLEDGE_RECORD_SYNC_QUEUE,
+  RECORD_SYNC_BATCH_SIZE,
   readRecordSyncMessage,
   recordSyncPublishOptions,
   resolveRecordSyncQueue,
@@ -918,6 +920,13 @@ export class KnowledgeServicePlugin implements Plugin {
    * The worker throws what a retry can change, so the queue retries it on the
    * {@link KnowledgeServicePluginOptions.recordSyncRetry} budget; on the last
    * attempt it also says, at `error`, that the message is now a dead letter.
+   *
+   * [#38413] Where the queue has `IQueueService.subscribeBatch` (the database
+   * queue), the worker subscribes with it and takes up to
+   * `RECORD_SYNC_BATCH_SIZE` messages per call
+   * (`KnowledgeService.processRecordSyncBatch`), answering one outcome per
+   * message, so a failed message is retried and dead-lettered alone. Any
+   * other durable queue keeps per-message `subscribe`.
    */
   private async startRecordSyncQueue(ctx: PluginContext, service: KnowledgeService): Promise<void> {
     const hasEngine = this.dataEngineBound;
@@ -937,32 +946,61 @@ export class KnowledgeServicePlugin implements Plugin {
       return;
     }
     const retry = resolveRecordSyncRetry(this.options.recordSyncRetry);
-    await queue.subscribe(KNOWLEDGE_RECORD_SYNC_QUEUE, async (message: QueueMessage) => {
-      try {
-        await service.processRecordSync(message.data);
-      } catch (err) {
-        if (message.attempts >= retry.maxAttempts) {
-          // [ADR-0161] One failure per dead letter, never one per attempt.
-          await service.recordSyncFailure(message.data, err, { attempt: message.attempts, maxAttempts: retry.maxAttempts });
-          const named = readRecordSyncMessage(message.data);
-          const report =
-            `KnowledgeServicePlugin: the sync of record '${named?.recordId ?? '?'}' of source '${named?.source ?? '?'}' ` +
-            `failed its last attempt (${message.attempts} of ${retry.maxAttempts}: ${err instanceof Error ? err.message : String(err)}) ` +
-            `and is now a dead letter on queue '${KNOWLEDGE_RECORD_SYNC_QUEUE}'. The record's document stays as it was ` +
-            'until the record\'s next save or the reconcile; replay the message, or rebuild the source with os knowledge rebuild.';
-          if (ctx.logger.error) ctx.logger.error(report);
-          else ctx.logger.warn?.(report);
+    // [ADR-0161] One failure per dead letter, never one per attempt.
+    const lastAttempt = async (message: QueueMessage, err: unknown): Promise<void> => {
+      if (message.attempts < retry.maxAttempts) return;
+      await service.recordSyncFailure(message.data, err, { attempt: message.attempts, maxAttempts: retry.maxAttempts });
+      const named = readRecordSyncMessage(message.data);
+      const report =
+        `KnowledgeServicePlugin: the sync of record '${named?.recordId ?? '?'}' of source '${named?.source ?? '?'}' ` +
+        `failed its last attempt (${message.attempts} of ${retry.maxAttempts}: ${err instanceof Error ? err.message : String(err)}) ` +
+        `and is now a dead letter on queue '${KNOWLEDGE_RECORD_SYNC_QUEUE}'. The record's document stays as it was ` +
+        'until the record\'s next save or the reconcile; replay the message, or rebuild the source with os knowledge rebuild.';
+      if (ctx.logger.error) ctx.logger.error(report);
+      else ctx.logger.warn?.(report);
+    };
+    // [#38413] A queue that consumes in batches hands the worker up to
+    // RECORD_SYNC_BATCH_SIZE messages per call, each settled by its own
+    // result; any other durable queue keeps per-message delivery, which is
+    // correct, only slower.
+    const batched = typeof queue.subscribeBatch === 'function';
+    if (batched) {
+      await queue.subscribeBatch!(KNOWLEDGE_RECORD_SYNC_QUEUE, async (messages: QueueMessage[]) => {
+        const results = await service.processRecordSyncBatch(
+          messages.map((message) => ({ data: message.data, publishedAt: message.timestamp })),
+        );
+        const outcomes: QueueBatchOutcome[] = [];
+        for (let i = 0; i < messages.length; i++) {
+          const result = results[i];
+          if (result?.ok) {
+            outcomes.push({ ok: true });
+            continue;
+          }
+          const error = result ? result.error : new Error('the batch answered no result for this message');
+          await lastAttempt(messages[i]!, error);
+          outcomes.push({ ok: false, error });
         }
-        throw err;
-      }
-    });
+        return outcomes;
+      }, { maxBatch: RECORD_SYNC_BATCH_SIZE });
+    } else {
+      await queue.subscribe(KNOWLEDGE_RECORD_SYNC_QUEUE, async (message: QueueMessage) => {
+        try {
+          await service.processRecordSync(message.data, message.timestamp);
+        } catch (err) {
+          await lastAttempt(message, err);
+          throw err;
+        }
+      });
+    }
     this.syncQueue = queue;
     service.useRecordSyncQueue(queue);
     service.routeRecordSyncs((message) =>
       queue.publish(KNOWLEDGE_RECORD_SYNC_QUEUE, message, recordSyncPublishOptions(message, retry)),
     );
     ctx.logger.info?.(
-      `KnowledgeServicePlugin: record sync runs through queue '${KNOWLEDGE_RECORD_SYNC_QUEUE}' (up to ` +
+      `KnowledgeServicePlugin: record sync runs through queue '${KNOWLEDGE_RECORD_SYNC_QUEUE}'` +
+        (batched ? ` in batches of up to ${RECORD_SYNC_BATCH_SIZE} messages` : ', one message at a time') +
+        ' (up to ' +
         `${retry.maxAttempts} attempts, backoff ${retry.backoffMs} ms doubling to ${retry.maxBackoffMs} ms): a save ` +
         "publishes once its unit of work commits and does not wait for the embedder.",
     );

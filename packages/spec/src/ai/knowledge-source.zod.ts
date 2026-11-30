@@ -129,6 +129,32 @@ export const KnowledgeSplitSchema = lazySchema(() => strictObject(
 ));
 
 /**
+ * `source.documentBy` must be one of `source.metadataFields`: a record-level
+ * search groups each hit by the value the index stores beside its passage,
+ * and the index stores only the listed fields. A cross-key rule, so a
+ * refinement: the published JSON Schema cannot state it, and the parse does.
+ */
+function refuseDocumentByOutsideMetadataFields(
+  value: { documentBy?: string; metadataFields?: string[] },
+  ctx: z.RefinementCtx,
+): void {
+  const { documentBy } = value;
+  if (documentBy === undefined) return;
+  const listed = value.metadataFields ?? [];
+  if (listed.includes(documentBy)) return;
+  ctx.addIssue({
+    code: 'custom',
+    path: ['documentBy'],
+    message:
+      `\`knowledge_source.source.documentBy\` names '${documentBy}', which is not one of \`source.metadataFields\` `
+      + `(${listed.length === 0 ? 'the list is empty' : listed.map((f) => `'${f}'`).join(', ')}): a record-level search `
+      + 'groups each hit by the value the index stores beside its passage, and the index stores only the listed fields, '
+      + `so no hit would carry the parent. Add '${documentBy}' to \`metadataFields\` (the field that links each record `
+      + 'to its parent record, a lookup or master_detail), or name a field listed there, or remove `documentBy`.',
+  });
+}
+
+/**
  * What a source indexes: the records of one object (ADR-0161 K4, "Referencing
  * objects"). `kind` keeps one arm; the `file` and `http` arms retired with
  * their four keys (K4, point 1).
@@ -196,6 +222,30 @@ export const ObjectKnowledgeSourceSchema = lazySchema(() => strictObject(
      */
     metadataFields: z.array(z.string()).default([]).optional(),
     /**
+     * The document unit of this source: the field that links each indexed
+     * record to the parent record it is a part of (a clause to its policy, an
+     * article to its contract). The index is unchanged — still one document
+     * per record (ADR-0161 K1) — and the key enters neither the index
+     * fingerprint nor the recipe hash, so adding it rebuilds nothing.
+     *
+     * Read by a record-level search (`granularity: 'record'`) that names no
+     * `groupBy`: the hits of this source are grouped by the parent the field
+     * holds, one hit per parent (its best passage). The parent reaches the
+     * caller as the hit's `metadata[documentBy]` on `IKnowledgeService.search`,
+     * and also as `groupValue` on a `search_knowledge` tool hit. A record with
+     * no parent is its own hit, as before. Two sources never share a group,
+     * whatever their parents. An explicit `groupBy` is answered as before.
+     *
+     * Must be one of {@link metadataFields}: grouping reads the value the
+     * index stores beside each passage. Saving a source also refuses a field
+     * that is not a single-valued parent link: a `lookup` or `master_detail`
+     * field (never `multiple: true`), not credential-class or `internal`. A
+     * source registered in code or installed with a package meets no save,
+     * so that rule does not judge it yet.
+     */
+    documentBy: z.string().optional()
+      .describe('Field linking each record to its parent document (a lookup or master_detail listed in metadataFields); record-level search answers one hit per parent'),
+    /**
      * Optional filter restricting which records are indexed.
      * Uses ObjectQL `where` syntax.
      */
@@ -208,7 +258,7 @@ export const ObjectKnowledgeSourceSchema = lazySchema(() => strictObject(
     split: KnowledgeSplitSchema.optional()
       .describe('How the service cuts this object\'s documents into passages; omitted means recursive'),
   },
-));
+).superRefine(refuseDocumentByOutsideMetadataFields));
 
 /**
  * Canonical KnowledgeSource — the one schema of the governed metadata type
