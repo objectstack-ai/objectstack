@@ -129,6 +129,7 @@
     "ui/PageAccordionProps",
     "ui/PageCardProps",
     "ui/PageComponent",
+    "ui/PageComponentActionLocation",
     "ui/PageComponentType",
     "ui/PageContainerProps",
     "ui/PageHeaderProps",

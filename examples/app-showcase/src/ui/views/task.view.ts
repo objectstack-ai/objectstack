@@ -152,10 +152,10 @@ export const TaskViews = defineView({
 
     // ── Bulk actions — one declared action over the SELECTED records ──────
     // The selection-bar twin of `legacy_row_actions` above, and — unlike that
-    // fixture — the CANONICAL authoring form, not a legacy one. `bulkActions`
-    // is the only way to declare a bulk action: `action.bulkEnabled` was
-    // retired in spec 17 (#3896 close-out) precisely because nothing ever
-    // consumed it, and its tombstone prescribes this key instead.
+    // fixture — the CANONICAL authoring form, not a legacy one. An action
+    // placed at `selection` is a per-record bulk action (objectstack#36496;
+    // until protocol 19 a view's `bulkActions` list named it), drawn on the
+    // selection bar of EVERY grid view of the object, this one included.
     //
     // Complements `project.view.ts`'s `bulkActionDefs`, which is the OTHER
     // bulk vocabulary: inline defs that mass-EDIT records through the data
@@ -180,7 +180,7 @@ export const TaskViews = defineView({
     //     dispatch shape; results are all-or-nothing, no per-row retry.
     //
     // None declares `list`: a bulk action is not a toolbar action,
-    // it needs a selection. Naming it here is the whole declaration.
+    // it needs a selection. `selection` in its `locations` is the whole declaration.
     bulk_actions: {
       label: 'Bulk Actions',
       type: 'grid',
@@ -192,7 +192,6 @@ export const TaskViews = defineView({
         { field: 'progress' },
         { field: 'done' },
       ],
-      bulkActions: ['showcase_mark_done', 'showcase_recalc_estimate'],
       bulkActionDefs: [
         { name: 'showcase_recalc_selection', operation: 'custom', execution: 'aggregate' },
       ],

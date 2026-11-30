@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * A source's retrieval mode (ADR-0161, the dated note on retrieval modes;
+ * A source's retrieval mode (ADR-0161, the dated note of 2026-11-30 under K8;
  * ruling 7270218011 on #38692, phase 1a): which mode a search of the source
  * runs, where that came from, and the refusal of a mode its adapter does not
  * run.

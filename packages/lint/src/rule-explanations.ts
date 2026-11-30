@@ -3410,8 +3410,8 @@ const ACTION_DISPATCH_CONTRACT_MISMATCH_EXPLANATION: RuleExplanation = {
   rule: 'action-dispatch-contract-mismatch',
   covers: 'how the two bulk wirings call an action',
   paragraphs: [
-    'A list view can wire one declared action two ways, and they hand the same body OPPOSITE input. ' +
-      '`bulkActions: [\'NAME\']`, the bare-string form, is `execution: \'perRecord\'`: the renderer ' +
+    'A selection can run one declared action two ways, and they hand the same body OPPOSITE input. ' +
+      'The action placed at `selection` is `execution: \'perRecord\'`: the renderer ' +
       'promotes the action to a def and dispatches it ONCE PER selected row, each call carrying that ' +
       'row\'s `recordId` and no `_selectedIds`. A `bulkActionDefs` entry with ' +
       '`execution: \'aggregate\'` dispatches ONCE for the whole selection, with every selected id in ' +
@@ -3423,11 +3423,11 @@ const ACTION_DISPATCH_CONTRACT_MISMATCH_EXPLANATION: RuleExplanation = {
       'reads like a selection bug rather than a wiring one.',
     'Nothing refuses it at runtime: `recordId` and `_selectedIds` are both builtin action params ' +
       '(ADR-0104), so the strict params gate admits either bag, and no single parse sees both ends — ' +
-      'the wiring lives on the view, the declaration on the action. The verdict names both contracts ' +
+      'an aggregate def lives on the view, the declaration on the action. The verdict names both contracts ' +
       'because the fix is a choice between them.',
     'To fix it, pick the contract the body is actually written for and make both ends say it: change the ' +
-      'action\'s `execution` to the wiring\'s when the body was written for the wiring, or rewire the view ' +
-      'to the declaration when it was written for the declaration. If the two wirings are both wanted, ' +
+      'action\'s `execution` to the wiring\'s when the body was written for the wiring, or rewire it ' +
+      '(the `selection` location or the view\'s def) to the declaration when it was written for the declaration. If the two wirings are both wanted, ' +
       'they are two actions: one call and N calls have different side effects, which is why the platform ' +
       'will not silently unify them.',
     'Not reported: an action that declares no `execution` (undeclared is not defaulted to either ' +
@@ -5852,7 +5852,7 @@ const ACTION_NAME_UNDEFINED_EXPLANATION: RuleExplanation = {
   paragraphs: [
     // The surfaces are held to the rule by its test, each fired.
     'These surfaces bind an action by NAME rather than by its `locations`, each through a plain ' +
-      'string the schema cannot check: a list view\'s `rowActions`, `bulkActions` and each ' +
+      'string the schema cannot check: a list view\'s `rowActions` and each ' +
       '`bulkActionDefs` entry with `execution: \'aggregate\'` (on a view\'s default `list`, each ' +
       '`listViews` entry, and an object\'s own `listViews`); a `record:quick_actions` component\'s ' +
       '`actionNames`; a `record:alert` call-to-action (`action.actionName`); a `page:header`\'s ' +
@@ -5868,8 +5868,8 @@ const ACTION_NAME_UNDEFINED_EXPLANATION: RuleExplanation = {
     'To fix a miss, define the action — a `stack.actions` entry or an entry of the object\'s `actions` — ' +
       'placed where the surface looks for it, or remove the reference. A `page:header` draws only actions ' +
       'placed at `record` or `record_page`, so a header action needs one of the two in its ' +
-      '`locations`; the selection bar and an alert\'s call-to-action place an action by name, with no ' +
-      '`locations` entry.',
+      '`locations`; an aggregate `bulkActionDefs` entry and an alert\'s call-to-action place an action ' +
+      'by name, with no `locations` entry.',
     // The drawn locations are held to the rule by its test, over every location.
     'A `record:related_list` is the exception, and resolves the way its renderer does: against the ' +
       'RELATED object\'s own actions (written on it, or a `stack.actions` entry bound to it by ' +
@@ -6609,10 +6609,10 @@ const ACTION_NO_PLACEMENT_EXPLANATION: RuleExplanation = {
       'declaration that renders nothing.',
     // Held equal to `ACTION_LOCATIONS` (`@objectstack/spec/ui`) by the rule's test.
     'The locations an action can declare: `list`, `record`, `record_page`, `record_row`, ' +
-      '`record_related`, `record_section`. A list view places an action by NAME instead: naming it in ' +
-      '`bulkActions` or `bulkActionDefs` puts it on the selection bar, which the view drives, never ' +
-      '`locations` (an action that only makes sense over a selection has no single-record location). ' +
-      'A name in `rowActions` counts as placement too.',
+      '`record_related`, `record_section`, `selection`. `selection` is the selection bar a grid shows ' +
+      'once rows are selected (an action that only makes sense over a selection has no single-record ' +
+      'location). A list view can also place an action by NAME: an aggregate `bulkActionDefs` entry or ' +
+      'a name in `rowActions` counts as placement.',
     '`locations: []` is the documented headless shape and is never reported: the action stays callable ' +
       'over REST, MCP and AI and keeps its capability gate, params contract and audit trail while ' +
       'claiming no UI surface. ADR-0110 D3 refuses an undeclared handler, so a headless declaration is ' +

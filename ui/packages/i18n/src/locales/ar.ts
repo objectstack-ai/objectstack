@@ -5072,6 +5072,18 @@ const ar = {
       more_many: 'و{{count}} أخرى',
       more_other: 'و{{count}} أخرى',
     },
+    // The Continue control under an answer the server says may be carried on.
+    continueTurn: {
+      label: 'متابعة',
+      hint: 'المتابعة من حيث توقفت هذه الإجابة مع الاحتفاظ بما قرأته',
+      left: '{{count}} مرة أخرى',
+      left_zero: 'لا مرات متبقية ({{count}})',
+      left_one: 'مرة واحدة أخرى ({{count}})',
+      left_two: 'مرتان أخريان ({{count}})',
+      left_few: '{{count}} مرات أخرى',
+      left_many: '{{count}} مرة أخرى',
+      left_other: '{{count}} مرة أخرى',
+    },
     questionCard: {
       aiAsks: 'يسأل الذكاء الاصطناعي:',
       progress: 'السؤال {{current}} من {{total}}',

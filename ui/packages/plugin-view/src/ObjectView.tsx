@@ -2807,7 +2807,9 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
       // reference (objectui#10946), so the relay type-checks as written.
       conditionalFormatting: currentNamedViewConfig?.conditionalFormatting ?? tableRelay.conditionalFormatting,
       rowActions: currentNamedViewConfig?.rowActions ?? tableRelay.rowActions,
-      bulkActions: currentNamedViewConfig?.bulkActions ?? tableRelay.bulkActions,
+      // [objectstack#36496] The `table` slot's own (an `object-grid` key); a
+      // named view no longer lists bulk actions — the object's `selection` ones are the grid's.
+      bulkActions: tableRelay.bulkActions,
       // Same as `conditionalFormatting`: the protocol's `visible` expression
       // wire may carry `ast` alongside (or, on the installed spec, instead of)
       // `source`, and `BulkActionDef.visible` reads that slot by reference
@@ -3248,7 +3250,11 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
           appearance: currentNamedViewConfig?.appearance ?? activeView?.appearance,
           rowActions: currentNamedViewConfig?.rowActions ?? activeView?.rowActions ?? (schema as any).rowActions,
           rowActionDefs: (activeView as any)?.rowActionDefs ?? (schema as any).rowActionDefs,
-          bulkActions: currentNamedViewConfig?.bulkActions ?? activeView?.bulkActions ?? (schema as any).bulkActions,
+          // [objectstack#36496] A named view no longer lists bulk actions (the
+          // grid draws the object's `selection` actions), so only the host's
+          // composition key is relayed. `ListView` no longer reads it; dropping
+          // it from the objectui#5097 exemption is a new ruling, not this card's.
+          bulkActions: (schema as any).bulkActions,
           bulkActionDefs: currentNamedViewConfig?.bulkActionDefs ?? activeView?.bulkActionDefs,
           sharing: currentNamedViewConfig?.sharing ?? activeView?.sharing ?? (schema as any).sharing,
           addRecord: currentNamedViewConfig?.addRecord ?? activeView?.addRecord ?? (schema as any).addRecord,

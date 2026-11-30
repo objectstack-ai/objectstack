@@ -49,7 +49,7 @@ import {
     deriveNamespaceFromPackageId,
     manifestIdRefusal,
 } from '@objectstack/spec/kernel';
-import { planNamespaceRename } from './package-namespace-rename.js';
+import { flowReferencesOf, planNamespaceRename } from './package-namespace-rename.js';
 import {
     BatchRowHealError,
     canJudgeBatchObjects,
@@ -513,9 +513,30 @@ export class ProtocolPackageCommitsFacet {
             if (flowBody && typeof flowBody === 'object' && !Array.isArray(flowBody)) visit((flowBody as { nodes?: unknown }).nodes, 0);
             return [...out];
         };
-        // The copied flows that call a planned flow, with how to take each back.
+        // [#38685] The planned flows a copied body names, and where: through a
+        // `subflow` / `map` step (a flow's calls, above), and at every other
+        // flow reference site the rename engine rewrites — a flow action's
+        // `target`, an inline flow action in a view or page, an
+        // `action:button` whose `actionType` is `'flow'`, at any depth
+        // (`flowReferencesOf`, the rename's own site answer). A flow's own
+        // name is never its callee.
+        type PlannedCall = { flow: string; via: 'step' | 'target' | 'site'; at: string };
+        const plannedCallsOf = (singular: string, body: unknown, ownName: string): PlannedCall[] => {
+            const calls = new Map<string, PlannedCall>();
+            if (singular === 'flow') {
+                for (const flow of plannedCalleesOf(body, ownName)) calls.set(flow, { flow, via: 'step', at: '' });
+            }
+            for (const ref of flowReferencesOf(body)) {
+                if (calls.has(ref.flow) || !planFlowSources.has(ref.flow)) continue;
+                if (singular === 'flow' && ref.flow === ownName) continue;
+                const via = ref.at === 'target' || ref.at.endsWith('.target') ? 'target' : 'site';
+                calls.set(ref.flow, { flow: ref.flow, via, at: ref.at });
+            }
+            return [...calls.values()];
+        };
+        // The copied items that name a planned flow, with how to take each back.
         const writtenCallers: Array<{
-            name: string; source: { type: string; name: string }; calls: readonly string[]; undo: () => Promise<void>;
+            name: string; source: { type: string; name: string }; calls: readonly PlannedCall[]; undo: () => Promise<void>;
         }> = [];
 
         for (const row of rows) {
@@ -617,10 +638,11 @@ export class ProtocolPackageCommitsFacet {
                 // [#32369] The copy's own address before it writes there: what an
                 // undo puts back if the registry refuses the row (a duplicate
                 // again writes over its earlier copy).
-                // [#38595] A copied flow that calls a planned flow is withdrawn
-                // by the close below if that callee is not written, so its
-                // address is read for the same undo.
-                const calls = singular === 'flow' ? plannedCalleesOf(rewritten, newName) : [];
+                // [#38595, #38685] A copied item that names a planned flow — a
+                // flow calling it, an action running it — is withdrawn by the
+                // close below if that flow is not written, so its address is
+                // read for the same undo.
+                const calls = plannedCallsOf(singular, rewritten, newName);
                 const before = (judging && isBatchObjectType(singular)) || calls.length > 0
                     ? await readActiveBatchRow(host, { type: singular, name: newName, packageId: request.targetPackageId })
                     : null;
@@ -671,7 +693,7 @@ export class ProtocolPackageCommitsFacet {
                         undo: () => undoBatchRowWrite(host, address, {
                             ...(request.actor ? { actor: request.actor } : {}),
                             source: 'protocol.duplicatePackage',
-                            message: `undo the copy of ${row.type}/${row.name}: a flow it calls was not copied`,
+                            message: `undo the copy of ${row.type}/${row.name}: a flow it ${singular === 'flow' ? 'calls' : 'names'} was not copied`,
                         }),
                     });
                 }
@@ -737,6 +759,13 @@ export class ProtocolPackageCommitsFacet {
         // same undo the object settle uses, and reported in `failed[]` naming
         // that callee. Transitive: a caller taken back is itself not written,
         // so its own callers go too, until nothing changes.
+        //
+        // [#38685] A caller is every copied item that names a planned flow at
+        // a flow reference site, not only a flow: a flow action whose `target`
+        // the rename pointed at the copy's flow was otherwise stored running a
+        // flow that exists nowhere, and answered 404 "flow not found" at run
+        // time. Only a withdrawn FLOW makes its own callers go; a withdrawn
+        // action names no flow anyone calls.
         {
             const writtenFlows = new Set(copied
                 .filter((c) => (PLURAL_TO_SINGULAR[c.type] ?? c.type) === 'flow')
@@ -747,14 +776,24 @@ export class ProtocolPackageCommitsFacet {
             }
             let live = writtenCallers;
             for (;;) {
-                const withdrawn = live.filter((w) => w.calls.some((c) => notWritten.has(c)));
+                const withdrawn = live.filter((w) => w.calls.some((c) => notWritten.has(c.flow)));
                 if (withdrawn.length === 0) break;
                 live = live.filter((w) => !withdrawn.includes(w));
                 for (const w of withdrawn) {
-                    const callee = w.calls.find((c) => notWritten.has(c))!;
+                    const call = w.calls.find((c) => notWritten.has(c.flow))!;
+                    const callee = call.flow;
+                    const isFlow = (PLURAL_TO_SINGULAR[w.source.type] ?? w.source.type) === 'flow';
                     const at = copied.findIndex((c) => c.name === w.name && c.type === w.source.type);
                     if (at !== -1) copied.splice(at, 1);
-                    const reason = `the copy '${w.name}' calls flow '${callee}' through a subflow or map step, but this `
+                    // Taken back here, so the object settle below never judges or undoes it again.
+                    const asObject = writtenObjects.findIndex((o) => o.name === w.name && o.source.type === w.source.type);
+                    if (asObject !== -1) writtenObjects.splice(asObject, 1);
+                    const names = call.via === 'step'
+                        ? `calls flow '${callee}' through a subflow or map step`
+                        : call.via === 'target'
+                            ? `runs flow '${callee}' through its flow action \`${call.at}\``
+                            : `names flow '${callee}' at its flow reference \`${call.at}\``;
+                    const reason = `the copy '${w.name}' ${names}, but this `
                         + `duplicate did not write '${callee}' (${notWritten.get(callee)}), so the copy was withdrawn with it; `
                         + 'fix that flow, then copy again.';
                     let undoError: unknown;
@@ -772,15 +811,15 @@ export class ProtocolPackageCommitsFacet {
                                 ? `${reason} The copy '${w.name}' was taken back, but the registry could not be put back `
                                     + `(${clientFacingFailureText(undoError.healError, 'heal failed')}) and may serve it until the server restarts.`
                                 : `${reason} The copy '${w.name}' could not be taken back `
-                                    + `(${clientFacingFailureText(undoError, 'undo failed')}): it is stored although it calls a flow that was not copied; `
+                                    + `(${clientFacingFailureText(undoError, 'undo failed')}): it is stored although it ${isFlow ? 'calls' : 'names'} a flow that was not copied; `
                                     + 'delete it, then copy the corrected source again.',
                     });
                     console.warn(
                         `[protocol.duplicatePackage] the copy of ${w.source.type}/${w.source.name} → `
-                        + `'${request.targetPackageId}' calls '${callee}', which was not copied, and `
+                        + `'${request.targetPackageId}' ${isFlow ? 'calls' : 'names'} '${callee}', which was not copied, and `
                         + `${undoOutcomeForLog(undoError)}`,
                     );
-                    notWritten.set(w.name, `the copy of flow '${w.source.name}' was withdrawn`);
+                    if (isFlow) notWritten.set(w.name, `the copy of flow '${w.source.name}' was withdrawn`);
                 }
             }
         }
