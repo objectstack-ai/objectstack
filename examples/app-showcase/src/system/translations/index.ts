@@ -162,7 +162,7 @@ export const ShowcaseTranslationBundle = {
             message: 'Billing Email must be a valid email address.',
           },
           support_config_shape: {
-            message: 'Support Config must be { tier: standard|premium|enterprise, seats?: >=1 }.',
+            message: 'Support Config must name a tier (standard, premium or enterprise) and, if it sets seats, at least 1 seat.',
           },
           churn_reason_consistency: {
             message: 'Churn reason consistency.',
@@ -644,13 +644,15 @@ export const ShowcaseTranslationBundle = {
         // there. Vocabulary is the one this bundle already established:
         // 生命周期 / 税号 / 账单邮箱 / 支持配置 / 流失原因 are the field labels
         // right above, so a refusal names the field with the same word the form
-        // does. The `support_config_shape` shape stays in its source spelling —
-        // it is a machine contract the author must type back, not prose.
+        // does. The `support_config_shape` sentence keeps the machine words
+        // `tier` / `seats` and the tier values in their source spelling — they
+        // are what the author types back — but no braces: a rule message is a
+        // `{{ }}` template, and a single-brace token there is refused.
         _validations: {
           account_lifecycle: { message: '客户生命周期的状态流转无效。' },
           tax_id_format: { message: '税号格式应为 12-3456789。' },
           billing_email_format: { message: '账单邮箱必须是有效的邮箱地址。' },
-          support_config_shape: { message: '支持配置必须为 { tier: standard|premium|enterprise, seats?: >=1 }。' },
+          support_config_shape: { message: '支持配置必须指定 tier（standard、premium 或 enterprise）；如填写 seats，至少为 1。' },
           churn_reason_consistency: { message: '流失原因一致性。' },
           churn_reason_present: { message: '客户标记为流失时必须填写流失原因。' },
           churn_reason_absent: { message: '只有客户已流失时才能填写流失原因。' },
