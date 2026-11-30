@@ -3,8 +3,7 @@
 - [Available Rule Types](#available-rule-types) · [Expression Syntax](#expression-syntax) · [Script Validation](#script-validation)
 - [Uniqueness — Use Unique Indexes](#uniqueness--use-unique-indexes) · [State Machine Validation](#state-machine-validation)
 - [Format](#format-validation) · [Cross-Field](#cross-field-validation) · [JSON Schema](#json-schema-validation) · [Conditional](#conditional-validation)
-- [External / Custom Validation → Lifecycle Hooks](#external--custom-validation--lifecycle-hooks) · [Validation Properties](#validation-properties)
-- [Incorrect vs Correct](#incorrect-vs-correct)
+- [External / Custom Validation → Lifecycle Hooks](#external--custom-validation--lifecycle-hooks) · [Messages](#messages--record-values-in-holes) · [Validation Properties](#validation-properties)
 
 Unmarked blocks are fragments; `check:skill-examples` skips them.
 
@@ -248,6 +247,32 @@ const taxIdCheck = defineHook({
 });
 ```
 
+## Messages — Record Values in Holes
+
+`message` is a `{{ }}` template: a hole names one of the object's own fields,
+one segment deep, under `record` (the record the rule judged) or `previous`
+(the stored row before an update; empty on insert), with at most one formatter.
+
+```typescript
+message: 'Total {{ record.total_price | currency }} is below what was received ({{ record.received_amount | currency }}).'
+```
+
+- Formatters: `number` / `number:2`, `currency` / `currency:EUR`, `percent`,
+  `date` / `date:long`, `datetime`, `upper`, `lower`, `trim`, `truncate:80`,
+  `default:'n/a'`. A single-brace `{total}`, a hole through a field
+  (`{{ record.account.name }}`) or over another root (`{{ user.name }}`) and
+  logic in a hole are refused by `os validate` and at publish.
+- Bare `| currency` formats in the organization's default currency (Setup →
+  Localization). With none set, that hole renders empty and the server log
+  names the setting. A field holding its own currency names it:
+  `| currency:EUR`, or `| number:2`.
+- A field the person whose write was refused cannot read, or sees masked,
+  renders empty, `default:` included. The verdict never depends on the sentence.
+- The translation at `objects.<object>._validations.<rule>.message` takes the
+  same holes and is filled first; if it does not render, the authored message is
+  filled instead.
+- The sentence is plain text: a value shows as stored, never as markup.
+
 ## Validation Properties
 
 ### Severity Levels
@@ -282,31 +307,6 @@ events: ['insert', 'update']    // On create and update (default)
 priority: 0      // System validations (run first)
 priority: 100    // Application validations (default)
 priority: 1000   // User validations (run last)
-```
-
-## Incorrect vs Correct
-
-### ❌ Incorrect — Validation Fires Too Often
-
-```typescript
-{
-  type: 'script',
-  condition: P`record.status == 'draft'`,
-  message: 'Record is still in draft',
-  // ❌ No events — runs on all operations
-}
-```
-
-### ✅ Correct — Validation Scoped to Events
-
-```typescript
-{
-  name: 'no_draft_publish',
-  type: 'script',
-  condition: P`record.status == 'draft'`,
-  message: 'Cannot publish draft records',
-  events: ['update'],  // ✅ Only validate on update
-}
 ```
 
 ## Conditional Field Rules

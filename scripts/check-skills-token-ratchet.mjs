@@ -1827,7 +1827,17 @@ export const CEILINGS = new Map([
   // 3862 tokens, no headroom to absorb any of it, ceiling +396, the measured remainder, pinned
   // AT the measurement. Raise path 「A:先削重复,余额按实测提高」 (ruling record 6513306068).
   //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(15448 / 4)
-  ['skills/objectstack-data/rules/validation.md', 3862],
+  // 3862 -> 4097 (#37909, ruling P3 7239726323, currency ruling A 7277046538): GAINS
+  // § Messages — Record Values in Holes, what a refused write's sentence does since rule
+  // messages render (the two roots, the formatters, the tenant currency and its empty hole, the
+  // field floor, translation first, plain text). PAID DOWN FIRST inside the file: § Incorrect vs
+  // Correct and its table-of-contents entry are gone, since its one example (a rule with no
+  // `events` runs on insert and update; scope it with `events: ['update']`) restates § Events.
+  // -699 bytes cut, +1638 added: 15448 -> 16387 bytes (+939) -> 4097 tokens, no headroom to
+  // absorb any of it, ceiling +235, the measured remainder, pinned AT the measurement. Raise path
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068).
+  //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(16387 / 4)
+  ['skills/objectstack-data/rules/validation.md', 4097],
 
   // objectstack-platform
   ['skills/objectstack-platform/references/plugin-hooks.md', 2413], // -215 to the measurement (was 2628)
