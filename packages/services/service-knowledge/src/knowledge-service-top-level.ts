@@ -5,7 +5,8 @@
  * class: the options, logger and held-reading shapes the service is built with,
  * and the helpers, constants, refusal texts and record-to-document assembly its
  * bodies use. Moved here whole, in their order, not edited, so the facets
- * (`knowledge-service-*.ts`) import them without importing the class module.
+ * (`knowledge-service-host.ts` names them) import them without importing the
+ * class module.
  * `knowledge-service.ts` re-exports what it exported before, under the same
  * names; a declaration a facet or the facade reads gained `export`, and none of
  * them is exported from the package entry (`index.ts` is unchanged).

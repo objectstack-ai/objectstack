@@ -2,7 +2,8 @@
 
 /**
  * [#38660] The one host per `KnowledgeService` that its facets
- * (`knowledge-service-*.ts`) are handed as `this`.
+ * (`knowledge-service-sources.ts`, `-indexing.ts`, `-record-sync.ts`,
+ * `-search.ts` and `-admission.ts`) are handed as `this`.
  *
  * {@link KnowledgeServiceHost} is every facet's host at once: each facet declares,
  * in its own module, the members its bodies read (its `...Host` interface,
