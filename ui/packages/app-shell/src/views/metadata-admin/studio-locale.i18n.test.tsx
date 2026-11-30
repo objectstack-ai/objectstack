@@ -37,7 +37,8 @@ const SAMPLE_KEYS = [
   'engine.studio.publish',
   'engine.studio.saveDraft',
   'engine.studio.cancel',
-  'engine.studio.menu.orgFlows',
+  // objectstack#38150 — `engine.studio.menu.orgFlows` stood here; it retired with the package-less scope.
+  'engine.studio.menu.allTypes',
   'engine.studio.menu.owd',
   'engine.studio.app.create',
   'engine.studio.pkg.new',

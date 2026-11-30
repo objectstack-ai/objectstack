@@ -27,15 +27,17 @@
  * full-screen (objectstack#36903-36905; objectstack#36909 retired the last of
  * the pillar redirects).
  *
- * And three entries that open no type's list, each in the group of what it
+ * And two entries that open no type's list, each in the group of what it
  * holds (the amendment's "Entries that are not a type"):
- *  - the organization's own flows (`~org`), under Automation;
  *  - the organization-wide default sharing overview, under Access, on its own
  *    route (`/studio/<package>/owd`, objectstack#36905);
  *  - diagnostics, under Platform.
- * The fourth, the cross-package environment directory, left the menu for
+ * Two more left the menu. The cross-package environment directory went to
  * Setup → Access control (ADR-0084, amended 2026-11-26, question 5;
- * objectstack#37565): `views/setup/accessDirectory.ts`.
+ * objectstack#37565): `views/setup/accessDirectory.ts`. The organization's own
+ * flows (`~org`) retired with their scope (ADR-0084, amended 2026-11-26,
+ * `#amendment-2026-11-26-org`; objectstack#38150): the items of no package are
+ * the cross-package leg's "Loose" list, opened from Setup → Packages.
  *
  * And on a package one entry under no group, 全部类型 All types
  * ({@link studioMenuAllTypesEntry}; ADR-0084, amended 2026-11-25,
@@ -71,13 +73,13 @@
  *
  * On a package, a group is drawn in a tier only where it holds an entry of
  * that tier: the 常用 groups first, then one 高级 fold (`StudioMenu.tsx`).
- * The package-less scope (`~org`) and the cross-package leg (`~all`) name no
- * package: their menu is the environment's — the organization's flows and the
- * environment catalog's types — drawn flat, in the same order, with no fold;
- * only the groups that hold an entry are drawn. A catalog type's entry there
- * opens its list on Setup's directory page, where the list now lives, for a
- * principal who may open Setup (`setupDirectory`); for one who may not, it
- * keeps the list on the cross-package leg, in the environment scope.
+ * The cross-package leg (`~all`) names no package: its menu is the
+ * environment's — the environment catalog's types — drawn flat, in the same
+ * order, with no fold; only the groups that hold an entry are drawn. A catalog
+ * type's entry there opens its list on Setup's directory page, where the list
+ * now lives, for a principal who may open Setup (`setupDirectory`); for one
+ * who may not, it keeps the list on the cross-package leg, in the environment
+ * scope.
  */
 
 import { ENVIRONMENT_SCOPE_QUERY } from '../metadata-admin/catalog-scope.js';
@@ -93,7 +95,6 @@ import {
   studioPackagePath,
 } from './studioAddress.js';
 import { studioPackageOverviewPath } from './studioOverviewAddress.js';
-import { isStudioOrgScope, studioOrgScopePath } from './studioScope.js';
 import { STUDIO_MENU_NO_ROW_TYPES, STUDIO_MENU_PLACEMENT, type StudioMenuTier } from './studioMenuPlacement.js';
 
 export type { StudioMenuTier } from './studioMenuPlacement.js';
@@ -135,7 +136,7 @@ export const STUDIO_MENU_ALWAYS_TYPES: readonly string[] = Object.freeze(
   STUDIO_MENU_PLACEMENT.filter((row) => row.tier === 'common').map((row) => row.type),
 );
 
-export type StudioMenuEntryKind = 'type' | 'orgFlows' | 'owd' | 'diagnostics' | 'allTypes';
+export type StudioMenuEntryKind = 'type' | 'owd' | 'diagnostics' | 'allTypes';
 
 export interface StudioMenuEntry {
   /** Unique within the menu: `type:<type>` for a type, the kind otherwise. */
@@ -161,10 +162,9 @@ export interface StudioMenuGroupModel {
 }
 
 /** Which scope the menu is drawn for, from the `/studio/:segment` route segment. */
-export type StudioMenuScope = { kind: 'package'; packageId: string } | { kind: 'org' } | { kind: 'all' };
+export type StudioMenuScope = { kind: 'package'; packageId: string } | { kind: 'all' };
 
 export function studioMenuScope(segment: string): StudioMenuScope {
-  if (isStudioOrgScope(segment)) return { kind: 'org' };
   if (isStudioAllPackagesScope(segment)) return { kind: 'all' };
   return { kind: 'package', packageId: segment };
 }
@@ -217,7 +217,6 @@ export function buildStudioMenu(input: {
     if (scope.kind === 'package' && tier === 'common' && settled && !((count ?? 0) > 0)) entry.empty = true;
     entries.push(entry);
   }
-  groups.get('automation')!.push({ key: 'orgFlows', kind: 'orgFlows', to: studioOrgScopePath(), tier: 'advanced' });
   if (scope.kind === 'package') {
     groups.get('system')!.push({
       key: 'diagnostics',
@@ -238,7 +237,7 @@ export function buildStudioMenu(input: {
 /**
  * The 高级 fold's last row on a package, 全部类型 All types, which sits under no
  * group (objectstack#37360): it opens the area's type directory. `null` on
- * `~org` and `~all`, which draw no fold.
+ * `~all`, which draws no fold.
  */
 export function studioMenuAllTypesEntry(scope: StudioMenuScope): StudioMenuEntry | null {
   if (scope.kind !== 'package') return null;
@@ -267,8 +266,8 @@ export interface StudioMenuOverviewEntry {
 }
 
 /**
- * 概览 Overview's row on a package, or `null` on `~org` and `~all`, which name
- * no package (ADR-0084, amended 2026-11-26). `pending` is the open package's
+ * 概览 Overview's row on a package, or `null` on `~all`, which names no
+ * package (ADR-0084, amended 2026-11-26). `pending` is the open package's
  * pending-draft count as the surface reads it (`null` while unknown): the badge
  * is drawn only while it is above zero.
  */
@@ -300,7 +299,6 @@ export function studioMenuTiers(menu: readonly StudioMenuGroupModel[]): Record<S
  * The entry the open page is (`aria-current`), or `null` when it is none of
  * them (a not-found pillar).
  *
- *  - the package-less scope: its flows;
  *  - an area URL: its type, diagnostics, or at the area's root the type
  *    directory — 全部类型 All types on a package (objectstack#37360); the
  *    cross-package leg's root is none, since it draws no page (it redirects to
@@ -312,7 +310,6 @@ export function studioMenuTiers(menu: readonly StudioMenuGroupModel[]): Record<S
  */
 export function studioMenuCurrentKey(input: { segment: string; pathname: string; search: string }): string | null {
   const { segment, pathname } = input;
-  if (isStudioOrgScope(segment)) return 'orgFlows';
   const areaRoot = studioMetadataAreaRoot(segment);
   if (pathname === areaRoot || pathname.startsWith(`${areaRoot}/`)) {
     const [first] = pathname.slice(areaRoot.length).split('/').filter(Boolean);

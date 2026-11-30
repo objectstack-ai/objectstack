@@ -20,7 +20,6 @@ import { STUDIO_ACCENT, STUDIO_PILLARS_HOST } from './studio-tokens.js';
 import { StudioPendingDraftsContext } from './studioItemDraftStatus.js';
 import { StudioInterfacesRetiredNotice } from './StudioInterfacesRetiredNotice.js';
 import { StudioSaveProvider } from './studioSaveBar.js';
-import { isOrgScopeDraft } from './studioScope.js';
 import { StudioMenu, StudioMenuDataProvider, StudioMenuProvider } from './StudioMenu.js';
 import { SurfaceDeepLinkProvider } from './surfaceDeepLinkChannel.js';
 import { t, type SupportedLocale } from '../metadata-admin/i18n.js';
@@ -39,7 +38,7 @@ import type { useRetiredInterfacesLanding, useStudioSurfaceNavigation } from './
 
 export type StudioSurfaceFrameProps = Pick<
   ReturnType<typeof useStudioSurfaceScope>,
-  'scopeSegment' | 'allScope' | 'packageId'
+  'scopeSegment' | 'packageId'
 > &
   Pick<
     ReturnType<typeof useStudioPackageFacts>,
@@ -49,7 +48,7 @@ export type StudioSurfaceFrameProps = Pick<
   Pick<ReturnType<typeof useStudioChangesSheet>, 'changesOpen' | 'setChangesOpen' | 'publishing'> &
   Pick<
     ReturnType<typeof useStudioDraftLedger>,
-    'shownPendingCount' | 'renderPublishRefusal' | 'pillarPendingDrafts'
+    'renderPublishRefusal' | 'pillarPendingDrafts'
   > &
   Pick<ReturnType<typeof useStudioPublishAction>, 'doPublish'> &
   Pick<ReturnType<typeof useStudioPackageApps>, 'publishedApps'> &
@@ -76,7 +75,6 @@ export type StudioSurfaceFrameProps = Pick<
 /** The surface's providers and columns, with the page in the pillars host. */
 export function StudioSurfaceFrame({
   scopeSegment,
-  allScope,
   packageId,
   pkgMissing,
   pkgEntry,
@@ -90,7 +88,6 @@ export function StudioSurfaceFrame({
   changesOpen,
   setChangesOpen,
   publishing,
-  shownPendingCount,
   renderPublishRefusal,
   pillarPendingDrafts,
   doPublish,
@@ -196,7 +193,6 @@ export function StudioSurfaceFrame({
               head={
                 <StudioTopLeft
                   packageId={packageId}
-                  scope={allScope ? 'all' : packageId === null ? 'org' : undefined}
                   openEntry={pkgEntry}
                   readOnly={readOnly}
                   canCreate={canAuthorPackage}
@@ -205,18 +201,6 @@ export function StudioSurfaceFrame({
                   beforeNavigate={confirmLeavePillar}
                   navigate={shellNavigate}
                   packagePath={studioPackageOverviewPath}
-                  // objectstack#37456 — `~org` has no 概览, so its Changes stays
-                  // in the left column (`StudioScopePendingRow`), on the same sheet.
-                  scopePending={
-                    packageId === null && !allScope && (shownPendingCount ?? 0) > 0
-                      ? {
-                          count: shownPendingCount ?? 0,
-                          onOpen: () => {
-                            setChangesOpen(true);
-                          },
-                        }
-                      : null
-                  }
                 />
               }
             />
@@ -237,23 +221,25 @@ export function StudioSurfaceFrame({
         {/* objectui#12725 — the one right slot: the open item's properties. */}
         {rightSlot}
 
-        {/* objectui#11553 — the package-less scope reviews exactly what its
-          * Publish ships: package-less flow drafts, read off the env-wide
-          * feed (`packageId` null) and narrowed by `include`. */}
-        <DraftChangesPanel
-          open={changesOpen}
-          onOpenChange={setChangesOpen}
-          // objectstack#28562 — a read-only base reviews its pair's drafts.
-          packageId={draftScope}
-          include={packageId === null ? isOrgScopeDraft : undefined}
-          onPublish={publishReadOnly ? undefined : doPublish}
-          publishing={publishing}
-          posture="review"
-          renderEntryNote={renderPublishRefusal}
-          // ADR-0146 D3 — reviewing the pair's drafts, the sheet names the
-          // base they are saved for.
-          customizationOf={pairId !== null ? baseLabel : undefined}
-        />
+        {/* The Pending changes sheet is a package's: it reviews and publishes
+          * that package's drafts. The cross-package leg has none: a
+          * package-less draft is published or discarded on its item page, or
+          * with Home's Publish all (objectstack#38150). */}
+        {packageId !== null && (
+          <DraftChangesPanel
+            open={changesOpen}
+            onOpenChange={setChangesOpen}
+            // objectstack#28562 — a read-only base reviews its pair's drafts.
+            packageId={draftScope}
+            onPublish={publishReadOnly ? undefined : doPublish}
+            publishing={publishing}
+            posture="review"
+            renderEntryNote={renderPublishRefusal}
+            // ADR-0146 D3 — reviewing the pair's drafts, the sheet names the
+            // base they are saved for.
+            customizationOf={pairId !== null ? baseLabel : undefined}
+          />
+        )}
 
       </StudioMenuProvider>
       {/* objectstack#36900 — the command palette, in its `studio` scope, with this page's groups. */}

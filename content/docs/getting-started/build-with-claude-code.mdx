@@ -158,6 +158,13 @@ export const Ticket = ObjectSchema.create({
     }),
   },
 
+  // The create and edit forms lay a ticket out by these groups: one section,
+  // its fields in the order its `fields` list gives. No field is marked
+  // `showOnCreate: false`, so the create form asks for all four.
+  fieldGroups: [
+    { key: 'ticket', label: 'Ticket', fields: ['subject', 'description', 'priority', 'status'] },
+  ],
+
   sharingModel: 'private',      // org-wide default (OWD) — required by the security gate
   enable: { apiEnabled: true, searchable: true },
 });
@@ -211,17 +218,6 @@ export const TicketViews = defineView({
       filter: [{ field: 'status', operator: 'equals', value: 'open' }],
       sort: [{ field: 'priority', order: 'desc' }],
     },
-  },
-  form: {
-    type: 'simple',
-    data,
-    sections: [
-      {
-        name: 'ticket',
-        label: 'Ticket',
-        fields: [{ field: 'subject' }, { field: 'description' }, { field: 'priority' }, { field: 'status' }],
-      },
-    ],
   },
 });
 ```
@@ -306,11 +302,17 @@ passes an unregistered one, the `os dev` boot log warns
 fails when clicked (the
 [two paths](/docs/ui/actions#give-it-server-behavior--two-paths) a handler takes).
 
-The view file also declares the create and edit **form**, and the form is where the
-long-text `description` is entered and shown. The list columns leave it out, so the
-form is the only metadata that names it. A field that no consumer names (a view, a form, a
-flow, a formula or an action, among the others the rule counts) gets an advisory
-`field-no-consumers` warning from `os validate`.
+The view file declares lists only: no file declares a create or edit **form**.
+Both forms lay a ticket out by the object's `fieldGroups`: the one **Ticket**
+group's `fields` list places the four fields in that section, in the order it
+lists them. No field is marked `showOnCreate: false`, so the create form asks
+for all four, the long-text `description` among them. The list columns leave
+`description` out, so its entry in the group's `fields` list is the only
+metadata that names it, and that placement counts as a consumer: a field that
+no consumer names (a view column, a field group, a flow, a formula or an
+action, among the others the rule counts) gets an advisory
+`field-no-consumers` warning from `os validate`, and the run below prints none
+for `description`.
 
 The agent also **exports each new file from its directory's barrel**: one line
 at the end of each of the three `index.ts` files, beside the lines the starter

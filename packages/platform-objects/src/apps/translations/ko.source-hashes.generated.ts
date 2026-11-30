@@ -64,6 +64,8 @@ export const koGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "metadataForms.knowledge_source.fields.refresh.label": "1b63ae2e002930a6",
   "metadataForms.knowledge_source.fields.refresh.onRecordChange.helpText": "ef6f113e883733b7",
   "metadataForms.knowledge_source.fields.refresh.onRecordChange.label": "53a3285b7bcfb91f",
+  "metadataForms.knowledge_source.fields.source.affinity.helpText": "22f9526747c66a8c",
+  "metadataForms.knowledge_source.fields.source.affinity.label": "5cfac91912f628fc",
   "metadataForms.knowledge_source.fields.source.content.helpText": "a58391e05d69ffe7",
   "metadataForms.knowledge_source.fields.source.content.label": "fb33868fefbf74b3",
   "metadataForms.knowledge_source.fields.source.documentBy.helpText": "e389b429286eb1a8",

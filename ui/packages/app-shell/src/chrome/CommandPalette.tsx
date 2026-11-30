@@ -83,7 +83,7 @@ import { useNavTargetColor } from '../hooks/useNavTargetIcon.js';
 import { useAuth } from '@object-ui/auth';
 import { matchesPaletteQuery } from './paletteMatch.js';
 import { fetchPackages, type PkgEntry } from '../views/studio-design/packages-io.js';
-import { isPackageLessItem, studioOrgScopePath } from '../views/studio-design/studioScope.js';
+import { isPackageLessItem, packageLessItemPath } from '../views/studio-design/studioScope.js';
 import { studioItemPath } from '../views/studio-design/studioAddress.js';
 import { studioPackageOverviewPath } from '../views/studio-design/studioOverviewAddress.js';
 import { flattenNavigation, useAppReportEntries } from '../views/appReportIndex.js';
@@ -154,7 +154,7 @@ export interface StudioPaletteSurface {
   /**
    * Whether the page is one package's. Its groups then list that package's
    * items, so the palette does not also list every package's objects and
-   * flows; the package-less scope and the cross-package leg keep them.
+   * flows; the cross-package leg keeps them.
    */
   packageScope: boolean;
   /** The page's groups for the query, drawn above the packages; mounted only while the palette is open. */
@@ -1101,10 +1101,10 @@ const NO_STUDIO_ENTRIES: StudioPaletteEntries = { packages: [], objects: [], flo
  *   package's Data pillar. One whose package is not in the list has no Studio
  *   page to open, and is left out.
  * - **Flows** come from the same cache's `flow` list, the unscoped read that
- *   carries every package's flows (the read the package-less scope narrows,
- *   see `loadPackageLessSurfaces`). A packaged flow opens in its package's
- *   Automations pillar; a flow that belongs to no package opens in the
- *   package-less scope (objectui#11553).
+ *   carries every package's flows and the flows of none. A packaged flow
+ *   opens in its package's flow designer; a flow that belongs to no package
+ *   opens its item page on the cross-package leg (`packageLessItemPath`,
+ *   objectui#11553, objectstack#38150).
  *
  * The published items only: an item that is still a draft is not in either
  * cache list. Until the package list answers nothing is listed, so no entry
@@ -1175,10 +1175,11 @@ function useStudioPaletteEntries(enabled: boolean, crossPackageItems = true): St
     const label = resolveKeyedI18nLabel(item.label, t) || item.name;
     if (isPackageLessItem(item)) {
       flows.push({
-        key: `~org:${item.name}`,
+        // `~` is outside every package-id alphabet, so the key meets no packaged entry's.
+        key: `~loose:${item.name}`,
         label,
         name: item.name,
-        href: studioOrgScopePath({ type: 'flow', name: item.name }),
+        href: packageLessItemPath({ type: 'flow', name: item.name }),
       });
       continue;
     }
