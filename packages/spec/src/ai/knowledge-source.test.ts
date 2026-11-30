@@ -450,7 +450,7 @@ describe('KnowledgeSourceSchema — `source.retrieval`, how a source is searched
   });
 
   it('is published by the type\'s JSON Schema, so a document validated against it is not refused a release later', () => {
-    const json = z.toJSONSchema(KnowledgeSourceSchema, { io: 'input', unrepresentable: 'any' }) as {
+    const json = z.toJSONSchema(KnowledgeSourceSchema, { io: 'input', unrepresentable: 'any' }) as unknown as {
       properties: { source: { properties: Record<string, { properties?: Record<string, { enum?: unknown[] }>; additionalProperties?: unknown }> } };
     };
     const retrieval = json.properties.source.properties.retrieval;

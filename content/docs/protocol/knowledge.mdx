@@ -483,7 +483,10 @@ and [3.5 The split](#35-the-split).
 ```ts
 interface IKnowledgeAdapter {
   readonly id: string;
-  readonly capabilities?: { chunks?: boolean };        // takes the service's passages
+  readonly capabilities?: {
+    chunks?: boolean;                                   // takes the service's passages
+    retrieval?: { modes: readonly ('vector' | 'keyword' | 'hybrid')[]; default: 'vector' | 'keyword' | 'hybrid' };
+  };                                                    //   the retrieval modes it runs, and its default
   readonly embedding?: {                                // what its embedder is
     maxInputTokens?: number;                            //   longest input it accepts
     model?: string; dimensions?: number; variant?: string; // what its vectors are
@@ -523,6 +526,11 @@ caller's organizations; an adapter that reads it ranks only those
 organizations' documents, filtering before it ranks — see
 [Organization scope](#organization-scope). `AdapterSearchOptions.scope` holds a
 search to chosen records the same way — see [Record scope](#record-scope).
+`capabilities.retrieval` reports the retrieval modes an adapter runs
+(`vector`, `keyword`, `hybrid`) and the one it runs by default; it is a
+report, not configuration. `AdapterSearchOptions.retrieval` carries the mode
+a search runs, a per-request parameter like `topK`, and only ever a mode the
+adapter lists.
 `listDocuments` lists the documents the
 adapter holds for a source, a page of at most `limit` entries at a time, each
 with the `docHash` it was stored with; `nextCursor` is absent once the
