@@ -393,6 +393,7 @@ export type Iso_ai_knowledgeDocument__KnowledgeDocumentSchema = Assert<Eq< z.inp
 export type Iso_ai_knowledgeDocument__KnowledgeHitSchema = Assert<Eq< z.input< typeof M3.KnowledgeHitSchema >, z.infer< typeof M3.KnowledgeHitSchema > >>;
 
 // ai/knowledge-source.zod.ts
+export type Iso_ai_knowledgeSource__KnowledgeRetrievalModeSchema = Assert<Eq< z.input< typeof M4.KnowledgeRetrievalModeSchema >, z.infer< typeof M4.KnowledgeRetrievalModeSchema > >>;
 export type Iso_ai_knowledgeSource__ObjectKnowledgeSourceSchema = Assert<Eq< z.input< typeof M4.ObjectKnowledgeSourceSchema >, z.infer< typeof M4.ObjectKnowledgeSourceSchema > >>;
 
 // ai/mcp.zod.ts
