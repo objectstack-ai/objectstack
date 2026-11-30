@@ -4512,14 +4512,20 @@ const LIST_VIEW_FIELD_DOTTED_EXPLANATION: RuleExplanation = {
     'Aggregate: a grouping level\'s `orderBy` is the operand of the `min` / `max` node the group ' +
       'header query orders its groups by. The header query compiles no join, so the data door\'s ' +
       'ingress refuses every dotted operand whatever its head (`assertAggregationFieldsExist`, ' +
-      '`400 INVALID_FIELD`), and the grouped view renders no group.',
+      '`400 INVALID_FIELD`), and the grouped view renders no group. A grouping level\'s `field` on a grid ' +
+      '(a list view whose `type` is `grid` or absent) is one `groupBy` column of that same query, and the ' +
+      'engine groups by the object\'s own fields by their bare names, 0 hops deep: a dotted name the object ' +
+      'does not declare is refused whatever its head or leaf (`assertGroupByTargetsAreStored`, ' +
+      '`400 INVALID_FIELD`), so `account.name` is refused exactly as `account.tags` is.',
     'The ways out are the doors\' own. At a projection position, name the whole column and read ' +
       'into its value in the client, or read the related record with `expand`; at a filter position, ' +
-      'filter on a column of the bound object itself. At either, denormalise the value onto the bound ' +
-      'object — a stored field, written when the source changes — and name that.',
+      'filter on a column of the bound object itself; at a grouping level whose head is a single-valued ' +
+      'relation, group by that relation itself, one group per related record. At any of them, denormalise ' +
+      'the value onto the bound object — a stored field, written when the source changes — and name that.',
     'Not judged, because each is read client-side out of the fetched row, where a dotted path ' +
-      'walks an embedded record: `gantt.quickFilters[].field`, `gantt.tooltipFields[]` and every ' +
-      'renderer binding. `sort` keeps its own rule. Always an error: every judged position is ' +
+      'walks an embedded record: `gantt.quickFilters[].field`, `gantt.tooltipFields[]`, every ' +
+      'renderer binding, and the grouping of every kind but a grid (a kanban board reads its swimlane ' +
+      'field out of the fetched row). `sort` keeps its own rule. Always an error: every judged position is ' +
       'refused outright by its door.',
   ],
 };
@@ -4561,7 +4567,7 @@ const LIST_VIEW_GROUP_FIELD_UNGROUPABLE_EXPLANATION: RuleExplanation = {
       'and publishes, then opens on that error and renders no group.',
     'An error, so the publish is refused and `os validate` and `os build` fail. The verdict asks the same spec ' +
       'predicates the engine asks, so it refuses exactly the three storage classes the engine refuses. A dotted ' +
-      'name is refused by the engine on another ground, which this verdict does not report. Judged on a list view ' +
+      'name is refused by the engine on another ground, reported as `list-view-field-dotted`. Judged on a list view ' +
       'whose `type` is `grid` or absent (the default is `grid`); any other kind is not judged, because none was ' +
       'measured to send its grouping to the engine: a gallery groups the cards it fetched, and a kanban board ' +
       'keeps drawing its cards when its grouped count read is refused. Not judged either: a name that resolves ' +
