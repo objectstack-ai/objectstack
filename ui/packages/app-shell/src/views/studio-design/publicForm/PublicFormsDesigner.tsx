@@ -41,7 +41,9 @@ import { formPreviewSource } from '../DataPillarHelpers.js';
 import { authorableForm } from '../../setup/publicForms.js';
 import type { StudioBaseCustomization, StudioSavedDraft } from '../StudioPillarKit.js';
 import {
+  addressHolderShownName,
   addressProblem,
+  type AddressHolder,
   fieldsOnForm,
   fillableFields,
   missingRequiredFields,
@@ -50,6 +52,7 @@ import {
   previewSectionsOf,
   publicFormItemOf,
   publicFormModelOf,
+  publicFormShownName,
   removeFieldRefusal,
   slugFromTitle,
   takenAddresses,
@@ -138,7 +141,7 @@ const FORM_ADDRESS_TAKEN = 'FORM_ADDRESS_TAKEN';
 
 export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
   const { name, client, packageId, readOnly, customization, publishNonce = 0, onDraftSaved, locale } = props;
-  const [taken, setTaken] = React.useState<Map<string, string>>(new Map());
+  const [taken, setTaken] = React.useState<Map<string, AddressHolder>>(new Map());
   /** Every form name of the environment, published or only drafted: a new form's name must be none of them. */
   const [formNames, setFormNames] = React.useState<ReadonlySet<string>>(new Set());
   /** The package that serves each published form. */
@@ -182,7 +185,7 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
           if (!d?.name || seen.has(d.name)) continue;
           const body = await client.getDraft<FormDoc>(FORM_TYPE, d.name, d.packageId ? { packageId: d.packageId } : {}).catch(() => null);
           const doc = isDoc(body) && isDoc((body as FormDoc).item) ? (body as FormDoc).item : body;
-          if (isDoc(doc)) draftItems.push({ ...doc, name: d.name });
+          if (isDoc(doc)) draftItems.push({ ...doc, name: d.name, ...(d.packageId ? { _packageId: d.packageId } : {}) });
         }
         if (!live) return;
         setTaken(takenAddresses([...items, ...draftItems]));
@@ -484,6 +487,15 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
           ? t('engine.studio.publicForms.addressTaken', locale)
           : null;
 
+  // The form that holds the open form's address, named as Setup's refusal names it.
+  const holderText = (holder: AddressHolder | undefined) =>
+    holder && open
+      ? addressHolderShownName(holder, {
+          title: publicFormShownName(publicFormItemOf(open.model, open.base)),
+          packageId: open.owner ?? open.at ?? packageId,
+        })
+      : '';
+
   const input =
     'h-8 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60';
   const smallBtn =
@@ -674,7 +686,7 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
                   {problem && (
                     <span className="block text-xs text-destructive" data-testid="public-form-address-problem">
                       {problem === 'taken'
-                        ? tFormat('engine.studio.publicForms.addressTakenBy', locale, { form: taken.get(open.model.slug) ?? '' })
+                        ? tFormat('engine.studio.publicForms.addressTakenBy', locale, { form: holderText(taken.get(open.model.slug)) })
                         : problemText(problem)}
                     </span>
                   )}

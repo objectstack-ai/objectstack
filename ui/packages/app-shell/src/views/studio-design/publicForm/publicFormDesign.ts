@@ -341,24 +341,53 @@ const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 /** What is wrong with an address, or `null`. */
 export type AddressProblem = 'empty' | 'shape' | 'taken';
 
+/** The form that holds an address: its item name, the name it is shown by, and its package (`null`: none). */
+export interface AddressHolder {
+  name: string;
+  title: string;
+  packageId: string | null;
+}
+
+/**
+ * The name a sentence about an address clash gives the form that holds the
+ * address, in business words only: its shown name. When that is also the
+ * name of the form asking for the address, the holder's package is added —
+ * `Contact us (com.example.crm)`, the package Studio lists it under — unless
+ * it is the asking form's own package, where nothing shown tells the two
+ * apart. Never the holder's item name. The designer's message and Setup's
+ * refusal both name the holder this way.
+ */
+export function addressHolderShownName(
+  holder: Pick<AddressHolder, 'title' | 'packageId'>,
+  asking: Pick<AddressHolder, 'title' | 'packageId'>,
+): string {
+  if (holder.title !== asking.title || !holder.packageId || holder.packageId === asking.packageId) return holder.title;
+  return `${holder.title} (${holder.packageId})`;
+}
+
 /**
  * Whether `slug` can be this form's address: well formed, and used by no
  * other form of the environment (`taken`: slug → the form that holds it).
  */
-export function addressProblem(slug: string, formName: string, taken: ReadonlyMap<string, string>): AddressProblem | null {
+export function addressProblem(slug: string, formName: string, taken: ReadonlyMap<string, AddressHolder>): AddressProblem | null {
   if (!slug) return 'empty';
   if (slug.length < 2 || slug.length > 64 || !SLUG_RE.test(slug)) return 'shape';
   const holder = taken.get(slug);
-  return holder !== undefined && holder !== formName ? 'taken' : null;
+  return holder !== undefined && holder.name !== formName ? 'taken' : null;
 }
 
-/** Every address the environment's forms use: slug → the form that holds it (switched off included). */
-export function takenAddresses(items: readonly unknown[]): Map<string, string> {
-  const taken = new Map<string, string>();
+/**
+ * Every address the environment's forms use: slug → the form that holds it
+ * (switched off included), with the name it is shown by and its package.
+ */
+export function takenAddresses(items: readonly unknown[]): Map<string, AddressHolder> {
+  const taken = new Map<string, AddressHolder>();
   for (const item of items) {
     if (!isDoc(item) || typeof item.name !== 'string') continue;
     const slug = slugOf(item.sharing);
-    if (slug && !taken.has(slug)) taken.set(slug, item.name);
+    if (!slug || taken.has(slug)) continue;
+    const packageId = typeof item._packageId === 'string' && item._packageId ? item._packageId : null;
+    taken.set(slug, { name: item.name, title: publicFormShownName(item), packageId });
   }
   return taken;
 }

@@ -62,6 +62,7 @@ import {
   type PublicAddressHolder,
   type PublicFormRow,
 } from './publicForms.js';
+import { addressHolderShownName } from '../studio-design/publicForm/publicFormDesign.js';
 
 /** The anonymous form route, as the console's router declares it (`/f/:slug`). */
 const PUBLIC_FORM_ROUTE = '/f';
@@ -95,14 +96,12 @@ function serverRefusalText(t: Translate, err: unknown): string {
 
 /**
  * The sentence for a switch-on refused because another form holds the address:
- * it names that form, by the name the list shows it under. Two forms shown
- * under one name are told apart by the holder's item name. With no holder
+ * it names that form as {@link addressHolderShownName} does. With no holder
  * read, it says another form holds the address, and names none.
  */
 function addressTakenText(t: Translate, row: PublicFormRow, holder: PublicAddressHolder | null): string {
   if (!holder) return t('publicFormsSetup.refusalAddressTakenUnknown');
-  const shown = holder.title === row.title ? `${holder.title} (${holder.name})` : holder.title;
-  return t('publicFormsSetup.refusalAddressTaken', { holder: shown });
+  return t('publicFormsSetup.refusalAddressTaken', { holder: addressHolderShownName(holder, row) });
 }
 
 type Read = { kind: 'loading' } | { kind: 'failed' } | { kind: 'ready'; rows: PublicFormRow[] };

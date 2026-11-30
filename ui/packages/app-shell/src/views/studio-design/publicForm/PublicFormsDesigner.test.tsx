@@ -310,9 +310,30 @@ describe('Studio form editor (objectstack#36444, objectstack#37087)', () => {
     await waitFor(() => expect(client.getDraft).toHaveBeenCalled());
     await user.clear(address);
     await user.type(address, 'event-rsvp');
-    expect(await screen.findByTestId('public-form-address-problem')).toHaveTextContent('crm_lead.event_rsvp');
+    // The holder is named by its title, never its item name.
+    const problem = await screen.findByTestId('public-form-address-problem');
+    expect(problem).toHaveTextContent('The form “Event RSVP” already uses this address.');
+    expect(problem).not.toHaveTextContent('crm_lead.event_rsvp');
     expect(screen.getByTestId('public-form-save')).toBeDisabled();
     expect(client.save).not.toHaveBeenCalled();
+  });
+
+  it('names a holder that shares the open form\'s title by its package, never its item name', async () => {
+    const user = userEvent.setup();
+    const client = clientDouble();
+    const listed = await client.list();
+    client.list.mockResolvedValue([
+      ...listed,
+      { name: 'crm_case.contact_us', object: 'crm_case', label: 'Contact us', sharing: { publicLink: '/forms/help' }, _packageId: 'com.example.support' },
+    ]);
+    renderEditor(client);
+    const address = await screen.findByTestId('public-form-address');
+    await waitFor(() => expect(client.getDraft).toHaveBeenCalled());
+    await user.clear(address);
+    await user.type(address, 'help');
+    const problem = await screen.findByTestId('public-form-address-problem');
+    expect(problem).toHaveTextContent('The form “Contact us (com.example.support)” already uses this address.');
+    expect(problem).not.toHaveTextContent('crm_case.contact_us');
   });
 
   it('groups fields into a named section', async () => {

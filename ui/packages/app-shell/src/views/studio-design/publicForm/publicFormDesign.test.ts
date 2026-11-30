@@ -325,6 +325,8 @@ describe('the address', () => {
     expect(addressProblem('-x', 'crm_lead.new', taken)).toBe('shape');
     expect(addressProblem('contact-us', 'crm_lead.new', taken)).toBe('taken');
     expect(addressProblem('demo', 'crm_lead.new', taken)).toBe('taken');
+    // The holder comes with the name it is shown by, not only its item name.
+    expect(taken.get('demo')).toEqual({ name: 'x.other', title: 'other', packageId: null });
   });
   it('is the form\'s own address, or a free one', () => {
     expect(addressProblem('contact-us', 'crm_lead.web_to_lead', taken)).toBeNull();
