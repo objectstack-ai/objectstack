@@ -374,7 +374,7 @@ export const zhHant: PlatformTranslationData = {
         titles: { title: '對話標題', description: '為新對話自動產生簡短的摘要標題。' },
         defaults: { title: '生成預設值', description: '當 Agent 或聊天請求未指定自己的值時套用。' },
         observability: { title: '可觀測性' },
-        embedder: { title: 'Embedder', description: '知識來源與 RAG 使用的文字→向量提供者。與上方的聊天提供者彼此獨立。' },
+        embedder: { title: 'Embedder', description: '知識來源與 RAG 使用的文字→向量提供者。與上方的聊天提供者彼此獨立。儲存提供者並重新啟動伺服器後,每個知識來源列出的內容欄位會按該知識來源符合的每一列傳送給此提供者,並由提供者計費。' },
       },
       keys: {
         provider: {

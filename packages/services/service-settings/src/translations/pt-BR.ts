@@ -530,7 +530,10 @@ export const ptBR: PlatformTranslationData = {
         observability: { title: 'Observabilidade' },
         embedder: {
           title: 'Embedder',
-          description: 'Provedor de texto → vetor usado pelas fontes de conhecimento e pelo RAG. Independente do provedor de chat acima.',
+          description:
+            'Provedor de texto → vetor usado pelas fontes de conhecimento e pelo RAG. Independente do provedor de chat acima. ' +
+            'Depois de salvar um provedor e reiniciar o servidor, os campos de conteúdo listados por cada fonte de conhecimento ' +
+            'são enviados a este provedor para cada linha que a fonte abrange, e o provedor cobra por eles.',
         },
       },
       keys: {

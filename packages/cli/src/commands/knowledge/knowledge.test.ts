@@ -176,6 +176,20 @@ describe('os knowledge rebuild', () => {
     }
   });
 
+  it('a held knowledge service: exits 1 at once with the server\'s sentence, which names the remedy', async () => {
+    // What the rebuild action answers while the boot read the service as not
+    // enabled: no build started, and the service's refusal of the build.
+    const message =
+      "Rebuild of source 'kb' was not started: [knowledge] the knowledge service is not enabled on this deployment: " +
+      'no embedder is configured (ai.embedder_provider is not saved). Its sources are held: none is built, synced or ' +
+      'searched. To enable it, save an embedder provider, then restart.';
+    for (const answer of [ok({ ok: true, message, details: { source: 'kb', build: null } }), refused(message)]) {
+      const run = await drive(KnowledgeRebuild, ['kb', ...target], [answer]);
+      expect(run.failure).toMatchObject({ message, exit: 1 });
+      expect(run.requests).toHaveLength(1);
+    }
+  });
+
   it('keeps following a poll whose record does not name this build yet, and does not exit 1 for it', async () => {
     const older = { ...done, startedAt: '2026-11-25T00:00:00.000Z' };
     const run = await drive(KnowledgeRebuild, ['kb', ...target], [
@@ -278,6 +292,43 @@ describe('os knowledge status', () => {
     expect(text).toContain('record syncs waiting on queue knowledge-record-sync: 7');
     // No per-node caveat on the build: the record is the same on every node.
     expect(text).not.toContain('node that answered');
+    // No `enablement` in the answer: no line about the service's state.
+    expect(text).not.toContain('knowledge service:');
+  });
+
+  /** One source and its queue, the answer of a service that serves. */
+  const serving = {
+    sources: [{ id: 'kb', label: 'KB', adapter: 'pgvector', index: CURRENT, build: done, failures: { count: 0 } }],
+    queue: { queue: 'knowledge-record-sync', pending: 0 },
+  };
+
+  it('a held service (the answer carries enablement): the not-enabled line and the reason come first, the sources after', async () => {
+    const reason =
+      '[knowledge] the knowledge service is not enabled on this deployment: no embedder is configured ' +
+      '(ai.embedder_provider is not saved). Its sources are held: none is built, synced or searched. ' +
+      'To enable it, save an embedder provider, then restart.';
+    const run = await drive(KnowledgeStatus, target, [
+      ok({ ok: true, details: { ...serving, enablement: { state: 'not-enabled', reason, embedder: 'ai.embedder_provider is not saved', heldSources: 1 } } }),
+    ], false);
+    expect(run.failure).toBeUndefined();
+    expect(run.logs.slice(0, 3)).toEqual([
+      'knowledge service: not enabled — 1 source(s) held, none built, synced or searched',
+      `  ${reason}`,
+      'kb  (KB; adapter pgvector)',
+    ]);
+  });
+
+  it('an answer without enablement prints exactly as before', async () => {
+    const run = await drive(KnowledgeStatus, target, [ok({ ok: true, details: serving })], false);
+    expect(run.failure).toBeUndefined();
+    expect(run.logs).toEqual([
+      'kb  (KB; adapter pgvector)',
+      '  index: current — current.',
+      '  last build: done (operator, ended 2026-11-26T05:01:00.000Z): 250 row(s) read, 240 written, 10 unchanged, 2 purged, 0 cannot be indexed',
+      '    Every row was read and the index recorded the build.',
+      '  failed syncs: none',
+      "record syncs waiting on queue knowledge-record-sync: 0 (every source's together)",
+    ]);
   });
 
   it('exits 1 with the server refusal text', async () => {
