@@ -868,19 +868,27 @@ function holdRowsServedApart(
     const words: Record<StoredFormAddressPlan['outcome'], string> = {
         move: 'moved', remove: 'removed', keep: 'kept as it is', left_in_place: 'kept as it is', hold: 'held',
     };
+    // What each plan did before this pass, and the rows each hold is for: a plan
+    // held here for one row (a row kept behind its internal form, say) is no
+    // hold of another row's, which waits only on a hold taken for itself.
+    const before = plans.map(({ plan }) => plan.outcome);
+    const heldFor = new Map<number, Set<StoredFormPlace>>();
+    plans.forEach(({ plan, rows }, index) => {
+        if (plan.outcome === 'hold' && rows[0] !== undefined) heldFor.set(index, new Set([rows[0].place]));
+    });
     for (const [place, entries] of byRow) {
         if (entries.length < 2) continue;
-        // A row kept behind counts as left in place there, whatever that plan serves.
+        // A row kept behind counts as left in place there, whatever that plan serves or holds for.
         const outcomeOf = ({ index, behind }: { index: number; behind: boolean }): StoredFormAddressPlan['outcome'] => {
-            const outcome = plans[index]!.plan.outcome;
-            return behind && outcome !== 'hold' ? 'left_in_place' : outcome;
+            if (heldFor.get(index)?.has(place) === true) return 'hold';
+            return behind ? 'left_in_place' : before[index]!;
         };
         const outcomes = entries.map(outcomeOf);
         if (!outcomes.some((outcome) => outcome === 'move' || outcome === 'remove')) continue;
         if (outcomes.every((outcome) => outcome === 'move') || outcomes.every((outcome) => outcome === 'remove')) continue;
         const involved = [...new Set(entries.map((e) => e.index))];
         const held = involved.filter((index) => plans[index]!.plan.outcome !== 'hold');
-        if (held.length === 0) continue;
+        for (const index of involved) heldFor.set(index, new Set([...(heldFor.get(index) ?? []), place]));
         const at = entries.map((e) => plans[e.index]!.plan.address);
         const servedEntry = entries.find((e) => !e.behind);
         const row = servedEntry !== undefined ? plans[servedEntry.index]!.plan.served : rowRefOf(plans[entries[0]!.index]!.rows, place, name);
@@ -894,12 +902,13 @@ function holdRowsServedApart(
             + ` ${[...byWord].map(([word, addresses]) => `${word} at ${addresses.join(' and ')}`).join(', and ')}.`
             + ' A move or a removal takes the row from every address that serves it, so it is planned only where every one of them would do the same.'
             + (keptBehind.length > 0 ? ` Under ruling 7249158572 both rows stay where an internal form is left in place ahead of it, at ${keptBehind.join(' and ')}.` : '');
-        const waitsOn = entries.find((e) => plans[e.index]!.plan.outcome === 'hold');
+        const waitsOn = entries.find((_entry, i) => outcomes[i] === 'hold');
         // Clearing that hold lets the row be planned only where every other address would move it, as the hold's own plan
         // would then (measured for two addresses); otherwise the row would still be served apart, and the hold's action
         // says more than was measured.
         const clearsWithIt = waitsOn !== undefined && entries.every((e, i) => e.index === waitsOn.index || outcomes[i] === 'move');
         if (waitsOn !== undefined && clearsWithIt) {
+            if (held.length === 0) continue;
             // Another plan of the row already holds: this one waits on that hold, its cause and its action.
             const holding = plans[waitsOn.index]!.plan as StoredFormAddressPlan & { outcome: 'hold' };
             const waiting = `${refusal} It holds at ${addressWords(holding.address)}, so it is planned at none of them until that hold is cleared: ${holding.refusal}`;

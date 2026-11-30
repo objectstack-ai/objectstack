@@ -842,6 +842,27 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
         expect(census.precheck.holds[0]!.action).toContain('no exit from it was measured');
     });
 
+    it('a plan held for one row is no hold of the row kept behind it: where a third address serves the internal row apart, the linked row still holds on its own, with no exit (ruling record 7249158572)', () => {
+        // As above, and the package-less row is also served at OTHER, linked there, which would move it into its own pair:
+        // the module's plan then holds for the package-less row, while the row bound to the App is still kept behind it.
+        const OTHER_PAIR = `${OTHER}.custom`;
+        const census = planStoredForms(input([viewFormRow(undefined, { enabled: null, isDefault: true }), viewFormRow(SUITE, { enabled: true })], {
+            ...over((base) => ({ ok: true, pair: base === OTHER ? OTHER_PAIR : SUITE_PAIR, basedOn: '2.0.0' })),
+            ships: { [NAME]: [shippedBy(MODULE, null), shippedBy(SUITE), shippedBy(OTHER)] },
+            shipsView: () => [MODULE],
+        }));
+        const at = (pkg: string) => census.forms.find((f) => f.address.kind === 'base' && f.address.packageId === pkg) as StoredFormAddressPlan & { outcome: 'hold' };
+        expect([at(MODULE).outcome, at(SUITE).outcome, at(OTHER).outcome]).toEqual(['hold', 'hold', 'hold']);
+        expect([at(MODULE).served.packageId, at(SUITE).served.packageId, at(OTHER).served.packageId]).toEqual([undefined, SUITE, undefined]);
+        // The row bound to the App waits on no hold: the module's is taken for the package-less row.
+        expect(at(SUITE).refusal).not.toContain('until that hold is cleared');
+        expect(at(SUITE).refusal).toContain('7249158572');
+        expect(at(SUITE).action).toContain('no exit from it was measured');
+        // Each row is named once, by its own hold.
+        expect(census.precheck.holds.map((h) => [h.row.packageId, h.cause])).toEqual([[undefined, 'app_author'], [SUITE, 'app_author']]);
+        expect(census.precheck.canSwitch).toBe(false);
+    });
+
     it('control: a package-less row two packages serve, internal over one and over a linked base at the other, holds at both', () => {
         const ships = { [NAME]: [shippedBy(MODULE, null), shippedBy(SECOND)] };
         const census = planStoredForms(input([viewFormRow(SUITE, { enabled: null, isDefault: true }), viewFormRow(undefined, { enabled: true })], { ...over(), ships }));
