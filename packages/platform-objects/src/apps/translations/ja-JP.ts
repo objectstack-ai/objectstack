@@ -154,7 +154,6 @@ export const jaJP: TranslationData = {
         group_developer: { label: '開発者' },
         nav_api_console: { label: 'API コンソール' },
         nav_flow_runs: { label: 'フロー実行履歴' },
-        nav_public_forms: { label: '公開フォーム' },
         nav_integrations: { label: '連携と API' },
         group_integration: { label: '連携' },
         nav_email_templates: { label: 'メールテンプレート' },

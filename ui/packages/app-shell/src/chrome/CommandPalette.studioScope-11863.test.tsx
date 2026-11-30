@@ -218,11 +218,14 @@ describe('the palette in the `studio` scope lists the Studio, not an app (object
     );
   });
 
-  it('opens a package-less flow in the package-less scope (objectui#11553)', async () => {
+  // objectstack#38150 — rewritten on purpose: the package-less scope is retired, so the flow opens
+  // on its item page on the cross-package leg, the page its row of the Loose list opens. It opened
+  // `/studio/~org/metadata/flow/org_cleanup?source=runtime`.
+  it('opens a package-less flow on its item page on the cross-package leg (objectui#11553)', async () => {
     mountStudio();
     await studioListed();
     pick('studio-flow Nightly Cleanup ');
-    await waitFor(() => expect(locationNow()).toBe('/studio/~org/metadata/flow/org_cleanup?source=runtime'));
+    await waitFor(() => expect(locationNow()).toBe('/studio/~all/metadata/flow/org_cleanup'));
   });
 
   it('matches an entry by its label or its machine name', async () => {

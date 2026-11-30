@@ -45,8 +45,9 @@
  * boot, from `requires: ['knowledge']` in the stack. So an author's save there
  * would be kept and never served, and the Studio, REST or MCP author would
  * never see the boot line that says so. The refusal tells them at the save,
- * with the remedy: declare the token, restart, then save
- * ({@link noKnowledgeServiceRefusal}). `503 SERVICE_UNAVAILABLE`: the save
+ * with the remedy: declare the token, restart, save an embedder provider (a
+ * service the token mounts serves only with one: ADR-0161 K8, the dated note
+ * on item 12), restart again, then save ({@link noKnowledgeServiceRefusal}). `503 SERVICE_UNAVAILABLE`: the save
  * needs a service this deployment does not run, the code the knowledge
  * service answers at index and search for a store that is not mounted.
  * Nothing was written.
@@ -62,6 +63,15 @@
  * sentence ({@link noKnowledgeServiceInScopeRefusal}), the same status and
  * code. The platform's `KnowledgeServicePlugin` registers a plain instance,
  * so its own service never reaches this.
+ *
+ * ## A knowledge service the runtime composed, not enabled at this boot
+ *
+ * Refused too, by the service's own verdict
+ * ({@link KnowledgeSourceSaveAdmitter.admitAuthoredSource}): its sources are
+ * held, so an author's save would be kept and never served (ADR-0161 K8, the
+ * dated note on item 12). The refusal names the half that is missing, the
+ * embedder or the deployment's store, and its remedy. A duplicate is not
+ * refused for it, and the engine's own write is not asked.
  *
  * ## The door's wording
  *
@@ -177,16 +187,23 @@ function unavailable(why: string, door: KnowledgeSourceSaveDoor): AuthoredKnowle
  */
 function noKnowledgeServiceRefusal(item: unknown, door: KnowledgeSourceSaveDoor): AuthoredKnowledgeSourceRefusal {
     const wording = DOOR_WORDING[door];
-    return {
-        status: 503,
-        code: 'SERVICE_UNAVAILABLE',
-        message:
-            `${sourceSubject(item)} ${wording.notDone}: this deployment runs no knowledge service, so nothing would ` +
-            "load, index or search it. Add requires: ['knowledge'] to the stack (or, on a host that composes its own " +
-            'kernel, KnowledgeServicePlugin from @objectstack/service-knowledge and a knowledge store), restart the ' +
-            `server, then ${wording.retry}: the service is mounted when the server starts, never while it runs.` +
-            wording.nothingDone,
-    };
+    const prefix =
+        `${sourceSubject(item)} ${wording.notDone}: this deployment runs no knowledge service, so nothing would ` +
+        "load, index or search it. Add requires: ['knowledge'] to the stack (or, on a host that composes its own " +
+        'kernel, KnowledgeServicePlugin from @objectstack/service-knowledge and a knowledge store), restart the ' +
+        'server, ';
+    // [ADR-0161 K8, the dated note on item 12] A service the stack's
+    // `requires` mounts is enabled only with an embedder, whose settings that
+    // service contributes: so a save's remedy also saves a provider and
+    // restarts once more, or the source would be refused again (held). The
+    // duplicate's sentence is unchanged: that door is not refused while held.
+    const steps =
+        door === 'save'
+            ? `save an embedder provider and restart again, then ${wording.retry}: the service is mounted when the ` +
+              'server starts, never while it runs, and the one the stack requires serves only once an embedder is ' +
+              'configured.'
+            : `then ${wording.retry}: the service is mounted when the server starts, never while it runs.`;
+    return { status: 503, code: 'SERVICE_UNAVAILABLE', message: prefix + steps + wording.nothingDone };
 }
 
 /**

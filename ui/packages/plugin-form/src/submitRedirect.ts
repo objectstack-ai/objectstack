@@ -68,11 +68,10 @@
  * unconditionally, whereas this package resolves to a path it hands to the
  * host's injected navigate when there is one and to a browser-level navigation
  * when there is not — a renderer cannot assume a router, which is the whole
- * subject of `submitRedirectNavigation.ts`. And the split: the console has since
- * separated its shape verdict
- * into `checkSubmitRedirectUrl` because it also owns an authoring door
- * (`PublicFormsPage` asks it before saving), which this package has no
- * counterpart to — a renderer only ever consumes.
+ * subject of `submitRedirectNavigation.ts`. And the split: the console exports
+ * its shape verdict separately, as `checkSubmitRedirectUrl`, so that an
+ * authoring door can ask it on the string alone; this package has no
+ * counterpart to that — a renderer only ever consumes.
  */
 
 import { FormViewSchema } from '@objectstack/spec/ui';

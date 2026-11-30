@@ -61,6 +61,13 @@ export type FlowRuntimeStateReasonIsOptional = Assert<
 export type FlowRuntimeStateUnboundCauseIsTheClosedTuple = Assert<
   Eq<FlowRuntimeState['unboundCause'], (typeof FLOW_UNBOUND_CAUSES)[number] | undefined>
 >;
+/**
+ * [ADR-0150 D4] The row's slot package: optional (a flow no package holds
+ * carries none, and the minimal row above still satisfies the contract) and
+ * spelled as the slot spells it. The identity fails if the key is dropped,
+ * renamed or narrowed — the toggle door picks a co-held name's row by it.
+ */
+export type FlowRuntimeStateCarriesAnOptionalPackageId = Assert<Eq<FlowRuntimeState['packageId'], string | undefined>>;
 export type FlowUnboundCauseIsTheTupleUnion = Assert<
   Eq<FlowUnboundCause, 'deployment_policy' | 'disabled_subflow' | 'notice_after_suspending_subflow' | 'suspending_subflow_in_region' | 'retried_callout_in_subflow' | 'missing_trigger' | 'binding_failure'>
 >;

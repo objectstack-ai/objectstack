@@ -17,8 +17,8 @@
  *  4. A read-only package keeps its posture: 系统自带 with a lock, no Publish
  *     from either door.
  *  5. The overview's branch order: an unknown package lands on the surface's
- *     not-found state, not on an overview; the package-less scope's
- *     `~org/overview` redirects to its area; inside the page, the row read's
+ *     not-found state, not on an overview; the retired package-less scope's
+ *     `~org/overview` redirects to the Loose list of flows; inside the page, the row read's
  *     loading state (announced) comes before its failure, which comes before
  *     the fields.
  *
@@ -98,7 +98,7 @@ import { t, tFormat } from '../metadata-admin/i18n';
 import { formatChangedAt } from '../metadata-admin/listChangedAt';
 import { STUDIO_PACKAGE_MENU_ITEMS } from './StudioPackageMenu';
 import { StudioPackageOverviewPage, type StudioPackageOverviewPageProps } from './StudioPackageOverviewPage';
-import { studioOrgScopePath } from './studioScope';
+import { retiredOrgScopeTarget } from './studioOrgScopeRetired';
 
 const OWN = 'com.example.sales';
 const INSTALLED = 'com.vendor.crm';
@@ -522,14 +522,16 @@ describe('the overview\'s branch order (objectstack#37454)', () => {
   });
 
   // Two doors stand in front of it: the pillar redirect, which sends every
-  // `~org` address but Automations to the scope's area, and the surface's own
-  // guard behind it. Each is read on its own.
+  // address of the retired package-less scope to the Loose list of flows
+  // (objectstack#38150), and the surface's own guard behind it. Each is read
+  // on its own.
   it.each([
     ['through the route as the console mounts it', false],
     ['the surface alone: its own guard', true],
-  ])('the package-less scope has no overview: ~org/overview redirects to its area (%s)', async (_door, bare) => {
+  ])('the retired package-less scope has no overview: ~org/overview redirects to the Loose list of flows (%s)', async (_door, bare) => {
     renderSurfaceAt('/studio/~org/overview', { bare });
-    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(studioOrgScopePath()), { timeout: 8000 });
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe(retiredOrgScopeTarget()), { timeout: 8000 });
+    expect(retiredOrgScopeTarget()).toBe('/studio/~all/metadata/flow?source=loose');
     expect(screen.queryByTestId('studio-package-overview')).toBeNull();
     expect(screen.queryByTestId('studio-package-menu')).toBeNull();
   });

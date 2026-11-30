@@ -34,10 +34,14 @@
  * The right rail of summary cards (objectstack#35596) is gone: each tab's
  * count carries what it said (objectstack#35890).
  *
- * ## Why the layout is derived, never authored
+ * ## Why the layout is derived, with one declared exception
  *
- * The tiers are the renderer's. No metadata key, no page template and no node
- * type says "columns": the spec's page vocabulary is closed inside its own
+ * The tiers are the renderer's. No page template and no node type says
+ * "columns", and one object key alone steers the layout: `pinOverview`
+ * (`ObjectSchema.pinOverview`, a ruled exception recorded by ADR-0085's Note
+ * of 2026-11-27), which keeps the wide full page from pinning the details
+ * when it is `false` ({@link recordPagePinsDetails}). Everything else is
+ * derived. The spec's page vocabulary is closed inside its own
  * namespaces (`record:*`, `page:*`), so a columns node would be a type an
  * author — or an AI — could write and the spec could not judge, and a Studio
  * seed carrying it would be refused at save. The layout is therefore read off
@@ -176,12 +180,18 @@ export const RECORD_PAGE_PIN_MIN_WIDTH =
  * related table among the fields (objectstack#35889) — a table does not fit
  * the left column, so that page keeps the details as its full-width first tab.
  * An unknown width (zero or not a number) never pins.
+ *
+ * `pinOverview` is the object's declaration (`ObjectSchema.pinOverview`,
+ * ADR-0085's Note of 2026-11-27): `false` never pins, so the details stay the
+ * page's first tab; absent or `true` leaves the decision derived as above.
  */
 export function recordPagePinsDetails(
   contentWidth: number,
   columns: Pick<DefaultPageColumns, 'details' | 'timeline' | 'related'> | null | undefined,
   fullPage: boolean,
+  pinOverview?: boolean,
 ): boolean {
+  if (pinOverview === false) return false;
   if (!fullPage || !columns || !(contentWidth >= RECORD_PAGE_PIN_MIN_WIDTH)) return false;
   if (columns.timeline.length === 0 && columns.related.length === 0) return false;
   return relatedListIdsIn(columns.details).length === 0;

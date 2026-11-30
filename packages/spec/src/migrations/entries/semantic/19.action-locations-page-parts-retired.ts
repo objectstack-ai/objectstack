@@ -12,12 +12,16 @@ export const entry: SemanticMigration = {
   id: 'action-locations-page-parts-retired',
   surface: 'action.locations / page component location — `list_toolbar`, `list_item`, `record_header` and '
     + '`record_more` left the enum; `list`, `record`, `record_page` and `record_row` joined '
-    + '`record_related` and `record_section`',
+    + '`record_related` and `record_section`. A `record:quick_actions` bar\'s own `location` takes one place '
+    + 'only — `record_page` (its default), `record_row`, `record_related`, `record_section` or `list` — and '
+    + '`record` there is refused at parse with the prescription naming `record_page`',
   replacement:
     'name what the action acts on: `list` for no record (the list page toolbar), `record` for one record on the '
     + 'record page and on each list row, `record_page` or `record_row` for one of the two only. A '
     + '`record_more`-only action keeps its fold into the record page\'s ⋯ menu with `component: \'action:menu\'`; '
-    + 'the order and the buttons of an object\'s actions are its `actionLayout`',
+    + 'the order and the buttons of an object\'s actions are its `actionLayout`. A `record:quick_actions` bar '
+    + 'names the one place it draws: `record_page` (its default, which draws the actions placed at `record` '
+    + 'too), `record_row`, `record_related`, `record_section` or `list` — never `record`',
   reason:
     'With the object\'s `actionLayout` deciding which actions are buttons and in what order, a location only '
     + 'says what the action acts on. The D2 conversion `action-locations-acted-on` maps every old word to its new '
@@ -35,7 +39,8 @@ export const entry: SemanticMigration = {
   acceptanceCriteria:
     'No action, page row or page block names `list_toolbar`, `list_item`, `record_header` or `record_more`; '
     + 'each is refused at parse with the word that replaced it. Every TODO the migration reports is rewritten '
-    + 'by hand, and no plugin code compares a location to an old word.',
+    + 'by hand, and no plugin code compares a location to an old word. No `record:quick_actions` bar sets its '
+    + 'own `location` to `record`; it is refused at parse with the prescription naming `record_page`.',
   conversionIds: ['action-locations-acted-on'],
   relevantWhen: { kind: 'stack-declares', keys: ['actions', 'objects', 'pages'] },
 };

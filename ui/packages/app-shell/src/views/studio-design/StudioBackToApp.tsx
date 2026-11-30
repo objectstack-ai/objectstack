@@ -17,10 +17,9 @@
  *      navigation, and `ConsoleLayout` records every app page
  *      (`utils/appReturnPage.ts`);
  *   2. otherwise the package's own published app, on its first screen;
- *   3. a package with no published app, the package-less scope (`~org`) and
- *      the cross-package leg (`~all`): the console's apps home
- *      (`useHomePath`), with no app name. A draft app has no running
- *      front-end yet, so it counts as none.
+ *   3. a package with no published app, and the cross-package leg (`~all`):
+ *      the console's apps home (`useHomePath`), with no app name. A draft app
+ *      has no running front-end yet, so it counts as none.
  *
  * Leaving asks first when a pillar holds unsaved work (`beforeNavigate`).
  */

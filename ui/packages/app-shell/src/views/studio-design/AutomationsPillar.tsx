@@ -1,9 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * The flow designer — one flow, full-screen on its metadata address
- * (`/studio/<package>/metadata/flow/<name>`, or the package-less scope's
- * `/studio/~org/metadata/flow/<name>`; objectstack#36903, epic
+ * The flow designer — one flow of a package, full-screen on its metadata
+ * address (`/studio/<package>/metadata/flow/<name>`; objectstack#36903, epic
  * objectstack#36890; ADR-0146 D1 as amended): the item header (× back to the
  * flow list, ‹ › through it), the designer's tabs with the item tools after
  * them (`flowDesignerTabs.ts`), the flow canvas and its inspectors — with the
@@ -104,7 +103,7 @@ import {
   loadPackageLessSurfaces,
   loadPackageSurfaces,
 } from './packageSurfaces.js';
-import { studioOrgScopePath } from './studioScope.js';
+import { packageLessItemPath } from './studioScope.js';
 import { studioItemPath } from './studioAddress.js';
 import { useCanAuthorMetadata, useCanReadAuthoringTrail } from '../../hooks/useCanAuthorMetadata.js';
 import { useMetadataRefreshNonce } from './useMetadataRefreshNonce.js';
@@ -152,11 +151,11 @@ function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Respon
  */
 async function readPublishedFlowNames(
   client: Pick<MetadataClient, 'listResponse'>,
-  scopes: ReadonlyArray<string | null>,
+  scopes: ReadonlyArray<string>,
 ): Promise<ReadonlySet<string> | null> {
   try {
     const answers = await Promise.all(
-      scopes.map((packageId) => client.listResponse<Record<string, unknown>>('flow', packageId === null ? {} : { packageId })),
+      scopes.map((packageId) => client.listResponse<Record<string, unknown>>('flow', { packageId })),
     );
     const names = new Set<string>();
     for (const answer of answers) {
@@ -172,7 +171,7 @@ async function readPublishedFlowNames(
 
 /**
  * The flow designer (objectstack#36903): one flow, named by its address, read
- * at its package (or the package-less scope), drawn full-screen.
+ * at its package, drawn full-screen.
  */
 export function AutomationsPillar({
   packageId: scopePackageId,
@@ -184,11 +183,11 @@ export function AutomationsPillar({
   onHeldEditChange,
 }: {
   /**
-   * The package whose flow this is, or `null` for the package-less scope
-   * (objectui#11553, `studioScope.ts`): a flow that belongs to no package,
-   * saved as a package-less draft.
+   * The package whose flow this is. The designer is a package's: a flow that
+   * belongs to no package opens on its item page on the cross-package leg
+   * (`packageLessItemPath`), never here.
    */
-  packageId: string | null;
+  packageId: string;
   /** objectstack#36903 — the one flow this page designs: the name in its metadata address. */
   flowName: string;
   publishNonce?: number;
@@ -208,7 +207,7 @@ export function AutomationsPillar({
   // objectstack#28572 (ADR-0146 D3) — on a read-only base its pair is read
   // too: a flow the pair adds opens here writable, at the pair.
   const railPackageId = scopePackageId;
-  const railPairId = packageReadOnly && railPackageId !== null && customization ? customization.pairId : null;
+  const railPairId = packageReadOnly && customization ? customization.pairId : null;
   // objectstack#28567 — "New similar" (`FlowItemMoreMenu`): the strip that
   // shows the copy the clone door saved, with the door's sentence that it is
   // switched off, as sent. The copy opens on its own address (objectstack#36903),
@@ -219,7 +218,7 @@ export function AutomationsPillar({
       readFlowCopiedArrival(location.state, railPackageId) ??
       // objectstack#28572 — a copy that landed in the base's pair. Matched by
       // the spec's pairing rule: a read of where the copy went, never a write target.
-      (railPackageId !== null ? readFlowCopiedArrival(location.state, pairIdOf(railPackageId)) : null),
+      readFlowCopiedArrival(location.state, pairIdOf(railPackageId)),
   );
   const canAuthorFlows = useCanAuthorMetadata();
   // objectui#11795 — on a row too narrow for the Configuration aside to sit
@@ -237,12 +236,10 @@ export function AutomationsPillar({
   // objectstack#28572 — a flow the pair adds (`current.addedIn`) opens
   // writable, read and saved at the pair: every read and write of the OPEN
   // flow below names `packageId` and asks `readOnly`, the open flow's own.
-  const packageId: string | null = current?.addedIn ?? railPackageId;
+  const packageId: string = current?.addedIn ?? railPackageId;
   const readOnly = packageReadOnly && !current?.addedIn;
-  // The draft writes' package binding (objectui#11553): none in the
-  // package-less scope, so the draft row stays as package-less as the flow it
-  // edits. The client sends no `package=` for an absent id.
-  const draftPackageId = packageId ?? undefined;
+  // The draft writes' package binding: the open flow's own package.
+  const draftPackageId: string = packageId;
   // objectstack#28570 (ADR-0146 D9 items 1–3, D2) — Customize a flow. On a
   // read-only base its flow is edited in the base's paired customization
   // package under the flow's own name, as a declared override of the base's
@@ -467,8 +464,8 @@ export function AutomationsPillar({
   }, [publishNonce, statusNonce]);
 
   // objectstack#36903 — the scope's read: the flows of the package (with its
-  // pair's, on a read-only base) or of the package-less scope, the engine's
-  // registrations, and the published names. It names the open flow (its label,
+  // pair's, on a read-only base), the engine's registrations, and the
+  // published names. It names the open flow (its label,
   // and on a read-only base whether the pair adds it); the flow's own body is
   // the load below. Re-read on a publish and on the live pulse (the copilot's
   // edits): the open flow keeps its identity across those reads, so a re-read
@@ -493,7 +490,7 @@ export function AutomationsPillar({
             ? null
             : Promise.all([loadPackageSurfaces(client, 'flow', pairId, locale), readFlowRegistrations(client, pairId)]);
         const [baseItems, registrations, pair, publishedNames] = await Promise.all([
-          scope === null ? loadPackageLessSurfaces(client, 'flow', locale) : loadPackageSurfaces(client, 'flow', scope, locale),
+          loadPackageSurfaces(client, 'flow', scope, locale),
           readFlowRegistrations(client, scope),
           readPair().catch(() => null),
           readPublishedFlowNames(client, [scope, ...(pairId === null ? [] : [pairId])]),
@@ -503,14 +500,15 @@ export function AutomationsPillar({
         setPublishedFlowNames(publishedNames);
         setFlowRegistrations(pair ? { ...pair[1], ...registrations } : registrations);
         const named = items.find((f) => f.name === flowName) ?? null;
-        // objectui#11553 — a package's address naming a package-less flow
-        // opens it in the package-less scope, once per mount.
-        if (!named && scope !== null && !deepLinkProbedRef.current) {
+        // objectui#11553 — a package's address naming a flow that belongs to
+        // no package opens that flow where such a flow opens: its item page on
+        // the cross-package leg (objectstack#38150). Once per mount.
+        if (!named && !deepLinkProbedRef.current) {
           deepLinkProbedRef.current = true;
           const packageLess = await loadPackageLessSurfaces(client, 'flow', locale).catch(() => []);
           if (cancelled) return;
           if (packageLess.some((f) => f.name === flowName)) {
-            navigate(studioOrgScopePath({ type: 'flow', name: flowName }), { replace: true });
+            navigate(packageLessItemPath({ type: 'flow', name: flowName }), { replace: true });
             return;
           }
         }
@@ -883,7 +881,7 @@ export function AutomationsPillar({
         {
           type: 'flow',
           name: flowName,
-          packageId: draftPackageId ?? null,
+          packageId: draftPackageId,
           // objectstack#37440 — and to the draft the flip just wrote (its receipt).
           draftVersion: heldFlowDraftVersion('flow', flowName, draftPackageId),
         },
@@ -923,7 +921,7 @@ export function AutomationsPillar({
   // × opens it (the list's filters kept). A refusal shows the door's sentence
   // and keeps the flow open.
   const deleteOpenFlow = React.useCallback(async () => {
-    if (!current || packageId === null) return;
+    if (!current) return;
     const flow = current;
     setAutoDirty(false);
     setError(null);
@@ -1020,7 +1018,7 @@ export function AutomationsPillar({
   // door is pre-judged from the served posture facts; after any attempt the
   // server's refusal is shown as sent.
   const ledgerRow =
-    readOnly && packageId !== null && current && flowStatusRead ? flowStatus[current.name] : undefined;
+    readOnly && current && flowStatusRead ? flowStatus[current.name] : undefined;
   const ledgerOn = ledgerRow?.enabled;
   const ledgerWalled = useFlowLedgerWalledReadOnly();
   const ledgerWalledReason = ledgerWalled ? t('engine.studio.auto.ledger.walled', locale) : undefined;
@@ -1052,8 +1050,8 @@ export function AutomationsPillar({
     );
   }, [current, ledgerOn, ledgerWalled, locale]);
   // objectui#12725 — the surface's right slot hosts the Configuration
-  // (`useStudioRightSlot`); `null` in the package-less scope and under an
-  // injected `aiSlot`, where the aside beside the canvas (or, on a folded
+  // (`useStudioRightSlot`); `null` under an injected `aiSlot`, where the
+  // aside beside the canvas (or, on a folded
   // row, the drawer over it) stays. Held while there is a flow to select, as
   // the aside is drawn. A selection asks for the properties, keyed on its
   // identity; Esc drops it (the canvas's own background press already does),
@@ -1278,11 +1276,11 @@ export function AutomationsPillar({
   // link there truncated the flow's label; it sits at the tab row's right
   // end, the slot objectui#12456 gave the Access note for the same reason.
   const autoReadOnlyLinkEl =
-    editLocked && packageId !== null ? (
+    editLocked ? (
       <StudioReadOnlyLink item={current} title={t('engine.studio.pkg.readonlyHint', locale)} locale={locale} />
     ) : null;
   /** The flow's ⋯ menu is drawn (objectstack#28567): the header folds into it (objectstack#29693). */
-  const flowMoreShown = !!current && flowLoaded && packageId !== null;
+  const flowMoreShown = !!current && flowLoaded;
   // objectstack#36903 — the tool tabs need the flow's own buffer (Source edits
   // it), so the row waits for the load, as the switch does; the designer's
   // sections need its canvas too.
@@ -1334,9 +1332,9 @@ export function AutomationsPillar({
     ) : undefined;
   // objectstack#28567 — New similar on a read-only package's flow and on a
   // writable one's (the door picks the pair for a read-only base; a writable
-  // package is the target); Delete on a writable package's flow only. The
-  // package-less scope has no pair and no package to name. objectstack#36903 —
-  // in the header's ⋯, which also takes what a narrow header folds.
+  // package is the target); Delete on a writable package's flow only.
+  // objectstack#36903 — in the header's ⋯, which also takes what a narrow
+  // header folds.
   const flowMenu = useFlowItemMenu({
     name: current?.name ?? flowName,
     label: current?.label ?? flowName,
@@ -1344,7 +1342,7 @@ export function AutomationsPillar({
     disabled: !!saving,
     onDelete: readOnly ? undefined : () => void deleteOpenFlow(),
     newSimilar: {
-      target: readOnly ? undefined : (packageId ?? undefined),
+      target: readOnly ? undefined : packageId,
       blocked: canAuthorFlows ? null : t('engine.edit.capabilityReadOnly', locale),
       // The copy opens in place of this flow, which drops a held edit; asked
       // before the dialog.
@@ -1390,7 +1388,7 @@ export function AutomationsPillar({
             }
             apiName={flowName}
             typeLabel={translateMetadataType('flow', locale, 'Flow')}
-            packageLabel={packageId ?? undefined}
+            packageLabel={packageId}
             // Esc with a node selected deselects it first (the slot's own Esc, the aside's ✕).
             closeOnEscape={!selection}
             // objectstack#29691 (ADR-0146 D3) — a flow the pair adds, overrides

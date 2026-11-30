@@ -6,7 +6,8 @@
  *
  *  1. On a package the first row of the menu, above every group and under no
  *     group's label, is 概览; it opens the package's overview and is the
- *     current row there. CONTROL: `~org` and `~all` draw no such row.
+ *     current row there. CONTROL: `~all` draws no such row. (`~org`, which
+ *     drew none either, is retired with its scope: objectstack#38150.)
  *  2. While drafts wait for a publish it carries their count as a badge, and
  *     only then. CONTROL: a ledger of zero, and one not yet known, draw none.
  *     Its label counts in the catalogue's singular for one draft.
@@ -127,7 +128,7 @@ describe('概览 is a package menu\'s first row (objectstack#37454)', () => {
     expect(row()).toHaveAttribute('data-active', 'true');
   });
 
-  it.each([['~org'], ['~all']])('CONTROL: %s draws no 概览 row, even with drafts pending', (segment) => {
+  it.each([['~all']])('CONTROL: %s draws no 概览 row, even with drafts pending', (segment) => {
     renderAt(`/studio/${segment}/metadata`, { segment, pending: 2 });
     expect(screen.queryByTestId('studio-menu-entry-overview')).toBeNull();
     expect(badge()).toBeNull();

@@ -32,7 +32,6 @@ model: opus
    - 卡线程分支由平台指定、harness 推送,⛔ 不推空分支;探针规则只对自建分支。
    - 探针遇 403 ⇒ 停下报 `blocked`,⛔ 不进重试循环;只有网络错误才退避重试。
    - Scratchpad 按 issue 隔离:在 scratchpad 目录下建 `issue-<n>/` 子目录,临时文件全写进去。
-   - 同批 agents 共用一个 scratchpad 目录,自然命名的文件会被彼此静默覆盖。
 2. **卡 assignee 归 PM。** 派发原子对已把它设好;共享身份下该字段答不了是谁。
    - 你的身份位是认领评论里的分支;仓 CLAUDE.md 的 claim-first 已由 PM 的认领满足。
    - 恒不写卡的 assignee(空也开工,报 `summary`);PR 派认领 `Account:`(`pr_create` 带),交棒归席位。
@@ -72,6 +71,7 @@ model: opus
    - 就地修欠两样:认领申报的文件面同轮增补;PR 正文点名该修复并附证据。
    - 优先扩展一个守卫关掉整个类;任一条不成立 ⇒ 回默认:报告列出交席位立单、不碰。
    - 本轮改动令其变假或触碰的已发布缺陷必修;其余立卡并记明已发布面,PR 照常落地。
+   - 源文件超 1,000 行 ⇒ 新关注点(新操作、新规则族、新子流程)写进同级新模块,原文件只加调用;既有函数内的修复留原处;⛔ 不为腾位搬既有代码:那是拆分卡。
 4. ⛔ 永不推 `main`、合并任何 PR、在代码 PR 里改 `content/docs/releases/`;改错另开 docs-only PR。
    - force-push 按落地仓 AGENTS.md:cloud 绝对禁;objectstack §3 五条全立才 `--force-with-lease`。
 5. **Contract-first。** 修复若诱使你在消费端加宽容回退(`??` 别名、宽松解析),缺陷在上游。
@@ -137,24 +137,21 @@ model: opus
 - 推导用 `node scripts/pm/dispatch-gates.mjs --commands` 不传路径,脚本自己从 merge-base 取变更集。
 - 变更集含未提交与未跟踪;跑完把已跑清单交给 `--ran <file>` 对账,未跑的本地族它会点名。
 - ⛔ 别自己 `git diff` 出一份清单喂它:两点 `origin/main..HEAD` 按此刻的 origin/main 求值。
-- 分支切出后落地的姊妹 PR 文件会算到你头上:退出码 0、门禁只多不少,报告的清单却假。
 - 浅检出上脚本响亮拒绝而非给错清单,照它说的加深。
 - 派生点名却不在 PR check-runs 的族(选择器跳过或仅 push/schedule):本地读数即证据,报告标明。
 - 本地独有族(CI 只跑其 `--self-test`,不跑扫描):`check:dev-prereqs`、`check:skill-frame-freshness`。
 - 二者判本机状态(`packages/spec/dist` 过期否、检出对 origin/main 新鲜否),CI 新检出无可判。
 - 派生不点名二者;触 `packages/spec` 构建或四轴框架文件时本地跑,读数只进报告,留在本地。
 - ⑤ diff 编辑了门禁/工具脚本 ⇒ 该脚本自己的测试套件在派生族之外另欠。
-- 派生答哪些门禁读你改的文件,不答哪些测试测这个脚本。
 - 跑同目录点名它的 `*.test.ts`,加同包 tests 下 `git grep` 该脚本文件名的全部命中。
 - 该脚本只住在 objectstack,答案只关于它所在的树:每次推导第一行(stderr)点名仓与 commit。
 - 读之前先核对;姊妹仓未必有 `scripts/pm/dispatch-gates.mjs`:hotcrm 就没有。
-- 把它们的路径喂进 objectstack 检出,得到的是 objectstack 的门禁族:形态完整、退出 0、全错。
 - 那边的清单从该仓自己的 `package.json` 与 `.github/workflows/` 手工推导。
 - 加 `--repo <owner>/<name>` 申报本次答案该属于哪个仓,不匹配即拒绝并同时点名两个仓。
 - 仓级扫描(以 `pnpm lint` = `eslint . --no-inline-config` 为首)是 CI 拥有的运行,永不是你欠的。
 - 并集在最终 commit 之后跑,并从那次运行引用 `git rev-parse --short HEAD`。
 - 报告的 `tests` 字段和 PR 正文两处都要引;门禁日志不带 sha,最后 commit 前的并集量的旧树。
-- 迟到的 commit 挪动的恰是 ratchet 读数;复核后任何一次 push,都在新 head 上重跑并集。
+- 复核后任何一次 push,都在新 head 上重跑并集。
 - 至少重跑 ratchet 族,然后才更新报告或 PR 正文。
 - 收窄引 `turbo ls --affected` 须同句写明盲区:集出自包依赖图,盲于读盘取别包源码的测试。
 - 仓根包不在 `turbo ls` 里,根级套件整个在图外;故只称「不在图上」,永不称「动不了」。
@@ -177,13 +174,11 @@ model: opus
 - 派发词与本文件冲突时以本文件为准:无条件条款住这里,错了也在这里改。
 - 遇到冲突在报告里点明,⛔ 不悄悄选边;下列条款无论 prompt 提没提都生效,沉默不是许可。
 - 判断任何事之前先 build:过期的 `dist/*.d.ts` 两个方向都撒谎。
-- 假红让你追不存在的问题;假绿把收窄后的导出类型读成消费者干净,而消费者没见过它。
 - 消费者清扫的 filter 方向是前缀:`pnpm --filter '...@objectstack/<pkg>'` = 下游消费者。
 - 后缀形式是上游依赖,方向相反;契约收紧永远落在下游。
 - 报告里写 N 个包全绿必须说方向,否则这句话无法复核。
 - 退役键的清扫默认走退役 playbook 的 tree-scoped 缺席 pin,不为一次缺席检查重建消费者闭包。
 - 跨包类型改动需要一次反向验证:贴进一个新类型会拒绝的键,确认转红,再恢复。
-- 这证明你读的是重建后的 `.d.ts`,不是缓存。
 - `packages/spec`:`authorable-surface.base.json` 只由 `gen:authorable-surface-base` 写,普通构建从不写。
 - ⛔ 永不回退它、永不为凑某个相等手改它;作数的断言是 `check:authorable-surface` 绿。
 - `baseRev` 允许滞后,一行信息不是错误;普通构建下该文件动了是 finding,不是产物。
@@ -326,6 +321,9 @@ model: opus
   "dogfood_battery": "n/a — no `!` in the PR title and no (narrowing) arm | <head sha> · the lock's VERDICT line · Test Files N/N · Tests M/M · every failure named",
   "mcp_calls": "<n> — MCP GitHub calls with tool names; a write tool in the list = this report is refused",
   "api_writes": "<n> — REST proxy writes, each endpoint listed",
+  "classifier_refusals": [
+    { "command": "verbatim", "reason": "as the classifier quoted it", "mode": "subagent | cloud | thread", "human_turn_before": "yes | no | unknown — a human-typed turn earlier in this session", "resend": "none | passed | refused, + what changed" }
+  ],
   "open_questions": [
     { "question": "…", "options": ["A …", "B …"], "recommendation": "A, because …" }
   ],
@@ -336,6 +334,7 @@ model: opus
 
 - `status: "rework"` = 你自知不完整的部分成果,在 `summary` 里说明为什么。
 - `premise_still_valid: false` = 核验证伪了前提(规则 6):证据进 `summary`,`pr` null 或只圈存活部分。
+- `classifier_refusals` 闭字段:分类器每拒一条命令记一行,无则 `[]`;照实记,⛔ 不造拒、不为填它重发。
 - 报告模板是工具,不是真相:某字段的预设与实际发生的对不上时直说。
 
 ## 字节与 sanitizer 纪律

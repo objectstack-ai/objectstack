@@ -5983,6 +5983,8 @@ const zh = {
     refusalShippedOff: "所属应用发布时就关闭了这个表单，无法在这里开启。",
     refusalForbidden: "你没有修改应用配置的权限。",
     refusalServer: "服务器拒绝了这次修改。请重试，或联系管理员。",
+    refusalAddressTaken: "表单「{{holder}}」已经用了同一个地址。请在应用搭建里给其中一个表单换个地址。",
+    refusalAddressTakenUnknown: "另一个表单已经用了同一个地址。请在应用搭建里给其中一个表单换个地址。",
     switchedOnEarlierVersion: "{{name}} 已开启。它仍沿用本环境定制时的应用旧版本 {{version}}；如需使用应用当前版本的表单，请在应用搭建中恢复原样。",
     noSwitchPermission: "开启或关闭表单需要修改应用配置的权限，你目前没有。",
     shippedOff: "关闭（应用自带关闭）",

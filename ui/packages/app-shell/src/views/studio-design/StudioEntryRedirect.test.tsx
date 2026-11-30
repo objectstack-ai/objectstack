@@ -4,11 +4,16 @@
  * objectstack#36908 (epic #36890 decision 9) — bare `/studio` draws no page.
  * It opens the package the author was last in, still named by the package
  * list; otherwise the package list: Setup → Packages for a principal who may
- * open it, the package-less scope (`~org`) for one who may only enter Studio
- * (objectstack#37565: the "All metadata" area across packages it landed on
- * before is Setup's environment directory now, which such a principal may not
- * open). The retired `/studio?new=package` bookmark lands on Setup's New
- * Package for the first, and on that same scope for the second.
+ * open it, the Loose list of flows on the cross-package leg for one who may
+ * only enter Studio. (objectstack#37565: the "All metadata" area across
+ * packages it landed on first is Setup's environment directory now, which
+ * such a principal may not open. objectstack#38150: the package-less scope
+ * (`~org`) it landed on next is retired, and that list is where the scope's
+ * addresses land.) The retired `/studio?new=package` bookmark lands on
+ * Setup's New Package for the first, and on that same list for the second.
+ *
+ * That such a principal can open the list is measured on the real surface, in
+ * `StudioDesignSurface.packageLessFlows-11553.test.tsx`.
  *
  * objectstack#37958 — "opens the package" means its 概览 Overview
  * (`/studio/<package>/overview`; ADR-0084, amended 2026-11-28), the one
@@ -40,10 +45,11 @@ import { StudioEntryRedirect } from './StudioEntryRedirect';
 import { studioPackageOverviewPath } from './studioOverviewAddress';
 import { studioPillarRedirect } from './studioPillarRedirectModel';
 import { newPackageDoorPath, studioEntryFallbackPath, studioNewPackageEntryPath } from './studioEntryPermissions';
+import { retiredOrgScopeTarget } from './studioOrgScopeRetired';
 
 const SETUP_PACKAGES = '/apps/setup/component/developer/packages?face=admin';
-/** objectstack#37565 — the package-less scope's flows, `studioOrgScopePath()`. */
-const ORG_SCOPE = '/studio/~org/metadata/flow?source=runtime';
+/** objectstack#38150 — the Loose list of flows on the cross-package leg, `retiredOrgScopeTarget()`. */
+const LOOSE_FLOWS = '/studio/~all/metadata/flow?source=loose';
 const ADMIN = ['studio.access', 'setup.access', 'manage_platform_settings'];
 /** May enter Studio and author metadata; holds neither capability Setup → Packages is shown under. */
 const STUDIO_ONLY = ['studio.access', 'manage_metadata'];
@@ -148,16 +154,24 @@ describe("Studio's entry: the package list (objectstack#36908)", () => {
     expect(read).not.toHaveBeenCalled();
   });
 
-  it('a principal who may enter Studio but not Setup → Packages lands on the package-less scope', async () => {
+  it('a principal who may enter Studio but not Setup → Packages lands on the Loose list of flows', async () => {
     renderEntry('/studio', ['studio.access', 'setup.access']);
-    expect(await screen.findByTestId('where')).toHaveTextContent(ORG_SCOPE);
+    expect((await screen.findByTestId('where')).textContent).toBe(LOOSE_FLOWS);
+  });
+
+  // objectstack#38150 — the landing is the very address the retired scope's redirect uses, so an
+  // old bookmark of the previous landing (`/studio/~org/…`) and this entry reach one page.
+  it('that landing is where every address of the retired package-less scope lands', () => {
+    expect(studioEntryFallbackPath(STUDIO_ONLY)).toBe(retiredOrgScopeTarget());
+    expect(studioPillarRedirect('~org', undefined, '')).toEqual({ kind: 'navigate', to: studioEntryFallbackPath(STUDIO_ONLY) });
+    expect(studioEntryFallbackPath(STUDIO_ONLY)).not.toContain('~org');
   });
 
   it('the fallback reads the two capabilities Setup → Packages is shown under, and holds nothing for no answer', () => {
     expect(studioEntryFallbackPath(ADMIN)).toBe(SETUP_PACKAGES);
-    expect(studioEntryFallbackPath(['studio.access', 'manage_platform_settings'])).toBe(ORG_SCOPE);
-    expect(studioEntryFallbackPath(['studio.access', 'setup.access'])).toBe(ORG_SCOPE);
-    expect(studioEntryFallbackPath(undefined)).toBe(ORG_SCOPE);
+    expect(studioEntryFallbackPath(['studio.access', 'manage_platform_settings'])).toBe(LOOSE_FLOWS);
+    expect(studioEntryFallbackPath(['studio.access', 'setup.access'])).toBe(LOOSE_FLOWS);
+    expect(studioEntryFallbackPath(undefined)).toBe(LOOSE_FLOWS);
   });
 });
 
@@ -169,24 +183,24 @@ describe('the retired `/studio?new=package` bookmark (objectstack#36908)', () =>
     expect(await screen.findByTestId('where')).toHaveTextContent(`${SETUP_PACKAGES}&new=package`);
   });
 
-  it('a principal who may enter Studio but not Setup → Packages is never sent to Setup: the package-less scope', async () => {
+  it('a principal who may enter Studio but not Setup → Packages is never sent to Setup: the Loose list of flows', async () => {
     recent.items = [pkg('com.acme.crm')];
     listed.read = async () => new Set(['com.acme.crm']);
     renderEntry('/studio?new=package', STUDIO_ONLY);
     const where = await screen.findByTestId('where');
-    expect(where.textContent).toBe(ORG_SCOPE);
+    expect(where.textContent).toBe(LOOSE_FLOWS);
     expect(where.textContent).not.toContain('/apps/setup');
   });
 
   it('the forward reads the same two capabilities as the fallback, and holds nothing for no answer', () => {
     expect(studioNewPackageEntryPath(ADMIN)).toBe(`${SETUP_PACKAGES}&new=package`);
-    expect(studioNewPackageEntryPath(['studio.access', 'manage_platform_settings'])).toBe(ORG_SCOPE);
-    expect(studioNewPackageEntryPath(['studio.access', 'setup.access'])).toBe(ORG_SCOPE);
-    expect(studioNewPackageEntryPath(undefined)).toBe(ORG_SCOPE);
+    expect(studioNewPackageEntryPath(['studio.access', 'manage_platform_settings'])).toBe(LOOSE_FLOWS);
+    expect(studioNewPackageEntryPath(['studio.access', 'setup.access'])).toBe(LOOSE_FLOWS);
+    expect(studioNewPackageEntryPath(undefined)).toBe(LOOSE_FLOWS);
   });
 
   it('the console doors outside Studio (Home, /ai, 「Add app」) make the same choice from the session\'s own answer', () => {
     expect(newPackageDoorPath(true)).toBe(`${SETUP_PACKAGES}&new=package`);
-    expect(newPackageDoorPath(false)).toBe(ORG_SCOPE);
+    expect(newPackageDoorPath(false)).toBe(LOOSE_FLOWS);
   });
 });

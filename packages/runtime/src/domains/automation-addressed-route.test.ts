@@ -729,10 +729,16 @@ describe('[#33905] a flow whose only holder\'s package is disabled: the bare doo
  * name there is the FIRST holder's, so each case switches the holder
  * registered SECOND, with the first one's row reading the opposite state.
  *
+ * Each row carries its slot's `packageId`, so the door reads back the row of
+ * the slot it switched: the answer is that slot's STORED state, and where the
+ * stored state is not the request (the slot republished `obsolete` while the
+ * switch awaits its durable write) the answer is the stored state, never the
+ * request echoed.
+ *
  * Driven through the real dispatcher over a real `SchemaRegistry`, and an
  * engine double that keeps each slot's state, switches it in `toggleFlowSlot`
  * and reads it back the engine's way (`getFlowRuntimeStates`: one row per
- * slot, under the bare name).
+ * slot, under the bare name, carrying the slot's package).
  */
 describe('[ADR-0126 §7.2] the toggle door answers the switched slot, on a name two packages hold', () => {
     const NAME = 'convert';
@@ -751,13 +757,16 @@ describe('[ADR-0126 §7.2] the toggle door answers the switched slot, on a name 
     /** `slots`: each holder's slot of `NAME` and its state, in registration order. */
     function dispatcherOver(registry: SchemaRegistry, slots: Array<[string, boolean]>) {
         const state = new Map(slots);
+        /** Slots whose definition's `status` keeps them off (`obsolete`), whatever the switch reads. */
+        const statusOff = new Set<string>();
+        const enabledOf = (pkg: string) => state.get(pkg) === true && !statusOff.has(pkg);
         const keyed = (pkg: string | null) => (pkg !== null && state.has(pkg) ? (state.size > 1 ? `${pkg}/${NAME}` : NAME) : undefined);
         const shared = () => Object.assign(new Error(`Flow '${NAME}' is held by several packages`), { code: 'RESOURCE_CONFLICT', status: 409 });
         const automation = {
             handlerReady: true,
             getFlow: vi.fn(async (name: string) => { if (name === NAME) throw shared(); return null; }),
             toggleFlow: vi.fn(async (name: string) => { if (name === NAME) throw shared(); }),
-            getFlowRuntimeStates: vi.fn(() => [...state].map(([, enabled]) => ({ name: NAME, enabled, bound: enabled }))),
+            getFlowRuntimeStates: vi.fn(() => [...state.keys()].map((pkg) => ({ name: NAME, packageId: pkg, enabled: enabledOf(pkg), bound: enabledOf(pkg) }))),
             flowSlotKey: vi.fn((pkg: string | null, name: string) => (name === NAME ? keyed(pkg) : undefined)),
             getFlowSlot: vi.fn((pkg: string | null, name: string) => (name === NAME && keyed(pkg) ? { name, label: `${pkg} flow` } : null)),
             executeSlot: vi.fn(async () => ({ success: true, output: {} })),
@@ -771,8 +780,32 @@ describe('[ADR-0126 §7.2] the toggle door answers the switched slot, on a name 
             const answered = await dispatcher.handleAutomation(path, 'POST', { enabled }, { request: {}, executionContext: ADMIN } as any, {});
             return { status: answered.response?.status ?? 200, body: answered.response?.body as any };
         };
-        return { toggle, automation, stateOf: (pkg: string) => state.get(pkg) };
+        return { toggle, automation, stateOf: enabledOf, republishObsolete: (pkg: string) => statusOff.add(pkg) };
     }
+
+    it('red line: the switched slot republished `obsolete` while the switch awaits its durable write: 200 { enabled: false } (FROM: { enabled: true } over a flow that is off)', async () => {
+        const { toggle, automation, stateOf, republishObsolete } = dispatcherOver(registryOf([CRM, HR]), [[CRM, true], [HR, false]]);
+        const flip = automation.toggleFlowSlot.getMockImplementation()!;
+        let landWrite!: () => void;
+        const written = new Promise<void>((resolve) => { landWrite = resolve; });
+        let switching!: () => void;
+        const awaiting = new Promise<void>((resolve) => { switching = resolve; });
+        // The engine's order: the durable write is awaited first, the in-process bit moves after it.
+        automation.toggleFlowSlot.mockImplementation(async (pkg: string, name: string, enabled: boolean) => {
+            switching();
+            await written;
+            await flip(pkg, name, enabled);
+        });
+        const pending = toggle(`/hr/${NAME}/toggle`, true);
+        await awaiting;
+        // The republish lands while the switch awaits: the slot's status is now `obsolete`.
+        republishObsolete(HR);
+        landWrite();
+        const on = await pending;
+        expect([on.status, on.body?.data], JSON.stringify(on.body)).toEqual([200, { name: NAME, enabled: false }]);
+        expect(on.body?.data?.enabled).toBe(stateOf(HR));
+        expect(stateOf(CRM)).toBe(true);
+    });
 
     it('switched ON at the second holder\'s address, the first holder off: 200 { enabled: true }, that slot\'s state (FROM: the first holder\'s false)', async () => {
         const { toggle, automation, stateOf } = dispatcherOver(registryOf([CRM, HR]), [[CRM, false], [HR, false]]);

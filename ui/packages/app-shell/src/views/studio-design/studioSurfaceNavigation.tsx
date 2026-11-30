@@ -15,7 +15,6 @@ import { useCommandPaletteProviderMounted } from '../../context/CommandPalettePr
 import { StudioPaletteGroups } from './StudioPaletteGroups.js';
 import { openStudioPaletteAddress } from './studioPaletteModel.js';
 import { isRetiredInterfacesLanding } from './studioInterfacesRetired.js';
-import { studioOrgScopePath } from './studioScope.js';
 import { studioItemPath } from './studioAddress.js';
 import type { SurfaceTarget } from './useSurfaceDeepLink.js';
 import type { PkgEntry } from './packages-io.js';
@@ -50,7 +49,6 @@ export function useRetiredInterfacesLanding() {
 /** Where a surface request, a menu re-entry and a palette pick take the author. */
 export function useStudioSurfaceNavigation({
   scopeSegment,
-  allScope,
   packageId,
   draftScope,
   pkgMissing,
@@ -60,7 +58,6 @@ export function useStudioSurfaceNavigation({
   setChangesOpen,
 }: {
   scopeSegment: string;
-  allScope: boolean;
   packageId: string | null;
   draftScope: string | null;
   pkgMissing: boolean;
@@ -99,9 +96,9 @@ export function useStudioSurfaceNavigation({
         return;
       }
       // objectstack#36903 — a flow is its designer's own address, in a
-      // package's area or the package-less scope's.
-      if (target.type === 'flow' && !allScope) {
-        const to = packageId === null ? studioOrgScopePath(target) : studioItemPath(packageId, 'flow', target.name);
+      // package's area.
+      if (target.type === 'flow' && packageId !== null) {
+        const to = studioItemPath(packageId, 'flow', target.name);
         if (to.split('?')[0] !== currentPathname) {
           if (!confirmLeavePillar()) return false;
           shellNavigate(to);
@@ -111,7 +108,7 @@ export function useStudioSurfaceNavigation({
       }
       setChangesOpen(false);
     },
-    [allScope, packageId, draftScope, confirmLeavePillar, shellNavigate, currentPathname, setChangesOpen],
+    [packageId, draftScope, confirmLeavePillar, shellNavigate, currentPathname, setChangesOpen],
   );
   // objectstack#36899 — a menu entry or a palette pick that is the page
   // already shown, on another query, asks about unsaved work first: the

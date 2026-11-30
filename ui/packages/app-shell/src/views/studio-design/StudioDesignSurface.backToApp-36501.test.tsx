@@ -262,7 +262,7 @@ describe('studioBackTarget — the order of the three answers (objectstack#36501
       appLabel: 'Service',
     });
   });
-  it('no app, or the package-less scope: the apps home, unnamed, whatever is recorded', () => {
+  it('no app, or no package open: the apps home, unnamed, whatever is recorded', () => {
     const foreign = { path: '/apps/x/y', app: 'x', label: 'X app' };
     expect(studioBackTarget({ ...base, remembered: foreign, apps: [] })).toEqual({ path: '/landing', appLabel: null });
     expect(studioBackTarget({ ...base, remembered: null, apps: [] })).toEqual({ path: '/landing', appLabel: null });

@@ -41,7 +41,8 @@ Which store is mounted depends on the platform database:
 - **More than one replica** on MySQL, MongoDB or a remote libSQL database: each replica keeps its own local `knowledge.db` and indexes only the record writes that replica itself handles, so replicas answer from indexes that differ. Give them one store: save a shared `libsql://` URL in `turso_url`, or run on PostgreSQL, where the vectors live in the one database.
 - **An install without the libSQL client**: `@objectstack/knowledge-turso` is an optional dependency of the CLI, because its client is a native module. Where it could not be installed the server warns at boot that the store was not mounted, and sources naming `turso` answer `SERVICE_UNAVAILABLE`.
 - **Without a source or the token** nothing is mounted: no knowledge service, no store and no Knowledge settings page. `knowledge-memory` is never mounted for you.
-- **A source is saved only on a deployment that mounts the knowledge service.** On one without it, saving a source in Studio, the metadata API or MCP is refused `SERVICE_UNAVAILABLE` (503) and nothing is written: nothing there would load, index or search it, and the service is mounted when the server starts, never while it runs. A source saved at run time is not one the app ships, so it does not mount the service either. The refusal names the fix: add `requires: ['knowledge']`, restart, then save the source. A package install, a seed or a migration is not refused; the boot names each source it holds with no service to load it, and the same fix.
+- **A source is saved only on a deployment that mounts the knowledge service.** On one without it, saving a source in Studio, the metadata API or MCP is refused `SERVICE_UNAVAILABLE` (503) and nothing is written: nothing there would load, index or search it, and the service is mounted when the server starts, never while it runs. A source saved at run time is not one the app ships, so it does not mount the service either. The refusal names the fix: add `requires: ['knowledge']`, restart, save an embedder provider, restart again, then save the source. A package install, a seed or a migration is not refused; the boot names each source it holds with no service to load it, and the same fix.
+- **A source is saved only while the service is enabled.** Where the runtime mounted the service and its sources are held ([Mounted is not enabled](#turning-it-on-requires-knowledge)), saving a source in Studio, the metadata API or MCP, or moving a package-less source into a package, is refused `SERVICE_UNAVAILABLE` (503) and nothing is written. The refusal names what is missing and the fix: save an embedder provider, restart, then save; or, where the boot log says the deployment's store is not mounted, mount it, restart, then save. Duplicating a package is not refused for it, and a package install, a seed or a migration is not either: those sources are held.
 - **Mounting it yourself** still works: an app whose `plugins` already hold `KnowledgeServicePlugin` keeps its own, and the runtime adds neither a second service nor a store.
 
 ## Writing a source
@@ -119,8 +120,9 @@ export default defineStack({
 
 Retrieval is a plain service call — no AI runtime required. Resolve the `knowledge`
 service and call `search`. Hits are re-checked against the caller's
-`ExecutionContext` (RLS), sorted by score, and capped at `topK` before they come
-back. Because the re-check runs after ranking, for a caller other than the
+`ExecutionContext` (RLS), sorted by score, re-ordered for the caller when their
+source declares an [order for the asker](#ordering-hits-for-the-asker), and
+capped at `topK` before they come back. Because the re-check runs after ranking, for a caller other than the
 system identity the service asks each source for more hits than `topK`,
 and asks once more when too few records survive, so a caller who may read few of
 the matching records still gets up to `topK` hits
@@ -178,6 +180,34 @@ Protocol, adapters, embedder, and `KnowledgeService.search` — is open, so you 
 `search_knowledge` tool, which the MCP door serves wherever the knowledge service is
 installed ([Connect an MCP Client](/docs/ai/connect-mcp)).
 </Callout>
+
+### Ordering hits for the asker
+
+A source can put the hits related to the person asking first, without
+filtering any out: "the policies of my own company first, then the group's".
+Declare `affinity` on the source, naming fields it lists in `metadataFields`:
+
+```ts
+source: {
+  kind: 'object',
+  object: 'policy',
+  content: ['title', 'body'],
+  metadataFields: ['business_unit', 'owner'],
+  affinity: [
+    { field: 'business_unit', caller: 'business_unit', mode: 'nearest' }, // own unit, then each parent, then the rest
+    { field: 'owner', caller: 'user', mode: 'boost', places: 3 },        // an owned policy passes up to 3 others
+  ],
+},
+```
+
+The platform reads who is asking from the search's own identity (the user, and
+their primary business unit with its parents up to the root, as far as they may
+read them), so no tool argument and no model supplies it. Only that source's
+hits move, by position: each keeps the `score` its store answered, nothing is
+dropped, and a source without `affinity` answers exactly as before. `places` is
+a whole number from 1 to 20, and a source declares at most one `nearest`. The
+rules, and every refusal, are in
+[the protocol](/docs/protocol/knowledge#ordering-for-the-asker).
 
 ## Searching inside chosen records
 

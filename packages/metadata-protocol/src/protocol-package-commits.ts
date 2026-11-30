@@ -42,6 +42,7 @@ import {
     type UnmanagedImportRenameRefusal,
 } from './package-unmanaged-install.js';
 import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { FLOW_REGION_SLOTS_BY_TYPE } from '@objectstack/spec/automation';
 import {
     DEFAULT_METADATA_TYPE_REGISTRY,
     ManifestSchema,
@@ -470,6 +471,52 @@ export class ProtocolPackageCommitsFacet {
         // the same engine, and a package with fifty flows should not walk the
         // service table fifty times.
         const canonicalizeFlow = host.resolveFlowCanonicalizer();
+        // [#35143, #38595] The copy's flow plan: every flow row this copy plans
+        // to write, under its copy name, and the copy name back to its source
+        // row. The publish gate is told the plan on each flow write (the
+        // `saveMetaItem` call below), so a caller stored before its callee
+        // passes; the close below withdraws every caller whose planned callee
+        // the copy did not, in the end, write.
+        const planFlowSources = new Map<string, string>();
+        for (const r of rows) {
+            if ((PLURAL_TO_SINGULAR[String(r?.type)] ?? String(r?.type)) !== 'flow' || typeof r?.name !== 'string') continue;
+            planFlowSources.set(rename.copyName(String(r.type), r.name), r.name);
+        }
+        const copyPlanFlowNames = [...planFlowSources.keys()];
+        // The planned flows a copied body calls through a `subflow` / `map`
+        // step, at any depth of its regions (the publish gate's walk, over the
+        // spec's region table), other than itself.
+        const plannedCalleesOf = (flowBody: unknown, ownName: string): string[] => {
+            const out = new Set<string>();
+            const visit = (nodes: unknown, depth: number): void => {
+                if (!Array.isArray(nodes) || depth > 16) return;
+                for (const node of nodes) {
+                    if (!node || typeof node !== 'object' || Array.isArray(node)) continue;
+                    const config = (node as { config?: unknown }).config;
+                    const configRec = config && typeof config === 'object' && !Array.isArray(config) ? config as Record<string, unknown> : undefined;
+                    const type = (node as { type?: unknown }).type;
+                    if ((type === 'subflow' || type === 'map') && typeof configRec?.flowName === 'string') {
+                        const called = configRec.flowName.trim();
+                        if (called !== ownName && planFlowSources.has(called)) out.add(called);
+                    }
+                    const slots = typeof type === 'string' ? FLOW_REGION_SLOTS_BY_TYPE.get(type) : undefined;
+                    if (!slots || !configRec) continue;
+                    for (const slot of slots) {
+                        const value = configRec[slot.key];
+                        const regions = slot.arity === 'many' ? (Array.isArray(value) ? value : []) : [value];
+                        for (const region of regions) {
+                            if (region && typeof region === 'object' && !Array.isArray(region)) visit((region as { nodes?: unknown }).nodes, depth + 1);
+                        }
+                    }
+                }
+            };
+            if (flowBody && typeof flowBody === 'object' && !Array.isArray(flowBody)) visit((flowBody as { nodes?: unknown }).nodes, 0);
+            return [...out];
+        };
+        // The copied flows that call a planned flow, with how to take each back.
+        const writtenCallers: Array<{
+            name: string; source: { type: string; name: string }; calls: readonly string[]; undo: () => Promise<void>;
+        }> = [];
 
         for (const row of rows) {
             const refusal = row?.type === 'object' ? rename.objectRefusal(row.name) : undefined;
@@ -570,7 +617,11 @@ export class ProtocolPackageCommitsFacet {
                 // [#32369] The copy's own address before it writes there: what an
                 // undo puts back if the registry refuses the row (a duplicate
                 // again writes over its earlier copy).
-                const before = judging && isBatchObjectType(singular)
+                // [#38595] A copied flow that calls a planned flow is withdrawn
+                // by the close below if that callee is not written, so its
+                // address is read for the same undo.
+                const calls = singular === 'flow' ? plannedCalleesOf(rewritten, newName) : [];
+                const before = (judging && isBatchObjectType(singular)) || calls.length > 0
                     ? await readActiveBatchRow(host, { type: singular, name: newName, packageId: request.targetPackageId })
                     : null;
                 await host.saveMetaItem({
@@ -596,8 +647,34 @@ export class ProtocolPackageCommitsFacet {
                     // Derived from the stored row, never from the request; a key
                     // the rewrite above renamed is not the source's, and is judged.
                     ...(singular === 'permission' ? { inheritedGrantObjects: storedGrantObjectKeys(body) } : {}),
+                    // [#35143, #38595] Every flow this copy plans to write, under
+                    // its copy name: the rows go in one at a time, in stored
+                    // order, and the rename engine points a copied `subflow` /
+                    // `map` step at the COPY's flow, so a caller stored before
+                    // its callee would meet a publish gate that holds no such
+                    // flow yet. Stated on a flow write only, as the unmanaged
+                    // install leg states its own (`copyPlanFlowNames`). The
+                    // plan is the gate's word only until the loop ends: the
+                    // close below withdraws a caller whose callee failed.
+                    ...(singular === 'flow' ? { copyPlanFlowNames } : {}),
                     ...(request.actor ? { actor: request.actor } : {}),
                 });
+                if (calls.length > 0) {
+                    const stored = await readActiveBatchRow(host, { type: singular, name: newName, packageId: request.targetPackageId });
+                    const address = {
+                        type: singular, name: newName, packageId: request.targetPackageId,
+                        prevVersion: before?.version ?? null,
+                        writtenHash: stored?.hash ?? null,
+                    };
+                    writtenCallers.push({
+                        name: newName, source: { type: row.type, name: row.name }, calls,
+                        undo: () => undoBatchRowWrite(host, address, {
+                            ...(request.actor ? { actor: request.actor } : {}),
+                            source: 'protocol.duplicatePackage',
+                            message: `undo the copy of ${row.type}/${row.name}: a flow it calls was not copied`,
+                        }),
+                    });
+                }
                 // [#32369] Read back BEFORE the row is answered copied: a read
                 // that fails lands the row in `failed[]` alone (the `catch`
                 // below), never in both lists.
@@ -647,6 +724,64 @@ export class ProtocolPackageCommitsFacet {
                     `[protocol.duplicatePackage] copy failed for ${row.type}/${row.name} → `
                     + `'${request.targetPackageId}': ${e?.message ?? e}`,
                 );
+            }
+        }
+        // [#38595] The flow plan, settled. The publish gate passed every
+        // copied caller on the plan's word, but this copy is best-effort: a
+        // planned flow can still land in `failed[]` (it does not canonicalize,
+        // does not convert, its rename collides, or the save door refuses it).
+        // A caller of such a flow would be copied calling a flow that exists
+        // nowhere, which is what the gate refuses, and whether it was copied
+        // would depend on the stored order. So every copied caller of a planned
+        // flow that was not written is taken back out of the copy, through the
+        // same undo the object settle uses, and reported in `failed[]` naming
+        // that callee. Transitive: a caller taken back is itself not written,
+        // so its own callers go too, until nothing changes.
+        {
+            const writtenFlows = new Set(copied
+                .filter((c) => (PLURAL_TO_SINGULAR[c.type] ?? c.type) === 'flow')
+                .map((c) => c.name));
+            const notWritten = new Map<string, string>();
+            for (const [copyName, sourceName] of planFlowSources) {
+                if (!writtenFlows.has(copyName)) notWritten.set(copyName, `the copy of flow '${sourceName}' is in failed[]`);
+            }
+            let live = writtenCallers;
+            for (;;) {
+                const withdrawn = live.filter((w) => w.calls.some((c) => notWritten.has(c)));
+                if (withdrawn.length === 0) break;
+                live = live.filter((w) => !withdrawn.includes(w));
+                for (const w of withdrawn) {
+                    const callee = w.calls.find((c) => notWritten.has(c))!;
+                    const at = copied.findIndex((c) => c.name === w.name && c.type === w.source.type);
+                    if (at !== -1) copied.splice(at, 1);
+                    const reason = `the copy '${w.name}' calls flow '${callee}' through a subflow or map step, but this `
+                        + `duplicate did not write '${callee}' (${notWritten.get(callee)}), so the copy was withdrawn with it; `
+                        + 'fix that flow, then copy again.';
+                    let undoError: unknown;
+                    try {
+                        await w.undo();
+                    } catch (e) {
+                        undoError = e;
+                    }
+                    failed.push({
+                        type: w.source.type,
+                        name: w.source.name,
+                        error: undoError === undefined
+                            ? reason
+                            : undoError instanceof BatchRowHealError
+                                ? `${reason} The copy '${w.name}' was taken back, but the registry could not be put back `
+                                    + `(${clientFacingFailureText(undoError.healError, 'heal failed')}) and may serve it until the server restarts.`
+                                : `${reason} The copy '${w.name}' could not be taken back `
+                                    + `(${clientFacingFailureText(undoError, 'undo failed')}): it is stored although it calls a flow that was not copied; `
+                                    + 'delete it, then copy the corrected source again.',
+                    });
+                    console.warn(
+                        `[protocol.duplicatePackage] the copy of ${w.source.type}/${w.source.name} → `
+                        + `'${request.targetPackageId}' calls '${callee}', which was not copied, and `
+                        + `${undoOutcomeForLog(undoError)}`,
+                    );
+                    notWritten.set(w.name, `the copy of flow '${w.source.name}' was withdrawn`);
+                }
             }
         }
         // [#32369, ADR-0144 D2 and D6] The copied objects as ONE unit, after the
@@ -846,6 +981,15 @@ export class ProtocolPackageCommitsFacet {
         await host.installPackage({ manifest: plan.baseManifest, onStoredRow } as InstallPackageRequest & InstallPackageStoredRowHook);
 
         const copied: Array<{ type: string; name: string }> = [];
+        // [#35143] Every flow this install writes: the items go in one at a
+        // time, in the package's order, so a flow whose `subflow` / `map` step
+        // calls a sibling declared after it would meet a publish gate that
+        // holds no such flow yet. Stated on each flow write
+        // (`copyPlanFlowNames`), the sibling resolves, as a flow of a
+        // `publishPackageDrafts` batch does.
+        const copyPlanFlowNames = prepared
+            .filter((p) => (PLURAL_TO_SINGULAR[p.type] ?? p.type) === 'flow')
+            .map((p) => p.name);
         for (const item of prepared) {
             try {
                 await host.saveMetaItem({
@@ -859,6 +1003,7 @@ export class ProtocolPackageCommitsFacet {
                     // [#30319] No `inheritedGrantObjects`, deliberately: the
                     // package is the request's body, not a stored row, so its
                     // permission sets are new writes and every grant is judged.
+                    ...((PLURAL_TO_SINGULAR[item.type] ?? item.type) === 'flow' ? { copyPlanFlowNames } : {}),
                     ...(actor ? { actor } : {}),
                 });
                 copied.push({ type: item.type, name: item.name });

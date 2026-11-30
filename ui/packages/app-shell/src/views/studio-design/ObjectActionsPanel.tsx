@@ -96,7 +96,6 @@ import { StudioEmptyState, StudioEmptyStateAction } from './StudioEmptyState.js'
 import type { PairActionsDoor, PairObjectActions } from './pairObjectActions.js';
 import { RailCustomizationFilter, RailCustomizationMark, useRailCustomizationsOnly } from './StudioRailCustomizations.js';
 import { FlowLedgerSwitch } from './FlowLedgerSwitch.js';
-import { isStudioOrgScope } from './studioScope.js';
 import { StudioAiDraftNotice } from './StudioAiDraftNotice.js';
 import { useActionLedger } from '../setup/packagedActionLedger.js';
 
@@ -255,8 +254,7 @@ export function ObjectActionsPanel({
   // the draft's: the console draws no ledger switch there (the card's item 1
   // offers it on a read-only app's vendor actions only), so nothing is read.
   const routePackage = useParams<{ packageId?: string }>().packageId ?? null;
-  const ledgerPackage =
-    disabled && routePackage && !isStudioOrgScope(routePackage) ? routePackage : null;
+  const ledgerPackage = disabled && routePackage ? routePackage : null;
   const ledger = useActionLedger(ledgerPackage);
   const vendorNames = React.useMemo(() => new Set(actions.map((a) => String(a.name ?? ''))), [actions]);
   // A listed action the switch is for: one of the vendor's, once the ledger answered.

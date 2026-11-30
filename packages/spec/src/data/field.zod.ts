@@ -1671,7 +1671,7 @@ function refuseMalformedLookupFilterEntry(
 }
 
 /**
- * The prescription a boolean `inlineEdit` meets (protocol 18, ADR-0049
+ * The prescription a boolean `inlineEdit` meets (protocol 19, ADR-0049
  * enforce-or-remove; the field-group ruling of #35889, 「一律只看分组」).
  *
  * Since a field group of the PARENT decides whether the parent's form inlines
@@ -1685,7 +1685,7 @@ function refuseMalformedLookupFilterEntry(
  * something nothing did, and the arm leaves the vocabulary; `'grid'` and
  * `'form'` stay.
  *
- * Stored and built metadata never meets this refusal: the protocol-18
+ * Stored and built metadata never meets this refusal: the protocol-19
  * ADR-0087 conversion `field-inline-edit-boolean-removed` deletes a boolean
  * `inlineEdit` (lossless — absent is what it read as) on every data-at-rest
  * seam, and is retired from the authoring funnel, so a live author is refused
@@ -1701,7 +1701,7 @@ const INLINE_EDIT_BOOLEAN_RETIRED =
   + 'Delete the key, or write `\'grid\'` (an editable line-item grid) or `\'form\'` (a list whose rows '
   + 'open the child\'s full form) to choose the form factor; to inline the child in the parent\'s form, '
   + 'name it in a field group of the parent (`fieldGroups[].relatedList`). '
-  + 'Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+  + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 
 /**
  * The prose answer for a field-level spelling of "track this field's
@@ -2668,7 +2668,7 @@ export const FieldSchema = lazySchema(() => {
   }, {
     field: z.string(),
     param: z.string().optional(),
-  })])).optional().describe("Declares that this field's available values depend on the value of other field(s) on the same record — the form gates the field until they are set and re-evaluates as they change. For `lookup`/`master_detail` it scopes the candidate query (string = same local/remote key; {field,param} when the remote filter key differs — the {field,param} form is lookup-only). For `select`/`multiselect`/`radio` the actual per-option rule lives in each option's `visibleWhen`; list the referenced fields here (string form) so the option list gates and refreshes with the parent."),
+  })])).optional().describe("Declares that this field's available values depend on the value of other field(s) on the same record — the form gates the field until they are set and re-evaluates as they change. For a reference field (`lookup`, `master_detail`, `user`, `tree`) it scopes the candidate query and an import's lookup of the column by equality on the referenced object (string = same local/remote key; {field,param} when the remote filter key differs — the {field,param} form is reference-only), so that key must be a stored field of the referenced object, never one computed on read. For `select`/`multiselect`/`radio` the actual per-option rule lives in each option's `visibleWhen`; list the referenced fields here (string form) so the option list gates and refreshes with the parent."),
   allowCreate: z.boolean().optional().describe('Allow inline quick-create from the record picker: when no match exists the user can create a record from the typed text (optimistic dataSource.create with the display field). Best for simple objects whose only required field is the display field.'),
 
   /**

@@ -1,8 +1,13 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * The two developer pages read a `client.meta.getItems()` answer as the
- * metadata API DECLARES it — and do NOT read `value` (objectui#6917 arm B).
+ * A developer page reads a `client.meta.getItems()` answer as the metadata API
+ * DECLARES it — and does NOT read `value` (objectui#6917 arm B).
+ *
+ * The card fixed two pages, Flow Runs and Public Forms. Public Forms is
+ * retired (objectstack#37087: a form is a `form` item, designed in Studio and
+ * switched in Setup, whose readers have their own tests), so Flow Runs is the
+ * page pinned here. The census below is the card's, taken over both.
  *
  * ── The seam is NOT `DataSource.find()`, and that changed the measurement ──
  * objectui#6917 filed these two sites as "the same arm objectui#6840 removed",
@@ -41,12 +46,9 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, waitFor } from '@testing-library/react';
-// The page asks the router where the anonymous route is served (objectui#11769),
-// so it renders inside one, as it does in the app.
-import { MemoryRouter } from 'react-router-dom';
 
 /**
- * One mutable answer, read by BOTH pages' `meta.getItems`. A stable singleton
+ * One mutable answer, read by the page's `meta.getItems`. A stable singleton
  * adapter: a fresh object per render loops the pages' load effects. Its client
  * is a singleton too, as the real adapter's `getClient()` is: Flow Runs keys its
  * flow and run loads on the client, so a fresh one per call re-ran them on
@@ -73,9 +75,8 @@ vi.mock('@object-ui/app-shell', async (importOriginal) => ({
 }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-// Imported AFTER the mocks so the pages pick them up.
+// Imported AFTER the mocks so the page picks them up.
 import { FlowRunsPage } from './FlowRunsPage';
-import { PublicFormsPage } from './PublicFormsPage';
 
 /** A flow definition, as `meta.getItems('flow')` rows carry it: the item IS
  *  the definition, flattened, with no `spec` member (objectui#12829). */
@@ -83,21 +84,6 @@ const FLOW = {
   name: 'reassign_wizard',
   label: 'Reassign',
   variables: [{ name: 'recordId', type: 'text', isInput: true }],
-};
-
-/** A published public form, on the `ViewItem` shape `GET /meta/view` serves:
- *  the form under `config`, opened to anonymous intake by the server's rule
- *  (`sharing.enabled`, `allowAnonymous` and a `publicLink`; objectui#11545). */
-const FORM = {
-  name: 'showcase_task.public',
-  label: 'Log Time',
-  object: 'showcase_task',
-  viewKind: 'form',
-  config: {
-    type: 'simple',
-    sections: [{ label: 'Task', fields: ['title'] }],
-    sharing: { enabled: true, allowAnonymous: true, publicLink: '/forms/log-time' },
-  },
 };
 
 beforeEach(() => {
@@ -141,32 +127,5 @@ describe('FlowRunsPage — meta.getItems envelope (objectui#6917)', () => {
     await waitFor(() => {
       expect(screen.getByText('No flow definitions found.')).toBeInTheDocument();
     });
-  });
-});
-
-describe('PublicFormsPage — meta.getItems envelope (objectui#6917)', () => {
-  it("still reads the envelope's `items` member", async () => {
-    state.answer = { items: [FORM] };
-    render(<PublicFormsPage />, { wrapper: MemoryRouter });
-    await waitFor(() => {
-      expect(screen.getByText('Log Time')).toBeInTheDocument();
-    });
-  });
-
-  it('still reads a bare array', async () => {
-    state.answer = [FORM];
-    render(<PublicFormsPage />, { wrapper: MemoryRouter });
-    await waitFor(() => {
-      expect(screen.getByText('Log Time')).toBeInTheDocument();
-    });
-  });
-
-  it('does NOT read `value` — not a member of this envelope', async () => {
-    state.answer = { value: [FORM] };
-    render(<PublicFormsPage />, { wrapper: MemoryRouter });
-    await waitFor(() => {
-      expect(screen.getByText('No public forms yet')).toBeInTheDocument();
-    });
-    expect(screen.queryByText('Log Time')).not.toBeInTheDocument();
   });
 });

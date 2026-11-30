@@ -31,6 +31,7 @@ import { resolveInjectedSystemColumns } from '@objectstack/spec/data';
 import { createKnowledgeTools, documentUnitValueOf, refusal, type KnowledgeTools } from './knowledge-tools.js';
 import { resolveSplit, splitDocument, type ResolvedSplit } from './split/index.js';
 import { indexExpectation } from './knowledge-index-fingerprint.js';
+import { affinityFactNeeds, orderByAffinity, resolveAffinityFacts, type AffinityCallerFacts } from './knowledge-affinity.js';
 import {
   KnowledgeSourceRegistry,
   codedError,
@@ -51,6 +52,7 @@ import {
   declaredFields,
   documentTitleField,
   documentUnitRefusalText,
+  affinityTargetRefusalText,
   type KnowledgeAdmissionDeps,
   type KnowledgeFieldSecurity,
   type KnowledgeSourceAdmission,
@@ -2595,8 +2597,13 @@ export class KnowledgeService implements IKnowledgeService {
       );
     }
     kept.sort((a, b) => b.score - a.score);
-    if (!byRecord) return { hits: kept.slice(0, topK), refused };
-    const { hits: answer, capped } = await this.answerByRecord(kept, topK, groupOf);
+    // [ADR-0161, the dated note of 2026-11-29 under K1] A source that declares
+    // `affinity` re-orders its own units for the caller, by position, before
+    // the cut to `topK`; the rounds, the refill and the re-check above are
+    // unchanged, and so is every source that declares none.
+    const order = await this.affinityOrderFor(kept, ctx);
+    if (!byRecord) return { hits: order(kept).slice(0, topK), refused };
+    const { hits: answer, capped } = await this.answerByRecord(kept, topK, groupOf, order);
     if (answer.length < topK && !capped) {
       this.options.logger?.debug?.(
         `[knowledge] record-level search answered ${answer.length} of topK=${topK} ` +
@@ -2637,8 +2644,82 @@ export class KnowledgeService implements IKnowledgeService {
   }
 
   /**
+   * [ADR-0161, the dated note of 2026-11-29 under K1] The affinity order of
+   * one search ({@link orderByAffinity}): the identity when no hit in the list
+   * belongs to a source that declares `affinity`, else a function that
+   * re-orders a best-first list of units, each standing as its hit, per source
+   * among the places that source's units hold.
+   *
+   * The caller's facts are resolved here, at most once per search, and only
+   * those a declared entry of a source with a hit in the list reads
+   * ({@link affinityFactNeeds}): `user` is the search's own `ctx.userId` and
+   * costs no read; `business_unit` reads the caller's user row for its primary
+   * unit and each unit up the chain, by id AS the caller through the data
+   * engine (permissions, row-level security and field masking), so a unit the
+   * caller may not read ends their chain below it. No organization row is
+   * read. The system identity has no facts. A unit read that fails for a
+   * reason other than a refusal leaves the units out, reported once at `warn`,
+   * and keeps the `user` fact: the order is a convenience, and every hit it
+   * would have moved is still answered. How many units moved goes to the
+   * `debug` log, never to the answer.
+   */
+  private async affinityOrderFor(
+    kept: readonly KnowledgeHit[],
+    ctx: ExecutionContext | undefined,
+  ): Promise<(units: KnowledgeHit[]) => KnowledgeHit[]> {
+    const identity = (units: KnowledgeHit[]): KnowledgeHit[] => units;
+    if (ctx === undefined) return identity;
+    const entriesOf = (sourceId: string) => this.handed(sourceId)?.source.affinity;
+    const declaring = new Map<string, KnowledgeSource>();
+    for (const hit of kept) {
+      if (declaring.has(hit.sourceId) || (entriesOf(hit.sourceId)?.length ?? 0) === 0) continue;
+      declaring.set(hit.sourceId, this.handed(hit.sourceId)!);
+    }
+    if (declaring.size === 0) return identity;
+    const facts = await this.affinityFactsOf(ctx, [...declaring.values()]);
+    return (units) => {
+      const { units: ordered, moved } = orderByAffinity(units, (hit) => hit, entriesOf, facts);
+      if (moved > 0) {
+        this.options.logger?.debug?.(`[knowledge] affinity re-ordered ${moved} of ${units.length} unit(s) for the caller.`);
+      }
+      return ordered;
+    };
+  }
+
+  /** The caller facts of one search ({@link affinityOrderFor}), only those the declaring sources' entries read. */
+  private async affinityFactsOf(ctx: ExecutionContext, declaring: readonly KnowledgeSource[]): Promise<AffinityCallerFacts> {
+    const engine = this.options.dataEngine;
+    const needs = affinityFactNeeds(declaring.flatMap((source) => source.source.affinity ?? []));
+    return resolveAffinityFacts(
+      ctx,
+      async (object, id, fields) => {
+        if (engine === undefined) return undefined;
+        const rows = (await engine.find(object, {
+          where: { id } as Record<string, unknown>,
+          fields: [...fields],
+          limit: 1,
+          context: ctx,
+        } as never)) as Array<Record<string, unknown>> | undefined;
+        const row = Array.isArray(rows) ? rows[0] : undefined;
+        return row && typeof row === 'object' ? row : undefined;
+      },
+      needs,
+      (err) => {
+        this.options.logger?.warn?.(
+          `[knowledge] could not resolve the caller's business units for the affinity of ` +
+            `${declaring.map((source) => `'${this.label(source)}'`).join(', ')}: ${(err as Error).message}; ` +
+            'their business-unit entries match nothing for this search.',
+        );
+      },
+    );
+  }
+
+
+  /**
    * The record-level answer: one hit per group, the group's best passage,
-   * best group first, at most `topK`. `hits` is sorted best first.
+   * best group first, at most `topK`, after `order` re-orders the groups for
+   * the caller (a source's `affinity`, {@link affinityOrderFor}) ahead of the
+   * cut. `hits` is sorted best first.
    *
    * ## The freshness check
    *
@@ -2667,6 +2748,7 @@ export class KnowledgeService implements IKnowledgeService {
     hits: KnowledgeHit[],
     topK: number,
     groupOf: (hit: KnowledgeHit) => string | undefined,
+    order: (units: KnowledgeHit[]) => KnowledgeHit[] = (units) => units,
   ): Promise<{ hits: KnowledgeHit[]; capped: boolean }> {
     const groups = new Map<string, KnowledgeHit[]>();
     for (const hit of hits) {
@@ -2692,7 +2774,8 @@ export class KnowledgeService implements IKnowledgeService {
         });
         if (lead) out.push(lead);
       }
-      return out.sort((a, b) => b.score - a.score).slice(0, topK);
+      // Each group stands as one unit, judged on its lead (the affinity order).
+      return order(out.sort((a, b) => b.score - a.score)).slice(0, topK);
     };
     for (let round = 0; ; round++) {
       const top = leads();
@@ -4155,7 +4238,8 @@ export class KnowledgeService implements IKnowledgeService {
    *
    * `item` is the body as the door hands it to the protocol, not yet parsed.
    * What is read of it is `source.object`, `source.content`,
-   * `source.metadataFields` and the fields `source.where` reads (and `source.contentFields`, the spelling the
+   * `source.metadataFields`, `source.documentBy`, each `source.affinity` entry
+   * and the fields `source.where` reads (and `source.contentFields`, the spelling the
    * ADR-0087 kit renames to `content`, so a converted save is judged on the
    * fields it will index). An item with no object to judge is admitted here:
    * the protocol's parse refuses it with the schema's own prescription.
@@ -4171,7 +4255,12 @@ export class KnowledgeService implements IKnowledgeService {
    * lists and that is not a single-valued parent link of the object
    * (`documentUnitOf`: a `lookup` or `master_detail` field, not `multiple`,
    * neither credential-class nor `internal`) is refused `400
-   * VALIDATION_ERROR`, naming the field and the fix. A source whose `adapter` names no
+   * VALIDATION_ERROR`, naming the field and the fix; then a `source.affinity`
+   * entry whose listed `field` does not point at the object its `caller`
+   * names (`sys_user` for `user`, `sys_business_unit` for `business_unit`,
+   * {@link affinityTargetRefusalText}) is refused `400 VALIDATION_ERROR`,
+   * naming the field and the fix, judged on the definition alone with no
+   * record read. A source whose `adapter` names no
    * adapter this deployment mounts is refused `400 VALIDATION_ERROR`, naming
    * the source, the adapter and the mounted ones; an omitted `adapter` is not
    * (it is placed by {@link adapterIdFor}). That check is this door's only:
@@ -4182,6 +4271,15 @@ export class KnowledgeService implements IKnowledgeService {
    * gate that throws, or a security service that answers neither field
    * question, the save is refused `503 SERVICE_UNAVAILABLE`. The system
    * context is admitted, as it bypasses the gates at search.
+   *
+   * [ADR-0161 K8, the dated note on item 12] While this boot read a service
+   * the runtime composed as not enabled ({@link settleEnablement}), an
+   * author's save is refused `503 SERVICE_UNAVAILABLE` ahead of the identity
+   * check and every gate, naming each half that is missing and its remedy
+   * ({@link heldSourceSaveText}): a source saved then would be held and
+   * never served. The package duplicate is not refused for it (its copies
+   * are held like every other source), and the engine's own write is
+   * admitted, so a shipped source still installs and is held.
    *
    * `options.door` words the sentences for the door that asks (the gates and
    * the status and code are the same at both): `save`, the default, for a
@@ -4228,6 +4326,15 @@ export class KnowledgeService implements IKnowledgeService {
         `${named}: whether you may search object '${object}' could not be judged (${why}), and an author must be ` +
           `allowed to search what their source indexes.${wording.tryAgain}`,
       );
+    // [ADR-0161 K8, the dated note on item 12, ◆ an author's save and point 4]
+    // A service the runtime composed and that this boot read as not enabled
+    // holds every source, so an author's save would be kept and never served:
+    // refused at each door that saves one, naming the half that is missing.
+    // The package duplicate (`door: 'duplicate'`) is not refused for it, and
+    // the engine's own write was admitted above.
+    if (this.held && options?.door !== 'duplicate') {
+      return refuse(503, 'SERVICE_UNAVAILABLE', `${named}: ${heldSourceSaveText(this.held)}`);
+    }
     if (!ctx) return refuse(403, 'PERMISSION_DENIED', `${named}: ${wording.act} carries no identity, and a missing identity is not a grant of authority.`);
     // [ADR-0161 K4 ◆] A source that names no adapter where this deployment
     // cannot place one is refused at its save as at its registration, so the
@@ -4299,6 +4406,31 @@ export class KnowledgeService implements IKnowledgeService {
           `${named}: ${documentUnitRefusalText(object, documentBy, unit)}${wording.thenAgain}.`,
           documentBy,
         );
+      }
+    }
+
+    // [`source.affinity`] An entry whose field does not point at the object
+    // its caller fact names would match nothing: a permanent mistake, judged
+    // on the object's definition alone. A field not listed in
+    // `metadataFields` is left to the parse, which names that fix.
+    const affinity = (declared as { affinity?: unknown }).affinity;
+    if (Array.isArray(affinity) && affinity.length > 0) {
+      let schema: unknown;
+      try {
+        const deps = this.admissionDeps(engine);
+        schema = deps.isObjectPackageDisabled(object) ? undefined : deps.readSchema(object);
+      } catch (err) {
+        this.reportGateFailure(object, err instanceof Error ? err : new Error(String(err)));
+        return unavailable(operatorText(err));
+      }
+      if (schema !== undefined) {
+        for (const [i, entry] of affinity.entries()) {
+          if (entry === null || typeof entry !== 'object') continue;
+          const field = (entry as { field?: unknown }).field;
+          if (typeof field !== 'string' || !objSource.metadataFields?.includes(field)) continue;
+          const text = affinityTargetRefusalText(object, schema, entry as { field?: unknown; caller?: unknown; mode?: unknown }, i);
+          if (text !== undefined) return refuse(400, 'VALIDATION_ERROR', `${named}: ${text}${wording.thenAgain}.`, field);
+        }
       }
     }
 
@@ -4787,6 +4919,34 @@ export function heldSourcesText(reading: KnowledgeHeldReading): string {
   return (
     `[knowledge] the knowledge service is not enabled on this deployment: ${missing.join(', and ')}. ` +
     `Its sources are held: none is built, synced or searched. To enable it, ${remedy.join(' and ')}, then restart.`
+  );
+}
+
+/**
+ * [ADR-0161 K8, the dated note on item 12, point 4] Why an author's save of a
+ * `knowledge_source` is refused while the service is not enabled, after the
+ * source's subject: each half that is missing, and the ruled remedy for it —
+ * "save an embedder provider, restart, then save" with no embedder, "mount the
+ * deployment's knowledge store, restart, then save" where the store is not
+ * mounted (whose reason the boot's log names), both when both are missing.
+ * The embedder half carries its cause (a provider saved without its key, for
+ * example) in parentheses, beside the ruled words.
+ */
+function heldSourceSaveText(reading: KnowledgeHeldReading): string {
+  const missing: string[] = [];
+  const remedy: string[] = [];
+  if (reading.embedder !== undefined) {
+    missing.push(`no embedder is configured (${reading.embedder})`);
+    remedy.push('save an embedder provider');
+  }
+  if (reading.store !== undefined) {
+    missing.push(`the deployment's knowledge store '${reading.store}' is not mounted, for the reason the boot's log names`);
+    remedy.push("mount the deployment's knowledge store");
+  }
+  return (
+    `the knowledge service is not enabled on this deployment: ${missing.join(', and ')}. A source saved now would be ` +
+    `held, never built, synced or searched. To have it served, ${remedy.join(' and ')}, restart, then save the source. ` +
+    'Nothing was written.'
   );
 }
 
