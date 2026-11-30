@@ -15,7 +15,10 @@
  *    drawn (ADR-0066 D4; unknown capabilities fail open, as on the grid);
  *  - `visible` is evaluated once per selected record, and the action is drawn
  *    when at least one selected record passes;
- *  - a name repeated in `bulkActions` draws one button.
+ *  - a name declared twice draws one button.
+ *
+ * Since objectstack#36496 the bar's actions are the object's actions placed at
+ * `selection`; the view lists nothing.
  *
  * The grid's half is pinned in plugin-grid's `bulkActionCapabilityGate.test.tsx`
  * and `bulk-action-visible.test.tsx`; this file pins the same gate on the bar
@@ -60,7 +63,6 @@ function registerSelectingGallery(rows: Row[]) {
 
 function renderGallery(
   objectName: string,
-  bulkActions: string[],
   ds: ReturnType<typeof makeDataSource>,
   user?: unknown,
 ) {
@@ -69,7 +71,6 @@ function renderGallery(
     objectName,
     viewType: 'gallery',
     fields: ['name'],
-    bulkActions,
   };
   const tree = (
     <SchemaRendererProvider dataSource={ds as any}>
@@ -83,9 +84,9 @@ const OPEN: Row = { id: 'l1', name: 'Lead One', status: 'open' };
 const CLOSED: Row = { id: 'l2', name: 'Lead Two', status: 'closed' };
 
 const ACTIONS = [
-  { name: 'tag_lead', label: 'Tag' },
-  { name: 'push_down', label: 'Push Down', requiredPermissions: ['plan.push'] },
-  { name: 'reopen', label: 'Reopen', visible: "record.status == 'closed'" },
+  { name: 'tag_lead', label: 'Tag', locations: ['selection'] },
+  { name: 'push_down', label: 'Push Down', requiredPermissions: ['plan.push'], locations: ['selection'] },
+  { name: 'reopen', label: 'Reopen', visible: "record.status == 'closed'", locations: ['selection'] },
 ];
 
 describe('ListView non-grid bulk bar applies the grid bar gate (objectstack#30535)', () => {
@@ -106,7 +107,7 @@ describe('ListView non-grid bulk bar applies the grid bar gate (objectstack#3053
   it('does not draw an action whose requiredPermissions the caller lacks', async () => {
     registerSelectingGallery([OPEN]);
     const ds = makeDataSource('lead_g1', [OPEN], ACTIONS);
-    renderGallery('lead_g1', ['tag_lead', 'push_down'], ds, { id: 'u1', systemPermissions: ['setup.access'] });
+    renderGallery('lead_g1', ds, { id: 'u1', systemPermissions: ['setup.access'] });
 
     await screen.findByTestId('bulk-action-tag_lead');
     expect(screen.queryByTestId('bulk-action-push_down')).toBeNull();
@@ -115,7 +116,7 @@ describe('ListView non-grid bulk bar applies the grid bar gate (objectstack#3053
   it('draws it when the caller holds every declared capability', async () => {
     registerSelectingGallery([OPEN]);
     const ds = makeDataSource('lead_g2', [OPEN], ACTIONS);
-    renderGallery('lead_g2', ['tag_lead', 'push_down'], ds, { id: 'u1', systemPermissions: ['plan.push'] });
+    renderGallery('lead_g2', ds, { id: 'u1', systemPermissions: ['plan.push'] });
 
     expect(await screen.findByTestId('bulk-action-push_down')).toHaveTextContent('Push Down');
   });
@@ -123,7 +124,7 @@ describe('ListView non-grid bulk bar applies the grid bar gate (objectstack#3053
   it('draws it when the caller capabilities are unknown (fail open, as the grid)', async () => {
     registerSelectingGallery([OPEN]);
     const ds = makeDataSource('lead_g3', [OPEN], ACTIONS);
-    renderGallery('lead_g3', ['push_down'], ds);
+    renderGallery('lead_g3', ds);
 
     expect(await screen.findByTestId('bulk-action-push_down')).toBeInTheDocument();
   });
@@ -131,7 +132,7 @@ describe('ListView non-grid bulk bar applies the grid bar gate (objectstack#3053
   it('evaluates visible per selected record: no passing record, no button', async () => {
     registerSelectingGallery([OPEN]);
     const ds = makeDataSource('lead_v1', [OPEN], ACTIONS);
-    renderGallery('lead_v1', ['tag_lead', 'reopen'], ds);
+    renderGallery('lead_v1', ds);
 
     await screen.findByTestId('bulk-action-tag_lead');
     expect(screen.queryByTestId('bulk-action-reopen')).toBeNull();
@@ -140,7 +141,7 @@ describe('ListView non-grid bulk bar applies the grid bar gate (objectstack#3053
   it('evaluates visible per selected record: one passing record draws the button', async () => {
     registerSelectingGallery([OPEN, CLOSED]);
     const ds = makeDataSource('lead_v2', [OPEN, CLOSED], ACTIONS);
-    renderGallery('lead_v2', ['tag_lead', 'reopen'], ds);
+    renderGallery('lead_v2', ds);
 
     expect(await screen.findByTestId('bulk-action-reopen')).toHaveTextContent('Reopen');
   });
@@ -148,8 +149,8 @@ describe('ListView non-grid bulk bar applies the grid bar gate (objectstack#3053
   it('draws a repeated name once, with no duplicate React key', async () => {
     registerSelectingGallery([OPEN]);
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const ds = makeDataSource('lead_d1', [OPEN], ACTIONS);
-    renderGallery('lead_d1', ['tag_lead', 'tag_lead', 'delete', 'delete'], ds);
+    const ds = makeDataSource('lead_d1', [OPEN], [...ACTIONS, { name: 'tag_lead', label: 'Tag again', locations: ['selection'] }]);
+    renderGallery('lead_d1', ds);
 
     await screen.findByTestId('bulk-action-tag_lead');
     await waitFor(() => expect(screen.getAllByTestId('bulk-action-tag_lead')).toHaveLength(1));

@@ -6,7 +6,7 @@ import { recordsOf } from './object-graph.js';
  * An object's action layout (`actionLayout`, objectstack#36366) naming an
  * action its scope cannot draw.
  *
- * `actionLayout.list` / `.record` arrange one action scope each: `pinned`
+ * `actionLayout.list` / `.record` / `.selection` arrange one action scope each: `pinned`
  * names, in order, the actions drawn as buttons, `more` the order of the
  * 「More」 menu. The schema refuses the SHAPE at every door (more than three
  * pinned, an entry twice, a malformed entry, a `$` built-in the scope does not
@@ -19,7 +19,8 @@ import { recordsOf } from './object-graph.js';
  *   object (its own `actions`, or a stack action whose `objectName` is it);
  * - `object-action-layout-not-placed`: the action is declared but not placed
  *   in that scope: `list` for the `list` arm, `record` or `record_page`
- *   for the `record` arm (the record header draws both). A
+ *   for the `record` arm (the record header draws both), `selection` for the
+ *   `selection` arm (the selection bar, objectstack#36496). A
  *   record action named in the `list` arm, or the reverse, is this.
  *
  * Both object positions are judged: an object's own `actionLayout`, and an
@@ -58,9 +59,16 @@ export interface ObjectActionLayoutFinding {
 type AnyRec = Record<string, unknown>;
 
 /** The locations an arm's actions are placed at: the page's header draws an action placed at one of them. */
-const ARM_LOCATIONS: Readonly<Record<'list' | 'record', readonly string[]>> = {
+const ARM_LOCATIONS: Readonly<Record<'list' | 'record' | 'selection', readonly string[]>> = {
   list: ['list'],
   record: ['record', 'record_page'],
+  selection: ['selection'],
+};
+
+const ARM_SCOPE: Readonly<Record<keyof typeof ARM_LOCATIONS, string>> = {
+  list: 'list toolbar',
+  record: 'record header',
+  selection: 'selection bar',
 };
 
 function strName(v: unknown): string | undefined {
@@ -99,11 +107,11 @@ export function validateObjectActionLayout(stack: AnyRec): ObjectActionLayoutFin
   const judge = (layout: unknown, objectName: string, object: AnyRec, at: string, where: string): void => {
     if (!layout || typeof layout !== 'object' || Array.isArray(layout)) return;
     const actions = actionsOf(stack, object, objectName);
-    for (const arm of ['list', 'record'] as const) {
+    for (const arm of ['list', 'record', 'selection'] as const) {
       const value = (layout as AnyRec)[arm];
       if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
       const locations = ARM_LOCATIONS[arm];
-      const scope = arm === 'list' ? 'list toolbar' : 'record header';
+      const scope = ARM_SCOPE[arm];
       for (const part of ['pinned', 'more'] as const) {
         const names = (value as AnyRec)[part];
         if (!Array.isArray(names)) continue;

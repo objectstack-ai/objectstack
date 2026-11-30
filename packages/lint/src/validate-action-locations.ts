@@ -4,7 +4,7 @@
  * [ADR-0078 Phase 3 — Tier-A `action-locations`] An action nobody placed.
  *
  * `locations` is an action's placement declaration. An action that omits it —
- * and that no view names in `bulkActions` / `bulkActionDefs` / `rowActions` —
+ * and that no view names in `bulkActionDefs` / `rowActions` —
  * has no surface at all: it parses, it publishes, Setup lists it, and no user
  * can ever click it. ADR-0078 names this shape in its opening paragraph ("a
  * `summary` with no `summaryOperations`; **an `action` with no `locations`**;
@@ -30,11 +30,11 @@
  * who never said anything at all (key absent).
  *
  * **Actions a view places by NAME.** Naming an action in a list view's
- * `bulkActions` or `bulkActionDefs` IS its placement — the selection bar is
- * driven by the view, never by `locations` (that is what the retired
- * `action.bulkEnabled` tombstone prescribes, and what objectui#3139's
- * aggregate bulk mode relies on: an action that only makes sense over a
- * selection has no single-record location by construction). `rowActions` is
+ * `bulkActionDefs` IS its placement — an aggregate def is driven by the view,
+ * never by `locations` (what objectui#3139's aggregate bulk mode relies on).
+ * The per-row selection bar is a location since protocol 19
+ * (objectstack#36496): `selection`, which retired the view's `bulkActions`
+ * list. `rowActions` is
  * exempted on the same zero-false-positive posture (ADR-0072 D1): it is the
  * same field pair on the same container, and an author who named an action
  * there has stated an intent — a name that resolves to nothing is already
@@ -94,9 +94,7 @@ function collectNamePlacedActions(stack: AnyRec): Set<string> {
   const harvest = (container: unknown): void => {
     if (!container || typeof container !== 'object') return;
     const list = container as AnyRec;
-    for (const key of ['rowActions', 'bulkActions'] as const) {
-      for (const n of strList(list[key])) placed.add(n);
-    }
+    for (const n of strList(list.rowActions)) placed.add(n);
     // A `bulkActionDefs` entry is a loose record; its `name` is the action it
     // dispatches. Inline field-patch defs (`operation: 'update'`) carry a name
     // that matches no action — harmless here, since an unmatched name simply
@@ -156,8 +154,8 @@ export function validateActionLocations(stack: AnyRec): ActionLocationsFinding[]
       // vocabulary, name placement and the headless shape are
       // `os explain action-no-placement`.
       hint:
-        'Declare where it renders, e.g. `locations: [\'record_page\']`, place it from a list view\'s ' +
-        '`bulkActions`, or write `locations: []` if it is headless (REST / MCP / AI only)',
+        'Declare where it renders, e.g. `locations: [\'record_page\']` or `[\'selection\']`, ' +
+        'or write `locations: []` if it is headless (REST / MCP / AI only)',
     });
   };
 

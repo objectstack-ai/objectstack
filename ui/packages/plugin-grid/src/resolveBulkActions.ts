@@ -7,8 +7,8 @@
  */
 
 /**
- * Resolve a list view's `bulkActions: string[]` against the object's declared
- * actions, folding each resolvable name into the rich `BulkActionDef` list the
+ * Fold the object's actions placed at `selection`, and an `object-grid`
+ * block's `bulkActions: string[]`, into the rich `BulkActionDef` list the
  * selection bar renders.
  *
  * This is the selection-scoped twin of {@link resolveLegacyRowActions}
@@ -19,21 +19,19 @@
  *
  * ## Where a bulk action is declared
  *
- * **In the VIEW's `bulkActions`, naming an action the object declares.** That
- * is the whole vocabulary. `ActionSchema.bulkEnabled` looked like an
- * object-level alternative and this module briefly derived from it, but spec
- * 17.0.0 retired the key (objectstack-ai/objectstack#3896 close-out / framework#4054) — it is now a
- * `retiredKey()` tombstone, so authoring it is a HARD parse rejection whose
- * own prescription is: *"the multi-select toolbar is driven by the LIST VIEW's
- * `bulkActions` / `bulkActionDefs`, never by this flag … declare the action in
- * the view's `bulkActions` instead."* Do not reintroduce a `bulkEnabled` read
- * here: `defineStack` refuses to compile a config that sets it, so the branch
- * can never run.
+ * **On the action, with the `selection` location** (protocol 19,
+ * objectstack#36496). An action whose `locations` include `'selection'` is
+ * drawn on the selection bar of every grid of its object, and the object's
+ * `actionLayout.selection` orders the bar ({@link selectionBarActions}). Until
+ * protocol 19 a list view's `bulkActions` named these actions; that key is
+ * retired, and an `object-grid` block's own `bulkActions` / `batchActions`
+ * are still folded here, after the object's. `ActionSchema.bulkEnabled` was
+ * retired in spec 17 (objectstack-ai/objectstack#3896 close-out); do not
+ * reintroduce a read of it.
  *
- * `locations` stays orthogonal — it places an action's SINGLE-record entry
- * (toolbar / row kebab / record header). One action can be both: declared
- * `locations: ['record_row']` AND named in `bulkActions`, it runs on one row
- * from the kebab and on N rows from the selection bar.
+ * One action can be on several surfaces: declared
+ * `locations: ['record', 'selection']`, it runs on one row from the kebab and
+ * on N rows from the selection bar.
  *
  * ## Two vocabularies reach the selection bar
  *
@@ -42,10 +40,11 @@
  *     `execution: 'aggregate'` and no inline `actionDef` resolves its `name`
  *     against `objectDef.actions` and gets the matched action attached (see
  *     below). They own their names and win every collision either way.
- *  2. `bulkActions: string[]` — bare action names, resolved against
- *     `objectDef.actions` and PROMOTED to that def, so they carry the action's
+ *  2. the object's actions placed at `selection`, and an `object-grid`
+ *     block's `bulkActions: string[]` (bare action names, resolved against
+ *     `objectDef.actions`) — each PROMOTED to a def, so they carry the action's
  *     label, icon, `visible` predicate, `requiredPermissions` gate, confirm text
- *     and params instead of a bare humanized name. The bare-string form always promotes to the
+ *     and params instead of a bare humanized name. A promoted action always takes the
  *     per-record dispatch — it has nowhere to carry an `execution` flag, so
  *     aggregate mode (objectui#3139) requires the authored-def form above.
  *
@@ -77,8 +76,8 @@
  *
  * ## A name the object does not declare draws nothing
  *
- * `bulkActions: ['<action_name>']` "names an action the object declares"
- * (`packages/spec/src/ui/bulk-action.zod.ts`), and lint `action-name-undefined`
+ * An `object-grid` block's `bulkActions: ['<action_name>']` names an action
+ * the object declares, and lint `action-name-undefined`
  * (ADR-0049) refuses any other name at authoring. The selection bar holds the
  * same line at render: a name with no match in `objectDef.actions` gets no
  * button. That covers a misspelling and an action a disabled package withholds
@@ -92,6 +91,7 @@
  */
 
 import type { BulkActionDef, BulkActionParam } from '@object-ui/types';
+import { actionRendersAt, readActionLayoutArm } from '@object-ui/types';
 import type { ActionParamDef } from '@object-ui/core';
 // The ONE action-param resolver, shared with app-shell's single-record dialog
 // (objectui#12105). ⛔ Never re-implement any of its field lookup here.
@@ -342,8 +342,8 @@ function describeMember(member: unknown): string {
   }
   if (typeof member !== 'object') {
     const rewrite = typeof member === 'string' && member.length > 0
-      ? ` Write \`{ name: '${member}', operation: 'custom' }\` here, or move the bare name to `
-        + '`bulkActions`, which resolves it against the object\'s declared actions and promotes the match.'
+      ? ` Write \`{ name: '${member}', operation: 'custom' }\` here, or add \`'selection'\` to the `
+        + '`locations` of the action of that name, which puts it on the selection bar of every grid of its object.'
       : '';
     return `the entry is a ${typeof member} (${quote(member)}), not a def object — this key's `
       + `members are full \`BulkActionDef\` objects, used as authored.${rewrite}`;
@@ -403,9 +403,61 @@ export function describeUnusableBulkActionDefs(
     + 'bar uses it as the button\'s React key AND as the source of its label.';
 }
 
+/** The selection bar's order and buttons, from the object's `actionLayout.selection`. */
+export interface SelectionBarActions {
+  /** The object's actions placed at `selection`, in the bar's order. */
+  readonly actions: readonly NamedActionDef[];
+  /**
+   * The arm's `pinned` names: the bar's buttons, in order. `undefined` when the
+   * object sets no `selection` arm: the bar then draws the first three of its
+   * order as buttons.
+   */
+  readonly pinned?: readonly string[];
+}
+
+/**
+ * The object's actions placed at `selection` (objectstack#36496), in the
+ * selection bar's order: the ones `actionLayout.selection.pinned` names, in
+ * that order, then the ones its `more` names, in that order, then the rest in
+ * their default order — `order` ascending (unset 0), then as served. The first
+ * action of a name wins; an unnamed one is not drawn. A name the arm gives
+ * that no action placed at `selection` carries draws nothing.
+ */
+export function selectionBarActions(
+  objectActions: readonly NamedActionDef[] | null | undefined,
+  layoutArm: unknown,
+): SelectionBarActions {
+  const seen = new Set<string>();
+  const placed = (Array.isArray(objectActions) ? objectActions : []).filter((action) => {
+    const name = typeof action?.name === 'string' ? action.name : '';
+    if (!name || seen.has(name)) return false;
+    if (!actionRendersAt(action as { locations?: readonly string[] }, 'selection')) return false;
+    seen.add(name);
+    return true;
+  });
+  const rankOf = (a: NamedActionDef) => (typeof a.order === 'number' ? a.order : 0);
+  const byDefault = placed
+    .map((action, i) => ({ action, i }))
+    .sort((a, b) => rankOf(a.action) - rankOf(b.action) || a.i - b.i)
+    .map(({ action }) => action);
+  const arm = readActionLayoutArm(layoutArm);
+  if (!arm) return { actions: byDefault };
+  const named = [...arm.pinned, ...(arm.more ?? [])];
+  const lead = named
+    .filter((name, i) => named.indexOf(name) === i)
+    .map((name) => byDefault.find((a) => a.name === name))
+    .filter((a): a is NamedActionDef => !!a);
+  return { actions: [...lead, ...byDefault.filter((a) => !lead.includes(a))], pinned: arm.pinned };
+}
+
 export function resolveBulkActions(opts: {
   /**
-   * The view's `bulkActions` names, already stripped of the canonical
+   * The object's actions placed at `selection`, in the bar's order
+   * ({@link selectionBarActions}). Promoted ahead of `bulkActions`.
+   */
+  selectionActions?: readonly NamedActionDef[] | null;
+  /**
+   * An `object-grid` block's `bulkActions` names, already stripped of the canonical
    * `'delete'` entry (it routes to the grid's `onBulkDelete`, not the runner —
    * same carve-out the row fold makes for `'edit'` / `'delete'`).
    */
@@ -422,7 +474,8 @@ export function resolveBulkActions(opts: {
   localizeLabel?: ActionLabelResolver;
 }): {
   /**
-   * Authored defs, then the promoted names in `bulkActions` order. Returned by
+   * Authored defs, then the object's selection actions in the bar's order,
+   * then the promoted names in `bulkActions` order. Returned by
    * REFERENCE when nothing was promoted, so a view with no names to fold keeps
    * its identity across renders.
    */
@@ -451,6 +504,7 @@ export function resolveBulkActions(opts: {
     : authoredMembers.filter(isUsableBulkActionDef);
   const names = Array.isArray(opts.bulkActions) ? opts.bulkActions : [];
   const objectActions = Array.isArray(opts.objectActions) ? opts.objectActions : [];
+  const selectionActions = Array.isArray(opts.selectionActions) ? opts.selectionActions : [];
 
   // [#3139] An authored def opting into the aggregate dispatch usually just
   // NAMES a declared object action (`{ name, operation: 'custom', execution:
@@ -487,6 +541,14 @@ export function resolveBulkActions(opts: {
 
   const promoted: BulkActionDef[] = [];
   const undeclared: string[] = [];
+  // [objectstack#36496] The object's own selection actions first, in the bar's
+  // order. An authored def of the same name has claimed it and wins.
+  for (const action of selectionActions) {
+    const name = typeof action?.name === 'string' ? action.name : '';
+    if (!name || claimed.has(name)) continue;
+    claimed.add(name);
+    promoted.push(toBulkActionDef(action, opts.localizeLabel));
+  }
   for (const name of names) {
     if (typeof name !== 'string' || name === '') continue;
     // Already surfaced (an authored def of the same name, or an earlier pass

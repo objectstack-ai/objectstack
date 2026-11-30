@@ -7,14 +7,14 @@
  */
 
 /**
- * objectstack#30394 — the NON-grid selection bar (kanban / calendar / gallery
- * / …), which ListView draws itself, follows the grid's rule (objectstack#30169,
- * ruling C): a bare `bulkActions` name draws a button only when the object
- * declares an action of that name, labelled from that declaration; the
- * built-in `delete` keeps its own path; any other name draws nothing and, in
- * development, is named once in a console warning, the grid's own warning.
+ * objectstack#30394, objectstack#36496 — the NON-grid selection bar (kanban /
+ * calendar / gallery / …), which ListView draws itself, draws what every grid
+ * of the object draws: the object's actions placed at `selection`, labelled
+ * from their declaration, in the order the object's `actionLayout.selection`
+ * gives, then the built-in Delete where the object allows it. An action not
+ * placed at `selection` draws nothing. The view lists nothing.
  *
- * The grid's half is pinned in plugin-grid's `objectBulkActionDispatch.test.tsx`;
+ * The grid's half is pinned in plugin-grid's `resolveBulkActions.test.ts`;
  * this file pins the same rule on the bar ListView renders for every other view.
  */
 
@@ -28,7 +28,10 @@ import { ListView } from '../ListView';
 
 const ROWS = [{ id: 'l1', name: 'Lead One' }, { id: 'l2', name: 'Lead Two' }];
 
-function makeDataSource(objectName: string, opts: { actions?: unknown[]; noSchema?: boolean } = {}) {
+function makeDataSource(
+  objectName: string,
+  opts: { actions?: unknown[]; actionLayout?: unknown; noSchema?: boolean } = {},
+) {
   const ds: Record<string, unknown> = {
     find: vi.fn().mockResolvedValue(ROWS.map(r => ({ ...r }))),
     findOne: vi.fn(),
@@ -41,6 +44,7 @@ function makeDataSource(objectName: string, opts: { actions?: unknown[]; noSchem
       name: objectName,
       fields: { id: { type: 'text' }, name: { type: 'text' } },
       ...(opts.actions ? { actions: opts.actions } : {}),
+      ...(opts.actionLayout ? { actionLayout: opts.actionLayout } : {}),
     });
   }
   return ds;
@@ -61,14 +65,13 @@ function registerSelectingGallery() {
   });
 }
 
-function renderGallery(objectName: string, bulkActions: string[], ds: Record<string, unknown>) {
+function renderGallery(objectName: string, ds: Record<string, unknown>) {
   const onBulkAction = vi.fn();
   const schema: ListViewSchema = {
     type: 'list-view',
     objectName,
     viewType: 'gallery',
     fields: ['name'],
-    bulkActions,
   };
   render(
     <SchemaRendererProvider dataSource={ds as any}>
@@ -78,85 +81,65 @@ function renderGallery(objectName: string, bulkActions: string[], ds: Record<str
   return { onBulkAction };
 }
 
-/** The ListView warnings logged so far (the grid's own say `ObjectGrid`). */
-function listViewWarnings(warn: { mock: { calls: unknown[][] } }): string[] {
-  return warn.mock.calls
-    .map((c: unknown[]) => String(c[0]))
-    .filter((m: string) => m.startsWith('[ObjectUI] ListView bulkActions:'));
-}
+const barOrder = () =>
+  Array.from(screen.getByTestId('bulk-actions-bar').querySelectorAll('[data-testid^="bulk-action-"]'))
+    .map(el => el.getAttribute('data-testid'));
 
-describe('ListView non-grid bulk bar draws only actions the object declares (objectstack#30394)', () => {
+describe('ListView non-grid bulk bar draws the object\'s selection actions (objectstack#36496)', () => {
   let prevGallery: ReturnType<typeof ComponentRegistry.get>;
-  let warn: { mock: { calls: unknown[][] }; mockRestore: () => void };
 
   beforeEach(() => {
     prevGallery = ComponentRegistry.get('object-gallery');
     registerSelectingGallery();
-    warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
 
   afterEach(() => {
     cleanup();
-    warn.mockRestore();
     if (prevGallery) ComponentRegistry.register('object-gallery', prevGallery);
     else ComponentRegistry.unregister('object-gallery');
   });
 
-  it('draws the declared name with its declared label, keeps delete, and drops the undeclared name', async () => {
-    const ds = makeDataSource('lead_a', { actions: [{ name: 'qualify_lead', label: 'Qualify' }] });
-    const { onBulkAction } = renderGallery('lead_a', ['qualify_lead', 'create_campaign', 'delete'], ds);
+  it('draws each action placed at `selection` with its declared label, then Delete, and skips one placed elsewhere', async () => {
+    const ds = makeDataSource('lead_a', {
+      actions: [
+        { name: 'qualify_lead', label: 'Qualify', locations: ['selection'] },
+        { name: 'create_campaign', label: 'Campaign', locations: ['record'] },
+      ],
+    });
+    const { onBulkAction } = renderGallery('lead_a', ds);
 
     await waitFor(() => expect(screen.getByTestId('bulk-actions-bar')).toBeInTheDocument());
     const qualify = await screen.findByTestId('bulk-action-qualify_lead');
     // The declaration's label, not the title-cased name (`Qualify Lead`).
     expect(qualify).toHaveTextContent('Qualify');
     expect(qualify).not.toHaveTextContent('Qualify Lead');
-    expect(screen.getByTestId('bulk-action-delete')).toBeInTheDocument();
     expect(screen.queryByTestId('bulk-action-create_campaign')).toBeNull();
+    expect(barOrder()).toEqual(['bulk-action-qualify_lead', 'bulk-action-delete']);
 
-    // Authored order, delete where the author put it.
-    const order = Array.from(screen.getByTestId('bulk-actions-bar').querySelectorAll('[data-testid^="bulk-action-"]'))
-      .map(el => el.getAttribute('data-testid'));
-    expect(order).toEqual(['bulk-action-qualify_lead', 'bulk-action-delete']);
-
-    // The declared name still dispatches through the host by its name.
+    // The action dispatches through the host by its name.
     fireEvent.click(qualify);
     expect(onBulkAction).toHaveBeenCalledWith('qualify_lead', ROWS);
-
-    await waitFor(() => expect(listViewWarnings(warn)).toHaveLength(1));
-    const [message] = listViewWarnings(warn);
-    expect(message).toContain("gallery (objectName: 'lead_a')");
-    expect(message).toContain("1 name matches no action the object declares");
-    expect(message).toContain("'create_campaign'");
-    expect(message).not.toContain('qualify_lead');
   });
 
-  it('draws no bar at all when no name is declared and there is no delete', async () => {
-    const ds = makeDataSource('lead_b', { actions: [{ name: 'qualify_lead', label: 'Qualify' }] });
-    renderGallery('lead_b', ['create_campaign', 'send_blast'], ds);
+  it('orders the bar by the object\'s `actionLayout.selection`', async () => {
+    const ds = makeDataSource('lead_b', {
+      actions: [
+        { name: 'qualify_lead', label: 'Qualify', locations: ['selection'] },
+        { name: 'send_blast', label: 'Blast', locations: ['selection'] },
+      ],
+      actionLayout: { selection: { pinned: ['send_blast'] } },
+    });
+    renderGallery('lead_b', ds);
 
-    await screen.findByTestId('gallery-stub');
-    await waitFor(() => expect(listViewWarnings(warn)).toHaveLength(1));
-    expect(screen.queryByTestId('bulk-actions-bar')).toBeNull();
-    expect(listViewWarnings(warn)[0]).toContain("2 names match no action the object declares");
+    await screen.findByTestId('bulk-action-send_blast');
+    expect(barOrder()).toEqual(['bulk-action-send_blast', 'bulk-action-qualify_lead', 'bulk-action-delete']);
   });
 
-  it('says the actions are unknown, not undeclared, when the data source cannot read the schema', async () => {
+  it('draws only Delete when the schema cannot be read', async () => {
     const ds = makeDataSource('lead_c', { noSchema: true });
-    renderGallery('lead_c', ['qualify_lead', 'delete'], ds);
+    renderGallery('lead_c', ds);
 
     await waitFor(() => expect(screen.getByTestId('bulk-actions-bar')).toBeInTheDocument());
-    expect(screen.queryByTestId('bulk-action-qualify_lead')).toBeNull();
-    expect(screen.getByTestId('bulk-action-delete')).toBeInTheDocument();
-    await waitFor(() => expect(listViewWarnings(warn)).toHaveLength(1));
-    expect(listViewWarnings(warn)[0]).toContain("gallery (objectName: 'lead_c') — the object's schema could not be read");
-  });
-
-  it('says nothing while every name is declared', async () => {
-    const ds = makeDataSource('lead_d', { actions: [{ name: 'qualify_lead', label: 'Qualify' }] });
-    renderGallery('lead_d', ['qualify_lead'], ds);
-
-    await screen.findByTestId('bulk-action-qualify_lead');
-    expect(listViewWarnings(warn)).toEqual([]);
+    expect(barOrder()).toEqual(['bulk-action-delete']);
   });
 });
