@@ -134,7 +134,7 @@ export class ScopedContextFacet {
    */
   static platformSystemApi(this: Pick<ScopedContextHost, 'appAuthored' | 'derive' | 'executionContext' | 'facade'>): ScopedContext {
     if (this.appAuthored || isDispatchedActionApi(this.facade)) return ScopedContextFacet.sudo.call(this);
-    const { flowRunId: _run, ...context } = withoutAppAutomationElevation({ ...this.executionContext, isSystem: true });
+    const { flowRunId: _run, flowRootRunId: _root, ...context } = withoutAppAutomationElevation({ ...this.executionContext, isSystem: true });
     return this.derive(context as ExecutionContext);
   }
 
