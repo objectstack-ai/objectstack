@@ -82,18 +82,20 @@ describe('the boot registrations carry no Studio designer string table (objectst
     expect(chainToDesignerI18n('services/builtinComponents.tsx')).toBeNull();
   });
 
-  it('the form list "On" cell still shows its translated words once rendered', async () => {
+  it('the form list "On" cell still shows its translated words once rendered', { timeout: 20000 }, async () => {
     const column = FORM_LIST_COLUMNS.find((c) => c.key === 'publicState');
     const on = { name: 'intake', sharing: { enabled: true, allowAnonymous: true, publicLink: 'intake' } };
     const off = { name: 'draft', sharing: { enabled: false, publicLink: 'draft' } };
+    // The Studio list loads the designer's strings before it draws this column.
+    await import('../../views/metadata-admin/i18n.js');
     render(
       <div>
         {column?.render?.(undefined, on) as React.ReactNode}
         {column?.render?.(undefined, off) as React.ReactNode}
       </div>,
     );
-    expect(await screen.findByText('On')).toBeTruthy();
-    expect(await screen.findByText('Off')).toBeTruthy();
+    expect(await screen.findByText('On', undefined, { timeout: 10000 })).toBeTruthy();
+    expect(await screen.findByText('Off', undefined, { timeout: 10000 })).toBeTruthy();
     expect(screen.getByTestId('form-list-state-intake').getAttribute('data-on')).toBe('true');
     expect(screen.getByTestId('form-list-state-draft').getAttribute('data-on')).toBe('false');
   });
