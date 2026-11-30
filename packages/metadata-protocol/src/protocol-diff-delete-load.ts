@@ -27,6 +27,7 @@ import { applyOldShapeFormRowRemovals, healOldShapeFormRowRemovals, type OldShap
 import { overlayMemberWhere } from './migrations/overlay-index.js';
 import {
     historyRowsOfMember,
+    holdsEnvironmentOwnAction,
     isVersionOf,
     packagelessAddressAmbiguityRefusal,
     versionNotFoundError,
@@ -67,7 +68,7 @@ import { withRefusalAudit } from './protocol-refusal-audit.js';
 import { captureStoredExpressionChange, fillStoredExpressionChange } from './protocol-stored-expression-fill.js';
 import type { RuntimeAuthoringIssue } from './runtime-authoring-gate.js';
 import type { ProtocolHost } from './protocol-host.js';
-import { packagelessHolderRefusal, packagelessRowHeldBaseAddress } from './protocol-save.js';
+import { disabledRowHoldersRefusal, packagelessHolderRefusal, packagelessRowHeldBaseAddress } from './protocol-save.js';
 import { isPlatformRecordRow } from '@objectstack/metadata';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 
@@ -729,7 +730,11 @@ export class ProtocolDiffDeleteLoadFacet {
                 if (draftAddress?.kind === 'ambiguous') {
                     const base = await packagelessRowHeldBaseAddress(host, singularTypeForRepo, request.name, member);
                     if (base === undefined) {
-                        addressRefusal = packagelessAddressAmbiguityRefusal(
+                        // [#34346] …naming the holders the read counts where a
+                        // row is bound to a disabled package ({@link disabledRowHoldersRefusal}).
+                        addressRefusal = disabledRowHoldersRefusal(
+                            host, 'delete', request.type, singularTypeForRepo, request.name, member, draftAddress.candidates,
+                        ) ?? packagelessAddressAmbiguityRefusal(
                             'delete', request.type, request.name, draftAddress.candidates,
                         );
                         throw addressRefusal;
@@ -743,7 +748,13 @@ export class ProtocolDiffDeleteLoadFacet {
                 if (request.packageId == null && draftAddress === undefined && rowsAtAddress.candidates.length > 1) {
                     const base = await packagelessRowHeldBaseAddress(host, singularTypeForRepo, request.name, member);
                     if (base === undefined) {
-                        addressRefusal = packagelessAddressAmbiguityRefusal(
+                        // [#34346, ADR-0150 D3/D5] Rows bound to a disabled
+                        // package too are refused naming the holders the read
+                        // naming no package counts, never the disabled one
+                        // ({@link disabledRowHoldersRefusal}).
+                        addressRefusal = disabledRowHoldersRefusal(
+                            host, 'delete', request.type, singularTypeForRepo, request.name, member, rowsAtAddress.candidates,
+                        ) ?? packagelessAddressAmbiguityRefusal(
                             'delete', request.type, request.name, rowsAtAddress.candidates,
                         );
                         throw addressRefusal;
@@ -790,8 +801,18 @@ export class ProtocolDiffDeleteLoadFacet {
                         throw addressRefusal;
                     }
                 }
+                // [#33904, ADR-0150 D4, ruling 6942962369] A delete naming no
+                // package of an action whose package-unbound row is the
+                // environment's own item, on an object no package's row binds
+                // ({@link holdsEnvironmentOwnAction}), removes that row: the
+                // environment's own item answers first, as on the read naming
+                // no package. It removed the one package's row the rows are
+                // bound to, on another object, and left the environment's.
+                const environmentAction = request.packageId == null && targetState === 'active' && rowsAtAddress.unbound
+                    && singularTypeForRepo === 'action' && rowsAtAddress.candidates.length > 0
+                    && holdsEnvironmentOwnAction(singularTypeForRepo, await host.readItemActiveRows(singularTypeForRepo, request.name));
                 const packageId: string | null = request.packageId
-                    ?? (draftAddress !== undefined ? draftAddress.key : rowsAtAddress.packageId);
+                    ?? (environmentAction ? null : draftAddress !== undefined ? draftAddress.key : rowsAtAddress.packageId);
                 // [ADR-0150 D2, #34401] Whether a code-shipped item sits under
                 // THIS address, which the two receipts below claim: a package's
                 // own permission set beside sets other namespaces' packages ship

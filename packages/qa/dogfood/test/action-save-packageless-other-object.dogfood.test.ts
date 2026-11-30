@@ -26,6 +26,10 @@
 // representation hash, which no save resolves as a parent), so no leg here
 // reads that token.
 //
+// [#33904] The read naming no package and the delete naming no package
+// address the environment's own item first (FROM: P's item, and P's row
+// removed), pinned in the first case below.
+//
 // The file is ISOLATED: it writes `/meta` and creates a package.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -96,24 +100,22 @@ describe('[ADR-0150 D4] a package-less action save on an object the package does
     // FROM: 404, the environment held no item of the name.
     expect(await routeTarget(`/actions/_env/showcase_task/${name}`)).toEqual([400, 'env']);
 
-    // FROM pins: what does NOT move yet (#33904, the read, list and delete
-    // half). Each turns when that card keys its door by object.
-    // FROM: the by-name read naming no package serves P's item, never the
-    // environment's row on `showcase_task`.
-    expect(await read(`/meta/action/${name}`)).toEqual(['showcase_invoice', 'pkg', PKG]);
-    // FROM: a package-less DELETE of the name removes P's row on
-    // `showcase_invoice`, and leaves the environment's row.
+    // [#33904, ruling 6942962369] The read, list and delete half: the doors
+    // naming no package answer the environment's own item first, keyed by
+    // object as the save and the route are.
+    // FROM: the by-name read naming no package served P's item.
+    expect(await read(`/meta/action/${name}`)).toEqual(['showcase_task', 'env', null]);
+    // FROM: a package-less DELETE of the name removed P's row on
+    // `showcase_invoice`, and left the environment's row.
     const deleted = await stack.apiAs(admin, 'DELETE', `/meta/action/${name}`);
     const deletedText = await deleted.text();
     expect(deleted.status, deletedText).toBe(200);
-    expect(deletedText).toContain(`package=${PKG}`);
-    // …so P no longer holds the name: the read naming P is refused 409, the
-    // name held by the environment only.
-    const afterDelete = await stack.apiAs(admin, 'GET', `/meta/action/${name}?package=${PKG}`);
-    const afterText = await afterDelete.text();
-    expect(afterDelete.status, afterText).toBe(409);
-    expect(afterText).toContain('RESOURCE_CONFLICT');
-    expect(await routeTarget(`/actions/_env/showcase_task/${name}`)).toEqual([400, 'env']);
+    expect(deletedText).not.toContain(`(package=${PKG})`);
+    // …so P still holds its item, which the bare read now serves, and the
+    // environment's is gone.
+    expect(await read(`/meta/action/${name}?package=${PKG}`)).toEqual(['showcase_invoice', 'pkg', PKG]);
+    expect(await read(`/meta/action/${name}`)).toEqual(['showcase_invoice', 'pkg', PKG]);
+    expect(await routeTarget(`/actions/showcase_invoice/${name}`)).toEqual([400, 'pkg']);
   }, 120_000);
 
   it('the DRAFT save on `showcase_task` and its per-item publish write the environment\'s item; P\'s item on `showcase_invoice` is untouched', async () => {
