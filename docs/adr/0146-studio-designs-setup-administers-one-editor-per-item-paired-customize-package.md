@@ -910,6 +910,28 @@ name suffixed, the base untouched (N-23c).
 > write a key, the App's pair is served ([D3](#d3)). The 2026-11-22 note is left as written; read "the base's
 > arrangement stays the base's" with this note.
 
+> **Note (2026-11-30, [#36548](https://github.com/objectstack-ai/objectstack/issues/36548), built by
+> [#38706](https://github.com/objectstack-ai/objectstack/pull/38706); carried by
+> [#38438](https://github.com/objectstack-ai/objectstack/issues/38438)).** One sentence of the note above no longer
+> describes every door: "A `.custom` package that is not the object's pair is not applied, and the boot log names it."
+> Maintainer ruling (record
+> [`7268226134`](https://github.com/objectstack-ai/objectstack/issues/36548#issuecomment-7268226134); this note is its
+> item 5, arm (c)), on the question 「非配对的定制包写页面排布，保存和安装时要不要当场拒绝？」, verbatim:
+> 「保存和安装都拒绝」. So at every door that can read the installed packages, a `.custom` package that is not the
+> object's pair is refused when its object extension writes `fieldGroups`, `relatedLists` or `actionLayout`: at the
+> save, the restore and the draft promotion of the item, and so at a package duplicate (`VALIDATION_ERROR` / 400), and
+> at marketplace install (`VALIDATION_ERROR` / 422, with nothing installed). The refusal names the object's pair in its
+> first sentence, or says that the object has none, and no error code is minted. The judge is the one the note above
+> names, now asked with the lookup the registry fold serves by
+> (`packages/metadata-core/src/customization-pair-lookup.ts#pairsOf`, of the object's owner). A per-package pair an
+> earlier version created stays admitted on its own package's objects.
+>
+> Where no door can read the installed packages, the sentence stands as written: `os validate` and `os build`, which
+> keep the suffix rule alone, a code-defined stack booted without them, and a stack that names no package id. There
+> the writer is still not applied and the boot log names it, because boot never refuses. With this note, the note
+> above agrees with the note below ("Any other package is refused"). The upgrade guidance is the migration entry
+> `non-pair-custom-arrangement-refused`. The note above is left as written; read that sentence with this note.
+
 > **Note (2026-11-24, [#36366](https://github.com/objectstack-ai/objectstack/issues/36366), built by
 > [#36629](https://github.com/objectstack-ai/objectstack/pull/36629)).** `actionLayout` is the third key of that exception
 > (`packages/spec/src/data/field-customization.ts#CUSTOM_ARRANGEMENT_KEYS`). It arranges an object's actions for one

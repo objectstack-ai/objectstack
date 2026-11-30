@@ -171,6 +171,24 @@ Keys that merely hide/re-arrange correct information (`hideRelatedTab`, `showRef
 > object key that only hides or only re-arranges still needs its own ruling, above all per-page
 > show/hide switches.
 
+> **Note (2026-11-30, [#37792](https://github.com/objectstack-ai/objectstack/issues/37792), carried by
+> [#38438](https://github.com/objectstack-ai/objectstack/issues/38438)).** The 2026-11-27 note says
+> "Neither key is in the spec yet: `ObjectSchema` is strict and refuses both until #37792 lands
+> `pinOverview` and #37802 lands `fieldTabs`." The first half is answered, and no decision changes.
+> `pinOverview` is in the spec: `ObjectSchema.pinOverview` is an optional boolean
+> (`packages/spec/src/data/object.zod.ts#pinOverview`). Absent or `true`, the pin stays derived, as before.
+> `false`: the desktop full standard record page never pins, at any width; the overview is its first
+> tab, open by default, and its fields lay out by width in up to three columns, also when the
+> overview holds a related table. The side preview and a phone draw as before. The reader is
+> `ui/packages/plugin-detail/src/synth/recordPageColumns.ts#recordPagePinsDetails`. An object
+> extension does not carry the key: `ObjectExtensionSchema` refuses it with guidance that names
+> `ObjectSchema.pinOverview`, so the switch is declared by the package that defines the object, and
+> its paired `.custom` package does not write it either. Built by
+> [#38679](https://github.com/objectstack-ai/objectstack/pull/38679). The second half stands:
+> `fieldTabs` is not in the spec, and `ObjectSchema` refuses it until
+> [#37802](https://github.com/objectstack-ai/objectstack/issues/37802) lands it. The 2026-11-27 note
+> is left as written; read that sentence with this note.
+
 ### 3. Deletions (all evidenced zero-author)
 
 - **`detail` block removed from `ObjectSchema`** — all three typed keys. `renderViaSchema` retires *together with* the legacy monolith renderer path in objectui (separate execution PR; the key is only that path's steering wheel, deleting it alone saves nothing). `hideReferenceRail`/`hideRelatedTab` are removed outright (the former is a proven no-op for spec authors; the latter's raison d'être — overriding rail/tab dedup — died with the rail).
