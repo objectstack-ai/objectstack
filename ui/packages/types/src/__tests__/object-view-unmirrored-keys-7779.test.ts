@@ -243,7 +243,7 @@ const CONTROL_KEY = 'viewSwitcherPosition';
  * was the undeclared cast.
  */
 const NAMED_VIEW_READS = [
-  'addRecord', 'allowPrinting', 'appearance', 'aria', 'bulkActionDefs', 'bulkActions',
+  'addRecord', 'allowPrinting', 'appearance', 'aria', 'bulkActionDefs',
   'calendar', 'chart', 'columns', 'compactToolbar', 'conditionalFormatting', 'data',
   'description', 'emptyState', 'exportOptions', 'fieldOrder', 'filter',
   'gallery', 'gantt', 'grouping', 'hiddenFields', 'inlineEdit', 'kanban', 'label', 'map',
@@ -280,7 +280,7 @@ const NAMED_LIST_VIEW_DECLARED = [
  * which is what closed {@link NAMED_VIEW_READ_UNDECLARED}.
  */
 const NAMED_VIEW_READ_DECLARED = [
-  'addRecord', 'allowPrinting', 'appearance', 'aria', 'bulkActionDefs', 'bulkActions',
+  'addRecord', 'allowPrinting', 'appearance', 'aria', 'bulkActionDefs',
   'calendar', 'chart', 'columns', 'compactToolbar', 'conditionalFormatting', 'data',
   'description', 'emptyState', 'exportOptions', 'fieldOrder', 'filter',
   'gallery', 'gantt', 'grouping', 'hiddenFields', 'inlineEdit', 'kanban', 'label', 'map',
@@ -329,7 +329,7 @@ const NAMED_VIEW_READ_UNDECLARED = [] as const;
  * `pageName` configures.
  */
 const NAMED_LIST_VIEW_UNREAD = [
-  'addDeleteRecordsInline', 'addRecordViaForm', 'allowExport', 'clickIntoRecordDetails',
+  'addDeleteRecordsInline', 'addRecordViaForm', 'allowExport', 'bulkActions', 'clickIntoRecordDetails',
   'collapseAllByDefault', 'color', 'densityMode', 'fieldTextColor', 'filterableFields', 'options', 'pageName',
   'prefixField', 'requiredPermissions', 'showColor', 'showDensity', 'showDescription', 'showFilters', 'showGroup',
   'showHideFields', 'showSearch', 'showSort', 'tabs', 'wrapHeaders',
@@ -404,7 +404,7 @@ const PROTOCOL_LIST_VIEW_KEYS = [
  * not declaring a key the protocol refuses is agreement, not a gap. Derived by
  * the tombstone's own marker, not listed by hand.
  */
-const PROTOCOL_RETIRED_KEYS = ['filterableFields', 'pageName', 'tabs'] as const;
+const PROTOCOL_RETIRED_KEYS = ['bulkActions', 'filterableFields', 'pageName', 'tabs'] as const;
 
 /**
  * The five objectstack#7176 retirements after their tombstones aged out
@@ -484,7 +484,7 @@ const BUCKET_PROTOCOL_DECLARED_UNREAD = [] as const;
  * member, below; the census above asserts the same from the other side.
  */
 const BUCKET_ONE_READ_SINCE_10758 = [
-  'addRecord', 'allowPrinting', 'aria', 'bulkActionDefs', 'bulkActions', 'compactToolbar',
+  'addRecord', 'allowPrinting', 'aria', 'bulkActionDefs', 'compactToolbar',
   'conditionalFormatting', 'description', 'emptyState', 'exportOptions',
   'hiddenFields', 'inlineEdit', 'navigation', 'pagination', 'resizable', 'rowActions', 'rowHeight',
   'searchableFields', 'selection', 'sharing', 'showRecordCount', 'userFilters',
@@ -496,6 +496,15 @@ const BUCKET_ONE_READ_SINCE_10758 = [
  * Its READ pin is inverted below, not deleted.
  */
 const BUCKET_ONE_UNREAD_SINCE_13118 = ['filterableFields'] as const;
+
+/**
+ * The bucket-① member read no longer since objectstack#36496: `bulkActions`.
+ * Protocol 19 retired the list view's list of bulk actions (an action placed at
+ * `selection` is drawn on every grid view's selection bar), ListView stopped
+ * reading it, and objectui's face carries the `?: never` tombstone in the same
+ * change, so it went straight to the protocol-retired bucket.
+ */
+const BUCKET_ONE_UNREAD_SINCE_36496 = ['bulkActions'] as const;
 
 /**
  * BUCKET ② — the eight legacy `show*` SPELLINGS: declared by objectui alone,
@@ -621,10 +630,11 @@ const NAMED_LIST_VIEW_TOMBSTONES = [
  * had tombstoned it on objectui's face ahead of the pin, and the installed
  * protocol now retires it too (objectstack#24640).
  */
-const BUCKET_PROTOCOL_RETIRED_TOMBSTONED = ['filterableFields', 'pageName', 'tabs'] as const;
+const BUCKET_PROTOCOL_RETIRED_TOMBSTONED = ['bulkActions', 'filterableFields', 'pageName', 'tabs'] as const;
 
 /** The marker each protocol-retired member's `?: never` docblock carries: the card that tombstoned it here. */
 const PROTOCOL_RETIRED_TOMBSTONE_DOC: Readonly<Record<(typeof BUCKET_PROTOCOL_RETIRED_TOMBSTONED)[number], string>> = {
+  bulkActions: 'RETIRED in protocol 19 (objectstack#36496)',
   filterableFields: 'RETIRED (objectui#13118)',
   pageName: 'RETIRED (objectui#11073)',
   tabs: 'RETIRED (objectui#11073)',
@@ -1624,8 +1634,10 @@ describe('objectui#7924 — the per-member liveness census on `NamedListView`, r
   it('the renderer reads exactly forty-two names off a named view — every one of them declared', () => {
     const d = deriveNamedViewReads();
     expect(d.reads).toEqual([...NAMED_VIEW_READS]);
-    // 43 until objectui#13118 stopped reading the spec-retired `filterableFields`.
-    expect(d.reads).toHaveLength(43);
+    // 43 until objectui#13118 stopped reading the spec-retired `filterableFields`
+    // (43 again once objectstack#34382 added `timesheet`); 42 since
+    // objectstack#36496 stopped reading the protocol-19-retired `bulkActions`.
+    expect(d.reads).toHaveLength(42);
     // ⭐ THE INSTRUMENTS NOW DISAGREE BY ONE NAME, and the difference is pinned
     // rather than smoothed over. The AST finds STRICTLY more than the
     // `currentNamedViewConfig?.KEY` regex it replaced — that was already true
@@ -1644,15 +1656,16 @@ describe('objectui#7924 — the per-member liveness census on `NamedListView`, r
     expect(d.readSites.name.length, '`name` is read at exactly one site: the tab strip\'s display fallback').toBe(1);
   });
 
-  it('the census partitions the declaration exactly: 42 read + 23 unread = 65, disjoint and exhaustive (43 + 22 until objectui#13118)', () => {
+  it('the census partitions the declaration exactly: 42 read + 24 unread = 66, disjoint and exhaustive (43 + 23 until objectstack#36496, 43 + 22 until objectui#13118)', () => {
     const declared = new Set(namedListViewMembers().names);
     const reads = new Set(deriveNamedViewReads().reads);
     const read = [...declared].filter((m) => reads.has(m)).sort();
     const unread = [...declared].filter((m) => !reads.has(m)).sort();
     expect(read).toEqual([...NAMED_VIEW_READ_DECLARED]);
     expect(unread).toEqual([...NAMED_LIST_VIEW_UNREAD]);
-    expect(read).toHaveLength(43);
-    expect(unread).toHaveLength(23);
+    // 43 + 23 until objectstack#36496 moved `bulkActions` to the unread side.
+    expect(read).toHaveLength(42);
+    expect(unread).toHaveLength(24);
     expect(read.length + unread.length).toBe(declared.size);
     expect(read.filter((m) => unread.includes(m))).toEqual([]);
   });
@@ -1934,7 +1947,7 @@ describe('objectui#7924 — the unread members, in the FOUR buckets the ruling w
     }
   });
 
-  it('the 23 unread members partition SIX ways — 0 + 8 + 11 + 3 + 1 + 0 since objectui#13261 (0 + 8 + 11 + 2 + 1 + 1 since objectui#13118, 0 + 8 + 11 + 2 + 1 before it, 0 + 8 + 11 + 2 before objectui#12341, 23 + 8 + 11 + 2 before objectui#10758) — disjoint and exhaustive', () => {
+  it('the 24 unread members partition SIX ways — 0 + 8 + 11 + 4 + 1 + 0 since objectstack#36496 (0 + 8 + 11 + 3 + 1 + 0 since objectui#13261, 0 + 8 + 11 + 2 + 1 + 1 since objectui#13118, 0 + 8 + 11 + 2 + 1 before it, 0 + 8 + 11 + 2 before objectui#12341, 23 + 8 + 11 + 2 before objectui#10758) — disjoint and exhaustive', () => {
     const unread = new Set(NAMED_LIST_VIEW_UNREAD as readonly string[]);
     const protocolKeys = new Set(protocolListViewKeys());
     const retiredTombstoned = new Set<string>(BUCKET_PROTOCOL_RETIRED_TOMBSTONED);
@@ -1960,7 +1973,7 @@ describe('objectui#7924 — the unread members, in the FOUR buckets the ruling w
     expect(protocolDeclared).toHaveLength(0);
     expect(legacy).toHaveLength(8);
     expect(inventedOnly).toHaveLength(11);
-    expect(BUCKET_PROTOCOL_RETIRED_TOMBSTONED).toHaveLength(3);
+    expect(BUCKET_PROTOCOL_RETIRED_TOMBSTONED).toHaveLength(4);
     expect(BUCKET_SERVER_ENFORCED_UNREAD).toHaveLength(1);
     expect(BUCKET_SPEC_RETIRED_AHEAD_OF_PIN).toHaveLength(0);
     // Exhaustive and disjoint against the census's own unread set: a member that
@@ -1970,8 +1983,8 @@ describe('objectui#7924 — the unread members, in the FOUR buckets the ruling w
       ...protocolDeclared, ...legacy, ...inventedOnly, ...BUCKET_PROTOCOL_RETIRED_TOMBSTONED, ...BUCKET_SERVER_ENFORCED_UNREAD,
       ...BUCKET_SPEC_RETIRED_AHEAD_OF_PIN,
     ];
-    expect(union).toHaveLength(23);
-    expect(new Set(union).size).toBe(23);
+    expect(union).toHaveLength(24);
+    expect(new Set(union).size).toBe(24);
     expect([...union].sort()).toEqual([...unread].sort());
   });
 
@@ -2018,7 +2031,7 @@ describe('objectui#7924 — the unread members, in the FOUR buckets the ruling w
     expect(NAMED_LIST_VIEW_UNREAD as readonly string[]).not.toContain(member);
   });
 
-  it.each(BUCKET_ONE_UNREAD_SINCE_13118)('INVERTED (objectui#13118) — `%s` was a bucket-① member read off a named view since objectui#10758, and is read off none now: the spec retires it', (member) => {
+  it.each([...BUCKET_ONE_UNREAD_SINCE_13118, ...BUCKET_ONE_UNREAD_SINCE_36496])('INVERTED (objectui#13118) — `%s` was a bucket-① member read off a named view since objectui#10758, and is read off none now: the spec retires it', (member) => {
     expect(namedListViewMembers().names).toContain(member);
     expect(namedListViewMembers().tombstones).toContain(member);
     expect(protocolListViewKeys()).toContain(member);
@@ -2190,8 +2203,9 @@ describe('objectui#7924 — the retirement: seventeen `?: never` tombstones, obj
       && !(RETIRED_BY_13118 as readonly string[]).includes(t)
       && !(RETIRED_BY_25923 as readonly string[]).includes(t));
     // 20 until objectui#13118 tombstoned `filterableFields`; 21 until
-    // objectstack#25923 tombstoned `options`.
-    expect(allTombstones).toHaveLength(22);
+    // objectstack#25923 tombstoned `options`; 22 until objectstack#36496
+    // tombstoned `bulkActions` (a protocol-retired member, filtered above).
+    expect(allTombstones).toHaveLength(23);
     for (const m of RETIRED_BY_13118) expect(allTombstones).toContain(m);
     for (const m of RETIRED_BY_25923) expect(allTombstones).toContain(m);
     expect(BUCKET_LOCAL_ONLY_HELD).toHaveLength(0);

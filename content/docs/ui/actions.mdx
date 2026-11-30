@@ -25,8 +25,8 @@ The types you'll actually use:
 <Callout type="warn">
 Prefer `confirmText`/`params` over the two action properties that are **not
 wired**: `shortcut` (nothing dispatches keydown events to actions) and
-`bulkEnabled` (the multi-select toolbar reads the list view's `bulkActions`,
-not this flag). The
+`bulkEnabled` (the multi-select toolbar draws the actions placed at
+`selection`, not this flag). The
 [liveness ledger](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/liveness/action.json)
 carries the per-property status of everything the action schema accepts.
 </Callout>
@@ -375,6 +375,7 @@ appears on every surface that word covers:
 | `record_row` | One record, in a list | Per-row menu in list views |
 | `record_related` | One record, in its parent | Each row of a related list inside a parent record — there only, never on the object's own list views (unlike `record_row`). Declared, not yet placed: the console does not draw it on those rows yet |
 | `record_section` | One record | Named action bars on record pages |
+| `selection` | Many records | The selection bar a grid shows once two or more rows are selected, on every grid view of the object; run once per selected record |
 
 `record_related` takes the "One record" cell too. To keep a record page action out of the
 header's buttons and put it straight into the header's 「More」 (`⋯`) menu, set
@@ -404,6 +405,8 @@ ObjectSchema.create({
     list: { pinned: ['mass_assign', '$export'], more: ['send_digest'] },
     // the record scope: actions placed at record or record_page
     record: { pinned: ['mark_won', 'mark_lost'], more: ['clone', 'share'] },
+    // the selection scope: actions placed at selection, on the selection bar
+    selection: { pinned: ['mass_assign'], more: ['send_digest'] },
   },
 });
 ```
@@ -426,6 +429,12 @@ ObjectSchema.create({
   own Import / Export menu, as without the key (also with `pinned: []`), so `more`
   names actions only. The record scope has no built-ins: New, Edit and Delete keep
   their places.
+- The `selection` arm orders the selection bar every grid of the object shows once two
+  or more rows are selected. A view's own `bulkActionDefs` come first; then the arm's
+  actions, `pinned` as buttons; then the rest, the built-in Delete included, in the
+  bar's 「More」. `pinned: []` pins none, so every action, Delete included, goes to
+  「More」. Without the arm the bar draws its actions by `order` and draws the first
+  three as buttons, as before.
 - Leave an arm out (or `actionLayout` out) and that scope draws as before.
 - The schema refuses more than three pinned, a name given twice, a malformed name, a
   built-in the scope does not have and a built-in in `more`. `os validate`, `os build` and `os lint` also
@@ -443,15 +452,14 @@ ObjectSchema.create({
 Surfaces can also reference actions **by name**:
 
 ```typescript
-// List views — row and bulk menus. These are LIST-VIEW keys, so they nest
-// under `list` (or a `listViews` entry) — never at the container top level:
-// `ViewSchema` is a strict object and rejects them there.
+// List views — the row menu. A LIST-VIEW key, so it nests under `list` (or a
+// `listViews` entry) — never at the container top level: `ViewSchema` is a
+// strict object and rejects it there.
 defineView({
   // ...
   list: {
     // ...
     rowActions: ['complete_task'],
-    bulkActions: ['showcase_bulk_reassign'],
   },
 });
 
@@ -472,23 +480,23 @@ Naming an action in a **widget** does not bypass location filtering — the
 engine still requires the action to declare the matching location (that's why
 `MarkDoneAction` above includes `record_section`).
 
-The **selection bar is the exception**, and the only one: an action named in a
-list view's `bulkActions` or `bulkActionDefs` is placed by that declaration,
-not by `locations`. That is what the retired `action.bulkEnabled` tombstone
-prescribes ("the multi-select toolbar is driven by the LIST VIEW's
-`bulkActions` / `bulkActionDefs`"), and it is what lets an aggregate bulk
-action — one that acts on a whole selection and has no single-record home by
-construction — exist at all.
+A list view's **aggregate def is the exception**, and the only one: an action
+named in a `bulkActionDefs` entry with `execution: 'aggregate'` is placed on
+that view's selection bar by the def, not by `locations`. That is what lets an
+aggregate bulk action — one that acts on a whole selection and has no
+single-record home by construction — exist at all. A per-record bulk action is
+placed at `selection` like any other location (protocol 19 retired the view's
+`bulkActions` list; `os migrate meta --from 18` moves it).
 </Callout>
 
 ## Declare the bulk dispatch contract
 
-A list view can wire the same action two ways, and the two hand your body
+A selection can run the same action two ways, and the two hand your body
 **opposite** input:
 
 | wiring | dispatches | the body receives |
 | --- | --- | --- |
-| `bulkActions: ['<name>']` | once **per selected row** | that row's `recordId`, no `_selectedIds` |
+| `locations: [..., 'selection']` on the action | once **per selected row** | that row's `recordId`, no `_selectedIds` |
 | `bulkActionDefs: [{ name: '<name>', operation: 'custom', execution: 'aggregate' }]` | **once** for the whole selection | `params._selectedIds: string[]`, no `recordId` |
 
 Say which one you wrote the body for, with the same key and the same two values
@@ -503,10 +511,12 @@ defineAction({
 });
 ```
 
-`os validate` / `os lint` / `os build` then refuse a list view that wires it the
-other way (`action-dispatch-contract-mismatch`), naming the action, the view and
-both contracts. Without the declaration both mismatches fail **silently, in
-opposite directions**: an aggregate body wired bare-string reads `_selectedIds`
+`os validate` / `os lint` / `os build` then refuse the other wiring
+(`action-dispatch-contract-mismatch`): an action placed at `selection` that
+declares `'aggregate'`, or a view's aggregate def naming one that declares
+`'perRecord'`, naming the action, where it is wired and both contracts. Without
+the declaration both mismatches fail **silently, in opposite directions**: an
+aggregate body run per row reads `_selectedIds`
 as `undefined`, takes its single-record branch and reports success for one row
 out of ten; a per-record body wired aggregate finds no `recordId` and throws its
 own "nothing selected", which reads like a selection bug. Nothing else can catch
@@ -1015,7 +1025,7 @@ envelope, with `resume_run`'s `{ ok, action, objectName, recordId, result }` as
 
 | Symptom | Cause → fix |
 |:---|:---|
-| Button doesn't appear | `locations` doesn't include the surface (empty `locations` is right for a selection-only action that a list view's `bulkActions` places); or the `visible` CEL throws (e.g. a bare, unprefixed field name) and fail-closed hides it; or the user fails `requiredPermissions`, which hides the button at every location with no greyed-out control and no message |
+| Button doesn't appear | `locations` doesn't include the surface (a selection-only action declares `locations: ['selection']`); or the `visible` CEL throws (e.g. a bare, unprefixed field name) and fail-closed hides it; or the user fails `requiredPermissions`, which hides the button at every location with no greyed-out control and no message |
 | Click → `Action 'x' … not found` | `target`-style script with no registered handler — add the `registerAction` call in `onEnable` (Path B above) |
 | REST → 400 naming the action's `type` | The type has no server dispatch (`url`/`modal`/`form`/`api`) — open its `target` in the client, or call that endpoint directly |
 | Appears in UI, missing from `list_actions` (MCP) | `ai.exposed` not `true`, `ai.description` under 40 characters, or the type isn't headless-callable |
@@ -1024,6 +1034,6 @@ envelope, with `resume_run`'s `{ ok, action, objectName, recordId, result }` as
 ## Related
 
 - [Actions as Tools](/docs/ai/actions-as-tools) — the AI exposure model in depth
-- [Views](/docs/ui/views) — `rowActions` / `bulkActions` binding
+- [Views](/docs/ui/views) — `rowActions` / `bulkActionDefs` binding
 - [Action protocol](/docs/protocol/objectui/actions) — the full spec narrative
 - [Action schema reference](/docs/references/ui/action) — every property, generated from the spec

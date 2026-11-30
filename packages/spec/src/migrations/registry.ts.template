@@ -3725,7 +3725,10 @@ const step19: MigrationStep = {
     + 'semantic entry `knowledge-chunk-metadata-retired`. '
     + 'A form view\'s `modalSize` leaves the shape, on a `form` item too: no form view opens in a dialog '
     + 'since the console\'s New and Edit dialogs stopped loading one, so the key is deleted, which changes '
-    + 'nothing a reader sees; the React `ObjectForm` block and the `object-form` page block keep their own.',
+    + 'nothing a reader sees; the React `ObjectForm` block and the `object-form` page block keep their own. '
+    + 'A list view\'s `bulkActions` move onto the actions they name: each gains the `selection` location, '
+    + 'drawn on the selection bar of every grid of its object, and the object\'s `actionLayout.selection` '
+    + 'keeps the bar\'s order where the names were not in the default one.',
   // Derived, not listed, as step 18's are: every major-19 conversion graduates
   // into this step in the order `CONVERSIONS_BY_MAJOR[19]` applies them. Add a
   // conversion there, never here.

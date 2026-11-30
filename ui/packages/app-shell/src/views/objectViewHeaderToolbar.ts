@@ -25,8 +25,8 @@ export function useObjectViewHeaderToolbar({
 }) {
     // objectui#12462 (ruling A-narrow) — the header does not draw a duplicate of
     // the selection bar. The bar is the list toolbar in its selection mode: a
-    // `list` action the ACTIVE view wires to it (`bulkActions`, or a
-    // `bulkActionDefs` entry) is still drawn at its declared placement, on the
+    // `list` action on it (placed at `selection` too, objectstack#36496, or
+    // named by an ACTIVE view's `bulkActionDefs` entry) is still drawn at its declared placement, on the
     // rows it acts on, so the header's permanent copy is the duplicate. Only a
     // RECORD-SCOPED action leaves (`isRecordScopedAction`: it also mounts on
     // rows or records). Launched from the header it runs on exactly one ticked
@@ -34,19 +34,20 @@ export function useObjectViewHeaderToolbar({
     // its header entry, because it can run with nothing selected and the bar
     // cannot. Nothing else moves: the bar reads the same view keys itself.
     //
-    // The names are the ones `ObjectGrid` folds into its bar from the keys this
-    // page relays to it (see `renderListView`): every non-empty `bulkActions`
-    // name except `delete`, which the grid routes to its built-in bulk delete
-    // rather than to an object action, and the `name` of every `bulkActionDefs`
-    // entry the grid can render. Keyed on a string of the names, not on
+    // The bar's actions are the object's placed at `selection` (read off each
+    // action here) and the `name` of every `bulkActionDefs` entry of the active
+    // view the grid can render. Keyed on a string of the names, not on
     // `activeView`, which is a fresh object on every render while a draft is
     // open (AGENTS.md #10).
     const bulkWiredNamesKey = bulkWiredActionNamesKey(activeView);
     const headerToolbarActions = useMemo(() => {
         const wired = new Set<string>(JSON.parse(bulkWiredNamesKey) as string[]);
-        if (wired.size === 0) return localizedToolbarActions;
         return localizedToolbarActions.filter(
-            (a: any) => !(typeof a?.name === 'string' && wired.has(a.name) && isRecordScopedAction(a)),
+            (a: any) => !(
+                typeof a?.name === 'string'
+                && (wired.has(a.name) || actionRendersAt(a, 'selection'))
+                && isRecordScopedAction(a)
+            ),
         );
     }, [localizedToolbarActions, bulkWiredNamesKey]);
 

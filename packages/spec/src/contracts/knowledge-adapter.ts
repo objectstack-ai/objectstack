@@ -177,8 +177,8 @@ export interface AdapterSearchOptions {
    */
   index?: { fingerprint: string };
   /**
-   * The retrieval mode this search runs (ADR-0161, the dated note on
-   * retrieval modes): the EFFECTIVE mode, which the knowledge service resolves
+   * The retrieval mode this search runs (ADR-0161, the dated note of
+   * 2026-11-30 under K8): the EFFECTIVE mode, which the knowledge service resolves
    * from the source's `source.retrieval.mode`, else the adapter's
    * {@link AdapterCapabilities.retrieval} `default`. A per-request parameter,
    * as `topK` and `scope` are — not configuration (ADR-0161 K8, rule 4).
@@ -193,10 +193,8 @@ export interface AdapterSearchOptions {
    * `capabilities.retrieval.modes`, and never hands this member to an adapter
    * that reports no `capabilities.retrieval`. Absent: the adapter's default.
    * A source declaring a mode its adapter does not list is never searched
-   * another way: the knowledge service lists it in a search's `refused` with
-   * `SERVICE_UNAVAILABLE` (503, the ADR-0112 standard code a source whose
-   * adapter is not mounted is refused with there), and refuses it at its save
-   * and registration with `VALIDATION_ERROR` (400).
+   * another way: the knowledge service refuses it, at its save and its
+   * registration, and lists it in a search's `refused` with its code.
    * Scores need only not increase with rank within one source's answer; under
    * a one-leg mode they reflect rank alone.
    */
@@ -271,7 +269,7 @@ export interface AdapterCapabilities {
   chunks?: boolean;
   /**
    * The retrieval modes the adapter runs, and which one it runs when a
-   * source declares none (ADR-0161, the dated note on retrieval modes). A
+   * source declares none (ADR-0161, the dated note of 2026-11-30 under K8). A
    * report, not configuration: `default` is one of `modes`, and an adapter
    * that lists `hybrid` honours the source's vector share when that arrives.
    *

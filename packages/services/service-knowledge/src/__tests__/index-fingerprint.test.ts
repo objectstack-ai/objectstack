@@ -172,9 +172,9 @@ describe('recipe hash (ADR-0161 K7)', () => {
 });
 
 // `source.retrieval` is read on every search and by no build (ADR-0161, the
-// dated note on retrieval modes): neither hash moves with it, so changing a
+// dated note of 2026-11-30 under K8): neither hash moves with it, so changing a
 // source's retrieval mode rebuilds nothing.
-describe('retrieval mode (ADR-0161, the dated note on retrieval modes)', () => {
+describe('retrieval mode (ADR-0161, the dated note of 2026-11-30 under K8)', () => {
   it('changes neither the index fingerprint nor the recipe hash', () => {
     const fingerprint = computeIndexFingerprint({ source: source(), embedding, split });
     const recipe = computeRecipeHash({ source: source() });

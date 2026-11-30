@@ -265,7 +265,7 @@ export async function admitAuthoredSource(
   if (typeof authoredAdapter === 'string' && !registeredAdapters.includes(authoredAdapter)) {
     return refuse(400, 'VALIDATION_ERROR', `${named}: ${this.unmountedAdapterSaveText(authoredAdapter, registeredAdapters, wording.again)}`);
   }
-  // [ADR-0161, the dated note on retrieval modes; refusal point 1] A source
+  // [ADR-0161, the dated note of 2026-11-30 under K8; refusal point 1] A source
   // that declares a retrieval mode its store does not run is refused at its
   // save, listing the modes the store runs. The store is the one it names,
   // else the deployment's: both are registered by now (above). A mode

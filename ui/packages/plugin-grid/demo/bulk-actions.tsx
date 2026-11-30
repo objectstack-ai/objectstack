@@ -12,8 +12,9 @@
  *
  * What it exercises:
  *   1. `bulk_mark_done` and `bulk_recalc_estimate` are declared on the object
- *      and NAMED in the view's `bulkActions` — the only way to declare a bulk
- *      action (spec 17 retired `action.bulkEnabled` as a tombstone). Both
+ *      and NAMED in the grid block's own `bulkActions` (an object's actions
+ *      placed at `selection` reach every grid of the object the same way,
+ *      objectstack#36496). Both
  *      names used to dispatch as `{ type: '<name>' }` and never run; the
  *      buttons also carried none of the def's label / icon / params.
  *   2. `not_declared` names no action the object declares, so the bar draws
@@ -62,7 +63,7 @@ const ROWS = [
 ];
 
 /**
- * Also carries `locations: ['record_row']`, so naming it in the view's
+ * Also carries `locations: ['record_row']`, so naming it in the block's
  * `bulkActions` makes the same action a row entry AND a bulk entry.
  */
 const MARK_DONE = {
@@ -287,7 +288,7 @@ function Demo() {
         </h1>
         <p style={{ fontSize: 12, color: 'hsl(var(--muted-foreground))', margin: '4px 0 0' }}>
           Select rows → the bar shows <b>Mark Done</b> and <b>Recalculate Estimate</b> (names
-          from the view&apos;s <code>bulkActions</code>, promoted to their declared object
+          from the grid&apos;s <code>bulkActions</code>, promoted to their declared object
           actions), <b>Export Zip</b> (an <code>execution: &apos;aggregate&apos;</code> def —
           ONE dispatch carrying every selected id, #3139). The view also names{' '}
           <code>not_declared</code>, which the object does not declare: no button, and one

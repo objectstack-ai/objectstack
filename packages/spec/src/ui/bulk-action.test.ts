@@ -77,11 +77,11 @@ describe('BulkActionDefSchema — the def shape is typed, not `z.any()`', () => 
       expect(issues).toContain('FieldSchema');
       // ⛔ The prescription must NOT send this author to the field: a key
       // declared there reaches the bulk dialog only through a PROMOTED action
-      // (`bulkActions`), and of this family only `accept` / `maxSize` and the
+      // (placed at `selection`), and of this family only `accept` / `maxSize` and the
       // five lookup picker settings (`allowCreate` among them since #36919) make that trip. They are named by subject,
       // so the rejection says which route and which keys rather than implying
       // `min` would follow.
-      expect(issues).toContain('`bulkActions`');
+      expect(issues).toContain('placed at `selection`');
       expect(issues).toContain('`accept` / `maxSize`');
     });
 
@@ -183,7 +183,7 @@ describe('BulkActionDefSchema — the def shape is typed, not `z.any()`', () => 
       const issues = reject({ name: 'generate_qr_zip', operation: 'custom' });
       expect(issues.join('\n')).toContain('treats as a no-op');
       // Both legal forms are named, so the fix does not need the source.
-      expect(issues.join('\n')).toContain("`bulkActions: ['generate_qr_zip']`");
+      expect(issues.join('\n')).toContain("add `'selection'` to the `locations` of the action \"generate_qr_zip\"");
       expect(issues.join('\n')).toContain("`execution: 'aggregate'`");
     });
 
@@ -423,10 +423,10 @@ describe('BulkActionDefSchema — the def shape is typed, not `z.any()`', () => 
       // Not a rename: `field` has no spelling on an authored bulk param.
       expect(issues).not.toContain('`field` →');
       // Both remedies, each named by its subject: the inline param's picker
-      // target, and the view key that promotes a declared action whose
-      // field-backed param IS resolved against the object's fields.
+      // target, and the `selection` placement that promotes a declared action
+      // whose field-backed param IS resolved against the object's fields.
       expect(issues).toContain('`object`');
-      expect(issues).toContain('`bulkActions');
+      expect(issues).toContain("add `'selection'` to its `locations`");
     });
 
     it('sends a param-level `visible` to the DEF, where the predicate is really read', () => {

@@ -115,7 +115,8 @@ const result = AiAgentCapabilitiesSchema.parse(data);
 | **maxTokens** | `integer` | optional | Maximum tokens to generate |
 | **stream** | `boolean` | optional | false → JSON response; otherwise the UI Message Stream Protocol |
 | **conversationId** | `string` | optional | Conversation to persist this turn into (auto-created when omitted) |
-| **turnId** | `string` | optional | Stable per-turn idempotency key (ADR-0013 D1) |
+| **turnId** | `string` | optional | Stable per-turn idempotency key (ADR-0013 D1); not read on a resume (`resume`) |
+| **resume** | `{ turnId: string }` | optional | Carry a stopped turn on instead of starting a new one: the server rebuilds the named turn from what it stored and streams the rest of its answer into that turn. Sent with no new user message. The server accepts it only for a turn whose last turn end said `resumable: true` with resumes left, and refuses it otherwise. A resume names its turn itself: the request's top-level `turnId` is not read on a resume (the console sends none), so the ADR-0013 D1 dedup never answers a resume from store. The chat sends the id of the answer being carried on as the request's `messageId` (the UI-message-stream transport's key, not declared here); the resume stream's `start` chunk carries that id or none, because a `start` naming any other id makes the chat draw the rest as a second answer |
 | **options** | `Record<string, any>` | optional | Legacy nested request options |
 
 ### Nested Shape: `AiChatRequest.messages[number]`
@@ -125,6 +126,12 @@ const result = AiAgentCapabilitiesSchema.parse(data);
 | **role** | `Enum<'system' \| 'user' \| 'assistant' \| 'tool'>` | ✅ | Message role |
 | **content** | `any` | optional | Message content: a string, or an array of content parts |
 | **parts** | `any[]` | optional | Vercel AI SDK v6 message parts (alternative to `content`) |
+
+### Nested Shape: `AiChatRequest.resume`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **turnId** | `string` | ✅ | The turn to carry on: the `turnId` of a turn end (`TurnEndSchema`) the server sent with `resumable: true` |
 
 
 ---
@@ -174,7 +181,7 @@ const result = AiAgentCapabilitiesSchema.parse(data);
 | **title** | `string` | optional | Title / summary |
 | **agentId** | `string` | optional | Agent this conversation is bound to |
 | **userId** | `string` | optional | Owning user |
-| **messages** | `({ role: Enum<'system' \| 'user' \| 'assistant' \| 'tool'>; content?: any; parts?: any[]; turnId?: string \| null } & Record<string, any>)[]` | ✅ | Message history |
+| **messages** | `({ role: Enum<'system' \| 'user' \| 'assistant' \| 'tool'>; content?: any; parts?: any[]; turnId?: string \| null; … } & Record<string, any>)[]` | ✅ | Message history |
 | **createdAt** | `string` | ✅ | Creation timestamp (ISO 8601) |
 | **updatedAt** | `string` | ✅ | Last update timestamp (ISO 8601) |
 | **metadata** | `Record<string, any>` | optional | Conversation metadata |
@@ -187,6 +194,7 @@ const result = AiAgentCapabilitiesSchema.parse(data);
 | **content** | `any` | optional | Message content: a string, or an array of content parts |
 | **parts** | `any[]` | optional | Vercel AI SDK v6 message parts (alternative to `content`) |
 | **turnId** | `string \| null` | optional | The turn the server stamped on the message: the `turnId` of the chat request that wrote it. Absent or null on a message stored with no turn |
+| **turnEnd** | `{ reason: string; wrapUp: boolean; resumable: boolean; resumesLeft: integer; … } \| null` | optional | Why the turn ended and whether it may be resumed (`TurnEndSchema`), on the turn's last message only: the same object the streamed `data-turn-end` part carried, so a reloaded conversation can offer Continue again. Absent or null on every other message, and on a turn stored with none |
 
 
 ---
@@ -201,6 +209,17 @@ const result = AiAgentCapabilitiesSchema.parse(data);
 | **content** | `any` | optional | Message content: a string, or an array of content parts |
 | **parts** | `any[]` | optional | Vercel AI SDK v6 message parts (alternative to `content`) |
 | **turnId** | `string \| null` | optional | The turn the server stamped on the message: the `turnId` of the chat request that wrote it. Absent or null on a message stored with no turn |
+| **turnEnd** | `{ reason: string; wrapUp: boolean; resumable: boolean; resumesLeft: integer; … } \| null` | optional | Why the turn ended and whether it may be resumed (`TurnEndSchema`), on the turn's last message only: the same object the streamed `data-turn-end` part carried, so a reloaded conversation can offer Continue again. Absent or null on every other message, and on a turn stored with none |
+
+### Nested Shape: `AiConversationMessage.turnEnd`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **reason** | `string` | ✅ | Why the turn ended, in the producer's own words: `answered` when the model ended it, `tool_ended` when a tool did, the limit that sent it to a wrap-up answer (`time_limit`, `token_budget`, `max_iterations`, …), or the kind of refusal that stopped it. Informational: the chat decides nothing from it |
+| **wrapUp** | `boolean` | ✅ | `true` when the answer is the wrap-up the turn gave on reaching a limit, written from what the turn had read so far, rather than an answer the model finished on its own |
+| **resumable** | `boolean` | ✅ | The server's verdict that a resume of this turn would be accepted now. The chat offers Continue only when it is `true` and `resumesLeft` is above zero |
+| **resumesLeft** | `integer` | ✅ | How many more times this turn may be resumed; `0` once none are left |
+| **turnId** | `string` | ✅ | The turn this end belongs to: the `turnId` a resume names in `AiChatRequestSchema.resume.turnId` |
 
 
 ---

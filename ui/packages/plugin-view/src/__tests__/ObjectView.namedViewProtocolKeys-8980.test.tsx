@@ -455,7 +455,7 @@ const FAMILIES: Record<string, Record<string, Sources>> = {
     addRecord: { named: { enabled: true, position: 'bottom' }, host: { enabled: false }, node: { enabled: true, position: 'top' } },
     inlineEdit: { named: true, host: false, node: true },
     rowActions: { named: ['archive'], host: ['host_row'], node: ['node_row'] },
-    bulkActions: { named: ['delete'], host: ['host_bulk'], node: ['node_bulk'] },
+    // `bulkActions` left with objectstack#36496: the spec retires it on a view.
     bulkActionDefs: {
       named: [{ name: 'close_all', label: 'Close all', operation: 'update', patch: { stage: 'closed' } }],
       host: [{ name: 'host_def', label: 'Host', operation: 'delete' }],
@@ -551,12 +551,15 @@ describe('objectui#10758 — the host delegation reads bucket ① off the named 
   it('the families cover bucket ① exactly once, and every member is a protocol member of a named view', () => {
     // 23 is the ruling's figure (objectui#7924, comment 5690906005); 22 since
     // objectui#13118 retired `filterableFields`, which the spec retires and no
-    // source relays (its own row below). The types census re-derives the
+    // source relays (its own row below); 21 since objectstack#36496 retired
+    // `bulkActions` (protocol 19 places those actions at `selection`, so a
+    // named view carries no list to read). The types census re-derives the
     // partition on every run, so this is the fixture's coverage, not a second
     // census.
-    expect(BUCKET_ONE).toHaveLength(22);
-    expect(new Set(BUCKET_ONE).size).toBe(22);
+    expect(BUCKET_ONE).toHaveLength(21);
+    expect(new Set(BUCKET_ONE).size).toBe(21);
     expect(BUCKET_ONE).not.toContain('filterableFields');
+    expect(BUCKET_ONE).not.toContain('bulkActions');
     const protocol = Object.keys(SpecObjectListViewSchema.shape);
     expect(BUCKET_ONE.filter((m) => !protocol.includes(m))).toEqual([]);
     // Control on the same query: a key the protocol does NOT declare on a

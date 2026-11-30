@@ -179,7 +179,6 @@ const galleryBulkSchema: ListViewSchema = {
   objectName: 'account',
   viewType: 'gallery',
   fields: ['name', 'industry'],
-  bulkActions: ['delete', 'archive'] as any,
 };
 
 /**
@@ -199,17 +198,17 @@ function registerSelectingGallery() {
 }
 
 /**
- * The gallery's data source also serves the object, which declares `archive`:
- * the non-grid bar draws a bare `bulkActions` name only when the object
- * declares it (objectstack#30394), so without the declaration the
- * non-delete control below would have nothing to draw.
+ * The gallery's data source also serves the object, which places `archive`
+ * at `selection`: the non-grid bar draws the object's selection actions, then
+ * Delete (objectstack#36496), so without the placement the non-delete control
+ * below would have nothing to draw.
  */
 const galleryDataSource = {
   ...mockDataSource,
   getObjectSchema: vi.fn().mockResolvedValue({
     name: 'account',
     fields: { name: { type: 'text' }, industry: { type: 'text' } },
-    actions: [{ name: 'archive', label: 'Archive' }],
+    actions: [{ name: 'archive', label: 'Archive', locations: ['selection'] }],
   }),
 };
 
