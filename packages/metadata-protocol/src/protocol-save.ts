@@ -3646,7 +3646,7 @@ export async function packagelessRowHeldBaseDraftAddress(
  * rows bound to two or more packages is judged by
  * {@link disabledRowHoldersRefusal}, which never names the disabled package.
  *
- * Known gap (#38769): with ONE enabled shipper and the rows bound to it and to
+ * Known gap (#38753): with ONE enabled shipper and the rows bound to it and to
  * a disabled package, that helper answers `undefined` and the draft save and
  * the delete still refuse `409` naming the disabled package, where the read
  * serves the enabled shipper and the publish save writes its row.
