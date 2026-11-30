@@ -76,7 +76,8 @@ import { detectPackageRemovedResult } from './mapMessages';
 import { AnswerSourceBlock, type AnswerSourceBlockProps } from './AnswerSource';
 import { RecordCitations } from './RecordCitations';
 import { DraftReviewCard } from './chat/DraftReviewCard';
-import { ContinueTurnButton, resumableTurnOf } from './chat/ContinueTurnButton';
+import { ContinueTurnButton } from './chat/ContinueTurnButton';
+import { resumableTurnOf } from './chat/resumableTurn';
 import type {
   ChatbotEnhancedMessage,
   ChatbotEnhancedProps,

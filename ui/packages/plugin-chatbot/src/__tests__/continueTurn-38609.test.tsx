@@ -28,7 +28,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { TURN_END_PART_TYPE } from '@objectstack/spec/ai';
 import { ChatbotEnhanced, type ChatbotEnhancedMessage } from '../ChatbotEnhanced';
 import { toRuntimeMessages } from '../chatMessageAdapter';
-import { resumableTurnOf } from '../chat/ContinueTurnButton';
+import { resumableTurnOf } from '../chat/resumableTurn';
 import {
   STORED_ANSWER_DATA_PARTS,
   extractTurnEnd,
