@@ -656,6 +656,17 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
         expect(census.precheck.holds.map((h) => [h.row.packageId, h.cause]).sort()).toEqual([[SUITE, 'administrator'], [SUITE_PAIR, 'app_author']].sort());
     });
 
+    it('a row two packages of the App serve, claiming the App\'s slot from both, and served at another App\'s base too: the slot\'s action names no exit, since the row is not read at one address alone once the App ships the form from one package', () => {
+        const census = planStoredForms(input([viewFormRow(undefined, { enabled: true })], {
+            ...over((base) => ({ ok: true, pair: base === BASE ? PAIR : SUITE_PAIR, basedOn: '2.0.0' })),
+            ships: { [NAME]: [shippedBy(MODULE), shippedBy(SECOND), shippedBy(BASE)] },
+        }));
+        expect(census.forms.map((f) => f.outcome)).toEqual(['hold', 'hold', 'hold']);
+        const atModule = census.forms.find((f) => f.address.kind === 'base' && f.address.packageId === MODULE) as StoredFormAddressPlan & { outcome: 'hold' };
+        expect(atModule.action).toContain('no exit from it was measured');
+        expect(atModule.action).not.toContain('ships the form from one of these packages only');
+    });
+
     it('control: the pair\'s own row alone at the pair\'s address is planned there, and nothing holds', () => {
         const census = planStoredForms(input([viewFormRow(SUITE_PAIR, { enabled: true })], over()));
         expect(census.forms.map((f) => [f.address, f.outcome, destinationOf(f)])).toEqual([
@@ -813,6 +824,24 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
         expect(census.precheck.holds).toEqual([expect.objectContaining({ row: expect.objectContaining({ packageId: SUITE, grain: 'item' }), cause: 'app_author' })]);
     });
 
+    it('the linked row behind an internal form left in place stays there too (ruling record 7249158572, 「两行都不动」): where another address serves it and would move it, every address holds', () => {
+        // The internal package-less row is served at the module (no link there) ahead of the row bound to the App,
+        // which declares a link; the App ships the form linked, so the row bound to it is served at the App's own address.
+        const census = planStoredForms(input([viewFormRow(undefined, { enabled: null, isDefault: true }), viewFormRow(SUITE, { enabled: true })], {
+            ...over(), ships: { [NAME]: [shippedBy(MODULE, null), shippedBy(SUITE)] }, shipsView: () => [MODULE],
+        }));
+        expect(census.forms.map((f) => [f.address, f.outcome, f.served.packageId, 'cause' in f ? f.cause : undefined])).toEqual([
+            [{ kind: 'base', packageId: MODULE }, 'hold', undefined, 'app_author'],
+            [{ kind: 'base', packageId: SUITE }, 'hold', SUITE, 'app_author'],
+        ]);
+        expect(census.precheck.canSwitch).toBe(false);
+        expect(census.precheck.counts.move).toBe(0);
+        expect(census.precheck.holds).toEqual([expect.objectContaining({ row: expect.objectContaining({ packageId: SUITE, link: SLUG }), cause: 'app_author' })]);
+        expect(census.precheck.holds[0]!.refusal).toContain('7249158572');
+        // No exit was measured for this shape.
+        expect(census.precheck.holds[0]!.action).toContain('no exit from it was measured');
+    });
+
     it('control: a package-less row two packages serve, internal over one and over a linked base at the other, holds at both', () => {
         const ships = { [NAME]: [shippedBy(MODULE, null), shippedBy(SECOND)] };
         const census = planStoredForms(input([viewFormRow(SUITE, { enabled: null, isDefault: true }), viewFormRow(undefined, { enabled: true })], { ...over(), ships }));
@@ -920,6 +949,23 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
             // The held row's withdrawal is not carried into the moved row.
             expect(third.carries).toBeUndefined();
             expect(third.newlyClosed).toBe(false);
+        });
+
+        it('a plan waits on another hold only where clearing it would let every address treat the row alike: with a third address that leaves it in place, the move holds with no exit', () => {
+            const THIRD = 'com.acme.third';
+            const census = planStoredForms(input(rows(), {
+                ships: { [FORM]: [shipped(BASE, true), shipped(OTHER, null), shipped(THIRD, true)] },
+                installed,
+                pairFix: (base) => (base === THIRD ? { ok: false, cause: 'administrator', refusal: 'refused' } : eachOwnPair(base)),
+            }));
+            const at = (pkg: string) => census.forms.find((f) => f.address.kind === 'base' && f.address.packageId === pkg) as StoredFormAddressPlan & { outcome: 'hold' };
+            expect([at(BASE).outcome, at(OTHER).outcome, at(THIRD).outcome]).toEqual(['hold', 'hold', 'hold']);
+            expect(at(THIRD).cause).toBe('administrator');
+            // Clearing the administrator's hold would still leave the row moved at one address and left in place at another.
+            expect(at(BASE).cause).toBe('app_author');
+            expect(at(BASE).action).toContain('no exit from it was measured');
+            expect(at(BASE).action).not.toBe(at(THIRD).action);
+            expect(census.precheck.holds).toEqual([expect.objectContaining({ base: THIRD, cause: 'administrator' })]);
         });
 
         it('control: moved at both Apps\' bases, each into its own pair, it moves at both', () => {

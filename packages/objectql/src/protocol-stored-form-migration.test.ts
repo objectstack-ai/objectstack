@@ -423,7 +423,7 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
         ]);
     });
 
-    it('the pair\'s own row of the name, beside a row the census plans into that pair: the read serves each at its own address today, and the census holds the upgrade at both (ruling record 7265816895)', async () => {
+    it('the pair\'s own row of the name, beside a row the census plans into that pair: today the module serves the bound row and the pair\'s own per-package layer reads its own row, and the census holds the upgrade at both (ruling record 7265816895)', async () => {
         for (const type of ['view', 'form'] as const) {
             const { engine, protocol, snapshot } = await bootSuite();
             const own = type === 'view'
@@ -510,6 +510,23 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
         expect(result.precheck.holds).toEqual([expect.objectContaining({ row: expect.objectContaining({ name: NAME }), cause: 'app_author' })]);
         // The action names both Apps, and does not read as if there were one.
         expect(result.precheck.holds[0].action).toContain(`the Apps '${BASE}' and 'com.example.other'`);
+        expect(snapshot()).toBe(before);
+    });
+
+    it('the linked row behind an internal form left in place stays there too (ruling record 7249158572): where the App\'s own address serves it and would move it, the census holds the upgrade at both', async () => {
+        const { engine, protocol, snapshot } = await bootSuite({ appShipsForm: true, appOwnsObject: true, moduleForm: {} });
+        await storeRow(engine, SUITE_NAME, { ...viewItem(SUITE_NAME, SUITE_OBJECT), label: 'Internal', isDefault: true });
+        await storeRow(engine, SUITE_NAME, { ...viewItem(SUITE_NAME, SUITE_OBJECT, sharing(true)), label: 'Linked' }, SUITE);
+        const before = snapshot();
+        // The read today: the internal row at the module, the linked row at the App.
+        expect((await servedForms(protocol)).sort()).toEqual([[SUITE, 'Linked'], [MODULE, 'Internal']].sort());
+        const result = await census(protocol);
+        expect((await plansOf(protocol)).map((f: any) => [f.address.packageId, f.outcome, f.served.packageId]).sort()).toEqual([
+            [MODULE, 'hold', undefined],
+            [SUITE, 'hold', SUITE],
+        ].sort());
+        expect(result.precheck.canSwitch).toBe(false);
+        expect(result.precheck.counts.move).toBe(0);
         expect(snapshot()).toBe(before);
     });
 

@@ -87,7 +87,8 @@
  *    ruling record `7265816895` on #38661). So does a row the read serves at
  *    more than one address, whatever App each is of, where those addresses
  *    would not all move it or all remove it: at each of them
- *    ({@link holdRowsServedApart}).
+ *    ({@link holdRowsServedApart}); the row behind an internal form left in
+ *    place counts as kept at that address (ruling record 7249158572).
  *  - `left_in_place` — nothing moves at the address, and nothing is counted:
  *    the served row carries no form at the name (a list, D7-d: every row of
  *    the name at the address stays as stored; a list alone over a base that
@@ -806,7 +807,9 @@ function holdContestedPairSlots(
             const app = customizationBasePackageId(pair) ?? undefined;
             // The two-address exit was measured for one row alone at the slot (step 8 of #38661); with another
             // row claiming it too, the slot's sentence, which names no exit.
-            const action = storedFormHoldAction('app_author', { contested: at.length > 1 && others.length === 0 ? 'two_addresses' : 'slot', ...(app !== undefined ? { app } : {}) });
+            // ...and only where no address outside the slot serves the row too (then it is not read at one address alone).
+            const servedOutside = plans.some(({ rows }, index) => !served.includes(index) && rows[0]?.place === place);
+            const action = storedFormHoldAction('app_author', { contested: at.length > 1 && others.length === 0 && !servedOutside ? 'two_addresses' : 'slot', ...(app !== undefined ? { app } : {}) });
             for (const index of served) holdPlan(plans, index, refusal, action);
             // A row one of whose plans already holds elsewhere (the pair door) is named by that hold, not a second time.
             const namedElsewhere = plans.some(({ plan, rows }, index) => !served.includes(index) && plan.outcome === 'hold' && rows[0]?.place === place);
@@ -847,34 +850,58 @@ function holdRowsServedApart(
     pairFix: StoredFormPlanInput['pairFix'],
     installed: InstalledManifestLookup,
 ): void {
-    const byRow = new Map<StoredFormPlace, number[]>();
-    plans.forEach(({ rows }, index) => {
+    // Every row of the name with the plans that serve it, and the plans that
+    // keep it behind an internal form they leave in place (ruling record
+    // 7249158572, 「两行都不动」: both rows stay, so that address keeps the row
+    // behind as it keeps the one it serves; the seat's reading, with 7265816895).
+    const byRow = new Map<StoredFormPlace, { index: number; behind: boolean }[]>();
+    const add = (place: StoredFormPlace, entry: { index: number; behind: boolean }): void => {
+        byRow.set(place, [...(byRow.get(place) ?? []), entry]);
+    };
+    plans.forEach(({ plan, rows }, index) => {
         const place = rows[0]?.place;
-        if (place !== undefined) byRow.set(place, [...(byRow.get(place) ?? []), index]);
+        if (place !== undefined) add(place, { index, behind: false });
+        if (plan.outcome === 'left_in_place' && plan.reason === INTERNAL_AHEAD_OF_LINKED_ROW.reason) {
+            for (const row of rows.slice(1)) if (row.holding.kind === 'form') add(row.place, { index, behind: true });
+        }
     });
     const words: Record<StoredFormAddressPlan['outcome'], string> = {
         move: 'moved', remove: 'removed', keep: 'kept as it is', left_in_place: 'kept as it is', hold: 'held',
     };
-    for (const served of byRow.values()) {
-        if (served.length < 2) continue;
-        const outcomes = served.map((index) => plans[index]!.plan.outcome);
+    for (const [place, entries] of byRow) {
+        if (entries.length < 2) continue;
+        // A row kept behind counts as left in place there, whatever that plan serves.
+        const outcomeOf = ({ index, behind }: { index: number; behind: boolean }): StoredFormAddressPlan['outcome'] => {
+            const outcome = plans[index]!.plan.outcome;
+            return behind && outcome !== 'hold' ? 'left_in_place' : outcome;
+        };
+        const outcomes = entries.map(outcomeOf);
         if (!outcomes.some((outcome) => outcome === 'move' || outcome === 'remove')) continue;
         if (outcomes.every((outcome) => outcome === 'move') || outcomes.every((outcome) => outcome === 'remove')) continue;
-        const held = served.filter((index) => plans[index]!.plan.outcome !== 'hold');
-        const at = served.map((index) => plans[index]!.plan.address);
-        const row = plans[held[0]!]!.plan.served;
+        const involved = [...new Set(entries.map((e) => e.index))];
+        const held = involved.filter((index) => plans[index]!.plan.outcome !== 'hold');
+        if (held.length === 0) continue;
+        const at = entries.map((e) => plans[e.index]!.plan.address);
+        const servedEntry = entries.find((e) => !e.behind);
+        const row = servedEntry !== undefined ? plans[servedEntry.index]!.plan.served : rowRefOf(plans[entries[0]!.index]!.rows, place, name);
+        const keptBehind = entries.filter((e) => e.behind).map((e) => addressWords(plans[e.index]!.plan.address));
         const byWord = new Map<string, string[]>();
-        for (const index of served) {
-            const { plan } = plans[index]!;
-            byWord.set(words[plan.outcome], [...(byWord.get(words[plan.outcome]) ?? []), addressWords(plan.address)]);
-        }
+        entries.forEach((entry, i) => {
+            const word = entry.behind && outcomes[i] === 'left_in_place' ? 'kept as it is behind the internal form left in place' : words[outcomes[i]!];
+            byWord.set(word, [...(byWord.get(word) ?? []), addressWords(plans[entry.index]!.plan.address)]);
+        });
         const refusal = `The read serves ${rowWords(row)} at ${at.map(addressWords).join(' and ')} under the name '${name}': it would be`
             + ` ${[...byWord].map(([word, addresses]) => `${word} at ${addresses.join(' and ')}`).join(', and ')}.`
-            + ' A move or a removal takes the row from every address that serves it, so it is planned only where every one of them would do the same.';
-        const waitsOn = served.find((index) => plans[index]!.plan.outcome === 'hold');
-        if (waitsOn !== undefined) {
+            + ' A move or a removal takes the row from every address that serves it, so it is planned only where every one of them would do the same.'
+            + (keptBehind.length > 0 ? ` Under ruling 7249158572 both rows stay where an internal form is left in place ahead of it, at ${keptBehind.join(' and ')}.` : '');
+        const waitsOn = entries.find((e) => plans[e.index]!.plan.outcome === 'hold');
+        // Clearing that hold lets the row be planned only where every other address would move it, as the hold's own plan
+        // would then (measured for two addresses); otherwise the row would still be served apart, and the hold's action
+        // says more than was measured.
+        const clearsWithIt = waitsOn !== undefined && entries.every((e, i) => e.index === waitsOn.index || outcomes[i] === 'move');
+        if (waitsOn !== undefined && clearsWithIt) {
             // Another plan of the row already holds: this one waits on that hold, its cause and its action.
-            const holding = plans[waitsOn]!.plan as StoredFormAddressPlan & { outcome: 'hold' };
+            const holding = plans[waitsOn.index]!.plan as StoredFormAddressPlan & { outcome: 'hold' };
             const waiting = `${refusal} It holds at ${addressWords(holding.address)}, so it is planned at none of them until that hold is cleared: ${holding.refusal}`;
             for (const index of held) holdPlan(plans, index, waiting, holding.action, holding.cause);
             continue;
@@ -888,20 +915,30 @@ function holdRowsServedApart(
             else if (address.kind === 'package') {
                 const app = customizationBasePackageId(address.packageId);
                 if (app !== null) named.add(app);
-                else writable.push(address.packageId);
+                else if (!writable.includes(address.packageId)) writable.push(address.packageId);
             } else {
                 const app = appAt(address, pairFix, installed);
                 if (app !== undefined) named.add(app);
-                else unreadable.push(address.packageId);
+                else if (!unreadable.includes(address.packageId)) unreadable.push(address.packageId);
             }
         }
         const oneApp = named.size === 1 && unreadable.length === 0 && writable.length === 0 && !environment ? [...named][0] : undefined;
+        // The exit step 8 measured is for a row served (not kept behind) at two packages of one App.
+        const measured = oneApp !== undefined && outcomes.includes('move') && keptBehind.length === 0 && waitsOn === undefined;
         const action = storedFormHoldAction('app_author', oneApp !== undefined
-            ? { contested: outcomes.includes('move') ? 'two_addresses' : 'slot', app: oneApp }
+            ? { contested: measured ? 'two_addresses' : 'slot', app: oneApp }
             : { contested: 'slot', apps: { named: [...named], unreadable, writable, environment } });
-        for (const index of held) holdPlan(plans, index, refusal, action);
-        holds.push({ row, cause: 'app_author', refusal, action });
+        const waitNote = waitsOn !== undefined
+            ? ` It holds at ${addressWords(plans[waitsOn.index]!.plan.address)} as well, and clearing that hold alone would not let every address treat it alike.`
+            : '';
+        for (const index of held) holdPlan(plans, index, refusal + waitNote, action);
+        if (waitsOn === undefined) holds.push({ row, cause: 'app_author', refusal, action });
     }
+}
+
+/** A row's reference from the rows of a plan, by its place. */
+function rowRefOf(rows: readonly OrderedFormRow[], place: StoredFormPlace, name: string): StoredFormRowRef {
+    return rowRef(rows.find((row) => row.place === place)!, name);
 }
 
 /**

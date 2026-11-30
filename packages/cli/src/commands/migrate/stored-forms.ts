@@ -71,7 +71,7 @@ const OUTCOME_WORD: Record<StoredFormAddressPlan['outcome'], string> = {
 /** A held row is folded into no other row (ADR-0159 D7): the report names it apart. */
 function heldApartText(rows: readonly StoredFormRowRef[] | undefined): string {
   return rows !== undefined && rows.length > 0
-    ? `; not folded into it, because it holds the upgrade where it is served: ${rows.map(storedFormRowText).join('; ')}`
+    ? `; not folded into it while it holds the upgrade where it is served, and this line stands only while that hold does: ${rows.map(storedFormRowText).join('; ')}`
     : '';
 }
 
