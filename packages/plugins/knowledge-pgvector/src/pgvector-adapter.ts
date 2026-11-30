@@ -25,6 +25,9 @@ import {
   keywordIndexDdl,
   keywordIndexName,
   keywordTerms,
+  metadataIndexDdl,
+  metadataIndexName,
+  metadataScopeForms,
   qualified,
   schemaDdl,
   vectorLiteral,
@@ -304,6 +307,8 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
   private readonly tables = new Set<number>();
   /** Widths whose passage table's keyword index this adapter has created or found. */
   private readonly keyed = new Set<number>();
+  /** Widths whose passage table's metadata index this adapter has found or created. */
+  private readonly metadataIndexed = new Set<number>();
   /** The builder locks this adapter holds, by source id. */
   private readonly builders = new Map<string, BuilderLock>();
   /**
@@ -647,7 +652,10 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
       // organization filter so `topK` is filled from in-scope documents. Ids
       // and field names go as bound parameters. A `metadata` term holds for a
       // stored string or number equal to an id as text, or a list with such an
-      // element; a missing value or any other kind holds for nothing.
+      // element; a missing value or any other kind holds for nothing. It is
+      // written twice: as containment, a superset the metadata index serves
+      // (`metadataScopeForms`), so only the passages in scope are read and
+      // ranked, and as that exact match on each passage the index finds.
       const scopeTerms: string[] = [];
       for (const term of opts.scope) {
         if (term.ids.length === 0) continue;
@@ -657,12 +665,15 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
           scopeTerms.push(`source_record_id = ANY(${ids})`);
           continue;
         }
+        await this.ensureMetadataIndex(generation.dim);
         params.push(term.field);
         const value = `(metadata -> $${params.length}::text)`;
+        params.push(metadataScopeForms(term.field, term.ids));
         scopeTerms.push(
-          `EXISTS (SELECT 1 FROM jsonb_array_elements(CASE jsonb_typeof(${value}) WHEN 'array' THEN ${value} ` +
+          `(metadata @> ANY($${params.length}::jsonb[]) AND ` +
+            `EXISTS (SELECT 1 FROM jsonb_array_elements(CASE jsonb_typeof(${value}) WHEN 'array' THEN ${value} ` +
             `ELSE jsonb_build_array(${value}) END) AS e(v) ` +
-            `WHERE jsonb_typeof(e.v) IN ('string', 'number') AND e.v #>> '{}' = ANY(${ids}))`,
+            `WHERE jsonb_typeof(e.v) IN ('string', 'number') AND e.v #>> '{}' = ANY(${ids})))`,
         );
       }
       where.push(`(${scopeTerms.join(' OR ')})`);
@@ -1081,6 +1092,37 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
       }
     }
     this.keyed.add(dimensions);
+  }
+
+  /**
+   * Makes the metadata index of a passage table made before the store kept one
+   * (`metadataIndexDdl`), at its first search with a `metadata` scope term; a
+   * table already checked is skipped. Looked up before it is made, so a table
+   * that has it is never locked for the statement. Making it holds the table's
+   * writes, not its reads, for as long as the build takes. Two processes making
+   * it at once: the one that loses finds it made.
+   */
+  private async ensureMetadataIndex(dimensions: number): Promise<void> {
+    if (this.metadataIndexed.has(dimensions)) return;
+    const pool = this.requirePool();
+    const name = qualified(this.schema, metadataIndexName(dimensions));
+    const present = async (): Promise<boolean> =>
+      (await pool.query<{ present: string | null }>('SELECT to_regclass($1) AS present', [name])).rows[0]?.present != null;
+    if (!(await present())) {
+      const statement = metadataIndexDdl(this.schema, dimensions);
+      try {
+        await pool.query(statement);
+      } catch (err) {
+        if (!(await present().catch(() => false))) {
+          throw notReady(
+            `the metadata index of its ${dimensions}-wide passage table could not be created`,
+            `Creating ${metadataIndexName(dimensions)} failed (${errorText(err)}).`,
+            [`${statement};`],
+          );
+        }
+      }
+    }
+    this.metadataIndexed.add(dimensions);
   }
 
   private async tableExists(dimensions: number): Promise<boolean> {
