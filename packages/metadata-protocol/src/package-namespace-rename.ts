@@ -749,8 +749,11 @@ export function planNamespaceRename(input: NamespaceRenameInput): NamespaceRenam
     // `object` followed the copy, so the copy's container sat under a name
     // the source's container holds — the shadowing the qualified rule above
     // closes for `ticket.board`.
+    // An `object_extension` row is named by its target (`listSlotNameOf`), so
+    // its copy name is its target's copy name, read off the same map
+    // `rewrite` maps `extend` through: the row and its `extend` never part.
     const copyName = (type: string, name: string): string =>
-        type === 'object'
+        type === 'object' || (PLURAL_TO_SINGULAR[String(type)] ?? String(type)) === 'object_extension'
             ? (renameMap.get(name) ?? name)
             : isCapabilityType(type)
                 ? (capabilityRenames.get(name) ?? name)
@@ -830,7 +833,29 @@ export function planNamespaceRename(input: NamespaceRenameInput): NamespaceRenam
                 };
             }
             if (rewritten && typeof rewritten === 'object' && !Array.isArray(rewritten)) {
-                rewritten.name = copyName(type, name);
+                // [#38709] An `object_extension` body is keyed by `extend` and
+                // carries no `name`: `ObjectExtensionSchema` is strict and
+                // refuses one (`listSlotNameOf` in
+                // `protocol-object-extension-item.ts` reads the row's identity
+                // off `extend`). Setting it here refused every copied
+                // extension at the save door, for a key nobody wrote.
+                if (singular !== 'object_extension') rewritten.name = copyName(type, name);
+                // ⭐ A COPIED EXTENSION FOLLOWS THE COPIED OBJECT. `extend` names
+                // the object the extension merges into; when that object is one
+                // this copy renames, the copy's extension extends the copy's
+                // object, never the source's. It is read off the SOURCE body and
+                // mapped through `renameMap` whole, so a prefixed name the
+                // free-text pass above already renamed is not renamed twice,
+                // and a bare one (`ticket` → `acme_ticket`), which that pass
+                // never reaches, follows too. An object the copy does not hold
+                // (a platform object, another package's) is not in the map and
+                // keeps its name. The row's name is this same target
+                // (`copyName` above reads the same map).
+                const extend = (item as { extend?: unknown } | null | undefined)?.extend;
+                if (singular === 'object_extension' && typeof extend === 'string') {
+                    const target = renameMap.get(extend);
+                    if (target !== undefined) rewritten.extend = target;
+                }
                 if (singular === 'permission' && rewritten.fields
                     && typeof rewritten.fields === 'object' && !Array.isArray(rewritten.fields)) {
                     const result = rewriteFieldRuleKeys(rewritten.fields);

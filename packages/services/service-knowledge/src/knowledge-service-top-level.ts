@@ -22,7 +22,13 @@ import type {
   IQueueService,
 } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import type { KnowledgeDocument, KnowledgeHit, KnowledgeSource, ObjectKnowledgeSource } from '@objectstack/spec/ai';
+import type {
+  KnowledgeDocument,
+  KnowledgeHit,
+  KnowledgeRetrievalMode,
+  KnowledgeSource,
+  ObjectKnowledgeSource,
+} from '@objectstack/spec/ai';
 import { collectCredentialWriteResponseFields, collectInternalWriteResponseFields } from '@objectstack/core';
 import { type TenancyPosture, postureEnforcesWall } from '@objectstack/spec/security';
 import { resolveInjectedSystemColumns } from '@objectstack/spec/data';
@@ -353,6 +359,11 @@ export interface SearchTarget {
   scope?: AdapterScopeTerm[];
   /** Each hit is checked against its live record before it is served ({@link KnowledgeService.dropUnverifiedHits}). */
   verifyHits?: true;
+  /**
+   * The effective retrieval mode the adapter is told (`knowledge-retrieval-mode.ts`):
+   * absent where the adapter reports no modes and the source declares none.
+   */
+  retrieval?: { mode: KnowledgeRetrievalMode };
 }
 
 /** An ADR-0112 coded refusal's code, status and message, or `undefined` for any other thrown value. */

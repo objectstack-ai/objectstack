@@ -14,6 +14,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  LazyIcon,
   cn,
 } from '@object-ui/components';
 import { ArrowLeft, ArrowRight, ChevronDown, EyeOff, RotateCcw } from 'lucide-react';
@@ -48,6 +49,11 @@ export interface RecordTab {
    * Absent: a fixed tab (概览, 附件, 审批, 动态, an open body table).
    */
   arrange?: { before: boolean; after: boolean };
+  /**
+   * A Lucide icon name drawn before the label — a field tab's, its first
+   * group's `icon` (objectstack#37802). Absent: no icon, as on every other tab.
+   */
+  icon?: string;
 }
 
 /** What a related tab's menu asks of the reader's arrangement (objectstack#35783). */
@@ -100,11 +106,24 @@ const hasCount = (tab: RecordTab): tab is RecordTab & { count: number } =>
 export const isEmptyRecordTab = (tab: RecordTab): boolean => tab.count === 0;
 
 /**
+ * A tab's icon (objectstack#37802): a Lucide name draws the real icon, as a
+ * field group's section header does (`DetailSection`'s `SectionIcon`); any
+ * other text (an emoji from hand-authored metadata) is drawn as text.
+ */
+const TabIcon: React.FC<{ name: string }> = ({ name }) => (
+  <span className="inline-flex shrink-0" aria-hidden data-record-tab-icon={name}>
+    {/^[a-z0-9][a-z0-9-]*$/i.test(name) ? <LazyIcon name={name} className="h-4 w-4 shrink-0" /> : name}
+  </span>
+);
+
+/**
  * A tab's face, shared by the row's button, the dropdown's items and the
- * measuring copy: the label, then the count chip (above 0) or the dot.
+ * measuring copy: the icon (a field tab's), the label, then the count chip
+ * (above 0) or the dot.
  */
 const TabFace: React.FC<{ tab: RecordTab; muted?: boolean; menu?: boolean }> = ({ tab, muted, menu }) => (
   <>
+    {tab.icon && <TabIcon name={tab.icon} />}
     <span className={cn(isEmptyRecordTab(tab) && 'opacity-70')} data-record-tab-label="">
       {tab.label}
     </span>
@@ -159,7 +178,7 @@ export const RecordTabRow: React.FC<RecordTabRowProps> = ({
 
   // What the tabs draw, as a value: re-measure when a label or a count moves.
   const facesKey = JSON.stringify([
-    tabs.map((tab) => [tab.id, tab.label, tab.count ?? null, tab.dot === true]),
+    tabs.map((tab) => [tab.id, tab.label, tab.count ?? null, tab.dot === true, tab.icon ?? null]),
     hiddenTabs.length,
     activeId,
     !!onArrange,

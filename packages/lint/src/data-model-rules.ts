@@ -23,7 +23,9 @@ import {
   REFERENCE_VALUE_TYPES,
   isAggregateCompatibleWithFieldType,
   isApiOperationAllowed,
+  FIELD_GROUP_SYSTEM_FIELDS,
   fieldGroupsPlaceRelationship,
+  readFieldGroupMembership,
   isGroupPlaceableRelationship,
   masterDetailRequiredOmitted,
   referenceCarrierOf,
@@ -1452,6 +1454,40 @@ export function lintDataModel(objects: any[]): LintIssue[] {
         fix:
           "Set `nameField` (ADR-0079), never `titleFormat` (`os explain title-format-retired`); a composite title " +
           "to import/sort/search by is a text field with an `expression` (a text formula is display-only).",
+      });
+    }
+
+    // objectstack#37802 — `fieldTabs` (ADR-0085's Note of 2026-11-27) moves
+    // field groups out of the record page's overview into tabs of their own.
+    // The overview always exists (the body tables, the approval band and the
+    // meta line stay there), so a declaration that moves out every field
+    // leaves it a tab with no field: legal, and almost never meant.
+    const fieldTabGroups = new Set<string>();
+    for (const tab of Array.isArray(obj.fieldTabs) ? obj.fieldTabs : []) {
+      for (const group of Array.isArray(tab?.groups) ? tab.groups : []) {
+        if (typeof group === 'string') fieldTabGroups.add(group);
+      }
+    }
+    // Membership is read the way the page reads it — a group's own `fields`
+    // list first, then a field's `group` (`readFieldGroupMembership`) — and
+    // only a field the overview would draw counts: not hidden, and, when
+    // ungrouped, not one of the system fields the layout never lists.
+    const membership = fieldTabGroups.size > 0 ? readFieldGroupMembership(obj) : undefined;
+    const drawn = fields.filter(({ name, def }) =>
+      def?.hidden !== true && (membership?.groupOf.has(name) || !FIELD_GROUP_SYSTEM_FIELDS.has(name)));
+    if (
+      membership !== undefined
+      && drawn.length > 0
+      && drawn.every(({ name }) => fieldTabGroups.has(membership.groupOf.get(name) ?? ''))
+    ) {
+      issues.push({
+        severity: 'warning',
+        rule: 'object/field-tabs-empty-overview',
+        message:
+          `Object "${obj.name}" moves every field into its \`fieldTabs\` — the record page's overview, still its ` +
+          'first tab, draws no field',
+        path: `${objPath}.fieldTabs`,
+        fix: 'Leave at least one field group out of `fieldTabs` (the overview draws the groups no tab names and the ungrouped fields).',
       });
     }
 

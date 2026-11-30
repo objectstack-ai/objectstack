@@ -22,6 +22,7 @@ import {
 } from './knowledge-source-registry.js';
 import type { KnowledgeAdmissionDeps } from './knowledge-source-admission.js';
 import type { SearchScopeEntry } from './knowledge-search-scope.js';
+import type { KnowledgeRetrievalReading } from './knowledge-retrieval-mode.js';
 import type {
   KnowledgeBuildFence,
   KnowledgeBuildProgress,
@@ -283,6 +284,28 @@ export class KnowledgeService implements IKnowledgeService {
    */
   reportUnmountedAdapters(): string[] {
     return KnowledgeSourcesFacet.reportUnmountedAdapters.call(knowledgeServiceHost.of(this));
+  }
+
+  /**
+   * Say once, at `error`, which registered sources declare a retrieval mode
+   * (`source.retrieval.mode`) their mounted adapter does not run — the boot's
+   * reading, taken beside {@link reportUnmountedAdapters} (#38692 phase 1a,
+   * refusal point 3). Every search of such a source lists it in `refused`;
+   * it is still indexed. Answers the sources named.
+   */
+  reportUnsupportedRetrieval(): string[] {
+    return KnowledgeSourcesFacet.reportUnsupportedRetrieval.call(knowledgeServiceHost.of(this));
+  }
+
+  /**
+   * `source`'s retrieval mode as the operator reads it: the mode it declares,
+   * the one its searches run and where that came from, the modes its adapter
+   * runs, and whether its searches are refused (`knowledge-retrieval-mode.ts`).
+   * `undefined` while its adapter is not placed or not mounted. For a status
+   * answer, never for a search's answer.
+   */
+  describeRetrieval(source: KnowledgeSource): KnowledgeRetrievalReading | undefined {
+    return KnowledgeSourcesFacet.describeRetrieval.call(knowledgeServiceHost.of(this), source);
   }
 
   listAdapters(): string[] {
