@@ -682,7 +682,11 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
     const fallback = typeof raw === 'string' && raw ? raw : tab.groups[0] ?? tab.id;
     return preferenceObject && tab.groups[0] ? sectionLabel(preferenceObject, tab.groups[0], fallback) : fallback;
   };
-  const otherTabs: RecordTab[] = fieldTabs.map((tab) => ({ id: tab.id, label: fieldTabTitle(tab) }));
+  const otherTabs: RecordTab[] = fieldTabs.map((tab) => ({
+    id: tab.id,
+    label: fieldTabTitle(tab),
+    ...(tab.icon ? { icon: tab.icon } : {}),
+  }));
   otherTabs.push(...resolved.order.map(arrangedTab));
   if (bodyTableNode) otherTabs.push({ id: enlargedRelated!, label: relatedNodeTitle(bodyTableNode) });
   if (attachmentsNode) otherTabs.push({ id: RECORD_TAB_ATTACHMENTS, label: attachmentsTitle, count: attachmentCount });

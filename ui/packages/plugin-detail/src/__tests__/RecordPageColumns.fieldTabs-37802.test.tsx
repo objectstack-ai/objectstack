@@ -24,6 +24,7 @@
  *   object the page reads, draws no tab;
  * - each field tab counts its own empty fields in its own row;
  * - a one-group tab draws no second heading under its title;
+ * - a tab carries its first group's icon before its title (none without one);
  * - inline edit is the page's one session: a draft made on a field tab's field
  *   survives switching to the overview and back, and is what Save writes; a
  *   server refusal naming a field in a tab not open is still listed by the
@@ -152,6 +153,19 @@ describe('RecordPageColumns — the object\'s field tabs (objectstack#37802)', (
     expect(text).not.toContain('Owner');
     // The tab's title is its first group's label.
     expect(screen.getByRole('tab', { name: /Original/ }).getAttribute('data-record-tab')).toBe('fields:content');
+  });
+
+  it("the tab draws its first group's icon before its title; a group with no icon draws none", () => {
+    const iconed = { ...policy, fieldGroups: policy.fieldGroups.map((g) => (g.key === 'content' ? { ...g, icon: 'file-text' } : g)) };
+    const { container } = draw({ ...iconed, fieldTabs: [{ key: 'content', groups: ['content'] }, { key: 'original', groups: ['import'] }] });
+    const contentTab = container.querySelector('[data-record-tab="fields:content"]')!;
+    const icon = contentTab.querySelector('[data-record-tab-icon]');
+    expect(icon?.getAttribute('data-record-tab-icon')).toBe('file-text');
+    // The icon comes before the title on the tab's face.
+    expect(icon!.compareDocumentPosition(contentTab.querySelector('[data-record-tab-label]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // CONTROL: `import` declares no icon, and no other tab draws one.
+    expect(container.querySelector('[data-record-tab="fields:original"] [data-record-tab-icon]')).toBeNull();
+    expect(screen.getAllByRole('tab').filter((tab) => tab.querySelector('[data-record-tab-icon]'))).toHaveLength(1);
   });
 
   it("the reader's arrangement offers no move or hide on a field tab; a related tab carries it", () => {
