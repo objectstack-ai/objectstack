@@ -763,6 +763,14 @@ export function findHierarchyScopeCapabilityGaps(args: {
  */
 export type RuntimePendingDeclarations = RuntimeStackContext & {
     objectExtensions?: readonly unknown[];
+    /**
+     * [#38649] The batch's `app` drafts, collected only for a batch carrying a
+     * `translation` draft. Not a context collection either: they join the
+     * served apps a TRANSLATION write is judged against (`servedApps`), so a
+     * package publishing an app beside the translation of its navigation is
+     * judged against the app it publishes.
+     */
+    apps?: readonly unknown[];
 };
 
 /**
@@ -804,6 +812,10 @@ export const CLOSURE_CONTEXT_KEY_BY_TYPE = {
     // `objects` ({@link foldPendingObjectExtensions}), never a context
     // collection of their own (see {@link RuntimePendingDeclarations}).
     object_extension: 'objectExtensions',
+    // [#38649] A batch's app drafts, joined into the served apps a translation
+    // write of the same batch is judged against, never a context collection
+    // (see {@link RuntimePendingDeclarations}).
+    app: 'apps',
 } as const satisfies Readonly<Record<string, keyof RuntimePendingDeclarations>>;
 
 /**
@@ -1515,6 +1527,16 @@ export function evaluateRuntimeAuthoringGate(args: {
      * another flow is not judged.
      */
     deploymentFlowNames?: readonly string[];
+    /**
+     * [#38649] On a `translation` write: the apps the host serves, navigation
+     * contributions folded in, as the impure caller read them. The batch's own
+     * app drafts (`pending.apps`) are folded in by name before the rules run,
+     * and the result is handed to the shared rules as `servedApps`, where the
+     * translation rule judges `apps.APP` and `apps.APP.navigation.ID` against
+     * it, at `warning`. Ignored on every other write type. Absent (a host whose
+     * registry cannot list), the `apps` family is not judged.
+     */
+    servedApps?: readonly unknown[];
 }): RuntimeAuthoringVerdict {
     const toIssue = issueOf(args.userTextLocales ?? []);
     // [#26188] The one finding a draft hears: a hierarchy scope this runtime
@@ -1596,6 +1618,11 @@ export function evaluateRuntimeAuthoringGate(args: {
             : {}),
         ...(args.type === 'flow' && args.deploymentFlowNames !== undefined
             ? { deploymentFlowNames: withPendingFlowNames(args.deploymentFlowNames, args.pending?.flows) }
+            : {}),
+        // [#38649] The served apps a translation write's `apps` keys resolve
+        // against, with the batch's app drafts replacing their live selves.
+        ...(args.type === 'translation' && args.servedApps !== undefined
+            ? { servedApps: mergePendingDeclarations(args.servedApps, args.pending?.apps) }
             : {}),
     });
 

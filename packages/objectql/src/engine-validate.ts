@@ -70,6 +70,7 @@ import {
 } from './engine.js';
 import type { ObjectQL, WriteWallRowVerdict } from './engine.js';
 import { ObjectQLStatics } from './engine.js';
+import { attachRuleMessageRendering } from './engine-rule-message-rendering.js';
 
 /**
  * The `ObjectQL` members the functions below read — every one of them, and no
@@ -369,6 +370,8 @@ export async function validate(
   const mediaValueShapeStrict = await this.mediaValueShapeStrictFor(schemaForValidation);
   const valueShapeStrict = await this.valueShapeStrictFor(schemaForValidation);
   const messages = this.validationMessageContext(object, options?.context);
+  // [#37909] What a rule message's holes may show, as the write computes it.
+  await attachRuleMessageRendering(messages, this.facade, this.logger, object, schemaForValidation, options?.context);
   const currentUser = this.buildEvalUser(options?.context);
   const skipStateMachine = shouldSkipStateMachine(options?.context);
 
