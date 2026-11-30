@@ -25,7 +25,7 @@ metadata:
    `node_modules/@objectstack/spec/src/system/translation.zod.ts`
    ([references/_index.md](./references/_index.md)). Never recall a key.
 2. **Which language is which.** `defaultLocale` is what a user who has not chosen gets;
-   `sourceLocale` (optional, defaults to it) is the language inline labels are written in,
+   `sourceLocale` (defaults to it) is the language inline labels are written in,
    read by `os lint`, `os i18n check`, `os i18n extract` and label serving;
    `supportedLocales` are BCP-47 codes (`ja-JP`); `fallbackLocale` serves a missing
    translation. An app authored in English for Chinese users declares
@@ -48,7 +48,6 @@ const zhCN: TranslationData = {
   objects: {
     task: {
       label: '任务',
-      pluralLabel: '任务',
       fields: { status: { label: '状态', options: { in_progress: '进行中' } } },
       _actions: { todo_complete: { label: '完成' } },
     },
@@ -71,8 +70,8 @@ bundles; delete it and the shipped value returns.
 
 ## Key map
 
-`{path}`, `{column_path}` and `{list}` are the declared string as ONE key, dots included
-(`'error.message'`, `'event.related_to'`), its value a plain string.
+`{path}`, `{column_path}` and `{list}` are the declared string as one key, dots included
+(`'event.related_to'`), its value a plain string.
 
 ```text
 objects.{object}: label, pluralLabel, description
@@ -110,7 +109,8 @@ messages: flat dotted ids ('common.save'); dashboards, metadataForms, settingsCo
   Untranslated, the authored text shows, never the child's plural label.
 - `_views.{view}.title` is a form's own heading. `_sections` `fields` is that form's
   override: `helpText` there, `help` under `fields.{field}`.
-- `columns` is a sibling of `fields`: a `format: 'table'` field's `path`, then a column's.
+- `columns` is a sibling of `fields`: a `format: 'table'` field's `path`, then a column's
+  (`resultDialog: { columns: { rows: { email: '邮箱', 'error.message': '原因' } } }`).
   `preflight` holds `fields` and `columns` only, no `title`.
 - `_relatedLists.{list}` is on the parent, for a `relatedLists` entry that authors a `label`;
   one without has no key and shows the child field's `relatedListTitle`, else its plural label.
@@ -132,7 +132,7 @@ messages: flat dotted ids ('common.save'); dashboards, metadataForms, settingsCo
    MessageFormat: pick the plural form in code before `t()`.
 3. **`os i18n extract --locales=ja-JP --out=./src/translations` writes `objects` /
    `globalActions` only** (`--objects-only` defaults on) while `os i18n check` asks for
-   every group: pass `--no-objects-only`, and author `messages` by hand.
+   every group: pass `--no-objects-only` and author `messages` by hand.
 4. **Coverage is not freshness.** A renamed label leaves `os i18n check` at 100% while a
    committed `*.generated.ts` goes stale; `os i18n extract … --out=… --check` writes nothing
    and names each stale file.
@@ -142,7 +142,7 @@ messages: flat dotted ids ('common.save'); dashboards, metadataForms, settingsCo
    With `enSource = { objects: enObjects }`:
    `defineTranslationBundle({ en: enSource, 'zh-CN': withSourceFallback({ objects: zhCNObjects }, enSource, undefined, zhCNGeneratedSourceHashes) })`.
    A plugin that owns its objects loads its bundle from its own `kernel:ready` hook,
-   `i18n.loadTranslations(locale, data)` (deep-merge), not on the stack.
+   `i18n.loadTranslations(locale, data)`, not on the stack.
 6. **Text the server writes is in the organization's language, never the caller's**: a
    `ctx.text` sentence (`texts`) and a flow field marked `{ dialect: 'template', source }`
    (`records`) use the Localization setting if set, else `i18n.defaultLocale`.
@@ -154,7 +154,7 @@ messages: flat dotted ids ('common.save'); dashboards, metadataForms, settingsCo
 
 | Need | Open |
 |:-|:-|
-| A key or shape not above | `translation.zod.ts`: `.describe()` text, refusal guidance |
+| A key or shape not above | `translation.zod.ts`: `.describe()` text, refusals |
 | `II18nService`; no adapter ships its optional `getFieldLabels`, `getCoverage`, `suggestTranslations` | `@objectstack/spec/contracts` |
-| Locale resolution, routes, coverage shapes | https://objectstack.ai/docs/protocol/kernel/i18n-standard |
+| Locale resolution and fallback | https://objectstack.ai/docs/protocol/kernel/i18n-standard |
 | What a key names; boot | **objectstack-data** (objects, fields, hooks), **objectstack-ui** (views, apps, actions), **objectstack-automation** (flows); **objectstack-platform** |
