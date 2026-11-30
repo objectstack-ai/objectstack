@@ -757,10 +757,13 @@ function holdPlan(
  * it differently is {@link holdRowsServedApart}'s.
  *
  * The cause is the App author's (`app_author`): no administrator's exit that
- * leaves every address's answer as it is was measured. A row read at two
- * addresses is read at one once one package of the App ships the form, and
- * then takes what that address gives it. No new cause, plan kind or "not counted" kind comes with
- * it.
+ * leaves every address's answer as it is was measured. One exit was measured,
+ * for one row read at two addresses of one App with no other row at the
+ * slot: once the App ships the form from one of those packages only, the row
+ * is read at that address alone and takes what that address gives it. Every
+ * other slot's action names no exit. A row one of whose plans already holds
+ * elsewhere is named by that hold, not a second time. No new cause, plan kind
+ * or "not counted" kind comes with it.
  */
 function holdContestedPairSlots(
     name: string,
@@ -801,9 +804,13 @@ function holdContestedPairSlots(
                 + (others.length > 0 ? ` The same slot is claimed for ${others.map(rowWords).join(' and ')}.` : '')
                 + ' A pair holds one row of a type and name, and a row declares one base (ADR-0146 D2), so no destination can be given.';
             const app = customizationBasePackageId(pair) ?? undefined;
-            const action = storedFormHoldAction('app_author', { contested: at.length > 1 ? 'two_addresses' : 'slot', ...(app !== undefined ? { app } : {}) });
+            // The two-address exit was measured for one row alone at the slot (step 8 of #38661); with another
+            // row claiming it too, the slot's sentence, which names no exit.
+            const action = storedFormHoldAction('app_author', { contested: at.length > 1 && others.length === 0 ? 'two_addresses' : 'slot', ...(app !== undefined ? { app } : {}) });
             for (const index of served) holdPlan(plans, index, refusal, action);
-            holds.push({ row, cause: 'app_author', refusal, action });
+            // A row one of whose plans already holds elsewhere (the pair door) is named by that hold, not a second time.
+            const namedElsewhere = plans.some(({ plan, rows }, index) => !served.includes(index) && plan.outcome === 'hold' && rows[0]?.place === place);
+            if (!namedElsewhere) holds.push({ row, cause: 'app_author', refusal, action });
         }
     }
 }
@@ -868,7 +875,7 @@ function holdRowsServedApart(
         if (waitsOn !== undefined) {
             // Another plan of the row already holds: this one waits on that hold, its cause and its action.
             const holding = plans[waitsOn]!.plan as StoredFormAddressPlan & { outcome: 'hold' };
-            const waiting = `${refusal} It holds at ${addressWords(holding.address)}, so it is planned at none of them until that hold is cleared.`;
+            const waiting = `${refusal} It holds at ${addressWords(holding.address)}, so it is planned at none of them until that hold is cleared: ${holding.refusal}`;
             for (const index of held) holdPlan(plans, index, waiting, holding.action, holding.cause);
             continue;
         }

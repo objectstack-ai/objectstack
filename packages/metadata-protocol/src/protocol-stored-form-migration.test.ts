@@ -631,6 +631,31 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
         }
     });
 
+    it('a row two packages serve, at a slot the pair\'s own row claims too: the action names no exit, and each row is named once', () => {
+        const ships = { [NAME]: [shippedBy(MODULE), shippedBy(SECOND)] };
+        const census = planStoredForms(input([viewFormRow(SUITE_PAIR, { enabled: true }), viewFormRow(SUITE, { enabled: false })], { ...over(), ships }));
+        expect(census.forms.map((f) => f.outcome)).toEqual(['hold', 'hold', 'hold']);
+        expect(census.precheck.holds.map((h) => h.row.packageId).sort()).toEqual([SUITE, SUITE_PAIR].sort());
+        for (const hold of census.precheck.holds) {
+            expect(hold.action).toContain('no exit from it was measured');
+            expect(hold.action).not.toContain('ships the form from one of these packages only');
+        }
+    });
+
+    it('a row that holds at one package\'s pair door and claims a contested slot at another is named once, by the door\'s hold', () => {
+        const ships = { [NAME]: [shippedBy(MODULE), shippedBy(SECOND)] };
+        const census = planStoredForms(input([viewFormRow(SUITE_PAIR, { enabled: true }), viewFormRow(SUITE, { enabled: false })], {
+            ...over((base) => (base === SECOND ? { ok: false, cause: 'administrator', refusal: 'refused' } : { ok: true, pair: SUITE_PAIR, basedOn: '2.0.0' })),
+            ships,
+        }));
+        expect(census.forms.map((f) => [f.address, f.outcome, 'cause' in f ? f.cause : undefined]).sort()).toEqual([
+            [{ kind: 'base', packageId: MODULE }, 'hold', 'app_author'],
+            [{ kind: 'base', packageId: SECOND }, 'hold', 'administrator'],
+            [{ kind: 'package', packageId: SUITE_PAIR }, 'hold', 'app_author'],
+        ].sort());
+        expect(census.precheck.holds.map((h) => [h.row.packageId, h.cause]).sort()).toEqual([[SUITE, 'administrator'], [SUITE_PAIR, 'app_author']].sort());
+    });
+
     it('control: the pair\'s own row alone at the pair\'s address is planned there, and nothing holds', () => {
         const census = planStoredForms(input([viewFormRow(SUITE_PAIR, { enabled: true })], over()));
         expect(census.forms.map((f) => [f.address, f.outcome, destinationOf(f)])).toEqual([
@@ -870,6 +895,8 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
                 expect(atOther!.cause).toBe(refused.cause);
                 expect([atBase!.cause, atBase!.action]).toEqual([atOther!.cause, atOther!.action]);
                 expect(atBase!.refusal).toContain(`It holds at '${OTHER}'`);
+                // The cause the action names is in the refusal of the plan it waits on, which the waiting plan repeats.
+                expect(atBase!.refusal).toContain(atOther!.refusal);
                 expect(census.precheck.counts.move).toBe(0);
                 expect(census.precheck.holds).toEqual([expect.objectContaining({ base: OTHER, cause: refused.cause })]);
             }
