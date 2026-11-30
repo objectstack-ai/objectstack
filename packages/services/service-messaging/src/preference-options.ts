@@ -55,6 +55,7 @@
 export const PLATFORM_NOTIFICATION_TOPICS: readonly string[] = [
     'approval.comment',
     'approval.escalated',
+    'approval.flow_not_continued',
     'approval.ooo_skipped',
     'approval.ooo_substituted',
     'approval.reassigned',
