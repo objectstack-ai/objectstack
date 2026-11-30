@@ -25,7 +25,8 @@ view / page / dashboard / report metadata.
 - `views-apps-actions-pages.json` — `defineView` containers, `App.create`
   navigation, `defineAction` surfaces, record / interface pages, package
   docs, the New and Edit form built from the object (field groups,
-  `showOnCreate`, line items), a named form's section `columns`, a view added
+  `showOnCreate`, line items), a `form` item an action opens and its section
+  `columns`, a public `form` item on an address another form holds, a view added
   beside the list (and the empty board over a field added with it), a write
   button whose body writes, the view kind the request names, an AI-exposed
   delete gated by `ai.requiresConfirmation`, not `confirmText`.

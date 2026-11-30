@@ -1354,7 +1354,11 @@ export const CEILINGS = new Map([
   // 2262 -> 2228: the Action Types table drops its `ask_ai` row and the footnote under it
   // drops the same name, the type having left `ActionType` (ADR-0160 D7). 9075 bytes (9048
   // priced) -> 8937 (8910 priced) -> 2228 tokens; the row follows the measurement down.
-  ['skills/objectstack-ui/SKILL.md', 2228], // -34 to the measurement (was 2262)
+  // 2228 -> 2227 (#37105, ADR-0159 card 4, the skill): Trap 1, the routing table's form row
+  // and the Action Types `form` row name the `form` item (`forms:`, `defineForm`,
+  // `*.form.ts`) where they named a form view. 8937 bytes (8910 priced) -> 8933 (8906
+  // priced) -> 2227 tokens; net shrink, so the row follows the measurement down.
+  ['skills/objectstack-ui/SKILL.md', 2227], // -1 to the measurement (was 2228)
   // 8333 -> 6193: RE-LOCK at the landed count after the #19715 split (decision
   // batch #213 item 1, maintainer 「1 2 4 同意」): the worked R1, the report
   // template and the v17-canonical shapes block moved VERBATIM into
@@ -2114,7 +2118,17 @@ export const CEILINGS = new Map([
   // line into `skills/objectstack-ui`; it authorises its own measured delta and no more.
   // 17790 -> 18039 bytes (+249) -> 4510 tokens, ceiling +62, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-ui/rules/list-views.md) / 4) == ceil(18039 / 4)
-  ['skills/objectstack-ui/rules/list-views.md', 4510],
+  // 4510 -> 4509 (#37105, ADR-0159 card 4, the skill): `## Form Views` becomes `## Forms` and
+  // teaches the `form` item: one checked `defineForm` example, the top-level body, the two
+  // refusals an author meets, the `forms` translation family, and one sentence on a form
+  // found inside a view. The container example loses its form member. PAID BY DELETION in
+  // this file: `## Field Conditional Rules in Forms` folds into one clause of the Forms
+  // paragraph, the third copy of the container scaffold (the `userActions: { search: false }`
+  // example) becomes its one key inline, and Master-Detail item 1 drops the sentence
+  // SKILL.md Trap 2 states word for word. 18039 -> 18036 bytes -> 4509 tokens; net shrink,
+  // so the row follows the measurement down.
+  //   ceil($(wc -c < skills/objectstack-ui/rules/list-views.md) / 4) == ceil(18036 / 4)
+  ['skills/objectstack-ui/rules/list-views.md', 4509], // -1 to the measurement (was 4510)
   // 2273 -> 2196 (#27059): LOWERED. The Surface bullet points at `rules/record-page.md`,
   // says create / edit is a modal or the `editMode: 'page'` route, and the Overlay-width
   // bullet moved there whole (the `size` bucket, the deprecated pixel keys); the ceiling
@@ -2134,7 +2148,11 @@ export const CEILINGS = new Map([
   // absorbed, ceiling +380, pinned AT the measurement. Authority as the `rules/actions.md`
   // row above.
   //   ceil($(wc -c < skills/objectstack-ui/rules/navigation.md) / 4) == ceil(10255 / 4)
-  ['skills/objectstack-ui/rules/navigation.md', 2559], // -5 to the measurement (was 2564)
+  // 2559 -> 2556 (#37105): Record Presentation says `form` item where it said form view,
+  // and links `list-views.md#forms`, the heading that card renames. 10235 -> 10222 bytes
+  // -> 2556 tokens; the row follows the measurement down.
+  //   ceil($(wc -c < skills/objectstack-ui/rules/navigation.md) / 4) == ceil(10222 / 4)
+  ['skills/objectstack-ui/rules/navigation.md', 2556], // -3 to the measurement (was 2559)
   // 5501 -> 5692 (#19715, card item 4): a 5-line table of contents at the top,
   // anchors to the file's existing headings, nothing else changed. +191 tokens,
   // zero headroom to absorb any of it, ceiling +191. Maintainer ruling
