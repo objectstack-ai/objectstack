@@ -1317,6 +1317,63 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
           expect(notified('approval.flow_not_continued')).toEqual([['org_admin']]);
         });
 
+        it('[S11] a reading that cannot be kept does not read on: past the bound the approval is placed at once', async () => {
+          await start('two_step', 'crm_invoice', 'i_s11_unkept');
+          await decide('i_s11_unkept', 'approve', 'approver');
+          await withoutDoor(() => decide('i_s11_unkept', 'approve', 'approver2'));
+          const [, last] = await requestsOn('i_s11_unkept');
+          // The tree of two map steps, whose first reading keeps 199 item runs.
+          tree(String(last.record_run_id), [fan('fan_a', ids('run_a')), fan('fan_b', ids('run_b'))],
+            (id) => (/^run_[ab]_\d+$/.test(id) ? ended(id, `line_of_${id}`) : undefined));
+          await age('i_s11_unkept');
+          // The store refuses the kept reading, on every try: the next
+          // judgement would start from nothing again, and so would every one after it.
+          const update = ql.update.bind(ql);
+          (ql as any).update = async (o: string, data: any, options?: any) => {
+            if (o === 'sys_approval_request' && String(data?.node_config_json ?? '').includes('__runsRead')) throw new Error('the store refused the write');
+            return update(o, data, options);
+          };
+          notices.length = 0;
+
+          expect((await svc.reconcileMarkedApprovals()).judged, 'what it read is not on the request, so it does not wait for a next reading').toEqual({ finished: 1 });
+          expect((await keptOn('i_s11_unkept'))?.ended ?? [], 'nothing was kept').toEqual([]);
+          expect(await field('crm_invoice', 'i_s11_unkept')).toBe('approved');
+          expect(await marks('i_s11_unkept')).toEqual([false, false]);
+          expect(notified('approval.flow_not_continued')).toEqual([['org_admin']]);
+        });
+
+        it('[S11] the child a parked run waits on is read before the runs beside it: in a tree too large to read, a child that is in progress still says so', async () => {
+          await start('two_step', 'crm_invoice', 'i_s11_live');
+          await decide('i_s11_live', 'approve', 'approver');
+          await withoutDoor(() => decide('i_s11_live', 'approve', 'approver2'));
+          const [, last] = await requestsOn('i_s11_live');
+          const rootId = String(last.record_run_id);
+          // The run that carries the record is parked between two steps on a
+          // child run, after a `map` of 200 items that each called a
+          // `subflow`; the child it waits on is parked between two steps in
+          // its own right (matched by its node id, as a run of an unknown
+          // flow is). No step names that child, so the walk learns of it
+          // from the pause alone.
+          const delegating = itemsThatDelegate('i_s11_live');
+          tree(rootId, [fan('fan', ids('run_item'))], (id) => (id === 'run_waited_on'
+            ? { id, flowName: 'fan_child', status: 'paused', startedAt: at, trigger: { object: 'crm_invoice', recordId: 'i_s11_live' }, steps: [] }
+            : delegating(id)), { status: 'paused', completedAt: undefined });
+          const parkedAt = automation.suspensionOf.bind(automation);
+          (automation as any).suspensionOf = async (id: string) => {
+            if (id === rootId) return { nodeId: 'first', flowName: 'two_step', correlation: 'subflow:run_waited_on' };
+            return id === 'run_waited_on' ? { nodeId: 'first', flowName: 'fan_child' } : parkedAt(id);
+          };
+          await age('i_s11_live');
+          notices.length = 0;
+
+          for (const pass of ['the first pass', 'the pass after it']) {
+            expect((await svc.reconcileMarkedApprovals()).judged, `${pass}, past the bound`).toEqual({ in_progress: 1 });
+            expect(await field('crm_invoice', 'i_s11_live'), pass).toBe('pending');
+            expect(await marks('i_s11_live'), pass).toEqual([false, true]);
+          }
+          expect(notified('approval.flow_not_continued')).toEqual([]);
+        });
+
         it('[S12] a run parked at a map whose items are records, on an item run that has ended: past the bound nothing will resume it, and the approval is over', async () => {
           await seedLines();
           await start('first_then_records', 'crm_ticket', 't_s12');
@@ -1360,6 +1417,23 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
           await decide('m_line_2', 'approve', 'approver');
           expect(await steps('t_s12_live')).toEqual([['first', 'approved'], ['second', 'pending']]);
           expect(kept((await requestsOn('t_s12_live')).at(-1))?.ended, 'an item run that ended is kept').toContain(item);
+        });
+
+        it('[S12] as a request opens, an item run of another record that has not ended is not kept as ended either', async () => {
+          await start('two_step', 'crm_invoice', 'i_s12_open');
+          const [first] = await requestsOn('i_s12_open');
+          // A double of the run store: before its second step the run went
+          // through a `map` whose one item is a record of its own, and that
+          // item run has not ended.
+          tree(String(first.record_run_id), [fan('each', ['run_of_a_line'])], (id) => (id === 'run_of_a_line'
+            ? { id, flowName: 'fan_child', status: 'paused', startedAt: at, trigger: { object: 'crm_memo', recordId: 'm_line_9' }, steps: [] }
+            : undefined));
+
+          // The second step opens, and its request keeps what the plugin can read; the door then reads again.
+          await decide('i_s12_open', 'approve', 'approver');
+          const [, second] = await requestsOn('i_s12_open');
+          expect(second.status).toBe('pending');
+          expect(kept(second)?.ended ?? [], 'neither the opening nor the door kept it').not.toContain('run_of_a_line');
         });
 
         it('[N20] the step last decided is placed in its own flow: a node of another flow of the set that carries its id does not answer for it', async () => {
