@@ -84,6 +84,18 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "Pin Overview",
         helpText: "Whether the wide desktop record page pins the overview (the record's own fields) to a left column beside the other tabs. Unset: it pins as before wherever the page is wide enough and has other tabs; an untouched switch writes nothing, so it reads off while the page still pins. Off once set: the desktop full page never pins, at any width, and the overview is its first tab, open by default, its fields laid out by width in up to three columns, also when the overview holds a related table. The side preview and a phone draw the same either way."
       },
+      fieldTabs: {
+        label: "Field Tabs",
+        helpText: "Field groups drawn as tabs of the standard record page, right after the overview, in this order, before the related lists. Each tab names the groups it draws, in order; the overview keeps the groups no tab names and the fields in no group. The tab takes its title and icon from its first group. The entry form, print pages and authored pages are unchanged. A group named twice, a group no Field Groups entry declares, and a related-list group are refused."
+      },
+      "fieldTabs.key": {
+        label: "鍵",
+        helpText: "Machine key in snake_case, unique among this object's field tabs; the tab's address on the record page (fields:key)."
+      },
+      "fieldTabs.groups": {
+        label: "分組",
+        helpText: "The field group keys this tab draws, in order (at least one). A group a related list fills stays in the overview and is refused here."
+      },
       searchableFields: {
         label: "可搜尋欄位",
         helpText: "$search 查詢比對的欄位名（ADR-0061）：記錄選擇器、清單快速搜尋和全域搜尋的預設範圍，檢視可以再收窄。未設定時，搜尋使用名稱/標題欄位加上短文字欄位。每一項都必須是本物件已儲存的欄位——未知的名稱或虛擬的 formula 欄位會在發布時被拒絕。"

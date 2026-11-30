@@ -16,6 +16,7 @@
 
 import {
   columnIdentity,
+  evalFieldPredicate,
   resolveFieldRuleState,
   toPredicateRecord,
   type FieldRulePredicate,
@@ -50,6 +51,24 @@ export function assemblePredicateRecord(
     if (row[key] !== undefined) out[key] = row[key];
   }
   return out;
+}
+
+/**
+ * Does a field GROUP's `visibleWhen` admit the group on this record? The one
+ * call `record:details` makes for a `{ group }` section (its
+ * `sectionPredicateVisible` docblock says why: the form's engine, the form's
+ * three inputs, fail-CLOSED), and the one the laid-out record page makes for
+ * a field tab's groups before it draws the tab (objectstack#37802).
+ */
+export function fieldGroupPredicateVisible(
+  visibleWhen: FieldRulePredicate,
+  record: Record<string, unknown>,
+  scope: Record<string, unknown>,
+  where: string,
+): boolean {
+  return evalFieldPredicate(visibleWhen, record, false, record, scope, {
+    context: `visibleWhen of ${where} — fail-closed, the group is hidden`,
+  });
 }
 
 /**

@@ -247,12 +247,15 @@ export {
   buildDefaultPageColumns,
   bodyTableIdsOf,
   RECORD_PAGE_TIMELINE_PANEL,
+  // objectstack#37802 — the field tab a cited field sits in.
+  fieldTabIdOfField,
 } from './synth/recordPageColumns';
 // objectstack#27069 — the one reading of a related-list entry.
 export { relatedListEntryNames } from './synth/relatedListEntry';
 export type {
   RecordPageTier,
   DefaultPageColumns,
+  RecordPageFieldTab,
 } from './synth/recordPageColumns';
 export { useRecordPageTier } from './useRecordPageTier';
 export type { UseRecordPageTierOptions } from './useRecordPageTier';

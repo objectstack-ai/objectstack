@@ -9,7 +9,9 @@
 import * as React from 'react';
 import { cn } from '@object-ui/components';
 import type { FieldContainerLike } from '@object-ui/core';
-import { SchemaRenderer, toRenderableSchema, useRecordContext, useRecordPagePreferences } from '@object-ui/react';
+import { SchemaRenderer, toRenderableSchema, usePredicateScope, useRecordContext, useRecordPagePreferences, useSafeFieldLabel } from '@object-ui/react';
+import { pickLocalized, useObjectTranslation } from '@object-ui/i18n';
+import type { FieldRulePredicate } from '@object-ui/core';
 import {
   RECORD_PAGE_DETAILS_MIN_WIDTH,
   RECORD_PAGE_DETAILS_WIDTH,
@@ -20,11 +22,14 @@ import {
   recordPagePinsDetails,
   relatedListIdsIn,
   type DefaultPageColumns,
+  type RecordPageFieldTab,
   type RecordPageTier,
 } from './synth/recordPageColumns';
+import { deriveFieldGroupDetailEntries } from './synth/buildDefaultPageSchema';
+import { fieldGroupPredicateVisible, lazyPredicateRecord } from './fieldPredicateVisibility';
 import { useDetailTranslation } from './useDetailTranslation';
 import { RecordBodyTablesContext, RelatedEnlargeContext, RelatedListEnlargedContext } from './relatedListCompact';
-import { ApprovalBandOnceScope, DefaultRecordPageContext, DetailsColumnCapContext } from './defaultRecordPage';
+import { ApprovalBandOnceScope, DefaultRecordPageContext, DetailsColumnCapContext, FieldTabTitledGroupContext } from './defaultRecordPage';
 import { RECORD_TAB_OVERVIEW, RecordTabRow, type RecordTab, type RecordTabArrangeEdit } from './RecordTabRow';
 import {
   RECORD_TAB_APPROVALS,
@@ -274,6 +279,68 @@ function drawNodes(nodes: any[]): React.ReactNode {
 function drawDetailsNodes(nodes: any[]): React.ReactNode {
   return <ApprovalBandOnceScope>{drawNodes(nodes)}</ApprovalBandOnceScope>;
 }
+
+/**
+ * The field groups of the object's field tabs (objectstack#37802) the record
+ * page draws: a tab is drawn when at least one of its groups is — declared on
+ * the object the page reads, holding a field (the shared derivation drops an
+ * empty group) and admitted by its `visibleWhen` on this record, judged by the
+ * call `record:details` makes for the same group (fail-closed). The verdict is
+ * lifted here, where the tab row is built, so a tab whose groups are all
+ * hidden or missing (a `.custom` package's `fieldGroups` replaced them) draws
+ * no tab at all. Without an object definition on the record context (nothing
+ * to judge against) every tab is kept, as its body is.
+ */
+function useDrawnFieldTabs(tabs: readonly RecordPageFieldTab[]): RecordPageFieldTab[] {
+  const ctx = useRecordContext();
+  const scope = usePredicateScope();
+  if (tabs.length === 0) return [];
+  const objSchema = (ctx as { objectSchema?: any } | null)?.objectSchema;
+  if (!objSchema) return [...tabs];
+  const entries = new Map<string, { visibleWhen?: unknown }>();
+  for (const entry of deriveFieldGroupDetailEntries(objSchema) ?? []) {
+    if (typeof entry.key === 'string') entries.set(entry.key, entry);
+  }
+  const record = lazyPredicateRecord((ctx as { data?: Record<string, unknown> } | null)?.data, objSchema?.fields);
+  const objectName = typeof ctx?.objectName === 'string' ? ctx.objectName : '';
+  const drawn = (group: string): boolean => {
+    const entry = entries.get(group);
+    if (!entry) return false;
+    if (entry.visibleWhen == null) return true;
+    return fieldGroupPredicateVisible(
+      entry.visibleWhen as FieldRulePredicate,
+      record(),
+      scope,
+      `group '${group}' of the field tab on object '${objectName}'`,
+    );
+  };
+  return tabs.filter((tab) => tab.groups.some(drawn));
+}
+
+/**
+ * A field tab's body (objectstack#37802): its `record:details` nodes as a
+ * field list of their own — its empty fields counted by its own 「显示 N 个空字段」
+ * row at its foot, shown or not by the reader's one per-object choice the
+ * overview's row reads too — and, for a tab of one group, that group drawn
+ * without the heading the tab's title already is.
+ */
+const FieldTabBody: React.FC<{ tab: RecordPageFieldTab; fieldList: Omit<RecordFieldList, 'emptyFields'> }> = ({
+  tab,
+  fieldList,
+}) => {
+  const [emptyFields] = React.useState(createEmptyFieldTally);
+  const list = React.useMemo<RecordFieldList>(() => ({ ...fieldList, emptyFields }), [fieldList, emptyFields]);
+  return (
+    <RecordFieldListContext.Provider value={list}>
+      <FieldTabTitledGroupContext.Provider value={tab.groups.length === 1 ? tab.groups[0] : null}>
+        <div className={COLUMN_STACK} data-record-field-tab={tab.id}>
+          {drawDetailsNodes(tab.children)}
+          <EmptyFieldsRow />
+        </div>
+      </FieldTabTitledGroupContext.Provider>
+    </RecordFieldListContext.Provider>
+  );
+};
 
 const LINE_BUTTON =
   'rounded-sm font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
@@ -604,7 +671,19 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
     enlargedRelated && !panelNodes.has(enlargedRelated)
       ? columns.details.find((n) => relatedNodeId(n) === enlargedRelated)
       : undefined;
-  const otherTabs: RecordTab[] = resolved.order.map(arrangedTab);
+  // objectstack#37802 — the object's field tabs, right after the overview, in
+  // declared order, before every related and built-in tab. Fixed: the reader's
+  // arrangement neither moves nor hides them (they carry no `arrange`).
+  const fieldTabs = useDrawnFieldTabs(columns.fieldTabs ?? []);
+  const { sectionLabel } = useSafeFieldLabel();
+  const { language } = useObjectTranslation();
+  const fieldTabTitle = (tab: RecordPageFieldTab): string => {
+    const raw = tab.label != null ? pickLocalized(tab.label as any, language) : undefined;
+    const fallback = typeof raw === 'string' && raw ? raw : tab.groups[0] ?? tab.id;
+    return preferenceObject && tab.groups[0] ? sectionLabel(preferenceObject, tab.groups[0], fallback) : fallback;
+  };
+  const otherTabs: RecordTab[] = fieldTabs.map((tab) => ({ id: tab.id, label: fieldTabTitle(tab) }));
+  otherTabs.push(...resolved.order.map(arrangedTab));
   if (bodyTableNode) otherTabs.push({ id: enlargedRelated!, label: relatedNodeTitle(bodyTableNode) });
   if (attachmentsNode) otherTabs.push({ id: RECORD_TAB_ATTACHMENTS, label: attachmentsTitle, count: attachmentCount });
   if (approvalsNode) otherTabs.push({ id: RECORD_TAB_APPROVALS, label: approvalsTitle, dot: approvalPending });
@@ -658,6 +737,13 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
         <RecordTimelineCountContext.Provider value={reportTimelineCount}>
           {drawNodes(columns.timeline)}
         </RecordTimelineCountContext.Provider>
+      </EnlargedFace>
+    );
+  } else if (openTab && fieldTabs.some((tab) => tab.id === openTab)) {
+    const tab = fieldTabs.find((t) => t.id === openTab)!;
+    face = (
+      <EnlargedFace id={tab.id} title={fieldTabTitle(tab)} onClose={closeFace}>
+        <FieldTabBody key={tab.id} tab={tab} fieldList={fieldList} />
       </EnlargedFace>
     );
   } else if (openTab === RECORD_TAB_ATTACHMENTS && attachmentsNode) {

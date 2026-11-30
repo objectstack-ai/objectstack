@@ -84,6 +84,18 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Pin Overview",
         helpText: "Whether the wide desktop record page pins the overview (the record's own fields) to a left column beside the other tabs. Unset: it pins as before wherever the page is wide enough and has other tabs; an untouched switch writes nothing, so it reads off while the page still pins. Off once set: the desktop full page never pins, at any width, and the overview is its first tab, open by default, its fields laid out by width in up to three columns, also when the overview holds a related table. The side preview and a phone draw the same either way."
       },
+      fieldTabs: {
+        label: "Field Tabs",
+        helpText: "Field groups drawn as tabs of the standard record page, right after the overview, in this order, before the related lists. Each tab names the groups it draws, in order; the overview keeps the groups no tab names and the fields in no group. The tab takes its title and icon from its first group. The entry form, print pages and authored pages are unchanged. A group named twice, a group no Field Groups entry declares, and a related-list group are refused."
+      },
+      "fieldTabs.key": {
+        label: "Ключ",
+        helpText: "Machine key in snake_case, unique among this object's field tabs; the tab's address on the record page (fields:key)."
+      },
+      "fieldTabs.groups": {
+        label: "Группы",
+        helpText: "The field group keys this tab draws, in order (at least one). A group a related list fills stays in the overview and is refused here."
+      },
       searchableFields: {
         label: "Поля поиска",
         helpText: "Имена полей, по которым ищет запрос $search (ADR-0061): значение по умолчанию для выбора записей, быстрого поиска в списке и глобального поиска; представление может его сузить. Если не задано, поиск использует поле названия/заголовка и короткие текстовые поля. Каждая запись должна указывать хранимое поле этого объекта — неизвестное имя или виртуальное поле формулы отклоняется при публикации."

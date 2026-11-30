@@ -85,6 +85,21 @@ export const objectForm = defineMetadataForm({
         // the tab list it lays out. A boolean row: an untouched switch writes
         // nothing, so an object keeps the derived pin until an author sets it.
         { field: 'pinOverview', type: 'boolean', colSpan: 1, helpText: 'Whether the wide desktop record page pins the overview (the record\'s own fields) to a left column beside the other tabs. Unset: it pins as before wherever the page is wide enough and has other tabs; an untouched switch writes nothing, so it reads off while the page still pins. Off once set: the desktop full page never pins, at any width, and the overview is its first tab, open by default, its fields laid out by width in up to three columns, also when the overview holds a related table. The side preview and a phone draw the same either way.' },
+        // ADR-0085 (Note of 2026-11-27, objectstack#37802) — the field tabs,
+        // the second key of that ruling, beside the layout switch: a repeater
+        // over the entry's two keys, as `fieldGroups` below. `groups` is a list
+        // of the object's own group keys, a `tags` row as a group's `fields`
+        // is; the parse refuses a key no group declares.
+        {
+          field: 'fieldTabs',
+          type: 'repeater',
+          colSpan: 2,
+          helpText: 'Field groups drawn as tabs of the standard record page, right after the overview, in this order, before the related lists. Each tab names the groups it draws, in order; the overview keeps the groups no tab names and the fields in no group. The tab takes its title and icon from its first group. The entry form, print pages and authored pages are unchanged. A group named twice, a group no Field Groups entry declares, and a related-list group are refused.',
+          fields: [
+            { field: 'key', label: 'Key', type: 'text', required: true, helpText: 'Machine key in snake_case, unique among this object\'s field tabs; the tab\'s address on the record page (fields:key).' },
+            { field: 'groups', label: 'Groups', type: 'tags', required: true, helpText: 'The field group keys this tab draws, in order (at least one). A group a related list fills stays in the overview and is refused here.' },
+          ],
+        },
         { field: 'searchableFields', widget: 'string-tags', colSpan: 2, helpText: 'Field names the $search query matches (ADR-0061): the default for the record picker, list quick-search and global search; a view may narrow it. Unset, search uses the name/title field plus short-text fields. Each entry must name a stored field of this object — an unknown name or a virtual formula field is refused at publish.' },
         // #19332 (flight G2a of ruling record 5861442317) — the object's field
         // groups, the ADR-0085 layout role beside `nameField` / `highlightFields`.

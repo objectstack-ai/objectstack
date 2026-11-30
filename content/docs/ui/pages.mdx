@@ -318,6 +318,40 @@ export const Policy = ObjectSchema.create({
 });
 ```
 
+An object can also move some of its field groups out of the details into tabs of their own with
+`fieldTabs`. Each entry names a tab `key` and the `groups` it draws, in order; the tabs sit right
+after **Details**, in the order they are declared, before the related lists, and on a pinned page
+the first of them is the tab open beside the details. A tab takes its title and icon from its
+first group, and a group with one tab draws no second heading under the title. **Details** keeps
+the groups no tab names, the fields in no group, the related tables and the approval band.
+Each tab counts its own empty fields. A tab whose groups are all hidden (their `visibleWhen`) is
+not drawn, and a link to a cited section inside a tab opens that tab first. The reader cannot
+move or hide these tabs. Only the standard record page reads the key: the entry form, print pages
+and authored pages draw every group as before.
+
+```ts
+export const Policy = ObjectSchema.create({
+  name: 'policy',
+  label: 'Policy',
+  fieldGroups: [
+    { key: 'basic', label: 'Basic' },
+    { key: 'content', label: 'Content' },
+    { key: 'import', label: 'Original' },
+  ],
+  fieldTabs: [{ key: 'content', groups: ['content', 'import'] }],
+  fields: {
+    title: Field.text({ label: 'Title', group: 'basic' }),
+    body: Field.markdown({ label: 'Body', group: 'content' }),
+    source_file: Field.text({ label: 'Source file', group: 'import' }),
+  },
+});
+```
+
+The parse refuses a group the object does not declare, a group two tabs name, a group that holds
+a related list (body tables stay in **Details**), and a repeated `key`; an object extension cannot
+write the key. This is not the form-level `fieldTabs` of a form view, which lists field names.
+`os lint` warns when the tabs take every field out of **Details**.
+
 The related lists load in steps, and the details never wait for them. The page asks every
 list's count in one request set, sent beside the record read, and draws each list's tab
 before those counts land; a list counted at 0 reads no rows, and its tab is muted, with no

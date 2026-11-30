@@ -2042,6 +2042,105 @@ describe('ObjectSchema.pinOverview — the record page layout switch', () => {
   });
 });
 
+describe('ObjectSchema.fieldTabs — field groups drawn as record page tabs', () => {
+  const policy = (extra: Record<string, unknown>) => ({
+    name: 'policy',
+    fields: {
+      title: { type: 'text', group: 'basic' },
+      body: { type: 'textarea', group: 'content' },
+      source_file: { type: 'text', group: 'import' },
+    },
+    fieldGroups: [
+      { key: 'basic', label: 'Basic' },
+      { key: 'content', label: 'Content' },
+      { key: 'import', label: 'Original' },
+      { key: 'lines', label: 'Lines', relatedList: 'policy_line' },
+    ],
+    ...extra,
+  });
+  const issuesOf = (input: unknown) => {
+    const result = ObjectSchema.safeParse(input);
+    expect(result.success).toBe(false);
+    return result.success ? [] : result.error.issues;
+  };
+
+  it('parses absent, and a valid two-tab declaration end to end, keeping order', () => {
+    expect(ObjectSchema.parse(policy({})).fieldTabs).toBeUndefined();
+    const tabs = [
+      { key: 'content', groups: ['content', 'import'] },
+      { key: 'basics', groups: ['basic'] },
+    ];
+    expect(ObjectSchema.parse(policy({ fieldTabs: tabs })).fieldTabs).toEqual(tabs);
+    expect(ObjectSchema.create(policy({ fieldTabs: tabs }) as never).fieldTabs).toEqual(tabs);
+  });
+
+  it('refuses a group the object does not declare, at the groups entry', () => {
+    const issues = issuesOf(policy({ fieldTabs: [{ key: 'content', groups: ['content', 'terms'] }] }));
+    expect(issues).toHaveLength(1);
+    expect(issues[0].path).toEqual(['fieldTabs', 0, 'groups', 1]);
+    expect(issues[0].message).toContain("'terms'");
+    expect(issues[0].message).toContain('FormSchema.fieldTabs');
+  });
+
+  it('refuses every group on an object that declares no fieldGroups', () => {
+    const issues = issuesOf({ name: 'policy', fields: {}, fieldTabs: [{ key: 'content', groups: ['content'] }] });
+    expect(issues.map((i) => i.path)).toEqual([['fieldTabs', 0, 'groups', 0]]);
+  });
+
+  it('refuses a group two tabs name, naming the first tab', () => {
+    const issues = issuesOf(policy({
+      fieldTabs: [
+        { key: 'content', groups: ['content'] },
+        { key: 'more', groups: ['import', 'content'] },
+      ],
+    }));
+    expect(issues).toHaveLength(1);
+    expect(issues[0].path).toEqual(['fieldTabs', 1, 'groups', 1]);
+    expect(issues[0].message).toContain("'content' and 'more'");
+  });
+
+  it('refuses a group that places a related table', () => {
+    const issues = issuesOf(policy({ fieldTabs: [{ key: 'lines', groups: ['lines'] }] }));
+    expect(issues).toHaveLength(1);
+    expect(issues[0].path).toEqual(['fieldTabs', 0, 'groups', 0]);
+    expect(issues[0].message).toContain('policy_line');
+  });
+
+  it('refuses a repeated key', () => {
+    const issues = issuesOf(policy({
+      fieldTabs: [
+        { key: 'content', groups: ['content'] },
+        { key: 'content', groups: ['import'] },
+      ],
+    }));
+    expect(issues).toHaveLength(1);
+    expect(issues[0].path).toEqual(['fieldTabs', 1, 'key']);
+    expect(issues[0].message).toContain("'content' is already a field tab's key");
+  });
+
+  it('refuses an entry with no group, a non-snake_case key, and the form-level shape by name', () => {
+    expect(issuesOf(policy({ fieldTabs: [{ key: 'content', groups: [] }] }))[0].path).toEqual(['fieldTabs', 0, 'groups']);
+    expect(issuesOf(policy({ fieldTabs: [{ key: 'Content', groups: ['content'] }] }))[0].path).toEqual(['fieldTabs', 0, 'key']);
+    const formShape = issuesOf(policy({ fieldTabs: [{ key: 'content', groups: ['content'], fields: ['body'] }] }));
+    const unknown = formShape.find((i) => i.code === 'unrecognized_keys');
+    expect(unknown).toBeDefined();
+    expect(unknown!.message).toContain('FormSchema.fieldTabs');
+    const labelled = issuesOf(policy({ fieldTabs: [{ key: 'content', groups: ['content'], label: 'Body' }] }));
+    expect(labelled.find((i) => i.code === 'unrecognized_keys')!.message).toContain('first group');
+  });
+
+  it('an object extension refuses it, naming the object key and the form-level one', () => {
+    const result = ObjectExtensionSchema.safeParse({ extend: 'crm_account', fieldTabs: [{ key: 'content', groups: ['content'] }] });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      const issue = result.error.issues.find((i) => i.code === 'unrecognized_keys');
+      expect(issue).toBeDefined();
+      expect(issue!.message).toContain('ObjectSchema.fieldTabs');
+      expect(issue!.message).toContain('FormSchema.fieldTabs');
+    }
+  });
+});
+
 describe('ObjectSchema.fieldGroups', () => {
   it('should accept an object without fieldGroups (fully optional)', () => {
     const result = ObjectSchema.safeParse({

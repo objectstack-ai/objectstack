@@ -1653,9 +1653,59 @@ export const ObjectFieldGroupSchema = lazySchema(() => strictObject({
   // group's slot name; the key never reaches the output.
 }).transform((group, ctx) => lowerRequiresFeature(group, ctx, 'visibleWhen')));
 
+/**
+ * [ADR-0085, Note of 2026-11-27] One `ObjectSchema.fieldTabs` entry: a tab of
+ * the standard record page holding some of this object's field groups.
+ *
+ * Deliberately not the form-level `FormSchema.fieldTabs` entry
+ * (`@object-ui/types`), which shares the key name and claims FIELD names:
+ * a record-page field tab claims GROUPS, so a field keeps its group on every
+ * surface and only where the group is drawn changes. Each shape's refusal
+ * names the other key. No `label` or `icon` (v1): the tab's title and icon
+ * are its first group's, whose `label` is already translated.
+ */
+export const ObjectFieldTabSchema = lazySchema(() => strictObject({
+  surface: 'this fieldTabs entry',
+  history:
+    'An unknown key here would be dropped silently: the tab would still draw, so the author would believe ' +
+    'the setting they wrote had been applied.',
+  aliases: {
+    name: 'key',
+    id: 'key',
+    fieldGroups: 'groups',
+  },
+  guidance: {
+    fields:
+      '`fields` is the form-level `FormSchema.fieldTabs` shape (`@object-ui/types`), which claims field names. ' +
+      'An object\'s `fieldTabs` entry (`ObjectSchema.fieldTabs`, the record page\'s field tabs) names field ' +
+      'GROUPS: write `groups: [<fieldGroups key>, …]`, and put the fields in those groups.',
+    label:
+      '`label` is not a fieldTabs entry key: a record-page field tab takes its title from its first group\'s ' +
+      '`label`. Order `groups` so the group whose label should title the tab comes first.',
+    icon:
+      '`icon` is not a fieldTabs entry key: a record-page field tab takes its icon from its first group\'s `icon`.',
+    visibleWhen:
+      '`visibleWhen` is not a fieldTabs entry key: a field tab is drawn when at least one of its groups is, so ' +
+      'gate the groups (`fieldGroups[].visibleWhen`).',
+  },
+}, {
+  key: z.string().regex(FIELD_GROUP_KEY_PATTERN, {
+    message: 'A fieldTabs key must be lowercase snake_case (e.g., "content", "terms")',
+  }).describe('The tab\'s key (snake_case). The record page addresses the tab as fields:<key>.').meta({ title: 'Key' }),
+  groups: z.array(z.string().regex(FIELD_GROUP_KEY_PATTERN, {
+    message: 'A fieldTabs groups entry is a fieldGroups key of this object, in snake_case (e.g., "content")',
+  })).min(1, {
+    message: 'A fieldTabs entry names at least one field group in `groups`',
+  }).describe('The field groups this tab holds: keys of this object\'s fieldGroups, in the order the tab draws them. The first one\'s label and icon title the tab.').meta({ title: 'Groups' }),
+}));
+
 export type ObjectFieldGroup = z.input<typeof ObjectFieldGroupSchema>;
 /** Post-parse shape of {@link ObjectFieldGroup} — defaults applied, transforms run (ADR-0122). */
 export type ObjectFieldGroupParsed = z.infer<typeof ObjectFieldGroupSchema>;
+/** One `ObjectSchema.fieldTabs` entry (objectstack#37802): a record-page field tab, `{ key, groups }`. */
+export type ObjectFieldTab = z.input<typeof ObjectFieldTabSchema>;
+/** Post-parse shape of {@link ObjectFieldTab} (ADR-0122). */
+export type ObjectFieldTabParsed = z.infer<typeof ObjectFieldTabSchema>;
 
 /**
  * Base Object Schema Definition
@@ -3583,6 +3633,95 @@ function refuseFieldsInRelatedListGroups(fieldGroups: unknown, fields: unknown, 
 }
 
 /**
+ * [ADR-0085, Note of 2026-11-27] Each `fieldTabs` entry names field groups this
+ * object declares, each group at most once across the tabs, and none that
+ * places a related table. One located issue per offending `groups` entry, at
+ * `['fieldTabs', i, 'groups', j]`:
+ *
+ * - a key `fieldGroups` does not declare (an object with no `fieldGroups`
+ *   declares none);
+ * - a group an earlier tab (or an earlier position of the same tab) already
+ *   names, naming where it was first named;
+ * - a group carrying `relatedList`: a body table stays in the overview in v1.
+ *
+ * Judged here, in the object's `superRefine`, for the reason
+ * {@link refuseFieldsInRelatedListGroups} gives: only the object holds both
+ * lists. A repeated tab `key` is refused here too, at the second entry's `key`
+ * (`['fieldTabs', i, 'key']`): one place judges the whole list, and a
+ * refinement on the array itself would be one more rule the published JSON
+ * Schema drops.
+ */
+function refuseDishonestFieldTabs(fieldTabs: unknown, fieldGroups: unknown, ctx: z.RefinementCtx): void {
+  if (!Array.isArray(fieldTabs)) return;
+  const declared = new Map<string, { relatedList?: unknown }>();
+  if (Array.isArray(fieldGroups)) {
+    for (const group of fieldGroups) {
+      if (group !== null && typeof group === 'object' && typeof (group as { key?: unknown }).key === 'string') {
+        const key = (group as { key: string }).key;
+        if (!declared.has(key)) declared.set(key, group as { relatedList?: unknown });
+      }
+    }
+  }
+  const namedBy = new Map<string, string>();
+  const tabKeys = new Set<string>();
+  fieldTabs.forEach((tab: unknown, index: number) => {
+    if (tab === null || typeof tab !== 'object') return;
+    const { key, groups } = tab as { key?: unknown; groups?: unknown };
+    if (typeof key === 'string') {
+      if (tabKeys.has(key)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['fieldTabs', index, 'key'],
+          message: `fieldTabs[].key must be unique within an object: '${key}' is already a field tab's key, and each record-page field tab has its own`,
+        });
+      }
+      tabKeys.add(key);
+    }
+    if (!Array.isArray(groups)) return;
+    const tabName = typeof key === 'string' ? `'${key}'` : `#${index + 1}`;
+    groups.forEach((group: unknown, at: number) => {
+      if (typeof group !== 'string') return;
+      const path = ['fieldTabs', index, 'groups', at];
+      const declaration = declared.get(group);
+      if (!declaration) {
+        ctx.addIssue({
+          code: 'custom',
+          path,
+          message:
+            `Field tab ${tabName} names the field group '${group}', which this object's \`fieldGroups\` does not declare. `
+            + 'A fieldTabs entry (`ObjectSchema.fieldTabs`) names keys of the object\'s own `fieldGroups`: declare the '
+            + 'group, or name a declared one. (A form\'s tabbed field layout lists field names; that is the form-level '
+            + '`FormSchema.fieldTabs`.)',
+        });
+        return;
+      }
+      const first = namedBy.get(group);
+      if (first !== undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          path,
+          message:
+            `The field group '${group}' is named by two field tabs, ${first} and ${tabName}. A group is drawn in one `
+            + 'place: remove it from one of the two `groups` lists.',
+        });
+        return;
+      }
+      namedBy.set(group, tabName);
+      if (typeof declaration.relatedList === 'string') {
+        ctx.addIssue({
+          code: 'custom',
+          path,
+          message:
+            `Field tab ${tabName} names the field group '${group}', which places the related list `
+            + `'${declaration.relatedList}' (its \`relatedList\`). A body table stays in the overview: name only `
+            + 'groups of fields in `fieldTabs`.',
+        });
+      }
+    });
+  });
+}
+
+/**
  * A field group's `fields` list and a field's own `group` are two spellings of
  * one membership (`ObjectFieldGroupSchema.fields`), so where both speak they
  * must agree. One located issue per disagreement:
@@ -4951,6 +5090,29 @@ const ObjectSchemaBase = strictObject(
    */
   pinOverview: z.boolean().optional().describe('Whether the desktop full standard record page pins the overview (the record\'s own fields) to a left column beside its other tabs. Absent or true: derived as before (a full page wide enough for both columns, with another tab and no related table among the fields, pins). false: the desktop full page never pins, at any width; the overview is its first tab, open by default, and its fields lay out by width in up to three columns, also when the overview holds a related table. Read by the desktop full standard record page alone: the side preview and a phone draw the same either way, and print pages and authored kind: full | html | react pages do not read it. Not accepted on an object extension.'),
   /**
+   * [ADR-0085, Note of 2026-11-27, a ruled exception] Field groups the
+   * standard record page draws as tabs of their own instead of in the
+   * overview. Each entry names one tab (`key`, the `fields:<key>` tab id in
+   * the page address) and the field groups it holds (`groups`, keys of this
+   * object's `fieldGroups`, drawn in that order).
+   *
+   * The tabs come right after the overview, in declared order, before every
+   * related-list and built-in tab; the reader cannot move or hide them. A tab
+   * takes its title and icon from its first group. The overview keeps every
+   * group no tab names, the ungrouped fields, the approval band and the
+   * record's meta line. On a pinned page (`pinOverview`) the first field tab
+   * is the tab open beside the overview.
+   *
+   * Refused at parse: a group this object does not declare, a group two tabs
+   * name, a group that places a related table (`relatedList`; body tables stay
+   * in the overview), and a repeated `key`. Absent: the page is unchanged.
+   * Read by the standard record page alone: the entry form, print pages and
+   * authored `kind: 'full' | 'html' | 'react'` pages lay out every group as
+   * before. Not an object-extension key, and not the form-level
+   * `FormSchema.fieldTabs` (`@object-ui/types`), which lists field names.
+   */
+  fieldTabs: z.array(ObjectFieldTabSchema).optional().describe('Field groups the standard record page draws as tabs of their own, right after the overview and before the related-list tabs, in this order. Each entry is { key, groups }: key names the tab (snake_case; its page address is fields:<key>), groups lists keys of this object\'s fieldGroups, drawn in that order and taken out of the overview. The tab\'s title and icon are its first group\'s. The reader cannot move or hide these tabs. Refused: a group the object does not declare, a group two tabs name, a group with relatedList (body tables stay in the overview), a repeated key. Absent: unchanged. The entry form, print pages and authored kind: full | html | react pages are not affected. Not accepted on an object extension. Not the form-level FormSchema.fieldTabs, which lists field names.'),
+  /**
    * [ADR-0085] Semantic role: the field that represents the record's LINEAR
    * lifecycle (an ordered pipeline / stage progression). A string names the
    * field; `false` declares the object's status-like field NON-linear (an
@@ -5439,6 +5601,9 @@ const ObjectSchemaBase = strictObject(
   // A group's `fields` list and a field's own `group` agree where both speak.
   // See the helper's docblock.
   refuseFieldGroupMembershipConflicts(object.fieldGroups, object.fields, ctx);
+  // [ADR-0085, Note of 2026-11-27] Each field tab names declared groups of
+  // fields, each once. See the helper's docblock.
+  refuseDishonestFieldTabs(object.fieldTabs, object.fieldGroups, ctx);
   // [ADR-0055 §1 · #23100 ruling B, as amended by #30905 ruling A] Exactly one
   // master `master_detail` under `controlled_by_parent` (the required one, or
   // the only one declared `required: false`) — the one master relation the
@@ -7120,6 +7285,12 @@ export const ObjectExtensionSchema = lazySchema(() => strictObject({
       '`pinOverview` cannot be contributed through an object extension: whether the record page pins ' +
       'the overview is declared on the object itself (`ObjectSchema.pinOverview`) by the package that ' +
       'defines it.',
+    // [ADR-0085, Note of 2026-11-27] The record page's field tabs are the
+    // object's own, like `pinOverview`: not in `CUSTOM_ARRANGEMENT_KEYS`.
+    fieldTabs:
+      '`fieldTabs` cannot be contributed through an object extension: which field groups the record page ' +
+      'draws as tabs is declared on the object itself (`ObjectSchema.fieldTabs`) by the package that ' +
+      'defines it. (A form\'s tabbed field layout is a different key, the form-level `FormSchema.fieldTabs`.)',
     membershipKeys:
       '`membershipKeys` cannot be contributed through an object extension: a membership key is ' +
       'declared by the package that owns the roster object whose rows define it. Declare the key on ' +

@@ -147,6 +147,30 @@
       "producer": "ui/packages/app-shell/src/views/RecordDetailView.tsx#RecordDetailView (threads the served object's `pinOverview` into `RecordPageColumns` on the desktop full record page; not on a phone)",
       "note": "ADR-0085 Note of 2026-11-27: a ruled exception (an object key that only re-arranges the synthesized record page). Not an object-extension key and not in CUSTOM_ARRANGEMENT_KEYS."
     },
+    "fieldTabs": {
+      "status": "live",
+      "verifiedAt": "2026-11-30",
+      "evidenceScope": "in-repo",
+      "evidence": "ui/packages/plugin-detail/src/synth/buildDefaultPageSchema.ts#fieldTabPlacement (each entry's groups come out of the overview's sections, in its order; a group the object does not declare or another tab took is skipped, a tab left with none is not placed); ui/packages/plugin-detail/src/synth/buildDefaultPageSchema.ts#buildDefaultTabs (a `fields:<key>` tab per entry right after the overview, before every related and built-in tab, its title and icon its first group's); ui/packages/plugin-detail/src/RecordPageColumns.tsx#RecordPageColumns (the laid-out page draws each tab whose groups are drawn, with its own empty-field row; the reader's arrangement neither moves nor hides it); ui/packages/app-shell/src/views/RecordDetailView.tsx#RecordDetailView (a `?section=` cited inside a field tab opens that tab first); packages/lint/src/data-model-rules.ts#lintDataModel (`object/field-tabs-empty-overview` warns when every field is moved out)",
+      "producer": "ui/packages/app-shell/src/views/RecordDetailView.tsx#RecordDetailView (synthesizes the standard record page from the served object, its `fieldTabs` included)",
+      "note": "ADR-0085 Note of 2026-11-27: a ruled exception (an object key that only re-arranges the synthesized record page), the second key of that ruling beside pinOverview. Not an object-extension key and not in CUSTOM_ARRANGEMENT_KEYS. Not the form-level FormSchema.fieldTabs.",
+      "children": {
+        "key": {
+          "status": "live",
+          "verifiedAt": "2026-11-30",
+          "evidenceScope": "in-repo",
+          "evidence": "ui/packages/plugin-detail/src/synth/buildDefaultPageSchema.ts#buildDefaultTabs (the tab's value `fields:<key>`, the `?related=` address); ui/packages/plugin-detail/src/synth/recordPageColumns.ts#recordPageColumnOfTab (`fields:<key>` lays out as a field tab)",
+          "note": "The tab's address on the record page; unique within the object."
+        },
+        "groups": {
+          "status": "live",
+          "verifiedAt": "2026-11-30",
+          "evidenceScope": "in-repo",
+          "evidence": "ui/packages/plugin-detail/src/synth/buildDefaultPageSchema.ts#fieldTabPlacement (the named groups' sections, in this order, are the tab's body and leave the overview); packages/spec/src/data/object.zod.ts#refuseDishonestFieldTabs (an undeclared group, a group two tabs name and a related-list group are refused)",
+          "note": "Keys of the object's own fieldGroups."
+        }
+      }
+    },
     "stageField": {
       "status": "live",
       "proof": "packages/qa/dogfood/test/semantic-roles.dogfood.test.ts#semantic-roles-served",

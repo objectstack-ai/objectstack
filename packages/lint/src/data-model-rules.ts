@@ -1455,6 +1455,33 @@ export function lintDataModel(objects: any[]): LintIssue[] {
       });
     }
 
+    // objectstack#37802 — `fieldTabs` (ADR-0085's Note of 2026-11-27) moves
+    // field groups out of the record page's overview into tabs of their own.
+    // The overview always exists (the body tables, the approval band and the
+    // meta line stay there), so a declaration that moves out every field
+    // leaves it a tab with no field: legal, and almost never meant.
+    const fieldTabGroups = new Set<string>();
+    for (const tab of Array.isArray(obj.fieldTabs) ? obj.fieldTabs : []) {
+      for (const group of Array.isArray(tab?.groups) ? tab.groups : []) {
+        if (typeof group === 'string') fieldTabGroups.add(group);
+      }
+    }
+    if (
+      fieldTabGroups.size > 0
+      && fields.length > 0
+      && fields.every(({ def }) => typeof def?.group === 'string' && fieldTabGroups.has(def.group))
+    ) {
+      issues.push({
+        severity: 'warning',
+        rule: 'object/field-tabs-empty-overview',
+        message:
+          `Object "${obj.name}" moves every field into its \`fieldTabs\` — the record page's overview, still its ` +
+          'first tab, draws no field',
+        path: `${objPath}.fieldTabs`,
+        fix: 'Leave at least one field group out of `fieldTabs` (the overview draws the groups no tab names and the ungrouped fields).',
+      });
+    }
+
     for (const { name: fieldName, def } of fields) {
       if (!def || typeof def !== 'object') continue;
       const fieldPath = `${objPath}.fields.${fieldName}`;

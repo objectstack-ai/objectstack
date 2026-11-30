@@ -244,6 +244,8 @@
     "ObjectExternalBindingSchema": "data/ObjectExternalBinding",
     "ObjectFieldGroup": "data/ObjectFieldGroup",
     "ObjectFieldGroupSchema": "data/ObjectFieldGroup",
+    "ObjectFieldTab": "data/ObjectFieldTab",
+    "ObjectFieldTabSchema": "data/ObjectFieldTab",
     "ObjectOwnershipEnum": "data/ObjectOwnershipEnum",
     "ObjectRequiredPermissions": "data/ObjectRequiredPermissions",
     "ObjectRequiredPermissionsSchema": "data/ObjectRequiredPermissions",
