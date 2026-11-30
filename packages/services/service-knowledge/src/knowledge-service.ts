@@ -59,12 +59,12 @@ import type {
   SearchTarget,
   UnprovenEnd,
 } from './knowledge-service-top-level.js';
-import { KnowledgeSourcesFacet } from './knowledge-service-sources.js';
-import { KnowledgeIndexingFacet } from './knowledge-service-indexing.js';
-import { KnowledgeRecordSyncFacet } from './knowledge-service-record-sync.js';
-import { KnowledgeSearchFacet } from './knowledge-service-search.js';
-import { KnowledgeAdmissionFacet } from './knowledge-service-admission.js';
 import { knowledgeServiceHost } from './knowledge-service-host.js';
+import * as KnowledgeSourcesFacet from './knowledge-service-sources.js';
+import * as KnowledgeIndexingFacet from './knowledge-service-indexing.js';
+import * as KnowledgeRecordSyncFacet from './knowledge-service-record-sync.js';
+import * as KnowledgeSearchFacet from './knowledge-service-search.js';
+import * as KnowledgeAdmissionFacet from './knowledge-service-admission.js';
 
 // [#38660] Every top-level declaration this module held beside the class lives in
 // `knowledge-service-top-level.ts`; what it exported is still exported from here, under the same names.
