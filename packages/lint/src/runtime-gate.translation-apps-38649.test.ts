@@ -18,18 +18,34 @@
  * These pins go through the gate's own entry (`runRuntimeAuthoringRules`), the
  * function the metadata door calls, never a mirror of its snapshot.
  */
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import { runRuntimeAuthoringRules } from './runtime-gate.js';
 import { TRANSLATION_TARGET_UNKNOWN } from './validate-translation-references.js';
+
 // The control's corpus: `examples/app-showcase`'s real translations and the
-// metadata they translate, imported rather than reduced by hand.
-import * as ShowcaseObjects from '../../../examples/app-showcase/src/data/objects/index.js';
-import { ExternalCustomer, ExternalOrder } from '../../../examples/app-showcase/src/data/objects/external/index.js';
-import { allObjectExtensions } from '../../../examples/app-showcase/src/data/extensions/account.extension.js';
-import { allPermissionSets } from '../../../examples/app-showcase/src/security/permission-sets.js';
-import { ShowcaseApp } from '../../../examples/app-showcase/src/ui/apps/index.js';
-import { ShowcaseTranslationBundle } from '../../../examples/app-showcase/src/system/translations/index.js';
+// metadata they translate, loaded rather than reduced by hand (the
+// `validate-page-visualization-bindings.test.ts` spelling: read as runtime
+// data, so the example sources stay out of this package's test program).
+const HERE = dirname(fileURLToPath(import.meta.url));
+const SHOWCASE_OBJECTS = resolve(HERE, '../../../examples/app-showcase/src/data/objects/index.ts');
+const SHOWCASE_EXTERNAL_OBJECTS = resolve(HERE, '../../../examples/app-showcase/src/data/objects/external/index.ts');
+const SHOWCASE_EXTENSIONS = resolve(HERE, '../../../examples/app-showcase/src/data/extensions/account.extension.ts');
+const SHOWCASE_PERMISSION_SETS = resolve(HERE, '../../../examples/app-showcase/src/security/permission-sets.ts');
+const SHOWCASE_APPS = resolve(HERE, '../../../examples/app-showcase/src/ui/apps/index.ts');
+const SHOWCASE_TRANSLATIONS = resolve(HERE, '../../../examples/app-showcase/src/system/translations/index.ts');
+
+const loadShowcase = async (path: string): Promise<Record<string, any>> =>
+  (await import(pathToFileURL(path).href)) as Record<string, any>;
+
+const ShowcaseObjects = await loadShowcase(SHOWCASE_OBJECTS);
+const { ExternalCustomer, ExternalOrder } = await loadShowcase(SHOWCASE_EXTERNAL_OBJECTS);
+const { allObjectExtensions } = await loadShowcase(SHOWCASE_EXTENSIONS);
+const { allPermissionSets } = await loadShowcase(SHOWCASE_PERMISSION_SETS);
+const { ShowcaseApp } = await loadShowcase(SHOWCASE_APPS);
+const { ShowcaseTranslationBundle } = await loadShowcase(SHOWCASE_TRANSLATIONS);
 
 type AnyRec = Record<string, any>;
 
