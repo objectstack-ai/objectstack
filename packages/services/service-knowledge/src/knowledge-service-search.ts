@@ -38,6 +38,7 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { KnowledgeHit, KnowledgeSource, ObjectKnowledgeSource } from '@objectstack/spec/ai';
 import type { TenancyPosture } from '@objectstack/spec/security';
 import { refusal } from './knowledge-tools.js';
+import { RETRIEVAL_UNSUPPORTED_CODE, resolveRetrievalMode, retrievalRefusalText } from './knowledge-retrieval-mode.js';
 import {
   type AffinityCallerFacts,
   affinityFactNeeds,
@@ -777,6 +778,33 @@ export async function planSearches(
       out.push({ ...entry, binding: { refusal: codedRefusalOf(err) } });
       continue;
     }
+    // [#38692 phase 1a] The effective retrieval mode: the source's
+    // declaration, else the adapter's default. A declared mode the adapter
+    // does not run is refused like an adapter that cannot serve, never
+    // searched another way; the boot said so at `error`
+    // (`reportUnsupportedRetrieval`). The mode and where it came from are the
+    // operator's, at `debug`, never the caller's answer.
+    const retrieval = resolveRetrievalMode(entry.source, adapter);
+    if (retrieval.refused) {
+      out.push({
+        ...entry,
+        binding: {
+          refusal: {
+            code: RETRIEVAL_UNSUPPORTED_CODE,
+            status: 503,
+            message: `Knowledge source '${this.label(entry.source)}' is not searched: ` +
+              retrievalRefusalText(adapterId, retrieval.declared, adapter),
+          },
+        },
+      });
+      continue;
+    }
+    if (retrieval.mode !== undefined) {
+      this.options.logger?.debug?.(
+        `[knowledge] source '${this.label(entry.source)}' searched in '${retrieval.mode}' mode ` +
+          `(${retrieval.from === 'source' ? 'declared by the source' : `the default of adapter '${adapterId}'`}).`,
+      );
+    }
     const plan = await this.planIndex(entry.source, adapter, chunkTarget);
     if (proveIndex === true) {
       const unproven = await this.unprovenIndex(plan);
@@ -803,6 +831,7 @@ export async function planSearches(
       binding: { adapterId, adapter },
       fingerprint: plan.index.fingerprint,
       ...(proveIndex === true ? { verifyHits: true as const } : {}),
+      ...(retrieval.mode === undefined ? {} : { retrieval: { mode: retrieval.mode } }),
     });
   }
   return out;
@@ -908,7 +937,7 @@ export async function searchRound(
   refused: KnowledgeSearchRefusal[],
 ): Promise<Map<string, { hits: KnowledgeHit[]; answered: number }>> {
   const out = new Map<string, { hits: KnowledgeHit[]; answered: number }>();
-  for (const { source, organizationIds, fingerprint, scope, binding } of sources) {
+  for (const { source, organizationIds, fingerprint, scope, binding, retrieval } of sources) {
     // Refused like an adapter that cannot serve: the caller is told which
     // source was not searched and why; the boot said so at `error`
     // (`reportUnmountedAdapters`), so no line per search. The adapter was
@@ -927,6 +956,7 @@ export async function searchRound(
         ...(organizationIds === undefined ? {} : { organizationIds }),
         ...(fingerprint === undefined ? {} : { index: { fingerprint } }),
         ...(scope === undefined ? {} : { scope: scope.map((term) => ({ ...term, ids: [...term.ids] })) }),
+        ...(retrieval === undefined ? {} : { retrieval: { mode: retrieval.mode } }),
       });
       // A hit is served as the source it was searched for. One whose
       // `sourceId` names another source (an adapter answering from a store

@@ -181,6 +181,32 @@ that name (ADR-0161 K4):
   `VALIDATION_ERROR` (400), naming them. The adapter is placed where it is
   used, so a source registered before its store started finds it.
 
+**How a source is searched: `source.retrieval.mode`** (ADR-0161, the dated
+note on retrieval modes). `'vector'` ranks by meaning alone, `'keyword'` by
+the question's words alone (the embedder is never called), `'hybrid'` runs
+both and merges them; omitted (or `retrieval: {}`), the adapter's default
+(`capabilities.retrieval.default`, `'hybrid'` on `turso` and `pgvector`).
+That is the effective mode, handed to the adapter on every search and logged
+at `debug` with where it came from; it is not in what a search answers the
+caller, and an administrator reads it in the source's `index_status`. A
+source is never searched in a mode other than the one it declares, so a mode
+its adapter does not list (an adapter that reports none, such as `memory`,
+lists none) is refused at four points:
+
+1. its save (Studio, `/meta`, an MCP draft): `VALIDATION_ERROR` (400),
+   listing the modes the store runs;
+2. its registration, when its adapter is already registered: the same
+   refusal. A store registers in its own `start()`, after a source
+   registered at `init()`, so "not registered yet" is no verdict; a package
+   install meets no save, so the next two points hold it;
+3. once after boot, at `error`, naming the source and the modes;
+4. every search: the source is listed in `refused`, `SERVICE_UNAVAILABLE`
+   (503), as a source whose adapter is not mounted is.
+
+The mode is read by search alone: it enters neither the index fingerprint nor
+the recipe hash, so changing it rebuilds nothing, and a refused source still
+builds and syncs its index.
+
 **What mounts the service.** A stack that ships a `knowledge_source` — any
 item in its `knowledgeSources`, at the top level or in a package — is served
 the knowledge service and the deployment's store, exactly as
@@ -252,7 +278,8 @@ and the MCP draft door:
    serve for `search`, a system object without `enable.aiReadable`, or a field
    the author may not query refuses the save `403`, naming the object or the
    field; an `adapter` naming no mounted store refuses it `400`, naming the
-   source, the adapter and the mounted ones. The fields judged are the ones the source serves (`content`,
+   source, the adapter and the mounted ones, and so does a
+   `source.retrieval.mode` the store does not run, listing the ones it does. The fields judged are the ones the source serves (`content`,
    `metadataFields`, the title field) and the ones its `where` reads. A
    verdict that cannot be reached, or a knowledge service that is registered
    and cannot be resolved, refuses `503`; nothing is written.
@@ -1504,7 +1531,9 @@ followed (§4.1, §4.2) are the adapters to run in production.
 
 ### 7.1 Non-goals for Phase 1
 
-- Reranker hooks, hybrid retrieval toggles, MMR — adapter-private.
+- Reranker hooks, MMR — adapter-private. Which legs a search runs is not:
+  a source declares it (`source.retrieval.mode`, §3.1); how the legs are
+  weighted is not authorable yet.
 - Field-level masking inside a passage. A source serving a field the caller
   may not query is not searched for that caller at all (§5, source
   admission); a passage is never re-projected or redacted per caller.

@@ -65,6 +65,7 @@ import {
   unplacedSourceText,
 } from './knowledge-service-top-level.js';
 import type { KnowledgeService } from './knowledge-service.js';
+import { resolveRetrievalMode, retrievalRefusalText } from './knowledge-retrieval-mode.js';
 
 /**
  * The `KnowledgeService` members the bodies in this module read: every one
@@ -75,7 +76,9 @@ import type { KnowledgeService } from './knowledge-service.js';
  * body here assigns.
  */
 export interface KnowledgeAdmissionHost {
+  readonly adapters: KnowledgeService['adapters'];
   readonly admissionDeps: KnowledgeService['admissionDeps'];
+  readonly boundAdapterId: KnowledgeService['boundAdapterId'];
   readonly handed: KnowledgeService['handed'];
   readonly handedSources: KnowledgeService['handedSources'];
   readonly held: KnowledgeService['held'];
@@ -192,7 +195,14 @@ export function admissionDeps(
 export async function admitAuthoredSource(
   this: Pick<
     KnowledgeAdmissionHost,
-    'admissionDeps' | 'held' | 'listAdapters' | 'options' | 'reportGateFailure' | 'unmountedAdapterSaveText'
+    | 'adapters'
+    | 'admissionDeps'
+    | 'boundAdapterId'
+    | 'held'
+    | 'listAdapters'
+    | 'options'
+    | 'reportGateFailure'
+    | 'unmountedAdapterSaveText'
   >,
   item: unknown,
   ctx: ExecutionContext | undefined,
@@ -254,6 +264,22 @@ export async function admitAuthoredSource(
   // `start()`, so the adapters registered now are the deployment's.
   if (typeof authoredAdapter === 'string' && !registeredAdapters.includes(authoredAdapter)) {
     return refuse(400, 'VALIDATION_ERROR', `${named}: ${this.unmountedAdapterSaveText(authoredAdapter, registeredAdapters, wording.again)}`);
+  }
+  // [ADR-0161, the dated note on retrieval modes; refusal point 1] A source
+  // that declares a retrieval mode its store does not run is refused at its
+  // save, listing the modes the store runs. The store is the one it names,
+  // else the deployment's: both are registered by now (above). A mode
+  // outside the three is the parse's to refuse.
+  const declaredMode = (declared as { retrieval?: { mode?: unknown } }).retrieval?.mode;
+  if (declaredMode === 'vector' || declaredMode === 'keyword' || declaredMode === 'hybrid') {
+    const adapterId = this.boundAdapterId({ adapter: typeof authoredAdapter === 'string' ? authoredAdapter : undefined } as KnowledgeSource);
+    const adapter = adapterId === undefined ? undefined : this.adapters.get(adapterId);
+    if (adapterId !== undefined && adapter !== undefined) {
+      const resolved = resolveRetrievalMode({ source: { retrieval: { mode: declaredMode } } } as KnowledgeSource, adapter);
+      if (resolved.refused) {
+        return refuse(400, 'VALIDATION_ERROR', `${named}: ${retrievalRefusalText(adapterId, declaredMode, adapter)}`);
+      }
+    }
   }
   const engine = this.options.dataEngine;
   if (!engine) return unavailable('the knowledge service has no data engine');

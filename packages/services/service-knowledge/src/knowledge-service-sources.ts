@@ -8,7 +8,10 @@
  * `onSourcesChanged`, `sourcesChanged`, `unregisterSource`, `dropMetadataSource`,
  * `forget`, `listSources`, `describeSources`, `getSource`, `describeSource`,
  * `handed`, `handedSources`, `adapterLabel`, `faceOfKey`, `requireEntry`, moved
- * out of `knowledge-service.ts` whole.
+ * out of `knowledge-service.ts` whole. `reportUnsupportedRetrieval`, `describeRetrieval` and
+ * the registration refusal beside them were written here (#38692 phase 1a), the
+ * retrieval-mode counterparts of `reportUnmountedAdapters` and
+ * `refuseUnplacedSource`.
  *
  * A MOVE, not a redesign. Each function below is the body of the
  * `KnowledgeService` member of the same name as it stood, re-indented one
@@ -51,6 +54,13 @@ import {
   unplacedSourceError,
 } from './knowledge-service-top-level.js';
 import type { KnowledgeService } from './knowledge-service.js';
+import {
+  type KnowledgeRetrievalReading,
+  RETRIEVAL_UNSUPPORTED_CODE,
+  readRetrieval,
+  resolveRetrievalMode,
+  retrievalRefusalText,
+} from './knowledge-retrieval-mode.js';
 
 /**
  * The `KnowledgeService` members the bodies in this module read: every one
@@ -187,6 +197,65 @@ export function reportUnmountedAdapters(
   return named;
 }
 
+/**
+ * Refuse, at registration, a source that declares a retrieval mode its
+ * adapter does not run (#38692 phase 1a, refusal point 2) — only when that
+ * adapter already resolves: a store registers in its own `start()`, after a
+ * source registered at `init()`, so "not registered yet" is no verdict
+ * (AGENTS.md, startup registry reads). The boot's reading
+ * ({@link reportUnsupportedRetrieval}) and every search hold the rest.
+ */
+function refuseUnsupportedRetrieval(
+  this: Pick<KnowledgeSourcesHost, 'adapters' | 'boundAdapterId'>,
+  source: KnowledgeSource,
+  door: string,
+): void {
+  if (source.source?.retrieval?.mode === undefined) return;
+  const adapterId = this.boundAdapterId(source);
+  const adapter = adapterId === undefined ? undefined : this.adapters.get(adapterId);
+  if (adapterId === undefined || adapter === undefined) return;
+  const resolved = resolveRetrievalMode(source, adapter);
+  if (!resolved.refused) return;
+  throw codedError(
+    'VALIDATION_ERROR',
+    400,
+    `[knowledge] ${door} refused source '${source.name}': ${retrievalRefusalText(adapterId, resolved.declared, adapter)}`,
+  );
+}
+
+/** The body of {@link KnowledgeService.reportUnsupportedRetrieval}; the member's docblock there is its contract. */
+export function reportUnsupportedRetrieval(
+  this: Pick<KnowledgeSourcesHost, 'adapters' | 'boundAdapterId' | 'describeSources' | 'options'>,
+): string[] {
+  const named: string[] = [];
+  for (const { id, source } of this.describeSources()) {
+    if (source.source?.retrieval?.mode === undefined) continue;
+    // A source this boot cannot place, or whose adapter is not mounted, is
+    // named by `reportUnmountedAdapters`; its mode has no adapter to read.
+    const adapterId = this.boundAdapterId(source);
+    const adapter = adapterId === undefined ? undefined : this.adapters.get(adapterId);
+    if (adapterId === undefined || adapter === undefined) continue;
+    const resolved = resolveRetrievalMode(source, adapter);
+    if (!resolved.refused) continue;
+    this.options.logger?.error?.(
+      `[knowledge] source '${id}' is not searched: ${retrievalRefusalText(adapterId, resolved.declared, adapter)} ` +
+        `Every search of it answers ${RETRIEVAL_UNSUPPORTED_CODE} until then; it is still indexed.`,
+    );
+    named.push(id);
+  }
+  return named;
+}
+
+/** The body of {@link KnowledgeService.describeRetrieval}; the member's docblock there is its contract. */
+export function describeRetrieval(
+  this: Pick<KnowledgeSourcesHost, 'adapters' | 'boundAdapterId'>,
+  source: KnowledgeSource,
+): KnowledgeRetrievalReading | undefined {
+  const adapterId = this.boundAdapterId(source);
+  const adapter = adapterId === undefined ? undefined : this.adapters.get(adapterId);
+  return adapter === undefined ? undefined : readRetrieval(source, adapter);
+}
+
 /** The body of {@link KnowledgeService.listAdapters}; the member's docblock there is its contract. */
 export function listAdapters(this: Pick<KnowledgeSourcesHost, 'adapters'>): string[] {
   return [...this.adapters.keys()];
@@ -194,7 +263,10 @@ export function listAdapters(this: Pick<KnowledgeSourcesHost, 'adapters'>): stri
 
 /** The body of {@link KnowledgeService.registerSource}; the member's docblock there is its contract. */
 export function registerSource(
-  this: Pick<KnowledgeSourcesHost, 'adapterLabel' | 'options' | 'refuseUnplacedSource' | 'registry' | 'sourcesChanged'>,
+  this: Pick<
+    KnowledgeSourcesHost,
+    'adapterLabel' | 'adapters' | 'boundAdapterId' | 'options' | 'refuseUnplacedSource' | 'registry' | 'sourcesChanged'
+  >,
   source: KnowledgeSource,
 ): void {
   const parsed = parseKnowledgeSource(source);
@@ -206,6 +278,7 @@ export function registerSource(
     );
   }
   this.refuseUnplacedSource(parsed.source, 'registerSource');
+  refuseUnsupportedRetrieval.call(this, parsed.source, 'registerSource');
   const packageId = packageIdOfItem(parsed.source);
   if (packageId !== undefined) {
     throw codedError(
@@ -224,11 +297,15 @@ export function registerSource(
 
 /** The body of {@link KnowledgeService.registerMetadataSource}; the member's docblock there is its contract. */
 export function registerMetadataSource(
-  this: Pick<KnowledgeSourcesHost, 'adapterLabel' | 'options' | 'refuseUnplacedSource' | 'registry' | 'sourcesChanged'>,
+  this: Pick<
+    KnowledgeSourcesHost,
+    'adapterLabel' | 'adapters' | 'boundAdapterId' | 'options' | 'refuseUnplacedSource' | 'registry' | 'sourcesChanged'
+  >,
   source: KnowledgeSource,
   holder: KnowledgeSourceHolder = {},
 ): KnowledgeSourceEntry {
   this.refuseUnplacedSource(source, 'The knowledge_source loader');
+  refuseUnsupportedRetrieval.call(this, source, 'The knowledge_source loader');
   const { entry, replaced } = this.registry.register(source, 'metadata', holder);
   this.options.logger?.info?.(
     `[knowledge] source ${replaced ? 'reloaded' : 'registered'}: ${entry.face} (adapter=${this.adapterLabel(entry.authored)}` +

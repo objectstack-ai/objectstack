@@ -79,6 +79,10 @@
  * (`capabilities.retrieval`), and the same fixture is searched under each
  * mode it lists: `vector` leaves that passage out, `keyword` answers it
  * alone, and the default handed explicitly answers what no mode answers.
+ * Through a real `KnowledgeService`, every adapter is handed the mode a
+ * source declares, or its own default, or nothing when it reports no modes;
+ * a declared mode it does not list is refused at registration and at every
+ * search, and the source still indexes.
  */
 
 import { describe, expect, it, vi } from 'vitest';
@@ -90,7 +94,7 @@ import type {
   AdapterScopeTerm,
   AdapterSearchOptions,
 } from '@objectstack/spec/contracts';
-import type { KnowledgeDocument, KnowledgeSource, ObjectKnowledgeSource } from '@objectstack/spec/ai';
+import type { KnowledgeDocument, KnowledgeRetrievalMode, KnowledgeSource, ObjectKnowledgeSource } from '@objectstack/spec/ai';
 import { KNOWLEDGE_RETRIEVAL_MODES } from '@objectstack/spec/ai';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { TenancyPosture } from '@objectstack/spec/security';
@@ -706,6 +710,57 @@ export function runKnowledgeAdapterContract(opts: KnowledgeAdapterContractOption
         });
       });
     }
+
+    describe('the retrieval mode through KnowledgeService.search (#38692 phase 1a)', () => {
+      const ROWS: Row[] = [{ id: 'r1', body: 'alpine meadow harbour', status: 'published' }];
+      const withMode = (id: string, mode?: KnowledgeRetrievalMode): KnowledgeSource =>
+        objectSource(id, mode === undefined ? {} : { retrieval: { mode } });
+
+      it('no mode declared: the adapter is handed its own default, or nothing when it reports no modes', async () => {
+        const source = withMode('mode_default');
+        const h = await serviceOver(make, ROWS, source);
+        await h.svc.reindexSource(source.name);
+        await h.svc.search('alpine meadow', { topK: 1, executionContext: SYSTEM });
+        const report = h.adapter.capabilities?.retrieval;
+        expect(lastOf(h.searched)?.retrieval).toEqual(report === undefined ? undefined : { mode: report.default });
+      });
+
+      for (const mode of KNOWLEDGE_RETRIEVAL_MODES) {
+        it(`'${mode}' declared: handed to the adapter when it lists it, refused at registration and at every search when it does not`, async () => {
+          const source = withMode(`mode_${mode}`, mode);
+          const probe: IKnowledgeAdapter = await make();
+          const listed = probe.capabilities?.retrieval?.modes.includes(mode) === true;
+          if (listed) {
+            const h = await serviceOver(make, ROWS, source);
+            await h.svc.reindexSource(source.name);
+            await h.svc.search('alpine meadow', { topK: 1, executionContext: SYSTEM });
+            expect(lastOf(h.searched)?.retrieval).toEqual({ mode });
+            return;
+          }
+          // Its adapter already registered: registration refuses it.
+          const refused = await serviceOver(make, ROWS, source).then(
+            () => undefined,
+            (err: unknown) => err,
+          );
+          expect(refused).toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
+          // Registered before its store: it still indexes, and every search refuses it, never run another way.
+          const svc = new KnowledgeService({ dataEngine: rowsEngine(ROWS) });
+          svc.registerSource(source);
+          const adapter: IKnowledgeAdapter = await make();
+          const search = vi.spyOn(adapter, 'search');
+          svc.registerAdapter('under_test', adapter);
+          expect(await svc.reindexSource(source.name)).toMatchObject({ ok: true, indexed: 1 });
+          expect(svc.reportUnsupportedRetrieval()).toEqual([source.name]);
+          // The only source asked for is refused, so the search answers the refusal, naming it.
+          const alone = await svc.search('alpine meadow', { topK: 1, executionContext: SYSTEM }).catch((e: unknown) => e);
+          expect(alone).toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
+          expect((alone as { refused?: unknown }).refused).toEqual([
+            expect.objectContaining({ sourceId: source.name, code: 'SERVICE_UNAVAILABLE', status: 503 }),
+          ]);
+          expect(search).not.toHaveBeenCalled();
+        });
+      }
+    });
 
     describe('the organization filter through KnowledgeService.search', () => {
       for (const posture of ['isolated', 'group'] as const) {

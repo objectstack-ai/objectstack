@@ -47,6 +47,8 @@ import type {
 import type { KnowledgeService, KnowledgeSourceDescription } from './knowledge-service.js';
 import type { KnowledgeStoredBuild, KnowledgeSyncFailures } from './knowledge-sync-state.js';
 import { KNOWLEDGE_RECORD_SYNC_QUEUE } from './knowledge-record-sync-queue.js';
+import type { KnowledgeRetrievalReading } from './knowledge-retrieval-mode.js';
+import type { KnowledgeRetrievalMode } from '@objectstack/spec/ai';
 
 /** The `knowledge` settings action that starts a rebuild of one source. */
 export const KNOWLEDGE_REBUILD_ACTION = 'rebuild';
@@ -66,6 +68,9 @@ export type KnowledgeBuildActionsService = Pick<
   | 'syncStateOf'
   | 'hasDurableSyncState'
   | 'pendingRecordSyncs'
+  | 'describeRetrieval'
+  | 'listAdapters'
+  | 'getAdapter'
 >;
 
 /** One source in an `index_status` answer. */
@@ -88,6 +93,19 @@ export interface KnowledgeIndexStatusEntry {
   failures: KnowledgeSyncFailures | null;
   /** Why the sync state could not be read; absent when it was. */
   syncStateError?: string;
+  /**
+   * The source's retrieval mode (#38692 phase 1a): the mode its searches run
+   * and where it came from, the modes its adapter runs, and whether its
+   * searches are refused. Absent while its adapter is not placed or mounted.
+   */
+  retrieval?: KnowledgeRetrievalReading;
+}
+
+/** One mounted adapter in an `index_status` answer, and the retrieval modes it reports. */
+export interface KnowledgeIndexStatusAdapter {
+  id: string;
+  /** The modes it runs and its default; absent: it reports none (Studio shows "驱动未声明"). */
+  retrieval?: { modes: KnowledgeRetrievalMode[]; default: KnowledgeRetrievalMode };
 }
 
 /**
@@ -327,6 +345,7 @@ export function knowledgeIndexStatusActionHandler(service: KnowledgeBuildActions
     const sources: KnowledgeIndexStatusEntry[] = [];
     for (const source of targets) {
       const adapter = service.boundAdapterId(source.source);
+      const retrieval = service.describeRetrieval(source.source);
       sources.push({
         id: source.id,
         label: source.source.label,
@@ -334,8 +353,13 @@ export function knowledgeIndexStatusActionHandler(service: KnowledgeBuildActions
         ...(source.packageId === undefined ? {} : { packageId: source.packageId }),
         index: await service.readIndexState(source.id),
         ...(await readSyncState(service, source.id)),
+        ...(retrieval === undefined ? {} : { retrieval }),
       });
     }
+    const adapters: KnowledgeIndexStatusAdapter[] = service.listAdapters().map((id) => {
+      const report = service.getAdapter(id).capabilities?.retrieval;
+      return { id, ...(report === undefined ? {} : { retrieval: { modes: [...report.modes], default: report.default } }) };
+    });
     const queue = await readQueue(service);
     const due = sources.filter((s) => s.index.due).length;
     const running = sources.filter((s) => s.build?.status === 'running').length;
@@ -345,7 +369,7 @@ export function knowledgeIndexStatusActionHandler(service: KnowledgeBuildActions
       ok: true,
       severity: 'info',
       message: `${sources.length} source(s): ${due} need a build, ${running} building, ${failing} with failed syncs${pending}.`,
-      details: { sources, ...(queue === undefined ? {} : { queue }) },
+      details: { sources, adapters, ...(queue === undefined ? {} : { queue }) },
     };
   };
 }
