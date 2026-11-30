@@ -225,7 +225,11 @@ no `search_knowledge` definition is handed out; `search`, `rebuildSource` and
 `reindexSource` answer `503 SERVICE_UNAVAILABLE` naming the missing half; a
 removed source keeps its index, and no store is called. The boot logs one line,
 `info` when only a shipped source mounted the service and nothing was saved,
-`warn` otherwise, and never refuses to start. A change takes effect at the next
+`warn` otherwise, and never refuses to start. The settings `index_status`
+action answers each held source's index as `held`, without reading its store,
+and adds `enablement`: not enabled, the reason with its remedy, and how many
+sources are held. The `rebuild` action refuses the build with the same remedy,
+and `os knowledge rebuild` exits 1 with it. A change takes effect at the next
 restart. A host-mounted service is not read this way and serves from the start.
 
 #### How a source is loaded
