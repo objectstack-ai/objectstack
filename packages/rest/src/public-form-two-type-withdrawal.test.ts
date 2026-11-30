@@ -360,6 +360,8 @@ describe('[ADR-0159 D6] the form doors read both types: a withdrawal in either c
     const said = lines.filter((l) => l.includes(`${OBJECT}.broken`));
     expect(said).toHaveLength(1);
     expect(said[0]).toContain(SLUG);
+    // [ADR-0159 D7-c, card ⑤a item 3] …and names the read-only ceremony that lists the rows holding the major.
+    expect(said[0]).toContain('`os migrate stored-forms`');
     await closedOnBothDoors(b);
   });
 

@@ -109,6 +109,7 @@
     "content/docs/deployment/seed-tenancy-repair.mdx",
     "content/docs/deployment/self-hosting.mdx",
     "content/docs/deployment/single-project-mode.mdx",
+    "content/docs/deployment/stored-forms-upgrade.mdx",
     "content/docs/deployment/tenancy-modes.mdx",
     "content/docs/deployment/troubleshooting.mdx",
     "content/docs/deployment/validating-metadata.mdx",
