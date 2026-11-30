@@ -1533,14 +1533,19 @@ describe('KnowledgeService — search refills after the permission filter', () =
     expect(asked()).toEqual([['s1', 15], ['s2', 15], ['s1', 60]]);
   });
 
-  it('a refill the adapter fails keeps the source\'s round-one survivors', async () => {
+  it('a refill the adapter fails without a code refuses the source, as a coded refusal of the refill does', async () => {
     const { svc, adapter } = setup({ s1: rankedHits('s1', 100) }, ['rec_2']);
     const first = adapter.searchSpy.getMockImplementation()!;
     adapter.searchSpy.mockImplementationOnce(first).mockImplementationOnce(async () => {
       throw new Error('store unavailable');
     });
-    const out = await svc.search('q', { topK: 5, executionContext: MEMBER });
-    expect(out.map((h) => h.sourceRecordId)).toEqual(['rec_2']);
+    // The only source refused the refill: its round-one survivors are dropped
+    // and the search is refused whole, never answered with a partial read.
+    await expect(svc.search('q', { topK: 5, executionContext: MEMBER })).rejects.toMatchObject({
+      code: 'SERVICE_UNAVAILABLE',
+      status: 503,
+      refused: [expect.objectContaining({ sourceId: 's1', code: 'SERVICE_UNAVAILABLE', status: 503 })],
+    });
     expect(adapter.searchSpy).toHaveBeenCalledTimes(2);
   });
 

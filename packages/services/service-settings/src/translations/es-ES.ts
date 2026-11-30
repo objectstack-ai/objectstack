@@ -452,7 +452,9 @@ export const esES: PlatformTranslationData = {
         embedder: { title: 'Embedder',
           description:
             'Proveedor de texto → vector usado por las fuentes de conocimiento y RAG. ' +
-            'Independiente del proveedor de chat anterior.' },
+            'Independiente del proveedor de chat anterior. ' +
+            'Una vez guardado un proveedor y reiniciado el servidor, los campos de contenido que enumera cada fuente de ' +
+            'conocimiento se envían a este proveedor por cada fila que la fuente abarca, y el proveedor los factura.' },
       },
       keys: {
         provider: {

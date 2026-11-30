@@ -38,7 +38,7 @@
 // The trace, measured on `origin/main` — all four routes fold at the producer
 // ---------------------------------------------------------------------------
 // `applyObjectRegistryMutation` has exactly ONE caller
-// (`applyRegistryWriteThrough`), which has exactly NINE (the orphan
+// (`applyRegistryWriteThrough`), which has exactly TEN (the orphan
 // adoption's, `reassignOrphanedMetadata`, retired with its door, #38150):
 //
 //   1. `saveMetaItem`            passes `singularTypeForRepo`, and the method
@@ -79,6 +79,11 @@
 //   9. `undoLanded` (#38150) passes the same folded type: it writes back
 //                                through each loose row a refused move put
 //                                back with no transaction to cover it.
+//  10. `healStoredFormRows` (ADR-0159 D7) passes the literal `'form'` for
+//                                each copy the stored-form ceremony wrote,
+//                                and for a container it re-saved the type of
+//                                the stored row it read under the literal
+//                                `'view'`, so no stored spelling reaches it.
 //
 // Both fold maps resolve the plural — `PLURAL_TO_SINGULAR.objects === 'object'`
 // and `canonicalMetaUrlType('objects') === 'object'` — so no route can deliver
@@ -588,9 +593,9 @@ describe('[#8862] the `applyRegistryWriteThrough` caller set stays closed', () =
     const sources = [source, ...SPLIT_MODULES.map((file) => readFileSync(fileURLToPath(new URL(`./${file}`, import.meta.url)), 'utf8'))];
     const sitesOf = (pattern: RegExp) => sources.flatMap((text) => text.match(pattern) ?? []);
 
-    it('has exactly nine call sites, all traced in this file’s header', () => {
+    it('has exactly ten call sites, all traced in this file’s header', () => {
         const callSites = sitesOf(/\b(?:this|host)\.applyRegistryWriteThrough\(/g);
-        expect(callSites).toHaveLength(9);
+        expect(callSites).toHaveLength(10);
     });
 
     it('`applyObjectRegistryMutation` is reached only through the write-through', () => {

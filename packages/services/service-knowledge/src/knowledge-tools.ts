@@ -142,7 +142,12 @@ export interface SearchKnowledgeHit {
   title?: string;
   /** The passage that matched. */
   snippet: string;
-  /** Relevance, higher is better. */
+  /**
+   * The hit's order among the hits of its own source in the store's ranking: not a
+   * measure of relevance, and not comparable across sources (ADR-0161, the
+   * dated note of 2026-11-30 under K8). Under a one-leg mode it reflects rank
+   * alone, and the first hit scores 1.
+   */
   score: number;
   /** The record the passage was indexed from: read it with the record tools. */
   record?: { object: string; id: string };
@@ -170,14 +175,18 @@ export interface SearchKnowledgeHit {
 /**
  * A source that could not be searched for this call (ADR-0161 K7, rule 5):
  * its index needs a rebuild, or is being rebuilt, or its store refused for
- * another coded reason. Its passages are missing from `hits` — not absent
+ * another coded reason, or its adapter failed without a code (answered as
+ * `SERVICE_UNAVAILABLE`). Its passages are missing from `hits` — not absent
  * from the source.
  */
 export interface SearchKnowledgeRefusedSource {
   sourceId: string;
   /** The refusal's ADR-0112 code, e.g. `KNOWLEDGE_REBUILD_REQUIRED`. */
   code: string;
-  /** What the store said. */
+  /**
+   * What the store said; for an adapter that failed without a code, the
+   * platform's sentence naming the source, never the adapter's own text.
+   */
   message: string;
 }
 
@@ -222,7 +231,8 @@ const SEARCH_KNOWLEDGE_DESCRIPTION =
   'Search the knowledge sources this app indexes (policies, manuals, articles, records indexed for retrieval) by '
   + 'meaning, and answer with the most relevant passages, each naming its source and, for an indexed record, the '
   + 'record it came from. Use it before answering a question the app\'s own documents or knowledge base should '
-  + 'answer, and cite the passages you used. Send `query` as a short natural-language statement of what you are '
+  + 'answer, and cite the passages you used. A hit\'s `score` says only its order among the hits of its own '
+  + 'source, not how relevant it is. Send `query` as a short natural-language statement of what you are '
   + 'looking for. Omit `sourceIds` to search every source; every answer lists the sources this tool may search, '
   + 'and `sourceIds` takes their ids. `topK` caps the passages (default '
   + `${SEARCH_KNOWLEDGE_DEFAULT_TOP_K}, at most ${SEARCH_KNOWLEDGE_MAX_TOP_K}). Only passages the caller may read `

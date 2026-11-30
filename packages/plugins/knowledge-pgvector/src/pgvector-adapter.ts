@@ -136,6 +136,17 @@ const CONCURRENT_MODIFICATION = 'CONCURRENT_MODIFICATION';
 /** The `k` of reciprocal rank fusion: a passage at rank `r` of a leg adds `1 / (k + r)` to its score. */
 export const RRF_K = 60;
 
+/**
+ * The retrieval modes this adapter runs, and its default (ADR-0161, the dated
+ * note of 2026-11-30 under K8): all three, `hybrid` when a source declares none.
+ * A report, not configuration; the default does not move with what the
+ * database offers.
+ */
+export const RETRIEVAL = Object.freeze({
+  modes: Object.freeze(['vector', 'keyword', 'hybrid'] as const),
+  default: 'hybrid' as const,
+});
+
 /** The default of {@link PgvectorKnowledgeAdapterOptions.statementTimeoutMs}, in milliseconds. */
 export const DEFAULT_STATEMENT_TIMEOUT_MS = 10_000;
 
@@ -192,8 +203,17 @@ interface Readiness {
  * Two legs, merged by reciprocal rank fusion (`k` = {@link RRF_K}) before the
  * knowledge service re-checks each hit as the caller. Each leg ranks at most
  * `topK` passages; a passage's score is the sum of `1 / (k + rank)` over the
- * legs that rank it, divided by the score of a passage first in both, so it
- * lies in `(0, 1]`. Both legs run in one statement, so in one snapshot.
+ * legs that rank it, divided by the score of a passage first in every leg
+ * that runs, so it lies in `(0, 1]`. Both legs run in one statement, so in one
+ * snapshot.
+ *
+ * The search's retrieval mode (`AdapterSearchOptions.retrieval`, {@link
+ * RETRIEVAL}) names the legs that run: `hybrid` (the default) both, `vector`
+ * the vector leg alone, `keyword` the keyword leg alone — the leg left out is
+ * not written into the statement. Under one leg a passage's score is
+ * `61 / (60 + rank)`, so the first is 1. `keyword` does not embed the query:
+ * the keyword leg's passages of equal score are ranked by chunk id, and a
+ * query with no terms answers nothing.
  *
  * - The vector leg: an exact scan by cosine distance — no approximate index,
  *   so a 3072-wide model works (pgvector's HNSW index stops at 2000
@@ -292,7 +312,7 @@ interface Readiness {
  */
 export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
   readonly id: string;
-  readonly capabilities = { chunks: true } as const;
+  readonly capabilities = { chunks: true, retrieval: RETRIEVAL } as const;
   private readonly pool?: PgPoolLike;
   private readonly unavailable?: string;
   private readonly resolveEmbedder: () => IEmbedder | undefined;
@@ -617,16 +637,34 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
     const topK = Math.max(0, Math.floor(opts.topK));
     if (topK === 0) return [];
 
-    // The query is embedded before a connection is taken.
-    const [vector] = await embedder.embed([`${this.queryPrefix}${query}`]);
-    if (!Array.isArray(vector) || vector.length !== generation.dim) {
-      throw new Error(
-        `knowledge-pgvector: the embedder answered a ${Array.isArray(vector) ? vector.length : 'missing'}-wide query ` +
-          `vector, and this source's index holds ${generation.dim}-wide vectors.`,
+    // The legs the search's mode runs (ADR-0161, the dated note of 2026-11-30
+    // under K8); the service hands only a mode this adapter lists, and any
+    // other is refused, never run on a scale it was not built for.
+    const mode = opts.retrieval?.mode ?? RETRIEVAL.default;
+    if (!(RETRIEVAL.modes as readonly string[]).includes(mode)) {
+      throw Object.assign(
+        new Error(
+          `knowledge-pgvector does not run the retrieval mode '${String(mode)}': it runs ` +
+            `${RETRIEVAL.modes.map((m) => `'${m}'`).join(', ')}.`,
+        ),
+        { code: 'VALIDATION_ERROR', status: 400 },
       );
     }
-    const vectorLeg = !vector.every((x) => x === 0);
-    const terms = keywordTerms(query);
+    // The query is embedded before a connection is taken — never under
+    // `keyword`, which makes no query vector.
+    let vector: number[] = [];
+    if (mode !== 'keyword') {
+      const [embedded] = await embedder.embed([`${this.queryPrefix}${query}`]);
+      if (!Array.isArray(embedded) || embedded.length !== generation.dim) {
+        throw new Error(
+          `knowledge-pgvector: the embedder answered a ${Array.isArray(embedded) ? embedded.length : 'missing'}-wide query ` +
+            `vector, and this source's index holds ${generation.dim}-wide vectors.`,
+        );
+      }
+      vector = embedded;
+    }
+    const vectorLeg = mode !== 'keyword' && !vector.every((x) => x === 0);
+    const terms = mode === 'vector' ? [] : keywordTerms(query);
     if (!vectorLeg && terms.length === 0) return [];
     if (terms.length > 0) await this.ensureKeywordIndex(generation.dim);
 
@@ -768,7 +806,7 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
       const now = await this.generations(opts.source.name);
       if (now.active?.generation !== generation.generation) return undefined;
     }
-    return fuse(result.rows, topK).map(({ row: r, score }) => ({
+    return fuse(result.rows, topK, mode === 'hybrid' ? 2 : 1).map(({ row: r, score }) => ({
       chunkId: r.chunk_id,
       documentId: r.document_id,
       sourceId: opts.source.name,
@@ -1474,16 +1512,19 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
 }
 
 /**
- * Reciprocal rank fusion of the two legs' rows (`vpos`, `kpos`: a row's rank
- * in each leg, or null): best first, at most `topK`; a tie goes to the better
+ * Reciprocal rank fusion of the legs' rows (`vpos`, `kpos`: a row's rank in
+ * each leg, or null): best first, at most `topK`; a tie goes to the better
  * vector rank, then to the chunk id. The score is the fused sum divided by
- * that of a row first in both legs.
+ * that of a row first in each of the `legs` the search's mode runs: under
+ * `hybrid` (two) exactly as before modes existed, under one leg
+ * `61 / (60 + rank)`. Exported for its pin test, not from the package entry.
  */
-function fuse<R extends { chunk_id: string; vpos: string | number | null; kpos: string | number | null }>(
+export function fuse<R extends { chunk_id: string; vpos: string | number | null; kpos: string | number | null }>(
   rows: readonly R[],
   topK: number,
+  legs: 1 | 2,
 ): Array<{ row: R; score: number }> {
-  const best = 2 / (RRF_K + 1);
+  const best = legs / (RRF_K + 1);
   const leg = (pos: string | number | null) => (pos === null ? 0 : 1 / (RRF_K + Number(pos)));
   const vectorRank = (row: R) => (row.vpos === null ? Infinity : Number(row.vpos));
   return rows

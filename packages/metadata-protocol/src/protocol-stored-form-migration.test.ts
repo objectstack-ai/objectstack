@@ -16,8 +16,10 @@ import { storedViewRowHoldings, type StoredFormPlace } from './protocol-form-rea
 import {
     INTERNAL_AHEAD_OF_LINKED_ROW,
     planStoredForms,
+    storedFormPairFix,
     type PairFixReading,
     type ShippedForm,
+    type StoredFormAddress,
     type StoredFormAddressPlan,
     type StoredFormCensus,
     type StoredFormPlanInput,
@@ -99,6 +101,8 @@ function input(places: StoredFormPlace[], over: Partial<StoredFormPlanInput> & {
         isWritable: (pkg) => pkg === WORKSPACE || pkg === PAIR,
         actionTargets: new Set(),
         pairFix: () => PAIR_OK,
+        sealedFormShippers: () => [],
+        servedToday: () => true,
         objectHasFieldGroups: () => true,
         unreadable: [],
         ...over,
@@ -294,6 +298,113 @@ describe('[ADR-0159 D7] planStoredForms — one outcome per form and address', (
         }));
         expect(census.forms[0]).toMatchObject({ outcome: 'hold', cause: 'administrator', address: { kind: 'base', packageId: OTHER } });
         expect(census.precheck.canSwitch).toBe(false);
+    });
+
+    it('a form no door serves today is left in place by the upgrade: a row bound to a read-only package that ships no form of the name, where the read serves no form of the name at that package, moves nothing and holds nothing (ablate: the census read of the form served today)', () => {
+        const census = planStoredForms(input([viewFormRow(OTHER, { enabled: true })], {
+            pairFix: (base) => ({ ok: true, pair: `${base}.custom`, basedOn: '2.0.0' }),
+            servedToday: (name, packageId) => !(name === NAME && packageId === OTHER),
+        }));
+        expect(census.forms.map((f) => [f.address, f.outcome, 'reason' in f ? f.reason : undefined])).toEqual([
+            [{ kind: 'base', packageId: OTHER }, 'left_in_place', 'served_by_no_door'],
+        ]);
+        expect(census.precheck).toMatchObject({ canSwitch: true, holds: [] });
+    });
+
+    for (const [hold, opts] of [
+        ['the pair door refuses the pair (D7-c)', { pairFix: () => ({ ok: false, cause: 'administrator', refusal: 'refused' }) }],
+        ['the store seals the destination', { pairFix: (base: string) => ({ ok: true, pair: `${base}.custom`, basedOn: '2.0.0' }), sealedFormShippers: (name: string) => (name === NAME ? ['com.acme.shipper'] : []) }],
+    ] as const) {
+        it(`a form no door serves today is left in place before a hold its move would take: ${hold}, and nothing holds the upgrade (ablate: read the form served today before those holds)`, () => {
+            const census = planStoredForms(input([viewFormRow(OTHER, { enabled: true })], {
+                ...(opts as Partial<StoredFormPlanInput>),
+                servedToday: (name, packageId) => !(name === NAME && packageId === OTHER),
+            }));
+            expect(census.forms.map((f) => [f.address, f.outcome, 'reason' in f ? f.reason : undefined])).toEqual([
+                [{ kind: 'base', packageId: OTHER }, 'left_in_place', 'served_by_no_door'],
+            ]);
+            expect(census.precheck).toMatchObject({ canSwitch: true, holds: [] });
+        });
+    }
+
+    describe('a form no door serves today is left in place by the upgrade, whatever package its row is bound to (ablate: the census read of the form served today, at the address each plan is made at)', () => {
+        const unservedAt = (at: string | undefined) => (name: string, packageId: string | undefined) => !(name === NAME && packageId === at);
+        const shapes: readonly [string, StoredFormPlace, Parameters<typeof input>[1] & {}, StoredFormAddress][] = [
+            ['a row bound to a writable package', viewFormRow(WORKSPACE, { enabled: true }), { ships: { [NAME]: [{ packageId: WORKSPACE, writable: true, form: undefined }] } }, { kind: 'package', packageId: WORKSPACE }],
+            ['the pair\'s own item', viewFormRow(PAIR, { enabled: true }), { ships: {} }, { kind: 'package', packageId: PAIR }],
+            ['the pair\'s declared override of a base that ships none', viewFormRow(PAIR, { enabled: true, overrides: BASE }), { ships: {} }, { kind: 'package', packageId: PAIR }],
+            ['a package-less row', viewFormRow(undefined, { enabled: true }), { ships: {} }, { kind: 'environment' }],
+        ];
+        for (const [shape, row, opts, address] of shapes) {
+            const at = address.kind === 'environment' ? undefined : address.packageId;
+            it(`${shape}: no row moves, nothing holds`, () => {
+                const census = planStoredForms(input([row], { ...opts, servedToday: unservedAt(at) }));
+                expect(census.forms.map((f) => [f.address, f.outcome, 'reason' in f ? f.reason : undefined])).toEqual([[address, 'left_in_place', 'served_by_no_door']]);
+                expect(census.precheck).toMatchObject({ canSwitch: true, holds: [] });
+            });
+            it(`CONTROL: ${shape}, where the read serves it today, moves`, () => {
+                const census = planStoredForms(input([row], opts));
+                expect(census.forms.map((f) => [f.address, f.outcome])).toEqual([[address, 'move']]);
+            });
+        }
+    });
+
+    describe('the store\'s seal (ADR-0131 D6): the census reads a destination the way the run\'s write meets it', () => {
+        const SHIPPER = 'com.example.shipper';
+        const sealedBy = (name: string): readonly string[] => (name === NAME ? [SHIPPER] : []);
+
+        it('the pair\'s own item, where another package ships the name as a `form` item: the row holds the upgrade, naming that package, and nothing moves', () => {
+            const census = planStoredForms(input([viewFormRow(OTHER, { enabled: true })], {
+                pairFix: (base) => ({ ok: true, pair: `${base}.custom`, basedOn: '2.0.0' }),
+                sealedFormShippers: sealedBy,
+            }));
+            expect(census.forms.map((f) => [f.address, f.outcome])).toEqual([[{ kind: 'base', packageId: OTHER }, 'hold']]);
+            expect(census.forms[0]).toMatchObject({ cause: 'app_author' });
+            expect(census.precheck).toMatchObject({ canSwitch: false, holds: [{ row: { packageId: OTHER, name: NAME }, cause: 'app_author' }] });
+            expect(census.precheck.holds[0]!.refusal).toContain(`'${SHIPPER}'`);
+            expect(census.precheck.holds[0]!.refusal).toContain('sealed');
+            expect(census.precheck.holds[0]!.action).toContain(`'${SHIPPER}'`);
+        });
+
+        it('a kept `form` row the run writes, because it carries a withdrawal folded into it, reads the seal too: it holds the upgrade, naming that package, and nothing is written', () => {
+            const ships = { [NAME]: [{ packageId: WORKSPACE, writable: true, form: undefined }] };
+            const rows = [formRow(WORKSPACE, { enabled: true }), viewFormRow(undefined, { enabled: false })];
+            const census = planStoredForms(input(rows, { ships, sealedFormShippers: sealedBy }));
+            expect(census.forms.map((f) => [f.address, f.outcome, 'cause' in f ? f.cause : undefined])).toEqual([[{ kind: 'package', packageId: WORKSPACE }, 'hold', 'app_author']]);
+            expect(census.precheck).toMatchObject({ canSwitch: false, holds: [{ row: { packageId: WORKSPACE, name: NAME }, cause: 'app_author' }] });
+            expect(census.precheck.holds[0]!.refusal).toContain(`'${SHIPPER}'`);
+            expect(census.precheck.holds[0]!.refusal).toContain('carry a withdrawal');
+        });
+
+        it('CONTROL: the same kept row where no package ships a `form` item of the name is kept and carries the withdrawal', () => {
+            const ships = { [NAME]: [{ packageId: WORKSPACE, writable: true, form: undefined }] };
+            const rows = [formRow(WORKSPACE, { enabled: true }), viewFormRow(undefined, { enabled: false })];
+            const census = planStoredForms(input(rows, { ships, sealedFormShippers: () => [] }));
+            expect(census.forms.map((f) => [f.address, f.outcome])).toEqual([[{ kind: 'package', packageId: WORKSPACE }, 'keep']]);
+            expect(census.forms[0]).toMatchObject({ carries: { slug: SLUG } });
+        });
+
+        it('CONTROL: a kept row that carries nothing is not written, so the seal does not hold it', () => {
+            const ships = { [NAME]: [{ packageId: WORKSPACE, writable: true, form: undefined }] };
+            const census = planStoredForms(input([formRow(WORKSPACE, { enabled: true })], { ships, sealedFormShippers: sealedBy }));
+            expect(census.forms.map((f) => [f.outcome, 'carries' in f ? f.carries : undefined])).toEqual([['keep', undefined]]);
+        });
+
+        it('CONTROL: the same row where no package ships a `form` item of the name moves into the pair', () => {
+            const census = planStoredForms(input([viewFormRow(OTHER, { enabled: true })], {
+                pairFix: (base) => ({ ok: true, pair: `${base}.custom`, basedOn: '2.0.0' }),
+                sealedFormShippers: () => [],
+            }));
+            expect(census.forms.map((f) => [f.outcome, destinationOf(f)])).toEqual([['move', { kind: 'pair_form', base: OTHER, pair: `${OTHER}.custom` }]]);
+        });
+
+        it('CONTROL: a declared override is written as the pair\'s own row and meets no seal, so the base shipping the name as a `form` item moves it', () => {
+            const census = planStoredForms(input([viewFormRow(PAIR, { enabled: false, overrides: BASE })], {
+                sealedFormShippers: (name) => (name === NAME ? [BASE] : []),
+            }));
+            expect(census.forms.map((f) => [f.outcome, (destinationOf(f) as { kind?: string } | undefined)?.kind])).toEqual([['move', 'pair_override']]);
+            expect(census.precheck.canSwitch).toBe(true);
+        });
     });
 
     it('move (ruling 7250977204): a pair\'s declared override of a base that ships no form of the name becomes the pair\'s own form — the door is not asked', () => {
@@ -616,6 +727,18 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
             expect(hold.action).toContain('no exit from it was measured');
             expect(hold.action).not.toMatch(/until the App ships/);
         }
+    });
+
+    it('a hold stands where no door serves the row today: the pair\'s own item no door serves still claims the slot a row is planned into, and both hold the upgrade (ruling record 7265816895)', () => {
+        const census = planStoredForms(input([viewFormRow(SUITE_PAIR, { enabled: true }), viewFormRow(SUITE, { enabled: false })], {
+            ...over(),
+            servedToday: (name: string, packageId: string | undefined) => !(name === NAME && packageId === SUITE_PAIR),
+        }));
+        expect(census.forms.map((f) => [f.address, f.served.packageId, f.outcome]).sort()).toEqual([
+            [{ kind: 'base', packageId: MODULE }, SUITE, 'hold'],
+            [{ kind: 'package', packageId: SUITE_PAIR }, SUITE_PAIR, 'hold'],
+        ].sort());
+        expect(census.precheck.canSwitch).toBe(false);
     });
 
     it('the pair\'s own row of the name, read at the pair\'s own address, claims the slot too: beside a row planned into that pair, both hold the upgrade (ruling record 7265816895)', () => {
@@ -1059,4 +1182,80 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
         expect(two.forms.map((f) => f.outcome)).toEqual(['move', 'move']);
         expect(two.precheck.canSwitch).toBe(true);
     });
+});
+
+describe('[ADR-0159 D7-d] the fold\'s "closed today" reading, and the pair\'s own item with no `basedOn` (PR 2 of the card)', () => {
+    it('N4: a `view` row a `form` row outranks at its place is the row the `view` list serves: its withdrawal closes the form today, and the fold does not name it newly closed', () => {
+        const census = planStoredForms(input([formRow(undefined, { enabled: true }), viewFormRow(undefined, { enabled: false })]));
+        expect(census.forms).toEqual([expect.objectContaining({
+            address: { kind: 'base', packageId: BASE },
+            outcome: 'move',
+            served: expect.objectContaining({ type: 'form' }),
+            behind: [expect.objectContaining({ type: 'view', withdraws: SLUG })],
+            carries: expect.objectContaining({ slug: SLUG }),
+            newlyClosed: false,
+        })]);
+    });
+
+    it('N4 control: a second `view` row behind the first is read by no layer, and its withdrawal closes the form newly', () => {
+        const census = planStoredForms(input([formRow(undefined, { enabled: true }), viewFormRow(BASE, { enabled: true }), viewFormRow(undefined, { enabled: false })]));
+        expect(census.forms[0]).toMatchObject({ outcome: 'move', newlyClosed: true });
+    });
+
+    describe('N16, at a base that ships the form', () => {
+        const SUITE = 'com.acme.suite';
+        const SUITE_PAIR = 'com.acme.suite.custom';
+        const manifests: Record<string, { type?: string; dependencies?: Record<string, string> }> = {
+            [SUITE]: { type: 'app' },
+            [BASE]: { type: 'module', dependencies: { [SUITE]: '*' } },
+            [PAIR]: {},
+        };
+        const over = {
+            installed: (id: string) => manifests[id],
+            isWritable: (pkg: string) => pkg === PAIR || pkg === SUITE_PAIR,
+            pairFix: (): PairFixReading => ({ ok: true, pair: SUITE_PAIR, basedOn: '1.0.0' }),
+        };
+
+        it('a second pair\'s override that withdraws the form is read today in that pair\'s own layer: carried, not newly closed', () => {
+            const census = planStoredForms(input([
+                viewFormRow(SUITE_PAIR, { enabled: true, overrides: BASE }),
+                viewFormRow(PAIR, { enabled: false, overrides: BASE }),
+            ], over));
+            expect(census.forms).toEqual([expect.objectContaining({
+                address: { kind: 'base', packageId: BASE },
+                served: expect.objectContaining({ packageId: SUITE_PAIR }),
+                behind: [expect.objectContaining({ packageId: PAIR, withdraws: SLUG })],
+                carries: expect.objectContaining({ slug: SLUG }),
+                newlyClosed: false,
+            })]);
+        });
+    });
+
+    it('N14: a row bound to a package that ships no form of the name moves into the pair as its own item where the base records no version (no `basedOn` is declared); a declared override still holds there', () => {
+        const noVersion: PairFixReading = { ok: false, cause: 'app_author', refusal: 'no version', app: BASE, pairWithoutBasedOn: PAIR };
+        const own = planStoredForms(input([viewFormRow(BASE, { enabled: true })], { ships: {}, pairFix: () => noVersion }));
+        expect(own.forms).toEqual([expect.objectContaining({ outcome: 'move', destination: { kind: 'pair_form', base: BASE, pair: PAIR } })]);
+        expect(own.precheck.canSwitch).toBe(true);
+        const declared = planStoredForms(input([viewFormRow(undefined, { enabled: true })], { pairFix: () => noVersion }));
+        expect(declared.forms).toEqual([expect.objectContaining({ outcome: 'hold', cause: 'app_author', refusal: 'no version' })]);
+        expect(declared.precheck.canSwitch).toBe(false);
+    });
+});
+
+describe('[ADR-0159 D7-c] N5: where no pair id can be derived, the refusal is the planner\'s own sentence, with no raw reason code', () => {
+    const engineOf = (packages: Array<{ id: string; type?: string; dependencies?: Record<string, string> }>) => ({
+        registry: { getAllPackages: () => packages.map((m) => ({ manifest: { version: '1.0.0', ...m } })), getPackage: () => undefined },
+    });
+    for (const [base, words] of [
+        ['com.example.forms.custom', 'is itself a paired customization package'],
+        ['Not A Package Id', 'is not a valid package id'],
+    ] as const) {
+        it(`base '${base}': the sentence names why, in words`, () => {
+            const fix = storedFormPairFix(engineOf([]) as never, base);
+            expect(fix.ok).toBe(false);
+            const refusal = (fix as Extract<PairFixReading, { ok: false }>).refusal;
+            expect(refusal).toContain(words);
+            expect(refusal).not.toMatch(/base_[a-z_]+/);
+        });
+    }
 });

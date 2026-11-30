@@ -156,7 +156,7 @@ type Route =
      * transaction and hands the rows it wrote back: each caller calls `then`
      * after the commit, and `then` both writes through and heals.
      */
-    | { readonly handedTo: 'module callers'; readonly then: 'healOldShapeFormRowRemovals' };
+    | { readonly handedTo: 'module callers'; readonly then: 'healOldShapeFormRowRemovals' | 'healStoredFormRows' };
 
 // [#28355] A door's write lives in its `…Unaudited` body; the public door of the same name
 // only wraps it with the refusal audit, so the member is the body's name.
@@ -184,6 +184,11 @@ const WRITES: ReadonlyArray<{ readonly member: string; readonly verb: string; re
     { member: 'applyOldShapeFormRowRemovals', verb: 'repo.put(', route: { handedTo: 'module callers', then: 'healOldShapeFormRowRemovals' } },
     // [ADR-0159 D5] …and the undo of that write on a runtime that cannot roll back puts each row back, healed.
     { member: 'restoreOldShapeFormRowRemovals', verb: 'repo.restoreVersion(', route: { sameMember: 'restoreArtifactRegistryView' } },
+    // [ADR-0159 D7] The stored-form ceremony's write half: the copies and the old rows it takes, in one
+    // transaction; its caller heals the registry from the rows handed back, after the commit.
+    { member: 'writeStoredFormCopies', verb: 'repo.put(', route: { handedTo: 'module callers', then: 'healStoredFormRows' } },
+    { member: 'takeStoredFormRows', verb: 'repo.delete(', route: { handedTo: 'module callers', then: 'healStoredFormRows' } },
+    { member: 'takeStoredFormRows', verb: 'repo.put(', route: { handedTo: 'module callers', then: 'healStoredFormRows' } },
 ];
 
 /** The verb as `WRITES` spells it: no whitespace after its open paren, [#29985] the class as `this`. */
@@ -289,6 +294,9 @@ describe('[#29985] the census reads the modules the split moved bodies to', () =
                 'protocol-form-writes.ts: restoreOldShapeFormRowRemovals',
                 'protocol-package-move-in.ts: undoLanded',
                 'protocol-packageless-overlay-migration.ts: migratePackagelessOverlays',
+                'protocol-stored-form-apply.ts: writeStoredFormCopies',
+                'protocol-stored-form-apply.ts: takeStoredFormRows',
+                'protocol-stored-form-apply.ts: takeStoredFormRows',
             ]);
     });
 });
