@@ -7,15 +7,20 @@
  *
  * Mirrors `IEmbedder` (`./embedder.ts`): a deployment registers one
  * implementation under {@link RERANKER_SERVICE}, and the knowledge service
- * resolves it per search, as knowledge adapters resolve the embedder.
+ * resolves it per search, as knowledge adapters resolve the embedder. The
+ * reader lands with `retrieval.rerank` (#38750, row 2); until then nothing
+ * resolves this service.
  *
  * Conventions:
  *  - The model always comes from the deployment, never from a knowledge
  *    source.
- *  - One call per search, with at most 50 documents.
+ *  - The caller makes one call per search and sends at most 50 documents.
  *  - The caller passes an `AbortSignal` (`opts.signal`) for its time limit.
  *  - Each returned entry names one document by its position in the
  *    `documents` input (`index`) and carries the score the reranker gave it.
+ *  - A higher `score` means the document matches the query better. The
+ *    caller ranks by `score`; the order of the returned array carries no
+ *    meaning.
  */
 export interface IReranker {
   /** Stable id for logs and diagnostics. */
@@ -23,7 +28,9 @@ export interface IReranker {
   /**
    * Score `documents` against `query`. Each entry's `index` is the
    * document's position in `documents`; `score` is the reranker's score for
-   * it.
+   * it. A higher `score` means the document matches the query better. The
+   * caller ranks by `score`; the order of the returned array carries no
+   * meaning.
    */
   rerank(
     query: string,
