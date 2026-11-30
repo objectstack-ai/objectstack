@@ -112,8 +112,8 @@ const EVERY_TOKEN = {
  * Each gated call a gate names, spelled through `receiver` in every way the
  * publish rule reads a call (`memberLeafCalls`, `objectLeafCalls`,
  * `calledWithArgument`): plain, `?.` before the leaf, the optional call
- * `LEAF?.(…)` where the rule reads one, and whitespace around the dot and
- * before the paren.
+ * `LEAF?.(…)` where the rule reads one, whitespace around the dot and before
+ * the paren, and a comment between the steps (the rule blanks comments).
  */
 function gatedCalls(gate: SandboxCapabilityGate, receiver: string): string[] {
   if (gate.shape === 'object-leaf') {
@@ -121,6 +121,7 @@ function gatedCalls(gate: SandboxCapabilityGate, receiver: string): string[] {
       `await ${receiver}.object('x').${leaf}({});`,
       `await ${receiver}?.object('x')?.${leaf}({});`,
       `await ${receiver} . object('x') . ${leaf} ({});`,
+      `await ${receiver}.object('x')/* c */.${leaf}({});`,
     ]);
   }
   if (gate.shape === 'member-leaf') {
@@ -129,12 +130,15 @@ function gatedCalls(gate: SandboxCapabilityGate, receiver: string): string[] {
       `ctx.input.v = await ${receiver}?.${leaf}({});`,
       `ctx.input.v = await ${receiver}.${leaf}?.({});`,
       `ctx.input.v = await ${receiver} . ${leaf} ({});`,
+      `ctx.input.v = await ${receiver}/* c */.${leaf}({});`,
+      `ctx.input.v = await ${receiver} // c\n  .${leaf}({});`,
     ]);
   }
   return [
     `ctx.input.label = await ${receiver}('account_id');`,
     `ctx.input.label = await ${receiver}?.('account_id');`,
     `ctx.input.label = await ${receiver} ( 'account_id');`,
+    `ctx.input.label = await ${receiver}/* c */('account_id');`,
   ];
 }
 
@@ -143,6 +147,7 @@ const RECEIVERS: Array<{ shape: string; spell: (member: string) => { decl: strin
   { shape: 'ctx.MEMBER', spell: (m) => ({ decl: '', receiver: `ctx.${m}` }) },
   { shape: 'ctx?.MEMBER', spell: (m) => ({ decl: '', receiver: `ctx?.${m}` }) },
   { shape: 'ctx . MEMBER (whitespace)', spell: (m) => ({ decl: '', receiver: `ctx . ${m}` }) },
+  { shape: 'ctx/* c */.MEMBER (a comment)', spell: (m) => ({ decl: '', receiver: `ctx/* c */.${m}` }) },
   { shape: 'a local bound once to ctx.MEMBER', spell: (m) => ({ decl: `const alias_${m} = ctx.${m};`, receiver: `alias_${m}` }) },
   { shape: 'a destructure off ctx', spell: (m) => ({ decl: `const { ${m} } = ctx;`, receiver: m }) },
   { shape: 'a renamed destructure off ctx', spell: (m) => ({ decl: `const { ${m}: local_${m} } = ctx;`, receiver: `local_${m}` }) },

@@ -524,6 +524,49 @@ function memberLeafRx(receiver: string, member: string, leaves: string): RegExp 
   return new RegExp(String.raw`${receiver}${MEMBER_STEP}${member}${MEMBER_STEP}(?:${leaves})\b`);
 }
 
+/**
+ * [#38690] The source with each comment blanked to spaces (offsets and newlines
+ * kept), strings and template literals left as they are. The publish rule reads
+ * a body with its comments blanked, so `ctx./* … *\/log.info(…)` and a member
+ * step broken by a line comment are a gated call to it; the patterns below read
+ * this copy as well as the source itself, so a comment between the steps does
+ * not hide the call, and a spelling inside a comment still infers what it
+ * inferred before. The walk is the rule's own (`maskBodySource` in
+ * `@objectstack/lint`) minus its blanking of strings.
+ */
+function blankComments(source: string): string {
+  const out = source.split('');
+  const blank = (from: number, to: number): void => {
+    for (let k = from; k < to; k++) if (out[k] !== '\n') out[k] = ' ';
+  };
+  let i = 0;
+  while (i < source.length) {
+    const ch = source[i];
+    if (ch === '/' && source[i + 1] === '/') {
+      const nl = source.indexOf('\n', i);
+      const end = nl === -1 ? source.length : nl;
+      blank(i, end);
+      i = end;
+    } else if (ch === '/' && source[i + 1] === '*') {
+      const close = source.indexOf('*/', i + 2);
+      const end = close === -1 ? source.length : close + 2;
+      blank(i, end);
+      i = end;
+    } else if (ch === '"' || ch === "'" || ch === '`') {
+      let j = i + 1;
+      while (j < source.length && source[j] !== ch) {
+        if (source[j] === '\\') j++;
+        else if (ch !== '`' && source[j] === '\n') break;
+        j++;
+      }
+      i = j + 1;
+    } else {
+      i++;
+    }
+  }
+  return out.join('');
+}
+
 const CAPABILITY_PATTERNS: Array<{ rx: RegExp; cap: 'api.read' | 'api.write' | 'api.transaction' | 'crypto.uuid' | 'log' | 'email.send' | 'activity.append' }> = [
   // Match `ctx.api.object(...)` directly OR a local alias like
   // `const api = ctx.api;` then `api.object(...)`. We accept any
@@ -770,18 +813,22 @@ export function extractLoweredBody(
     );
   }
 
-  // Infer capabilities from API surface usage.
+  // Infer capabilities from API surface usage, [#38690] over the source and
+  // over its comment-blanked copy (see blankComments).
   const inferred = new Set<ExtractedBody['capabilities'][number]>();
-  for (const { rx, cap } of CAPABILITY_PATTERNS) {
-    if (rx.test(source)) inferred.add(cap);
+  const aliases = bodyMemberAliases(parsed, face);
+  for (const scanned of new Set([source, blankComments(source)])) {
+    for (const { rx, cap } of CAPABILITY_PATTERNS) {
+      if (rx.test(scanned)) inferred.add(cap);
+    }
+    // [#35143] [#38653] The `.object(...)` write and read shapes one regex cannot read; see the helper.
+    if (callsObjectWriteThroughHandle(scanned)) inferred.add('api.write');
+    if (callsObjectReadThroughHandle(scanned)) inferred.add('api.read');
+    // [#22837] The ctx-anchored patterns above spell `ctx.`; a rebound body
+    // reaches the same members through the handler's own names, and [#38690]
+    // any body through a local bound to `ctx.MEMBER` or destructured off `ctx`.
+    for (const cap of reboundCapabilities(scanned, rebind, aliases)) inferred.add(cap);
   }
-  // [#35143] [#38653] The `.object(...)` write and read shapes one regex cannot read; see the helper.
-  if (callsObjectWriteThroughHandle(source)) inferred.add('api.write');
-  if (callsObjectReadThroughHandle(source)) inferred.add('api.read');
-  // [#22837] The ctx-anchored patterns above spell `ctx.`; a rebound body
-  // reaches the same members through the handler's own names, and [#38690]
-  // any body through a local bound to `ctx.MEMBER` or destructured off `ctx`.
-  for (const cap of reboundCapabilities(source, rebind, bodyMemberAliases(parsed, face))) inferred.add(cap);
 
   return {
     source,
