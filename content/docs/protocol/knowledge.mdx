@@ -526,6 +526,7 @@ interface IKnowledgeAdapter {
   };
   upsert(docs: KnowledgeDocument[], ctx: AdapterContext): Promise<void>;
   search(query: string, opts: AdapterSearchOptions): Promise<KnowledgeHit[]>;
+  embedQuery?(query: string): Promise<number[]>;       // a question, embedded as search embeds it
   delete(documentIds: string[], ctx: AdapterContext): Promise<void>;
   listDocuments?(
     ctx: AdapterContext,
@@ -564,6 +565,11 @@ search to chosen records the same way — see [Record scope](#record-scope).
 report, not configuration. `AdapterSearchOptions.retrieval` carries the mode
 a search runs, a per-request parameter like `topK`, and only ever a mode the
 adapter lists.
+`embedQuery` embeds a question exactly as the adapter's `search` does (its
+embedder, its query prefix). The service calls it at most once per adapter per
+search, never under `keyword`, and hands the vector back as
+`AdapterSearchOptions.queryVector` to every call of that search, the refill
+included; an adapter without it embeds the question on every call, as before.
 `listDocuments` lists the documents the
 adapter holds for a source, a page of at most `limit` entries at a time, each
 with the `docHash` it was stored with; `nextCursor` is absent once the
