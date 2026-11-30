@@ -57,6 +57,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import ts from 'typescript';
+import { PLATFORM_PROVIDED_APP_NAMES } from '@objectstack/spec/system';
 
 // `__dirname`, not `import.meta.url`: this package's build config compiles
 // `src/**` as CommonJS, where `import.meta` is TS1470. Vitest's evaluator
@@ -110,5 +111,57 @@ describe('#20376 — dev-plugin.ts loads its packages through literal specifiers
     for (const pkg of ['@objectstack/setup', '@objectstack/account', '@objectstack/objectql']) {
       expect(LITERAL_ARGS, pkg).toContain(pkg);
     }
+  });
+});
+
+// ## The platform apps a stock boot serves
+//
+// `PLATFORM_PROVIDED_APP_NAMES` (`@objectstack/spec/system`) is the list the
+// author-time translation rule resolves `apps.APP` keys against for an app the
+// stack does not declare: the platform's own apps, served beside the stack's.
+// It is only true while it equals what this boot loop registers, so the loop is
+// read here (the `[package, 'create…AppPlugin', () => import(…)]` tuples, by the
+// same parse as above), each package's plugin is started against a recording
+// manifest service, and the app names it registers must be that set exactly.
+// A package added to the loop has no loader below until one is added, and the
+// registry has to follow in the same change.
+
+/** The literal loaders of every package the platform-app loop may name. */
+const APP_PACKAGE_LOADERS: Readonly<Record<string, () => Promise<Record<string, unknown>>>> = {
+  '@objectstack/setup': () => import('@objectstack/setup'),
+  '@objectstack/account': () => import('@objectstack/account'),
+};
+
+/** `[package, factory]` of every `['@objectstack/x', 'createXAppPlugin', …]` tuple in dev-plugin.ts. */
+const APP_LOOP_ENTRIES: Array<[string, string]> = NODES.filter(ts.isArrayLiteralExpression).flatMap((node) => {
+  const [pkg, factory] = node.elements;
+  return pkg !== undefined && factory !== undefined && ts.isStringLiteral(pkg) && ts.isStringLiteral(factory) &&
+    /^create\w*AppPlugin$/.test(factory.text)
+    ? [[pkg.text, factory.text] as [string, string]]
+    : [];
+});
+
+describe('PLATFORM_PROVIDED_APP_NAMES — equals the apps the stock boot loop registers', () => {
+  it('① lit control: the walk finds the loop and its two packages', () => {
+    expect(APP_LOOP_ENTRIES.map(([pkg]) => pkg).sort()).toEqual(['@objectstack/account', '@objectstack/setup']);
+  });
+
+  it('② every app the loop\'s packages register is in the registry, and nothing else is', async () => {
+    const registered: string[] = [];
+    const ctx = {
+      getService: (name: string) =>
+        name === 'manifest'
+          ? { register: (manifest: { apps?: Array<{ name: string }> }) => registered.push(...(manifest.apps ?? []).map((app) => app.name)) }
+          : undefined,
+    };
+    for (const [pkg, factory] of APP_LOOP_ENTRIES) {
+      const load = APP_PACKAGE_LOADERS[pkg];
+      expect(load, `${pkg} joined the platform-app loop: add its loader here and its app to PLATFORM_PROVIDED_APP_NAMES`).toBeDefined();
+      const mod = await load!();
+      const plugin = (mod[factory] as () => { start(ctx: unknown): Promise<void> })();
+      await plugin.start(ctx);
+    }
+    expect(registered.length, 'the recording manifest service saw no app').toBeGreaterThan(0);
+    expect([...registered].sort()).toEqual([...PLATFORM_PROVIDED_APP_NAMES].sort());
   });
 });
