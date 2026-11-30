@@ -1882,8 +1882,9 @@ const ABANDONED_APPROVAL_TOPIC = 'approval.abandoned';
 /**
  * [ADR-0162 Execution item 8, ruling B2 on #37767] The topic of the notice
  * the organization's administrators get when an approval was decided at its
- * last step and its outcome written, while its flow was not seen to go on
- * after that step.
+ * last step and its outcome written, while its flow could not be seen through
+ * to its end after that step: it did not go on, or the plugin could not read
+ * all of it.
  */
 const FLOW_NOT_CONTINUED_TOPIC = 'approval.flow_not_continued';
 
@@ -6610,9 +6611,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   /**
    * [ADR-0162 Execution item 8, ruling B2 on #37767] Tell the organization's
    * administrators that the approval of `latest`'s record was decided at its
-   * last step and its outcome written, while its flow was not seen to go on
-   * after that step, so the flow's nodes after it may not have run. The run's
-   * pause, where it has one, is left for an operator to continue or cancel.
+   * last step and its outcome written, while its flow could not be seen
+   * through to its end after that step, so the flow's nodes after it may not
+   * have run: the run did not go on, has no row, or could not be read in full
+   * (a cut step log, a tree of more runs than the judgements read). The
+   * notice asks for a check and states no failure (N19 of contract review
+   * 7266979193). The run's pause, where it has one, is left for an operator
+   * to continue or cancel.
    * Sent once per request, and only on the pass whose outcome write landed
    * (ruling 3 on #37767).
    */
