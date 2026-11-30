@@ -438,6 +438,8 @@
     "RecordLineItemsPropsParsed (type)",
     "RecordPathProps (const)",
     "RecordPathProps (type)",
+    "RecordQuickActionsLocation (type)",
+    "RecordQuickActionsLocationSchema (const)",
     "RecordQuickActionsProps (const)",
     "RecordQuickActionsProps (type)",
     "RecordReferenceRailProps (const)",

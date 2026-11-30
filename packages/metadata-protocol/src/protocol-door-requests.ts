@@ -29,6 +29,18 @@ type SaveMetaItemRequest = {
      */
     inheritedGrantObjects?: readonly string[],
     /**
+     * [#35143] The names of the flows the same package copy writes, the copy
+     * door's plan (`importUnmanagedPackage`, whose items are the request's
+     * body; `duplicatePackage` copies stored rows, which the gate's own read
+     * of the stored flows already holds). A `flow`
+     * write's `subflow` / `map` call naming one of them is a call to a flow the
+     * copy holds once its loop ends, so the publish gate resolves it, as it
+     * resolves a flow of a `publishPackageDrafts` batch (`pending.flows`).
+     * Additive only: a name can let a call through, never refuse one. Set by
+     * server code only; no HTTP door forwards it.
+     */
+    copyPlanFlowNames?: readonly string[],
+    /**
      * [#32656] The locales the findings' user sentences are composed in, in
      * ladder order: the request's locale, then the workspace default
      * (`SaveMetaItemRequestSchema.userTextLocales`). Stated by the door.

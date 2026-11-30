@@ -12258,6 +12258,11 @@ export function readBySpecMigrationEntryConsumers(path, roots = SPEC_MIGRATION_E
 
 /** The script whose self-test holds its routing table equal to the `merge=os-regen` lines of `.gitattributes`. */
 export const OS_REGEN_MERGE_SCRIPT = 'scripts/pm/os-regen-merge.sh';
+/**
+ * The driver table that self-test IMPORTS and runs: it holds `OS_REGEN_CLASSES` equal to the table's `mixed:` rows
+ * both ways, and a `NOT_DRIVER_MANAGED` row (the marked-region skills README and its generator) present.
+ */
+export const OS_REGEN_DRIVER_TABLE = 'scripts/regen-artifacts.mjs';
 const GITATTRIBUTES_PATH = '.gitattributes';
 
 /**
@@ -12273,7 +12278,11 @@ export function osRegenRoutedPatterns(text) {
 }
 
 /**
- * Does this path move what `os-regen-merge.sh --self-test` holds? The script itself, on any edit; `.gitattributes`
+ * Does this path move what `os-regen-merge.sh --self-test` holds? The script itself, on any edit; the driver table
+ * (`OS_REGEN_DRIVER_TABLE`) on any edit too, because the self-test imports it as a module and holds three things off
+ * it (it loads at all, its `mixed:` rows equal the script's `mixed` classes both ways, and one `NOT_DRIVER_MANAGED`
+ * row with its generator is present), so a text reader of one of them would still miss the other two, and the run is
+ * seconds long with no build; `.gitattributes`
  * when its routed patterns differ between the merge base and the working tree (read from the DIFF, as the key-set
  * readers are), so an edit to some other attribute line derives nothing. A `.gitattributes` the diff leaves unchanged
  * (a surface named before its code) or cannot read on one side derives the self-test: it is a seconds-long run with
@@ -12281,7 +12290,7 @@ export function osRegenRoutedPatterns(text) {
  */
 export function changesOsRegenRouting(path, { readHead = readTrackedSource, readBase = readReadmeNetBase } = {}) {
   const rel = path.replace(/^\.\//, '');
-  if (rel === OS_REGEN_MERGE_SCRIPT) return true;
+  if (rel === OS_REGEN_MERGE_SCRIPT || rel === OS_REGEN_DRIVER_TABLE) return true;
   if (rel !== GITATTRIBUTES_PATH) return false;
   const head = readHead(rel) ?? null;
   const base = readBase(rel) ?? null;
@@ -12418,6 +12427,15 @@ export function objectLiteralMemberValue(masked, open, name) {
  * non-blank character), searched before `end`. Null when there is no such call, or it has fewer arguments.
  */
 function callArgumentStart(masked, at, call, argument, end = masked.length) {
+  return callArgumentAt(masked, at, call, argument, end)?.start ?? null;
+}
+
+/**
+ * `callArgumentStart`, with the offsets of the call itself beside it: `{ callAt, paren, start }`, `callAt` the first
+ * character of `call` (so `z` of `z.object`, `e` of `extend`) and `paren` its opening parenthesis, or null as that
+ * function answers null.
+ */
+function callArgumentAt(masked, at, call, argument, end = masked.length) {
   const callAt = masked.indexOf(`${call}(`, at);
   if (callAt < 0 || callAt >= end) return null;
   let from = callAt + call.length + 1;
@@ -12437,7 +12455,7 @@ function callArgumentStart(masked, at, call, argument, end = masked.length) {
     from = k + 1;
   }
   const lead = masked.slice(from).search(/\S/);
-  return lead < 0 ? null : from + lead;
+  return lead < 0 ? null : { callAt, paren: callAt + call.length, start: from + lead };
 }
 
 /**
@@ -12456,27 +12474,170 @@ function callArgumentStart(masked, at, call, argument, end = masked.length) {
  * A literal that opens with a bracket instead of a brace is an enum's value list (`z.enum([...])`), read by
  * `arrayLiteralElements`: the set answered is then the VALUES, compared exactly as a key set is.
  */
-export function declaredKeySet(source, { declares, call = null, argument = 0, within = [] }) {
+export function declaredKeySet(source, row) {
   const masked = maskCommentsAndLiterals(source);
+  const place = rowLiteral(masked, row);
+  if (place === null) return null;
+  const { open } = place;
+  const members = masked[open] === '[' ? arrayLiteralElements(source, open, masked) : objectLiteralMembers(source, open, masked);
+  return members === null ? null : [...members].sort();
+}
+
+/**
+ * Where one `SERVED_KEY_SET_DECLARATIONS` row's literal is, in the masked text: `{ open, callAt, paren }`, `open` the
+ * literal's opening brace or bracket, `callAt` the first character of the call whose argument it is (the last
+ * `within` step's call when there are steps) and `paren` that call's opening parenthesis; both null for a row with no
+ * `call`, whose literal follows the `=`. Null when
+ * the declaration is not where the row says it is. The one locator `declaredKeySet` and `declaredChainLinks` share.
+ */
+function rowLiteral(masked, { declares, call = null, argument = 0, within = [] }) {
   const decl = new RegExp(`\\b(?:const|let|var)\\s+${declares}\\b[^=]*=`).exec(masked);
   if (!decl) return null;
   const at = decl.index + decl[0].length;
-  let open;
-  if (call !== null) open = callArgumentStart(masked, at, call, argument);
+  let found;
+  if (call !== null) found = callArgumentAt(masked, at, call, argument);
   else {
     const lead = masked.slice(at).search(/\S/);
-    open = lead < 0 ? null : at + lead;
+    found = lead < 0 ? null : { callAt: null, paren: null, start: at + lead };
   }
   for (const step of within) {
-    if (open === null) return null;
-    const span = objectLiteralMemberValue(masked, open, step.member);
+    if (found === null) return null;
+    const span = objectLiteralMemberValue(masked, found.start, step.member);
     if (span === null) return null;
-    open = callArgumentStart(masked, span.start, step.call, step.argument ?? 0, span.end);
-    if (open !== null && open >= span.end) return null;
+    found = callArgumentAt(masked, span.start, step.call, step.argument ?? 0, span.end);
+    if (found !== null && found.start >= span.end) return null;
   }
-  if (open === null) return null;
-  const members = masked[open] === '[' ? arrayLiteralElements(source, open, masked) : objectLiteralMembers(source, open, masked);
-  return members === null ? null : [...members].sort();
+  return found === null ? null : { open: found.start, callAt: found.callAt, paren: found.paren };
+}
+
+/**
+ * The chain links that leave a key (or value) set alone, so a link of one of these names is not part of what
+ * `declaredChainLinks` answers: a description or metadata, a refinement or transform, the unknown-key policy, and
+ * optionality. Any other name IS read (`omit`, `pick`, `extend`, `merge`, `and`, an enum's `exclude` or `extract`,
+ * and a name this list has never seen), so a link nobody classified reads wide, never quiet.
+ */
+export const KEY_NEUTRAL_CHAIN_LINKS = Object.freeze([
+  'describe', 'meta', 'refine', 'superRefine', 'check', 'transform', 'pipe', 'brand', 'readonly', 'optional', 'nullable',
+  'nullish', 'default', 'prefault', 'catch', 'overwrite', 'strict', 'strip', 'passthrough', 'loose', 'catchall', 'partial', 'required',
+]);
+
+/** The offset of the bracket that closes the one opening at `open` in the masked text, or -1 when it does not close. */
+function matchingClose(masked, open) {
+  let depth = 0;
+  for (let k = open; k < masked.length; k++) {
+    const c = masked[k];
+    if (c === '{' || c === '[' || c === '(') depth++;
+    else if (c === '}' || c === ']' || c === ')') {
+      depth--;
+      if (depth === 0) return k;
+      if (depth < 0) return -1;
+    }
+  }
+  return -1;
+}
+
+/** The offset of the bracket that opens the one closing at `close` in the masked text, or -1. */
+function matchingOpen(masked, close) {
+  let depth = 0;
+  for (let k = close; k >= 0; k--) {
+    const c = masked[k];
+    if (c === '}' || c === ']' || c === ')') depth++;
+    else if (c === '{' || c === '[' || c === '(') {
+      depth--;
+      if (depth === 0) return k;
+      if (depth < 0) return -1;
+    }
+  }
+  return -1;
+}
+
+/**
+ * The chain one `SERVED_KEY_SET_DECLARATIONS` row's literal sits in, as the links that can move the set the row
+ * reads: in source order, every `.name(…)` call chained before the row's call (back to the name the chain starts
+ * from, which is read as `root:` and that name) and every one chained after it, except a link `KEY_NEUTRAL_CHAIN_LINKS`
+ * names. A link reads as its name and its argument: a lone object or array literal by its members, sorted, as
+ * `declaredKeySet` reads one; anything else by its comment-masked text, whitespace collapsed. The row's own call is
+ * not a link: its literal is the row's set.
+ *
+ * So a link APPENDED after the literal a row names (an `.omit()` after a `z.object(…)`, a second `.omit()` or a
+ * `.pick()` in a chain whose first `.omit()` has a row) is a change, and so is a link inserted before it or a key
+ * added to a link no row reads; a refine, a describe or a re-spacing is not. Null when the declaration is not where
+ * the row says it is or a link's brackets do not close, so a reader that lost its place reads wide.
+ */
+export function declaredChainLinks(source, row) {
+  const masked = maskCommentsAndLiterals(source);
+  const place = rowLiteral(masked, row);
+  if (place === null) return null;
+  const unitStart = place.callAt ?? place.open;
+  const unitClose = matchingClose(masked, place.paren ?? place.open);
+  if (unitClose < 0) return null;
+  let commentMasked = null;
+  const link = (name, argsOpen, argsClose) => {
+    if (KEY_NEUTRAL_CHAIN_LINKS.includes(name)) return null;
+    const inner = masked.slice(argsOpen + 1, argsClose);
+    const lead = inner.search(/\S/);
+    if (lead >= 0) {
+      const at = argsOpen + 1 + lead;
+      const close = masked[at] === '{' || masked[at] === '[' ? matchingClose(masked, at) : -1;
+      if (close >= 0 && masked.slice(close + 1, argsClose).trim() === '') {
+        const members = masked[at] === '[' ? arrayLiteralElements(source, at, masked) : objectLiteralMembers(source, at, masked);
+        if (members !== null) return `${name}(${[...members].sort().join(', ')})`;
+      }
+    }
+    commentMasked ??= maskComments(source);
+    return `${name}(${commentMasked.slice(argsOpen + 1, argsClose).replace(/\s+/g, ' ').trim()})`;
+  };
+  const before = [];
+  let k = unitStart - 1;
+  while (k >= 0) {
+    while (k >= 0 && /\s/.test(masked[k])) k--;
+    if (masked[k] !== '.' || masked[k - 1] === '.') break;
+    k--;
+    while (k >= 0 && /\s/.test(masked[k])) k--;
+    let argsOpen = -1;
+    let argsClose = -1;
+    if (masked[k] === ')') {
+      argsClose = k;
+      argsOpen = matchingOpen(masked, k);
+      if (argsOpen < 0) return null;
+      k = argsOpen - 1;
+      while (k >= 0 && /\s/.test(masked[k])) k--;
+    }
+    const nameEnd = k + 1;
+    while (k >= 0 && /[\w$]/.test(masked[k])) k--;
+    const name = masked.slice(k + 1, nameEnd);
+    if (name === '' || !/^[A-Za-z_$]/.test(name)) return null;
+    let p = k;
+    while (p >= 0 && /\s/.test(masked[p])) p--;
+    if (argsOpen < 0 && !(masked[p] === '.' && masked[p - 1] !== '.')) {
+      before.unshift(`root:${name}`);
+      break;
+    }
+    const read = argsOpen < 0 ? name : link(name, argsOpen, argsClose);
+    if (read !== null) before.unshift(read);
+  }
+  const after = [];
+  let j = unitClose + 1;
+  for (;;) {
+    while (j < masked.length && /\s/.test(masked[j])) j++;
+    if (masked[j] !== '.' || masked[j + 1] === '.') break;
+    j++;
+    while (j < masked.length && /\s/.test(masked[j])) j++;
+    const name = /^[A-Za-z_$][\w$]*/.exec(masked.slice(j, j + 200))?.[0];
+    if (name === undefined) return null;
+    j += name.length;
+    while (j < masked.length && /\s/.test(masked[j])) j++;
+    if (masked[j] !== '(') {
+      after.push(name);
+      continue;
+    }
+    const argsClose = matchingClose(masked, j);
+    if (argsClose < 0) return null;
+    const read = link(name, j, argsClose);
+    if (read !== null) after.push(read);
+    j = argsClose + 1;
+  }
+  return [...before, ...after];
 }
 
 /**
@@ -12546,10 +12707,14 @@ function rowsHeldBy(pin, declarations) {
  * when the schema is declared inline), derives when its members differ and the pin holds that type or schema. A
  * spread row (a member object the declarations spread) derives when its members differ, the pin reads through
  * spreads, and a declaration the pin holds spreads it at the base or in the working tree, directly or through a
- * spread row it spreads, read from those declarations' own members so the spreaders are never a second list. An edit
- * that leaves the members alone (prose, a `.describe()`, a refine, a schema nested one level further than any row
- * reads) derives nothing; a file created or deleted, or a declaration this reader cannot find on either side, derives
- * the row, because a reader that lost its place must read wide, never quiet. A surface named before its code (the
+ * spread row it spreads, read from those declarations' own members so the spreaders are never a second list. A row's
+ * reading is its members AND the chain its literal sits in (`declaredChainLinks`), so a link appended after the
+ * literal (an `.omit()` after a `z.object(…)`) moves the row as a key does. An edit that leaves both alone (prose, a
+ * `.describe()`, a refine, a schema nested one level further than any row reads) derives nothing; a file created or
+ * deleted, or a declaration this reader cannot find on either side, derives the row, because a reader that lost its
+ * place must read wide, never quiet. A lost place on a SPREAD row is judged like a moved spread row, by who spreads it:
+ * it derives the pins whose declarations spread it at either side (and any pin whose spreader cannot be read), never
+ * every pin that reads through spreads, so a member object renamed or deleted is exact, not wide. A surface named before its code (the
  * PM's derivation at dispatch, where the file is unchanged) derives nothing either, and that asymmetry is the honest
  * one: the question is about a diff, and the dev's re-derivation off the merge base is where the missed suites cost
  * the CI round trip.
@@ -12567,15 +12732,24 @@ export function changesServedKeySet(path, pin, { readHead = readTrackedSource, r
   const head = readHead(rel) ?? null;
   const base = readBase(rel) ?? null;
   if (head === base) return false;
-  if (head === null || base === null) return true;
   for (const row of rows) {
-    const after = declaredKeySet(head, row);
-    const before = declaredKeySet(base, row);
-    if (after === null || before === null) return true;
-    if (JSON.stringify(after) === JSON.stringify(before)) continue;
+    const after = head === null ? null : declaredRowReading(head, row);
+    const before = base === null ? null : declaredRowReading(base, row);
+    // A lost place (a side missing, or a declaration or chain the reader cannot find) is a change, and so is a moved set.
+    if (after !== null && before !== null && after === before) continue;
     if (row.spread === undefined || spreadByAPinnedDeclaration(row.spread, held, { readHead, readBase, declarations })) return true;
   }
   return false;
+}
+
+/**
+ * What one row reads from one side, as one comparable string: its member set (`declaredKeySet`) and the links of the
+ * chain its literal sits in (`declaredChainLinks`). Null when either is unreadable: the reader lost its place.
+ */
+export function declaredRowReading(source, row) {
+  const keys = declaredKeySet(source, row);
+  const chain = keys === null ? null : declaredChainLinks(source, row);
+  return chain === null ? null : JSON.stringify([keys, chain]);
 }
 
 /**

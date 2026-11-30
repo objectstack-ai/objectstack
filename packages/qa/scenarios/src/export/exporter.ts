@@ -11,11 +11,16 @@
  *   1. the card is loaded, marked generic and of a gallery tier ({@link GalleryGuard});
  *   2. ⛔ the run was on published packages ({@link unpublishedRunRefusal}): a
  *      `--packages workspace` run is never exported or shown;
- *   3. the record passed every half ({@link judgeRecord});
+ *   3. the record passed every half ({@link judgeRecord}): scratch mode's, and
+ *      template mode's, run as a trial user installs the app (unmanaged, the
+ *      card's sample data copied by the install), so a refused install or a
+ *      failed template half keeps the card out;
  *   4. the run's scratch project is still on disk, with its build, and its
  *      source can be made the trial package ({@link trialPackageSource}): its
  *      config default-exports a `defineStack({ … })` literal that declares no
- *      `data:` of its own, and the build declares every object the card seeds;
+ *      `data:` of its own and a `manifest:` literal the unmanaged install mode
+ *      can be written into, the build carries no code `plugins`, and it
+ *      declares every object the card seeds;
  *   5. its transcript joins with the recording ({@link buildTranscript});
  *   6. its screenshots were taken, unless the caller turned them off.
  *
@@ -26,7 +31,8 @@
  *   apps/<id>/README.md               what the app is, the driver that ran it ({@link driverText}), what its authoring cost
  *                                     ({@link authorCostText}: stated only when every authoring turn reported a cost), its scorecard, the files
  *   apps/<id>/source/…                the authored metadata source (`source.ts`), as a trial package: the
- *                                     card's listing text, facet and sample data added after scoring
+ *                                     card's listing text, facet and sample data, the unmanaged install
+ *                                     mode and the `template` solution type added after scoring
  *                                     (`trial-package.ts`)
  *   apps/<id>/run-record.json         the run record, the work directories redacted (`workDirsOf`)
  *   apps/<id>/scorecard.json|.md      the per-half scorecard
@@ -165,7 +171,7 @@ function appReadme(scenario: LoadedScenario, record: ScenarioRunRecord, entry: G
     '',
     '## Files',
     '',
-    `- [\`${APP_LAYOUT.source}/\`](./${APP_LAYOUT.source}/) — the app's metadata source, as the AI wrote it (after the change request), with the package's listing text in \`objectstack.manifest.json\` and the card's seed rows as its sample data (\`${SAMPLE_DATA_FILE}\`, read into \`data:\`), both added after scoring`,
+    `- [\`${APP_LAYOUT.source}/\`](./${APP_LAYOUT.source}/) — the app's metadata source, as the AI wrote it (after the change request), with the package's listing text and solution type in \`objectstack.manifest.json\`, the unmanaged install mode in \`objectstack.config.ts\`, and the card's seed rows as its sample data (\`${SAMPLE_DATA_FILE}\`, read into \`data:\`), all added after scoring`,
     `- [\`${APP_LAYOUT.transcriptMd}\`](./${APP_LAYOUT.transcriptMd}) — every data question, each persona's answer and its grade ([JSON](./${APP_LAYOUT.transcriptJson}))`,
     `- [\`${APP_LAYOUT.scorecardMd}\`](./${APP_LAYOUT.scorecardMd}) — the scorecard ([JSON](./${APP_LAYOUT.scorecardJson}))`,
     `- [\`${APP_LAYOUT.runRecord}\`](./${APP_LAYOUT.runRecord}) — the full run record`,
@@ -304,7 +310,8 @@ async function exportOne(
   const authored = readAuthoredSource(projectDir);
   // The trial package's listing text, facet and sample data: added to the exported copy only, after scoring.
   const builtObjects = new Set(((artifact as { objects?: Array<{ name?: unknown }> }).objects ?? []).map((o) => o?.name).filter((n): n is string => typeof n === 'string'));
-  const source = await trialPackageSource(authored.files, card, builtObjects);
+  const plugins = (artifact as { plugins?: unknown }).plugins;
+  const source = await trialPackageSource(authored.files, card, builtObjects, { plugins: Array.isArray(plugins) ? plugins.length : 0 });
   const frameworkVersion = projectFrameworkVersion(projectDir);
   const redact = <T,>(v: T): T => redactWorkDir(v, workDirsOf(record.evidenceDir, opts.workDir));
   const transcript = redact(buildTranscript(scenario, record, turns));

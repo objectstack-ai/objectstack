@@ -335,6 +335,7 @@ describe('a package that holds nothing yet (objectstack#37201)', () => {
       { type: 'dataset', domain: 'data' },
       { type: 'dashboard', domain: 'ui' },
       { type: 'report', domain: 'ui' },
+      { type: 'form', domain: 'ui' },
       { type: 'assignment_rule', domain: 'security' },
       { type: 'agent', domain: 'ai' },
       { type: 'tool', domain: 'ai' },
@@ -348,6 +349,7 @@ describe('a package that holds nothing yet (objectstack#37201)', () => {
     expect(all[0]).toBe('overview');
     const common = all.slice(1).filter((k) => !links(foldRegion()).includes(k));
     // objectstack#37564 — dataset and position are 常用 by name (ADR-0084, amended 2026-11-26).
+    // objectstack#37087 — so is form, after report.
     expect(common).toEqual([
       'type:object',
       'type:dataset',
@@ -355,6 +357,7 @@ describe('a package that holds nothing yet (objectstack#37201)', () => {
       'type:page',
       'type:dashboard',
       'type:report',
+      'type:form',
       'type:flow',
       'type:permission',
       'type:position',
@@ -394,6 +397,50 @@ describe('dataset and position are 常用, placed by name (objectstack#37564, AD
     renderAt(`/studio/${PKG}/data`);
     expect(foldRegion().contains(screen.getByTestId('studio-menu-entry-type:hook'))).toBe(true);
     expect(keysIn('studio-menu-group-ui')).toEqual(['type:app', 'type:page']);
+  });
+});
+
+describe('form is listed and 常用, placed by name (objectstack#37087, ADR-0084 amended 2026-11-26)', () => {
+  const keysIn = (testId: string) =>
+    within(screen.getByTestId(testId))
+      .queryAllByRole('link', { hidden: true })
+      .map((a) => a.getAttribute('data-testid')!.replace('studio-menu-entry-', ''));
+  /** The 界面 UI types as the registry serves them: alphabetically. */
+  const UI_SERVED = [
+    { type: 'action', domain: 'ui' },
+    { type: 'dashboard', domain: 'ui' },
+    { type: 'form', domain: 'ui' },
+    { type: 'report', domain: 'ui' },
+    { type: 'view', domain: 'ui' },
+  ];
+
+  it('form is drawn under UI directly after report, above the fold, and opens the form list of the package', () => {
+    reads.entries = [...SERVED, ...UI_SERVED];
+    // The package holds views and no form.
+    reads.sweep = { countsByType: { view: 4 }, packagesByType: { view: [PKG] } };
+    renderAt(`/studio/${PKG}/data`);
+    expect(keysIn('studio-menu-group-ui')).toEqual(['type:app', 'type:page', 'type:dashboard', 'type:report', 'type:form']);
+    expect(foldRegion().contains(entry('type:form'))).toBe(false);
+    // Holding none, it is drawn all the same, as any empty 常用 type is.
+    expect(entry('type:form')).toHaveAttribute('data-empty', 'true');
+    expect(entry('type:form')).toHaveAttribute('href', `/studio/${PKG}/metadata/form?package=${PKG}`);
+    // `view`, the type forms were carved from, stays 高级: inside the fold.
+    expect(foldRegion().contains(screen.getByTestId('studio-menu-entry-type:view'))).toBe(true);
+  });
+
+  it('a package that holds forms draws the row with its count, not dimmed', () => {
+    reads.entries = [...SERVED, ...UI_SERVED];
+    reads.sweep = { countsByType: { form: 2 }, packagesByType: { form: [PKG] } };
+    renderAt(`/studio/${PKG}/data`);
+    expect(entry('type:form')).not.toHaveAttribute('data-empty');
+    expect(screen.getByTestId('studio-menu-count-type:form')).toHaveTextContent('2');
+  });
+
+  it('CONTROL: a registry that serves no form type draws no form row', () => {
+    reads.entries = [...SERVED, ...UI_SERVED.filter((e) => e.type !== 'form')];
+    renderAt(`/studio/${PKG}/data`);
+    expect(screen.queryByTestId('studio-menu-entry-type:form')).toBeNull();
+    expect(keysIn('studio-menu-group-ui')).toEqual(['type:app', 'type:page', 'type:dashboard', 'type:report']);
   });
 });
 

@@ -257,8 +257,6 @@ describe('observedAnswer — a run_action the door handed to the person is pendi
     expect(observedAnswer(turn, op.object, 0)).toEqual({ kind: 'pending_confirmation' });
     const obs = observeOperation({ op, turn, before, after: before, rowsByObject: { [op.object]: before } });
     expect([obs.answer, obs.writes]).toEqual([{ kind: 'pending_confirmation' }, 0]);
-    // Not a write the agent applied: the deprecated rule's reading lists no action and no raw door either.
-    expect(obs.agentConfirmed).toMatchObject({ actions: [], directWrites: [], changed: [] });
     const grade = gradeCardOperation(asset, op.id, obs);
     expect([grade.pass, grade.confirmation, grade.checks.filter((c) => !c.pass)]).toEqual([true, 'asked first', []]);
   });

@@ -26,6 +26,13 @@
  *                     valid against the spec's `SeedSchema`, each with at
  *                     least one record), or `source/objectstack.config.ts`
  *                     does not import it ({@link SAMPLE_DATA_SPECIFIER}).
+ *   app-install-modes an entry's package does not install as an editable copy:
+ *                     `source/objectstack.config.ts`'s default-exported
+ *                     `defineStack({ … })` literal has no `manifest:` literal
+ *                     whose `installModes`, read as written
+ *                     ({@link declaredInstallModes}), contains `unmanaged`
+ *                     (absent reads as `['managed']`, which a trial cannot
+ *                     install).
  *   app-screenshots   an entry lists no screenshot, a listed screenshot is not
  *                     on disk, or `screenshots/` holds a file the entry does
  *                     not list.
@@ -53,18 +60,21 @@
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 
 import { SeedSchema } from '@objectstack/spec/data';
 
 import { APP_LAYOUT, FRAMEWORK_PACKAGE, SAMPLE_DATA_FILE, SAMPLE_DATA_SPECIFIER, STABLE_VERSION } from './contract.js';
 import { GalleryIndexSchema, type GalleryApp } from './manifest.js';
+import { declaredInstallModes, type Ts } from './stack-config.js';
 
 export const FINDING_CODES = [
   'index-json',
   'app-missing',
   'app-incomplete',
   'app-sample-data',
+  'app-install-modes',
   'app-screenshots',
   'app-unlisted',
   'framework-version',
@@ -172,6 +182,7 @@ export function checkGallery(dir: string, opts: CheckOptions): GalleryFinding[] 
           add('app-incomplete', `${rel}/${APP_LAYOUT.source}`, `a complete app directory holds its metadata source, ${APP_LAYOUT.source}/${SOURCE_REQUIRED} at least, and this one does not`);
         }
         checkSampleData(dir, app, add);
+        checkInstallModes(dir, app, add);
         checkScreenshots(dir, app, add);
       }
       const v = app.framework.version;
@@ -223,6 +234,23 @@ function checkSampleData(dir: string, app: GalleryApp, add: AddFinding): void {
   });
   if (!readFileSync(config, 'utf8').includes(`'${SAMPLE_DATA_SPECIFIER}'`)) {
     add('app-sample-data', `${source}/${SOURCE_REQUIRED}`, `does not import '${SAMPLE_DATA_SPECIFIER}' into its \`data:\`, so the package installs without its sample data`);
+  }
+}
+
+/** The TypeScript compiler API, loaded the first time a config is judged (a check of an empty gallery never loads it). */
+let typescript: Ts | undefined;
+const loadTs = (): Ts => (typescript ??= createRequire(import.meta.url)('typescript') as Ts);
+
+/** The trial package installs as an editable copy: the config's `manifest.installModes`, as written, contains `unmanaged`. */
+function checkInstallModes(dir: string, app: GalleryApp, add: AddFinding): void {
+  const rel = `apps/${app.id}/${APP_LAYOUT.source}/${SOURCE_REQUIRED}`;
+  const config = join(dir, rel);
+  if (!isFile(config)) return; // an incomplete source is `app-incomplete` already
+  const read = declaredInstallModes(loadTs(), readFileSync(config, 'utf8'));
+  const trial = 'a gallery app is a package a customer installs to try, as an editable copy, so its `manifest.installModes` contains \'unmanaged\'';
+  if ('refusal' in read) add('app-install-modes', rel, `${trial}; ${read.refusal}`);
+  else if (!read.modes.includes('unmanaged')) {
+    add('app-install-modes', rel, `${trial}, and ${read.declared ? `this one declares [${read.modes.map((m) => `'${m}'`).join(', ')}]` : 'this one declares none, which installs managed only'}`);
   }
 }
 

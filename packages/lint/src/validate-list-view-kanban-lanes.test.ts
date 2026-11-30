@@ -165,6 +165,9 @@ describe('#35143 — a board grouped by a field with no lanes of its own', () =>
         due_date: { type: 'date', label: 'Due' },
         tags: { type: 'multiselect', label: 'Tags', options: STATUS_OPTIONS },
         watchers: { type: 'lookup', label: 'Watchers', reference: 'sys_user', multiple: true },
+        meta: { type: 'json', label: 'Meta' },
+        address: { type: 'address', label: 'Address' },
+        score: { type: 'formula', label: 'Score', expression: 'amount * 2' },
       },
     },
   ];
@@ -195,6 +198,39 @@ describe('#35143 — a board grouped by a field with no lanes of its own', () =>
     expect(findings[0].message).toContain(phrase);
     expect(findings[0].hint).toContain('`select`');
     for (const line of [findings[0].message, findings[0].hint]) expect(line.length, line).toBeLessThanOrEqual(200);
+  });
+
+  // The grid remedy is offered only where `engine.aggregate` accepts the
+  // `groupBy` a list view grouping compiles to: a stored, single-valued
+  // scalar. A multi-value, structured-JSON or `formula` field is refused there
+  // (`400 INVALID_FIELD`), so its hint offers a grid column instead.
+  it.each([
+    ['amount', true],
+    ['due_date', true],
+    ['subject', true],
+    ['tags', false],
+    ['watchers', false],
+    ['meta', false],
+    ['address', false],
+    ['score', false],
+  ])('the hint for a board grouped by `%s` offers a grid grouping: %s', (field, groupable) => {
+    const [finding] = groupFindings(groupedBy(field as string));
+    expect(finding, field as string).toBeDefined();
+    if (groupable) {
+      expect(finding.hint).toContain(`"${field}" as a grid grouping`);
+      expect(finding.hint).not.toContain('grid column');
+    } else {
+      expect(finding.hint).toContain(`"${field}" as a grid column`);
+      expect(finding.hint).not.toContain('grid grouping');
+    }
+    expect(finding.hint.length, finding.hint).toBeLessThanOrEqual(200);
+  });
+
+  it('`os explain` offers a grid grouping only for a stored, single-valued field', () => {
+    const fix = explainRule(LIST_VIEW_KANBAN_GROUP_FIELD_UNCATEGORICAL)!.paragraphs.at(-1)!;
+    for (const fact of ['grid grouping', 'grid column', 'multi-valued', 'JSON-stored', '`formula`', 'INVALID_FIELD']) {
+      expect(fix, fact).toContain(fact);
+    }
   });
 
   it('a kanban block on a non-kanban view, a dotted and an unknown group field are not judged', () => {

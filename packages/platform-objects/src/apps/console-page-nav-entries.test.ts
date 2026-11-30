@@ -31,10 +31,17 @@
 // `registerDeveloperComponents.tsx` registers `developer:integrations`, both
 // imported for their side effect by `apps/console/src/main.tsx`. A pin bump
 // that renames one of them must change this list in the same PR.
+//
+// #37087 — Studio's Developer group held a fourth entry, `nav_public_forms`,
+// which opened the console's Public Forms page under `developer:public-forms`.
+// That page is retired: a form is a `form` item designed in Studio's form
+// editor, and its public link is switched in Setup → Public forms (ADR-0159).
+// The id is Setup's alone now, and the last block pins both sides of that.
 
 import { describe, it, expect } from 'vitest';
 import { AppSchema } from '@objectstack/spec/ui';
 
+import { SETUP_NAV_CONTRIBUTIONS } from './setup-nav.contributions.js';
 import { STUDIO_APP } from './studio.app.js';
 
 /** The registry keys the pinned console registers for the pages this repo links. */
@@ -73,7 +80,6 @@ describe('the Integrations & APIs entry targets the console page (#20142)', () =
     expect(studioGroup('group_developer').map((i) => i.id)).toEqual([
       'nav_api_console',
       'nav_flow_runs',
-      'nav_public_forms',
       'nav_integrations',
     ]);
   });
@@ -102,5 +108,36 @@ describe('each ref names a key the pinned console registers (#20142)', () => {
       expect(key).toMatch(/^[a-z0-9_-]+:[a-z0-9_-]+$/);
       expect(key).not.toContain('/');
     }
+  });
+});
+
+describe('Public Forms is Setup\'s entry alone (#37087)', () => {
+  /** Every entry of Studio's navigation, groups flattened. */
+  const studioEntries = (): NavItem[] =>
+    ((STUDIO_APP.navigation ?? []) as NavItem[]).flatMap((g) => [g, ...(g.children ?? [])]);
+
+  it('Studio declares no `nav_public_forms` entry and names no `developer:public-forms` key', () => {
+    expect(studioEntries().map((i) => i.id)).not.toContain('nav_public_forms');
+    expect(studioEntries().map((i) => i.componentRef)).not.toContain('developer:public-forms');
+  });
+
+  it('Setup still contributes `nav_public_forms`, once, to its own page and behind its own gate', () => {
+    const found = SETUP_NAV_CONTRIBUTIONS.flatMap((c) =>
+      (c.items as NavItem[]).filter((i) => i.id === 'nav_public_forms').map((i) => ({ app: c.app, group: c.group, item: i })),
+    );
+    expect(found).toHaveLength(1);
+    expect(found[0].app).toBe('setup');
+    expect(found[0].item).toMatchObject({
+      type: 'component',
+      label: 'Public Forms',
+      componentRef: 'forms:public-forms',
+      requiredPermissions: ['manage_platform_settings'],
+    });
+  });
+
+  it('CONTROL: the two developer entries beside the retired one are still declared', () => {
+    const ids = studioGroup('group_developer').map((i) => i.id);
+    expect(ids).toContain('nav_api_console');
+    expect(ids).toContain('nav_flow_runs');
   });
 });

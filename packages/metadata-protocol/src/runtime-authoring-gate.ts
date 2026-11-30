@@ -242,6 +242,22 @@ function walkNodes(
 }
 
 /**
+ * [#35143] Does this flow body call another flow by name: a `subflow` or
+ * `map` node, at any depth, whose `config.flowName` is a non-empty string
+ * other than the flow's own name? The question the publish gate asks before
+ * it reads the deployment's flow names, so a flow with no such call pays no
+ * read for them (`validateFlowSubflowTargets` judges nothing else).
+ */
+export function flowCallsAnotherFlow(body: unknown, ownName: string): boolean {
+    if (!isRec(body)) return false;
+    return walkNodes(body, 'flows[0]').some(({ node }) => {
+        if (node.type !== 'subflow' && node.type !== 'map') return false;
+        const called = isRec(node.config) ? node.config.flowName : undefined;
+        return typeof called === 'string' && called.trim() !== '' && called.trim() !== ownName;
+    });
+}
+
+/**
  * Does this flow bind to the SCHEDULE trigger?
  *
  * Mirrors `AutomationEngine.resolveTriggerBinding`
@@ -780,7 +796,9 @@ export const CLOSURE_CONTEXT_KEY_BY_TYPE = {
     // same batch is judged against the flows the batch leaves live: a live flow
     // the batch redrafts is the draft's own write to answer for, against this
     // batch's objects ({@link objectWriteFlowSubjects}). They are not folded in
-    // as subjects themselves, and no other write type reads them.
+    // as subjects themselves. A FLOW write reads only their names, so a flow
+    // the batch publishes, or the same package install writes, resolves as a
+    // subflow target ({@link withPendingFlowNames}).
     flow: 'flows',
     // [#33152] A batch's extension drafts, folded onto their targets in
     // `objects` ({@link foldPendingObjectExtensions}), never a context
@@ -989,6 +1007,20 @@ export function objectWriteFlowSubjects(
         if (isRec(entry) && typeof entry.name === 'string' && entry.name !== '') redrafted.add(entry.name);
     }
     return liveFlows.filter((entry) => !(isRec(entry) && typeof entry.name === 'string' && redrafted.has(entry.name)));
+}
+
+/**
+ * The deployment's flow names with this batch's own flow drafts added (or a
+ * package install's flows, which its door states the same way): a flow
+ * published in the same batch or install as the flow that calls it is held
+ * once the batch lands. Additive only, as {@link mergePendingDeclarations} is.
+ */
+function withPendingFlowNames(names: readonly string[], pending: readonly unknown[] | undefined): string[] {
+    const out = new Set(names);
+    for (const entry of pending ?? []) {
+        if (isRec(entry) && typeof entry.name === 'string' && entry.name !== '') out.add(entry.name);
+    }
+    return [...out];
 }
 
 /** [#32666] `pending` without the entries named `name` — the written item's own draft. */
@@ -1324,7 +1356,9 @@ export function evaluateRuntimeAuthoringGate(args: {
      *
      * Stated by the batch door (`publishPackageDrafts`), which is the only
      * caller that HAS a batch; the single-item door publishes one item, so its
-     * batch is itself and it passes nothing. Absent ⇒ the closure is the live
+     * batch is itself and it passes nothing, except [#35143] a package
+     * install's flow write, which states its install's flow names as
+     * `flows` (`copyPlanFlowNames`; names only). Absent ⇒ the closure is the live
      * universe alone, exactly as before, which is the correct answer for every
      * write that is not part of a package publish rather than a fallback.
      *
@@ -1469,6 +1503,18 @@ export function evaluateRuntimeAuthoringGate(args: {
      * judged.
      */
     flowNodeTypeVocabulary?: readonly string[];
+    /**
+     * On a `flow` write: the names of every flow the deployment holds, as the
+     * impure caller read them (every installed package's flows, the stored
+     * flow rows in every state, the automation engine's flows). A fact only
+     * the host holds, of the #6285 kind. The batch's own flow drafts, or a
+     * package install's flows (`pending.flows`), are added here, so a flow
+     * published in the same batch or install as its caller resolves. Handed to the shared rules, where
+     * `validateFlowSubflowTargets` refuses a `subflow` / `map` call naming none
+     * of them. Absent (the host could not read one of the sources), a call to
+     * another flow is not judged.
+     */
+    deploymentFlowNames?: readonly string[];
 }): RuntimeAuthoringVerdict {
     const toIssue = issueOf(args.userTextLocales ?? []);
     // [#26188] The one finding a draft hears: a hierarchy scope this runtime
@@ -1547,6 +1593,9 @@ export function evaluateRuntimeAuthoringGate(args: {
             : {}),
         ...(args.flowNodeTypeVocabulary !== undefined
             ? { flowNodeTypeVocabulary: args.flowNodeTypeVocabulary }
+            : {}),
+        ...(args.type === 'flow' && args.deploymentFlowNames !== undefined
+            ? { deploymentFlowNames: withPendingFlowNames(args.deploymentFlowNames, args.pending?.flows) }
             : {}),
     });
 

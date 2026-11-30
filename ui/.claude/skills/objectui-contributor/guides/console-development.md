@@ -85,7 +85,7 @@ apps/console/src/pages/
 ├── auth/                        # Login, register, reset/set password, verify email,
 │                                #   OAuth consent, device auth, accept invitation
 ├── developer/                   # DeveloperHubPage, ApiConsolePage, FlowRunsPage,
-│                                #   PublicFormsPage, IntegrationsPage
+│                                #   IntegrationsPage
 ├── settings/                    # SettingsHub + SettingsView (`system/settings/:namespace`)
 ├── system/                      # Admin panel — exactly six pages
 │   ├── SystemHubPage.tsx        # Card-based admin hub (@deprecated — see below)
@@ -350,12 +350,13 @@ for the full list and its rationale comments):
 ```
 system                              -> SystemHubPage
 system/apps | profile | approvals | ai-approvals | audit-log | settings[/:namespace]
-developer[/api-console | flow-runs | public-forms | integrations]
+developer[/api-console | flow-runs | integrations]
 docs[/:slug[/:name]]
 
 # Legacy URLs -> the metadata-admin engine (translate the URL, don't revive the page)
 system/objects[/:objectName]        -> ObjectRedirect      -> …/metadata/object[/:name]
 system/metadata[/:type[/:itemName]] -> MetadataRedirect    -> …/metadata[/:type[/:name]]
+developer/public-forms              -> RetiredPublicFormsRedirect -> /studio/~all/metadata/form
 
 # Legacy URLs -> framework-owned system objects (objectui#3655)
 system/users                        -> SystemObjectRedirect -> …/sys_user

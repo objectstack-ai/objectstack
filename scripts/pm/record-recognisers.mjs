@@ -102,7 +102,9 @@ import {
   directiveValues,
   labelNames,
   readSignatureLine,
-  seatIdOf,
+  comparedSeatId,
+  SIGNATURE_ACCOUNT_SOURCE,
+  signedSeatId,
   refsTargets,
   RELEASE_COMMENT_MARKER,
   releaseAnswersClaim,
@@ -151,7 +153,7 @@ import { quoteLine, readClause2Line } from './clause2-line.mjs';
 // A mailbox message's `To:` line names a SEAT, spelled as the mailbox opener spells a seat — its
 // `seatKey`, imported, ⛔ never a second seat shape. That file imports nothing of this graph's
 // top-level-await half (only the relay validator and `gh-pages.mjs`), so the edge adds no cycle.
-import { MAILBOX_LABEL, isL2ReviewLane, L2_REVIEW_LANE_WORDS, mailboxBody, mailboxOwner, seatKey } from './mailbox-open.mjs';
+import { MAILBOX_LABEL, isL2ReviewLane, L2_REVIEW_LANE_WORDS, mailboxBody, mailboxOwner, SEAT_ACCOUNT_SOURCE, seatKey } from './mailbox-open.mjs';
 // Who may ring a mailbox: the relay's identity (`RELAY_COMMENT_AUTHOR`, the op table's — that file is already
 // in this graph through `mailbox-open.mjs`) and the maintainers (`GOVERNED_APPROVERS`), judged by the queue
 // guard's own author predicate, ⛔ never a second list of logins. The guard imports nothing of this graph at
@@ -873,12 +875,12 @@ export function localRunsStand(reading) {
  * lower tier -- and the hand-off is one PR comment carrying this line beside
  * the existing `needs:contract-review` label:
  *
- *   Contract-review-handoff: l2-review#1 — CONTRACT_REVIEW_TIER unavailable (HTTP 429, 2026-10-27T13:00Z) · head 1b03a9c3
+ *   Contract-review-handoff: l2-review@os-bill — CONTRACT_REVIEW_TIER unavailable (HTTP 429, 2026-10-27T13:00Z) · head 1b03a9c3
  *
- * Three facts, each required: the TARGET (an L2 seat `l2-review#N` -- old spelling `review#N`, still read -- or a
- * sibling seat while no L2 seat is seated: a repo seat `repo:<name>#N` or an epic seat `epic:#<N>#<k>`, the
- * seat spellings a live seat signs with since the domain seats retired, and a retired domain seat's
- * `domain:<lane>#N`, still read -- a closed set of seat shapes; ⛔ never `triage`, which takes no contract
+ * Three facts, each required: the TARGET (an L2 seat `l2-review@ACCOUNT` -- or a sibling seat while no L2 seat is
+ * seated: a repo seat `repo:<name>@ACCOUNT` or an epic seat `epic:#<N>@ACCOUNT`, the spellings a seat signs with
+ * (ruling record 7249169754); the old numbered spellings `l2-review#N`, `review#N`, `repo:<name>#N`,
+ * `epic:#<N>#<k>` and a retired domain seat's `domain:<lane>#N` are still read -- a closed set of seat shapes; ⛔ never `triage`, which takes no contract
  * review, so a line naming it is unreadable), the TIER that was unavailable -- the constant's NAME, exactly as `Served-tier:`
  * spells it, ⛔ never a model id -- with its reason and UTC time in the
  * parentheses, and the HEAD the hand-off is for, 7 to 40 hex. A line missing
@@ -894,11 +896,11 @@ export const CONTRACT_REVIEW_HANDOFF_KEY = 'Contract-review-handoff';
 /**
  * The line exactly as the rule text prints it, placeholders included. This file's self-test pins it
  * VERBATIM in `references/contract-review.md`, so the rule text cannot drift from this constant. The
- * placeholder names the LIVE target spellings only -- an L2 seat, a repo seat, an epic seat; the old
- * `review#N` and a retired `domain:<lane>#N` stay READ by `HANDOFF_TARGET` but are not offered to a
- * writer -- and the self-test reads each placeholder shape, filled, through `HANDOFF_TARGET`.
+ * placeholder names the LIVE target spellings only -- an L2 seat, a repo seat, an epic seat, each named by its
+ * account; every numbered spelling and a retired `domain:<lane>#N` stay READ by `HANDOFF_TARGET` but are not
+ * offered to a writer -- and the self-test reads each placeholder shape, filled, through `HANDOFF_TARGET`.
  */
-export const CONTRACT_REVIEW_HANDOFF_TEMPLATE = `${CONTRACT_REVIEW_HANDOFF_KEY}: <l2-review#N|repo:NAME#N|epic:#N#k> — CONTRACT_REVIEW_TIER unavailable (<HTTP status / error>, <UTC time>) · head <sha>`;
+export const CONTRACT_REVIEW_HANDOFF_TEMPLATE = `${CONTRACT_REVIEW_HANDOFF_KEY}: <l2-review@ACCOUNT|repo:NAME@ACCOUNT|epic:#N@ACCOUNT> — CONTRACT_REVIEW_TIER unavailable (<HTTP status / error>, <UTC time>) · head <sha>`;
 const CONTRACT_REVIEW_HANDOFF_LINE = keyLineRegex(CONTRACT_REVIEW_HANDOFF_KEY);
 /** The same key as a MARKER over a whole comment body -- `latestMarkedComment`'s convention (multiline, `g`-less). */
 const CONTRACT_REVIEW_HANDOFF_MARKER = new RegExp(CONTRACT_REVIEW_HANDOFF_LINE.source, 'm');
@@ -907,10 +909,11 @@ const CONTRACT_REVIEW_HANDOFF_MARKER = new RegExp(CONTRACT_REVIEW_HANDOFF_LINE.s
  * `repo:<name>#N` (a repo name may carry `.` and `-`, `repo:www.objectos.ai#2`), an epic seat `epic:#<N>#<k>` (seat
  * k of epic N, both numbers required) or a retired domain seat `domain:<lane>#N`, the seat number required -- a
  * separator (an em dash, a hyphen pair, a hyphen or a colon), then the rest. `triage` and every other seat word
- * match nothing. Each lane also reads with the second seat mark, `@ACCOUNT` in place of `#N` (`l2-review@os-bill`,
+ * match nothing. Each lane reads with either seat mark, `@ACCOUNT` or the old `#N` (`l2-review@os-bill`,
  * `repo:objectstack@os-bill`; `check-half-states.mjs`'s banner): that account's seat, lower-cased like the rest.
+ * The account is the grammar's own spelling (`SIGNATURE_ACCOUNT_SOURCE`), composed and never typed again.
  */
-const HANDOFF_SEAT_MARK = '(?:#[1-9][0-9]*(?![0-9])|@[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}(?![A-Za-z0-9]))';
+const HANDOFF_SEAT_MARK = `(?:#[1-9][0-9]*(?![0-9])|@${SIGNATURE_ACCOUNT_SOURCE}(?![A-Za-z0-9]))`;
 const HANDOFF_TARGET = new RegExp(`^((?:${L2_REVIEW_LANE_WORDS.join('|')}|repo:[a-z0-9][a-z0-9._-]*|domain:[a-z][a-z0-9._-]*|epic:#[1-9][0-9]*)${HANDOFF_SEAT_MARK})[ \\t]*(?:—|--|-|:)?[ \\t]*(.*)$`, 'i');
 /** `(reason, UTC time)` then ` · head SHA` -- the time is the LAST comma-separated item in the parentheses. */
 const HANDOFF_TAIL = /^\(([^()]*?)[ \t]*,[ \t]*([^,()]+)\)[ \t]*·[ \t]*head[ \t]+`?([0-9a-fA-F]{7,40})`?[ \t]*$/;
@@ -921,7 +924,9 @@ const HANDOFF_TAIL = /^\(([^()]*?)[ \t]*,[ \t]*([^,()]+)\)[ \t]*·[ \t]*head[ \t
  * @returns {{ state: 'missing' }
  *          | { state: 'unreadable', line: string }
  *          | { state: 'read', to: string, tier: string, reason: string, at: string, head: string }}
- *          `to` is the target seat, lower-cased (`l2-review#1`, `review#1`, `repo:objectstack#2`, `epic:#35205#1`).
+ *          `to` is the target seat as readers compare it (`comparedSeatId`): lower-cased (`l2-review@os-bill`,
+ *          `l2-review#1`, `review#1`, `repo:objectstack#2`, `epic:#35205#1`), `review@X` as `l2-review@X`, and a
+ *          retired number the table carries as the account seat it became.
  */
 export function readContractReviewHandoff(text) {
   for (const line of String(text ?? '').split(/\r?\n/)) {
@@ -939,7 +944,7 @@ export function readContractReviewHandoff(text) {
     const tail = /^unavailable\b[ \t]*(.*)$/i.exec(rest);
     const parts = tail ? HANDOFF_TAIL.exec(tail[1].trim()) : null;
     if (!parts || parts[1].trim() === '') return unreadable;
-    return { state: 'read', to: target[1].toLowerCase(), tier: tier[1], reason: parts[1].trim(), at: parts[2].trim(), head: parts[3] };
+    return { state: 'read', to: comparedSeatId(target[1]), tier: tier[1], reason: parts[1].trim(), at: parts[2].trim(), head: parts[3] };
   }
   return { state: 'missing' };
 }
@@ -1365,7 +1370,7 @@ export function contractReviewHold(rows, headSha, { now } = {}) {
  * or a patrol takes; nothing here changes an exit.
  */
 export const MAILBOX_KEYS = Object.freeze([
-  { id: 'request:contract-review', kind: 'Request', key: 'contract-review', from: 'lane', to: 'an L2 seat (`l2-review#N`; a seat seated under the old spelling keeps `review#N`), or a sibling seat of the lane while none is seated', when: 'in the same stroke as the PR\'s `Contract-review-handoff:` line (the seat\'s own review tier is unavailable)', template: 'Request: contract-review · PR #n · head SHA · REASON' },
+  { id: 'request:contract-review', kind: 'Request', key: 'contract-review', from: 'lane', to: 'an L2 seat (`l2-review@ACCOUNT`; an old `l2-review#N` or `review#N` still reads), or a sibling seat of the lane while none is seated', when: 'in the same stroke as the PR\'s `Contract-review-handoff:` line (the seat\'s own review tier is unavailable)', template: 'Request: contract-review · PR #n · head SHA · REASON' },
   { id: 'request:triage', kind: 'Request', key: 'triage', from: 'lane', to: 'triage', when: 'a question about a card\'s fate, route or grade', template: 'Request: triage · #n · ONE-LINE-QUESTION' },
   { id: 'request:urgent-triage', kind: 'Request', key: 'urgent-triage', from: 'any seat', to: 'triage', when: 'a p0 suspect, main red, a deterministic queue red', template: 'Request: urgent-triage · #n · ONE-LINE-CRITERION' },
   { id: 'request:main-red', kind: 'Request', key: 'main-red', from: 'the seat that files the main-red anchor card', to: 'triage, or the director when triage is absent', when: 'the anchor card is filed', template: 'Request: main-red · CHECK-NAME · anchor #n · suggested lane X' },
@@ -1377,10 +1382,10 @@ export const MAILBOX_KEYS = Object.freeze([
   { id: 'notify:ruling', kind: 'Notify', key: 'ruling', from: 'the seat that recorded a maintainer ruling', to: 'the seat whose card or draft it changes', when: 'the ruling is recorded', template: 'Notify: ruling · #n · LETTER · record ID' },
   { id: 'notify:serial', kind: 'Notify', key: 'serial', from: 'a seat', to: 'a sibling seat or another lane', when: 'claimed file surfaces overlap, or one card must land first', template: 'Notify: serial · #a behind #b' },
   { id: 'notify:landed', kind: 'Notify', key: 'landed', from: 'the seat whose card landed first', to: 'the seat a `serial` held behind it', when: 'the card a `serial` named lands', template: 'Notify: landed · #b' },
-  { id: 'notify:seat-online', kind: 'Notify', key: 'seat-online', from: 'the seating session (or a forced takeover, for the walled account)', to: 'the lane\'s sibling seats and triage', when: 'at seating', template: 'Notify: seat-online · LANE#N · LOGIN · mailbox #m · patrol TRIGGER_ID · takes: #a #b …' },
-  { id: 'notify:seat-offline', kind: 'Notify', key: 'seat-offline', from: 'the signing-off session', to: 'the lane\'s sibling seats and triage', when: 'at sign-off', template: 'Notify: seat-offline · LANE#N · in-flight: … · stay-behind: … · brief ID' },
-  { id: 'notify:split', kind: 'Notify', key: 'split', from: 'a seat of a multi-seat lane', to: 'its sibling seats', when: 'at round open, only when the list changed', template: 'Notify: split · LANE#N · takes: … · leaves: …' },
-  { id: 'notify:security', kind: 'Notify', key: 'security', from: 'the seat holding the finding (a dev\'s or a QA runner\'s reaches its PM session privately first); triage, for a public card it labelled `security`', to: 'security#1', when: 'the seat\'s relay `advisory_create` draft landed: the opaque advisory id ALONE; or triage labelled a public card `security`: its number ALONE — never a mechanism, a path or an object name, and never a PRIVATE repository\'s card (that repository\'s own lane holds it)', template: 'Notify: security · GHSA-ID or #n' },
+  { id: 'notify:seat-online', kind: 'Notify', key: 'seat-online', from: 'the seating session', to: 'the lane\'s sibling seats and triage', when: 'at seating', template: 'Notify: seat-online · LANE@ACCOUNT · LOGIN · mailbox #m · patrol TRIGGER_ID · takes: #a #b …' },
+  { id: 'notify:seat-offline', kind: 'Notify', key: 'seat-offline', from: 'the signing-off session', to: 'the lane\'s sibling seats and triage', when: 'at sign-off', template: 'Notify: seat-offline · LANE@ACCOUNT · in-flight: … · stay-behind: … · brief ID' },
+  { id: 'notify:split', kind: 'Notify', key: 'split', from: 'a seat of a multi-seat lane', to: 'its sibling seats', when: 'at round open, only when the list changed', template: 'Notify: split · LANE@ACCOUNT · takes: … · leaves: …' },
+  { id: 'notify:security', kind: 'Notify', key: 'security', from: 'the seat holding the finding (a dev\'s or a QA runner\'s reaches its PM session privately first); triage, for a public card it labelled `security`', to: 'the security seat that owns the advisories (its seat post names it)', when: 'the seat\'s relay `advisory_create` draft landed: the opaque advisory id ALONE; or triage labelled a public card `security`: its number ALONE — never a mechanism, a path or an object name, and never a PRIVATE repository\'s card (that repository\'s own lane holds it)', template: 'Notify: security · GHSA-ID or #n' },
   { id: 'request:progress', kind: 'Request', key: 'progress', from: 'triage', to: 'the claiming seat (or the online sibling an off-shift seat\'s items went to)', when: 'a claimed card or an open PR whose last PROGRESS (its head commit, any non-triage comment, a label change by its seat — never `updated_at`) is 3 h old: at most one per item per 60 min; none while an answered ETA stands, or while the item is parked (`Blocked-by:` / `Resume-from:`) or waits on a decision card; two unanswered ⇒ the round record lists it and the seat reads as possibly down', template: 'Request: progress · #n · idle since TIME' },
   { id: 'request:cloud-confirm', kind: 'Request', key: 'cloud-confirm', from: 'the lane seat holding a card whose fix and acceptance both land in this repository', to: 'a `repo:cloud` seat', when: 'the card\'s only cloud tie is a fact, a reading or a confirmation, so it stays in its lane — in flight too, instead of a `Release:` (a card that reads or changes cloud code, or carries a cloud half, still routes whole to the cloud PM)', template: 'Request: cloud-confirm · #n · ONE-LINE-QUESTION' },
   { id: 'notify:cloud-confirm', kind: 'Notify', key: 'cloud-confirm', from: 'the `repo:cloud` seat that answered', to: 'the asking lane seat', when: 'answering a cloud-confirm ring — the record is a comment on #n giving the fact, the reading or the confirmation', template: 'Notify: cloud-confirm · #n · record ID' },
@@ -1678,7 +1683,7 @@ export function readMailboxLine(text) {
   const toLine = MAILBOX_TO_LINE.exec(lines[toAt]);
   if (!toLine) return { state: 'refused', reason: 'the first line is not `To: <seat>` — a message names the seat it is for, then its key', line: quoteLine(lines[toAt]) };
   const to = seatKey(stripValueDecoration(toLine[1]).replace(/(?:[ \t]|\*\*|`)+$/, ''));
-  if (!to) return { state: 'refused', reason: '`To:` names no seat — spell it LANE#N, e.g. domain:ui#4; a login is not a seat', line: quoteLine(lines[toAt]) };
+  if (!to) return { state: 'refused', reason: '`To:` names no seat — spell it LANE@ACCOUNT, e.g. repo:objectstack@os-bill (an old LANE#N still reads); a login alone is not a seat', line: quoteLine(lines[toAt]) };
   const at = lines.findIndex((l, i) => i > toAt && l.trim() !== '');
   if (at < 0) return { state: 'refused', reason: 'no key line under `To:`', line: quoteLine(lines[toAt]) };
   const first = lines[at];
@@ -1850,7 +1855,7 @@ function claimDelegate(card, rows) {
   const { row, index } = live[newest.index];
   if (releaseAnswersClaim(latestMarkedComment(rows, RELEASE_COMMENT_MARKER), { ...newest, index })) return null;
   const signed = readSignatureLine(row?.body);
-  const seat = signed ? seatKey(seatIdOf(signed.lane, signed.seat)) : null;
+  const seat = signed ? seatKey(signedSeatId(signed)) : null;
   const session = claimThreadSession(row?.body);
   if (!seat || !session) return null;
   return { seat: seat.key, session, where: `claim on #${card.number} (comment ${row?.id ?? '?'}) Thread session` };
@@ -1886,7 +1891,10 @@ function claimDelegate(card, rows) {
  * one of its threads not an array — reads `{ state: 'unreadable', gaps }`, never a smaller roster, and a row
  * lists only when its `state` reads `open` — a closed row, or one with no `state` at all, lists nobody.
  * Rows in, `{ state: 'read', seats }` out — `seats` a Map from a seat's canonical key (`seatKey`) to a Map of each
- * session it lists to where it is listed. Pure.
+ * session it lists to where it is listed. Every source is keyed by the seat as readers compare it (`signedSeatId`;
+ * a mailbox by its opener's login, `comparedSeatId`): a renamed seat's post, its mailbox opened under the old
+ * number and its earlier `#N` claims list under ONE key, so its sessions are not split across two seats. Pure
+ * over the retired-number table.
  *
  * @param {{ posts?: object[], mailboxes?: object[], claims?: { card: object, rows: object[] }[] }} listings — the
  *   open `pm:seat` issues, the open pulls, and the open claimed cards with their whole threads
@@ -1905,7 +1913,7 @@ export function seatSessionRoster({ posts, mailboxes, claims = [] } = {}) {
   for (const post of posts) {
     if (!post || post.state !== 'open' || post.pull_request || !labelNames(post).includes('pm:seat') || !seatOnDuty(post)) continue;
     const signed = readSignatureLine(post.body);
-    const seat = signed ? seatKey(seatIdOf(signed.lane, signed.seat)) : null;
+    const seat = signed ? seatKey(signedSeatId(signed)) : null;
     if (!seat) continue;
     list(seat.key, signed.session, `seat post #${post.number}`);
     for (const value of directiveValues(post.body, 'Successor-of')) {
@@ -1915,7 +1923,8 @@ export function seatSessionRoster({ posts, mailboxes, claims = [] } = {}) {
   }
   for (const pr of mailboxes) {
     if (!pr || pr.state !== 'open') continue;
-    const seat = mailboxOwner(pr)?.seat ?? null;
+    const owner = mailboxOwner(pr);
+    const seat = owner?.seat ? comparedSeatId(owner.seat, owner.login) : null;
     const session = seat ? mailboxOpeningSession(pr.body) : null;
     if (session) list(seat, session, `mailbox opening #${pr.number}`);
   }
@@ -1943,8 +1952,8 @@ export function knockSignature(body, roster) {
   }
   const signed = readSignatureLine(body);
   if (!signed) return unlisted('the knock opens with no seat signature line');
-  const seat = seatKey(seatIdOf(signed.lane, signed.seat))?.key ?? null;
-  if (!seat) return unlisted(`\`${seatIdOf(signed.lane, signed.seat)}\` names no seat a mailbox serves`);
+  const seat = seatKey(signedSeatId(signed))?.key ?? null;
+  if (!seat) return unlisted(`\`${signedSeatId(signed)}\` names no seat a mailbox serves`);
   const listed = roster.seats.get(seat);
   if (!listed || listed.size === 0) return unlisted(`${seat} lists no session (no held seat post signed by it, no open mailbox opening, no open claim naming its card thread)`);
   if (!listed.has(signed.session)) return unlisted(`${signed.session} is not a session ${seat} lists`);
@@ -1960,10 +1969,10 @@ export function knockSignature(body, roster) {
  */
 export function mailboxKeyLines() {
   return [
-    `Mailbox doorbell — the comment's first line is \`To: <seat>\` (LANE#N), the next is ONE of these ${MAILBOX_KEYS.length} keys:`,
+    `Mailbox doorbell — the comment's first line is \`To: <seat>\` (LANE@ACCOUNT; an old LANE#N still reads), the next is ONE of these ${MAILBOX_KEYS.length} keys:`,
     `one event, one line of at most ${MAILBOX_LINE_MAX_BYTES} bytes, keys and numbers only; anything else is a half-state.`,
     `A knock counts only from ${MAILBOX_KNOCK_AUTHORS.join(', ')}; any other author is ${MAILBOX_IGNORED_AUTHOR.replace(/^ignored: /, 'ignored — ')}, its body never read.`,
-    `A relay knock opens with its seat signature (LANE#N · ACCOUNT · SESSION), from a session that seat lists — its held seat post (Successor-of: included), its open mailbox opening, or the Thread session: line of its open claim on a card (a card thread, as the seat's delegate; a claim counts only from an author the knock fence trusts); any other is ${MAILBOX_UNVERIFIED_SIGNATURE}, not acted on. Listed is consistency, not proof: a copied signature line also reads listed.`,
+    `A relay knock opens with its seat signature (LANE@ACCOUNT · ACCOUNT · SESSION), from a session that seat lists — its held seat post (Successor-of: included), its open mailbox opening, or the Thread session: line of its open claim on a card (a card thread, as the seat's delegate; a claim counts only from an author the knock fence trusts); any other is ${MAILBOX_UNVERIFIED_SIGNATURE}, not acted on. Listed is consistency, not proof: a copied signature line also reads listed.`,
     '',
     ...MAILBOX_KEYS.flatMap((k) => [k.template, `    ${k.from} → ${k.to}; ${k.when}`]),
     '',
@@ -2920,7 +2929,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '⭐ the card-thread delegate: the session an open claim names on its `Thread session:` line joins the roster of the seat that signed it — one spelling, dropped when released, superseded or closed': 17,
   '⭐ the signature line: the reader reads LANE#N · ACCOUNT · SESSION exactly, and one leading signature changes no first-line reading': 22,
   // Readers first: every writer's default is still `#N`.
-  '⭐ the seat mark: `LANE@ACCOUNT` reads beside `LANE#N` (ruling record 7249169754) — a seat is its lane AND its mark, and neither mark reads as the other': 16,
+  '⭐ the seat mark: `LANE@ACCOUNT` reads beside `LANE#N` (ruling record 7249169754) — a seat is its lane AND its mark, and neither mark reads as the other': 21,
   '⭐ the `Contract-review-claim:` line — session, FULL head, time; lapses on a moved head or after two hours; the earliest live claim holds': 24,
   '⭐ the `Contract-review-hold:` line — session, head, reason, until; a new head clears it; at 24 hours it reads overdue and still holds': 23,
   // The tie relation: the cards a fold's equal closing keywords deliver, for the `--land` dogfood gate, which reads
@@ -3419,7 +3428,7 @@ export async function selfTest() {
   t('⛔ the target is the closed set of two shapes and the tier is the constant\'s NAME — `triage`, `director`, a seat with no number, the default tier or a model id is unreadable', [`${CONTRACT_REVIEW_HANDOFF_KEY}: triage — ${CONTRACT_REVIEW_TIER_NAME} unavailable (HTTP 429, 2026-10-27T13:00Z) · head ${HO_HEAD}`, `${CONTRACT_REVIEW_HANDOFF_KEY}: director — ${CONTRACT_REVIEW_TIER_NAME} unavailable (HTTP 429, 2026-10-27T13:00Z) · head ${HO_HEAD}`, `${CONTRACT_REVIEW_HANDOFF_KEY}: review — ${CONTRACT_REVIEW_TIER_NAME} unavailable (HTTP 429, 2026-10-27T13:00Z) · head ${HO_HEAD}`, `${CONTRACT_REVIEW_HANDOFF_KEY}: domain:ui — ${CONTRACT_REVIEW_TIER_NAME} unavailable (HTTP 429, 2026-10-27T13:00Z) · head ${HO_HEAD}`, `${CONTRACT_REVIEW_HANDOFF_KEY}: review#1 — ${TIER_DEFAULT_NAME} unavailable (HTTP 429, 2026-10-27T13:00Z) · head ${HO_HEAD}`, `${CONTRACT_REVIEW_HANDOFF_KEY}: review#1 — ${CONTRACT_REVIEW_TIER} unavailable (HTTP 429, 2026-10-27T13:00Z) · head ${HO_HEAD}`].every((l) => readContractReviewHandoff(l).state === 'unreadable'));
   t('⭐ the line is spelled VERBATIM, in a code span, in the rule text (`references/contract-review.md`) — the rule text cannot drift from the template constant (that `HANDOFF_TARGET` reads each shape it offers is the "every target shape" case)', (() => { const rules = readFileSync(new URL('../../.claude/skills/pm-dispatch/references/contract-review.md', import.meta.url), 'utf8'); return rules.includes(`\`${CONTRACT_REVIEW_HANDOFF_TEMPLATE}\``) && CONTRACT_REVIEW_HANDOFF_TEMPLATE.startsWith(`${CONTRACT_REVIEW_HANDOFF_KEY}: `); })());
   t('⛔ the TEMPLATE sent verbatim is unreadable — a placeholder names no seat and no head', readContractReviewHandoff(CONTRACT_REVIEW_HANDOFF_TEMPLATE).state === 'unreadable' && contractReviewHandoff([HO_ROW(CONTRACT_REVIEW_HANDOFF_TEMPLATE, 4407)], HO_HEAD).state === 'unreadable');
-  t('⭐ every target shape the TEMPLATE offers, filled in, READS — the placeholder names exactly the live spellings (an L2 seat, a repo seat, an epic seat) and no retired `domain:` seat', (() => { const m = /: <(.*)> — /.exec(CONTRACT_REVIEW_HANDOFF_TEMPLATE); if (!m) return false; const shapes = m[1].split('|'); const fill = (shape) => shape.replace('NAME', 'objectstack').replace('#N#k', '#35205#1').replace(/#N$/, '#2'); const filled = (to) => CONTRACT_REVIEW_HANDOFF_TEMPLATE.replace(`<${m[1]}>`, to).replace('<HTTP status / error>', 'HTTP 429').replace('<UTC time>', '2026-10-27T13:00Z').replace('<sha>', HO_HEAD); return shapes.join() === 'l2-review#N,repo:NAME#N,epic:#N#k' && shapes.every((sh) => { const r = readContractReviewHandoff(filled(fill(sh))); return r.state === 'read' && r.to === fill(sh) && r.head === HO_HEAD; }) && !m[1].includes('domain:'); })());
+  t('⭐ every target shape the TEMPLATE offers, filled in, READS — the placeholder names exactly the live spellings (an L2 seat, a repo seat, an epic seat) and no retired `domain:` seat', (() => { const m = /: <(.*)> — /.exec(CONTRACT_REVIEW_HANDOFF_TEMPLATE); if (!m) return false; const shapes = m[1].split('|'); const fill = (shape) => shape.replace('NAME', 'objectstack').replace('#N@', '#35205@').replace('ACCOUNT', 'os-bill'); const filled = (to) => CONTRACT_REVIEW_HANDOFF_TEMPLATE.replace(`<${m[1]}>`, to).replace('<HTTP status / error>', 'HTTP 429').replace('<UTC time>', '2026-10-27T13:00Z').replace('<sha>', HO_HEAD); return shapes.join() === 'l2-review@ACCOUNT,repo:NAME@ACCOUNT,epic:#N@ACCOUNT' && shapes.every((sh) => { const r = readContractReviewHandoff(filled(fill(sh))); return r.state === 'read' && r.to === fill(sh) && r.head === HO_HEAD; }) && !m[1].includes('domain:'); })());
   t('⭐ the L2 seat is a target under its new word and under the old one: `l2-review#N` reads, lower-cased, and hands the head to it; `review#N` still reads; `l2-review` with no number, `l2#1` and `l1-review#1` are unreadable', (() => { const line = (to) => `${CONTRACT_REVIEW_HANDOFF_KEY}: ${to} — ${CONTRACT_REVIEW_TIER_NAME} unavailable (HTTP 429, 2026-10-27T13:00Z) · head ${HO_HEAD}`; const r = contractReviewHandoff([HO_ROW(line('L2-Review#2'))], HO_HEAD); return r.state === 'handed' && r.to === 'l2-review#2' && readContractReviewHandoff(line('l2-review#12')).to === 'l2-review#12' && readContractReviewHandoff(line('review#1')).to === 'review#1' && ['l2-review', 'l2#1', 'l1-review#1'].every((to) => readContractReviewHandoff(line(to)).state === 'unreadable'); })());
   t('⭐ a sibling seat of the lane is a target while no L2 seat is seated: `domain:<lane>#N` reads, lower-cased, and hands the head to it', (() => { const line = `${CONTRACT_REVIEW_HANDOFF_KEY}: Domain:UI#2 — ${CONTRACT_REVIEW_TIER_NAME} unavailable (HTTP 429, 2026-10-27T13:00Z) · head ${HO_HEAD}`; const r = contractReviewHandoff([HO_ROW(line)], HO_HEAD); return readContractReviewHandoff(line).to === 'domain:ui#2' && r.state === 'handed' && r.to === 'domain:ui#2' && readContractReviewHandoff(`${CONTRACT_REVIEW_HANDOFF_KEY}: review#12 — ${CONTRACT_REVIEW_TIER_NAME} unavailable (HTTP 429, 2026-10-27T13:00Z) · head ${HO_HEAD}`).to === 'review#12'; })());
   t('⭐ a sibling REPO seat is a target — the spelling a live seat signs with since the domain seats retired: `repo:<name>#N` reads, lower-cased, a dotted repo name included, and hands the head to it; `repo:<name>` with no number is unreadable', (() => { const line = (to) => `${CONTRACT_REVIEW_HANDOFF_KEY}: ${to} — ${CONTRACT_REVIEW_TIER_NAME} unavailable (HTTP 429, 2026-10-27T13:00Z) · head ${HO_HEAD}`; const r = contractReviewHandoff([HO_ROW(line('Repo:ObjectStack#2'))], HO_HEAD); return r.state === 'handed' && r.to === 'repo:objectstack#2' && readContractReviewHandoff(line('repo:www.objectos.ai#12')).to === 'repo:www.objectos.ai#12' && ['repo:objectstack', 'repo:#2', 'repo:objectstack#0'].every((to) => readContractReviewHandoff(line(to)).state === 'unreadable'); })());
@@ -3839,7 +3848,7 @@ export async function selfTest() {
     const ACC = `repo:objectstack@os-justin · os-justin · ${SESS}`;
     const J = (v) => JSON.stringify(v);
     t('⭐ both forms read: `#N` gives the seat number, `@ACCOUNT` the mark `@account`, lower-cased — lane, account and session as before', J([hs.readSignatureLine(NUM), hs.readSignatureLine(ACC), hs.readSignatureLine(`repo:objectstack@OS-Justin · os-justin · ${SESS}`)?.seat]) === J([{ lane: 'repo:objectstack', seat: 1, account: 'os-elon', session: SESS, line: NUM }, { lane: 'repo:objectstack', seat: '@os-justin', account: 'os-justin', session: SESS, line: ACC }, '@os-justin']));
-    t('every lane a signature carries reads with the account mark — a hyphenated lane, an epic (its `#N` is the epic, never a seat), triage, the L2 seat under both words, coordinator', ['domain:engine-core', 'repo:cloud', 'epic:#26000', 'triage', 'l2-review', 'review', 'coordinator'].every((lane) => { const r = hs.readSignatureLine(`${lane}@os-zhuang · os-zhuang · ${SESS}`); return r?.lane === lane && r.seat === '@os-zhuang' && hs.seatIdOf(r.lane, r.seat) === `${lane}@os-zhuang`; }));
+    t('every lane a signature carries reads with the account mark — a hyphenated lane, an epic (its `#N` is the epic, never a seat), triage, the L2 seat under both words (ONE seat: the old word `review` is keyed as `l2-review`), coordinator', ['domain:engine-core', 'repo:cloud', 'epic:#26000', 'triage', 'l2-review', 'review', 'coordinator'].every((lane) => { const r = hs.readSignatureLine(`${lane}@os-zhuang · os-zhuang · ${SESS}`); return r?.lane === lane && r.seat === '@os-zhuang' && hs.seatIdOf(r.lane, r.seat) === `${lane === 'review' ? 'l2-review' : lane}@os-zhuang`; }));
     t('⛔ account X signing account Y\'s seat is NOT a signature — never read as Y\'s seat, nor as X\'s — and the writers\' refusal names the cause', hs.readSignatureLine(`repo:objectstack@os-justin · os-elon · ${SESS}`) === null && hs.signatureRefusal(`repo:objectstack@os-justin · os-elon · ${SESS}\nbody`)?.why.includes('only that same account signs') === true && hs.signatureRefusal(`${ACC}\nbody`) === null);
     t('⛔ the near misses of the account mark: no account, a space around the `@`, a doubled or trailing hyphen, both marks at once', [`repo:objectstack@ · os-justin · ${SESS}`, `repo:objectstack @os-justin · os-justin · ${SESS}`, `repo:objectstack@ os-justin · os-justin · ${SESS}`, `repo:objectstack@os--justin · os--justin · ${SESS}`, `repo:objectstack@os-justin- · os-justin · ${SESS}`, `repo:objectstack#1@os-justin · os-justin · ${SESS}`].every((line) => hs.readSignatureLine(line) === null));
     t('⭐ CONTROL — a `#N` signature keeps reading as that numbered seat: seat 1\'s line is `repo:objectstack#1`, whoever signed it, and is no account\'s seat; the two ids of one lane differ', hs.seatIdOf('repo:objectstack', hs.readSignatureLine(NUM).seat) === 'repo:objectstack#1' && hs.seatIdOf('repo:objectstack', hs.readSignatureLine(`repo:objectstack#1 · os-justin · ${SESS}`).seat) === 'repo:objectstack#1' && hs.seatIdOf('repo:objectstack', hs.readSignatureLine(ACC).seat) === 'repo:objectstack@os-justin' && hs.seatMark('#1') !== hs.seatMark('@1'));
@@ -3852,7 +3861,7 @@ export async function selfTest() {
     t('⭐ `To: LANE@ACCOUNT` addresses that seat, and a key\'s seat field reads it: no number, the account named', (() => { const r = readMailboxLine(MSG('Notify: split · repo:objectstack@os-bill · takes: #27077 · leaves: none', 'repo:objectstack@os-bill')); return r.state === 'read' && r.to === 'repo:objectstack@os-bill' && SAME(r.seat, { key: 'repo:objectstack@os-bill', lane: 'repo:objectstack', n: null, account: 'os-bill' }); })());
     t('⛔ `Notify: seat-online` of an account seat reads under that account only — another login on the line is unreadable', [readMailboxLine(MSG('Notify: seat-online · repo:objectstack@os-bill · OS-Bill · mailbox #27120 · patrol none · takes: none')).state, readMailboxLine(MSG('Notify: seat-online · repo:objectstack@os-bill · os-elon · mailbox #27120 · patrol none · takes: none')).state].join() === 'read,unreadable');
     const HO = (to) => readContractReviewHandoff(`${CONTRACT_REVIEW_HANDOFF_KEY}: ${to} — ${CONTRACT_REVIEW_TIER_NAME} unavailable (HTTP 429, 2026-11-29T03:00Z) · head 1b03a9c3`);
-    t('⭐ a hand-off target reads with either mark, lower-cased: an L2 seat, a repo seat and an epic seat named by account — and `triage@ACCOUNT` stays unreadable, as `triage#1` is', J([HO('l2-review@OS-Bill').to, HO('review@os-bill').to, HO('repo:objectstack@os-bill').to, HO('epic:#35205@os-bill').to, HO('l2-review#2').to, HO('triage@os-bill').state, HO('l2-review@').state]) === J(['l2-review@os-bill', 'review@os-bill', 'repo:objectstack@os-bill', 'epic:#35205@os-bill', 'l2-review#2', 'unreadable', 'unreadable']));
+    t('⭐ a hand-off target reads with either mark, lower-cased: an L2 seat (under either lane word it is the ONE seat `l2-review@ACCOUNT`), a repo seat and an epic seat named by account — and `triage@ACCOUNT` stays unreadable, as `triage#1` is', J([HO('l2-review@OS-Bill').to, HO('review@os-bill').to, HO('repo:objectstack@os-bill').to, HO('epic:#35205@os-bill').to, HO('l2-review#2').to, HO('triage@os-bill').state, HO('l2-review@').state]) === J(['l2-review@os-bill', 'l2-review@os-bill', 'repo:objectstack@os-bill', 'epic:#35205@os-bill', 'l2-review#2', 'unreadable', 'unreadable']));
     // The knock roster: seat 1 is vacant with its old `#1` record standing; os-bill's seat is named by its account.
     const S_OLD = 'session_01SeatOneVacantAaaaaaaa';
     const S_NEW = 'session_01AccountSeatBbbbbbbbbb';
@@ -3863,6 +3872,18 @@ export async function selfTest() {
     t('⭐ the roster keys each post by the seat its signature names: the account seat lists its session under `LANE@account`, the numbered seat under `LANE#1`', J([...roster.seats.keys()].sort()) === J(['repo:objectstack#1', 'repo:objectstack@os-bill']) && knock('repo:objectstack@os-bill', 'os-bill', S_NEW).state === 'listed' && knock('repo:objectstack@os-bill', 'os-bill', S_NEW).seat === 'repo:objectstack@os-bill');
     t('⭐ CONTROL — seat 1\'s `#1` record still reads as seat 1\'s: its session is listed by `repo:objectstack#1` alone, and ⛔ not by the account seat of the same lane', knock('repo:objectstack#1', 'os-elon', S_OLD).state === 'listed' && knock('repo:objectstack#1', 'os-elon', S_OLD).seat === 'repo:objectstack#1' && roster.seats.get('repo:objectstack@os-bill').has(S_OLD) === false);
     t('⛔ account X\'s knock is never read as account Y\'s seat: os-elon signing `@os-bill` is no signature at all, and os-elon\'s OWN account seat — a different seat of the same lane — lists nothing', knock('repo:objectstack@os-bill', 'os-elon', S_NEW).reason?.includes('opens with no seat signature line') === true && knock('repo:objectstack@os-elon', 'os-elon', S_NEW).reason?.includes('repo:objectstack@os-elon lists no session') === true);
+    // A retired number and the account seat it became (`seat-numbers.mjs`): os-bill's post was seat 5 before its rename.
+    const T5 = [{ lane: 'repo:objectstack', number: 5, account: 'os-bill' }];
+    const S_MB = 'session_01MailboxOpenedAsFiveCc';
+    const S_EARLIER = 'session_01EarlierHolderOfFiveDd';
+    const BOX = (number, seat, login, session) => ({ number, state: 'open', labels: [{ name: MAILBOX_LABEL }], head: { ref: 'claude/project-thread-x' }, body: mailboxBody({ seat, login, session }) });
+    const renamed = () => seatSessionRoster({ posts: [POST(35217, '[PM seat] repo:objectstack@os-bill — 🟢 os-bill', `${SIGN('repo:objectstack@os-bill', 'os-bill', S_NEW)}\n`)], mailboxes: [BOX(35300, 'repo:objectstack#5', 'os-bill', S_MB), BOX(35301, 'repo:objectstack#5', 'os-old', S_EARLIER)] });
+    const knockOn = (r, seat, account, session) => readMailboxComment(DB_ROW(`${SIGN(seat, account, session)}\n${MSG('Notify: landed · #28562', 'repo:objectstack#1')}`), r).signature;
+    t('⭐ after a rename ONE key lists the seat\'s sessions: its post, signed by account, and the mailbox it opened as seat 5 — so a knock it still signs `#5` reads listed, as the account seat\'s', hs.withSeatNumbers(T5, () => { const r = renamed(); const k = knockOn(r, 'repo:objectstack#5', 'os-bill', S_MB); return J([...r.seats.get('repo:objectstack@os-bill').keys()].sort()) === J([S_NEW, S_MB].sort()) && k.state === 'listed' && k.seat === 'repo:objectstack@os-bill' && k.via === 'mailbox opening #35300'; }));
+    t('⛔ …an EARLIER holder\'s seat-5 mailbox lists under the numbered seat, never the account\'s: its session is no session of the renamed seat, and its knock is seat 5\'s', hs.withSeatNumbers(T5, () => { const r = renamed(); const k = knockOn(r, 'repo:objectstack#5', 'os-old', S_EARLIER); return r.seats.get('repo:objectstack@os-bill').has(S_EARLIER) === false && J([...r.seats.get('repo:objectstack#5').keys()]) === J([S_EARLIER]) && k.state === 'listed' && k.seat === 'repo:objectstack#5'; }));
+    t('⭐ CONTROL — with no row the two spellings are two seats, as before the table: the mailbox opened as seat 5 lists under `#5`, and the account seat does not list its session', hs.withSeatNumbers([], () => { const r = renamed(); return J([...r.seats.get('repo:objectstack@os-bill').keys()]) === J([S_NEW]) && r.seats.get('repo:objectstack#5').has(S_MB); }));
+    t('a hand-off naming a retired number names the account seat it became — the name alone decides, and a number with no row is named as written', J([hs.withSeatNumbers(T5, () => HO('repo:objectstack#5').to), hs.withSeatNumbers(T5, () => HO('repo:objectstack#1').to), hs.withSeatNumbers([], () => HO('repo:objectstack#5').to)]) === J(['repo:objectstack@os-bill', 'repo:objectstack#1', 'repo:objectstack#5']));
+    t('N3 — one account pattern: the opener\'s `SEAT_ACCOUNT_SOURCE` (a literal there: that file cannot import the grammar\'s home) is the signature\'s account pattern in lower case, and the hand-off mark is built from the grammar\'s own', SEAT_ACCOUNT_SOURCE === hs.SIGNATURE_ACCOUNT_SOURCE.replaceAll('A-Za-z0-9', 'a-z0-9') && hs.SIGNATURE_ACCOUNT_SOURCE.includes('A-Za-z0-9') && HANDOFF_SEAT_MARK.includes(hs.SIGNATURE_ACCOUNT_SOURCE));
   }
 
   // -- #18042: the copyable record TEMPLATE ----------------------------------

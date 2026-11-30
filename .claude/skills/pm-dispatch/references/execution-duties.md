@@ -45,6 +45,7 @@
 - 阻塞项无主 ⇒ 被挡席认领做掉,不限大小;在该卡走完整认领、尊重其热文件串行队。
 - 阻塞项在飞 ⇒ 等;卡 PR 叠未合 PR 或 `Blocked-by:` 未合的,合前 ⛔ 不开线程(维护者令除外)。
 - 定「等 #N」即同笔写卡 `Blocked-by: #N`+`pm:blocked`;⛔ 只记记忆或评论,无读者即漏派。
+- 解锁:每次巡查与认领前,本车道 `pm:blocked` 卡照 `state-machine.md` 解锁行一笔 `label-write`(replace)回 `pm:queue`。
 - 标签序 = NORTH-STAR「Priority」第 3 条(无级殿后),本车道开放卡现读 `card-pick.mjs --order <序>`。
 - 开放 = 未派发(无 `pm:dispatched`、无 assignee);在飞的 P0/P1 不挡任何候选,只余取卡全序。
 - `card-pick.mjs` 每行印 `domain:*`,读作文件归属;cloud 与安全卡照旧不认领。
@@ -55,12 +56,12 @@
 - 一车道多席按全序交替取卡:席 1 奇位、席 2 偶位;只为破交替才发 `split`;认领戳仲裁。
 - 周清扫卡归本车道席认领,一 PR 至多约十条互不相关的行;未做到的行滚入下周卡。
 - 空闲杂务:无卡可认领或等分诊的车道席对本车道卡做下四件;⛔ 不定级,自分诊例外照旧。
-- ① 交付卫生:交付卡补收尾记录;离手摘 `pm:*` 同笔设下一态;`Blocked-by:` 全关即重验回队。
+- ① 交付卫生:交付卡补收尾记录;离手摘 `pm:*` 同笔设下一态。
 - ② 最老 open 卡对 `origin/main` 复读前提与修否并贴证据;已修交分诊或维护者关,⛔ 不自关。
 - ③ 新卡预读:复现、查重查询与命中数、一行 `Suggested-grade: p<n> · <理由>`;⛔ 不写级标签。
 - ④ 本车道 `finding` 卡补缺的 `reach:` 或复现,或写明为何不合三类。
 - ⛔ 不静默等分诊:敲信箱键(`project-forms.md`);报「等分诊」须引所敲评论 id,引不出即未问。
-- 缺审计评论当轮敲 `Request: triage · #n · first-touch audit`,分诊空席敲总监,⛔ 不改报维护者。
+- 缺审计评论而已带 area、type、级 ⇒ 当轮自补(`triage-duties.md` 自分诊 ③),缺级才敲 `Request: triage · #n · first-touch audit`,分诊空席敲总监,⛔ 不改报维护者。
 
 ## 认领(先认领后动工)
 

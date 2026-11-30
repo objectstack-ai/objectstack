@@ -28,7 +28,7 @@ import {
 } from '@objectstack/core';
 import { postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/security';
 import { resolveInjectedSystemColumns } from '@objectstack/spec/data';
-import { createKnowledgeTools, refusal, type KnowledgeTools } from './knowledge-tools.js';
+import { createKnowledgeTools, documentUnitValueOf, refusal, type KnowledgeTools } from './knowledge-tools.js';
 import { resolveSplit, splitDocument, type ResolvedSplit } from './split/index.js';
 import { indexExpectation } from './knowledge-index-fingerprint.js';
 import {
@@ -50,17 +50,20 @@ import {
   mayServeEarlierRuleTitle,
   declaredFields,
   documentTitleField,
+  documentUnitRefusalText,
   type KnowledgeAdmissionDeps,
   type KnowledgeFieldSecurity,
   type KnowledgeSourceAdmission,
   type ObjectAdmission,
 } from './knowledge-source-admission.js';
 import {
+  documentUnitOf,
   narrowToVisible,
   readSearchScope,
   scopeCheck,
   scopeTermsFor,
   SEARCH_VISIBLE_IDS_MAX,
+  type DocumentUnitVerdict,
   type SearchScopeEntry,
 } from './knowledge-search-scope.js';
 import {
@@ -2623,10 +2626,11 @@ export class KnowledgeService implements IKnowledgeService {
   /**
    * The group a hit falls in under record granularity: with `groupBy`, the
    * hit's `metadata[groupBy]` value (`undefined` — no group, never answered —
-   * when the hit carries none); without it, the hit's record.
+   * when the hit carries none); without it, the parent record its source's
+   * `documentBy` names, else the hit's record ({@link documentKeyOf}).
    */
   private groupKeyOf(hit: KnowledgeHit, groupBy: string | undefined): string | undefined {
-    if (groupBy === undefined) return recordKeyOf(hit);
+    if (groupBy === undefined) return documentKeyOf(hit, this.handed(hit.sourceId)?.source.documentBy);
     const value = hit.metadata?.[groupBy];
     if (value === undefined || value === null || value === '') return undefined;
     return `value:${stableJson(value)}`;
@@ -4162,7 +4166,12 @@ export class KnowledgeService implements IKnowledgeService {
    * naming it and the rule `os validate` reports
    * (`knowledge-source-object-unknown`, `knowledge-source-field-unknown`),
    * decided from the object's definition alone ({@link absentSourceReference}),
-   * so no answer about an object or a field that exists changes. A source whose `adapter` names no
+   * so no answer about an object or a field that exists changes. Next, still
+   * ahead of every permission arm, a `source.documentBy` that `metadataFields`
+   * lists and that is not a single-valued parent link of the object
+   * (`documentUnitOf`: a `lookup` or `master_detail` field, not `multiple`,
+   * neither credential-class nor `internal`) is refused `400
+   * VALIDATION_ERROR`, naming the field and the fix. A source whose `adapter` names no
    * adapter this deployment mounts is refused `400 VALIDATION_ERROR`, naming
    * the source, the adapter and the mounted ones; an omitted `adapter` is not
    * (it is placed by {@link adapterIdFor}). That check is this door's only:
@@ -4173,6 +4182,15 @@ export class KnowledgeService implements IKnowledgeService {
    * gate that throws, or a security service that answers neither field
    * question, the save is refused `503 SERVICE_UNAVAILABLE`. The system
    * context is admitted, as it bypasses the gates at search.
+   *
+   * [ADR-0161 K8, the dated note on item 12] While this boot read a service
+   * the runtime composed as not enabled ({@link settleEnablement}), an
+   * author's save is refused `503 SERVICE_UNAVAILABLE` ahead of the identity
+   * check and every gate, naming each half that is missing and its remedy
+   * ({@link heldSourceSaveText}): a source saved then would be held and
+   * never served. The package duplicate is not refused for it (its copies
+   * are held like every other source), and the engine's own write is
+   * admitted, so a shipped source still installs and is held.
    *
    * `options.door` words the sentences for the door that asks (the gates and
    * the status and code are the same at both): `save`, the default, for a
@@ -4219,6 +4237,15 @@ export class KnowledgeService implements IKnowledgeService {
         `${named}: whether you may search object '${object}' could not be judged (${why}), and an author must be ` +
           `allowed to search what their source indexes.${wording.tryAgain}`,
       );
+    // [ADR-0161 K8, the dated note on item 12, ◆ an author's save and point 4]
+    // A service the runtime composed and that this boot read as not enabled
+    // holds every source, so an author's save would be kept and never served:
+    // refused at each door that saves one, naming the half that is missing.
+    // The package duplicate (`door: 'duplicate'`) is not refused for it, and
+    // the engine's own write was admitted above.
+    if (this.held && options?.door !== 'duplicate') {
+      return refuse(503, 'SERVICE_UNAVAILABLE', `${named}: ${heldSourceSaveText(this.held)}`);
+    }
     if (!ctx) return refuse(403, 'PERMISSION_DENIED', `${named}: ${wording.act} carries no identity, and a missing identity is not a grant of authority.`);
     // [ADR-0161 K4 ◆] A source that names no adapter where this deployment
     // cannot place one is refused at its save as at its registration, so the
@@ -4267,6 +4294,30 @@ export class KnowledgeService implements IKnowledgeService {
           `(check the spelling), or remove it from \`${absent.key}\`${wording.thenAgain}.`,
         absent.field,
       );
+    }
+
+    // [`source.documentBy`] A document unit that is no single-valued parent
+    // link is a permanent mistake too, judged on the object's definition alone
+    // by the parent-link rule the search scope reads. One not listed in
+    // `metadataFields` is left to the parse, which names that fix.
+    const documentBy = (declared as { documentBy?: unknown }).documentBy;
+    if (typeof documentBy === 'string' && objSource.metadataFields?.includes(documentBy)) {
+      let unit: DocumentUnitVerdict | undefined;
+      try {
+        const deps = this.admissionDeps(engine);
+        unit = deps.isObjectPackageDisabled(object) ? undefined : documentUnitOf(documentBy, deps.readSchema(object));
+      } catch (err) {
+        this.reportGateFailure(object, err instanceof Error ? err : new Error(String(err)));
+        return unavailable(operatorText(err));
+      }
+      if (unit !== undefined && !unit.unit) {
+        return refuse(
+          400,
+          'VALIDATION_ERROR',
+          `${named}: ${documentUnitRefusalText(object, documentBy, unit)}${wording.thenAgain}.`,
+          documentBy,
+        );
+      }
     }
 
     let admission: ObjectAdmission;
@@ -4754,6 +4805,34 @@ export function heldSourcesText(reading: KnowledgeHeldReading): string {
   return (
     `[knowledge] the knowledge service is not enabled on this deployment: ${missing.join(', and ')}. ` +
     `Its sources are held: none is built, synced or searched. To enable it, ${remedy.join(' and ')}, then restart.`
+  );
+}
+
+/**
+ * [ADR-0161 K8, the dated note on item 12, point 4] Why an author's save of a
+ * `knowledge_source` is refused while the service is not enabled, after the
+ * source's subject: each half that is missing, and the ruled remedy for it —
+ * "save an embedder provider, restart, then save" with no embedder, "mount the
+ * deployment's knowledge store, restart, then save" where the store is not
+ * mounted (whose reason the boot's log names), both when both are missing.
+ * The embedder half carries its cause (a provider saved without its key, for
+ * example) in parentheses, beside the ruled words.
+ */
+function heldSourceSaveText(reading: KnowledgeHeldReading): string {
+  const missing: string[] = [];
+  const remedy: string[] = [];
+  if (reading.embedder !== undefined) {
+    missing.push(`no embedder is configured (${reading.embedder})`);
+    remedy.push('save an embedder provider');
+  }
+  if (reading.store !== undefined) {
+    missing.push(`the deployment's knowledge store '${reading.store}' is not mounted, for the reason the boot's log names`);
+    remedy.push("mount the deployment's knowledge store");
+  }
+  return (
+    `the knowledge service is not enabled on this deployment: ${missing.join(', and ')}. A source saved now would be ` +
+    `held, never built, synced or searched. To have it served, ${remedy.join(' and ')}, restart, then save the source. ` +
+    'Nothing was written.'
   );
 }
 
@@ -5254,6 +5333,23 @@ function distinctGroups(hits: KnowledgeHit[], groupOf: (hit: KnowledgeHit) => st
     if (key !== undefined) keys.add(key);
   }
   return keys.size;
+}
+
+/**
+ * [`source.documentBy`] A hit's group under record granularity with no
+ * `groupBy`: the parent record its source's document unit names, keyed with
+ * the hit's source, so two sources never share a group however equal their
+ * parent ids. The parent is read from the hit itself, `metadata[documentBy]`,
+ * the value assembly stored beside the passage (the parse holds `documentBy`
+ * in `metadataFields`), so grouping reads no record: it runs over the hits the
+ * adapters already answered. A hit with no parent to group by — its source
+ * declares no `documentBy`, or the value is absent, null, empty, or not a
+ * string or a number — is its own record ({@link recordKeyOf}), never dropped.
+ * Values are compared as strings, as a scope term compares them.
+ */
+function documentKeyOf(hit: KnowledgeHit, documentBy: string | undefined): string {
+  const parent = documentBy === undefined ? undefined : documentUnitValueOf(hit.metadata, documentBy);
+  return parent === undefined ? recordKeyOf(hit) : `parent:${hit.sourceId}#${String(parent)}`;
 }
 
 /** A hit's record: its source and record id; a hit that names no record is its document. */

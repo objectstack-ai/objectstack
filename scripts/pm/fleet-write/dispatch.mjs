@@ -492,7 +492,7 @@
  *
  * The relay writes as one bot login, so the text is the only place a reader learns who wrote it. The
  * seat-authored writers refuse a body whose first non-empty line is not the seat's signature,
- * `LANE#N · ACCOUNT · SESSION` (`readSignatureLine`, `check-half-states.mjs`, whose banner carries the shape and
+ * `LANE@ACCOUNT · ACCOUNT · SESSION` (`readSignatureLine`, `check-half-states.mjs`, whose banner carries the shape and
  * the ruling). This door owns the half no other writer covers: a `comment_edit` or an `issue_patch` carrying a
  * `body` in an actions file a seat hands it (`unsignedEditBodies`) — refused as usage (2) before anything is
  * packed or sent, a dry run included. Three things it deliberately leaves alone:
@@ -513,7 +513,7 @@
  * the seat's, through an `issue_patch` on the pull's number. Its line 1 belongs to the attribution comment and
  * the `Fixes #n` line, as at `pr_create`, so that body joins `pr_create` outside the first-line rule — the same
  * scope the ruling above draws, extended from the create to the edit — and carries the signature at its other
- * end instead: the LAST non-empty line is the trailer `<!-- signed: LANE#N · ACCOUNT · SESSION -->`
+ * end instead: the LAST non-empty line is the trailer `<!-- signed: LANE@ACCOUNT · ACCOUNT · SESSION -->`
  * (`PR_BODY_TRAILER_SHAPE`), whose inside parses with the same `readSignatureLine` (`readPrBodyTrailer`). An
  * HTML comment because the body is rendered: a visible signature line would sit under the prose a maintainer
  * reads. Three rules, in the order `main` applies them:
@@ -901,7 +901,7 @@ export const GENERATED_BODY_MARKERS = Object.freeze([ROSTER_MARKER]);
 export const PR_BODY_EDIT_OP = 'issue_patch';
 
 /** The trailer a seat's pull request body ends with, as a refusal prints it — placeholders only (header). */
-export const PR_BODY_TRAILER_SHAPE = '<!-- signed: LANE#N · ACCOUNT · SESSION -->';
+export const PR_BODY_TRAILER_SHAPE = '<!-- signed: LANE@ACCOUNT · ACCOUNT · SESSION -->';
 
 /** ONE trimmed line is the trailer's comment; its inside is captured for `readSignatureLine`, never re-spelled here. */
 const PR_BODY_TRAILER_LINE = /^<!--[ \t]*signed:[ \t]*(.*?)[ \t]*-->$/u;
@@ -941,7 +941,7 @@ function trailerWhy(body) {
   if (read === null) return { line: '(the body is empty)', why: 'there is no last line to carry the trailer' };
   const line = read.line.length > 160 ? `${read.line.slice(0, 160)}…` : read.line;
   return read.shaped
-    ? { line, why: "the last non-empty line is the trailer's comment, but its inside is not a signature — check the lane, the `#N` seat number (or an `@ACCOUNT` seat, which only that same account signs), the login, the full session id, and that each separator is exactly ` · `" }
+    ? { line, why: "the last non-empty line is the trailer's comment, but its inside is not a signature — check the lane, the `@ACCOUNT` seat mark (only that same account signs its seat; an old `#N` seat number still reads), the login, the full session id, and that each separator is exactly ` · `" }
     : { line, why: 'the last non-empty line is not the trailer' };
 }
 
@@ -2784,7 +2784,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   "the release.yml refresh at the seat: the stroke packs with inputs refresh_version_pr true and travels in ONE dispatch; its started run is read back from release.yml's own run list; force, false, absent or any other input is refused before anything is sent, exit 2": 6,
   "the batch gap at the seat: content creation read off the op table; a stroke at or above write-pace's threshold is batched through its last content-creating write and waited for exactly that much longer; a stroke whose pacing the relay job cannot hold is refused before anything is sent, naming the per-op doors; the job's timeout mirrors the workflow's": 13,
   "the signature at the seat's door: a comment_edit or issue_patch body opens with the seat's signature line or the file is usage (2), nothing packed; generated, body-less and the other doors' ops are left alone": 15,
-  "the pull request body at the seat's door: an issue_patch body signed only by its LAST-line trailer passes when the platform answers its target is a pull request, before the dry-run exit; an issue, an unread target and a trailer-less body are refused; comment_edit takes no trailer": 20,
+  "the pull request body at the seat's door: an issue_patch body signed only by its LAST-line trailer passes when the platform answers its target is a pull request, before the dry-run exit; an issue, an unread target and a trailer-less body are refused; comment_edit takes no trailer": 21,
   "the kind rule at the relay's adding doors: a pm state on pr_create or on a labels_add whose target READS as a pull request, and pm:awaiting-merge on issue_create or on a labels_add whose target reads as an issue, are refused before the dry-run exit with label-write's own sentence, case-insensitively and for the whole file; an unread kind is never a pass; labels_remove and an ungoverned labels_add read nothing": 18,
   "the run_rerun_failed stroke at the seat: it packs as ONE action carrying run_id alone and travels in ONE dispatch; beside any other action, or with a key that widens it, it is refused before anything is sent; it creates no content, carries no body and names no workflow, so nothing is read back here — a success run is the executor's confirmation; a run that failed at the relay's fence is exit 5 after ONE dispatch, never re-sent": 6,
   "the hierarchy link at the seat: an epic's children pack as sub_issue_add actions carrying the parent and the child by number alone, beside other issue ops in ONE dispatch; a self-link, an id or a replace_parent is refused before anything is sent; neither row creates content, carries a body or names a workflow, so the stroke is paced at rule ①'s gap and nothing is read back here — a success run is the executor's confirmation; a run that failed at the relay's fence is exit 5 after ONE dispatch, never re-sent": 5,
@@ -4514,7 +4514,7 @@ export async function selfTest() {
       t('…each row carries the line it read and why', unsignedEditBodies([{ op: 'comment_edit', comment_id: 7, body: '\n\nEdited.' }])[0]?.line, 'Edited.');
       t('signed bodies pass, blank lines above the signature included', ROWS([{ op: 'comment_edit', comment_id: 7, body: `${SIG}\nEdited.` }, { op: 'issue_patch', issue: 3, body: `\n${SIG}\n\nSeat post` }]), []);
       t('⛔ a signature on a LATER line is not one: the first non-empty line decides', ROWS([{ op: 'issue_patch', issue: 3, body: `Seat post\n${SIG}` }]), ['1:issue_patch']);
-      // The second seat mark (ruling record 7249169754): `LANE@ACCOUNT` is read beside `LANE#N`; the shape the refusal prints is still `#N`.
+      // The seat mark (ruling record 7249169754): the refusal prints `LANE@ACCOUNT` as the shape to write; an old `LANE#N` body still reads.
       t('⭐ both seat marks open an edit body: one signed `LANE@ACCOUNT` passes as the `LANE#N` one does', ROWS([{ op: 'comment_edit', comment_id: 7, body: `repo:objectstack@os-justin · os-justin · ${SESSION}\nEdited.` }, { op: 'issue_patch', issue: 3, body: `repo:objectstack#5 · os-justin · ${SESSION}\nSeat post` }]), []);
       t('⛔ account X signing account Y\'s seat is refused, named a near miss — the body is never packed as Y\'s seat', (() => { const rows = unsignedEditBodies([{ op: 'issue_patch', issue: 3, body: `repo:objectstack@os-justin · os-elon · ${SESSION}\nSeat post` }]); return [rows.map((r) => `${r.action}:${r.op}`), rows[0]?.why.includes('only that same account signs')]; })(), [['1:issue_patch'], true]);
       t('an issue_patch that carries no body (a close) is not judged', ROWS([{ op: 'issue_patch', issue: 3, state: 'closed', state_reason: 'completed' }]), []);
@@ -4527,7 +4527,7 @@ export async function selfTest() {
       const env = (extra) => ({ ...process.env, GITHUB_TOKEN: TOKEN, GH_TOKEN: '', HTTPS_PROXY: '', https_proxy: '', OS_PM_WRITE_PACE_FILE: join(dir, 'sig-pace.jsonl'), [SESSION_ENV]: SESSION, [CONTAINER_SESSION_ENV]: '', ...extra });
       const spawn = (args, extra = {}) => spawnSync(process.execPath, [SELF_PATH, ...args], { encoding: 'utf8', env: env(extra) });
       const refused = spawn(['--repo', 'objectstack-ai/objectstack', '--actions-file', join(dir, 'sig-unsigned.json'), '--dry-run']);
-      t('⭐ the CLI refuses the unsigned file on a DRY RUN: usage (2), the refusal names action 2 and the shape, and no payload is printed', [refused.status, refused.stderr.includes("action 2 (issue_patch)'s body opens with no signature line") && refused.stderr.includes('LANE#N · ACCOUNT · SESSION'), refused.stdout.includes('"event_type"')], [EXIT_USAGE, true, false], refused.stderr.slice(-300));
+      t('⭐ the CLI refuses the unsigned file on a DRY RUN: usage (2), the refusal names action 2 and the shape, and no payload is printed', [refused.status, refused.stderr.includes("action 2 (issue_patch)'s body opens with no signature line") && refused.stderr.includes('LANE@ACCOUNT · ACCOUNT · SESSION'), refused.stdout.includes('"event_type"')], [EXIT_USAGE, true, false], refused.stderr.slice(-300));
       const noSession = spawn(['--repo', 'objectstack-ai/objectstack', '--actions-file', join(dir, 'sig-unsigned.json'), '--dry-run'], { [SESSION_ENV]: '' });
       t('…judged on the file as handed, before the session: the same refusal with no session in the environment', [noSession.status, noSession.stderr.includes('no signature line')], [EXIT_USAGE, true]);
       const signed = spawn(['--repo', 'objectstack-ai/objectstack', '--actions-file', join(dir, 'sig-signed.json'), '--dry-run']);
@@ -4627,7 +4627,8 @@ export async function selfTest() {
       t('⛔ comment_edit takes no trailer: still refused, never a candidate', [CANDS([{ op: 'comment_edit', comment_id: 7, body: `Edited.\n${TRAILER}` }]), ROWS([{ op: 'comment_edit', comment_id: 7, body: `Edited.\n${TRAILER}` }])], [[], ['1:comment_edit']]);
       t('a first-line-signed issue_patch body needs no read — the trailer beside it changes nothing', [CANDS([{ op: 'issue_patch', issue: 3, body: `${SIG}\nSeat post\n${TRAILER}` }]), ROWS([{ op: 'issue_patch', issue: 3, body: `${SIG}\nSeat post\n${TRAILER}` }])], [[], []]);
       const unsignedRow = unsignedEditBodies([{ op: 'issue_patch', issue: 29200, body: `${ATTRIBUTION}\nFixes #29145\n\nProse.\n` }])[0];
-      t('a body with neither is refused without a read, and its refusal names BOTH shapes — the first line and the trailer', [unsignedRow?.trailer?.why, editBodyRefusalText(unsignedRow).includes('LANE#N · ACCOUNT · SESSION'), editBodyRefusalText(unsignedRow).includes(PR_BODY_TRAILER_SHAPE), editBodyRefusalText(unsignedRow).includes('as the LAST non-empty line')], ['the last non-empty line is not the trailer', true, true, true]);
+      t('a body with neither is refused without a read, and its refusal names BOTH shapes — the first line and the trailer', [unsignedRow?.trailer?.why, editBodyRefusalText(unsignedRow).includes('LANE@ACCOUNT · ACCOUNT · SESSION'), editBodyRefusalText(unsignedRow).includes(PR_BODY_TRAILER_SHAPE), editBodyRefusalText(unsignedRow).includes('as the LAST non-empty line')], ['the last non-empty line is not the trailer', true, true, true]);
+      t('…and the near-miss reason names the `@ACCOUNT` seat mark as the one to write, with the old `#N` as a reading — for a numbered near miss and for another account\'s seat alike', [unsignedEditBodies([{ op: 'issue_patch', issue: 1, body: 'x\n<!-- signed: domain:devx#2 · marchtian -->' }])[0]?.trailer?.why, unsignedEditBodies([{ op: 'issue_patch', issue: 1, body: `x\n<!-- signed: repo:objectstack@marchtian · os-elon · ${SESSION} -->` }])[0]?.trailer?.why].map((why) => [why?.includes('the `@ACCOUNT` seat mark'), why?.includes('an old `#N` seat number still reads')]), [[true, true], [true, true]]);
       t("…a near-miss trailer is named as one; a comment_edit row carries no trailer alternative", [unsignedEditBodies([{ op: 'issue_patch', issue: 1, body: 'x\n<!-- signed: domain:devx#2 · marchtian -->' }])[0]?.trailer?.why.startsWith("the last non-empty line is the trailer's comment"), editBodyRefusalText(unsignedEditBodies([{ op: 'comment_edit', comment_id: 7, body: 'Edited.' }])[0]).includes(PR_BODY_TRAILER_SHAPE)], [true, false]);
       // The platform, faked at fetch: GET /repos/{repo}/issues/{n} answers from `store`, and every request is recorded.
       const readFake = (store) => {
@@ -4673,7 +4674,7 @@ export async function selfTest() {
       const signedPr = await cliRead([{ op: 'issue_patch', issue: 29200, body: PR_BODY }], { [`/repos/${REPO}/issues/29200`]: PULL });
       t('⭐ a signed pull request body passes on a DRY RUN: the target read once, exit 0, the payload printed with the body exactly as written', [signedPr.code, signedPr.seen, signedPr.code === EXIT_OK ? JSON.parse(signedPr.out).client_payload.actions[0].body : null], [EXIT_OK, [`GET /repos/${REPO}/issues/29200`], PR_BODY], signedPr.err.slice(-300));
       const trailerIssue = await cliRead([{ op: 'issue_patch', issue: 29145, body: `Card prose\n${TRAILER}` }], { [`/repos/${REPO}/issues/29145`]: ISSUE });
-      t('⭐ an ISSUE body with only the trailer is still refused: usage (2), the refusal naming the issue and the first-line shape, no payload', [trailerIssue.code, trailerIssue.err.includes('is an issue') && trailerIssue.err.includes('LANE#N · ACCOUNT · SESSION'), trailerIssue.out.includes('"event_type"')], [EXIT_USAGE, true, false], trailerIssue.err.slice(-300));
+      t('⭐ an ISSUE body with only the trailer is still refused: usage (2), the refusal naming the issue and the first-line shape, no payload', [trailerIssue.code, trailerIssue.err.includes('is an issue') && trailerIssue.err.includes('LANE@ACCOUNT · ACCOUNT · SESSION'), trailerIssue.out.includes('"event_type"')], [EXIT_USAGE, true, false], trailerIssue.err.slice(-300));
       const unreadable = await cliRead([{ op: 'issue_patch', issue: 29200, body: PR_BODY }], { [`/repos/${REPO}/issues/29200`]: { status: 503, json: { message: 'down' } } });
       t('⭐ an unreadable target refuses: PREREQUISITE NOT MET (3) naming the status, no payload — never a pass', [unreadable.code, unreadable.err.includes('HTTP 503') && unreadable.err.includes('PREREQUISITE NOT MET'), unreadable.out.includes('"event_type"')], [EXIT_PREREQUISITE, true, false], unreadable.err.slice(-300));
       const noToken = await cliRead([{ op: 'issue_patch', issue: 29200, body: PR_BODY }], { [`/repos/${REPO}/issues/29200`]: PULL }, { GITHUB_TOKEN: '', GH_TOKEN: '' });
@@ -5031,7 +5032,7 @@ const USAGE = [
   `  ${CONTAINER_SESSION_ENV} (cse_<id> → session_<id>); ${SESSION_ENV} overrides the container (a local checkout, a test).`,
   `  ⛔ Never as a prefix on the command line: the seats' allow rules are literal command prefixes. The dispatch always`,
   `  goes to ${RELAY_REPO}; --repo names the target.`,
-  '  A comment_edit or issue_patch body opens with the seat\'s signature line, LANE#N · ACCOUNT · SESSION, or the file is',
+  '  A comment_edit or issue_patch body opens with the seat\'s signature line, LANE@ACCOUNT · ACCOUNT · SESSION, or the file is',
   '  refused (2) before anything is packed; the fleet roster\'s generated body is the one exemption. A pull request\'s',
   `  issue_patch body may instead end with ${PR_BODY_TRAILER_SHAPE} on its last non-empty line: the target is then`,
   '  read from the platform, a dry run included — an issue refused (2), an unread target refused (3).',
