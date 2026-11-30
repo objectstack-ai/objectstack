@@ -457,7 +457,7 @@ registerMetadataResource({
 // objectstack#37087 (ADR-0159 D9) — the `form` type: its list's columns and
 // its own editor, Studio's form designer (`studio-design/publicForm/`), on
 // the item and on `…/form/new`. The editor loads the first time a form opens.
-// `form` stays out of Studio's menu (`studioMenuPlacement.ts`).
+// Studio's menu lists `form` under UI (`studioMenuPlacement.ts`).
 const FormItemEditPage = lazyPage('form', () =>
   import('../views/studio-design/publicForm/PublicFormsDesigner.js').then((m) => m.FormItemEditPage),
 );
