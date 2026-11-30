@@ -18,6 +18,7 @@ import {
   SANDBOX_LOG_LEVELS,
   bodyGatedCalls,
   isLoweredHandlerBody,
+  isLoweredTargetBody,
   validateActionBodyCapabilities,
 } from './validate-action-body-capabilities.js';
 import { runAuthoringRules } from './authoring-rules.js';
@@ -248,6 +249,51 @@ describe('arm (b): the tokens besides api.write (#37815)', () => {
     expect(ofRule(refused.errors, ACTION_BODY_CAPABILITY_UNDECLARED).map((e) => e.path)).toEqual(['actions[0].body.capabilities']);
     const granted = runRuntimeAuthoringRules({ type: 'action', item: action(source, ['activity.append']), context: { objects: [TICKET] } });
     expect(ofRule(granted.errors, ACTION_BODY_CAPABILITY_UNDECLARED)).toEqual([]);
+  });
+
+  describe('authored action bodies only past the writes: a body lowered from a target is judged for api.write alone (#37815 M1)', () => {
+    // A transaction the build's inference does not read (#38653): the extractor grants the write only.
+    const TX = "await ctx.api.transaction(async () => { await ctx.api.object('cb_ticket').insert({ name: 'x' }); });";
+    const authored = action(TX, ['api.write']);
+    const lowered = { ...authored, target: 'cb_ticket_cb_close' };
+
+    it('an authored body with the call is refused', () => {
+      expect(isLoweredTargetBody(authored)).toBe(false);
+      const fs = validateActionBodyCapabilities({ actions: [authored] });
+      expect(fs.map((f) => [f.rule, f.path])).toEqual([[ACTION_BODY_CAPABILITY_UNDECLARED, 'actions[0].body.capabilities']]);
+      expect(fs[0].message).toContain("'api.transaction'");
+    });
+
+    it('the same body lowered from a target is not judged by os validate / build / lint, top level or inline', () => {
+      expect(isLoweredTargetBody(lowered)).toBe(true);
+      expect(validateActionBodyCapabilities({ actions: [lowered] })).toEqual([]);
+      const top = { objects: [TICKET], actions: [lowered] };
+      const inline = { objects: [{ ...TICKET, actions: [lowered] }] };
+      for (const stack of [top, inline]) {
+        for (const command of ['validate', 'build', 'lint'] as const) {
+          const fs = runAuthoringRules(command, { normalized: stack, parsed: stack, loweredHookRefs: new Set<string>() });
+          expect(ofRule(fs, ACTION_BODY_CAPABILITY_UNDECLARED), command).toEqual([]);
+        }
+      }
+      const fs = validateActionBodyCapabilities({ objects: [{ ...TICKET, actions: [authored] }] });
+      expect(fs.map((f) => f.path)).toEqual(['objects[0].actions[0].body.capabilities']);
+    });
+
+    it('the action and object doors do not judge it either, and do judge the authored body', () => {
+      const door = runRuntimeAuthoringRules({ type: 'action', item: lowered, context: { objects: [TICKET] } });
+      expect(ofRule(door.errors, ACTION_BODY_CAPABILITY_UNDECLARED)).toEqual([]);
+      const objectDoor = runRuntimeAuthoringRules({ type: 'object', item: { ...TICKET, actions: [lowered] }, context: { objects: [] } });
+      expect(ofRule(objectDoor.errors, ACTION_BODY_CAPABILITY_UNDECLARED)).toEqual([]);
+      const refused = runRuntimeAuthoringRules({ type: 'action', item: authored, context: { objects: [TICKET] } });
+      expect(ofRule(refused.errors, ACTION_BODY_CAPABILITY_UNDECLARED).map((e) => e.path)).toEqual(['actions[0].body.capabilities']);
+      const objectRefused = runRuntimeAuthoringRules({ type: 'object', item: { ...TICKET, actions: [authored] }, context: { objects: [] } });
+      expect(ofRule(objectRefused.errors, ACTION_BODY_CAPABILITY_UNDECLARED)).toHaveLength(1);
+    });
+
+    it('a lowered body still answers for its writes, under the write id and words', () => {
+      const fs = validateActionBodyCapabilities({ actions: [{ ...lowered, body: { ...lowered.body, capabilities: [] } }] });
+      expect(fs.map((f) => f.rule)).toEqual([ACTION_BODY_WRITE_CAPABILITY_UNDECLARED]);
+    });
   });
 
   it('os explain has a page for the action id', () => {

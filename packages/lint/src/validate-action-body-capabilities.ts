@@ -20,16 +20,19 @@
  *
  * The grant is the author's to write: Studio's action inspector draws the
  * capability list (`ScriptCapabilitiesField`), and a body `os build` lowers
- * from a handler gets the grant inferred from its calls: the extractor
+ * from a handler or a `target` function gets the grant inferred from its
+ * calls. For the writes the extractor
  * (`packages/cli/src/utils/extract-hook-body.ts`) reads each shape listed
  * below — a direct chain, `?.` before the leaf, an argument holding a call, a
- * handle bound to `.object(…)` — so a handler the build lowers is not refused
- * by the next step of the same build. Its pins hold that shape by shape.
+ * handle bound to `.object(…)` — so a lowered body's writes are not refused by
+ * the next step of the same build; its pins hold that shape by shape. For the
+ * other tokens it does not yet read every shape this rule reads, so a lowered
+ * body is judged for `api.write` only (see the last section).
  *
  * ## How the source is read
  *
- * Read, never parsed or run: this rule gates the runtime `action` and `object`
- * publish doors, where the source parsers may never load
+ * Read, never parsed or run: this rule gates the runtime `action`, `object`
+ * and `hook` publish doors, where the source parsers may never load
  * (`runtime-lazy-deps.test.ts`, tier 1). Strings, template literals and
  * comments are blanked first, so a call spelled inside one is never read as
  * code. Then three shapes are recognised:
@@ -83,12 +86,16 @@
  * back), so a hook's `ctx.email.send` call is refused with the remedy that
  * works: remove the call and send the mail from an action, a job or a flow.
  *
- * Authored hook bodies only. A hook body `os build` / `os verify` lowered
- * from an inline handler is not judged: its grant is the build's inference,
- * which does not yet read every gated shape (no `api.transaction`, no read
- * through a bound handle), so a finding there would name a grant the handler
- * author cannot write. {@link isLoweredHandlerBody} tells the two apart; the
- * lowered reading waits on the extractor (#38653).
+ * Authored bodies only, past the writes. A hook body `os build` / `os verify`
+ * lowered from an inline handler is not judged, and an action body lowered
+ * from an inline `target` function is judged for `api.write` only
+ * ({@link ACTION_BODY_WRITE_CAPABILITY_UNDECLARED}, unchanged). Such a grant
+ * is the build's inference, which does not yet read every gated shape (no
+ * `api.transaction`; `api.read` only on a direct chain; the other members only
+ * as a literal `ctx.MEMBER.LEAF`), so a finding there would name a grant the
+ * author never wrote and cannot write. {@link isLoweredHandlerBody} and
+ * {@link isLoweredTargetBody} tell the two apart; the lowered reading waits on
+ * the extractor (#38653).
  */
 
 import { collectActionBodies } from './validate-action-body-writes.js';
@@ -389,10 +396,38 @@ export function isLoweredHandlerBody(
 }
 
 /**
+ * Whether an action's body is one the build lowered from its `target`
+ * function rather than one the author wrote (#37815). Lowering replaces an
+ * inline `target` function with the string ref it registers and adds the body
+ * beside it, and the CLI hands no lowered-action ref set, so on every door the
+ * body was lowered when a string `target` sits beside it: the shape a build
+ * artifact carries. A JS body runs only on a `script` action, where `target`
+ * is kept for legacy `functions` references alone, so an authored body beside
+ * a string `target` is not judged either: a missed finding, never a false one.
+ */
+export function isLoweredTargetBody(action: AnyRec): boolean {
+  return typeof action.target === 'string' && action.target !== '' && isRecord(action.body);
+}
+
+/** The `…body.source` paths `collectActionBodies` reports for an action {@link isLoweredTargetBody} reads as lowered. */
+function loweredActionBodyPaths(stack: AnyRec): Set<string> {
+  const paths = new Set<string>();
+  const walk = (actions: unknown, prefix: string): void => {
+    recordsOf(actions).forEach((action, index) => {
+      if (isLoweredTargetBody(action)) paths.add(`${prefix}[${index}].body.source`);
+    });
+  };
+  walk(stack.actions, 'actions');
+  recordsOf(stack.objects).forEach((obj, objIndex) => walk(obj.actions, `objects[${objIndex}].actions`));
+  return paths;
+}
+
+/**
  * Every L2 action body, and every L2 hook body, that calls a member the
  * sandbox gates without granting itself the member's token (the header lists
  * the gates and the ids). A hook body lowered from an inline `handler` is
- * skipped ({@link isLoweredHandlerBody}).
+ * skipped ({@link isLoweredHandlerBody}); an action body lowered from a
+ * `target` function is judged for `api.write` only ({@link isLoweredTargetBody}).
  */
 export function validateActionBodyCapabilities(
   stack: AnyRec,
@@ -400,7 +435,9 @@ export function validateActionBodyCapabilities(
 ): ActionBodyCapabilityFinding[] {
   const findings: ActionBodyCapabilityFinding[] = [];
   if (!stack || typeof stack !== 'object') return findings;
+  const loweredActions = loweredActionBodyPaths(stack);
   for (const site of collectActionBodies(stack)) {
+    const lowered = loweredActions.has(site.path);
     for (const { token, calls } of bodyGatedCalls(site.source, 'action')) {
       if (site.capabilities.includes(token)) continue;
       const path = site.path.replace(/\.source$/, '.capabilities');
@@ -419,6 +456,7 @@ export function validateActionBodyCapabilities(
         });
         continue;
       }
+      if (lowered) continue;
       findings.push({
         severity: 'error',
         rule: ACTION_BODY_CAPABILITY_UNDECLARED,

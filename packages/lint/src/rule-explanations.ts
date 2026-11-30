@@ -1552,7 +1552,9 @@ const ACTION_BODY_CAPABILITY_UNDECLARED_EXPLANATION: RuleExplanation = {
       'reaches the call. A write without `api.write` has its own id, `action-body-write-capability-undeclared`.',
     BODY_GATES_READING,
     'To fix it, add the token the message names to the action\'s `body.capabilities` (Studio\'s action ' +
-      'inspector draws the list), or remove the call.',
+      'inspector draws the list), or remove the call. Only a body the author wrote is judged: an action body ' +
+      'the build lowered from an inline `target` function is not, since its grant is the build\'s inference ' +
+      '(its writes are still judged under `action-body-write-capability-undeclared`).',
   ],
 };
 
