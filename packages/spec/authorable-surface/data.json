@@ -710,6 +710,7 @@
     "data/Object:name",
     "data/Object:nameField",
     "data/Object:ownership",
+    "data/Object:pinOverview",
     "data/Object:pluralLabel",
     "data/Object:protection",
     "data/Object:publicSharing",
