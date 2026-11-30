@@ -12,7 +12,6 @@
   },
   "labels": [
     "documentation",
-    "pm:awaiting-merge",
     "size/m",
     "skip-changeset"
   ],
@@ -22,7 +21,7 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-11-08T18:08:26Z",
-  "updated_at": "2026-11-08T22:37:49Z",
+  "updated_at": "2026-11-30T13:24:36Z",
   "closed_at": "2026-11-08T22:37:47Z",
   "closed_by": {
     "login": "os-zhuang",

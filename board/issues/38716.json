@@ -2,8 +2,8 @@
   "number": 38716,
   "kind": "issue",
   "title": "HTTP doors may drop the structured details that package commit refusals throw (targetPackageId, owners, collisions) — inferred from code, not yet reproduced",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "not_planned",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,23 @@
     "area:package",
     "bug",
     "domain:server",
-    "pm:blocked",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-11-30T07:22:27Z",
-  "updated_at": "2026-11-30T07:31:15Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-11-30T11:17:42Z",
+  "closed_at": "2026-11-30T11:17:42Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38716",
   "body": "repo:objectstack#3 · os-steve · session_01ADHkmQu29PQequUrXXHYMn\nFiled by zone o3-U, from the os-dev report on PR #38712 (card #38626), accepted as out of scope by L1-a 7271615422.\n\n### Suspicion\n\n`packages/metadata-protocol/src/protocol-package-commits.ts` throws `409 RESOURCE_CONFLICT` refusals that carry structured `details` (`targetPackageId`, `owners`, `collisions`; around :751, :767, :836 on `origin/main` 25ac5dfa). Reading the two HTTP doors suggests neither forwards those objects to the client:\n\n- the dispatcher door answers through `resolveThrownHttpError` (`packages/types/src/thrown-http-error.ts`), which builds `details` from a fixed set of recognised shapes;\n- the RestServer door answers through `resolveErrorResponse` (`packages/rest/src/error-response.ts`), whose declared-4xx arm forwards only named members (`details.candidates`, and `details.holder` after PR #38712).\n\nIf so, a client that hits a package commit conflict gets the code and the message but not the data naming which package or owners collided, and has to parse the message text.\n\n### Status\n\n**Inferred from code only; not reproduced through a public door.** First step for the claimer: reproduce through both doors (a package commit that collides, read the 409 body), and close this card with the reading if the details do reach the client.\n\n### If confirmed\n\nForward the declared details through the same recogniser route PR #38712 uses for `details.holder` (one recogniser in `@objectstack/types`, read by both doors), not a per-door copy. A new member on a 409 body is a REST widening: `Clause-②: yes (widening)`.\n\nSuggested-grade: p2 · area:data · domain:server · Bug · S"

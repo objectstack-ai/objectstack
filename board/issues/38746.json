@@ -1,0 +1,38 @@
+{
+  "number": 38746,
+  "kind": "pull_request",
+  "title": "feat(approvals)!: on an object that declares closedStates, the document is held for the whole approval (ADR-0162 D5, #37767 piece 5)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:data",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-30T10:04:39Z",
+  "updated_at": "2026-11-30T12:54:33Z",
+  "closed_at": "2026-11-30T12:38:41Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-11-30T12:38:41Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38746",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9HqHpbnZfMBnSP27W5MzeEY)_\n\nPart of #37767\n\nClause-②: yes (narrowing)\nMetadata-protocol: semantic\nSkills-docs: none — `skills/` names no `closedStates` (git grep, 0 hits); its `lockRecord` rows describe the lock while a request is pending, which this does not change, and `content/docs/automation/approvals.mdx` teaches the hold\n\nPiece 5 of the approvals topic, the hold (ADR-0162 D5, Execution item 8; design note 7210179412 §5 option a, §6 steps 5 and 6). Base: the trunk `claude/o5-data-approvals-trunk` at `99a6524361`. Leaves #37767 open: the trunk → `main` PR #38497 and #38601 follow.\n\n## 维护者速读\n\n- 改了什么：对声明了 `closedStates` 的对象，单据从提交审批起一直锁到整个审批结束。\n- 谁受影响：审批进行中（包括步与步之间）改这类单据或其明细行的写入都会收到 409 RECORD_LOCKED，不只是手工编辑，也包括在审批流程之外以用户身份运行的自动化（如 runAs:'user' 的记录变更流程）；补救是让其以 runAs:'system' 运行，或把写入挪进审批自身的流程。\n- 不受影响：没声明 `closedStates` 的对象照旧；审批流程自身照常推进；撤回、退回修改照常。\n- 删除：审批进行中删除单据照常放行，审批随之结束（记为放弃）。\n- 已知口径：审批锁状态读接口在步与步之间答「未锁」，以写入时的 409 为准。\n- 要你做什么：无产品选择待裁；收窄 PR，待席位 L1 与契约复审。\n\n## What changes\n\n- `@objectstack/plugin-approvals`: on an object that declares `closedStates`, the approval lock holds the record and its direct `master_detail` lines for the whole approval, released when the approval is judged over; the approval's own runs pass. A record deleted during the approval ends it (marked abandoned, nothing written). The approvals-family lock read is unchanged.\n- `@objectstack/spec`, `core`, `objectql`, `service-automation`, `runtime`: a run's writes carry the root run of their tree (`flowRootRunId`, server-set, a widening), so the plugin can tell the approval's own runs apart (claim amendments 7273300807, 7273352749).\n- Docs: `content/docs/automation/approvals.mdx`, \"The document is held for the whole approval\" (§6 step 6); `content/docs/automation/hook-bodies.mdx` lists `flowRootRunId` among the `ctx.provenance` members (claim amendment 5).\n- D9's `lockReason: 'approval'` is not built on the trunk: n/a (seat 08:45Z).\n\n## Measured\n\n- New `packages/plugins/plugin-approvals/src/approval-hold-37767.integration.test.ts`, real kernel, engines and hooks on better-sqlite3: 15/15. With the hold switched off (the trunk's behaviour) 10 of the 15 fail; the root-run ablation fails exactly its case.\n- Affected packages' suites and typechecks, and full dogfood at `dc12b076f5`: green (numbers in the report on #37767, comment 7275825509).\n\n## Forced test changes\n\n- `packages/core/src/security/assemble-execution-context.test.ts`: its exact list of non-entry fields gains `flowRootRunId`.\n- `packages/services/service-automation/src/runas-user-posture-rung.integration.test.ts`: an exact `toEqual` of a root run's data context gains `flowRootRunId`, equal to its own `flowRunId` (claim amendment 4, 7276035950).\n- `packages/cli/test/lowered-body-face-enumeration.test.ts`: its pin of the provenance members on both faces gains `flowRootRunId` (claim amendment 4).\n\n## Out of scope\n\n#38601, #38497, #38691, #38708.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmPpwJymVUdp5AnRPBq\n\n<!-- signed: repo:objectstack#3 · os-steve · session_01ADHkmSAjFEZHRpRq3WCj6z -->\n"
+}

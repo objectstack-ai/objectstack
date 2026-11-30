@@ -1,0 +1,33 @@
+{
+  "number": 38768,
+  "kind": "pull_request",
+  "title": "docs(agents): item 10 runs targeted gates before a PR; the full suite runs in CI",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-30T13:11:14Z",
+  "updated_at": "2026-11-30T14:12:11Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38768",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBHuLciv5hYVYUu4pypDP48J)_\n\nFixes #38740\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:只改开发代理读的仓库规则文件里两处,开 PR 前和收尾时本地只跑与改动相关的检查,完整测试交给云端流水线。\n- 为什么做:两份开发规则对「开 PR 前本地跑多少」说法相反,代理按优先的那份会在本地跑全量,而另一份禁止、也跑不完;按已定方向改成一致。\n- 出错会怎样:最坏是代理本地少跑一些检查,云端流水线照常全量把关,改动可直接撤回。\n- 要你做什么:审阅并批准这条规则改动(规则文件须人工批准)。\n\n## What changes\n\n`AGENTS.md`, two spots, nothing else:\n\n**1. Multi-agent working discipline item 10**, two sentences:\n\n- Bold sentence: \"run the full suite once\" becomes \"run targeted gates; CI runs the full suite\".\n- The re-check sub-bullet: \"**Full `pnpm typecheck && pnpm test` again only when** ...\" becomes \"**Targeted gates again only when** ...\". Its trigger (incoming commits touching your packages or behavior, or a non-mechanical conflict) is unchanged.\n\nThe rest of item 10 is untouched in wording: the merge-only-on-conflict / CI-red / queue-removal rule, the scoped re-checks, the dogfood opt-in lane (`needs:dogfood-battery`, the landing door reading its result on the final head) and the \"Always\" bullet. Three lines of the first paragraph are re-wrapped only because the bold sentence grew.\n\n**2. Post-Task Checklist step 1**: \"`pnpm test` — verify nothing broke. Touched a type-check-covered package? `pnpm typecheck` too.\" becomes \"Targeted gates (Multi-agent discipline §10): touched packages' `test` and `typecheck`; CI runs the full suite.\" A root `pnpm test` is the turbo run over every package, the same full local run item 10 drops. Folded in by the claim amendment on the card (comment 7279575228).\n\nDirection is the triage ruling on the card (comment 7274564007): the dev-agent definition's targeted-local, full-farm-in-CI practice (`.claude/agents/os-dev.md`, sections 资源纪律 item 3 定向,不扫全 and 本地验证范围 —— 本地只跑定向门禁,全农场归 CI) is the merged practice, so both AGENTS.md spots are reworded to it. `.claude/agents/os-dev.md` is read, not written.\n\n`docs/agents/multi-agent-discipline.md` is unchanged: the two passages item 10 links to (Why a clean merge is not a working merge; Where joint breakage surfaces) do not restate a full local run.\n\nByte budget (`scripts/pm/check-skill-line-ratchet.mjs`): AGENTS.md 78697 to 78710 bytes against the ceiling 78712 (headroom 15 to 2): item 10 -1 byte, step 1 +14; 1054 lines before and after. The ceiling row is not moved.\n\n**Read first** (risk order): `AGENTS.md` lines 546 to 557 (item 10), then line 1015 (Post-Task Checklist step 1); the only two hunks.\n\n**Two-minute verification:** on this branch, `git grep -n \"run the full suite once\" AGENTS.md` prints nothing, `git grep -n \"run targeted gates; CI runs the full suite\" AGENTS.md` prints line 548, and `git grep -n \"verify nothing broke\" AGENTS.md` prints nothing.\n\n## Tests\n\nProse-only change to a rules file; no code, no tests to add. No changeset: AGENTS.md is a repo-root file that ships in no package's `files[]`, so this PR carries `skip-changeset`.\n\n## Acceptance notes\n\n- The dispatch order's commit trailer spelling (with a model name) was refused by the pre-push hook; the commit carries the model-free pair AGENTS.md prescribes.\n\n## Verification\n\nLocal gates at head 5f611013, derived by `node scripts/pm/dispatch-gates.mjs --commands --repo objectstack-ai/objectstack` (16 commands), each run in the foreground with its exit code captured before any pipe; every family CI runs is left to CI.\n\n<details><summary>Derived gates: 16 run, all exit 0</summary>\n\n```text\nnode scripts/check-closing-keyword-parity.mjs :: exit 0\nnode scripts/check-closing-keyword-parity.mjs --self-test :: exit 0\nnode scripts/check-comment-mask-corpus.mjs :: exit 0\npnpm check:adr-anchors :: exit 0\npnpm check:agent-test-spelling :: exit 0\npnpm check:docs-audit-scope :: exit 0\npnpm check:driver-memory-census :: exit 0\npnpm check:gitlink-declared :: exit 0\npnpm check:nul-bytes :: exit 0\npnpm check:pm-governed-merges :: exit 0\npnpm check:pm-governed-prose :: exit 0\npnpm check:pm-skill-id-lint :: exit 0\npnpm check:pm-skill-ratchet :: exit 0\npnpm check:refd-timer-probe :: exit 0\npnpm check:required-contexts :: exit 0\npnpm check:watch-hint-literal :: exit 0\n```\n\n`--ran` reconciliation: \"16 derived famil(ies) accounted for — 16 run, 0 NOT-MEASURED (a DERIVED zero — all 16 recorded an exit code and none of them is 3).\"\n\n</details>\n\n<details><summary>Byte ratchet reading</summary>\n\n```text\ncheck-skill-line-ratchet: AGENTS.md is 78710 bytes (ceiling 78712; headroom 2).\n```\n\nBefore the edits, on 111ad632: 78697 bytes (headroom 15); after item 10 alone, on 20307fa9: 78696 (headroom 16).\n\n</details>\n\n`node scripts/check-platform-checklist.mjs --changed-from origin/main`: exit 0, \"0 anchored files in the change set — nothing judged\".\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01WGufzhPdWmTd47Fi2bKYZS)_\n\n<!-- signed: repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhPdWmTd47Fi2bKYZS -->\n"
+}

@@ -1,0 +1,34 @@
+{
+  "number": 38745,
+  "kind": "pull_request",
+  "title": "feat(knowledge-pgvector): run one leg or both by the search's retrieval mode; report the three modes, hybrid by default",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:ai",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-30T10:01:08Z",
+  "updated_at": "2026-11-30T14:07:18Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38745",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ8QCBjsNDZa4iwo35VN5fKKg)_\n\nPart of #38692\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 使用 pgvector 存储的知识源可以按选定方式检索：只按意思、只按字词或两者结合；不选仍是两者结合，结果与现在逐位相同。\n- 属于知识管理专题「一期 a：检索方式」。\n- 出错会是某种方式漏掉或多出段落；未声明方式的知识源不受影响，可直接撤回。\n- 无。\n\n## Stack\n\nBase: `main`. The spec PR #38720 is merged and `main` is merged in, so this diff is the adapter's own 6 files; it lands in the same release as the service PR #38722, the first reader of the mode. Built on `main` after #38726 (B2) merged: the ranking statement still runs under B2's `SET LOCAL statement_timeout` in a transaction of its own, a failed search is still refused by the coded errors of `src/errors.ts`, and the pool default is B2's 20. The ruling it implements is on `main`: ADR-0161, the dated note of 2026-11-30 under K8.\n\n## What changes\n\n- `knowledge-pgvector` reports `capabilities.retrieval = { modes: ['vector', 'keyword', 'hybrid'], default: 'hybrid' }`.\n- A search runs only the legs its mode names, in SQL: `keyword` never calls the embedder (distance column is a constant); `vector` writes no keyword condition at all (no `LIKE`/`ILIKE`, no `tsquery`), not just none into the fusion. That leg is most of a hybrid statement's cost: on PG17 + pgvector 0.8.7 over 59,949 clauses, vector-only took the statement from 1,655 ms to 445 ms at the same top-10 quality (os-bob, #38692).\n- Single-leg scores follow the RRF scale (rank n → 61/(60+n), first hit 1); `hybrid` unchanged, `fuse(rows, topK, legs)` bit-identical for two legs.\n- README paragraph, protocol doc §4.1 sentence, patch changeset.\n- A mode the store does not list is refused (`400 VALIDATION_ERROR`) before anything is embedded or ranked, rather than run on the one-leg scale (review S1). `Clause-②: yes (widening)`: the exported adapter's `capabilities` grows `retrieval` (review M1).\n\n## Tests\n\n- New `retrieval-modes.test.ts` (recording pool): legs per mode, no embedder call under `keyword`, empty question, hybrid bit-identity over ranks 1..200 with `Object.is`, single-leg scores, and a pin that a `vector` search sends no statement holding `LIKE`, `ILIKE`, `tsquery` or `@@` (with `hybrid` as the control that does).\n- The whole package against live PostgreSQL 16 + pgvector (`OS_TEST_POSTGRES_URL`), at 6707107d (main with #38720 merged): 179 tests passed; typecheck clean.\n\n## Acceptance notes\n\n- With the service PR applied on top, the pgvector suite against live PostgreSQL passes (133).\n\n## Verification\n\n- Two-minute check: `pnpm --filter @objectstack/knowledge-pgvector exec vitest run src/__tests__/retrieval-modes.test.ts` → all pass (no database needed).\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [ ] 4. One issue, one branch off an up-to-date `main`, one pull request. (Stacked: see \"Stack\" above.)\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [ ] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01JQwxbaASqBozmmj1n5tbUf\n\n<!-- signed: repo:objectstack#2 · os-warren · session_01JQwxbaASqBozmmj1n5tbUf -->\n"
+}

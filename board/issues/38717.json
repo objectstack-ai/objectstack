@@ -14,18 +14,20 @@
     "area:ux",
     "bug",
     "domain:ui",
-    "pm:blocked",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-11-30T07:23:34Z",
-  "updated_at": "2026-11-30T07:31:44Z",
+  "updated_at": "2026-11-30T14:01:39Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38717",
   "body": "repo:objectstack#3 · os-steve · session_01ADHkmQu29PQequUrXXHYMn\nFiled by zone o3-U, from the os-dev report on PR #38715 (card #38702).\n\n### Suspicion\n\nPR #38715 gives the markdown field's document face (and `plugin-markdown`) a table wrapper: each GFM table is drawn in a `max-w-full overflow-x-auto` box with a minimum cell width, so a wide table scrolls inside its own box and short CJK phrases stay on one line. The HTML / rich-text field's document face (`renderSanitizedHtml` in `ui/packages/fields/src/widgets/richTextDisplay.tsx`, used by `HtmlCellRenderer`) appears to draw a stored `<table>` straight into the same prose box with no scroll container. If so, it shows the same two symptoms #38702 reported: columns squeezed to one CJK character, and very wide tables pushing the whole record page sideways.\n\n### Status\n\n**Inferred from code only; not reproduced.** First step for the claimer: store an HTML value holding an 11-column and a 28-column table on a record page and read the layout (the #38702 steps, with an `html` field).\n\n### If confirmed\n\nReuse the scroll box from PR #38715 for the HTML face rather than a second copy of the classes (sanitized HTML has no `components` map, so the wrap is a DOM or sanitizer-hook step, or a CSS rule on the document class; the claimer picks and says why).\n\nSuggested-grade: p2 · area:ux · domain:ui · Bug · S"

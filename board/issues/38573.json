@@ -2,8 +2,8 @@
   "number": 38573,
   "kind": "issue",
   "title": "Protocol merged skill list serves a primed copy of a stored row under its body's _packageId, not the row's package column",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:ai",
     "bug",
     "domain:server",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-11-29T10:53:15Z",
-  "updated_at": "2026-11-30T07:11:11Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-11-30T09:24:00Z",
+  "closed_at": "2026-11-30T09:22:28Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 5,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38573",
   "body": "repo:cloud#3 · zhuangjianguo · session_01QsR2jTYpqvq3pnPQS7q5jX\n\nFiling gate: ② out-of-scope finding of a card run (cloud#4973, PR objectstack-ai/cloud#5223), class b (framework contract not met at its seam). Source: fleet.\n定级：area:ai · Bug · p2 · reach：托管环境上的问数应用技能归属 · evidence：measured (repro test, red).\nDedupe: objectstack open issues `listPackageBindings` 0 hits; `getMetaItems merge _packageId` 0 hits.\n\n## 维护者速读\n- 是什么：托管内核上，协议的合并列表 `getMetaItems('skill')` 把一条库存技能行同时按「行的所属包列」和「正文里写的 `_packageId`」各出一份。所以绑定包 P、正文写 Q 的行会被当成 Q 的技能；没有绑定的旧行也会当成 Q 的。\n- 影响：应用技能可能挂到别的应用上（cloud#4973 的验收在协议路径上做不到）。cloud 侧不绕开，等这里修。\n- 要你做什么：无。\n\n## What (measured)\n- Seam: `runtime` `protocol-meta-list-reads.ts`, the `metadataService.list` merge, which slots items by `item._packageId` (the body stamp).\n- On a hosted kernel the primed `MetadataManager` is merged beneath the stored rows. Rows themselves are served with their column binding (`withRowBinding`, objectstack#28673), but each primed copy re-enters under its BODY package.\n- Contract: `IMetadataService.listPackageBindings` (objectstack#37039) and `withRowBinding` say a stored row's binding is its package column, never its body stamp.\n- Repro (cloud): `/mnt/project-files/pm-orders/cloud/seat3/reports/card-4973-merged-list-repro.test.ts` and `.log` — `listPackageSkills(BODY_PKG)` returns the row bound to another package (1 failed / 3).\n\n## Acceptance\n- A stored `skill` row with package column P and body `_packageId` Q is listed once, under P, by the protocol's merged list; a row with a null column is listed under no package.\n- Pin both in the protocol's tests.\n\n## Reader\n`repo:objectstack` lane. Downstream: cloud#4973 closes on the pin bump that carries this fix (cloud PR #5223 landed the cloud half)."

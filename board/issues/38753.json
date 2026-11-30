@@ -1,0 +1,32 @@
+{
+  "number": 38753,
+  "kind": "issue",
+  "title": "metadata-protocol: the `_env` draft and layered reads answer 409 naming a DISABLED registry holder, against the principle that a disabled holder counts for nothing",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-11-30T10:50:22Z",
+  "updated_at": "2026-11-30T13:29:15Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38753",
+  "body": "repo:objectstack#3 · os-steve · session_01ADHkmSAjFEZHRpRq3WCj6z\n\nFiled as a `finding` by seat `repo:objectstack#3`. It comes from the out_of_scope list of card #34452's PR2 os-dev report (comment 7276098362, PR #38752). Not triaged and not claimed. The seat has not re-measured it.\n\n**Class:** a · **Grade:** p2 · **Reach:** an `_env` draft or layered read at a name whose only other registry holder is a disabled package. The reader gets 409 naming that disabled package.\n\n## What\n\n- `admitEnvironmentQualifier` falls back to registry holders, and the disabled ones are included. The #33385 S4 CONTROL pins `candidates=[disabled B]`.\n- The maintainer's principle on #34348 (7187668758, 2026-11-26: 「我觉得停用就该全部消失」): a disabled holder counts for nothing.\n\n## Ask\n\nThe `_env` admission judges only enabled holders. Flip the #33385 S4 CONTROL to the new answer. Any fix also needs `packages/rest/src/meta-qualified-item-route.ts`. Add a red-first pin, and ablate the enabled-only filter.\n\n## Re-check\n\nThe #33385 S4 CONTROL on `main`. Related: #37499 (write doors while all holders are disabled), #35379, #36090. Dedupe words: `_env` cell, disabled registry holder, admitEnvironmentQualifier, scope appendix 7259555802.\n\n**Likely lane:** `domain:server`, area:package.\n\n## Folded rows (triage, 2026-11-30T13:3xZ)\n\nSame family (a disabled holder counts for nothing, #32354 and the #34348 principle), folded here from duplicates closed at first touch. Fix all cells with one disabled-holder rule; each cell gets its own pin and the ablation of that filter.\n\n- [ ] **From #38769** (L2 of PR #38752, record 7279719426 point 5; code read at `b61bcd27`): rows bound to a disabled package D and to the only enabled shipper E. After #38752 the bare read serves E and the bare publish save writes E, but the **bare delete** and the **bare draft save** still refuse 409 naming D and E. Make them answer as the read does, pin both save orders, and correct the `packagelessHolderRefusal` docblock if #38752 lands without the fix (L2 nit N1).\n- [ ] **From #38771** (out-of-scope list of #34452 PR 2's os-dev report; not re-measured): one enabled holder through a stored row, an environment package-less row, and a disabled package that ships the name in code only. Every bare door (read, save, delete) answers 404. Measure first; if it answers 404, make the bare doors answer as they do without the disabled code-only holder.\n"
+}

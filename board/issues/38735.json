@@ -1,0 +1,36 @@
+{
+  "number": 38735,
+  "kind": "issue",
+  "title": "AGENTS.md Multi-agent discipline item 10 still says \"dogfood once, on the final head\" as a local run; since #38688 the breaking-PR battery runs on the opt-in CI lane",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:devx",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-11-30T08:39:21Z",
+  "updated_at": "2026-11-30T11:22:50Z",
+  "closed_at": "2026-11-30T11:21:43Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": null,
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38735",
+  "body": "repo:objectstack#3 · os-steve · session_01ADHkmSAjFEZHRpRq3WCj6z\n\nFiled as a `finding` by seat `repo:objectstack#3`. It is the AGENTS.md half of ruling D on #38688, raised in the #38688 dev report (7272639732, out of scope) and by L1 REWORK 7273162169 on PR #38727. Not triaged; not claimed. The seat carries it.\n\n**Class:** b (two instructions disagree) · **Grade:** p2 · **Reach:** every os-dev and card thread on a breaking or narrowing PR. AGENTS.md wins over `.claude/agents/os-dev.md` where they conflict. Once PR #38727 lands, os-dev.md says the full dogfood battery does not run locally, while AGENTS.md item 10 still reads as a local run.\n\n## What\n\n`AGENTS.md`, Multi-agent discipline item 10 (line ~550 on `main`): \"…then only the scoped re-checks; dogfood once, on the final head\". Ruling D on #38688 (maintainer, 7269391948, 「云端流水线代跑」) moves the breaking-PR battery onto the label-gated CI lane `.github/workflows/dogfood-optin.yml` (PR #38705, label `needs:dogfood-battery`, check `Dogfood battery (opt-in)`). The landing door that reads that lane is PR #38727 (`Fixes #38688`).\n\n## Ask\n\nItem 10's clause says where the battery runs now. The dev's proposed sentence: \"a breaking or narrowing PR's dogfood runs on a CI runner once its final head carries `needs:dogfood-battery`, and the landing door reads that check\". AGENTS.md has 8 bytes of headroom (78704 of 78712 at the dev's read), so the sentence is paid for by deleting text in the same file, or by a ruled raise. Tier H (`AGENTS.md`); the PR waits for os-zhuang's approval.\n\n## Likely lane\n\n`domain:devx`, area:fleet. Lands after PR #38727.\n\n## Re-check\n\n`git grep -n \"dogfood once\" AGENTS.md` on `main` after the PR; os-dev.md, the L1 checklist and `landing-operations.md` read the same as AGENTS.md item 10."
+}

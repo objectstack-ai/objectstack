@@ -1,0 +1,32 @@
+{
+  "number": 38759,
+  "kind": "issue",
+  "title": "objectql/service-automation: an elevated context that names a person but carries empty permission arrays is read with the member baseline alone (rule-message reader and runAs:user de-elevation)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-11-30T11:29:38Z",
+  "updated_at": "2026-11-30T14:05:17Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38759",
+  "body": "repo:objectstack#3 · os-steve · session_01ADHkmSAjFEZHRpRq3WCj6z\n\nFiled as a `finding` by seat `repo:objectstack#3`, from the L2 delta record on PR #38736 (card #37909 PR2), nit N8. It has not been triaged or claimed. It comes from reading the code; no run has measured it.\n\n**Class:** b · **Grade:** p3 candidate (no first-party path affected) · **Reach:** app code that builds an elevated context by hand with an attribution user and empty arrays, `{ isSystem: true, positions: [], permissions: [], userId }`.\n\n## What\n\nTwo places resolve the person's grants only when the elevated context carries no arrays at all:\n- `readerContext` in `packages/objectql/src/engine-rule-message-rendering.ts`, after PR #38736;\n- the `runAs: 'user'` hook de-elevation in `packages/services/service-automation/src/runtime-identity.ts` (\"keeps any arrays it carries verbatim\").\n\nIf the context does carry arrays, both use them as they are, even when they are empty. The platform builds exactly that shape for a grant-less system context with an attribution user (`flowActivationWriteOptions` in `flow-definitions.ts`, `{ ...SYSTEM_CTX, userId: person }` in `approval-service.ts`, the connector stores).\n\nFor that shape the reader is the person with the member baseline alone. Field permissions merge most-permissive and an unnamed field passes through (`getFieldPermissions`). So a field hidden from the person only by one of their own permission sets would show.\n\nThe first-party producers found so far all write platform objects. A rule message with a hole is not expected there, so no shipped path is affected.\n\n## Ask\n\nDecide the convention for both readers together, and keep them in agreement. The candidate: resolve the person's grants whenever the carried sets are empty.\n\nPin it with an elevated context with empty arrays and a person whose own set hides a field. The hole renders empty, and the de-elevated hook reads as the person. Ablate by going back to using the carried arrays.\n\n**Likely lane:** `domain:server`, area:data."
+}

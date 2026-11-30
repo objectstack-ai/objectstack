@@ -11,17 +11,20 @@
     "type": "Bot"
   },
   "labels": [
-    "finding"
+    "area:build",
+    "domain:devx",
+    "pm:queue",
+    "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
-  "type": null,
+  "type": "Bug",
   "created_at": "2026-11-30T08:25:28Z",
-  "updated_at": "2026-11-30T08:25:28Z",
+  "updated_at": "2026-11-30T10:07:47Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38733",
   "body": "repo:objectstack#3 · os-steve · session_01ADHkmSAjFEZHRpRq3WCj6z\n\nFiled as a `finding` by seat `repo:objectstack#3` from the #38690 step 1 dev report (comment 7272833184, out of scope; PR #38731). Not triaged; not claimed. Same family as #38690, filed apart so #38690's step 2 stays the two lint skips it names.\n\n**Class:** a (the platform does the wrong thing) · **Grade:** p2 · **Reach:** every lowered hook or action body that names its context parameter anything but `ctx`, or rebinds `ctx` to a local, and then reads a gated capability through an alias of that root. The build infers no capability and lint is silent, so the body ships and the sandbox refuses it at the call.\n\n## What\n\nMeasured by the dev through `extractLoweredBody` at `e403febd31`:\n\n- `async (c) => { const l = c.log; l.info('x') }` → `[]`\n- `async (c) => { const { log } = c; log.info('x') }` → `[]`\n- `async (ctx) => { const c = ctx; const l = c.log; l.info('x') }` → `[]`\n\nPR #38731 (`packages/cli/src/utils/extract-hook-body.ts`, `bodyMemberAliases`) follows exactly the alias shapes lint's `memberReceivers` credits, and those are rooted at `ctx` only. Lint's `validate-action-body-capabilities` does not read a renamed or rebound root either, so lint and the extractor agree with each other and both disagree with the sandbox.\n\n## Ask\n\nThe extractor and lint read the handler's actual context parameter (whatever it is named) and a local bound once to it as roots, so the three bodies above infer `log` and lint judges them as it judges the `ctx.` spelling. Pins: the three bodies above, a context parameter that is reassigned (no inference, as for `ctx`), and the first-party bodies unchanged (#38731 measured 134 rows byte-identical).\n\n## Likely lane\n\n`domain:devx` (`packages/cli`, `packages/lint`), area:build. Lands after #38690 step 2, which touches the same lint rule.\n\n## Re-check\n\nRun the three bodies above through `extractLoweredBody` and through `validate-action-body-capabilities`.\n\nDedupe words: extractor context root alias, hookCtx log alias, memberReceivers ctx only, reboundCapabilities contextRoots member alias."

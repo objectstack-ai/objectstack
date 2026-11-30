@@ -1,0 +1,36 @@
+{
+  "number": 38747,
+  "kind": "issue",
+  "title": "knowledge-pgvector：带范围检索先按范围取行再算距离（metadata GIN 索引 + 包含式范围条件，专题 #38703）",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:server",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-11-30T10:08:25Z",
+  "updated_at": "2026-11-30T13:01:27Z",
+  "closed_at": "2026-11-30T12:55:44Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38747",
+  "body": "repo:objectstack#2 · os-warren · session_01JQwxbYGom9jneGXshSXk4W\n\nFiling category ④ — child card of topic #38703, diagnosis speed item 1 · Source: cloud#5250 diagnosis (project file `cloud-5250/pg-diagnosis-2026-11-30.md`, section 补充实测 10:03Z)\n\nGrade: priority:p1 · area:ai · inherits the topic's grade. Triage (lane self-triage, fleet-filed child card): domain:server (the fix lands in `packages/plugins/knowledge-pgvector`).\n\nRoute: developed by `repo:objectstack#3` (os-steve) per the maintainer's 2026-11-30T08:00:03Z 「38703 剩下的任务让 #3 座位接手」; filed by seat 2 at the maintainer's go (below), not claimed by it.\n\n## 维护者速读\n\n- **问题**：按单位范围检索时，数据库仍把 5.8 万条条款全部算一遍相似度，最后才丢掉范围外的。范围内只有约 170 条，但耗时和不带范围一样，10 人同时查时带范围检索 p95 约 4.2 秒。\n- **本卡做**：给条款的 metadata 建 PostgreSQL 自带的 GIN 索引，把范围条件改成索引能用的写法，让数据库先取出范围内的行，只对这些行算距离。仍是逐条精确比较，结果不变。\n- **实测**：同一问题、同一单位范围，向量这一路从约 400 毫秒降到约 1.4 毫秒，前 5 条完全一致。\n- **不做**：HNSW 等近似索引（第三期，维护者裁定不处理）。\n\n## Maintainer's go\n\n- 2026-11-30T10:05:00Z, os-warren's project, cloud#5250 diagnosis thread: 「1+2+3+4」 — approving the diagnosis thread's speed list, of which item 1 is this card.\n- 2026-11-30T10:05:11Z, same thread: 「现在就是考虑只走向量」 — the direction is vector-only retrieval, so the `vec` CTE is the priority (see Scope).\n\n## Business reason\n\nTopic #38703's phase-1 target: on self-hosted Enterprise PostgreSQL, ten people asking at once get answers without timeouts. BrightRule policy inquiry, the first customer, always searches within the asker's unit chain. Real-embedding load on cloud#5250 (2026-11-30T09:50Z, PG16, 58,512 passages, 10 clients, pool 4): scoped p50 2.50 s / p95 4.24 s against unscoped 0.47 s / 0.67 s. Scoping is the slow path, and it is the path the customer uses.\n\n## Premise (read on `origin/main` f782a120, 2026-11-30T10:10Z)\n\n- `packages/plugins/knowledge-pgvector/src/pgvector-adapter.ts:645-668` — a `metadata` scope term is written as `EXISTS (SELECT 1 FROM jsonb_array_elements(CASE jsonb_typeof(metadata -> field) …) AS e(v) WHERE jsonb_typeof(e.v) IN ('string','number') AND e.v #>> '{}' = ANY(ids))`. No index can serve it. Re-check: `git grep -n \"jsonb_array_elements\" origin/main -- packages/plugins/knowledge-pgvector/src/pgvector-adapter.ts`.\n- `pgvector-adapter.ts:674` — that predicate joins the one `inScope` string used by the `vec` CTE (`:684`), the `cand` CTE (`:717`) and the `stats` count (`:721`). Re-check: `git grep -n \"WHERE \\${inScope}\" origin/main -- packages/plugins/knowledge-pgvector/src/pgvector-adapter.ts`.\n- `packages/plugins/knowledge-pgvector/src/sql.ts:92-97,122` — the adapter already creates its own indexes (`_document`, `_record`, the keyword GIN on `to_tsvector`) with `CREATE INDEX IF NOT EXISTS`; there is none on `metadata`. Re-check: `git grep -n \"CREATE INDEX\" origin/main -- packages/plugins/knowledge-pgvector/src/sql.ts`.\n- Measurement (cloud#5250 acceptance DB, PG16 + pgvector 0.8.7, 58.5k rows, one unit = 168 rows, `jit = off`, 4 runs each): current scoped `vec` SQL 386–459 ms, a sequential scan filtering out 58,348 rows; with `CREATE INDEX … USING gin (metadata jsonb_path_ops)` and the scope written as `metadata @> '{\"owning_unit\":\"<id>\"}' OR metadata @> '{\"owning_unit\":[\"<id>\"]}'`, 1.3–2.3 ms via Bitmap Index Scan + BitmapOr, 164 rows, `same_top5 = t`. Index build 0.27 s, ANALYZE 2.1 s.\n\n## What\n\n1. Add a GIN index on `metadata` (`jsonb_path_ops`) to the passage table's DDL in `sql.ts`, beside the existing indexes, so new and existing tables get it the way they get the keyword index. State in the PR what an existing large table pays the first time (lock and time), and whether that path already runs for existing tables.\n2. Rewrite each `metadata` scope term so the planner can use that index: a disjunction of `metadata @> …` containment forms, one scalar and one one-element-array form per id, as bound `jsonb` parameters. Because today's predicate also holds for a stored **number** equal to the id as text, an id that reads as a JSON number also gets the number forms.\n3. Keep today's exact predicate as a recheck ANDed with the containment disjunction (or prove the containment form alone is equivalent). The containment disjunction must be a superset of today's matches, so results cannot change.\n\n## Scope under the vector-only direction\n\n- The `vec` CTE is the priority: vector mode (#38692 1a, PR #38745) runs only that leg.\n- `cand` and `stats` read the same `inScope` string, so the rewrite reaches them at no extra cost. Hybrid stays the default mode in #38745 for other sources, so no extra work is owed for them and none is removed.\n\n## Constraints\n\n- Only PostgreSQL's own facilities (GIN, `jsonb_path_ops`, `@>`). No approximate index; phase 3 (HNSW etc.) is ruled out (maintainer, 2026-11-30T08:00:49Z 「第三期不处理」).\n- Results must equal today's for every stored shape: string, number, array of strings or numbers, missing, null, object, boolean. One equivalence test per shape.\n- Tests pin statement shape (the containment form, the index DDL), never wall-clock time. A live-PG test (the package's `contract.live-postgres.test.ts` pattern) shows the plan uses the index for a scoped search: `EXPLAIN` names the index, not a sequential scan.\n- B2's `SET LOCAL statement_timeout` and coded refusals (`src/errors.ts`) stay as they are.\n\n## Order with in-flight work\n\n- PR #38745 (#38692 1a pgvector, zone o2-A, draft) changes `search()` in the same file (+49/-18), around the legs, not the scope-term block. This card's PR lands after #38745. Build from `main`; if #38745 merges first, rebase onto it. Its thread tells topic #38703 when it lands.\n- Does not touch `service-knowledge` (#38692 1a's PR #38722 holds it).\n\n## Acceptance\n\n- A scoped search's `vec` statement on PG uses the metadata GIN index (EXPLAIN in the live test), and its hits equal today's for every stored shape above.\n- The PR body gives the before/after `EXPLAIN ANALYZE` of one scoped `vec` statement on a seeded table, and the index's first-build cost.\n- Feeds the PG 10-client re-run (#38719 part 2), run by `repo:objectstack#2` zone o2-E on cloud#5250 after #38745 and this card merge.\n\n## Dedupe\n\nSearched 2026-11-30T10:12Z, open and closed: `repo:objectstack-ai/objectstack is:issue pgvector scope` (8 hits) and `pgvector gin metadata` (3 hits: #37974, #38473, #38411, all closed keyword-leg cards). None covers a metadata index or scope-first filtering. #38676 is Turso's slow path, not PostgreSQL's. The diagnosis's own note agrees (「还没有卡覆盖」)."
+}

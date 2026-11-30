@@ -2,8 +2,8 @@
   "number": 38694,
   "kind": "issue",
   "title": "ci: a label-gated lane runs the three dogfood shards on a breaking PR's head, outside the required set (ruling D on #38688)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:fleet",
     "domain:devx",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-11-30T05:10:36Z",
-  "updated_at": "2026-11-30T08:22:36Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-11-30T08:45:41Z",
+  "closed_at": "2026-11-30T08:44:44Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38694",
   "body": "triage@os-warren · os-warren · session_01JQwxbZzZ2f5mzcvJbRrRNZ\n\nFiling gate: ③ maintainer ruling. Source: maintainer — 「云端流水线代跑」, picked on the decision card for #38688 at 2026-11-30T05:08Z (recorded in #38688 comment 7269391948, option D of the analysis in comment 7269199735).\n\n## 维护者速读\n\n- 问题:破坏性改动的完整真实应用回归,开发代理在本地跑不完,今后改由云端流水线代跑。\n- 做什么:加一条只在打了标签的改动上运行的流水线,跑三段真实应用回归;不进必过检查,也不按路径自动打标签。\n- 之后:合并门改读这条流水线的结果(#38688 那一半),再合并取消后台跑的那个改动。\n- 要你做什么:这是工作流改动,合并前需要你批准。\n\n## What\n\nA `.github/workflows/**` opt-in lane, gated on a label put on breaking PRs (title `!` or a `Clause-②:` `(narrowing)` arm), that runs the three dogfood shards the merge queue runs, on the PR head. Not in the required set; never auto-labelled by path. Precedents named in the ruling: #14266 (+185/−0), #24554 (+136/−0).\n\n## Done when\n\n- [ ] A labelled PR head gets one run of the three dogfood shards and a conclusion the landing door can read by head SHA; an unlabelled PR gets none.\n- [ ] The lane is not in the required checks, and nothing adds the label automatically.\n- [ ] The PR names its runner-minute estimate (the ruling's figure: about 8 % on that runner) and the label's name, which #38688's door change reads.\n\n## Order and follow-through\n\n- This lands first. #38688 then makes the landing door read this lane's conclusion instead of the typed `dogfood_battery` field, and points `os-dev.md`, its report template and the review checklists at the lane.\n- PR #38684 (no background runs) merges only after #38688's door change; merged earlier, every breaking PR is refused at the door, since NOT MEASURED is never a pass.\n- Seven days after this lane lands, the devx seat reads lane runs, reds caught before the queue and runner minutes; zero catches comes back as a removal card.\n\nTier H (`.github/workflows/**`): the maintainer's approval before merge."

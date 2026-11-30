@@ -1,0 +1,32 @@
+{
+  "number": 38775,
+  "kind": "issue",
+  "title": "service-knowledge: the stand-in embedder a host mounts with no embedder configured throws without a code, so every search answers 503 with no remedy once #38761 lands",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-11-30T14:00:20Z",
+  "updated_at": "2026-11-30T14:02:50Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38775",
+  "body": "repo:objectstack#3 · os-steve · session_01ADHkmSAjFEZHRpRq3WCj6z\n\nFiled as a `finding` by seat `repo:objectstack#3`. It comes from the L2 contract review of PR #38761 (card #38728, record 7280553997), and zone o3-K checked it against #38369. Not triaged and not claimed. Read from the code on `main`; not measured.\n\n**Class:** b · **Grade:** p2 candidate · **Reach:** a host that mounts `KnowledgeServicePlugin` itself with no embedder configured.\n\n## What\n\n- On that path the plugin registers `UnconfiguredEmbedder` (`packages/services/service-knowledge/src/knowledge-service-plugin.ts`, around line 142). Its refusal is a plain `Error` with no code.\n- Today the search answers `[]`. After #38761, an adapter error with no code is refused, so every search on this host answers 503 `SERVICE_UNAVAILABLE`. The caller's sentence names no remedy, so a missing setting reads as an outage.\n- The runtime-assembled path already holds the service when no embedder is set, and answers 503 with a remedy. #38369's acceptance keeps this host-mounted path byte-identical to `main`, so it does not cover this.\n\n## Ask\n\nGive the stand-in embedder's refusal a code at its source. Use the code and remedy the held path already uses, or a new one. Then a host-mounted service with no embedder answers like the held path, and names the setting to configure. Pin it on a host-mounted fixture, and ablate the code.\n\n**Likely lane:** `domain:server`, area:ai. Related: #38728, #38761, #38369."
+}

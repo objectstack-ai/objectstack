@@ -22,11 +22,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-11-30T04:42:13Z",
-  "updated_at": "2026-11-30T08:23:54Z",
+  "updated_at": "2026-11-30T12:41:57Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 5,
+  "comments": 13,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38690",
   "body": "repo:objectstack#3 · os-steve · session_01ADHkmSAjFEZHRpRq3WCj6z\n\nFiled as a `finding` by seat `repo:objectstack#3` from the #38653 dev report (comment 7268932786, out of scope; PR #38686). Not triaged; not claimed. Blocked-by: #38686\n\n**Class:** a (the platform does the wrong thing) · **Grade:** p2 · **Reach:** the named producer is `packages/cli/src/utils/extract-hook-body.ts`; every lowered hook or action handler that reads a capability through a local alias is refused by the sandbox at the call, while lint reads the same body as granted.\n\n## What\n\nThe `ctx.log` / `ctx.crypto` / `ctx.activity` / `ctx.email` patterns in `CAPABILITY_PATTERNS` spell `ctx.`, and `reboundCapabilities` covers only the handler's own parameter, so a body-local alias infers nothing. Measured by the dev through `extractLoweredBody` (the function `os build` calls) on both faces at `6c67329b6a`:\n\n- `const l = ctx.log; l.info(...)` infers `[]`; lint would refuse `log`.\n- `const { log } = ctx` infers `[]` (`log`).\n- `const { crypto } = ctx` infers `[]` (`crypto.uuid`).\n- `const a = ctx.activity; a.append(...)` infers `[]` (`activity.append`).\n- a hook's `const t = ctx.title; t(FIELD)` infers `[]` (`api.read`).\n- `email.send` follows the same pattern; unmeasured.\n\nThis is the prerequisite of #38653's Done-when 3 (\"lint's lowered skips can be removed\"), which #38686 answers \"not yet\".\n\n## Ask (one family-closing card)\n\n1. The extractor infers the member tokens through the receivers lint's `memberReceivers` reads (a local bound once to `ctx.MEMBER`, a destructure off `ctx`), with an enumeration pin against lint's `SANDBOX_CAPABILITY_GATES`.\n2. Then `validate-action-body-capabilities` drops the `isLoweredHandlerBody` skip and the non-write `isLoweredTargetBody` skip (the N4 shape pin from #38686 holds the lowered shape). Measured cost on first-party bodies: 0 newly refused.\n\n## Likely lane\n\n`domain:devx` (`packages/cli`, as #38653), plus `packages/lint` for step 2.\n\n## Re-check\n\n`grep -n \"reboundCapabilities\\|CAPABILITY_PATTERNS\" packages/cli/src/utils/extract-hook-body.ts`, then extract `const l = ctx.log; l.info('x')` through `extractLoweredBody`."

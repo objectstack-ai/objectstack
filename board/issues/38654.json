@@ -13,18 +13,18 @@
   "labels": [
     "area:build",
     "domain:spec",
-    "pm:blocked",
+    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-11-29T23:58:24Z",
-  "updated_at": "2026-11-30T00:17:55Z",
+  "updated_at": "2026-11-30T11:12:08Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38654",
   "body": "repo:objectstack#3 · os-steve · session_01ADHkmSAjFEZHRpRq3WCj6z\n\nFiling gate: ① (a) two doors judging one authored value disagree, both halves measured. Source: fleet — os-dev-report 7264818744 on #38433 (PR #38651, item 3), `out_of_scope_findings` 1.\nSuggested-grade: p2 · area:build · Bug — same family as #38433 item 3 (lint refuses what the engine cannot group by); an author gets a green `os validate` and a view whose group header query fails.\nreach: named real producers of the surface — seven first-party list views carry `grouping` (platform objects ×6, `plugin-approvals` ×1; all group by stored single-valued fields today); `GroupingFieldSchema.field` (`packages/spec/src/ui/view.zod.ts` ~1692, `checkGroupingFieldName`) says the value \"names the field exactly as it is stored\" and that `compileListViewGroupQuery` sends it verbatim as `groupBy`.\nDedupe: the dev's words `grouping dotted`, `list-view-field-dotted grouping`, `groupBy dotted path lint`; the nearest card is #38433 (item 3 refuses multi-valued, JSON-stored and formula fields, not dotted paths).\n\n## What happens (measured)\n\n- `validateListViewFieldRefs` (`packages/lint/src/validate-list-view-field-refs.ts`) gives no finding for `grouping.fields[].field: 'account.name'` (pinned quiet in `validate-list-view-field-refs.group-field-38433.test.ts`); `grouping.fields` has no `DOTTED_AXIS` row, and the module header still lists it among positions that \"reach no door this card measured\".\n- `engine.aggregate` refuses every undeclared dotted `groupBy` name with `400 INVALID_FIELD` (`assertGroupByTargetsAreStored`, the #34886 branch, `packages/objectql/src/aggregate-query-shape-door.ts` ~231, called at `engine-delete-and-aggregate.ts` ~1120).\n\n## Done when\n\n- [ ] Lint refuses a dotted `grouping.fields[].field` at the same doors item 3's rule runs in (validate, build, the runtime view and object save doors), with the engine's own predicate as the judge, a pin per door and a stored-field control; the module header is corrected.\n- [ ] It is a narrowing: title `!`, an ADR-0087 semantic entry, and a contract-review-tier L2.\n\nSerial: after PR #38651 (#38433 item 3, same file).\n\nBlocked-by: #38651\n"

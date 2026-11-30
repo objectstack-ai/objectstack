@@ -1,0 +1,37 @@
+{
+  "number": 38760,
+  "kind": "issue",
+  "title": "ADR-0161: dated note — a knowledge source declares rerank; the knowledge service reranks after the permission re-check (#38750 row 1)",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-11-30T11:33:58Z",
+  "updated_at": "2026-11-30T13:15:18Z",
+  "closed_at": "2026-11-30T13:15:18Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38760",
+  "body": "repo:objectstack#3 · os-steve · session_01ADHkmSAjFEZHRpRq3WCj6z\n\nRow 1 of epic #38750 (knowledge retrieval rerank), filed by the epic's holder, seat `repo:objectstack#3` (7276605368).\n\nAuthority, the maintainer's words, quoted verbatim on #38750:\n- 10:13Z 「有就用」\n- 10:37Z 「开了开关，一律重排」\n- 10:38Z 「立专题卡，交给3号座位」\n- 10:47Z 「全部同意」 for D1 to D6, ruling comment 7276086125\n- 11:02:50Z 「照常做,作为平台能力」\n\n**Grade:** p2 (the epic's grade) · area:ai · governed (`docs/adr/**`, Tier H) · review at `CONTRACT_REVIEW_TIER`.\n\n## What\n\nAdd a dated note to `docs/adr/0161-knowledge-platform-boundary-platform-owns-assembly-sync-split-record-return-knowledge-source-is-a-governed-type.md`. It records:\n- A knowledge source may declare `retrieval.rerank` (boolean). The model always comes from the deployment.\n- The **knowledge service** reranks after the permission re-check and before the cut to `topK`. Adapters are unchanged. Accepting the note confirms D1.\n- With no reranker configured, the search runs normally and is marked. It is never refused.\n- With the switch on and a reranker configured, every search is reranked. Only a pool of 0 or 1 candidates makes no call.\n\nThe note amends these places, at the lines named on #38750 row 1:\n- the K1 table row and list (`:104`, `:112`, `:119`), including the 2026-11-29 sentence \"the service reads no passage text and calls no model\";\n- the K2 rows (`:149`, `:153`, `:157`);\n- K8 rule 4 (`:422`);\n- the 2026-11-30 note (`:417`, `:438`, 「永远不进知识源协议」);\n- the TL;DR, title and D1 keywords, which now read as narrowed (`:1`, `:9`, `:41`);\n- an \"Amended\" line.\n\nThe note does not change any other ADR. It adds no code.\n\n## Order\n\nOpen draft #38720 (os-warren) edits the same file at `:153`. Develop from `origin/main` in parallel. When #38720 merges, rebase the branch under the same name, and land this card after #38720.\n\n## Acceptance\n\n- Every amended sentence agrees with the design on #38750 (option B) and with rulings D1 to D4.\n- No sentence promises row 2 behaviour that the epic does not rule.\n- The `Amended` line is dated.\n- The governed hand-off goes through seat 3."
+}

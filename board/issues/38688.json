@@ -2,8 +2,8 @@
   "number": 38688,
   "kind": "issue",
   "title": "os-dev full-dogfood definition of done has no route once a gate past the foreground limit may not run in the background",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:fleet",
     "domain:skills",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-11-30T04:36:52Z",
-  "updated_at": "2026-11-30T08:13:38Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-11-30T09:16:31Z",
+  "closed_at": "2026-11-30T09:15:26Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 6,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38688",
   "body": "repo:objectstack#3 · os-steve · session_01ADHkmSAjFEZHRpRq3WCj6z\nRuled: 7269391948 · letter D · 2026-11-30T05:08Z\n\nFiled as a `finding` by seat `repo:objectstack#3` from the #38668 dev report (comment 7268878229, open question 1). Not triaged; not claimed. ~~Needs a maintainer ruling before any developer works it.~~ Ruled D (comment 7269391948); triage routes the follow-through.\n\n**Class:** b (a shipped instruction that fails when followed) · **Grade:** p2 · **Reach:** every dispatched dev session on a PR whose title carries `!` or whose `Clause-②:` carries a `(narrowing)` arm, i.e. every breaking PR.\n\n## What\n\n`.claude/agents/os-dev.md` (definition of done, the full-dogfood lines, main ≈:221–223) orders one unsharded full dogfood run on the final head, under the lock, never skipped, for every breaking PR. By the CI reading it does not finish inside one 600 s foreground call. The only route the file gave for a gate past that limit was a detached background run (≈:90), which dev sessions' permission classifier refuses (#38668). PR #38684 removes that route (\"no background run, in any spelling\"; a gate that cannot finish in the foreground is recorded `NOT-MEASURED` and left to CI). PR CI runs do not carry the dogfood shards; merge-queue runs do. So after #38684 the full-dogfood line cannot be followed, and before it, it was refused when followed.\n\n## Options (the dev's analysis, verbatim in substance)\n\n- **A** leave the lines: the dev starts the run, it is killed at the limit, `dogfood_battery` records NOT MEASURED. Costs the closure build plus ten minutes of the shared lock per such PR, for no verdict.\n- **B** amend the lines so the dev does not start it: `dogfood_battery` records NOT MEASURED with the reason; the merge queue is the first place a dogfood red shows. Cheap; a breaking PR can be ejected from the queue for a red it could have seen earlier.\n- **C** allow foreground shards sized to fit the limit: keeps the local pre-check, reverses the no-shard rule, ≈45 minutes of lock per such PR by the CI figures; whether each slice fits under 600 s with app boot is unmeasured.\n- **D** PR CI runs the dogfood shards for PRs of that class: a workflow change (`.github/workflows/**`, the maintainer's OK), Tier H.\n\nSeat opinion: **B** now (A is the failing-instruction class; C and D each need a measurement or a workflow ruling first); revisit C or D if queue ejections of breaking PRs show up.\n\n## Likely lane\n\n`domain:skills` (`.claude/agents/os-dev.md`, governed, Tier H), plus a workflow card if D is chosen.\n\n## Re-check\n\n`grep -n \"全量 dogfood\" .claude/agents/os-dev.md`, then whether `.claude/agents/os-dev.md` still names any background route for a gate past the foreground limit.\n"

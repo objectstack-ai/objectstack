@@ -2,7 +2,7 @@
   "number": 38699,
   "kind": "pull_request",
   "title": "fix(metadata-protocol): the merged list files a stored row's copy under its package column, not its body's _packageId",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-11-30T05:32:34Z",
-  "updated_at": "2026-11-30T08:10:09Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 4,
+  "updated_at": "2026-11-30T09:22:28Z",
+  "closed_at": "2026-11-30T09:22:26Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-30T09:22:26Z",
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/38699",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ85EvBuHuozE2mBvNkfHbq3F)_\n\nFixes #38573\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：托管环境上，元数据列表（含技能列表）里一条已保存的技能只按它所属应用列出一次，不再同时挂到正文里写的另一个应用下；没有所属应用的旧记录不再被当成别的应用的。\n- 为什么做：AI 区，应用技能归属；替云端的应用技能卡（cloud#4973）解决协议路径上的归属错误。\n- 出错会怎样：影响托管环境的元数据列表读取；只改读取、不改存储，撤回此改动即恢复原样。\n- 要你做什么：无。\n\n## What changes\n\n`getMetaItems` lays the stored `sys_metadata` rows over the items the `metadata` service lists (`protocol-meta-list-reads.ts`, the runtime merge). On a hosted kernel that service is a primed `MetadataManager`: its `list` answers the BODY of each stored row it read, and a body can carry a `_packageId` stamp naming another package than the row's package column. The stored rows themselves are served with the column's binding (`withRowBinding`), but the service's copy re-entered under its body stamp, so for a row bound to P with a body stamped Q:\n\n- the env-wide list served it twice (P and Q);\n- a list scoped to Q served it as Q's item (the line-764 package filter read the stamp);\n- a legacy row with an empty column stood in for Q's slot and was listed as Q's.\n\nThe merge now reads the service through `IMetadataService.listPackageBindings` (#37039) when the service offers it, and restates each item a stored row holds (`source: 'row'`) with that row's column through `withRowBinding`, the rule every other read of a stored row already states its package by. An item no stored row holds (`source: 'registration'`) keeps its body unchanged, so #7654's package-less override over a code baseline still stands in for the code package. A service without `listPackageBindings` is read through `list` as before (the contract says such a service cannot tell the two apart).\n\nResponsibility: the runtime merge slotted service items by `item._packageId` since before #37039 added a binding read; the fix and its consumer contract both live in this repository, and cloud's `SkillRegistry` (cloud PR #5223) already reads the protocol's merged list as the row binding.\n\n## Tests\n\nNew top-level `describe` in the existing harness `packages/metadata-protocol/src/protocol.meta-list-runtime-baseline-dedup.test.ts` (the runtime-merge harness), pins on `skill` and `agent`:\n\n- a row bound to P with a body stamped Q is listed once, under P; a legacy row is listed under no package;\n- the list scoped to Q holds neither;\n- the list scoped to P holds its row once;\n- a registration item stays under its registration package;\n- CONTROL: a service without `listPackageBindings` still reads bodies (both slots, as before).\n\nRed on `origin/main` 5ac1ee0bc8 with only the test added: 4 failed / 13 passed (the env-wide and Q-scoped cases on both types; the received list was `differs|com.example.crm`, `differs|com.example.policy`, `legacy|com.example.crm`). Green with the fix: 17/17.\n\n<details><summary>Local runs (heads 36ab001a and 88569ee8)</summary>\n\n- `pnpm --filter @objectstack/metadata-protocol test`: Test Files 374 passed, 9 skipped; Tests 23698 passed, 45 skipped; lock VERDICT command-exit 0.\n- `pnpm --filter @objectstack/metadata-protocol typecheck`: VERDICT command-exit 0.\n- Derived gate families (`dispatch-gates.mjs --commands`, 67, `--ran` reconciled 67/67) at 36ab001a: 63 exit 0; `check:test-source-alias` exit 1 (this harness reached the protocol's lazy `@objectstack/lint` load inside a case), fixed in 88569ee8 with a module-top import and re-run exit 0.\n- NOT MEASURED (exit 3, prerequisite): `check:dual-build-cjs-loads` and `check:lean-entry-closure` need every package's `dist/` (no full build in this container); `check-plugin-teardown-shape.mjs --self-test` needs an unshallow clone (checker health only, not a PR verdict). CI runs all three.\n- Focused file at 88569ee8: 17/17.\n\n</details>\n\n## Acceptance notes\n\n- Each `getMetaItems` call with a `metadata` service that offers `listPackageBindings` now runs one more loader walk for row columns (`MetadataManager.listPackageBindings` is uncached; `DatabaseLoader` reads through its row cache). Not measured on a live kernel.\n- The by-name read (`readItemFromMetadataService`) was not examined for the same body-stamp question; this PR changes the list only.\n\n## Verification\n\n`pnpm --filter @objectstack/metadata-protocol exec vitest run src/protocol.meta-list-runtime-baseline-dedup.test.ts` — expect 17 passed; revert the source hunk and expect 4 failed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01JQwxbYAjtLtucYL4W61z6Q)_\n"

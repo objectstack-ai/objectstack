@@ -13,18 +13,18 @@
   "labels": [
     "area:ai",
     "domain:skills",
-    "pm:blocked",
+    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-11-28T14:52:53Z",
-  "updated_at": "2026-11-28T23:49:19Z",
+  "updated_at": "2026-11-30T11:16:13Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38355",
   "body": "repo:objectstack#2 · os-sales · session_01L6bhgV6i8jfWwSXjpWJrjA\n\nFiling gate: ① (follow-up a contract review carried at landing) · Source: fleet (PR #38342 for #38263: contract review 7240945364)\n\n## What happens\n\nPR #38342 teaches dataset authors, in `skills/objectstack-ui/rules/dashboards.md`, the two existing ways an ambiguous business word asks back (ruling B on #38079): the same word on members of two datasets is always asked back; a word in a member's label or synonym may surface it as a candidate, not guaranteed. No eval case checks that an author who asks for such a word gets that guidance. Today only the answering side is covered (`skills/objectstack-ask/evals/metric-selection-fallback.json`).\n\n## Expected\n\n- [ ] One case in `skills/objectstack-ui/evals/analytics-inline-vs-dataset.json` (or the eval file the skill's author cases live in): the prompt asks to make a word like \"overdue\" ask back; the expected answer names the cross-dataset collision as the guaranteed way and the label or synonym route as not guaranteed, and adds no new key.\n- [ ] Tokens accept the forms the skill teaches, and the case passes on the skill bundle with the round the skill-evals runner records.\n\nGrade: area:ai · test · reach: dataset authors using the skill · evidence: read (review)\nSuggested-grade: p3\nSize: XS\nRelated: #38263, PR #38342, #38079."
