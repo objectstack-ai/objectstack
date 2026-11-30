@@ -308,3 +308,50 @@ describe('duplicatePackage — the same items as the import: the copy\'s callers
         expect(pick(itemsOf(viaDuplicate.table, 'com.example.crm2'))).toEqual(imported);
     });
 });
+
+describe('duplicatePackage of a parent-first package — the publish gate resolves a call to a flow the same copy writes later (#38595)', () => {
+    // The CALLER is stored first: the copy loop writes `crm2_parent`, whose
+    // step now names `crm2_child`, before `crm2_child` exists anywhere the
+    // gate reads (the engine, the registry, the stored rows).
+    const parentFirst = () => callerBody([flow('crm_parent', 'crm_child'), flow('crm_child')]);
+
+    it('copies both flows, and the stored `crm2_parent` calls `crm2_child`', async () => {
+        const { protocol, table } = makeProtocol(['other_flow', 'crm_child', 'crm_parent']);
+        await protocol.importUnmanagedPackage({ manifest: parentFirst(), targetPackageId: 'com.example.crm-base' });
+        // The stored order is the one the card measures: parent before child.
+        expect(table('sys_metadata')
+            .filter((r) => r.package_id === 'com.example.crm-base' && r.type === 'flow')
+            .map((r) => r.name)).toEqual(['crm_parent', 'crm_child']);
+
+        const duplicated = await protocol.duplicatePackage({
+            sourcePackageId: 'com.example.crm-base', targetPackageId: 'com.example.crm2', targetNamespace: 'crm2',
+        });
+
+        expect(duplicated.failed).toEqual([]);
+        const copy = itemsOf(table, 'com.example.crm2');
+        expect(Object.keys(copy).filter((k) => k.startsWith('flow/'))).toEqual(['flow/crm2_child', 'flow/crm2_parent']);
+        expect(calledBy(copy['flow/crm2_parent'])).toBe('crm2_child');
+    });
+
+    it('CONTROL: the gate is live here — a copied call to a flow neither the copy nor the deployment holds is refused', async () => {
+        // The engine holds `crm_ghost` while the source installs, and no longer
+        // when it is copied. The package holds no such flow, so the copy keeps
+        // the name, and nothing the copy writes can resolve it.
+        const engineFlows = ['other_flow', 'crm_ghost', 'crm_child', 'crm_parent'];
+        const { protocol, table } = makeProtocol(engineFlows);
+        await protocol.importUnmanagedPackage({
+            manifest: callerBody([flow('crm_parent', 'crm_child'), flow('crm_child'), flow('crm_caller', 'crm_ghost')]),
+            targetPackageId: 'com.example.crm-base',
+        });
+        engineFlows.splice(engineFlows.indexOf('crm_ghost'), 1);
+
+        const duplicated = await protocol.duplicatePackage({
+            sourcePackageId: 'com.example.crm-base', targetPackageId: 'com.example.crm2', targetNamespace: 'crm2',
+        });
+
+        expect(duplicated.failed.map((f: { type: string; name: string }) => `${f.type}/${f.name}`)).toEqual(['flow/crm_caller']);
+        expect(duplicated.failed[0].error).toContain('flow-subflow-unknown');
+        const copy = itemsOf(table, 'com.example.crm2');
+        expect(Object.keys(copy).filter((k) => k.startsWith('flow/'))).toEqual(['flow/crm2_child', 'flow/crm2_parent']);
+    });
+});
