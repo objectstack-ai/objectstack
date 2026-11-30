@@ -251,7 +251,7 @@ export function onSourcesChanged(this: Pick<KnowledgeSourcesHost, 'sourceListene
   };
 }
 
-/** The body of {@link KnowledgeService.sourcesChanged}; the member's docblock there is its contract. */
+/** The body of {@link KnowledgeService.sourcesChanged} (a private member with no docblock). */
 export function sourcesChanged(this: Pick<KnowledgeSourcesHost, 'options' | 'sourceListeners'>): void {
   for (const listener of [...this.sourceListeners]) {
     try {
@@ -381,7 +381,7 @@ export function handed(this: Pick<KnowledgeSourcesHost, 'registry'>, key: string
   return this.registry.byIndexKey(key)?.handed;
 }
 
-/** The body of {@link KnowledgeService.handedSources}; the member's docblock there is its contract. */
+/** The body of {@link KnowledgeService.handedSources} (a private member with no docblock). */
 export function handedSources(this: Pick<KnowledgeSourcesHost, 'registry'>): KnowledgeSource[] {
   return this.registry.entries().map((entry) => entry.handed);
 }
@@ -393,7 +393,7 @@ export function adapterLabel(this: Pick<KnowledgeSourcesHost, 'boundAdapterId'>,
   return placed === undefined ? "the deployment's, not placed yet" : `${placed}, the deployment's`;
 }
 
-/** The body of {@link KnowledgeService.faceOfKey}; the member's docblock there is its contract. */
+/** The body of {@link KnowledgeService.faceOfKey} (a private member with no docblock). */
 export function faceOfKey(this: Pick<KnowledgeSourcesHost, 'registry'>, key: string): string {
   return this.registry.byIndexKey(key)?.face ?? key;
 }

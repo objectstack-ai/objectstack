@@ -481,7 +481,7 @@ export async function scopeByOrganization(
   });
 }
 
-/** The body of {@link KnowledgeService.sourcesForObject}; the member's docblock there is its contract. */
+/** The body of {@link KnowledgeService.sourcesForObject} (a private member with no docblock). */
 export function sourcesForObject(this: Pick<KnowledgeAdmissionHost, 'handedSources'>, object: string): KnowledgeSource[] {
   return objectSourcesFor(this.handedSources(), object);
 }
