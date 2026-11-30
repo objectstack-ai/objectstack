@@ -12,7 +12,7 @@
  */
 
 import { afterAll, describe, expect, it } from 'vitest';
-import type { Client } from '@libsql/client';
+import type { Client, InArgs } from '@libsql/client';
 import type { KnowledgeDocument, KnowledgeSource } from '@objectstack/spec/ai';
 import type { AdapterContext, IDataEngine, IEmbedder } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
@@ -1327,12 +1327,13 @@ for (const kind of ['memory', 'file'] as StoreKind[]) {
       ];
       // Eight candidates a hit, so the candidates are not every row of this small table.
       const { adapter, sql } = await built(s, docs, { vectorIndexOverfetch: 8 });
-      // A filter only the far passages pass: none is among the candidates, so the exact scan answers.
+      // A filter only the far passages pass: 4 of 60, estimated from a sample of the rows as under the cut,
+      // so the exact scan answers without a one-bit pass none of whose candidates it keeps.
       let from = sql.length;
       const drafts = await adapter.search(QUERY, { source: s, topK: 3, filter: { status: 'draft' } });
       expect(drafts).toHaveLength(3);
       for (const hit of drafts) expect(hit.metadata).toMatchObject({ status: 'draft' });
-      expect(vectorLegs(sql, from)).toEqual({ approximate: 1, exact: 1 });
+      expect(vectorLegs(sql, from)).toEqual({ approximate: 0, exact: 1 });
       const t = source('ann_overfetch');
       const tiers = [
         ...['best_1', 'best_2'].map((n) => doc(t, n, QUERY)),
@@ -1357,23 +1358,25 @@ for (const kind of ['memory', 'file'] as StoreKind[]) {
       expect(vectorLegs(over.sql, from)).toEqual({ approximate: 0, exact: 1 });
     });
 
-    it('a leg under 8 × topK in scope tries 10 × the candidates once before the exact scan, unless its pool is too thin or its scope is of records alone', async () => {
+    it('a leg under 8 × topK in scope tries 10 × the candidates once before the exact scan, unless its pool is too thin, its scope too narrow or of records alone; the keyword leg is computed once', async () => {
       const QUERY = 'w1x w2x w3x w4x';
-      // Two best passages, 30 next to them and 368 further away, each with a list of tags a parent
-      // (metadata) scope term matches: 'wide' holds the two best and half the far ones, 'short' the two
-      // best and 3 next ones, 'thin' one far passage.
+      // Two best passages, 100 next to them and 298 further away, each with a list of tags a parent
+      // (metadata) term matches: 'wide' holds the two best and half the far ones (151, 38%), 'thin' the
+      // other half of the far ones (149, 37%), 'short' the two best and 3 next ones (5, 1%).
       const corpus = (s: KnowledgeSource) => [
         ...['best_1', 'best_2'].map((n) => doc(s, n, QUERY, { metadata: { tags: ['wide', 'short'] } })),
-        ...Array.from({ length: 30 }, (_, i) =>
-          doc(s, `mid_${String(i).padStart(2, '0')}`, `${QUERY} w${(i % 20) + 5}x w${(i % 7) + 30}x`, { metadata: { tags: [i < 3 ? 'short' : 'out'] } }),
+        ...Array.from({ length: 100 }, (_, i) =>
+          doc(s, `mid_${String(i).padStart(3, '0')}`, `${QUERY} w${(i % 20) + 5}x w${(i % 7) + 30}x`, { metadata: { tags: [i < 3 ? 'short' : 'out'] } }),
         ),
-        ...wordsOf(368, 23).map((text, i) =>
-          doc(s, `rest_${String(i).padStart(3, '0')}`, `w1x ${text}`, { metadata: { tags: i % 2 === 0 ? ['wide'] : i === 1 ? ['out', 'thin'] : ['out'] } }),
+        ...wordsOf(298, 23).map((text, i) =>
+          doc(s, `rest_${String(i).padStart(3, '0')}`, `w1x ${text}`, { metadata: { tags: i % 2 === 0 ? ['wide'] : ['thin'] } }),
         ),
       ];
       const s = source('ann_retry');
-      // topK 2 and 8 candidates a hit: 16 candidates, a floor of 16, and 160 for the second pass.
-      const { adapter, sql, args } = await built(s, corpus(s), { vectorIndexOverfetch: 8 });
+      // topK 2 and the default 40 candidates a hit: 80 candidates, a floor of 16, and 800 for the second
+      // pass. A parent term is estimated from a sample of the rows; under 25% of them goes straight to
+      // the exact scan.
+      const { adapter, sql, args, client: adapterClient } = await built(s, corpus(s));
       const t = source('ann_retry_exact');
       const exact = await built(t, corpus(t), { vectorIndexThreshold: Infinity });
       const ids = (hits: Array<{ sourceRecordId?: string }>) => hits.map((h) => h.sourceRecordId);
@@ -1384,35 +1387,53 @@ for (const kind of ['memory', 'file'] as StoreKind[]) {
         expect(ids(hits), JSON.stringify(scope).slice(0, 60)).toEqual(ids(await exact.adapter.search(QUERY, { source: t, topK: 2, scope })));
         return { hits, from };
       };
+      // The vector statements since `from` that compute the keyword leg, and those that bind its ranks.
+      const keywordLeg = (from: number) => {
+        const legs = sql.slice(from).filter((q) => q.includes('vec AS ('));
+        return { computed: legs.filter((q) => q.includes('cand AS')).length, bound: legs.filter((q) => q.includes('kw AS (SELECT json_extract(')).length };
+      };
 
-      // 'wide': the first pass keeps the 2 best of its 16 candidates; 10 × a pool of 2 can reach 16, and the
-      // second pass keeps far more than 16 of its 160, so it answers, as the exact scan would, without it.
+      // 'wide': the first pass keeps the 2 best of its 80 candidates (the next 78 are the near passages
+      // out of scope); 10 × a pool of 2 can reach 16, and the second pass keeps far more than 16 of its
+      // 800, so it answers, as the exact scan would, without it.
       let { hits, from } = await search(tagged('wide'));
       expect(ids(hits)).toEqual(['best_1', 'best_2']);
       expect(vectorLegs(sql, from)).toEqual({ approximate: 2, exact: 0 });
-      expect(sql.flatMap((q, i) => (i >= from && q.includes('vector1bit(') ? [args[i][args[i].length - 1]] : []))).toEqual([16, 160]);
+      expect(sql.flatMap((q, i) => (i >= from && q.includes('vector1bit(') ? [args[i][args[i].length - 1]] : []))).toEqual([80, 800]);
+      // The second pass binds the keyword ranks the first answered, never computes them again.
+      expect(keywordLeg(from)).toEqual({ computed: 1, bound: 1 });
       // Each pass binds exactly the values it reads, its candidate count last.
       for (const st of vectorStatements({ sql, args }, from)) expect(st).toMatchObject({ reads: st.bound });
 
-      // 'short': five passages in scope, so both passes keep at most 5, and the exact scan answers after both.
-      ({ from } = await search(tagged('short')));
-      expect(vectorLegs(sql, from)).toEqual({ approximate: 2, exact: 1 });
-
-      // 'thin': one far passage, no candidate of the first pass; 10 × 0 cannot reach 16, so there is no
-      // second pass.
-      ({ hits, from } = await search(tagged('thin')));
-      expect(ids(hits)).toEqual(['rest_001']);
+      // 'thin': no candidate of the first pass is in scope; 10 × 0 cannot reach 16, so there is no
+      // second pass, and the exact scan binds the first pass's keyword ranks.
+      ({ from } = await search(tagged('thin')));
       expect(vectorLegs(sql, from)).toEqual({ approximate: 1, exact: 1 });
+      expect(keywordLeg(from)).toEqual({ computed: 1, bound: 1 });
+      for (const st of vectorStatements({ sql, args }, from)) expect(st).toMatchObject({ reads: st.bound });
 
-      // The 'wide' passages as a scope of records alone: the record index serves the exact scan from the
-      // rows in scope, so there is no second pass, and at 8 candidates a hit no first one either: no share
-      // of the passages lets the 16 candidates be expected to keep 1.25 × the floor of 16.
+      // 'short': five passages in scope, estimated under the cut from the sample: the exact scan alone.
+      ({ hits, from } = await search(tagged('short')));
+      expect(ids(hits)).toEqual(['best_1', 'best_2']);
+      expect(vectorLegs(sql, from)).toEqual({ approximate: 0, exact: 1 });
+      // The sample reads its rows by rowid, never a pass over the table.
+      const at = sql.findIndex((q, i) => i >= from && /^\s*WITH RECURSIVE\b/.test(q));
+      expect(at).toBeGreaterThanOrEqual(from);
+      const plan = await adapterClient.execute({ sql: `EXPLAIN QUERY PLAN ${sql[at]}`, args: args[at] as InArgs });
+      const reads = plan.rows.map((r) => String(r.detail)).filter((d) => new RegExp(`^(SCAN|SEARCH) knowledge_${s.name}_g1(?![-_\\w])`).test(d));
+      expect(reads.length).toBeGreaterThan(0);
+      // Seeks only: the bounds (min and max rowid) and the sampled rows by rowid; never a SCAN.
+      for (const read of reads) expect(read).toMatch(/^SEARCH /);
+
+      // The 'wide' passages as a scope of records alone: 151 of 400 passages, over the cut, take the first
+      // pass; its pool of 2 is short, and the record index serves the exact scan from the rows in scope,
+      // so there is no second pass.
       const records = corpus(s)
         .filter((d) => (d.metadata?.tags as string[] | undefined)?.includes('wide'))
         .flatMap((d) => d.sourceRecordId ?? []);
       ({ hits, from } = await search([{ kind: 'record', ids: records }]));
       expect(ids(hits)).toEqual(['best_1', 'best_2']);
-      expect(vectorLegs(sql, from)).toEqual({ approximate: 0, exact: 1 });
+      expect(vectorLegs(sql, from)).toEqual({ approximate: 1, exact: 1 });
       // Two builds of 400 passages on each store kind: past vitest's 5 s default on a loaded CI box.
     }, 30_000);
 
@@ -1456,9 +1477,11 @@ for (const kind of ['memory', 'file'] as StoreKind[]) {
       // spread over the 340, as about 40 passages, so the exact scan alone.
       const absent = Array.from({ length: 300 }, (_, i) => `gone_${i}`);
       expect(await search([{ kind: 'record', ids: [...absent, ...records(200, 240)] }])).toEqual({ approximate: 0, exact: 1 });
-      // The narrow records beside a parent (metadata) term: the record index does not serve that scan, so
-      // the approximate pass runs as before, here answering from its first pool.
-      expect(await search([{ kind: 'record', ids: records(190, 240) }, { kind: 'metadata', field: 'status', ids: ['none'] }])).toEqual({ approximate: 1, exact: 0 });
+      // The narrow records beside a parent (metadata) term: the record index cannot count that scope, so its
+      // share is estimated from a sample of the rows, 50 of 400 passages, under the cut: the exact scan alone.
+      expect(await search([{ kind: 'record', ids: records(190, 240) }, { kind: 'metadata', field: 'status', ids: ['none'] }])).toEqual({ approximate: 0, exact: 1 });
+      // A wider one, 250 of 400 (records 090…239 and the 50 passages of records 030…039), takes the first pass.
+      expect((await search([{ kind: 'record', ids: [...records(30, 40), ...records(90, 240)] }, { kind: 'metadata', field: 'status', ids: ['none'] }])).approximate).toBe(1);
       // The count of the passages in scope binds the scope's ids alone, term by term.
       const counts = sql.flatMap((q, i) => (!q.includes('vec AS (') && q.includes('source_record_id IN (SELECT value FROM json_each(?1))') ? [args[i]] : []));
       expect(counts.map((bound) => bound.length)).toEqual([1, 1, 1, 1, 1]);
@@ -1595,15 +1618,15 @@ for (const kind of ['memory', 'file'] as StoreKind[]) {
       await adapter.completeBuild(ctx(s));
       expect(keywordTerms('?! …')).toEqual([]);
       const from = watched.sql.length;
-      // Answered through the index; then a scope of its two records beside a parent term, under the
-      // floor, runs both approximate passes and the exact scan, and the two records alone the exact scan.
+      // Answered through the index; then a scope of its two records beside a parent term, and the two
+      // records alone, each estimated under the cut (the first from a sample of the rows), the exact scan.
       const hits = await adapter.search('?! …', { source: s, topK: 2 });
       expect(hits).toHaveLength(2);
       const ids = hits.flatMap((h) => h.sourceRecordId ?? []);
       expect(await adapter.search('?! …', { source: s, topK: 2, scope: [{ kind: 'record', ids }, { kind: 'metadata', field: 'status', ids: ['none'] }] })).toHaveLength(2);
       expect(await adapter.search('?! …', { source: s, topK: 2, scope: [{ kind: 'record', ids }] })).toHaveLength(2);
       const statements = vectorStatements(watched, from);
-      expect(statements.map((st) => st.approximate)).toEqual([true, true, true, false, false]);
+      expect(statements.map((st) => st.approximate)).toEqual([true, false, false]);
       for (const st of statements) expect(st).toMatchObject({ reads: st.bound });
     });
 
