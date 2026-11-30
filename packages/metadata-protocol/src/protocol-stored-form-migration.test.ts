@@ -768,6 +768,74 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
         expect(census.precheck.canSwitch).toBe(false);
     });
 
+    describe('a row the read serves at addresses of two Apps is decided over every address that serves it (ruling record 7265816895)', () => {
+        const FORM = `${OBJECT}.form`;
+        const shipped = (packageId: string, enabled: boolean | null): ShippedForm => ({ packageId, writable: false, form: { name: FORM, object: OBJECT, ...sharing(enabled) } });
+        const eachOwnPair = (base: string): PairFixReading => ({ ok: true, pair: `${base}.custom`, basedOn: '1.0.0' });
+        // OTHER is a module of the App OTHER_APP, which ships no form of the name; BASE stands alone.
+        const OTHER_APP = 'com.acme.otherapp';
+        const manifests: Record<string, { type?: string; dependencies?: Record<string, string> }> = {
+            [OTHER_APP]: { type: 'app' },
+            [OTHER]: { type: 'module', dependencies: { [OTHER_APP]: '*' } },
+        };
+        const installed = (id: string) => manifests[id];
+        // A package-less internal row: over BASE (linked) it moves; over OTHER (no link) it is served ahead of
+        // a row bound to OTHER_APP whose form declares a link, read there behind it.
+        const rows = (): StoredFormPlace[] => [viewFormRow(undefined, { name: FORM, enabled: null, isDefault: true }), viewFormRow(OTHER_APP, { name: FORM, enabled: true })];
+        const linkedAndNot = { [FORM]: [shipped(BASE, true), shipped(OTHER, null)] };
+        const bothLinked = { [FORM]: [shipped(BASE, true), shipped(OTHER, true)] };
+        const shape = (f: StoredFormAddressPlan) => [f.address, f.outcome, f.served.packageId, 'cause' in f ? f.cause : undefined];
+
+        it('moved at one App\'s base and left in place at another App\'s: it holds at both, and the precheck names it once', () => {
+            const census = planStoredForms(input(rows(), { ships: linkedAndNot, pairFix: eachOwnPair, installed }));
+            expect(census.forms.map(shape)).toEqual([
+                [{ kind: 'base', packageId: BASE }, 'hold', undefined, 'app_author'],
+                [{ kind: 'base', packageId: OTHER }, 'hold', undefined, 'app_author'],
+            ]);
+            expect(census.precheck.canSwitch).toBe(false);
+            expect(census.precheck.counts.move).toBe(0);
+            expect(census.precheck.holds).toEqual([expect.objectContaining({ row: expect.objectContaining({ name: FORM, grain: 'item' }), cause: 'app_author' })]);
+            expect(census.precheck.holds[0]!.row.packageId).toBeUndefined();
+            expect(census.precheck.holds[0]!.refusal).toContain(`'${BASE}' and '${OTHER}'`);
+        });
+
+        it('the same where the other base\'s App cannot be read: that address keeps the row, so it holds at both', () => {
+            const census = planStoredForms(input(rows(), {
+                ships: linkedAndNot,
+                installed,
+                pairFix: (base) => (base === OTHER ? { ok: false, cause: 'app_author', refusal: 'no single App' } : eachOwnPair(base)),
+            }));
+            expect(census.forms.map((f) => [f.address, f.outcome])).toEqual([
+                [{ kind: 'base', packageId: BASE }, 'hold'],
+                [{ kind: 'base', packageId: OTHER }, 'hold'],
+            ]);
+            expect(census.precheck.canSwitch).toBe(false);
+            expect(census.precheck.holds).toHaveLength(1);
+        });
+
+        it('moved at one App\'s base and held at another App\'s (its pair cannot be ensured): it is moved at neither, and named once', () => {
+            const census = planStoredForms(input([viewFormRow(undefined, { name: FORM, enabled: true })], {
+                ships: bothLinked,
+                pairFix: (base) => (base === OTHER ? { ok: false, cause: 'administrator', refusal: 'refused' } : eachOwnPair(base)),
+            }));
+            expect(census.forms.map((f) => [f.address, f.outcome, 'cause' in f ? f.cause : undefined])).toEqual([
+                [{ kind: 'base', packageId: BASE }, 'hold', 'app_author'],
+                [{ kind: 'base', packageId: OTHER }, 'hold', 'administrator'],
+            ]);
+            expect(census.precheck.counts.move).toBe(0);
+            expect(census.precheck.holds).toHaveLength(1);
+        });
+
+        it('control: moved at both Apps\' bases, each into its own pair, it moves at both', () => {
+            const census = planStoredForms(input([viewFormRow(undefined, { name: FORM, enabled: true })], { ships: bothLinked, pairFix: eachOwnPair }));
+            expect(census.forms.map((f) => [f.address, f.outcome, destinationOf(f)])).toEqual([
+                [{ kind: 'base', packageId: BASE }, 'move', { kind: 'pair_override', base: BASE, pair: `${BASE}.custom`, basedOn: '1.0.0' }],
+                [{ kind: 'base', packageId: OTHER }, 'move', { kind: 'pair_override', base: OTHER, pair: `${OTHER}.custom`, basedOn: '1.0.0' }],
+            ]);
+            expect(census.precheck.canSwitch).toBe(true);
+        });
+    });
+
     it('control: a row one package serves moves there, and two rows whose plans land in two pairs each move', () => {
         const one = planStoredForms(input([viewFormRow(SUITE, { enabled: null })], over()));
         expect(one.forms.map((f) => [f.address, f.outcome])).toEqual([[{ kind: 'base', packageId: MODULE }, 'move']]);

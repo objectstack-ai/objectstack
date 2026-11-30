@@ -84,7 +84,10 @@
  *    repeats the ensure door's refusal, and gives the action for its cause.
  *    A slot of a pair that more than one plan claims holds too, at every
  *    claimant's address, the row named once ({@link holdContestedPairSlots};
- *    ruling record `7265816895` on #38661).
+ *    ruling record `7265816895` on #38661). So does a row the read serves at
+ *    more than one address, whatever App each is of, where those addresses
+ *    would not all move it or all remove it: at each of them
+ *    ({@link holdRowsServedApart}).
  *  - `left_in_place` — nothing moves at the address, and nothing is counted:
  *    the served row carries no form at the name (a list, D7-d: every row of
  *    the name at the address stays as stored; a list alone over a base that
@@ -661,19 +664,48 @@ function addressWords(address: StoredFormAddress): string {
     return address.kind === 'environment' ? 'the environment' : `'${address.packageId}'`;
 }
 
+/** The App an address is of, where its pair id can be read; `undefined` for the environment or a base whose App cannot be read. */
+function appAt(
+    address: StoredFormAddress,
+    pairFix: StoredFormPlanInput['pairFix'],
+    installed: InstalledManifestLookup,
+): string | undefined {
+    if (address.kind !== 'base') return undefined;
+    const fix = pairFix(address.packageId);
+    // A base whose pair the ensure door refuses still has the App's pair id
+    // where its App can be read: the address is then of that App all the same.
+    const pair = fix.ok ? fix.pair : (() => { const id = pairOf(address.packageId, installed); return id.ok ? id.value : undefined; })();
+    return pair === undefined ? undefined : customizationBasePackageId(pair) ?? undefined;
+}
+
+/** Turns a plan into the App author's hold, with the refusal and action given. */
+function holdPlan(
+    plans: { plan: StoredFormAddressPlan; rows: readonly OrderedFormRow[] }[],
+    index: number,
+    refusal: string,
+    action: string,
+): void {
+    const { plan, rows } = plans[index]!;
+    plans[index] = {
+        plan: {
+            form: plan.form, address: plan.address, served: plan.served, behind: plan.behind, untouched: plan.untouched, alsoReadAt: plan.alsoReadAt,
+            outcome: 'hold', cause: 'app_author', refusal, action,
+        },
+        rows,
+    };
+}
+
 /**
  * [ADR-0159 D7; maintainer ruling 「A 拦住升级·同类全覆盖」, ruling record
  * 7265816895 on #38661] A slot of a pair that more than one plan of a name
  * claims: THE one place this case is decided. A pair holds one row of a type
  * and name, and a row declares one base (ADR-0146 D2), so no claimant has a
  * destination. Each claimant's plan holds the upgrade instead, and the
- * precheck names each claimant's row once, with every address it is read at:
- * a row the read serves at two addresses of one App (its two plans claim the
- * App's one pair), and two rows whose plans each land in one pair. Nothing
- * moves, and every address answers as it does today. A row the read serves
- * at two addresses of one App holds at both even where only one of them
- * would move it: the other address's plan (an internal form left in place
- * ahead of a linked row, say) holds with it.
+ * precheck names each claimant's row once: a row the read serves at two
+ * addresses of one App (its two plans claim the App's one pair), and two rows
+ * whose plans each land in one pair. Nothing moves, and every address answers
+ * as it does today. A row the read serves at two addresses that would treat
+ * it differently is {@link holdRowsServedApart}'s.
  *
  * The cause is the App author's (`app_author`): no administrator's exit that
  * leaves every address's answer as it is was measured. A row read at two
@@ -685,128 +717,100 @@ function holdContestedPairSlots(
     name: string,
     plans: { plan: StoredFormAddressPlan; rows: readonly OrderedFormRow[] }[],
     holds: StoredFormHold[],
-    pairFix: StoredFormPlanInput['pairFix'],
-    installed: InstalledManifestLookup,
 ): void {
     const slotOf = (plan: StoredFormAddressPlan): string | undefined =>
         (plan.outcome === 'keep' || plan.outcome === 'move') && (plan.destination.kind === 'pair_override' || plan.destination.kind === 'pair_form')
             ? plan.destination.pair
             : undefined;
-    /** The pair an address's base customizes into, when its pair can be read. */
-    const pairAt = (address: StoredFormAddress): string | undefined => {
-        if (address.kind !== 'base') return undefined;
-        const fix = pairFix(address.packageId);
-        if (fix.ok) return fix.pair;
-        // A base whose pair the ensure door refuses still has the App's pair id
-        // where its App can be read: the address is then of that App all the same.
-        const id = pairOf(address.packageId, installed);
-        return id.ok ? id.value : undefined;
-    };
     const bySlot = new Map<string, number[]>();
     plans.forEach(({ plan }, index) => {
         const slot = slotOf(plan);
         if (slot !== undefined) bySlot.set(slot, [...(bySlot.get(slot) ?? []), index]);
     });
     for (const [pair, claimants] of bySlot) {
-        // The rows held at this slot, each with the plans it is served by: every
-        // claimant where the slot is claimed more than once; and a claimant's row
-        // the read also serves at another address of the same pair, whatever that
-        // address plans for it (a row served at two addresses is moved at neither).
+        if (claimants.length < 2) continue;
+        // The rows held at this slot, each with the plans of it that claim the slot.
         const held = new Map<StoredFormPlace, { row: StoredFormRowRef; plans: number[] }>();
-        const hold = (index: number): void => {
+        for (const index of claimants) {
             const { plan, rows } = plans[index]!;
             const entry = held.get(rows[0]!.place) ?? { row: plan.served, plans: [] };
-            if (!entry.plans.includes(index)) entry.plans.push(index);
+            entry.plans.push(index);
             held.set(rows[0]!.place, entry);
-        };
-        if (claimants.length > 1) claimants.forEach(hold);
-        for (const index of claimants) {
-            const place = plans[index]!.rows[0]!.place;
-            const alsoServed = plans
-                .map((entry, other) => ({ entry, other }))
-                .filter(({ entry, other }) => other !== index && entry.rows[0]?.place === place && entry.plan.outcome !== 'hold'
-                    && (slotOf(entry.plan) === pair || pairAt(entry.plan.address) === pair));
-            if (alsoServed.length === 0) continue;
-            hold(index);
-            for (const { other } of alsoServed) hold(other);
         }
         for (const [place, { row, plans: served }] of held) {
             const at = served.map((index) => plans[index]!.plan.address);
             const others = [...held].filter(([other]) => other !== place).map(([, entry]) => entry.row);
             const refusal = (at.length > 1
-                ? `The read serves ${rowWords(row)} at ${at.map(addressWords).join(' and ')}, and a move into '${pair}' under the name '${name}' is planned for it at ${served.filter((index) => slotOf(plans[index]!.plan) === pair).length > 1 ? 'more than one of them' : 'one of them only'}.`
+                ? `The read serves ${rowWords(row)} at ${at.map(addressWords).join(' and ')}, and a move into '${pair}' under the name '${name}' is planned for it at more than one of them.`
                 : `${rowWords(row)} would move into '${pair}' under the name '${name}'.`)
                 + (others.length > 0 ? ` So would ${others.map(rowWords).join(' and ')}.` : '')
                 + ' A pair holds one row of a type and name, and a row declares one base (ADR-0146 D2), so no destination can be given.';
             const app = customizationBasePackageId(pair) ?? undefined;
             const action = storedFormHoldAction('app_author', { contested: at.length > 1 ? 'two_addresses' : 'slot', ...(app !== undefined ? { app } : {}) });
-            for (const index of served) {
-                const { plan, rows } = plans[index]!;
-                plans[index] = {
-                    plan: {
-                        form: plan.form, address: plan.address, served: plan.served, behind: plan.behind, untouched: plan.untouched, alsoReadAt: plan.alsoReadAt,
-                        outcome: 'hold', cause: 'app_author', refusal, action,
-                    },
-                    rows,
-                };
-            }
+            for (const index of served) holdPlan(plans, index, refusal, action);
             holds.push({ row, cause: 'app_author', refusal, action });
         }
     }
 }
 
 /**
- * [ADR-0159 D7-d, D7-e; ruling record 7265816895 on #38661] A row one
- * address would remove and another address serves with any other outcome:
- * THE one place this case is decided. A deletion is per row, so the removal
- * would change what the other address answers; a row the read serves at two
- * addresses is changed at neither. Every plan of the row holds the upgrade
- * instead (an internal form left in place ahead of a linked row, ruling
- * record 7249158572, among them), the precheck names the row once with every
- * address, and nothing is removed. The cause and the action are the
- * contested slot's ({@link holdContestedPairSlots}).
+ * [ADR-0159 D7, D7-d, D7-e; ruling record 7265816895 on #38661] A stored row
+ * the read serves at more than one address, where those addresses would not
+ * all do the same to it: THE one place this case is decided. It is decided
+ * per stored row over every address that serves it, whatever App each
+ * address is of: a move or a removal takes the row away from every address
+ * that serves it, so it is planned only where every such address would move
+ * the row (each into its own destination) or every one would remove it. Where
+ * one would move or remove it and another keeps it (an internal form left in
+ * place ahead of a linked row, ruling record 7249158572; a row already at its
+ * destination; a plan that holds, a base whose App cannot be read among
+ * them), or one would move it and another remove it, every plan of the row
+ * holds the upgrade, nothing is moved or removed, and every address answers
+ * as it does today. The precheck names the row once, with every address,
+ * unless one of its plans already holds and names it. The cause and the
+ * action are the contested slot's ({@link holdContestedPairSlots}); the
+ * action names the App where every address is of one App that can be read.
  */
-function holdSplitRemovals(
+function holdRowsServedApart(
     name: string,
     plans: { plan: StoredFormAddressPlan; rows: readonly OrderedFormRow[] }[],
     holds: StoredFormHold[],
     pairFix: StoredFormPlanInput['pairFix'],
     installed: InstalledManifestLookup,
 ): void {
-    const appOf = (address: StoredFormAddress): string | undefined => {
-        if (address.kind !== 'base') return undefined;
-        const fix = pairFix(address.packageId);
-        const pair = fix.ok ? fix.pair : (() => { const id = pairOf(address.packageId, installed); return id.ok ? id.value : undefined; })();
-        return pair === undefined ? undefined : customizationBasePackageId(pair) ?? undefined;
-    };
     const byRow = new Map<StoredFormPlace, number[]>();
     plans.forEach(({ rows }, index) => {
         const place = rows[0]?.place;
         if (place !== undefined) byRow.set(place, [...(byRow.get(place) ?? []), index]);
     });
+    const words: Record<StoredFormAddressPlan['outcome'], string> = {
+        move: 'moved', remove: 'removed', keep: 'kept as it is', left_in_place: 'kept as it is', hold: 'held',
+    };
     for (const served of byRow.values()) {
+        if (served.length < 2) continue;
         const outcomes = served.map((index) => plans[index]!.plan.outcome);
-        if (!outcomes.includes('remove') || outcomes.every((outcome) => outcome === 'remove' || outcome === 'hold')) continue;
+        if (!outcomes.some((outcome) => outcome === 'move' || outcome === 'remove')) continue;
+        if (outcomes.every((outcome) => outcome === 'move') || outcomes.every((outcome) => outcome === 'remove')) continue;
+        const named = outcomes.includes('hold');
         const held = served.filter((index) => plans[index]!.plan.outcome !== 'hold');
-        const at = held.map((index) => plans[index]!.plan.address);
+        const at = served.map((index) => plans[index]!.plan.address);
         const row = plans[held[0]!]!.plan.served;
-        const refusal = `The read serves ${rowWords(row)} at ${at.map(addressWords).join(' and ')}: it would be removed at`
-            + ` ${held.filter((index) => plans[index]!.plan.outcome === 'remove').map((index) => addressWords(plans[index]!.plan.address)).join(' and ')}`
-            + ` and kept as it is at the other${at.length > 2 ? 's' : ''} under the name '${name}'. A deletion is per row, so it cannot be removed at one address and kept at another.`;
-        const apps = [...new Set(at.map(appOf))];
-        const app = apps.length === 1 ? apps[0] : undefined;
-        const action = storedFormHoldAction('app_author', { contested: 'slot', ...(app !== undefined ? { app } : {}) });
-        for (const index of held) {
-            const { plan, rows } = plans[index]!;
-            plans[index] = {
-                plan: {
-                    form: plan.form, address: plan.address, served: plan.served, behind: plan.behind, untouched: plan.untouched, alsoReadAt: plan.alsoReadAt,
-                    outcome: 'hold', cause: 'app_author', refusal, action,
-                },
-                rows,
-            };
+        const byWord = new Map<string, string[]>();
+        for (const index of served) {
+            const { plan } = plans[index]!;
+            byWord.set(words[plan.outcome], [...(byWord.get(words[plan.outcome]) ?? []), addressWords(plan.address)]);
         }
-        holds.push({ row, cause: 'app_author', refusal, action });
+        const refusal = `The read serves ${rowWords(row)} at ${at.map(addressWords).join(' and ')} under the name '${name}': it would be`
+            + ` ${[...byWord].map(([word, addresses]) => `${word} at ${addresses.join(' and ')}`).join(', and ')}.`
+            + ' A move or a removal takes the row from every address that serves it, so it is planned only where every one of them would do the same.';
+        const apps = new Set(at.map((address) => appAt(address, pairFix, installed)));
+        const app = apps.size === 1 ? [...apps][0] : undefined;
+        const action = storedFormHoldAction('app_author', {
+            contested: app !== undefined && outcomes.includes('move') ? 'two_addresses' : 'slot',
+            ...(app !== undefined ? { app } : {}),
+        });
+        for (const index of held) holdPlan(plans, index, refusal, action);
+        if (!named) holds.push({ row, cause: 'app_author', refusal, action });
     }
 }
 
@@ -1040,8 +1044,8 @@ export function planStoredForms(input: StoredFormPlanInput): StoredFormCensus {
             push({ ...base, outcome: atDestination ? 'keep' : 'move', destination, ...foldOf(first!, rest, served, behind, address, folded) });
         }
 
-        holdContestedPairSlots(name, plansOfName, holds, input.pairFix, input.installed);
-        holdSplitRemovals(name, plansOfName, holds, input.pairFix, input.installed);
+        holdContestedPairSlots(name, plansOfName, holds);
+        holdRowsServedApart(name, plansOfName, holds, input.pairFix, input.installed);
 
         // Each plan names the rows another address reads too, and what it does.
         for (const { plan, rows } of plansOfName) {

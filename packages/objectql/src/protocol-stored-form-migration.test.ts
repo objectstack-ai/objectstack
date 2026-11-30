@@ -457,6 +457,34 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
         expect(snapshot()).toBe(before);
     });
 
+    it('a package-less row served at addresses of two Apps, moved at one App\'s base and left in place at the other\'s (an internal form ahead of a linked row): the census holds the upgrade at both, the row named once (ruling record 7265816895)', async () => {
+        const { engine, protocol, snapshot } = await boot();
+        // A second App that ships no form of the name, and its module that ships it with no link.
+        engine.registerApp({ id: 'com.example.other', name: 'other', version: '2.0.0', type: 'app', namespace: 'other' } as any);
+        engine.registerApp({
+            id: 'com.example.other.desk', name: 'other-desk', version: '2.1.0', type: 'module', namespace: 'other',
+            dependencies: { 'com.example.other': '^2.0.0' },
+            views: [{ object: OBJECT, formViews: { contact: formBody(OBJECT) } }],
+        } as any);
+        await storeRow(engine, NAME, { ...viewItem(NAME, OBJECT), label: 'Internal', isDefault: true });
+        await storeRow(engine, NAME, { ...viewItem(NAME, OBJECT, sharing(true)), label: 'Linked' }, 'com.example.other');
+        const before = snapshot();
+        // The read today: the package-less row's body at both Apps' addresses.
+        const served = ((await protocol.getMetaItems({ type: 'form' })) as any).items
+            .filter((item: any) => item?.name === NAME)
+            .map((item: any) => [item._packageId, item.label]);
+        expect(served.sort()).toEqual([[BASE, 'Internal'], ['com.example.other.desk', 'Internal']]);
+        const result = await census(protocol);
+        expect(result.forms.filter((f: any) => f.form === NAME).map((f: any) => [f.address.packageId, f.outcome, f.served.packageId]).sort()).toEqual([
+            [BASE, 'hold', undefined],
+            ['com.example.other.desk', 'hold', undefined],
+        ]);
+        expect(result.precheck.canSwitch).toBe(false);
+        expect(result.precheck.counts.move).toBe(0);
+        expect(result.precheck.holds).toEqual([expect.objectContaining({ row: expect.objectContaining({ name: NAME }), cause: 'app_author' })]);
+        expect(snapshot()).toBe(before);
+    });
+
     /** The stored container whose member is `SUITE_NAME`, bound to the App, and the row ahead of it at the App's address. */
     const memberBehind = async (engine: ObjectQL, shape: 'bound to the App' | 'a pair\'s override declaring the App', member: boolean, ahead: boolean) => {
         await storeRow(engine, SUITE_OBJECT, { name: SUITE_OBJECT, object: SUITE_OBJECT, formViews: { contact: formBody(SUITE_OBJECT, { label: 'Member', ...sharing(member) }) } }, SUITE);
