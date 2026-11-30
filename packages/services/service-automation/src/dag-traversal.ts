@@ -24,7 +24,7 @@ import { summarizeRun } from './run-summary.js';
 import { withDroppedFields } from './run-dropped-fields.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 // The values below (`AutomationEngine` for its public static
-// `MAX_NODE_REENTRIES`, and `activeMsAtPause`) are read only inside the function bodies, at call time,
+// `MAX_NODE_REENTRIES`, `activeMsAtPause` and `MAX_STEP_CHILD_RUN_IDS`) are read only inside the function bodies, at call time,
 // never while a module is evaluating, so the import cycle with ./engine.js is
 // safe under ESM live bindings; the tsup bundle is one file and has no cycle.
 import {
@@ -36,6 +36,7 @@ import {
     FlowSuspendSignal,
     isRefusalSignal,
     isSuspendSignal,
+    MAX_STEP_CHILD_RUN_IDS,
     nestedChildRunId,
     type ExecutionLogEntry,
     type NodeExecutionResult,
@@ -108,12 +109,19 @@ export function runUserOf(context: AutomationContext | undefined): EvalUserParse
  * (`NodeExecutionResult.childRunIds`), copied onto the step: the non-empty
  * strings only, the member omitted where none is left. Total, never throwing,
  * for the reason {@link stepAdvisoriesOf} gives.
+ *
+ * [seat ruling 7258590209 on #37767] Bounded here, for every executor: the
+ * step names at most {@link MAX_STEP_CHILD_RUN_IDS} runs, the first ones
+ * started, and carries `childRunIdsTruncated: true` where there were more.
  */
-function stepChildRunsOf(result: NodeExecutionResult): { childRunIds?: string[] } {
+function stepChildRunsOf(result: NodeExecutionResult): { childRunIds?: string[]; childRunIdsTruncated?: true } {
     const raw: unknown = result.childRunIds;
     if (!Array.isArray(raw)) return {};
     const ids = raw.filter((id): id is string => typeof id === 'string' && id.length > 0);
-    return ids.length > 0 ? { childRunIds: ids } : {};
+    if (ids.length === 0) return {};
+    return ids.length > MAX_STEP_CHILD_RUN_IDS
+        ? { childRunIds: ids.slice(0, MAX_STEP_CHILD_RUN_IDS), childRunIdsTruncated: true }
+        : { childRunIds: ids };
 }
 
 /**

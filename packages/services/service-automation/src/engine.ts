@@ -477,9 +477,16 @@ export interface NodeExecutionResult {
      * paused, failed, refused or completed, where a run started and has an id
      * (a child that paused with no run id names none). The engine copies them
      * onto the step's {@link StepLogEntry} (`childRunIds`), so a reader of the
-     * run's log reaches each child run without the parent's context. A log of
-     * more than 200 steps is compacted for history and can drop a region-body
-     * step with its link; a top-level step keeps it.
+     * run's log reaches each child run without the parent's context: at most
+     * {@link MAX_STEP_CHILD_RUN_IDS} of them, the first ones started, and
+     * `childRunIdsTruncated` on the step where this execution started more.
+     * Two bounds of the durable history can still leave a reader without a
+     * link. A log of more than {@link MAX_PERSISTED_HISTORY_STEPS} steps is
+     * compacted ({@link compactStepLogForHistory}), which can drop a step
+     * with its link. And a step log over the history row's byte cap has its
+     * links shed before any step is dropped, each step that named child runs
+     * marked `childRunIdsTruncated` (`serializeStepsBounded` in
+     * `suspended-run-store.ts`).
      */
     childRunIds?: string[];
     /**
@@ -1021,6 +1028,19 @@ export const DEFAULT_MAX_EXECUTION_LOG_SIZE = 1000;
 export const MAX_PERSISTED_HISTORY_STEPS = 200;
 
 /**
+ * [ADR-0162 Execution item 8; seat ruling 7258590209 on #37767] Most child
+ * run ids one step names ({@link StepLogEntry.childRunIds}). A `map` starts
+ * up to its 10,000-item cap of item runs, and one run id is about 40
+ * characters: named whole, one step could carry a run's step log past the
+ * history row's byte cap and cost the row the steps it keeps. A step whose
+ * execution started more names the first ones started and carries
+ * `childRunIdsTruncated: true`, so a reader never takes the list for all of
+ * them. The same number as the approvals plugin's cap on the runs it reads
+ * for one approval.
+ */
+export const MAX_STEP_CHILD_RUN_IDS = 200;
+
+/**
  * Cap on the in-memory {@link AutomationEngine.consumedSuspensions} journal —
  * the hot half of the operator restore path (#13909).
  *
@@ -1188,10 +1208,20 @@ export interface StepLogEntry {
     /**
      * [ADR-0162 Execution item 8] The child runs this step started
      * ({@link NodeExecutionResult.childRunIds}), as `ExecutionStepLogSchema`
-     * declares the member: a `subflow`'s one run, the item runs of a `map`.
-     * Absent where the step started none.
+     * declares the member: a `subflow`'s one run, the item runs of a `map`,
+     * at most {@link MAX_STEP_CHILD_RUN_IDS}. Absent where the step started
+     * none.
      */
     childRunIds?: string[];
+    /**
+     * [ADR-0162 Execution item 8; seat ruling 7258590209 on #37767] `true`
+     * where this step started more child runs than `childRunIds` names: its
+     * execution started more than {@link MAX_STEP_CHILD_RUN_IDS}, or the
+     * history row shed the step's links to fit its byte cap (`childRunIds`
+     * is then absent). Absent where the list names every child run the step
+     * started.
+     */
+    childRunIdsTruncated?: true;
     /**
      * #1479: structured-region grouping. When a step ran inside a `loop` /
      * `parallel` / `try_catch` body region, these tag it with its **immediate**
@@ -8072,8 +8102,8 @@ export class AutomationEngine implements IAutomationService {
      * else its suspension row; `null` where none answers. A store that fails
      * is logged and read as `null` too, unless `options.strict` is set
      * ([ADR-0162 Execution item 8]): then the store's failure is thrown, so a
-     * caller that decides on a missing run (the approvals plugin's reconciler)
-     * can tell a run with no row from a store that did not answer.
+     * caller that decides on a missing run can tell a run with no row from a
+     * store that did not answer.
      */
     getRun(runId: string, options?: { strict?: boolean }): Promise<ExecutionLogEntry | null> {
         // The body lives in ./run-history.ts (#25222).

@@ -329,6 +329,55 @@ describe('#6499 sites 1–4 — SuspendedRunStore driver seams', () => {
         assertSilent(streams.stderr, 'durable run lookup failed', 'stderr');
     });
 
+    // [ADR-0162 Execution item 8] The strict read (`getRun(runId, { strict: true })`):
+    // the same two store reads, and the store's failure is the caller's answer
+    // instead of `null`. Each read rejects with the store's own error and logs
+    // its strict sentence once, as the default read logs its own above.
+    it('site 3, strict read: a throwing loadTerminal rejects, and the record says the failure is thrown', async () => {
+        const engine = new AutomationEngine(jsonLogger(), workingStore({
+            async loadTerminal() { throw new Error(MULTILINE_DRIVER); },
+        }));
+
+        let thrown: unknown;
+        const streams = await captureBoth(async () => {
+            await engine.getRun('run_gone', { strict: true }).then(
+                () => { thrown = 'resolved'; },
+                (err: unknown) => { thrown = err; },
+            );
+        });
+
+        expect(thrown, 'the store failure reaches the caller, not null').toBeInstanceOf(Error);
+        expect((thrown as Error).message).toBe(MULTILINE_DRIVER);
+        const record = soleRecordWith(streams.stdout, 'durable run lookup failed');
+        expectOneLineWithCause(record, 'warn');
+        expect(record.msg).toContain('this strict read throws the failure to its caller');
+        expect(record.msg).not.toContain('DEGRADES to null');
+        assertSilent(streams.stderr, 'durable run lookup failed', 'stderr');
+    });
+
+    it('site 3, strict read: a throwing paused-run load rejects, and the record says the failure is thrown', async () => {
+        const engine = new AutomationEngine(jsonLogger(), workingStore({
+            async loadTerminal() { return null; },
+            async load(): Promise<SuspendedRun | null> { throw new Error(MULTILINE_DRIVER); },
+        }));
+
+        let thrown: unknown;
+        const streams = await captureBoth(async () => {
+            await engine.getRun('run_gone', { strict: true }).then(
+                () => { thrown = 'resolved'; },
+                (err: unknown) => { thrown = err; },
+            );
+        });
+
+        expect(thrown, 'the store failure reaches the caller, not null').toBeInstanceOf(Error);
+        expect((thrown as Error).message).toBe(MULTILINE_DRIVER);
+        const record = soleRecordWith(streams.stdout, 'durable paused-run lookup failed');
+        expectOneLineWithCause(record, 'warn');
+        expect(record.msg).toContain('this strict read throws the failure to its caller');
+        expect(record.msg).not.toContain('DEGRADES to null');
+        assertSilent(streams.stderr, 'durable paused-run lookup failed', 'stderr');
+    });
+
     it("site 4: recordTerminal — #4632 DURABILITY, RAISED warn→error: the run reads healthy while its history row never landed", async () => {
         const engine = new AutomationEngine(jsonLogger(), workingStore({
             async recordTerminal() { throw new Error(MULTILINE_DRIVER); },

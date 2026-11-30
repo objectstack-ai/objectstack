@@ -355,7 +355,7 @@ export async function getRun(this: Pick<RunHistoryHost, 'executionLogs' | 'store
             this.logger.warn(
                 options?.strict
                     ? `[Automation] durable run lookup failed for '${runId}' — this strict read throws the ` +
-                        `failure to its caller, which reads it as cannot tell. The terminal row, if one exists, ` +
+                        `failure to its caller. The terminal row, if one exists, ` +
                         `is untouched. Fix the store failure in this record's meta.`
                     : `[Automation] durable run lookup failed for '${runId}' — this read DEGRADES to null, so ` +
                         `the caller sees exactly what it would see if the run had never run and cannot tell ` +
@@ -394,7 +394,7 @@ export async function getRun(this: Pick<RunHistoryHost, 'executionLogs' | 'store
             this.logger.warn(
                 options?.strict
                     ? `[Automation] durable paused-run lookup failed for '${runId}' — this strict read throws ` +
-                        `the failure to its caller, which reads it as cannot tell. The suspension row is ` +
+                        `the failure to its caller. The suspension row is ` +
                         `untouched. Fix the store failure in this record's meta.`
                     : `[Automation] durable paused-run lookup failed for '${runId}' — this read DEGRADES to null, ` +
                         `so a run that is parked and resumable reports as if it had never run, and the caller ` +
