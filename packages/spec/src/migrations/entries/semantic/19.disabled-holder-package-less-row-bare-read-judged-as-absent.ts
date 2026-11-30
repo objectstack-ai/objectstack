@@ -9,7 +9,10 @@ import type { SemanticMigration } from '../../types.js';
 // entry two-row-holders-bare-read-refused): two or more enabled holders are
 // refused naming exactly them, one is served. The answer followed save order
 // there (the package-less row, one holder's row, or 404), and the layered
-// read's refusal named the disabled package. No key is added, removed or
+// read's refusal named the disabled package. The disabled holder may hold the
+// name as a stored row, or in code alone beside two or more enabled packages'
+// rows, where every bare door answered 404 (contract review S4 on #38640,
+// measured). No key is added, removed or
 // re-shaped and no stored row changes shape, so no tombstone and no D2
 // conversion. No relevance question: the move turns on which installed
 // packages are disabled, which no question over one stack can name.
@@ -19,7 +22,9 @@ export const entry: SemanticMigration = {
     'The read of a metadata item that names no package (GET /api/v1/meta/TYPE/NAME, '
     + 'GET /api/v1/meta/TYPE/NAME/layers, GET /api/v1/meta/TYPE/NAME/published, and the execution read of the same '
     + 'name) of a type the registry reads by package, for a name no enabled package ships in code, held as stored '
-    + 'rows by a disabled package and one or more enabled packages while a package-less row of the name is stored',
+    + 'rows by one or more enabled packages and held by a disabled package while a package-less row of the name is '
+    + 'stored: the disabled package holding it as a stored row, or in code alone beside the stored rows of two or '
+    + 'more enabled packages',
   replacement:
     'Name the package: GET /api/v1/meta/TYPE/NAME?package=PACKAGE serves that enabled package\'s row. Beside two '
     + 'or more enabled holders the read that names no package answers 409 RESOURCE_CONFLICT (reason '
@@ -30,7 +35,8 @@ export const entry: SemanticMigration = {
     + 'without it. Beside a package-less row the judgment left the read as it was: the plain read and the execution '
     + 'read served whichever row was stored first, GET /api/v1/meta/TYPE/NAME/published served the package-less row, '
     + 'GET /api/v1/meta/TYPE/NAME/layers refused naming the disabled package too, and one enabled holder saved after '
-    + 'the disabled one and the package-less row answered 404. The read now judges that row as it does with no '
+    + 'the disabled one and the package-less row answered 404; with the disabled package holding the name in code '
+    + 'alone beside two or more enabled packages\' rows, every read that names no package answered 404. The read now judges that row as it does with no '
     + 'disabled holder: a package-less row is no holder and no tie-break. There is no mechanical rewrite: which '
     + 'package\'s row a caller meant is a judgement about that caller.',
   acceptanceCriteria:

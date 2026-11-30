@@ -1080,6 +1080,31 @@ describe('[#34440] RestServer: a package-less row beside a disabled holder\'s ro
             expect(withheld.status, JSON.stringify(withheld.body)).toBe(404);
         }, 60_000);
 
+    // [#34440 contract review S4] The disabled package may hold the name in
+    // code alone: beside two enabled packages' rows and a package-less row the
+    // judgment runs as it does beside its stored row, and every bare door
+    // refuses naming exactly the two enabled packages, whichever saves first.
+    it.each(ORDERS.flatMap(([order, packages]) => [[OTHER_PKG, THIRD_PKG, null], [null, THIRD_PKG, OTHER_PKG]].map((saved) => [`${order}, saved ${saved.map(tagOf).join(' then ')}`, packages, saved] as const)))(
+        '%s: two enabled holders beside a disabled code holder are refused on every bare door naming exactly them',
+        async (_label, packages, saved) => {
+            const host = setup();
+            for (const pkg of packages) host.registry.installPackage({ id: pkg, name: pkg, version: '1.0.0' } as any, 'code');
+            host.registry.registerItem('dashboard', { name: 'pl_s4_dash', label: 'disabled code', widgets: [] } as any, 'name', PKG);
+            for (const pkg of saved) await lay(host, 'pl_s4_dash', pkg);
+            host.registry.disablePackage(PKG);
+            const read = await host.plain('dashboard', 'pl_s4_dash');
+            const layers = await host.layers('dashboard', 'pl_s4_dash');
+            const published = await host.published('dashboard', 'pl_s4_dash');
+            for (const [door, answer] of [['plain', read], ['layers', layers], ['published', published]] as const) {
+                expect([door, answer.status, answer.body?.code ?? answer.body?.error?.code], JSON.stringify(answer.body))
+                    .toEqual([door, 409, 'RESOURCE_CONFLICT']);
+                for (const pkg of [OTHER_PKG, THIRD_PKG]) expect(JSON.stringify(answer.body)).toContain(pkg);
+            }
+            expect(candidatesOf(read.body), JSON.stringify(read.body)).toEqual([OTHER_PKG, THIRD_PKG].sort());
+            expect(candidatesOf(layers.body), JSON.stringify(layers.body)).toEqual([OTHER_PKG, THIRD_PKG].sort());
+            noTrace([read, layers, published]);
+        }, 60_000);
+
     // [#34440 contract review S2] CONTROL: beside rows bound to ONE package (an
     // enabled package's row and a package-less row), with the disabled package
     // holding the name only as code, the read is left as it was on `main`:

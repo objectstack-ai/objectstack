@@ -278,10 +278,12 @@ const SERVED_HOLDER_JUDGED_ELSEWHERE: ReadonlySet<string> = new Set(['object', '
  * two or more packages with no disabled package among them is judged with
  * those rows instead ({@link storedRowHoldersRefusal}), so it is refused
  * naming them; beside one holder or none the read is left as it was.
- * [#34440] Beside rows bound to two or more packages a disabled one among
- * them, it is judged below with those rows on every door, as the item face
- * judges it with no disabled holder: a package-less row is no holder and no
- * tie-break. Beside one bound package or none the read is left as it was.
+ * [#34440] Beside rows bound to two or more packages, with a disabled holder
+ * of the name (its own stored row among them, or the name in its code alone:
+ * contract review S4), it is judged below with those rows on every door, as
+ * the item face judges it with no disabled holder: a package-less row is no
+ * holder and no tie-break. Beside one bound package or none the read is left
+ * as it was.
  * Then the holders are the registry's served holders and the
  * packages the active rows are bound to, less every disabled package:
  *
