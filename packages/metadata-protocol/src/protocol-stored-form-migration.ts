@@ -1287,6 +1287,8 @@ export function planStoredForms(input: StoredFormPlanInput): StoredFormCensus {
                     : destinationOf(address, input);
             const atDestination = first!.place.type === 'form' && (
                 standsIn !== undefined
+                    // The pair's own `form` row, in a pair held as booted code (③).
+                    || (destination.kind === 'pair_form' && first!.overrideOf === undefined && first!.place.packageId === destination.pair)
                     || (address.kind === 'base'
                         ? first!.overrideOf === address.packageId
                         : address.kind === 'package'
@@ -1491,6 +1493,12 @@ function pairFormDestination(
 ): DestinationReading {
     if (ownPair !== undefined) return { kind: 'pair_form', base, pair: ownPair };
     if (address.kind === 'package') return { kind: 'pair_form', base, pair: address.packageId };
+    // A pair held as booted code is read-only, so it is read at a `base`
+    // address: its own item is still the pair's own `form` row. The pair is
+    // read by what its package is, not by the address kind, and the pair door
+    // is never asked for a pair of a pair (ADR-0146 D3).
+    const pairedBase = address.kind === 'base' && address.packageId === base ? customizationBasePackageId(base) : null;
+    if (pairedBase !== null) return { kind: 'pair_form', base: pairedBase, pair: base };
     const fix = input.pairFix(base);
     // [N14] The pair's own item declares no `basedOn`: a base that records no version holds no such move.
     if (!fix.ok) return fix.pairWithoutBasedOn !== undefined ? { kind: 'pair_form', base, pair: fix.pairWithoutBasedOn } : holdOf(fix);

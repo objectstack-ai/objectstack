@@ -327,6 +327,35 @@ describe('[ADR-0159 D7] planStoredForms — one outcome per form and address', (
         });
     }
 
+    describe('③ a pair held as booted code: the pair\'s own item is read by what its package is, not by the address kind', () => {
+        const booted = { ships: {}, isWritable: (pkg: string) => pkg === WORKSPACE };
+        it('its old-shape row moves into the pair\'s own `form` row, and the pair door is not asked for a pair of the pair (ablate: read the pair from the address kind)', () => {
+            const asked: string[] = [];
+            const census = planStoredForms(input([viewFormRow(PAIR, { enabled: true })], {
+                ...booted,
+                pairFix: (base) => { asked.push(base); return { ok: false, cause: 'app_author', refusal: 'a pair has no pair of its own' }; },
+            }));
+            expect(census.forms.map((f) => [f.address, f.outcome, destinationOf(f)])).toEqual([
+                [{ kind: 'base', packageId: PAIR }, 'move', { kind: 'pair_form', base: BASE, pair: PAIR }],
+            ]);
+            expect(asked).toEqual([]);
+            expect(census.precheck).toMatchObject({ canSwitch: true, holds: [] });
+        });
+        it('its stored `form` row is kept where it stands', () => {
+            const census = planStoredForms(input([formRow(PAIR, { enabled: true })], booted));
+            expect(census.forms.map((f) => [f.address, f.outcome, destinationOf(f)])).toEqual([
+                [{ kind: 'base', packageId: PAIR }, 'keep', { kind: 'pair_form', base: BASE, pair: PAIR }],
+            ]);
+        });
+        it('CONTROL: a read-only package that is no pair still moves into its own pair, which the pair door names', () => {
+            const census = planStoredForms(input([viewFormRow(OTHER, { enabled: true })], {
+                ...booted,
+                pairFix: (base) => ({ ok: true, pair: `${base}.custom`, basedOn: '2.0.0' }),
+            }));
+            expect(census.forms.map((f) => [f.outcome, destinationOf(f)])).toEqual([['move', { kind: 'pair_form', base: OTHER, pair: `${OTHER}.custom` }]]);
+        });
+    });
+
     describe('a form no door serves today is left in place by the upgrade, whatever package its row is bound to (ablate: the census read of the form served today, at the address each plan is made at)', () => {
         const unservedAt = (at: string | undefined) => (name: string, packageId: string | undefined) => !(name === NAME && packageId === at);
         const shapes: readonly [string, StoredFormPlace, Parameters<typeof input>[1] & {}, StoredFormAddress][] = [
