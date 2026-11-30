@@ -356,7 +356,7 @@ const FORBIDDEN_PATTERNS: Array<{ rx: RegExp; reason: string; face?: LoweringFac
   // contract `IScopedObjectRepository` declares `insert` and NOT `create`
   // (packages/spec/src/contracts/scoped-context.ts — `create` is listed there
   // as measured and deliberately excluded), and the VM installs exactly
-  // `insert / update / delete / updateMany / deleteMany / upsert` as the
+  // `insert / update / updateById / delete / updateMany / deleteMany / upsert` as the
   // `ctx.api.object()` write leaves (`installCtx`,
   // runtime/src/sandbox/quickjs-runner.ts). So a lowered body's `.create()` is
   // `TypeError: not a function` on its FIRST run, and under a hook's default
@@ -387,7 +387,8 @@ const FORBIDDEN_PATTERNS: Array<{ rx: RegExp; reason: string; face?: LoweringFac
     rx: /(?<!\bObject\s*)\.\s*create\s*\(/,
     reason:
       '`create()` is not reachable from a sandboxed body — the VM\'s `ctx.api.object()` installs '
-      + '`insert` / `update` / `delete` / `updateMany` / `deleteMany` / `upsert` and no `create` leaf, so '
+      + '`insert` / `update` / `updateById` / `delete` / `updateMany` / `deleteMany` / `upsert` and no '
+      + '`create` leaf, so '
       + 'the call is a TypeError at run time (and under a hook\'s default `onError: \'abort\'` that aborts '
       + 'the triggering write). Spell the same payload `.insert({ ... })`, which is the member the sandbox '
       + 'actually has and the only insert verb the spec contract declares; `Object.create()` is unaffected. '
@@ -515,8 +516,10 @@ const CAPABILITY_PATTERNS: Array<{ rx: RegExp; cap: 'api.read' | 'api.write' | '
   // patterns at the end of this list.
   { rx: /\.object\s*\([^)]+\)\s*\.\s*(?:find|findOne|count|aggregate|get|list)\b/, cap: 'api.read' },
   // [#35143] `updateMany` / `deleteMany` spelled out: `update\b` does not match
-  // inside either name, and both are sandbox `api.write` leaves.
-  { rx: /\.object\s*\([^)]+\)\s*\.\s*(?:insert|updateMany|update|upsert|deleteMany|delete|patch|remove|create)\b/, cap: 'api.write' },
+  // inside either name, and both are sandbox `api.write` leaves. `updateById`
+  // likewise, for the same reason: the id-first single-record write the spec
+  // contract declares, installed behind `api.write`.
+  { rx: /\.object\s*\([^)]+\)\s*\.\s*(?:insert|updateById|updateMany|update|upsert|deleteMany|delete|patch|remove|create)\b/, cap: 'api.write' },
   { rx: /ctx\.crypto\.randomUUID\b/, cap: 'crypto.uuid' },
   // NO `ctx.crypto.hash` pattern: the `crypto.hash` token was removed in spec 17
   // (#4391) because the sandbox never installed the function. Inferring a
@@ -556,7 +559,7 @@ const CAPABILITY_PATTERNS: Array<{ rx: RegExp; cap: 'api.read' | 'api.write' | '
 ];
 
 /** The write leaves the `api.write` pattern above names, as one alternation. */
-const OBJECT_WRITE_LEAVES = 'insert|updateMany|update|upsert|deleteMany|delete|patch|remove|create';
+const OBJECT_WRITE_LEAVES = 'insert|updateById|updateMany|update|upsert|deleteMany|delete|patch|remove|create';
 
 /** The index of the `)` closing the `(` at `open`, or -1. Counts nesting; strings are not special. */
 function closingParen(source: string, open: number): number {

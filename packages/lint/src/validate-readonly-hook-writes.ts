@@ -56,8 +56,8 @@
 //     the engine — see {@link READONLY_HOOK_METHOD_EXCLUSIONS}. The host
 //     `ObjectRepository` does alias `create()` to `insert()`, but this rule
 //     reads L2 bodies, which run in QuickJS, and the VM-side `ctx.api.object()`
-//     installs exactly `insert`/`update`/`delete`/`updateMany`/`deleteMany`/
-//     `upsert` (`installCtx`, runtime/src/sandbox/quickjs-runner.ts) — so a
+//     installs exactly `insert`/`update`/`updateById`/`delete`/`updateMany`/
+//     `deleteMany`/`upsert` (`installCtx`, runtime/src/sandbox/quickjs-runner.ts) — so a
 //     body's `.create()` was `TypeError: not a function` at run time: a LOUD
 //     failure on the first run, not the silent no-op this rule exists to
 //     report. Gating it as a silent drop would state something false, the
@@ -292,7 +292,7 @@ export const READONLY_HOOK_METHOD_EXCLUSIONS: readonly { method: string; reason:
       'lowering, so a handler spelling it is bundled and never becomes a body.source this rule can parse, ' +
       'and the shared extractor no longer recognises the verb either. What that refusal encodes: this rule ' +
       'reads L2 bodies, which run in QuickJS, and the VM-side ctx.api.object() installs no `create` leaf ' +
-      '(installCtx in runtime/src/sandbox/quickjs-runner.ts: insert / update / delete / updateMany / ' +
+      '(installCtx in runtime/src/sandbox/quickjs-runner.ts: insert / update / updateById / delete / updateMany / ' +
       'deleteMany / upsert), while the spec contract IScopedObjectRepository declares insert and names ' +
       'create as measured-and-excluded - so a body calling .create() was `TypeError: not a function` on ' +
       'its first run, a LOUD failure, never the silent no-op this rule reports. The host ObjectRepository ' +

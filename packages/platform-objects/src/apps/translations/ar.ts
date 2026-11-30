@@ -166,7 +166,6 @@ export const ar: TranslationData = {
         group_developer: { label: 'المطوّر' },
         nav_api_console: { label: 'وحدة تحكم API' },
         nav_flow_runs: { label: 'عمليات تشغيل التدفقات' },
-        nav_public_forms: { label: 'النماذج العامة' },
         nav_integrations: { label: 'عمليات التكامل وواجهات API' },
         group_integration: { label: 'التكامل' },
         nav_email_templates: { label: 'قوالب البريد الإلكتروني' },

@@ -1507,10 +1507,10 @@ const ACTION_BODY_WRITE_CAPABILITY_UNDECLARED_EXPLANATION: RuleExplanation = {
   covers: 'the grant a script action body\'s writes need',
   paragraphs: [
     'A script action body runs in the QuickJS sandbox with only the capabilities its `body.capabilities` ' +
-      'lists (none by default). The sandbox installs the six `ctx.api` write leaves (`insert`, `update`, ' +
-      '`delete`, `updateMany`, `deleteMany`, `upsert`) behind `api.write`, and a call the body was not ' +
-      'granted throws at the call site: the action answers `403 INSUFFICIENT_PRIVILEGES` every time it ' +
-      'reaches the call, and nothing is written.',
+      'lists (none by default). The sandbox installs the `ctx.api` write leaves (`insert`, `update`, ' +
+      '`updateById`, `delete`, `updateMany`, `deleteMany`, `upsert`) behind `api.write`, and a call the ' +
+      'body was not granted throws at the call site: the action answers `403 INSUFFICIENT_PRIVILEGES` ' +
+      'every time it reaches the call, and nothing is written.',
     'The rule reads the body\'s source with comments, strings and template literals blanked, and finds ' +
       'a write leaf called through `ctx.api` (with `?.` allowed), through a local bound once to `ctx.api` ' +
       '(`const api = ctx.api`, or `api` destructured from `ctx`), or through a handle bound once to ' +
@@ -4948,7 +4948,9 @@ const OBJECT_FIELD_REF_UNKNOWN_EXPLANATION: RuleExplanation = {
       'not have never gets one, so it stays gated for good) and, through `param` or the bare name, ' +
       'against the referenced object ' +
       '(the picker scopes its candidates by that key). The referenced object is judged only on ' +
-      '`lookup`, `master_detail` and `user` fields, the types that render the picker, and a bare ' +
+      '`lookup`, `master_detail` and `user` fields, the types that render the picker, except for the ' +
+      '`dependsOn` filter key, which is also judged on a `tree` field, since an import scopes a tree ' +
+      'cell by it too; a bare ' +
       '`dependsOn` name that misses on the owning object is reported once, there. The `dependsOn` ' +
       'filter key is refused too when it names a field of the referenced object computed on read, ' +
       'such as a `formula`: the engine cannot filter on it, so every picker query the entry scopes is ' +
@@ -7232,9 +7234,11 @@ const FLOW_SUBFLOW_UNKNOWN_EXPLANATION: RuleExplanation = {
   paragraphs: [
     'A `subflow` or `map` step runs another flow by the name in `config.flowName`. When no flow has that ' +
       'name, the step fails on every run, and every run of the calling flow fails with it.',
-    'A warning, and on the CLI only. Another installed package may ship the called flow, which this stack ' +
-      'cannot see. And the runtime publish gate judges one flow per write, so a call to another stored flow ' +
-      'could not be told from a call to a missing one there.',
+    'On the CLI it is a warning: another installed package may ship the called flow, which this stack ' +
+      'cannot see. At publish it is an error, judged against every flow the deployment holds: every ' +
+      'installed package\'s flows (a disabled package\'s too), the stored flows in every state (a draft ' +
+      'counts), the flows published in the same batch or installed in the same package, and the flows the ' +
+      'automation engine holds. Save the called flow first, then publish the one that calls it.',
   ],
 };
 

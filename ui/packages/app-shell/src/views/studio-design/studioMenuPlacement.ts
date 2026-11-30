@@ -3,7 +3,7 @@
 /**
  * Where each metadata type sits in Studio's left menu: its order and its tier
  * (objectstack ADR-0084; epic #36890, ruling on #37192; amended 2026-11-26,
- * "Placements, and what moves to Setup", objectstack#37564).
+ * "Placements, and what moves to Setup", objectstack#37564, #37920, #37087).
  *
  * One ordered list of `{ type, tier }`. It holds order and tier ONLY: a type's
  * group stays its served registry `domain`, so this table can never disagree
@@ -12,9 +12,9 @@
  * ## Tiers
  *
  *  - `common` (常用): always listed on a package, in this order — object,
- *    dataset · app, page, dashboard, report · flow · permission, position ·
- *    agent, tool, skill. The AI group is drawn last of the visible groups,
- *    above the fold.
+ *    dataset · app, page, dashboard, report, form · flow · permission,
+ *    position · agent, tool, skill. The AI group is drawn last of the visible
+ *    groups, above the fold.
  *  - `advanced` (高级): every other type the directory lists, in one collapsed
  *    fold under the common groups, still under its own group label. That
  *    includes picklist (选项列表) and email template.
@@ -37,8 +37,8 @@
  *
  * The rule that sorts a type into a tier has three tests (ADR-0084, amended
  * 2026-11-25). Where the maintainer places a type by name, the name decides,
- * and the row says so beside it. `dataset` and `position` are two such rows:
- * the rule alone would sort each of them `advanced`.
+ * and the row says so beside it. `dataset`, `position` and `form` are three
+ * such rows: the rule alone would sort each of them `advanced`.
  *
  * ## Order
  *
@@ -85,6 +85,10 @@ export const STUDIO_MENU_PLACEMENT: readonly StudioMenuPlacementRow[] = Object.f
   { type: 'page', tier: 'common' },
   { type: 'dashboard', tier: 'common' },
   { type: 'report', tier: 'common' },
+  // Placed by name (「表单放常用」), last of the group's 常用 types and so
+  // directly before `view`, the type it was carved from (ADR-0159). A form is
+  // bound to one object, so the rule's first test alone would sort it 高级.
+  { type: 'form', tier: 'common' },
   { type: 'flow', tier: 'common' },
   { type: 'permission', tier: 'common' },
   // Placed by name, directly after `permission`: a position is one slot per

@@ -296,9 +296,15 @@ export const STUDIO_APP: App = {
     },
     {
       // Developer — first-party developer tooling surfaces hosted by the
-      // console (API console, flow run inspector, public forms registry,
-      // integrations & APIs). Registered as built-in components in the
-      // console's ComponentRegistry under the `developer:*` namespace.
+      // console (API console, flow run inspector, integrations & APIs).
+      // Registered as built-in components in the console's ComponentRegistry
+      // under the `developer:*` namespace.
+      //
+      // #37087 — no Public Forms entry: that console page is retired. A form
+      // is a `form` item, listed under 界面 UI in Studio's menu and designed
+      // in its form editor (ADR-0159); its public link is switched on or off
+      // in Setup → Public forms (`setup-nav.contributions.ts`, the entry of
+      // the same id `nav_public_forms`, which stays).
       id: 'group_developer',
       type: 'group',
       label: 'Developer',
@@ -317,13 +323,6 @@ export const STUDIO_APP: App = {
           label: 'Flow Runs',
           componentRef: 'developer:flow-runs',
           icon: 'activity',
-        },
-        {
-          id: 'nav_public_forms',
-          type: 'component',
-          label: 'Public Forms',
-          componentRef: 'developer:public-forms',
-          icon: 'file-text',
         },
         {
           // #20142 — the console's Integrations & APIs page: the environment's

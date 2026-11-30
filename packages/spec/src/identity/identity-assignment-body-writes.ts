@@ -45,7 +45,7 @@ const ASSIGNMENT_OBJECTS: ReadonlySet<string> = new Set(['sys_user_position', 's
  * Reads (`find`, `findOne`, `count`, `aggregate`) are not judged: the run-time
  * refusal leaves reads of the four objects to every context.
  */
-const BODY_WRITE_METHODS = ['insert', 'update', 'delete', 'updateMany', 'deleteMany', 'upsert'] as const;
+const BODY_WRITE_METHODS = ['insert', 'update', 'updateById', 'delete', 'updateMany', 'deleteMany', 'upsert'] as const;
 
 const OBJECT_NAMES = [...IDENTITY_ASSIGNMENT_WRITE_OBJECTS].join('|');
 const WRITE_METHODS = BODY_WRITE_METHODS.join('|');

@@ -264,9 +264,24 @@ ships, so it does not mount the service either. So on such a deployment every
 door above refuses an author's save `503 SERVICE_UNAVAILABLE`, and a duplicate
 that would copy a source is refused the same way; nothing is written. The
 refusal names the fix: add `requires: ['knowledge']` to the stack, restart,
-then save the source. The engine's own writes (a package install, a seed, a
-migration) are not refused, and a knowledge service a host mounts itself
-answers for its own sources.
+save an embedder provider (the service the token mounts is enabled only with
+one), restart again, then save the source. The engine's own writes (a package
+install, a seed, a migration) are not refused, and a knowledge service a host
+mounts itself answers for its own sources.
+
+**A service that is not enabled saves no source either** (ADR-0161 K8, the
+dated note on item 12). While a runtime-mounted service is held, its own
+verdict (`admitAuthoredSource`) refuses an author's save `503
+SERVICE_UNAVAILABLE` at every door that saves one — the doors above and
+`POST /packages/:id/move-in` of a package-less source — ahead of every gate,
+and nothing is written: the source would be held, never built, synced or
+searched. The refusal names the half that is missing: with no embedder, "save
+an embedder provider, restart, then save"; where the deployment's store is not
+mounted, that the boot's log names the reason, and "mount the deployment's
+knowledge store, restart, then save"; both when both are missing. A duplicate
+is not refused for it, since its copies are held like every other source, and
+the engine's own writes are admitted, so a shipped source still installs and
+is held.
 
 #### One name, one source
 
