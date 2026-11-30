@@ -1982,11 +1982,16 @@ export const MAX_RUNS_READ_PER_APPROVAL = 200;
  * items are approved one by one, a child parked outside the set) is past
  * the bound from the first instant of every later resume; and a run the
  * engine is resuming reads as paused with its pause gone, or as a run with
- * no row. That state clears within the passage, and the one a dead process
- * left is read again by the next judgement. The judgement that reads a
- * state for the first time answers that it cannot tell, and keeps what it
- * read; a judgement within the bound keeps it too, so an approval that was
- * read within the hour is placed by the first judgement past it. The six:
+ * no row. Only an approval that holds nothing back can wait so: the check
+ * at its opening refuses each of the three between two steps of an approval
+ * whose object closes on the step's field (ADR-0162 D5, condition 5), so a
+ * placement inside such a passage ends a hold early and writes nothing
+ * (N31 of delta review 7270552441). That state clears within the passage,
+ * and the one a dead process left is read again by the next judgement. The
+ * judgement that reads a state for the first time answers that it cannot
+ * tell, and keeps what it read; a judgement within the bound keeps it too,
+ * so an approval that was read within the hour is placed by the first
+ * judgement past it. The six:
  *
  *  - a run that reports paused while its pause is gone has stopped at the
  *    last step it logged;
@@ -6500,11 +6505,17 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * stale snapshot over another writer's note, whenever that note lands.
    *
    * Best-effort: a reading that is not kept leaves the runs to be read
-   * again, and leaves the next judgement no state to stand on: past the age
-   * bound nothing is placed until a reading is kept ({@link stoodState}). It
-   * answers whether `kept` is on the approval's rows now, which a judgement
-   * that relies on the next one reading on from it asks
-   * ({@link readCarryingRun}).
+   * again, and leaves on the request the reading kept before it, its states
+   * included ({@link stoodState}). The next judgement stands on that
+   * earlier reading, which is not the one before it: where it holds the
+   * same state for the same run, the run is placed on it; where it holds
+   * none, nothing is placed. So an approval whose reading is never kept is
+   * held with no end (N29 of delta review 7270552441). The condition of the
+   * write is the column as read just before it, so of two judgements at
+   * once the one that read first can write last. It answers whether `kept`
+   * is on the approval's rows now, which a judgement that relies on the
+   * next one reading on from it asks ({@link readCarryingRun}); the
+   * judgement that places a state does not ask.
    */
   private async keepRunsRead(latest: any, approval: readonly any[], kept: RunsRead | undefined): Promise<boolean> {
     if (!kept || !latest?.id) return false;
@@ -12363,10 +12374,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * again; the mirror's notice to the administrators is keyed per request and
    * status, so it is sent once. For a record that was deleted, the marks of
    * its approval are cleared and nothing is written: no retry and no notice.
-   * An approval it cannot tell about keeps its marks for the next pass. Of
-   * the states it holds within the age bound, none is without an end: each
-   * is placed past it. What stays cannot tell at any age is a run that
-   * cannot be read (a store that does not answer, a run that reports a
+   * An approval it cannot tell about keeps its marks for the next pass.
+   * Each of the states it holds within the age bound is placed past it,
+   * once a reading of that state is kept and the next one reads the same.
+   * That has an end where the kept write lands; an approval whose reading
+   * is never kept, and that kept no such state before, is held with no end
+   * ({@link keepRunsRead}). What also stays cannot tell at any age is a run
+   * that cannot be read (a store that does not answer, a run that reports a
    * status the plugin does not place or that another process is advancing):
    * it is read again on the next pass.
    *

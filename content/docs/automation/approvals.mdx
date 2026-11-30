@@ -1679,7 +1679,10 @@ items that each call a `subflow`, every reading takes the run and its 199 item
 runs, and never the runs below them. And the cause is the shape of the flow, so
 the same approval submitted again can meet the same end: give one approval
 fewer runs to read, because submitting again does not help. Reading on can take
-up to 200 further sweeps, five minutes apart, after the hour.
+up to 200 further visits after the hour. The reconciler visits an approval once
+a sweep, every five minutes by default (the plugin's `escalationScanIntervalMs`),
+or once a turn of its walk where more requests are marked than one sweep reads,
+below.
 
 The platform trims every flow's run history in time. A run it read before that
 is not needed again. A run it never read counts as passed where the history of
@@ -1702,12 +1705,16 @@ were set, each has stopped at the step last decided, once two checks in a row
 find it in the same state. The hour is counted from the marks, not from when
 the run last moved, and a run the platform is resuming at that moment looks
 like one a stopped process left: a run with no history to read, or a paused run
-with nothing to resume it. An approval that waits longer than an hour between
-two steps by design (a `wait` node, a batch of records approved one by one) is
-past the hour whenever it resumes. So the check that first finds a run in such
-a state only notes it, and the next check places the run if it finds the same.
-A check made within the hour counts as the first, so this adds a sweep (five
-minutes) only where the check before did not find the same. Where a later step could
+with nothing to resume it. An approval can wait longer than an hour between two
+steps by design (a `wait` node, a batch of records approved one by one) only
+where none of its steps is concerned: the flow conditions above refuse both for
+one that is. Such an approval holds nothing back, and it is past the hour
+whenever it resumes. So the check that first finds a run in such a state only
+notes it, and the next check places the run if it finds the same. A check made
+within the hour counts as the first, so this adds one visit of the reconciler,
+and only where the check before did not find the same: one sweep, five minutes
+at the default interval, or one turn of the walk where more requests are marked
+than one sweep reads. Where a later step could
 follow that step, the approval is abandoned, above, and a run still parked
 there is cancelled, with the runs that wait on it, so nothing resumes it; the
 decisions already made stay on their requests, and the submitter submits again.
