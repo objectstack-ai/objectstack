@@ -123,6 +123,39 @@ import { MetadataProtectionFields } from '../kernel/metadata-protection.zod';
  */
 import { lazySchema } from '../shared/lazy-schema';
 /**
+ * The roots a hole in a validation rule's `message` may name — and in each of
+ * its `objects.OBJECT._validations.RULE.message` translations (ADR-0032 §3,
+ * one delimiter, `{{ }}`).
+ *
+ * - `record` — the merged record the rule judged: the prior row overlaid with
+ *   the write, the record its `condition` read.
+ * - `previous` — the stored row before an update; it holds nothing on insert.
+ *
+ * A hole names one of the object's own fields, one segment deep
+ * (`{{ record.total_price }}`), with an optional formatter from the template
+ * engine's whitelist (`{{ record.total_price | currency }}`), never logic.
+ * `objectstack validate`, `objectstack compile` and the runtime publish gate
+ * judge every rule message and every translation against these roots with
+ * `closedScopeTemplateRefusal` (`automation/flow-text-slot-template.ts`) and
+ * then compile it as a `template`: a single-brace `{…}` token, a hole over
+ * another root, a hole reaching through a field, a hole over a field the
+ * object does not declare, logic and an unknown formatter are each an error.
+ * The message stays a string; a stored rule that carries a refused message
+ * keeps loading and is judged at its next save.
+ */
+export const VALIDATION_MESSAGE_TEMPLATE_ROOTS = ['record', 'previous'] as const;
+
+/** The `.describe()` text of a validation rule's `message`, shared by the six variants. */
+const VALIDATION_MESSAGE_DESCRIPTION =
+  'The sentence a refused write returns to the person: a `{{ }}` template (ADR-0032 §3) over the judged record. '
+  + 'A hole names one of the object\'s own fields, one segment deep, under `record` (the merged record the rule '
+  + 'judged) or, on update, `previous` (the stored row), with an optional whitelisted formatter: '
+  + '`Total {{ record.total_price | currency }} is below what was received ({{ record.received_amount | currency }}).` '
+  + 'A single-brace `{…}` token, a hole over any other root or field, and logic in a hole are refused at '
+  + '`objectstack validate`, `compile` and the publish gate. Stays a string; translate it at '
+  + '`objects.OBJECT._validations.RULE.message`, which reads the same holes.';
+
+/**
  * Keys every validation-rule variant shares.
  *
  * A named SHAPE rather than a schema, because each variant needs its own
@@ -154,7 +187,7 @@ const BASE_VALIDATION_SHAPE = {
   
   // Feedback
   severity: z.enum(['error', 'warning', 'info']).default('error'),
-  message: z.string().describe('Error message to display to the user'),
+  message: z.string().describe(VALIDATION_MESSAGE_DESCRIPTION),
 
   // ADR-0010 — runtime protection envelope (internal — set by the loader).
   ...MetadataProtectionFields,

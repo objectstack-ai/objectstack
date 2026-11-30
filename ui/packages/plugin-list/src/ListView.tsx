@@ -4068,6 +4068,27 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     listFetchesForItself &&
     !!schema.objectName &&
     typeof dataSource?.find === 'function';
+  /**
+   * objectstack#38558 — can the board handed this component's window reach
+   * every record of the view on its own? It can where its lanes come from the
+   * data, flat, over a lookup or a text lane field, and the source has the
+   * grouped-aggregate door: the board's lane read then draws a lane for every
+   * value of the query, a lane past the page included, and each lane loads its
+   * records past the page itself ("Load more", objectstack#37327,
+   * objectstack#38120, objectstack#38506). The footer then says no
+   * "Showing first N": the board is not a window. Any other lane field (a
+   * number, boolean or date field), declared lanes or swimlanes draw the
+   * page's lanes only, so the line stays.
+   */
+  const kanbanLaneFieldDef: { type?: unknown; reference?: unknown } | undefined =
+    kanbanLaneField ? objectDef?.fields?.[kanbanLaneField] : undefined;
+  const kanbanHostedBoardReachesEveryRecord =
+    kanbanLaneStatisticHosted &&
+    ((typeof kanbanLaneFieldDef?.reference === 'string' && kanbanLaneFieldDef.reference !== '') ||
+      kanbanLaneFieldDef?.type === 'text') &&
+    !kanbanDeclaredLanes(kanbanBlockOf(schema).lanes, undefined) &&
+    !(groupingConfig?.fields?.length) &&
+    typeof dataSource?.queryGroupHeaders === 'function';
 
   /**
    * The calendar's date bindings, for the fetch effect's window
@@ -7078,8 +7099,17 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // objectstack#35702 — a grid that draws its resident footer row says the
   // count there, in its first cell; the bar keeps only the cap warning.
   const recordCountTextShown = recordCountShown && !(currentView === 'grid' && gridDrawsCount);
+  // objectstack#38558 — the board handed this component's window counts each
+  // lane over the whole query, so the footer counts the whole query too: the
+  // total this component's own query answered, not the window's length. The
+  // "Showing first N" line goes only where the board reaches every record
+  // itself (`kanbanHostedBoardReachesEveryRecord`).
+  const hostedBoardTotal: number | null =
+    kanbanLaneStatisticHosted && typeof fetchedTotal === 'number' ? fetchedTotal : null;
+  const recordCountFigure = hostedBoardTotal ?? serverTotal ?? data.length;
   const dataLimitWarningShown =
-    recordCountShown && dataLimitReached && !(paginate && serverTotal != null) && !infiniteScroll;
+    recordCountShown && dataLimitReached && !(paginate && serverTotal != null) && !infiniteScroll &&
+    !(hostedBoardTotal !== null && kanbanHostedBoardReachesEveryRecord);
   // objectui#12619 — a board that pages its own lanes draws every record of the
   // view, a page per lane at a time, so the footer counts the VIEW: the total
   // this component's own query answered, which is the sum of the board's lane
@@ -7092,7 +7122,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   const leadingRecordCount: number | null = boardRecordCountShown
     ? (fetchedTotal as number)
     : !loading && surfaceDrawsFetchedRows && schema.showRecordCount !== false && !calendarWindowed && !kanbanLanesPaged
-      ? (serverTotal ?? data.length)
+      ? recordCountFigure
       : null;
   const drawnToolbarLeading = typeof toolbarLeading === 'function'
     ? toolbarLeading({ recordCount: leadingRecordCount, layout: currentView })
@@ -9097,7 +9127,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                 view's total. */}
             {calendarWindowed
               ? t('list.calendarRecordCount', { count: data.length })
-              : t('list.recordCount', { count: serverTotal ?? data.length })}
+              : t('list.recordCount', { count: recordCountFigure })}
           </span>
           )}
           {/* The cap warning is about rows the user CANNOT REACH. A paged grid

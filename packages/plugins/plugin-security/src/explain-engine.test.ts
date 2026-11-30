@@ -2280,3 +2280,135 @@ describe('explainAccess — a transfer is reported only where the record could b
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// [Field-axis split, ruling of record 6912661484] fls names the channel that
+// opened each field. Since protocol 19 View All / Modify All cast no field
+// vote, so the channels are four: a set's own row, another set's row (the
+// union re-opening a field one held set hides), `viewAllFields` (read only),
+// and the default (no held set names the field). The mask below is the
+// plugin's own wiring (`getFieldPermissions`), so the channel and the
+// enforcement mask are read off the same merge.
+// ---------------------------------------------------------------------------
+describe('explainAccess — fls names the channel that opened each field', () => {
+  const OBJ = 'leave_request';
+  const SCHEMA = { name: OBJ, sharingModel: 'private', fields: { name: {}, f: {}, notes: {} } };
+  const HIDER = PermissionSetSchema.parse({
+    name: 'hider',
+    objects: { [OBJ]: { allowRead: true, allowEdit: true } },
+    fields: { [`${OBJ}.f`]: { readable: false, editable: false } },
+  });
+  const channelsOf = async (sets: any[], extra: Partial<ExplainEngineDeps> = {}) => {
+    const deps = makeDeps({ sets, schema: SCHEMA, ...extra });
+    const d = await explainAccess(
+      { ...deps, getFieldMask: (s, o) => deps.evaluator.getFieldPermissions(o, s), ...extra },
+      { object: OBJ, operation: 'read', context: CTX },
+    );
+    ExplainDecisionSchema.parse(d);
+    const fls = d.layers.find((l) => l.layer === 'fls')!;
+    return { fls, byField: Object.fromEntries((fls.fieldChannels ?? []).map((e) => [e.field, e])) };
+  };
+
+  it('another set\'s row re-opens a field one set hides: other_set_row, naming that set', async () => {
+    const opener = PermissionSetSchema.parse({
+      name: 'finance',
+      objects: { [OBJ]: { allowRead: true } },
+      fields: { [`${OBJ}.f`]: { readable: true, editable: true } },
+    });
+    const { fls, byField } = await channelsOf([HIDER, opener]);
+    expect(byField.f).toEqual({
+      field: 'f',
+      read: { channel: 'other_set_row', sets: ['finance'] },
+      edit: { channel: 'other_set_row', sets: ['finance'] },
+    });
+    expect(fls.detail).toContain('f (row of "finance")');
+  });
+
+  it('a set\'s own row with no closing row elsewhere: own_row', async () => {
+    const own = PermissionSetSchema.parse({
+      name: 'reader',
+      objects: { [OBJ]: { allowRead: true } },
+      fields: { [`${OBJ}.f`]: { readable: true, editable: false } },
+    });
+    const { byField } = await channelsOf([own]);
+    expect(byField.f).toEqual({ field: 'f', read: { channel: 'own_row', sets: ['reader'] } });
+  });
+
+  it('viewAllFields re-opens the hidden field for read only: view_all_fields, naming the set', async () => {
+    const vaf = PermissionSetSchema.parse({
+      name: 'auditor',
+      objects: { [OBJ]: { allowRead: true, viewAllFields: true } },
+    });
+    const { fls, byField } = await channelsOf([HIDER, vaf]);
+    expect(byField.f).toEqual({ field: 'f', read: { channel: 'view_all_fields', sets: ['auditor'] } });
+    expect(fls.detail).toContain('f (viewAllFields of "auditor")');
+  });
+
+  it('View All and Modify All open nothing: the field another set hides stays without a channel', async () => {
+    const bypass = PermissionSetSchema.parse({
+      name: 'records_admin',
+      objects: { [OBJ]: { allowRead: true, allowEdit: true, viewAllRecords: true, modifyAllRecords: true } },
+    });
+    const { fls, byField } = await channelsOf([HIDER, bypass]);
+    expect(byField.f).toEqual({ field: 'f' });
+    expect(fls.detail).not.toContain('readable through another set');
+  });
+
+  it('a field no held set names follows the object grant: default, on both axes, with no set', async () => {
+    const { byField } = await channelsOf([HIDER]);
+    expect(byField.notes).toEqual({ field: 'notes', read: { channel: 'default' }, edit: { channel: 'default' } });
+    expect(byField.f).toEqual({ field: 'f' });
+  });
+
+  it('a field served only through a gate-less masking rule gets no read channel (the detail calls it PARTIALLY masked)', async () => {
+    const opener = PermissionSetSchema.parse({
+      name: 'finance',
+      objects: { [OBJ]: { allowRead: true } },
+      fields: { [`${OBJ}.f`]: { readable: true, editable: true } },
+    });
+    const { fls, byField } = await channelsOf([opener], {
+      getPartialMaskRules: async () => ({ f: 'email' as any }),
+    });
+    expect(fls.detail).toContain('PARTIALLY masked');
+    expect(byField.f?.read).toBeUndefined();
+    expect(byField.f?.edit).toEqual({ channel: 'own_row', sets: ['finance'] });
+  });
+
+  it('a write-only row hides the field but keeps it editable: an edit channel and no read channel', async () => {
+    // `hidden` closes the read axis only: a row's `readable: false` gates the
+    // response, not the write (the write gate reads the edit bit alone).
+    const writer = PermissionSetSchema.parse({
+      name: 'intake',
+      objects: { [OBJ]: { allowRead: true, allowEdit: true } },
+      fields: { [`${OBJ}.f`]: { readable: false, editable: true } },
+    });
+    const { fls, byField } = await channelsOf([writer]);
+    expect(fls.detail).toContain('masked from responses');
+    expect(byField.f).toEqual({ field: 'f', edit: { channel: 'own_row', sets: ['intake'] } });
+  });
+
+  it('a computed field the write gate refuses (not served whole) gets no edit channel, whatever row opens it', async () => {
+    const opener = PermissionSetSchema.parse({
+      name: 'finance',
+      objects: { [OBJ]: { allowRead: true, allowEdit: true } },
+      fields: { [`${OBJ}.f`]: { readable: true, editable: true } },
+    });
+    const { byField } = await channelsOf([opener], {
+      getComputedFieldsNotServedWhole: async () => new Set(['f']),
+    });
+    expect(byField.f).toEqual({ field: 'f', read: { channel: 'own_row', sets: ['finance'] } });
+    expect(byField.notes).toEqual({ field: 'notes', read: { channel: 'default' }, edit: { channel: 'default' } });
+  });
+
+  it('a field capability gate the principal lacks closes the field: the opening row is not reported', async () => {
+    const opener = PermissionSetSchema.parse({
+      name: 'finance',
+      objects: { [OBJ]: { allowRead: true } },
+      fields: { [`${OBJ}.f`]: { readable: true, editable: true } },
+    });
+    const { byField } = await channelsOf([opener], {
+      getFieldMask: () => ({ f: { readable: false, editable: false } }),
+    });
+    expect(byField.f).toEqual({ field: 'f' });
+  });
+});

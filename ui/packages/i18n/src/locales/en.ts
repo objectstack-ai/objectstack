@@ -5097,6 +5097,11 @@ const en = {
       memberActions: 'Member actions',
       loadFailed: 'Failed to load members',
     },
+    pendingInvitations: {
+      title: 'Pending invitations',
+      description: 'You have been invited to join these organizations.',
+      open: 'View invitation',
+    },
     invitations: {
       title: 'Invitations',
       empty: 'No invitations found.',

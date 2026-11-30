@@ -31,6 +31,7 @@ import {
   hashSpec,
 } from '@objectstack/metadata-core';
 import { readFileSync } from 'node:fs';
+import { thrownAnswerOf } from '@objectstack/types';
 import { RestServer } from './rest-server';
 
 const BASE = 'com.example.forms37086';
@@ -360,6 +361,8 @@ describe('[ADR-0159 D6] the form doors read both types: a withdrawal in either c
     const said = lines.filter((l) => l.includes(`${OBJECT}.broken`));
     expect(said).toHaveLength(1);
     expect(said[0]).toContain(SLUG);
+    // [ADR-0159 D7-c, card ⑤a item 3] …and names the read-only ceremony that lists the rows holding the major.
+    expect(said[0]).toContain('`os migrate stored-forms`');
     await closedOnBothDoors(b);
   });
 
@@ -1299,4 +1302,34 @@ describe('[ADR-0067 D2] a package publish refused part-way on an engine that can
       await openOnBothDoors(b, slug);
     });
   }
+});
+
+describe('[#38626] `409 FORM_ADDRESS_TAKEN` carries the holding form as data on both doors', () => {
+  const engines: ObjectQL[] = [];
+  afterAll(async () => {
+    for (const engine of engines) await engine.destroy().catch(() => {});
+  });
+  const SECOND = `${OBJECT}.second`;
+
+  it('RestServer\'s PUT answers `details.holder`; the dispatcher\'s resolver answers the same thrown refusal with it', async () => {
+    const b = await boot({ forms: [formItem(true)] });
+    engines.push(b.engine);
+    await b.install(PAIR);
+    // RestServer's door: the registered `PUT /meta/:type/:name` handler, as an authoring caller.
+    (b.rest as any).resolveExecCtx = async () => ({ userId: 'u_author', isSystem: true });
+    const put = b.rest.getRoutes().find((r: any) => r.method === 'PUT' && r.path === '/api/v1/meta/:type/:name')!;
+    const res = makeRes();
+    await put.handler({
+      method: 'PUT', path: `/api/v1/meta/form/${SECOND}`, params: { type: 'form', name: SECOND },
+      query: { package: PAIR, mode: 'draft' }, body: { ...formItem(true), name: SECOND }, headers: {},
+    } as any, res);
+    expect([res._status, res._json?.code]).toEqual([409, 'FORM_ADDRESS_TAKEN']);
+    expect(res._json?.details?.holder).toEqual({ name: NAME, packageId: BASE });
+    // The dispatcher's door: the same refusal, thrown by the real save, through the resolver it answers with.
+    const thrown = await b.protocol.saveMetaItem({ type: 'form', name: SECOND, packageId: PAIR, mode: 'draft', item: { ...formItem(true), name: SECOND } })
+      .then(() => undefined, (e: unknown) => e);
+    const answer = thrownAnswerOf(thrown, 500);
+    expect([answer.status, answer.code]).toEqual([409, 'FORM_ADDRESS_TAKEN']);
+    expect(answer.details?.holder).toEqual({ name: NAME, packageId: BASE });
+  });
 });

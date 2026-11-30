@@ -189,6 +189,40 @@ For an administrator's walk-through (the editor path, the matching metadata,
 and when a validation rule is the better tool), see the recipe
 [Lock fields for a position once a record reaches a stage](/docs/permissions/access-recipes#data-lock-fields-for-a-position-once-a-record-reaches-a-stage).
 
+## Which set opened a field
+
+When a field is readable that you meant to hide, ask the access explanation
+(`/api/v1/security/explain`, see [Authorization](/docs/permissions/authorization)).
+Its `fls` layer carries `fieldChannels`: for each field of the object, the
+channel that cast the winning read vote and the one that cast the winning edit
+vote, with the sets that cast it.
+
+| Channel | Meaning |
+| :--- | :--- |
+| `own_row` | A set's own field row opens it, and no held set's row closes it. |
+| `other_set_row` | A set's row opens it while another held set's row closes it: grants union across sets, so that set re-opens the field. |
+| `view_all_fields` | No row opens it; a set's `viewAllFields` bit casts the read vote. Read only, so it never appears as an edit channel. |
+| `default` | No held set names the field, so it follows the object grant. No set is named. |
+
+```json
+{ "field": "collected_total",
+  "read": { "channel": "other_set_row", "sets": ["finance"] } }
+```
+
+View All and Modify All never appear: they cast no field vote. `read` or
+`edit` is present only where the field merge kept that vote open. A field a
+row hides has no `read` entry, a field a row locks has no `edit` entry, a
+capability gate closes both, and a field served only through its masking rule
+has no `read` entry. A computed field the caller is not served whole has no
+`edit` entry either, because a write naming it is refused. A write-only row
+(`readable: false, editable: true`) on a stored field reports an `edit`
+channel and no `read` channel. Whether
+the object grant allows the operation at all is the `object_crud` layer's
+answer. When a field one held set hides is readable through another set, the
+layer's `detail` names the field and that set. To close it, remove the
+re-opening row or `viewAllFields` bit, or move a sensitive field behind its
+own `requiredPermissions`.
+
 ## Hidden vs. Read-Only
 
 ```typescript

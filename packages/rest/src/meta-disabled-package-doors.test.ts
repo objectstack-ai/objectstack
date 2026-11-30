@@ -992,6 +992,146 @@ describe('[#33210] RestServer: a package-less row beside two enabled row holders
 });
 
 /**
+ * [#34440, ADR-0150 D3] A package-less row beside a disabled holder's row and
+ * enabled holders' rows, no shipper: every bare door gives the answer it
+ * gives when the disabled holder is absent (#33210 above). Two enabled
+ * holders are refused naming exactly them, never the disabled package, and
+ * the package-less row is never served in their place; one enabled holder is
+ * served. Every save order, both registration orders.
+ *
+ * FROM (`main` 7213177e, the card's re-measure): the judgment left a
+ * package-less row beside a disabled holder as it was, so the plain read and
+ * the execution face followed save order, `/published` served the
+ * package-less row and `/layers` refused naming the disabled package too; one
+ * enabled holder saved after the disabled one and the package-less row
+ * answered 404.
+ */
+describe('[#34440] RestServer: a package-less row beside a disabled holder\'s row', () => {
+    const THIRD_PKG = 'app.third_demo';
+    const label = (pkg: string | null) => (pkg === OTHER_PKG ? 'healthy row' : pkg === THIRD_PKG ? 'third row' : pkg === PKG ? 'disabled row' : 'package-less row');
+    const lay = (host: ReturnType<typeof setup>, name: string, pkg: string | null) => (host.protocol as any).engine.insert('sys_metadata', {
+        type: 'dashboard', name, package_id: pkg, state: 'active', scope: 'platform', strategy: 'merge', version: 1,
+        metadata: JSON.stringify({ name, label: label(pkg), widgets: [] }),
+    });
+    const ORDERS = [['disabled first', [PKG, OTHER_PKG, THIRD_PKG]], ['enabled first', [OTHER_PKG, THIRD_PKG, PKG]]] as const;
+    const tagOf = (pkg: string | null) => (pkg === null ? 'package-less' : label(pkg).split(' ')[0]);
+    const candidatesOf = (body: any) => [...(body?.details?.candidates ?? body?.error?.details?.candidates ?? [])].map((c: any) => c.packageId).sort();
+    const noTrace = (answers: ReadonlyArray<{ body: unknown }>) => {
+        for (const answer of answers) {
+            const text = JSON.stringify(answer.body ?? null);
+            expect(text).not.toMatch(/(disabled|package-less) row/);
+            expect(text).not.toContain(PKG);
+        }
+    };
+    const boot = async (packages: readonly string[], name: string, saved: readonly (string | null)[]) => {
+        const host = setup();
+        for (const pkg of packages) host.registry.installPackage({ id: pkg, name: pkg, version: '1.0.0' } as any, 'code');
+        for (const pkg of saved) await lay(host, name, pkg);
+        host.registry.disablePackage(PKG);
+        return host;
+    };
+
+    const TWO: ReadonlyArray<readonly (string | null)[]> = [
+        [OTHER_PKG, THIRD_PKG, PKG, null], [null, PKG, THIRD_PKG, OTHER_PKG], [PKG, null, OTHER_PKG, THIRD_PKG],
+    ];
+    it.each(ORDERS.flatMap(([order, packages]) => TWO.map((saved) => [`${order}, saved ${saved.map(tagOf).join(' then ')}`, packages, saved] as const)))(
+        '%s: two enabled holders are refused on every bare door naming exactly them',
+        async (_label, packages, saved) => {
+            const host = await boot(packages, 'pl_two_dash', saved);
+            const read = await host.plain('dashboard', 'pl_two_dash');
+            const layers = await host.layers('dashboard', 'pl_two_dash');
+            const published = await host.published('dashboard', 'pl_two_dash');
+            for (const [door, answer] of [['plain', read], ['layers', layers], ['published', published]] as const) {
+                expect([door, answer.status, answer.body?.code ?? answer.body?.error?.code], JSON.stringify(answer.body))
+                    .toEqual([door, 409, 'RESOURCE_CONFLICT']);
+                for (const pkg of [OTHER_PKG, THIRD_PKG]) expect(JSON.stringify(answer.body)).toContain(pkg);
+            }
+            expect(candidatesOf(read.body), JSON.stringify(read.body)).toEqual([OTHER_PKG, THIRD_PKG].sort());
+            expect(candidatesOf(layers.body), JSON.stringify(layers.body)).toEqual([OTHER_PKG, THIRD_PKG].sort());
+            noTrace([read, layers, published]);
+            const executed = await host.protocol.getMetaItemForExecution({ type: 'dashboard', name: 'pl_two_dash' }).then(
+                () => 'served',
+                (error: any) => [error?.code, error?.httpStatus, [...(error?.refusal?.candidates ?? [])].map((c: any) => c.packageId).sort()],
+            );
+            expect(executed).toEqual(['RESOURCE_CONFLICT', 409, [OTHER_PKG, THIRD_PKG].sort()]);
+            for (const pkg of [OTHER_PKG, THIRD_PKG]) {
+                const exact = await host.plainWith('dashboard', 'pl_two_dash', { package: pkg });
+                expect([exact.status, exact.body?.item?.label], JSON.stringify(exact.body)).toEqual([200, label(pkg)]);
+            }
+            const withheld = await host.plainWith('dashboard', 'pl_two_dash', { package: PKG });
+            expect(withheld.status, JSON.stringify(withheld.body)).toBe(404);
+        }, 60_000);
+
+    const ONE: ReadonlyArray<readonly (string | null)[]> = [
+        [OTHER_PKG, PKG, null], [null, OTHER_PKG, PKG], [PKG, null, OTHER_PKG],
+    ];
+    it.each(ORDERS.flatMap(([order, packages]) => ONE.map((saved) => [`${order}, saved ${saved.map(tagOf).join(' then ')}`, packages, saved] as const)))(
+        '%s: one enabled holder is served on every bare door, and none names the disabled package',
+        async (_label, packages, saved) => {
+            const host = await boot(packages, 'pl_one_dash', saved);
+            const read = await host.plain('dashboard', 'pl_one_dash');
+            expect([read.status, read.body?.item?.label, read.body?.packageId], JSON.stringify(read.body)).toEqual([200, 'healthy row', OTHER_PKG]);
+            const layers = await host.layers('dashboard', 'pl_one_dash');
+            expect([layers.status, layers.body?.effective?.label], JSON.stringify(layers.body)).toEqual([200, 'healthy row']);
+            const published = await host.published('dashboard', 'pl_one_dash');
+            expect([published.status, published.body?.label], JSON.stringify(published.body)).toEqual([200, 'healthy row']);
+            noTrace([read, layers, published]);
+            const executed: any = await host.protocol.getMetaItemForExecution({ type: 'dashboard', name: 'pl_one_dash' });
+            expect(executed?.item?.label).toBe('healthy row');
+            const withheld = await host.plainWith('dashboard', 'pl_one_dash', { package: PKG });
+            expect(withheld.status, JSON.stringify(withheld.body)).toBe(404);
+        }, 60_000);
+
+    // [#34440 contract review S4] The disabled package may hold the name in
+    // code alone: beside two enabled packages' rows and a package-less row the
+    // judgment runs as it does beside its stored row, and every bare door
+    // refuses naming exactly the two enabled packages, whichever saves first.
+    it.each(ORDERS.flatMap(([order, packages]) => [[OTHER_PKG, THIRD_PKG, null], [null, THIRD_PKG, OTHER_PKG]].map((saved) => [`${order}, saved ${saved.map(tagOf).join(' then ')}`, packages, saved] as const)))(
+        '%s: two enabled holders beside a disabled code holder are refused on every bare door naming exactly them',
+        async (_label, packages, saved) => {
+            const host = setup();
+            for (const pkg of packages) host.registry.installPackage({ id: pkg, name: pkg, version: '1.0.0' } as any, 'code');
+            host.registry.registerItem('dashboard', { name: 'pl_s4_dash', label: 'disabled code', widgets: [] } as any, 'name', PKG);
+            for (const pkg of saved) await lay(host, 'pl_s4_dash', pkg);
+            host.registry.disablePackage(PKG);
+            const read = await host.plain('dashboard', 'pl_s4_dash');
+            const layers = await host.layers('dashboard', 'pl_s4_dash');
+            const published = await host.published('dashboard', 'pl_s4_dash');
+            for (const [door, answer] of [['plain', read], ['layers', layers], ['published', published]] as const) {
+                expect([door, answer.status, answer.body?.code ?? answer.body?.error?.code], JSON.stringify(answer.body))
+                    .toEqual([door, 409, 'RESOURCE_CONFLICT']);
+                for (const pkg of [OTHER_PKG, THIRD_PKG]) expect(JSON.stringify(answer.body)).toContain(pkg);
+            }
+            expect(candidatesOf(read.body), JSON.stringify(read.body)).toEqual([OTHER_PKG, THIRD_PKG].sort());
+            expect(candidatesOf(layers.body), JSON.stringify(layers.body)).toEqual([OTHER_PKG, THIRD_PKG].sort());
+            noTrace([read, layers, published]);
+        }, 60_000);
+
+    // [#34440 contract review S2] CONTROL: beside rows bound to ONE package (an
+    // enabled package's row and a package-less row), with the disabled package
+    // holding the name only as code, the read is left as it was on `main`:
+    // every bare door answers 404, with or without an environment item in the
+    // registry's bare slot. The judgment above is the one beside rows bound to
+    // two or more packages. (With the guard removed these doors served the
+    // enabled package's row, a move outside the declared surface.)
+    it.each(ORDERS)('CONTROL %s: one bound package beside a disabled code holder is left as it was, whatever the bare slot holds', async (_order, packages) => {
+        for (const environmentItem of [false, true]) {
+            const host = setup();
+            for (const pkg of packages) host.registry.installPackage({ id: pkg, name: pkg, version: '1.0.0' } as any, 'code');
+            host.registry.registerItem('dashboard', { name: 'pl_s2_dash', label: 'disabled code', widgets: [] } as any, 'name', PKG);
+            for (const pkg of [OTHER_PKG, null]) await lay(host, 'pl_s2_dash', pkg);
+            if (environmentItem) host.registry.registerItem('dashboard', { name: 'pl_s2_dash', label: 'package-less row', widgets: [] } as any, 'name');
+            host.registry.disablePackage(PKG);
+            const read = await host.plain('dashboard', 'pl_s2_dash');
+            const layers = await host.layers('dashboard', 'pl_s2_dash');
+            const published = await host.published('dashboard', 'pl_s2_dash');
+            expect([environmentItem, read.status, layers.status, published.status], JSON.stringify([read.body, layers.body, published.body]))
+                .toEqual([environmentItem, 404, 404, 404]);
+        }
+    }, 60_000);
+});
+
+/**
  * [ruling record 6787890900] An object the caller may not read is answered on
  * every object door exactly as a name with nothing behind it — decided BEFORE
  * the store is read, so no store answer about that object (the protocol's own

@@ -7,9 +7,9 @@ import {
   isAddressTakenRefusal,
   markShippedOff,
   overrideHoldsOnlySwitch,
-  publicAddressHolderOf,
   publicFormRowOf,
   publicFormRowsOf,
+  refusedAddressHolderOf,
   switchPublicForm,
 } from './publicForms';
 
@@ -98,70 +98,43 @@ describe('publicFormRowsOf', () => {
   });
 });
 
-describe('[#37087] publicAddressHolderOf: the other form that holds an address', () => {
-  /** The form being switched on: `web_to_lead` of `crm`, at `contact-us`, switched off. */
-  const row = publicFormRowOf(formItem({}, false))!;
-  /** Another form whose public link names the same address. */
-  const other = (overrides: Record<string, unknown> = {}, enabled = true) =>
-    formItem({ name: 'crm_lead.newsletter', label: 'Newsletter signup', title: 'Newsletter signup', ...overrides }, enabled);
+describe('[#38626] refusedAddressHolderOf: the holder the refusal names', () => {
+  const refusal = (body: unknown) => Object.assign(new Error('taken'), { status: 409, code: 'FORM_ADDRESS_TAKEN', body });
+  const holder = { name: 'crm_lead.newsletter', packageId: 'crm' };
+  /** The list the page shows: the holder under its shown name. */
+  const rows = [publicFormRowOf(formItem({ name: 'crm_lead.newsletter', label: 'Newsletter signup' }))!];
 
-  it('names the other form whose public link names the address, by the name the list shows it under', () => {
-    expect(publicAddressHolderOf({ items: [formItem({}, false), other()] }, row)).toEqual({
+  it('reads both doors\' spellings: RestServer\'s flat body and the dispatcher\'s nested envelope', () => {
+    const named = { name: 'crm_lead.newsletter', title: 'Newsletter signup', packageId: 'crm' };
+    expect(refusedAddressHolderOf(refusal({ error: 'x', code: 'FORM_ADDRESS_TAKEN', details: { holder } }), rows)).toEqual(named);
+    expect(refusedAddressHolderOf(refusal({ success: false, error: { code: 'FORM_ADDRESS_TAKEN', message: 'x', details: { holder } } }), rows)).toEqual(named);
+  });
+
+  it('a stale list: the list row\'s address does not matter, the refusal\'s holder is named by name and package', () => {
+    const stale = [{ ...rows[0], slug: 'newsletter' }, publicFormRowOf(formItem({}, false))!];
+    expect(refusedAddressHolderOf(refusal({ details: { holder } }), stale)?.title).toBe('Newsletter signup');
+    // The same name in another package is another form.
+    expect(refusedAddressHolderOf(refusal({ details: { holder: { ...holder, packageId: 'hr' } } }), stale)).toEqual({
       name: 'crm_lead.newsletter',
-      title: 'Newsletter signup',
-      packageId: 'crm',
+      title: 'newsletter',
+      packageId: 'hr',
     });
-    // A bare array answer reads the same.
-    expect(publicAddressHolderOf([other(), formItem({}, false)], row)?.name).toBe('crm_lead.newsletter');
   });
 
-  it('a form holds its address switched off, and when it was never anonymous: the server counts both', () => {
-    expect(publicAddressHolderOf([formItem({}, false), other({}, false)], row)?.name).toBe('crm_lead.newsletter');
-    const internal = other({ sharing: { enabled: true, allowAnonymous: false, publicLink: '/forms/contact-us' } });
-    // Not a public form, so Setup does not list it; it holds the address all the same.
-    expect(publicFormRowOf(internal)).toBeNull();
-    expect(publicAddressHolderOf([formItem({}, false), internal], row)?.name).toBe('crm_lead.newsletter');
+  it('a holder the list does not show is named by its name without the object prefix; a package-less holder reads as null', () => {
+    expect(refusedAddressHolderOf(refusal({ details: { holder: { name: 'crm_lead.internal', packageId: null } } }), rows)).toEqual({
+      name: 'crm_lead.internal',
+      title: 'internal',
+      packageId: null,
+    });
   });
 
-  it('reads a public link as the routes do: `/forms/x`, `forms/x` and `x` are one address', () => {
-    for (const publicLink of ['/forms/contact-us', 'forms/contact-us', 'contact-us']) {
-      const holder = other({ sharing: { enabled: true, allowAnonymous: true, publicLink } });
-      expect(publicAddressHolderOf([holder], row)?.name, publicLink).toBe('crm_lead.newsletter');
-    }
-  });
-
-  it('the form itself is not another form: its own item, the app\'s document it overrides, and an override of it', () => {
-    // Its own item alone: nobody else holds the address.
-    expect(publicAddressHolderOf([formItem({}, false)], row)).toBeNull();
-    // The row is the override an environment saved over the app's form: the app's own document is the same form.
-    const override = formItem({ _packageId: 'crm.custom', overrides: { package: 'crm', basedOn: '3.0.0' } }, false);
-    const overrideRow = publicFormRowOf(override)!;
-    expect(overrideRow.packageId).toBe('crm.custom');
-    expect(publicAddressHolderOf([override, formItem()], overrideRow)).toBeNull();
-    // The row is the app's form: an override of it is the same form.
-    expect(publicAddressHolderOf([formItem({}, false), override], row)).toBeNull();
-    // CONTROL: beside those, a third form at the address is still named.
-    expect(publicAddressHolderOf([override, formItem(), other()], overrideRow)?.name).toBe('crm_lead.newsletter');
-  });
-
-  it('a form of the same name in an unrelated package is another form', () => {
-    const twin = formItem({ _packageId: 'hr', label: 'HR contact' });
-    expect(publicAddressHolderOf([formItem({}, false), twin], row)).toEqual({ name: 'web_to_lead', title: 'HR contact', packageId: 'hr' });
-  });
-
-  it('a row bound to no package stands for every item of its name, as the server judges a package-less write', () => {
-    const loose = publicFormRowOf(formItem({ _packageId: undefined }, false))!;
-    expect(loose.packageId).toBeNull();
-    expect(publicAddressHolderOf([formItem({ _packageId: undefined }, false), formItem()], loose)).toBeNull();
-    expect(publicAddressHolderOf([formItem({ _packageId: undefined }, false), other()], loose)?.name).toBe('crm_lead.newsletter');
-  });
-
-  it('answers null when no other form holds the address, and for an answer that is not a list', () => {
-    const elsewhere = other({ sharing: { enabled: true, allowAnonymous: true, publicLink: 'newsletter' } });
-    expect(publicAddressHolderOf([formItem({}, false), elsewhere], row)).toBeNull();
-    expect(publicAddressHolderOf(undefined, row)).toBeNull();
-    expect(publicAddressHolderOf({ items: 'nope' }, row)).toBeNull();
-    expect(publicAddressHolderOf([null, 'x', { name: '' }, { sharing: { publicLink: 'contact-us' } }], row)).toBeNull();
+  it('answers null when the refusal carries no holder, or not one', () => {
+    expect(refusedAddressHolderOf(refusal({ error: 'x' }), rows)).toBeNull();
+    expect(refusedAddressHolderOf(refusal({ details: { holder: { name: '' } } }), rows)).toBeNull();
+    expect(refusedAddressHolderOf(refusal({ details: { holder: { name: 'a', packageId: 3 } } }), rows)).toBeNull();
+    expect(refusedAddressHolderOf(new Error('no body'), rows)).toBeNull();
+    expect(refusedAddressHolderOf(undefined, rows)).toBeNull();
   });
 });
 

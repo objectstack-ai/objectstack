@@ -953,6 +953,13 @@ export const ObjectTranslationDataSchema = lazySchema(() => strictObject({
    * A nested `conditional` branch rule carries its own `name` and is addressed
    * by it; the wrapping `conditional`'s own `message` never reaches a user (the
    * branch supplies the violation), so it has nothing to translate.
+   *
+   * **A translation is the same template the authored message is.** The rule
+   * message is a `{{ }}` template over the judged record
+   * (`VALIDATION_MESSAGE_TEMPLATE_ROOTS`, `data/validation.zod.ts`), and each
+   * translation carries the same holes in its own words. The doors judge every
+   * translation exactly as they judge the authored message — not this parse,
+   * so a stored bundle keeps loading and is judged at its next save.
    */
   _validations: z.record(z.string(), strictObject({
     surface: 'this validation rule translation',
@@ -979,7 +986,12 @@ export const ObjectTranslationDataSchema = lazySchema(() => strictObject({
     },
   }, {
     message: z.string().optional()
-      .describe("Translated rejection message — overlays the rule's authored `message` on every rejected write"),
+      .describe(
+        "Translated rejection message — overlays the rule's authored `message` on every rejected write. The same "
+        + '`{{ }}` template the authored message is, over the same roots (`record`, `previous`; '
+        + '`VALIDATION_MESSAGE_TEMPLATE_ROOTS`): a single-brace `{…}` token, a hole over another root or field, '
+        + 'and logic in a hole are refused at `objectstack validate`, `compile` and the publish gate.',
+      ),
   })).optional().describe('Custom validation-rule messages keyed by rule name (`ValidationRuleSchema.name`)'),
 
   /**

@@ -27,7 +27,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ObjectKernel } from '@objectstack/core';
 import { MetadataPlugin, type MetadataManager } from '@objectstack/metadata';
-import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
+import { MetadataFacade, ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { RestServer } from '@objectstack/rest';
 import { resolveThrownHttpError } from '@objectstack/types';
@@ -325,26 +325,86 @@ describe.each([
         }
     });
 
-    // [review S1] Measured, unresolved: the environment's entry answers first
-    // only beside two or more enabled holders (#34248's acceptance). Beside
-    // one holder, the registry (and so `MetadataFacade.get`) answers a
-    // stamp-less bare entry while the bare doors keep the holder's doc, as on
-    // main. Declared in the changeset; a second holder flips the doors to the
-    // entry (the #34248 pins below).
-    it.runIf(ships.length === 1)('[measured, unresolved] one holder beside a stamp-less bare entry: the bare doors serve the holder\'s doc on both transports while the registry answers the entry', async () => {
-        const label = `${ships[0]!.split('.').pop()} doc`;
+    // [#34452, ruling 6942962369] The environment's own item answers first
+    // beside ONE enabled holder too, as beside two (#34248): the bare doors
+    // serve a package-less entry in the registry's bare slot, agreeing with
+    // the registry and `MetadataFacade.get`, never the holder's doc; the
+    // holder's own address still reads its doc. FROM (origin/main 7213177e,
+    // measured on this rig, both orders): every bare door, both transports,
+    // served the holder's doc while the registry and the facade answered the
+    // entry (pinned here as `[measured, unresolved]` by #34347).
+    const withBareDocEntry = async (entry: Record<string, unknown>, body: () => Promise<void>) => {
         const bareSlot = (booted!.engine.registry as unknown as { metadata: Map<string, Map<string, unknown>> }).metadata.get('doc')!;
         const before = bareSlot.has('shared_doc') ? { held: bareSlot.get('shared_doc') } : undefined;
-        booted!.engine.registry.registerItem('doc', { name: 'shared_doc', label: 'bare entry', content: '# bare' } as never, 'name' as never);
+        booted!.engine.registry.registerItem('doc', { name: 'shared_doc', content: '# bare', ...entry } as never, 'name' as never);
         try {
-            expect((booted!.engine.registry.resolveItem('doc', 'shared_doc', null) as { label?: string } | undefined)?.label).toBe('bare entry');
-            for (const answer of await bareDoors(booted!, 'doc', 'shared_doc')) {
-                const served = answer.door.endsWith('/layers') ? answer.body?.effective?.label : (answer.body?.item ?? answer.body)?.label;
-                expect([answer.status, served, answer.door], JSON.stringify(answer.body)).toEqual([200, label, answer.door]);
-            }
+            await body();
         } finally {
             if (before) bareSlot.set('shared_doc', before.held);
             else bareSlot.delete('shared_doc');
+        }
+    };
+    /** The registry and the facade, each naming no package: the readers the bare doors agree with. */
+    const registryReaders = async () => [
+        (booted!.engine.registry.resolveItem('doc', 'shared_doc', null) as { label?: string } | undefined)?.label,
+        (await new MetadataFacade(booted!.engine.registry).get('doc', 'shared_doc') as { label?: string } | undefined)?.label,
+    ];
+    /** Each bare door's answer: the plain read and `/published` the item, `/layers` its code, overlay and effective layers. */
+    const bareDoorLabels = async () => (await bareDoors(booted!, 'doc', 'shared_doc')).map((answer) => [
+        answer.door, answer.status,
+        ...(answer.door.endsWith('/layers')
+            ? [answer.body?.code?.label, answer.body?.overlay?.label, answer.body?.effective?.label]
+            : [(answer.body?.item ?? answer.body)?.label]),
+    ]);
+    const expectHolderAddressReadsOwnDoc = async () => {
+        const holder = ships[0]!;
+        for (const answer of await exactDocAndLayers(booted!, holder)) {
+            const served = answer.door.includes('/layers')
+                ? [answer.body?.code?.label, answer.body?.effective?.label]
+                : [(answer.body?.item ?? answer.body)?.label];
+            const label = `${holder.split('.').pop()} doc`;
+            expect([answer.status, ...served, answer.door], JSON.stringify(answer.body)).toEqual([200, ...served.map(() => label), answer.door]);
+        }
+    };
+
+    it.runIf(ships.length === 1)('[#34452] one holder beside a stamp-less bare entry: the plain read, /layers (the entry as code and effective) and /published serve the entry on both transports, as the registry and MetadataFacade.get do; the holder\'s address reads its own doc', async () => {
+        await withBareDocEntry({ label: 'bare entry' }, async () => {
+            expect(await registryReaders()).toEqual(['bare entry', 'bare entry']);
+            for (const [door, status, ...served] of await bareDoorLabels()) {
+                const want = String(door).endsWith('/layers') ? ['bare entry', undefined, 'bare entry'] : ['bare entry'];
+                expect([door, status, ...served]).toEqual([door, 200, ...want]);
+            }
+            await expectHolderAddressReadsOwnDoc();
+        });
+        // The entry gone: the holder's doc again (the CONTROL above).
+        for (const [door, status, ...served] of await bareDoorLabels()) {
+            expect([door, status, served.at(-1)]).toEqual([door, 200, `${ships[0]!.split('.').pop()} doc`]);
+        }
+    });
+
+    // [#34452 acceptance 4] The hydrated package-less row the hydrator lays
+    // when it reads the row before the holder's artifact (the stored row and,
+    // in the bare slot, a tenant-authored body with no `_packageId`): the row
+    // answers first, as beside two holders (#34248): no code layer, the row as
+    // overlay and effective. FROM (origin/main 7213177e, measured): the bare
+    // doors served the holder's doc (`/layers` the row as overlay over the
+    // holder's effective doc) while the registry and the facade answered the row.
+    it.runIf(ships.length === 1)('[#34452] one holder beside a hydrated package-less row: the plain read, /layers (no code layer, the row as overlay and effective) and /published serve the row on both transports, as the registry and MetadataFacade.get do; the holder\'s address reads its own doc', async () => {
+        await booted!.engine.insert('sys_metadata', {
+            type: 'doc', name: 'shared_doc', namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge', state: 'active', version: 1,
+            metadata: JSON.stringify({ name: 'shared_doc', label: 'environment doc', content: '# env' }),
+        }, { context: { isSystem: true } } as any);
+        try {
+            await withBareDocEntry({ label: 'environment doc', content: '# env', _provenance: 'org' }, async () => {
+                expect(await registryReaders()).toEqual(['environment doc', 'environment doc']);
+                for (const [door, status, ...served] of await bareDoorLabels()) {
+                    const want = String(door).endsWith('/layers') ? [undefined, 'environment doc', 'environment doc'] : ['environment doc'];
+                    expect([door, status, ...served]).toEqual([door, 200, ...want]);
+                }
+                await expectHolderAddressReadsOwnDoc();
+            });
+        } finally {
+            await booted!.engine.delete('sys_metadata', { where: { type: 'doc', name: 'shared_doc' }, multi: true, context: { isSystem: true } } as any);
         }
     });
 
@@ -431,6 +491,25 @@ describe.each([
     it('no package-less entry: the plain read, /layers and /published refuse 409 naming both, on both transports; each exact address reads its own doc', async () => {
         await expectRefusedNamingBoth();
         await expectExactReadsOwnDoc();
+    });
+
+    // [#34190, ADR-0150 D3/D5] In process, the layered read naming no package
+    // refuses as the plain read does, naming both holders with candidates.
+    // FROM (origin/main 7213177e, measured on this rig, both orders):
+    // `getMetaItemLayered({ type: 'doc', name })` answered 200 with the layers
+    // of the holder the metadata service registered last while `getMetaItem`
+    // refused 409; the doors refused only because they ask the plain read.
+    it('[#34190] in process: getMetaItemLayered naming no package refuses 409 naming both, as getMetaItem does; naming each holder reads its own layers', async () => {
+        const protocol = booted!.kernel.getService<any>('protocol');
+        for (const read of [() => protocol.getMetaItem({ type: 'doc', name: 'shared_doc' }), () => protocol.getMetaItemLayered({ type: 'doc', name: 'shared_doc' })]) {
+            const refusal = await read().then((resolved: unknown) => ({ resolved }), (error: unknown) => error as any);
+            expect([refusal?.code, refusal?.status], JSON.stringify(refusal?.resolved ?? String(refusal?.message))).toEqual(['RESOURCE_CONFLICT', 409]);
+            expect((refusal?.refusal?.candidates ?? []).map((c: { packageId?: string }) => c.packageId).sort()).toEqual([ALPHA, BETA].sort());
+        }
+        for (const [packageId, label] of [[ALPHA, 'alpha doc'], [BETA, 'beta doc']] as const) {
+            const layers = await protocol.getMetaItemLayered({ type: 'doc', name: 'shared_doc', packageId });
+            expect([layers?.code?.label, layers?.effective?.label]).toEqual([label, label]);
+        }
     });
 
     /** Each bare door's answer: the plain read and `/published` the item, `/layers` its code, overlay and effective layers. */

@@ -367,9 +367,12 @@ vendor's, another package's extension's, the pair's own `__c` fields. A group's
 - **The pair is the App's.** An object's pair is the `.custom` package of the App the
   object belongs to: for an object a module of an App owns, that is the App's pair. A
   `.custom` package an earlier version created for the module itself is still read while
-  it is installed; where both write a key, the App's pair is served. What any other
-  `.custom` package writes under these keys is not refused at those doors; it is not
-  applied, alone or beside the pair, and the boot log names the package and the object.
+  it is installed; where both write a key, the App's pair is served. Any other `.custom`
+  package that writes these keys is refused at save and publish (a package duplicate
+  included) and at install, and the refusal names the object's pair. `os validate` and
+  `os build` cannot see which packages are installed, so they do not judge it; what
+  reaches a running environment past the doors is not applied, alone or beside the pair,
+  and the boot log names the package and the object.
 - **Hiding a field is written in the arrangement.** `hidden` is not a display property a
   `fieldPatches` entry may set: a hidden field is also left out of the search index and
   out of a form's required check, so it is more than display. To keep a vendor field off

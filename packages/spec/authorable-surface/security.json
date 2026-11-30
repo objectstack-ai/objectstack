@@ -86,6 +86,7 @@
     "security/ExplainDecision:records",
     "security/ExplainLayer:contributors",
     "security/ExplainLayer:detail",
+    "security/ExplainLayer:fieldChannels",
     "security/ExplainLayer:kernelTier",
     "security/ExplainLayer:layer",
     "security/ExplainLayer:record",

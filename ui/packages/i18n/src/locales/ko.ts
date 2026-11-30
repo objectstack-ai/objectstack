@@ -4200,6 +4200,11 @@ const ko = {
       memberActions: '멤버 작업',
       loadFailed: '멤버를 불러오지 못했습니다',
     },
+    pendingInvitations: {
+      title: "대기 중인 초대",
+      description: "다음 조직에서 초대를 받았습니다.",
+      open: "초대 보기",
+    },
     invitations: {
       title: "초대",
       empty: "초대가 없습니다.",
