@@ -928,6 +928,17 @@ describe('[ADR-0159 card ② item 2, D5, ADR-0029 D9.2a] the `/meta/form` read: 
   const CAP = 'ftt.legal_desk';
   const holder = { systemPermissions: [CAP] };
   const stranger = { systemPermissions: [] as string[] };
+  // The first served `view` read in a worker loads `@objectstack/lint` cold
+  // (metadata-diagnostics.ts attaches its lint warnings lazily, the cause
+  // meta-qualified-item-route.test.ts records): ~1s of this file's first such
+  // read on an idle box, past 5s on a loaded CI runner. It is a one-off load of
+  // the worker, not part of the read a test below asserts on, so the load is
+  // taken here, once, and each test's budget is for its own reads.
+  beforeAll(async () => {
+    const b = await booted({});
+    await b.seedRow('view', NAME, null, viewItem(true));
+    expect((await b.meta('view', NAME, holder)).status).toBe(200);
+  });
 
   it('a caller refused a form\'s document at `/api/v1/meta/view/NAME` is refused it at `/api/v1/meta/form/NAME`; its holder is served both', async () => {
     // A view item's own audience gate travels with the form it projects. On
