@@ -782,11 +782,13 @@ export class KnowledgeServicePlugin implements Plugin {
       }
     });
     // Every store registers its adapter in its own start(), so the reading of
-    // which sources name an unmounted one is taken once all have started.
+    // which sources name an unmounted one, or a retrieval mode their store
+    // does not run, is taken once all have started.
     // Held, the one line of the held state names what is missing instead.
     ctx.hook('kernel:bootstrapped', () => {
       if (this.service?.heldReading()) return;
       this.service?.reportUnmountedAdapters();
+      this.service?.reportUnsupportedRetrieval();
     });
     // [ADR-0161 K1] The daily reconcile. The job service may start after this
     // plugin: it is resolved once every plugin has started, when an absent
