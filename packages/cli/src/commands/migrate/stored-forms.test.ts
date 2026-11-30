@@ -1,8 +1,19 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { StoredFormAddressPlan, StoredFormCensus } from '@objectstack/metadata-protocol';
 import { storedFormRunRefusal } from './stored-forms.js';
+
+// The report's sentence is read alone: no stack is booted here, so nothing the
+// command loads to boot one is loaded (each package the boot reaches is mocked).
+vi.mock('@objectstack/metadata-protocol', () => ({}));
+vi.mock('@objectstack/rest', () => ({}));
+vi.mock('@objectstack/runtime', () => ({}));
+vi.mock('@objectstack/plugin-security', () => ({}));
+vi.mock('@objectstack/platform-objects/plugin', () => ({}));
+vi.mock('@objectstack/driver-sql', () => ({}));
+vi.mock('@objectstack/driver-turso', () => ({}));
+vi.mock('@objectstack/service-datasource', () => ({}));
 
 const ROW = { type: 'view', name: 'crm_lead.intake', form: 'crm_lead.intake' } as const;
 const plan = (outcome: StoredFormAddressPlan['outcome'], extra: Record<string, unknown> = {}): StoredFormAddressPlan => ({
