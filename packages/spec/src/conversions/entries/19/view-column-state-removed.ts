@@ -6,7 +6,7 @@ import { ASSEMBLED_VIEW_ITEMS_KEY } from '../../../ui/assembled-views.zod.js';
 import { type Dict, isDict, stripKeys } from '../shared.js';
 
 /**
- * A stored `view` row's `columnState` leaves the wire surface (protocol 18,
+ * A stored `view` row's `columnState` leaves the wire surface (protocol 19,
  * #36403 — ADR-0049 enforce-or-remove; the spec half of #35955, where the
  * maintainer ruled column widths browser-only and the server-side per-user
  * list preference layer retired, 2026-11-21).
@@ -28,7 +28,7 @@ import { type Dict, isDict, stripKeys } from '../shared.js';
  * exists because a STORED row can carry it: the write door accepted and persisted
  * it until this release, and every read of a stored `view` row replays the chain
  * through `applyConversionsToStoredItem` as `{ views: [row] }` before it is served
- * or badged. It also lets `os migrate meta --from 17` list the edits for sources.
+ * or badged. It also lets `os migrate meta --from 18` list the edits for sources.
  *
  * **One family, both spellings.** Unlike the `owner` / `hidden` pair, which
  * retired from the two doors in two cards and so carries two entries, this key
@@ -74,7 +74,7 @@ import { type Dict, isDict, stripKeys } from '../shared.js';
  */
 const viewColumnStateRemoved: MetadataConversion = {
   id: 'view-column-state-removed',
-  toMajor: 18,
+  toMajor: 19,
   retiredFromLoadPath: true,
   retiredAfter: '18.6.0',
   surface: 'view.columnState — on a view item record ({ name, object, viewKind, config }) and on a flattened view overlay ({ name, object, viewKind, …, no config })',

@@ -5495,7 +5495,7 @@ export const ObjectGridPropsSchema = lazySchema(() => strictObject({
    * never had an effect there.
    *
    * The live mechanism is `editable` (with the viewer's write verdict). The
-   * protocol-18 conversion `object-grid-single-click-edit-removed` deletes the
+   * protocol-19 conversion `object-grid-single-click-edit-removed` deletes the
    * key from authored grids.
    */
   singleClickEdit: retiredKey(
@@ -5503,7 +5503,7 @@ export const ObjectGridPropsSchema = lazySchema(() => strictObject({
     + 'a grid that renders editable now selects a cell on a click and opens its editor on double-click, '
     + 'Enter, F2 or typing, so a single-click entry no longer exists for this key to switch. '
     + 'Delete the key; `editable` (with the viewer\'s write verdict) decides whether the grid edits. '
-    + 'Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.',
+    + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.',
   ),
   /**
    * [#20694] Declared AHEAD of its reader, deliberately: objectui#11068 chose

@@ -18,7 +18,7 @@ export const entry: SemanticMigration = {
   reason:
     'ADR-0049: the one form-view reader of `modalSize` was the console\'s New / Edit record dialog, which '
     + 'copied it from the object\'s internal form view. Through 18.6.0 that dialog opened at the authored '
-    + 'size. At 19.0.0 it stopped loading a form view (the protocol-18 semantic entry '
+    + 'size. At 19.0.0 it stopped loading a form view (the protocol-19 semantic entry '
     + '`internal-record-forms-not-loaded` records that change), and neither the form page a name or a '
     + 'public link opens nor any server surface reads the key, so from 19.0.0 a stored value saves, is '
     + 'served and changes nothing. The D2 conversion `form-view-modal-size-removed` makes each stored or '

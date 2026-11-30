@@ -37,7 +37,7 @@ function issues(result: z.ZodSafeParseResult<unknown>): { code: string; path: st
 }
 
 const PRESCRIPTION =
-  /^`object-grid` property `singleClickEdit` was removed in @objectstack\/spec 19\.0\.0 \(ADR-0049\) — a grid that renders editable now selects a cell.*Delete the key; `editable`.*Run `os migrate meta --from 17`/s;
+  /^`object-grid` property `singleClickEdit` was removed in @objectstack\/spec 19\.0\.0 \(ADR-0049\) — a grid that renders editable now selects a cell.*Delete the key; `editable`.*Run `os migrate meta --from 18`/s;
 
 describe('§1 `singleClickEdit` is retired to a tombstone', () => {
   for (const value of [true, false]) {
@@ -110,14 +110,14 @@ describe('§3 the conversion and the ADR-0087 entries', () => {
     expect(convert({ objectName: 'task', singleClickEdit: true }, 'object-kanban').notices).toEqual([]);
   });
 
-  it('is retired from the load path, and wired into step 18 beside its D3 entry and the retired-key row', () => {
+  it('is retired from the load path, and wired into step 19 beside its D3 entry and the retired-key row', () => {
     const conversion = ALL_CONVERSIONS.find((c) => c.id === CONVERSION_ID);
-    expect(conversion?.toMajor).toBe(18);
+    expect(conversion?.toMajor).toBe(19);
     expect(conversion?.retiredFromLoadPath).toBe(true);
-    const step = MIGRATIONS_BY_MAJOR[18]!;
+    const step = MIGRATIONS_BY_MAJOR[19]!;
     expect(step.conversionIds).toContain(CONVERSION_ID);
     expect(step.semantic.map((s) => s.id)).toContain('object-grid-single-click-edit-retired');
     expect(step.rationale).toMatch(/retires `object-grid`'s `singleClickEdit`/);
-    expect(RETIRED_KEYS_BY_MAJOR[18]).toContain('ui/ObjectGridProps:singleClickEdit');
+    expect(RETIRED_KEYS_BY_MAJOR[19]).toContain('ui/ObjectGridProps:singleClickEdit');
   });
 });
