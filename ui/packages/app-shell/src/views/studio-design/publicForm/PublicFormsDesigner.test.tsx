@@ -51,23 +51,19 @@ vi.mock('@object-ui/plugin-form', async (importOriginal) => ({
 }));
 vi.mock('../../../assistant/assistantBus.js', () => ({ emitMetadataRefresh: vi.fn() }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-/** The package list a test serves (id → entry); `null`: the module's own read. */
-const servedPackages = vi.hoisted(() => ({ list: null as ReadonlyMap<string, unknown> | null }));
-vi.mock('../packages-io.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../packages-io.js')>();
-  return {
-    ...actual,
-    fetchListedPackageManifests: () =>
-      servedPackages.list ? Promise.resolve(servedPackages.list as never) : actual.fetchListedPackageManifests(),
-  };
-});
+/** The package list the editor reads (id → entry); empty unless a test serves one. */
+const servedPackages = vi.hoisted(() => ({ list: new Map<string, unknown>() }));
+vi.mock('../packages-io.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  fetchListedPackageManifests: async () => servedPackages.list,
+}));
 
 import { FormSchema } from '@objectstack/spec/ui';
 import { FormItemEditor } from './PublicFormsDesigner';
 
 afterEach(() => {
   cleanup();
-  servedPackages.list = null;
+  servedPackages.list = new Map();
 });
 
 const BASE = 'com.example.crm';
