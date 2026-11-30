@@ -830,7 +830,13 @@ export function planNamespaceRename(input: NamespaceRenameInput): NamespaceRenam
                 };
             }
             if (rewritten && typeof rewritten === 'object' && !Array.isArray(rewritten)) {
-                rewritten.name = copyName(type, name);
+                // [#38709] An `object_extension` body is keyed by `extend` and
+                // carries no `name`: `ObjectExtensionSchema` is strict and
+                // refuses one (`listSlotNameOf` in
+                // `protocol-object-extension-item.ts` reads the row's identity
+                // off `extend`). Setting it here refused every copied
+                // extension at the save door, for a key nobody wrote.
+                if (singular !== 'object_extension') rewritten.name = copyName(type, name);
                 if (singular === 'permission' && rewritten.fields
                     && typeof rewritten.fields === 'object' && !Array.isArray(rewritten.fields)) {
                     const result = rewriteFieldRuleKeys(rewritten.fields);
