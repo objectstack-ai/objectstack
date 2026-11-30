@@ -168,7 +168,6 @@ export const ru: TranslationData = {
         group_developer: { label: 'Разработчик' },
         nav_api_console: { label: 'Консоль API' },
         nav_flow_runs: { label: 'Запуски потоков' },
-        nav_public_forms: { label: 'Публичные формы' },
         nav_integrations: { label: 'Интеграции и API' },
         group_integration: { label: 'Интеграция' },
         nav_email_templates: { label: 'Шаблоны писем' },

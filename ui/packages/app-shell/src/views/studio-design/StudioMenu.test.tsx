@@ -21,7 +21,8 @@
  *     writing the cookie, ignored by the search, a button with
  *     `aria-expanded` / `aria-controls`.
  *  8. The 常用 types are listed on a package that holds none of them.
- *  9. `~org` and `~all` draw no fold.
+ *  9. `~all` draws no fold. (The package-less scope `~org`, which drew none
+ *     either, is retired: objectstack#38150. No menu holds a row for it.)
  *
  * objectstack#37360 — 全部类型 All types (ADR-0084, amended 2026-11-25):
  * 10. The fold's last row, below its groups and under no group's label; it
@@ -48,6 +49,7 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { FormInput, Layers } from 'lucide-react';
 
 /** What the doubled reads answer; each test may change it before rendering. */
 const reads = vi.hoisted(() => ({
@@ -233,8 +235,9 @@ describe('the current entry and the search', () => {
 
     fireEvent.change(search, { target: { value: 'flow' } });
     const links = within(screen.getByTestId('studio-menu')).getAllByRole('link');
-    // "flow" names the flow type and the organization's flows (a 高级 entry: the search ignores the fold).
-    expect(links.map((a) => a.getAttribute('data-testid'))).toEqual(['studio-menu-entry-type:flow', 'studio-menu-entry-orgFlows']);
+    // objectstack#38150 — rewritten on purpose: "flow" names the flow type alone. It also listed the
+    // organization's flows, a 高级 entry that retired with the package-less scope.
+    expect(links.map((a) => a.getAttribute('data-testid'))).toEqual(['studio-menu-entry-type:flow']);
 
     fireEvent.change(search, { target: { value: 'zzz-nothing' } });
     expect(within(screen.getByTestId('studio-menu')).queryAllByRole('link')).toEqual([]);
@@ -273,9 +276,10 @@ describe('the group labels (objectstack#37201)', () => {
       'studio-menu-group-automation',
       'studio-menu-group-security',
     ]);
+    // objectstack#38150 — rewritten on purpose: the fold holds no 自动化 Automation group here. The
+    // organization's flows was that group's one 高级 entry, and it retired with the package-less scope.
     expect([...foldRegion().querySelectorAll('[data-testid^="studio-menu-advanced-group-"]')].map((g) => g.getAttribute('data-testid'))).toEqual([
       'studio-menu-advanced-group-data',
-      'studio-menu-advanced-group-automation',
       'studio-menu-advanced-group-system',
       'studio-menu-advanced-group-security',
     ]);
@@ -332,6 +336,7 @@ describe('a package that holds nothing yet (objectstack#37201)', () => {
       { type: 'dataset', domain: 'data' },
       { type: 'dashboard', domain: 'ui' },
       { type: 'report', domain: 'ui' },
+      { type: 'form', domain: 'ui' },
       { type: 'assignment_rule', domain: 'security' },
       { type: 'agent', domain: 'ai' },
       { type: 'tool', domain: 'ai' },
@@ -345,6 +350,7 @@ describe('a package that holds nothing yet (objectstack#37201)', () => {
     expect(all[0]).toBe('overview');
     const common = all.slice(1).filter((k) => !links(foldRegion()).includes(k));
     // objectstack#37564 — dataset and position are 常用 by name (ADR-0084, amended 2026-11-26).
+    // objectstack#37087 — so is form, after report.
     expect(common).toEqual([
       'type:object',
       'type:dataset',
@@ -352,6 +358,7 @@ describe('a package that holds nothing yet (objectstack#37201)', () => {
       'type:page',
       'type:dashboard',
       'type:report',
+      'type:form',
       'type:flow',
       'type:permission',
       'type:position',
@@ -391,6 +398,60 @@ describe('dataset and position are 常用, placed by name (objectstack#37564, AD
     renderAt(`/studio/${PKG}/data`);
     expect(foldRegion().contains(screen.getByTestId('studio-menu-entry-type:hook'))).toBe(true);
     expect(keysIn('studio-menu-group-ui')).toEqual(['type:app', 'type:page']);
+  });
+});
+
+describe('form is listed and 常用, placed by name (objectstack#37087, ADR-0084 amended 2026-11-26)', () => {
+  const keysIn = (testId: string) =>
+    within(screen.getByTestId(testId))
+      .queryAllByRole('link', { hidden: true })
+      .map((a) => a.getAttribute('data-testid')!.replace('studio-menu-entry-', ''));
+  /** The 界面 UI types as the registry serves them: alphabetically. */
+  const UI_SERVED = [
+    { type: 'action', domain: 'ui' },
+    { type: 'dashboard', domain: 'ui' },
+    { type: 'form', domain: 'ui' },
+    { type: 'report', domain: 'ui' },
+    { type: 'view', domain: 'ui' },
+  ];
+
+  it('form is drawn under UI directly after report, above the fold, and opens the form list of the package', () => {
+    reads.entries = [...SERVED, ...UI_SERVED];
+    // The package holds views and no form.
+    reads.sweep = { countsByType: { view: 4 }, packagesByType: { view: [PKG] } };
+    renderAt(`/studio/${PKG}/data`);
+    expect(keysIn('studio-menu-group-ui')).toEqual(['type:app', 'type:page', 'type:dashboard', 'type:report', 'type:form']);
+    expect(foldRegion().contains(entry('type:form'))).toBe(false);
+    // Holding none, it is drawn all the same, as any empty 常用 type is.
+    expect(entry('type:form')).toHaveAttribute('data-empty', 'true');
+    expect(entry('type:form')).toHaveAttribute('href', `/studio/${PKG}/metadata/form?package=${PKG}`);
+    // `view`, the type forms were carved from, stays 高级: inside the fold.
+    expect(foldRegion().contains(screen.getByTestId('studio-menu-entry-type:view'))).toBe(true);
+  });
+
+  it('the form row draws the form icon, not the UI group\'s', () => {
+    reads.entries = [...SERVED, ...UI_SERVED];
+    renderAt(`/studio/${PKG}/data`);
+    const drawn = screen.getByTestId('studio-menu-icon-type:form').innerHTML;
+    const { container: formIcon } = render(<FormInput />);
+    const { container: groupIcon } = render(<Layers />);
+    expect(drawn).toBe(formIcon.querySelector('svg')!.innerHTML);
+    expect(drawn).not.toBe(groupIcon.querySelector('svg')!.innerHTML);
+  });
+
+  it('a package that holds forms draws the row with its count, not dimmed', () => {
+    reads.entries = [...SERVED, ...UI_SERVED];
+    reads.sweep = { countsByType: { form: 2 }, packagesByType: { form: [PKG] } };
+    renderAt(`/studio/${PKG}/data`);
+    expect(entry('type:form')).not.toHaveAttribute('data-empty');
+    expect(screen.getByTestId('studio-menu-count-type:form')).toHaveTextContent('2');
+  });
+
+  it('CONTROL: a registry that serves no form type draws no form row', () => {
+    reads.entries = [...SERVED, ...UI_SERVED.filter((e) => e.type !== 'form')];
+    renderAt(`/studio/${PKG}/data`);
+    expect(screen.queryByTestId('studio-menu-entry-type:form')).toBeNull();
+    expect(keysIn('studio-menu-group-ui')).toEqual(['type:app', 'type:page', 'type:dashboard', 'type:report']);
   });
 });
 
@@ -459,9 +520,10 @@ describe('the 「高级」 fold (objectstack#37201)', () => {
   });
 });
 
-describe('~org and ~all draw no fold (objectstack#37201)', () => {
+// objectstack#38150 — the package-less scope (`~org`) drew this menu too; it is retired, and its
+// rows of these tables went with it. The cross-package leg's rows are unchanged.
+describe('~all draws no fold (objectstack#37201)', () => {
   it.each([
-    ['~org', '/studio/~org/metadata/flow?source=runtime'],
     // objectstack#37565 — the leg's root redirects to Setup; an item page is what still draws this menu.
     ['~all', '/studio/~all/metadata/permission/admin?scope=environment'],
   ])('%s: its entries flat, in the table\'s order, under their groups\' labels', (segment, path) => {
@@ -480,17 +542,15 @@ describe('~org and ~all draw no fold (objectstack#37201)', () => {
     );
     for (const a of within(security).getAllByRole('link')) expect(a).toBeVisible();
     expect(security.querySelector('[data-sidebar="group-label"]')).toHaveTextContent(/^Access$/);
-    expect(screen.getByTestId('studio-menu-entry-orgFlows')).toBeVisible();
-    // objectstack#37211 — no count above Organization flows (it read "0 types" over the group's one entry).
-    const automation = screen.getByTestId('studio-menu-group-automation');
-    expect(automation.querySelector('[data-sidebar="group-label"]')).toHaveTextContent(/^Automation$/);
+    // objectstack#38150 — the organization's flows left the menu with their scope: no row, and no
+    // 自动化 Automation group, which that row alone held here.
+    expect(screen.queryByTestId('studio-menu-entry-orgFlows')).toBeNull();
+    expect(screen.queryByTestId('studio-menu-group-automation')).toBeNull();
     expect(screen.queryByTestId('studio-menu-group-count-automation')).toBeNull();
-    expect(within(automation).getAllByRole('link').map((a) => a.getAttribute('data-testid'))).toEqual(['studio-menu-entry-orgFlows']);
   });
 
   // objectstack#37565 — Setup's page is no door for a principal who may not open Setup: the row keeps Studio's list.
   it.each([
-    ['~org', '/studio/~org/metadata/flow?source=runtime', ['studio.access']],
     ['~all', '/studio/~all/metadata/permission/admin?scope=environment', ['studio.access']],
     ['~all', '/studio/~all/metadata/permission/admin?scope=environment', undefined],
   ] as const)('%s on %s, holding %j: a catalog row keeps its list in Studio', (segment, path, held) => {
@@ -557,8 +617,9 @@ describe('全部类型 All types (objectstack#37360, ADR-0084 amended 2026-11-25
   });
 
   it.each([
-    ['~org', '/studio/~org/metadata/flow?source=runtime'],
     ['~all', '/studio/~all/metadata'],
+    // The Loose list of flows, where the retired package-less scope's addresses land.
+    ['~all', '/studio/~all/metadata/flow?source=loose'],
   ])('%s draws no fold and no 全部类型 row', (segment, path) => {
     renderAt(path, segment);
     expect(screen.queryByTestId('studio-menu-entry-allTypes')).toBeNull();

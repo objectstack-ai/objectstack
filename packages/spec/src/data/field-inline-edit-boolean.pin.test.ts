@@ -35,7 +35,7 @@ function issues(result: z.ZodSafeParseResult<unknown>): { code: string; path: st
 }
 
 const PRESCRIPTION =
-  /^`field\.inlineEdit: true` and `field\.inlineEdit: false` were removed in @objectstack\/spec 19\.0\.0 \(ADR-0049 enforce-or-remove\) — .*`fieldGroups\[\]\.relatedList`.*Delete the key, or write `'grid'`.*Run `os migrate meta --from 17`/s;
+  /^`field\.inlineEdit: true` and `field\.inlineEdit: false` were removed in @objectstack\/spec 19\.0\.0 \(ADR-0049 enforce-or-remove\) — .*`fieldGroups\[\]\.relatedList`.*Delete the key, or write `'grid'`.*Run `os migrate meta --from 18`/s;
 
 describe('§1 the boolean arm of `inlineEdit` is refused', () => {
   for (const value of [true, false]) {
@@ -99,11 +99,11 @@ describe('§2 the conversion and the ADR-0087 entries', () => {
     });
   }
 
-  it('is retired from the load path, and wired into step 18 beside its D3 entry', () => {
+  it('is retired from the load path, and wired into step 19 beside its D3 entry', () => {
     const conversion = ALL_CONVERSIONS.find((c) => c.id === CONVERSION_ID);
-    expect(conversion?.toMajor).toBe(18);
+    expect(conversion?.toMajor).toBe(19);
     expect(conversion?.retiredFromLoadPath).toBe(true);
-    const step = MIGRATIONS_BY_MAJOR[18]!;
+    const step = MIGRATIONS_BY_MAJOR[19]!;
     expect(step.conversionIds).toContain(CONVERSION_ID);
     expect(step.semantic.map((s) => s.id)).toContain('field-inline-edit-boolean-retired');
     expect(step.rationale).toMatch(/retires the boolean arm of a relationship field's `inlineEdit`/);

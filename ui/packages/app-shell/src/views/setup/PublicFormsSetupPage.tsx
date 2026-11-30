@@ -15,6 +15,11 @@
  * changed) in Studio. Which forms are listed and where a switch is saved are
  * `publicForms.ts`'s.
  *
+ * A switch-on the server refuses because another form holds the address
+ * (`409 FORM_ADDRESS_TAKEN`) is said with both names: the form being switched
+ * on and the form that holds its address (objectstack#37087). The holder is
+ * read from the environment's forms, by `publicForms.ts`'s rule.
+ *
  * The address is the router's answer for the anonymous form route `/f/:slug`
  * (`useHref`, which prefixes the console's basename), as Studio's page builds
  * it (objectui#11769), so it follows the mount the console runs under.
@@ -49,11 +54,16 @@ import { AUTHORING_CAPABILITY } from '../../hooks/useCanAuthorMetadata.js';
 import { PUBLIC_FORMS_CAPABILITY } from './publicFormsRef.js';
 import {
   PublicFormSwitchRefusal,
+  isAddressTakenRefusal,
   markShippedOff,
+  publicAddressHolderOf,
   publicFormRowsOf,
   switchPublicForm,
+  type PublicAddressHolder,
   type PublicFormRow,
 } from './publicForms.js';
+import { addressHolderShownName } from '../studio-design/publicForm/publicFormDesign.js';
+import { fetchListedPackageManifests, type ListedPackageManifest } from '../studio-design/packages-io.js';
 
 /** The anonymous form route, as the console's router declares it (`/f/:slug`). */
 const PUBLIC_FORM_ROUTE = '/f';
@@ -83,6 +93,22 @@ function serverRefusalText(t: Translate, err: unknown): string {
   if (e?.status === 403 || e?.statusCode === 403) return t('publicFormsSetup.refusalForbidden');
   console.warn('[public forms] switch refused:', formatMetadataError(err));
   return t('publicFormsSetup.refusalServer');
+}
+
+/**
+ * The sentence for a switch-on refused because another form holds the address:
+ * it names that form as {@link addressHolderShownName} does. With no holder
+ * read, it says another form holds the address, and names none.
+ */
+function addressTakenText(t: Translate, row: PublicFormRow, read: HolderRead | null): string {
+  if (!read) return t('publicFormsSetup.refusalAddressTakenUnknown');
+  return t('publicFormsSetup.refusalAddressTaken', { holder: addressHolderShownName(read.holder, row, read.packageNames) });
+}
+
+/** The holder of an address, with the package list its package's display name is read from (`null`: unreadable). */
+interface HolderRead {
+  holder: PublicAddressHolder;
+  packageNames: ReadonlyMap<string, ListedPackageManifest> | null;
 }
 
 type Read = { kind: 'loading' } | { kind: 'failed' } | { kind: 'ready'; rows: PublicFormRow[] };
@@ -167,6 +193,22 @@ function PublicFormsSetupBody() {
     }
   };
 
+  /** The other form that holds `row`'s address, read from the environment's forms, with the package list; `null` when none is read. */
+  const readAddressHolder = async (row: PublicFormRow): Promise<HolderRead | null> => {
+    try {
+      const client: any = (adapter as any)?.getClient?.();
+      if (!client?.meta?.getItems) return null;
+      const holder = publicAddressHolderOf(await client.meta.getItems('form'), row);
+      if (!holder) return null;
+      // Only a holder sharing the row's title is named with its package.
+      const packageNames = holder.title === row.title ? await fetchListedPackageManifests().catch(() => null) : null;
+      return { holder, packageNames };
+    } catch (err) {
+      console.warn('[public forms] address holder read failed:', formatMetadataError(err));
+      return null;
+    }
+  };
+
   const flip = async (row: PublicFormRow, on: boolean) => {
     setBusy(row.name);
     try {
@@ -188,6 +230,13 @@ function PublicFormsSetupBody() {
       );
       setNonce((n) => n + 1);
     } catch (err) {
+      if (isAddressTakenRefusal(err)) {
+        // The server's own words (they name both forms and their packages) go to the console log.
+        console.warn('[public forms] switch refused:', formatMetadataError(err));
+        const message = addressTakenText(t, row, await readAddressHolder(row));
+        toast.error(t('publicFormsSetup.switchFailed', { name: row.title, message }));
+        return;
+      }
       const message = err instanceof PublicFormSwitchRefusal ? refusalText(t, err) : serverRefusalText(t, err);
       toast.error(t('publicFormsSetup.switchFailed', { name: row.title, message }));
       if (err instanceof PublicFormSwitchRefusal && err.reason === 'shipped-off') setNonce((n) => n + 1);

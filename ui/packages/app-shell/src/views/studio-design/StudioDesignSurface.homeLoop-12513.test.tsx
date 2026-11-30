@@ -4,15 +4,12 @@
  * objectui#12513 — the Studio home loop. Inside a package the header's first
  * button and the package switcher's first row both returned to the Studio
  * landing (`/studio`); objectstack#36501 replaced both with 「‹ Back to app」 (since objectstack#36899 right after the menu toggle),
- * and the first case below now says so. The Organization flows empty block's way out to
- * Setup › Packaged automation retired with that page's flows half (objectstack
- * ADR-0146 D11, N-28): the block now says where a packaged flow is changed,
- * and links nowhere.
+ * and the first case below now says so. The Organization flows empty block went with the
+ * package-less scope it was drawn on, which is retired (objectstack#38150).
  *
  * Rendered through the REAL `StudioDesignSurface` on the REAL route shape, on
  * the server double objectui#11553's file uses: a read-only showcase package
- * with two packaged flows, and no package-less flow (so the Organization
- * flows scope is empty).
+ * with two packaged flows, and no package-less flow.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -134,7 +131,7 @@ const dataSource = createEmptyDataSource();
 failOnAbsorbedFetchError();
 
 // The two global-`fetch` reads on this surface: the pending-drafts feed
-// (`/meta/_drafts`, the header count and the package-less publish) and the
+// (`/meta/_drafts`, the header count) and the
 // rail's `/automation/_status` probe (answered "absent", so no dots).
 vi.stubGlobal(
   'fetch',
@@ -224,6 +221,5 @@ describe('Studio home loop (objectui#12513)', () => {
     expect(within(screen.getByTestId('studio-brand-row')).getByTestId('studio-menu-toggle')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'App Studio home' })).toBeNull();
   });
-  // objectstack#36903 — the Automations rail's empty blocks went with the rail:
-  // the package-less scope's list offers no create (StudioDesignSurface.packageLessFlows-11553).
+  // objectstack#36903 — the Automations rail's empty blocks went with the rail.
 });

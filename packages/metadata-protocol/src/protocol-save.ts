@@ -1952,6 +1952,13 @@ export class ProtocolSaveFacet {
             // [#32656] The locales the door stated for the findings' user
             // sentences (`advisories[].userMessage`, the 422's `issues[]`).
             ...(request.userTextLocales !== undefined ? { userTextLocales: request.userTextLocales } : {}),
+            // [#35143] A package copy's flows, stated by its door: a flow the
+            // same copy loop writes later resolves as a `subflow` / `map`
+            // target, as a batch's own flow drafts do. Names only, on a flow
+            // write only, so no other rule reads them.
+            ...(singularType === 'flow' && request.copyPlanFlowNames !== undefined && request.copyPlanFlowNames.length > 0
+                ? { pending: { flows: request.copyPlanFlowNames.map((name) => ({ name })) } }
+                : {}),
             // [#20611] The redaction context. The read path withholds a
             // credential from every served definition (a flow's start-node
             // `config.secret`), so a body saved back after a read arrives

@@ -277,43 +277,46 @@ describe.each(PACKAGE_DOORS)('the package publish names how many items went live
   });
 });
 
-describe('the package-less publish names its count, and its zero is no success (objectui#11807)', () => {
-  it('two package-less flow drafts: the count row, with 2', async () => {
+// objectstack#38150 — the package-less scope's batch publish retired with the scope, and the four
+// cases that stood here went with it: the count row for two flow drafts, the label for one, the
+// flows named in the toast's description, and the zero that claims no success. No page raises
+// those toasts now. A draft of no package publishes from Home's Publish all
+// (`preview/__tests__/usePublishAllDrafts.refusal-11922.test.tsx`, the package-less drafts after
+// the batch) and from its own item page (`StudioDesignSurface.packageLessFlows-11553.test.tsx`).
+describe('the retired package-less scope publishes nothing from Studio (objectstack#38150)', () => {
+  function Where() {
+    const { pathname, search } = useLocation();
+    return <div data-testid="where-retired">{`${pathname}${search}`}</div>;
+  }
+
+  it('its old address, with package-less drafts pending, lands on the Loose list: no publish door, nothing sent, no toast', async () => {
     orgDrafts = [
       { type: 'flow', name: 'qa_alert_clone', packageId: null },
       { type: 'flow', name: 'qa_digest_clone', packageId: null },
     ];
-    await publishAt('/studio/~org/automations', 2);
-    await waitFor(() => expect(toast.success).toHaveBeenCalled());
-    expect(toasts().success).toEqual([tFormat('engine.studio.publishedAllFlows', 'en', { count: 2 })]);
+    render(
+      <MemoryRouter initialEntries={['/studio/~org/automations']}>
+        <Where />
+        <Routes>
+          <Route path="/studio/:packageId/metadata/*" element={<StudioDesignSurface area="metadata" />} />
+          <Route path="/studio/:packageId/:tab" element={<StudioPillarRedirect><StudioDesignSurface /></StudioPillarRedirect>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(screen.getByTestId('where-retired').textContent).toBe('/studio/~all/metadata/flow?source=loose'), {
+      timeout: 8000,
+    });
+    // The surface is up on the leg (its menu is drawn), and the leg mounts no review sheet.
+    await screen.findByTestId('studio-menu', undefined, { timeout: 8000 });
+    expect(screen.queryByTestId('publish-all-drafts')).toBeNull();
+    expect(screen.queryByTestId('publish-all-drafts-pending-tab')).toBeNull();
+    expect(screen.queryByTestId('studio-scope-changes')).toBeNull();
+    expect(posts).toEqual([]);
+    expect(toasts()).toEqual({ success: [], info: [], error: [] });
   });
 
-  // #27356 row 18 (hotcrm#2320 Studio S7): the toast names what went live.
-  it('one package-less flow draft: the toast names it by its label', async () => {
-    orgDrafts = [{ type: 'flow', name: 'qa_alert_clone', packageId: null, label: 'QA alert (copy)' }];
-    await publishAt('/studio/~org/automations', 1);
-    await waitFor(() => expect(toast.success).toHaveBeenCalled());
-    expect(toasts().success).toEqual([tFormat('engine.studio.publishedAllFlowsOne', 'en', { label: 'QA alert (copy)' })]);
-    expect(toasts().success[0]).toContain('QA alert (copy)');
-  });
-
-  it('several: the count row, the flows named in the description (label, else name)', async () => {
-    orgDrafts = [
-      { type: 'flow', name: 'qa_alert_clone', packageId: null, label: 'QA alert (copy)' },
-      { type: 'flow', name: 'qa_digest_clone', packageId: null },
-    ];
-    await publishAt('/studio/~org/automations', 2);
-    await waitFor(() => expect(toast.success).toHaveBeenCalled());
-    const description = (vi.mocked(toast.success).mock.calls[0][1] as { description?: string } | undefined)?.description;
-    expect(description).toBe('QA alert (copy), qa_digest_clone');
-  });
-
-  it('none pending by the time of the read: no success claimed', async () => {
-    orgDrafts = [];
-    await publishAt('/studio/~org/automations', 0);
-    await waitFor(() => expect(toast.info).toHaveBeenCalled());
-    expect(toasts()).toEqual({ success: [], info: [t('engine.studio.publishNoneTitle', 'en')], error: [] });
-  });
+  // CONTROL: the sheet's stand-in does draw its button where a package's publish is offered —
+  // every case of the block above clicks it — so its absence here is the leg's, not the stub's.
 });
 
 // objectstack#27521 (Studio row 35) — a published app or object reaches

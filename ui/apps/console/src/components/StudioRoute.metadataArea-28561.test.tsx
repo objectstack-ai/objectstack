@@ -204,8 +204,9 @@ describe('/studio — the "All metadata" area\'s routes (objectstack#28561)', ()
   it.each([
     '/studio/~all/metadata',
     '/studio/com.example.crm/metadata',
-    // objectstack#36899 — the left menu's targets that are not an area list.
+    // objectstack#38150 — the retired package-less scope's addresses redirect, and only past the gate.
     '/studio/~org/automations',
+    '/studio/~org/metadata/flow?source=runtime',
     // objectstack#36905 — the sharing overview's own route, and the old address that redirects to it.
     '/studio/com.example.crm/owd',
     '/studio/com.example.crm/access?surface=owd%3Aoverview',
@@ -255,10 +256,21 @@ describe('/studio — every retired pillar address redirects once, to its new ad
     [`/studio/${PAIR}/access`, `/studio/${PKG}/metadata/permission?package=${PKG}`],
     [`/studio/${PKG}/interfaces?surface=page%3Ahome`, `/studio/${PKG}/metadata/object?package=${PKG}`],
     [`/studio/${PAIR}/interfaces`, `/studio/${PKG}/metadata/object?package=${PKG}`],
-    // The package-less scope: its bare leg and its one pillar.
-    ['/studio/~org', '/studio/~org/metadata/flow?source=runtime'],
-    ['/studio/~org/automations', '/studio/~org/metadata/flow?source=runtime'],
-    ['/studio/~org/automations?surface=flow%3Aclone_1', '/studio/~org/metadata/flow/clone_1?source=runtime'],
+    // objectstack#38150 — the retired package-less scope: its bare leg, the pillar it had, a
+    // flow that pillar named, its leg of the area (the list, a flow, a flow's history), and an
+    // address with other query keys. One target, the Loose list of flows; the list's search kept.
+    ['/studio/~org', '/studio/~all/metadata/flow?source=loose'],
+    ['/studio/~org/automations', '/studio/~all/metadata/flow?source=loose'],
+    ['/studio/~org/automations?surface=flow%3Aclone_1', '/studio/~all/metadata/flow?source=loose'],
+    ['/studio/~org/data', '/studio/~all/metadata/flow?source=loose'],
+    ['/studio/~org/metadata', '/studio/~all/metadata/flow?source=loose'],
+    ['/studio/~org/metadata/flow?source=runtime', '/studio/~all/metadata/flow?source=loose'],
+    ['/studio/~org/metadata/flow/clone_1?source=runtime', '/studio/~all/metadata/flow?source=loose'],
+    ['/studio/~org/metadata/flow/clone_1/history?source=runtime', '/studio/~all/metadata/flow?source=loose'],
+    [
+      '/studio/~org/metadata/flow?source=runtime&q=clone&sort=label.desc&changes=review&package=~org',
+      '/studio/~all/metadata/flow?source=loose&q=clone&sort=label.desc',
+    ],
   ])('%s → %s, in one redirect', async (from, to) => {
     renderStudio(from);
     await waitFor(() => expect(location()).toBe(to));

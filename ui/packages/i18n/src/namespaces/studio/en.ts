@@ -1051,13 +1051,13 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.pageBlock.field.record:quick_actions.actionNames': 'Action names',
   'engine.inspector.pageBlock.placeholder.record:quick_actions.actionNames': 'action name',
   'engine.inspector.pageBlock.field.record:quick_actions.location': 'Location',
-  'engine.inspector.pageBlock.option.location.record': 'Record · page and rows',
   'engine.inspector.pageBlock.option.location.record_page': 'Record page',
   'engine.inspector.pageBlock.option.location.record_section': 'Record section',
   'engine.inspector.pageBlock.option.location.record_related': 'Record related',
   'engine.inspector.pageBlock.option.location.list': 'List toolbar',
   'engine.inspector.pageBlock.option.location.record_row': 'List row',
   // `…option.location.global_nav` retired with the location itself
+  // `…option.location.record` went with its option: a quick-actions bar takes one place, never `record` (objectstack#38045)
   // (objectstack#6888, @objectstack/spec 17.0.0-rc.6). Its only reader was the
   // dropdown option removed from `previews/block-config.ts`; a key kept past its
   // option is dead vocabulary that the next author reads as a live surface.
@@ -3581,9 +3581,11 @@ const STUDIO_EN: Record<string, string> = {
   // where Studio's entries that name no package land since the Studio home went.
   'engine.studio.notFound.packageList': 'Open the package list',
   // The same way out for a principal who may enter Studio but not open
-  // Setup → Packages: the organization's flows (`~org`), which every
-  // principal who may enter Studio may open (objectstack#37565).
-  'engine.studio.notFound.allMetadata': 'Open organization flows',
+  // Setup → Packages: the flows that belong to no package, the "Loose" list
+  // on the cross-package leg, which every principal who may enter Studio may
+  // open (objectstack#37565; objectstack#38150 retired the package-less
+  // scope this opened, and its name with it).
+  'engine.studio.notFound.allMetadata': 'Open loose flows',
   'engine.studio.notFound.pillar': 'This page does not exist. App Studio has no "{pillar}" section; pick Data, Automations, Interfaces, Access or All metadata above.',
   // objectui#12725 — the Studio right slot (the properties panel).
   'engine.studio.slot.label': 'Right panel',
@@ -3607,7 +3609,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.menu.expand': 'Show the menu',
   'engine.studio.menu.collapse': 'Hide the menu',
   'engine.studio.menu.itemCount': '{count} items',
-  'engine.studio.menu.orgFlows': 'Organization flows',
   'engine.studio.menu.owd': 'Default sharing',
   'engine.studio.menu.diagnostics': 'Diagnostics',
   'engine.studio.menu.environment': 'Positions and permissions',
@@ -3660,8 +3661,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.interfacesRetired.sentence': 'Interface edits have moved into the app.',
   'engine.studio.interfacesRetired.backToApp': 'Back to the app',
   'engine.studio.interfacesRetired.dismiss': 'Dismiss',
-  // Header · package-level publish + app bridge
-  'engine.studio.changes': 'Changes',
+  // Header · app bridge
   // objectstack#36501 — the top bar's left end: 「‹ Back to app」, the app's
   // name, and the Studio mark. It returns to the app page the author came from.
   'engine.studio.backToApp': 'Back to app',
@@ -3676,9 +3676,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.pkg.search': 'Search packages',
   'engine.studio.pkg.noMatches': 'No package matches',
   'engine.studio.pkg.newPackage': 'New package',
-  // The switcher's name for the package-less scope (`~org`): its menu lists more
-  // than flows, so it is not named after its flow entry.
-  'engine.studio.pkg.orgScope': 'Organization metadata',
   // objectstack#37139 — the 「⋯」 package menu beside the app or package name:
   // the development face's whole-package actions, for a manage_metadata holder.
   'engine.studio.packageMenu.trigger': 'Package actions',
@@ -3765,12 +3762,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.landing.dupDefaultName': '{name} copy',
   'engine.studio.landing.dupNamePlaceholder': 'Copy name',
   'engine.studio.landing.dupIdPlaceholder': 'Copy package ID',
-  // objectui#11553 — the package-less scope: the organization's own flows.
-  'engine.studio.org.name': 'Organization flows',
-  'engine.studio.org.hint': 'Flows that belong to no package',
-  'engine.studio.org.description': 'The organization’s own flows that belong to no package, such as a clone of a packaged flow. They open editable.',
-  // ADR-0146 D11 — no link out: no Setup page copies a flow into this scope any more.
-  'engine.studio.org.none': 'No flows outside a package. To change a packaged flow, open its package and use New similar.',
   // objectstack#36748 — the new-app step of the package dialog (`newAppDoor.ts`),
   // run by the create-package dialog's 「同时创建应用」 (objectstack#37134).
   'engine.studio.newApp.nameTaken': 'The app “{label}” already uses the identifier “{name}”. Change the namespace under Advanced.',
@@ -3790,8 +3781,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.area.formEditor.usedByOther': 'Once published, a change here reaches the {count} items built on this dataset:',
   'engine.studio.area.formEditor.usedByNone': 'Nothing uses this dataset yet: no dashboard, report or other item names it.',
   'engine.studio.area.formEditor.usedByError': 'The dashboards and reports that use this dataset could not be read, so what a change here reaches is not known.',
-  'engine.studio.publishedAllFlows': 'Published {count} flows',
-  'engine.studio.publishedAllFlowsOne': 'Published flow "{label}"',
   'engine.studio.designer.search': 'Search…',
   'engine.studio.designer.select': 'Select…',
   'engine.studio.designer.pickDate': 'Pick a date…',

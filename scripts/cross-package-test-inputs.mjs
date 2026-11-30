@@ -1465,6 +1465,7 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
       'docs/qa/platform-checklist/areas/*.json',
       'packages/cli/src/lint/corpus.ts',
       'docs/adr/0150-behavioural-metadata-addressed-by-package-objects-keep-the-literal-prefix.md',
+      'packages/create-objectstack/src/templates/blank/objectstack.config.ts',
     ],
     heldBy: {
       // The areas directory is listed (`readdirSync`) and its basenames taken,

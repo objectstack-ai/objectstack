@@ -17,7 +17,7 @@
  */
 
 import type { ConnectorProviderFactory } from '@objectstack/spec/integration';
-import type { AutomationContext, FlowUnboundCause } from '@objectstack/spec/contracts';
+import type { AutomationContext, FlowRuntimeState, FlowUnboundCause } from '@objectstack/spec/contracts';
 import type { MetadataActivationWriteOptions } from '@objectstack/core';
 import type { ConversionNotice, ConversionTodoNotice } from '@objectstack/spec';
 import { applyConversionsToFlow } from '@objectstack/spec';
@@ -92,6 +92,7 @@ export interface FlowDefinitionsHost {
     readonly parkedRunsOf: AutomationEngine['parkedRunsOf'];
     readonly activateFlowTrigger: AutomationEngine['activateFlowTrigger'];
     readonly flowSlotName: AutomationEngine['flowSlotName'];
+    readonly flowSlotPackage: AutomationEngine['flowSlotPackage'];
     readonly flowSlotKeysOf: AutomationEngine['flowSlotKeysOf'];
     readonly isSharedFlowKey: AutomationEngine['isSharedFlowKey'];
 }
@@ -251,19 +252,21 @@ export function recordFlowRefusal(this: Pick<FlowDefinitionsHost, 'flows' | 'flo
     });
 }
 
-/** The body of {@link AutomationEngine.getFlowRuntimeStates}, moved unedited; that method's docblock is its contract. */
-export function getFlowRuntimeStates(this: Pick<FlowDefinitionsHost, 'flows' | 'resolveTriggerBinding' | 'flowShadowing' | 'describeUnboundReason' | 'isFlowEnabled' | 'boundFlowTriggers' | 'flowSlotName'>): Array<{
-    name: string;
-    enabled: boolean;
-    bound: boolean;
-    status?: string;
-    triggerType?: string;
-    object?: string;
-    reason?: string;
-    unboundCause?: FlowUnboundCause;
+/**
+ * One row of {@link AutomationEngine.getFlowRuntimeStates}: the contract's
+ * `FlowRuntimeState`, plus the shadowing receipt the engine attaches (#11997).
+ */
+export type FlowRuntimeStateRow = FlowRuntimeState & {
     armedFrom?: FlowContender;
     shadowed?: FlowContender[];
-}> {
+};
+
+function packageOf(packageId: string | undefined): { packageId?: string } {
+    return packageId === undefined ? {} : { packageId };
+}
+
+/** The body of {@link AutomationEngine.getFlowRuntimeStates}; that method's docblock is its contract. */
+export function getFlowRuntimeStates(this: Pick<FlowDefinitionsHost, 'flows' | 'resolveTriggerBinding' | 'flowShadowing' | 'describeUnboundReason' | 'isFlowEnabled' | 'boundFlowTriggers' | 'flowSlotName' | 'flowSlotPackage'>): FlowRuntimeStateRow[] {
     return [...this.flows.keys()].map((name) => {
         const resolved = this.resolveTriggerBinding(name);
         // [#11997] Attach the shadowing receipt to the row an admin already
@@ -275,6 +278,11 @@ export function getFlowRuntimeStates(this: Pick<FlowDefinitionsHost, 'flows' | '
             // [#31696] One row per slot, under the flow's own name: two
             // packages' flows of one name are two rows of that name.
             name: this.flowSlotName(name),
+            // [ADR-0150 D4] The slot's package, so a reader that means one
+            // package's flow of a name two packages hold picks its row by
+            // `(packageId, name)`. Absent, not `undefined`-valued, on a slot
+            // no package holds, as `reason` is below.
+            ...packageOf(this.flowSlotPackage(name)),
             enabled: this.isFlowEnabled(name),
             bound: this.boundFlowTriggers.has(name),
             status: (this.flows.get(name) as { status?: string } | undefined)?.status,

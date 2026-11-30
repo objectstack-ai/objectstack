@@ -45,8 +45,7 @@ export function useStudioSurfaceRightSlot({
   // speak for itself.
   const isMobile = useIsMobile();
   // objectui#12725 — the one right slot (`StudioRightSlot`): the open item's
-  // properties. Not in the package-less scope: its one pillar keeps its own
-  // aside (objectui#11553).
+  // properties. Not on the cross-package leg, which opens no package.
   // objectstack#32615 — nor in a package that is not there (`pkgMissing`).
   const slotHost = chatDockMode && packageId !== null && !pkgMissing;
   // Shown or hidden from the title row, remembered per tab under the key the

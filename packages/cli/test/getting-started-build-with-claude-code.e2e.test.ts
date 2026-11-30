@@ -33,7 +33,11 @@
  * Asserted beside the run: every new file is exported by a barrel line the page
  * shows, in its own directory's `index.ts` (the page's rule that metadata
  * exists only if its barrel exports it). Exit statuses and count lines are
- * asserted; prose is not pinned.
+ * asserted; prose is not pinned. Two advisories are asserted absent, by rule
+ * id: `form-view-internal-not-loaded` (the page's files declare no internal
+ * create/edit form, which the platform does not load) and `field-no-consumers`
+ * on the ticket's `description` (the page says its field group is the
+ * consumer that names it).
  *
  * The `Runtime:` line is not compared. The project here is not installed (it
  * lives under this package's `node_modules`, so its imports resolve to
@@ -220,5 +224,16 @@ describe('the page, followed verbatim in a fresh `blank` scaffold', () => {
   it("prints every count line of the page's validate block", () => {
     const printed = validate.stdout.split('\n').filter((l) => COUNT_LINE.test(l)).map(fold);
     for (const line of countLines) expect(printed, out(validate)).toContain(line);
+  });
+
+  it('prints no `form-view-internal-not-loaded`: the page declares no internal create/edit form', () => {
+    expect(out(validate)).not.toContain('form-view-internal-not-loaded');
+  });
+
+  it("prints no `field-no-consumers` for the ticket's `description`: its field group names it", () => {
+    const advisories = out(validate)
+      .split('\n')
+      .filter((l) => l.includes('field "description"') && l.includes('support_desk_ticket'));
+    expect(advisories, out(validate)).toEqual([]);
   });
 });

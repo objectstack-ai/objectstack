@@ -22,7 +22,7 @@ export function StudioInterfacesRetiredNotice({
   navigate,
   onDismiss,
 }: {
-  /** The open package, or `null` in the package-less scope. */
+  /** The open package, or `null` where none is open (the cross-package leg). */
   packageId: string | null;
   /** The package's published apps. */
   apps: readonly StudioAppTarget[];

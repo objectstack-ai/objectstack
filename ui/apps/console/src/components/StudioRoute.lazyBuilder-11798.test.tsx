@@ -87,7 +87,6 @@ vi.mock('@object-ui/app-shell', async (importOriginal) => ({
   RedirectWithSplash: () => <div data-testid="redirect" />,
   LoadingFallback: () => <div data-testid="loading" />,
   LoadingScreen: () => <div data-testid="error-screen" />,
-  STUDIO_ORG_SCOPE_SEGMENT: '~org',
   getProductName: () => 'ObjectOS',
   useHomePath: () => '/home',
 }));
