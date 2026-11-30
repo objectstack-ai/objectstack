@@ -1394,6 +1394,31 @@ describe('[ADR-0159 D7] the stored-form ceremony\'s --apply through both doors',
     ...extra,
   });
 
+  for (const listers of [0, 1, 2] as const) {
+    it(`a package-less form at the environment's own address is served today where the read seats it: with ${listers} package(s) shipping a list of the name, both doors serve it before --apply, it moves into the environment, and both doors serve it after (ablate: read the environment's own address only at the environment)`, async () => {
+      const b = await booted({});
+      for (let i = 0; i < listers; i++) {
+        b.engine.registerApp({
+          id: `com.example.lister37111n${i}`, name: `lister37111n${i}`, version: '1.0.0', namespace: `lsn${i}`,
+          views: [{ object: OBJECT, listViews: { contact: { type: 'grid', columns: ['name'], data: { provider: 'object', object: OBJECT } } } }],
+        } as any);
+      }
+      await b.engine.syncSchemas();
+      await b.seedRow('view', NAME, null, viewItem(true));
+      const doors = async () => [answered(await b.get()), answered(await b.post())];
+      const answers = await doors();
+      expect(answers[0]![0]).toBe(200);
+      expect(answers[1]![0]).not.toBe(404);
+      const result = await apply(b);
+      expect(result.census.forms.filter((f: any) => f.form === NAME).map((f: any) => [f.address, f.outcome, f.destination?.kind])).toEqual([
+        [{ kind: 'environment' }, 'move', 'environment_form'],
+      ]);
+      expect(result).toMatchObject({ applied: true });
+      expect(result.written.map((w: any) => [w.form, w.row.type, w.row.packageId ?? null])).toEqual([[NAME, 'form', null]]);
+      expect(await doors()).toEqual(answers);
+    });
+  }
+
   describe('on a database that cannot roll back a transaction, --apply is refused before anything is written', () => {
     const bootedNoRollBack = async (ships: { forms?: unknown[]; views?: unknown[] }): Promise<Booted> => {
       const b = await boot(ships, { canRollBack: false });
