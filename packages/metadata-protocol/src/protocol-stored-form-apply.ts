@@ -56,7 +56,7 @@
  */
 
 import { engineCanRollBack } from '@objectstack/core';
-import { PROJECTED_FORM_SOURCE_KEY } from '@objectstack/spec/ui';
+import { isAggregatedViewContainer, PROJECTED_FORM_SOURCE_KEY } from '@objectstack/spec/ui';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 import { oldShapeFormRowRemovals } from './protocol-form-writes.js';
 import { storedFormPlaces, storedViewRowHoldings, type StoredFormPlace } from './protocol-form-reads.js';
@@ -137,11 +137,21 @@ function placeOf(places: readonly StoredFormPlace[], ref: StoredFormRowRef): Sto
     return place;
 }
 
-/** The form body a row holds at `form`, as the read serves it, cleaned of the read's envelope. */
+/**
+ * The form body a row holds at `form`, as the read serves it, cleaned of the
+ * read's envelope: the projection's source marker, and the provenance a
+ * container's expansion wears from the package that ships the container
+ * (`_packageId`, `_packageVersion`, `_provenance`). The destination row's
+ * package is its own provenance; a base's stamp written into a pair's or a
+ * package-less row would read as that base's shipped code.
+ */
 function formBodyOf(place: StoredFormPlace, form: string): Record<string, unknown> {
     const holding = place.holds.get(form);
     if (holding?.kind !== 'form') throw new Error(`The stored ${place.entry.type} row '${place.entry.name}' holds no form at '${form}'.`);
-    const { _packageId: _pkg, [PROJECTED_FORM_SOURCE_KEY]: _source, ...body } = holding.item as Record<string, unknown>;
+    const {
+        _packageId: _pkg, _packageVersion: _version, _provenance: _prov,
+        [PROJECTED_FORM_SOURCE_KEY]: _source, ...body
+    } = holding.item as Record<string, unknown>;
     return { ...body, name: form };
 }
 
@@ -357,6 +367,10 @@ function remaining(host: StoredFormApplyHost, place: StoredFormPlace, forms: Rea
         if (removal.kind === 'delete') return undefined;
         body = removal.body;
     }
+    // A container every member of which went is no container any more: the
+    // re-saved remnant (`{ name, object }`) would read as an unreadable row
+    // that holds the next run's switch. It goes, as a row that holds nothing.
+    if (!isAggregatedViewContainer(body)) return undefined;
     return storedViewRowHoldings(host, { data: body, packageId: place.packageId }).size === 0 ? undefined : body;
 }
 
