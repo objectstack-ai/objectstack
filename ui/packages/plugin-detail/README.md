@@ -926,6 +926,18 @@ drawer, a pane and a phone draw the same either way (the host does not pass
 the key on a phone). `recordPagePinsDetails` takes the same value as its
 optional fourth argument.
 
+An object's `fieldTabs` (`ObjectSchema.fieldTabs`) draws named field groups as
+tabs of their own: `buildDefaultPageSchema` takes their sections out of the
+overview and places one `fields:<key>` tab per entry right after it, before
+every related and built-in tab (`fieldTabPlacement`), and
+`buildDefaultPageColumns` hands them to `RecordPageColumns` as
+`columns.fieldTabs`. The laid-out page draws a tab whose groups are drawn on
+this record (a group's `visibleWhen` is judged where the tab row is built),
+gives each tab its own empty-field row, draws a one-group tab without its
+group's heading, and offers no move or hide on it. They count as other tabs
+for the pin. `fieldTabIdOfField` names the tab a field sits in, which the host
+opens for a cited `?section=`.
+
 On a pinned page the left column narrows on its own to leave the tabs 400 px,
 never below 320 px; under that the page is no longer pinned and the details
 become its first tab again. The divider between the column and the tabs is a

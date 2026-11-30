@@ -824,6 +824,8 @@ export const OBJECT_REFERENCE_POSITIONS: Readonly<Record<string, Scrub>> = {
     requiredPermissions: keep, fileAccessDelegate: keep, schemaReadDelegate: keep, editMode: keep, enable: keep,
     // The record page layout switch (ADR-0085's Note of 2026-11-27): a boolean, no field name.
     pinOverview: keep,
+    // The record page's field tabs (the same Note): tab keys and field GROUP keys, no field name.
+    fieldTabs: keep,
     sharingModel: keep, externalSharingModel: keep, protection: keep,
     // [#25760] The per-object sharing opt-ins (`sharing.controlledByParent.ownerMayEdit`,
     // ADR-0055 §3 amendment): a block of booleans that names no field.
