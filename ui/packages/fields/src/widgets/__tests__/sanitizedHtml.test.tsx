@@ -182,11 +182,12 @@ const FORMATTED_DOCUMENT = [
 
 /**
  * The same document as the document face draws it: byte for byte, except that
- * the table sits in its own scroll box (objectstack#38717).
+ * the table sits in its own scroll box (objectstack#38717). The box's class is
+ * written the way `innerHTML` serialises an attribute, `&` as `&amp;`.
  */
 const DRAWN_DOCUMENT = FORMATTED_DOCUMENT.replace(
   '<table>',
-  `<div class="${DOCUMENT_TABLE_SCROLL_CLASS}" data-html-table-scroll=""><table>`,
+  `<div class="${DOCUMENT_TABLE_SCROLL_CLASS.replace(/&/g, '&amp;')}" data-html-table-scroll=""><table>`,
 ).replace('</table>', '</table></div>');
 
 describe('html / richtext display: a formatted document keeps its formatting', () => {
