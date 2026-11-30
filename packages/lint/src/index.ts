@@ -417,6 +417,7 @@ export {
   KNOWLEDGE_SOURCE_OBJECT_NOT_SEARCHABLE,
   KNOWLEDGE_SOURCE_SYSTEM_OBJECT_NOT_AI_READABLE,
   KNOWLEDGE_SOURCE_FIELD_NEVER_INDEXED,
+  KNOWLEDGE_SOURCE_DOCUMENT_BY_NOT_PARENT_LINK,
 } from './validate-knowledge-source.js';
 export type { KnowledgeSourceFinding, KnowledgeSourceSeverity } from './validate-knowledge-source.js';
 
