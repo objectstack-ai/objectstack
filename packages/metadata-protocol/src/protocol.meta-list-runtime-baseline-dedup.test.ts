@@ -59,6 +59,9 @@
  * altered an identity it promised not to. Measured in the PR body.
  */
 import { describe, expect, it } from 'vitest';
+// Clocked windows measure behaviour, never loading: the list reaches `@objectstack/lint`
+// through a dynamic import, so its first load is paid here, during collection.
+import '@objectstack/lint';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 import { assertEngineFindOnePredicate, type EngineFindOneQueryInput } from '@objectstack/metadata-core';
 
