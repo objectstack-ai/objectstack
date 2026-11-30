@@ -297,11 +297,12 @@ whose details hold a related table, draws the details across the page. Narrower 
 the drawer and a phone draw one column: the tab row, **Details** first, and the open tab
 under it.
 
-An object that declares `pinOverview: false` keeps its wide full page from pinning: the page
-draws the tab row with **Details** first and open by default, and lays the fields out in up to
-three columns, as a page whose details are its only tab does. Leaving the key out, or writing
-`true`, keeps the layout above. The key changes nothing where the page would not pin anyway
-(the drawer, a phone, a narrow page), and an object extension cannot write it.
+An object that declares `pinOverview: false` keeps its desktop full page from pinning at any
+width: the page draws the tab row with **Details** first and open by default, and lays the
+fields out by the page's width in up to three columns, as a page whose details are its only tab
+does, also when the details hold a related table. Leaving the key out, or writing `true`, keeps
+the layout above. The drawer and a phone draw the same either way, and an object extension
+cannot write the key.
 
 ```ts
 import { ObjectSchema, Field } from '@objectstack/spec/data';

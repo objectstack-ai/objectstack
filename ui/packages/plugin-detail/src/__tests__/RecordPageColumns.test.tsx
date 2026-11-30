@@ -652,23 +652,24 @@ describe('RecordPageColumns — the field area is one list (objectstack#36147)',
 });
 
 /**
- * ADR-0085 (Note of 2026-11-27) — the object's `pinOverview`. `false` keeps a
- * wide full page from pinning: the details are its first tab, open by
- * default, laid out by width. Absent or `true`, the pin is derived. Where the
- * page would not pin anyway (a drawer, a narrow page), the key changes nothing.
+ * ADR-0085 (Note of 2026-11-27) — the object's `pinOverview`. `false` on a
+ * full page: never pinned, the details its first tab, open by default, laid
+ * out by width (cap 3) — on a wide page, a narrow one, and one whose details
+ * hold a related table alike. Absent or `true`, the pin is derived. Without
+ * `fullPage` (the side preview) the key changes nothing.
  */
 describe('RecordPageColumns — pinOverview, the object\'s layout switch', () => {
   beforeEach(() => RelatedCountStore._reset());
   const find = vi.fn(async () => ({ data: [], total: 0 }));
   let draws = 0;
-  const drawPage = (extra: Record<string, unknown> = {}) =>
+  const drawPage = (extra: Record<string, unknown> = {}, pageColumns = columns) =>
     render(
       <RecordContextProvider
         objectName="lead"
         recordId={`lead-pin-${++draws}`}
         dataSource={{ find, getObjectSchema: vi.fn(async () => ({ fields: {} })) } as any}
       >
-        <RecordPageColumns tier="wide" columns={columns} onEnlargeRelated={vi.fn()} {...extra} />
+        <RecordPageColumns tier="wide" columns={pageColumns} onEnlargeRelated={vi.fn()} {...extra} />
       </RecordContextProvider>,
     );
   const capOf = (container: HTMLElement) =>
@@ -716,16 +717,53 @@ describe('RecordPageColumns — pinOverview, the object\'s layout switch', () =>
     expect(container.querySelectorAll('[data-node="record:details"]')).toHaveLength(1);
   });
 
-  it('false changes nothing where the page would not pin: the side preview and a narrow page', () => {
-    for (const [width, fullPage] of [[1600, false], [600, true]] as const) {
-      harness.width = width;
-      const without = drawPage({ fullPage });
-      const before = shape(without.container);
-      without.unmount();
-      const declared = drawPage({ fullPage, pinOverview: false });
-      expect(shape(declared.container)).toEqual(before);
-      expect(before).toMatchObject({ pinned: false, selected: 'overview', cap: '1' });
-      declared.unmount();
-    }
+  it('false changes nothing on the side preview (no fullPage)', () => {
+    harness.width = 1600;
+    const without = drawPage({});
+    const before = shape(without.container);
+    without.unmount();
+    const declared = drawPage({ pinOverview: false });
+    expect(shape(declared.container)).toEqual(before);
+    expect(before).toMatchObject({ pinned: false, selected: 'overview', cap: '1' });
+  });
+
+  it('false lays the fields out by width on every full page: a narrow one, and one whose details hold a related table', () => {
+    // A narrow full page never pins either way; `false` still gives the
+    // details their own width's columns.
+    harness.width = 600;
+    const narrow = drawPage({ fullPage: true });
+    expect(shape(narrow.container)).toMatchObject({ pinned: false, selected: 'overview', cap: '1' });
+    narrow.unmount();
+    const narrowDeclared = drawPage({ fullPage: true, pinOverview: false });
+    expect(shape(narrowDeclared.container)).toMatchObject({ pinned: false, selected: 'overview', cap: '3' });
+    narrowDeclared.unmount();
+
+    // A wide full page whose details hold a body table does not pin
+    // (objectstack#35889) and draws one column; `false` draws them by width.
+    harness.width = 1600;
+    const withTable = buildDefaultPageColumns(buildDefaultPageSchema(
+      { name: 'quote', fields: { name: { name: 'name', type: 'text' } } },
+      {
+        related: [
+          { objectName: 'quote_line', relationshipField: 'quote_id', title: 'Lines', isPrimary: true },
+          { objectName: 'task', relationshipField: 'quote_id', title: 'Tasks' },
+        ],
+      },
+    ))!;
+    const tableCaps = (container: HTMLElement) =>
+      Array.from(container.querySelectorAll('[data-record-column="details"] [data-node]'))
+        .map((n) => `${n.getAttribute('data-node')}:${n.getAttribute('data-cap')}`);
+    const derived = drawPage({ fullPage: true }, withTable);
+    expect(shape(derived.container)).toMatchObject({ pinned: false, selected: 'overview', cap: '1' });
+    expect(tableCaps(derived.container)).toEqual(['record:details:1', 'record:related_list:1']);
+    derived.unmount();
+    const declared = drawPage({ fullPage: true, pinOverview: false }, withTable);
+    expect(shape(declared.container)).toMatchObject({
+      pinned: false,
+      tabs: ['overview', 'task.quote_id', 'timeline'],
+      selected: 'overview',
+      cap: '3',
+    });
+    expect(tableCaps(declared.container)).toEqual(['record:details:3', 'record:related_list:3']);
   });
 });

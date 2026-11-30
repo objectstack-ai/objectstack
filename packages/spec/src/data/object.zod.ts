@@ -4937,17 +4937,19 @@ const ObjectSchemaBase = strictObject(
    * Absent or `true`: the pin is derived, exactly as before this key existed
    * (`recordPagePinsDetails` in `@object-ui/plugin-detail`): a full page
    * wide enough for both columns, with another tab to put beside the
-   * overview and no related table placed among the fields, pins. `false`: that page never
-   * pins; the overview is its first tab, open by default, and its fields lay
-   * out in up to three columns, as on a page whose overview is its only tab.
+   * overview and no related table placed among the fields, pins. `false`: the
+   * desktop full page never pins, at any width; the overview is its first
+   * tab, open by default, and its fields lay out by the page's width in up to
+   * three columns, as on a page whose overview is its only tab — a page whose
+   * overview holds a related table, and a narrow window, included.
    *
    * Read by the desktop full standard (synthesized) record page alone. The
-   * side preview and a phone never pin, so they draw the same with or
-   * without it; print pages and authored `kind: 'full' | 'html' | 'react'`
-   * pages do not read it. Not an object-extension key: on an installed
+   * side preview and a phone draw the same with or without it (they never
+   * pin, and keep their one-column field list); print pages and authored
+   * `kind: 'full' | 'html' | 'react'` pages do not read it. Not an object-extension key: on an installed
    * object it is the base package's to write.
    */
-  pinOverview: z.boolean().optional().describe('Whether the desktop full standard record page pins the overview (the record\'s own fields) to a left column beside its other tabs. Absent or true: derived as before (a full page wide enough for both columns, with another tab and no related table among the fields, pins). false: that page never pins; the overview is its first tab, open by default, and its fields lay out in up to three columns. Read by the desktop full standard record page alone: the side preview and a phone never pin, and print pages and authored kind: full | html | react pages do not read it. Not accepted on an object extension.'),
+  pinOverview: z.boolean().optional().describe('Whether the desktop full standard record page pins the overview (the record\'s own fields) to a left column beside its other tabs. Absent or true: derived as before (a full page wide enough for both columns, with another tab and no related table among the fields, pins). false: the desktop full page never pins, at any width; the overview is its first tab, open by default, and its fields lay out by width in up to three columns, also when the overview holds a related table. Read by the desktop full standard record page alone: the side preview and a phone draw the same either way, and print pages and authored kind: full | html | react pages do not read it. Not accepted on an object extension.'),
   /**
    * [ADR-0085] Semantic role: the field that represents the record's LINEAR
    * lifecycle (an ordered pipeline / stage progression). A string names the

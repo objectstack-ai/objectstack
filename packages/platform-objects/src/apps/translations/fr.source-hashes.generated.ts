@@ -159,7 +159,7 @@ export const frGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "metadataForms.object.fields.fields.type.label": "901bb552898b2cab",
   "metadataForms.object.fields.fields.unique.label": "1d37471d3205fbc8",
   "metadataForms.object.fields.lifecycle.archive.label": "dc721777496e2512",
-  "metadataForms.object.fields.pinOverview.helpText": "3d71012bb1870355",
+  "metadataForms.object.fields.pinOverview.helpText": "768f0157c04d4ee2",
   "metadataForms.object.fields.pinOverview.label": "901b14e51cd49243",
   "metadataForms.object.fields.userActions.import.label": "05c80d3a61ec3290",
   "metadataForms.object.fields.validations.label": "06fc6dd288348779",

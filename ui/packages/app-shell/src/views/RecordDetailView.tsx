@@ -6589,8 +6589,10 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
                     // keeps them as its first tab.
                     fullPage={!embedded}
                     // ADR-0085 (Note of 2026-11-27) — the object's one
-                    // declared layout switch: `false` keeps that page unpinned.
-                    pinOverview={(objectDef as { pinOverview?: boolean } | undefined)?.pinOverview}
+                    // declared layout switch, read by the desktop full page
+                    // alone: `false` keeps it unpinned, its fields laid out by
+                    // width. A phone keeps its one-column field list.
+                    pinOverview={phonePage ? undefined : objectDef?.pinOverview}
                     detailsWidth={detailsWidth}
                     onDetailsWidthChange={setDetailsWidth}
                     onShownTabChange={setShownRecordTab}
