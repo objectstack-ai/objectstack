@@ -12,11 +12,17 @@
  * - "On" is the served `sharing` opening the form to anonymous intake
  *   (`anonymousFormIntakeSlug`), the rule both anonymous doors apply. A form
  *   with no public address shows none and is neither on nor off.
+ *
+ * This module is imported at boot (`services/builtinComponents.tsx` registers
+ * the `form` list with these columns), so it holds no static import of the
+ * designer's `t()` (`metadata-admin/i18n.ts`): that would put the Studio
+ * string table on every page's first load. The "On" cell's words load with
+ * `import()` on first render; by then the Studio list has loaded the same
+ * module, so the import resolves at once.
  */
 
 import * as React from 'react';
 import { anonymousFormIntakeSlug, publicFormSlug } from '@objectstack/spec/ui';
-import { t, useMetadataLocale } from '../../metadata-admin/i18n.js';
 import type { MetadataResourceConfig } from '../../metadata-admin/registry.js';
 
 type Row = Record<string, unknown>;
@@ -36,13 +42,24 @@ export function formListState(item: Row): 'on' | 'off' | null {
   return anonymousFormIntakeSlug(item.sharing) !== null ? 'on' : 'off';
 }
 
+/** The cell's words, in the designer's locale; loaded on first render, not at boot. */
+const FormStateWord = React.lazy(() =>
+  import('../../metadata-admin/i18n.js').then(({ t, useMetadataLocale }) => ({
+    default: function FormStateWord({ state }: { state: 'on' | 'off' }): React.ReactElement {
+      const locale = useMetadataLocale();
+      return <>{t(state === 'on' ? 'engine.studio.publicForms.stateOn' : 'engine.studio.publicForms.stateOff', locale)}</>;
+    },
+  })),
+);
+
 function FormStateCell({ item }: { item: Row }): React.ReactElement {
-  const locale = useMetadataLocale();
   const state = formListState(item);
   if (state === null) return <span className="text-muted-foreground">—</span>;
   return (
     <span data-testid={`form-list-state-${String(item.name)}`} data-on={state === 'on' ? 'true' : 'false'}>
-      {t(state === 'on' ? 'engine.studio.publicForms.stateOn' : 'engine.studio.publicForms.stateOff', locale)}
+      <React.Suspense fallback={null}>
+        <FormStateWord state={state} />
+      </React.Suspense>
     </span>
   );
 }
