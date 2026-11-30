@@ -222,16 +222,16 @@ describe('PARITY: a lowered body draws no capability finding from the publish ru
  * its own names, and the build rebinds them (`var hookCtx = ctx;`,
  * `var { log } = ctx;`). Every spelling of every call of the census through
  * each rebound shape infers its token. Where the publish rule reads the
- * rebound receiver (a destructure off `ctx`, which the prologue spells), the
- * ungranted body draws the gate's finding and the lowered one draws none; the
- * rule does not read a renamed root (`hookCtx.log`), so there the lowered body
- * draws none and the over-inference is the build's own margin. The hook face
- * alone: the action face runs `(input, ctx)` and is not rebound.
+ * rebound receiver (a destructure off `ctx`, which the prologue spells, and
+ * [#38733] a renamed root, which the prologue `var hookCtx = ctx;` binds once
+ * to `ctx`), the ungranted body draws the gate's finding and the lowered one
+ * draws none. The hook face alone: the action face runs `(input, ctx)` and is
+ * not rebound.
  */
 const REBOUND: Array<{ shape: string; spell: (member: string) => { param: string; receiver: string }; ruleReads: boolean }> = [
-  { shape: 'a renamed context parameter', spell: (m) => ({ param: 'hookCtx', receiver: `hookCtx.${m}` }), ruleReads: false },
-  { shape: 'a renamed context parameter, ?.', spell: (m) => ({ param: 'hookCtx', receiver: `hookCtx?.${m}` }), ruleReads: false },
-  { shape: 'a renamed context parameter, whitespace', spell: (m) => ({ param: 'hookCtx', receiver: `hookCtx . ${m}` }), ruleReads: false },
+  { shape: 'a renamed context parameter', spell: (m) => ({ param: 'hookCtx', receiver: `hookCtx.${m}` }), ruleReads: true },
+  { shape: 'a renamed context parameter, ?.', spell: (m) => ({ param: 'hookCtx', receiver: `hookCtx?.${m}` }), ruleReads: true },
+  { shape: 'a renamed context parameter, whitespace', spell: (m) => ({ param: 'hookCtx', receiver: `hookCtx . ${m}` }), ruleReads: true },
   { shape: 'a destructured parameter', spell: (m) => ({ param: `{ ${m} }`, receiver: m }), ruleReads: true },
   { shape: 'a renamed destructured parameter', spell: (m) => ({ param: `{ ${m}: p_${m} }`, receiver: `p_${m}` }), ruleReads: true },
 ];
