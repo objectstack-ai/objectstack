@@ -5112,6 +5112,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/rest/src/change-owner-vary-38567.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/rest/src/email-send-display-name.test.ts",
       "verb": "update",
       "pinned": 1

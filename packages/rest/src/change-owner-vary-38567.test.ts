@@ -13,6 +13,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { LOCALIZED_ANSWER_VARY } from '@objectstack/types';
 import { recordNotFoundError } from '@objectstack/core';
 import { OWNER_FIELD_DEF } from '@objectstack/spec/data';
+import { assertEngineUpdateDispatch } from '@objectstack/metadata-core';
 // The first load of the engine is paid at collection, not inside a test's clock.
 import '@objectstack/objectql';
 import { RestServer } from './rest-server';
@@ -30,11 +31,15 @@ function engineOf(refusal?: () => unknown) {
     registry: { isObjectPackageDisabled: () => false },
     getConfigs: () => SCHEMAS,
     count: async (o: string) => tableOf(o).length,
-    find: async (o: string, q: any) => tableOf(o).filter((r: any) => Object.entries(q.where ?? {}).every(([k, v]) => {
-      if (k.startsWith('$')) throw new Error(`fake engine: the ${k} combinator is not implemented`);
-      return r[k] === v;
-    })),
-    update: vi.fn(async (o: string, _data: any, opts: any) => {
+    find: async (o: string, q: any) => {
+      const matched = tableOf(o).filter((r: any) => Object.entries(q.where ?? {}).every(([k, v]) => {
+        if (k.startsWith('$')) throw new Error(`fake engine: the ${k} combinator is not implemented`);
+        return r[k] === v;
+      }));
+      return typeof q?.limit === 'number' ? matched.slice(0, q.limit) : matched;
+    },
+    update: vi.fn(async (o: string, data: any, opts: any) => {
+      assertEngineUpdateDispatch(data, opts);
       if (refusal) throw refusal();
       throw recordNotFoundError(o, String(opts.where.id), opts.context);
     }),
