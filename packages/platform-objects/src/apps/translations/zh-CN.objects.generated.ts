@@ -3367,7 +3367,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       label: {
         label: "标签",
-        help: "在 Studio 中显示的人类可读名称"
+        help: "在应用搭建中显示的人类可读名称"
       },
       category: {
         label: "分类",
@@ -3420,7 +3420,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       managed_by: {
         label: "管理方",
-        help: "记录来源：platform = 框架内置 / package = 应用或包声明（启动时根据声明的 email_template 元数据写入）/ admin = 在 Studio 中创建。",
+        help: "记录来源：platform = 框架内置 / package = 应用或包声明（启动时根据声明的 email_template 元数据写入）/ admin = 在应用搭建中创建。",
         options: {
           platform: "平台",
           package: "包",

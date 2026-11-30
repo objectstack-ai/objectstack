@@ -19,6 +19,7 @@ import { lazy, Suspense } from 'react';
 import { registerAppComponent } from './componentRegistry.js';
 import { lazyPage, LazyPageFallback as MetadataAdminFallback } from './lazyPage.js';
 import { registerMetadataResource } from '../views/metadata-admin/registry.js';
+import { FORM_LIST_COLUMNS } from '../views/studio-design/publicForm/formListColumns.js';
 import { CONNECTOR_CREDENTIALS_REF } from '../views/setup/connectorCredentials.js';
 import { CONNECTOR_CONNECTIONS_REF } from '../views/setup/connectorConnections.js';
 import { PERMISSION_SET_ASSIGNMENT_REF, POSITION_HOLDERS_REF } from '../views/setup/peopleAssignments.js';
@@ -451,6 +452,26 @@ registerMetadataResource({
   // Hide the bare aggregated container the framework keeps for runtime
   // dual-read — its views are already listed as expanded ViewItems.
   listFilter: (item) => !isAggregatedViewContainer(item),
+});
+
+// objectstack#37087 (ADR-0159 D9) — the `form` type: its list's columns and
+// its own editor, Studio's form designer (`studio-design/publicForm/`), on
+// the item and on `…/form/new`. The editor loads the first time a form opens.
+// Studio's menu lists `form` under UI (`studioMenuPlacement.ts`).
+const FormItemEditPage = lazyPage('form', () =>
+  import('../views/studio-design/publicForm/PublicFormsDesigner.js').then((m) => m.FormItemEditPage),
+);
+const FormItemCreatePage = lazyPage('form', () =>
+  import('../views/studio-design/publicForm/PublicFormsDesigner.js').then((m) => m.FormItemCreatePage),
+);
+registerMetadataResource({
+  type: 'form',
+  domain: 'ui',
+  searchableFields: ['name', 'label', 'title', 'object'],
+  // `/meta/types` serves no list layout for `form`: these are the console's own.
+  listColumns: FORM_LIST_COLUMNS,
+  EditPage: FormItemEditPage,
+  CreatePage: FormItemCreatePage,
 });
 
 registerMetadataResource({

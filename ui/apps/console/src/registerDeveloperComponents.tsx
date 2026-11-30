@@ -5,13 +5,20 @@
  *
  * Binds the `developer:*` registry keys to the lazy-loaded console pages
  * that already host these tools. The framework's Studio app names the first
- * three from its Developer navigation group.
+ * two from its Developer navigation group.
  *
  * URL shape resolved by `ComponentNavView`:
  *   developer:api-console  → /apps/<app>/component/developer/api-console
  *   developer:flow-runs    → /apps/<app>/component/developer/flow-runs
  *   developer:public-forms → /apps/<app>/component/developer/public-forms
  *   developer:integrations → /apps/<app>/component/developer/integrations
+ *
+ * `developer:public-forms` (objectstack#37087) is no page any more. The
+ * Public Forms page it opened is retired: a public form is a `form` item
+ * designed in Studio's form editor and switched on or off in Setup → Public
+ * forms (ADR-0159 D9). No navigation names the key; it stays registered
+ * so that a bookmark of its address lands on Studio's list of forms, as the
+ * standalone `developer/public-forms` route in `AppContent.tsx` does.
  *
  * `developer:integrations` (objectui#10520): the Integrations & APIs page
  * was linked from exactly one place, a card on the console's Developer Hub
@@ -30,16 +37,14 @@
  */
 
 import { lazy, Suspense } from 'react';
-import { registerAppComponent } from '@object-ui/app-shell';
+import { Navigate } from 'react-router-dom';
+import { SETUP_PACKAGES_PATH, registerAppComponent, setupMetadataStudioPath } from '@object-ui/app-shell';
 
 const ApiConsolePage = lazy(() =>
   import('./pages/developer/ApiConsolePage').then((m) => ({ default: m.ApiConsolePage })),
 );
 const FlowRunsPage = lazy(() =>
   import('./pages/developer/FlowRunsPage').then((m) => ({ default: m.FlowRunsPage })),
-);
-const PublicFormsPage = lazy(() =>
-  import('./pages/developer/PublicFormsPage').then((m) => ({ default: m.PublicFormsPage })),
 );
 const IntegrationsPage = lazy(() =>
   import('./pages/developer/IntegrationsPage').then((m) => ({ default: m.IntegrationsPage })),
@@ -71,15 +76,15 @@ registerAppComponent({
   ),
 });
 
+// objectstack#37087 — the retired Public Forms page. A bookmark of its address
+// lands on Studio's list of forms across every package, where each row opens
+// the form in its own package. The retired page read no query, so none is
+// carried. The standalone route in `AppContent.tsx` lands on the same list.
 registerAppComponent({
   ref: 'developer:public-forms',
   label: 'Public Forms',
   source: '@object-ui/console',
-  component: (props: any) => (
-    <Suspense fallback={<DeveloperFallback label="public forms" />}>
-      <PublicFormsPage {...props} />
-    </Suspense>
-  ),
+  component: () => <Navigate to={setupMetadataStudioPath('form', '') ?? SETUP_PACKAGES_PATH} replace />,
 });
 
 registerAppComponent({

@@ -432,7 +432,9 @@ export interface McpDataBridge {
   /**
    * [#35442] `search_package_docs`: the installed apps' manual pages (their
    * `doc` items) whose title, a heading or text contains one of
-   * `input.terms`, ranked and capped at `opts.maxResults`. Runs AS the
+   * `input.terms`, ranked and capped at `opts.maxResults`; [#38445] with no
+   * hit, the pages the caller may read as `contents`, capped at
+   * `opts.maxContents`. Runs AS the
    * principal: the host reads the docs through the ADR-0046 §6.7 docs-audience
    * gate, so a page the caller may not read is never searched. On an OAuth
    * grant the audience is the delegating person's own permission sets.
@@ -442,7 +444,10 @@ export interface McpDataBridge {
    * doc tool registers. The pair registers only when both are present
    * (`registerPackageDocTools`).
    */
-  searchPackageDocs?(input: SearchPackageDocsInput, opts: { maxResults: number }): Promise<SearchPackageDocsOutput>;
+  searchPackageDocs?(
+    input: SearchPackageDocsInput,
+    opts: { maxResults: number; maxContents: number },
+  ): Promise<SearchPackageDocsOutput>;
   /**
    * [#35442] `read_package_doc`: one manual page by name, as this caller may
    * read it, or a coded refusal (a page the caller may not read answers as
@@ -493,6 +498,50 @@ export interface McpDataBridge {
    * `packages/mcp` holds no second copy. OPTIONAL — see {@link getRecordContext}.
    */
   recordContextToolDefinitions?(): ReadonlyArray<Pick<AIToolDefinition, 'name' | 'description'>>;
+  /**
+   * [#38363] `get_current_user`: who is signed in on this connection, as the
+   * caller may read it about themselves ({@link McpCurrentUser}). Every read
+   * behind it runs AS the principal, under the same permissions, row-level
+   * security and field masking every other member runs under: a record the
+   * caller may not read is left out, never named. It answers nothing about
+   * any other user and writes nothing.
+   *
+   * OPTIONAL: a bridge that cannot resolve its principal's identity (the
+   * stdio API-key host) omits it, and the tool does not register.
+   */
+  currentUser?(): Promise<McpCurrentUser>;
+}
+
+/**
+ * [#38363] One business unit in {@link McpCurrentUser.businessUnits}: the
+ * fields of its `sys_business_unit` row the caller read.
+ */
+export interface McpBusinessUnitFact {
+  id: string;
+  name?: string;
+  /** The unit's `kind` (company, division, department, …), where it carries one. */
+  kind?: string;
+}
+
+/**
+ * [#38363] What `get_current_user` answers: the caller's own facts, each read
+ * with the caller's own permissions. A key is absent when its fact is not
+ * recorded or not readable; `businessUnitNote` says which, so an absent unit
+ * never reads as "no unit".
+ */
+export interface McpCurrentUser {
+  /** The signed-in user: their id, and their display name where readable. Absent for a connection with no user. */
+  user?: { id: string; name?: string };
+  /** The active organization: its id, and its name where readable. Absent when the session has none. */
+  organization?: { id: string; name?: string };
+  /**
+   * The primary business unit first, then each parent unit up to the top of
+   * the tree, as far as the caller may read them. Absent when no unit is
+   * readable or recorded.
+   */
+  businessUnits?: McpBusinessUnitFact[];
+  /** Why the business units end where they do, when they are not the whole chain up to the top. */
+  businessUnitNote?: string;
 }
 
 /** [#35442] Where a manual page lives: its name, app, title, manual and the console address to cite. */
@@ -535,6 +584,15 @@ export interface SearchPackageDocsOutput {
   results: McpPackageDocHit[];
   /** More pages matched than `results` carries. */
   truncated: boolean;
+  /**
+   * [#38445] Only when `results` is empty: the manual pages this caller may
+   * read (within `package` when it was sent), in the order the manuals list
+   * them, at most {@link PACKAGE_DOC_CONTENTS_MAX_ENTRIES}, so the model can
+   * pick one by its title. Absent when there are hits.
+   */
+  contents?: McpPackageDocAddress[];
+  /** [#38445] Beside `contents`: more readable pages exist than it lists. Absent when there are hits. */
+  contentsTruncated?: boolean;
 }
 
 /** [#35442] `read_package_doc` input. */
@@ -3368,6 +3426,9 @@ export function wireBridgeTools(
   // [ADR-0149 D2] `search_knowledge`, only where the bridge carries both
   // knowledge members and the grant admits `data:read`.
   registered.push(...registerKnowledgeTools(server, bridge, options));
+  // [#38363] `get_current_user`, only where the bridge resolves its caller
+  // and the grant admits `data:read`.
+  registered.push(...registerCurrentUserTool(server, bridge, options));
   return registered;
 }
 
@@ -3517,6 +3578,13 @@ export const READ_PACKAGE_DOC_TOOL_NAME = 'read_package_doc';
 export const PACKAGE_DOC_SEARCH_MAX_RESULTS = 10;
 
 /**
+ * [#38445] The most pages the `contents` of a `search_package_docs` answer
+ * with no hit lists; its description states it, and `contentsTruncated` says
+ * when more exist.
+ */
+export const PACKAGE_DOC_CONTENTS_MAX_ENTRIES = 50;
+
+/**
  * [#35442] The most characters of a page `read_package_doc` returns. A longer
  * page answers its first part and says it was cut, rather than an answer no
  * client can hold.
@@ -3563,6 +3631,11 @@ export function packageDocToolsServed(
  * - **An answer carries the page's console address** where the page has one
  *   (a page with no package has none), so the client can cite a source the
  *   user can open.
+ * - [#38445] **An answer with no hit carries `contents`**: the pages the
+ *   caller may read, as addresses, capped at
+ *   {@link PACKAGE_DOC_CONTENTS_MAX_ENTRIES}, so a paraphrase of a word the
+ *   manual uses can still reach its page by title. The member builds it from
+ *   the same gated read, so it adds no second gate either.
  */
 export function registerPackageDocTools(
   server: McpServer,
@@ -3584,7 +3657,12 @@ export function registerPackageDocTools(
         + `then heading, then text), then by title; at most ${PACKAGE_DOC_SEARCH_MAX_RESULTS}, each with an excerpt `
         + 'and, where the page has one, the url to cite. Only pages this connection may read are searched; on an '
         + 'OAuth connection, those the person\'s own permission sets open, never more. '
-        + `Read a page with ${READ_PACKAGE_DOC_TOOL_NAME}.`,
+        + `Read a page with ${READ_PACKAGE_DOC_TOOL_NAME}. When no page matches, the answer also carries contents: `
+        + 'the pages this connection may read (only that app\'s when package is sent), each with its name and title '
+        + `and, where the page has them, its manual and url, in the order the manuals list them, at most ${PACKAGE_DOC_CONTENTS_MAX_ENTRIES}; `
+        + 'contentsTruncated: true means more pages exist, so search again with package to narrow. Pick the page '
+        + `whose title fits the question and read it with ${READ_PACKAGE_DOC_TOOL_NAME}; when no title fits, the `
+        + 'manuals do not cover it.',
       inputSchema: strictToolInput(
         {
           surface: `this ${SEARCH_PACKAGE_DOCS_TOOL_NAME} call`,
@@ -3602,7 +3680,7 @@ export function registerPackageDocTools(
       try {
         return textResult(await search(
           { terms, ...(pkg !== undefined ? { package: pkg } : {}) },
-          { maxResults: PACKAGE_DOC_SEARCH_MAX_RESULTS },
+          { maxResults: PACKAGE_DOC_SEARCH_MAX_RESULTS, maxContents: PACKAGE_DOC_CONTENTS_MAX_ENTRIES },
         ));
       } catch (err) {
         return errorResultWithCode(err);
@@ -3750,6 +3828,67 @@ export function registerKnowledgeTools(
     },
   );
   return [SEARCH_KNOWLEDGE_TOOL_NAME];
+}
+
+/** [#38363] The tool that says who is signed in on this connection. */
+export const GET_CURRENT_USER_TOOL_NAME = 'get_current_user';
+
+/**
+ * [#38363] Whether this bridge and grant register `get_current_user`: the
+ * bridge resolves its caller ({@link McpDataBridge.currentUser}) and the grant
+ * is the read family's (an undefined grant keeps it, a scope list without
+ * `data:read` does not). The one gate: {@link registerCurrentUserTool}
+ * registers from it, and `handleHttpRequest` reads it to decide whether the
+ * `initialize` instructions point to the tool.
+ */
+export function currentUserToolServed(
+  bridge: Partial<McpDataBridge> | undefined,
+  options: RegisterObjectToolsOptions = {},
+): boolean {
+  if (!bridge || typeof bridge.currentUser !== 'function') return false;
+  const scopes = options.grantedScopes;
+  return !scopes || scopes.includes(MCP_OAUTH_SCOPE_DATA_READ);
+}
+
+/**
+ * [#38363] Register `get_current_user` over {@link McpDataBridge.currentUser}.
+ *
+ * - **The caller's own facts, nothing else.** The member reads the caller's
+ *   user row, active organization and primary business unit with its parents
+ *   AS the caller; a unit the caller may not read is left out and the chain
+ *   ends below it. It takes no argument, so it can answer about no one else.
+ * - **A tool, not an `initialize` paragraph.** It is served on every host
+ *   whose bridge resolves the caller, including the ones whose host or
+ *   operator writes the whole `initialize` text; it costs one row of
+ *   `tools/list`, and no read runs until it is called.
+ */
+export function registerCurrentUserTool(
+  server: McpServer,
+  bridge: Partial<McpDataBridge>,
+  options: RegisterObjectToolsOptions = {},
+): string[] {
+  if (!currentUserToolServed(bridge, options)) return [];
+  const resolve = bridge.currentUser!.bind(bridge);
+  server.registerTool(
+    GET_CURRENT_USER_TOOL_NAME,
+    {
+      description:
+        'Who is signed in here: your user id and name, active organization, and primary business unit then each '
+        + 'parent up to the top (businessUnits). Read with your own permissions: a unit you may not read is left '
+        + 'out, and businessUnitNote says why the chain stops. Call it instead of asking the user who they are or '
+        + 'which company or unit they are in.',
+      inputSchema: strictToolInput({ surface: `this ${GET_CURRENT_USER_TOOL_NAME} call` }, {}),
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    },
+    async () => {
+      try {
+        return textResult(await resolve());
+      } catch (err) {
+        return errorResultWithCode(err);
+      }
+    },
+  );
+  return [GET_CURRENT_USER_TOOL_NAME];
 }
 
 /**

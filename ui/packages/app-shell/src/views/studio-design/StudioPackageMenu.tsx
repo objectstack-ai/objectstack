@@ -14,15 +14,15 @@
  *      a dialog. The server refuses to duplicate a read-only package
  *      (`DUPLICATE_SOURCE_NOT_A_BASE`) and the development face does not offer
  *      it there, so it is greyed there too.
- *   3. Adopt loose items — the development face's confirmation, then its
- *      adoption; greyed on a read-only package.
- *   4. Manage in Setup… — Setup → Packages on this package's row, where it is
+ *   3. Manage in Setup… — Setup → Packages on this package's row, where it is
  *      enabled, disabled or deleted.
  *
  * Export and Revert to last publish were rows here until objectstack#37958:
  * Export is now a button of the overview's header and the revert stands on its
  * Publish history tab (`StudioPackageOverviewPage`), where both act on the
- * package's customizations when it has them.
+ * package's customizations when it has them. Adopt loose items retired with
+ * its door (objectstack#38150): loose items move by an explicit selection now
+ * (`POST /packages/:id/move-in`).
  *
  * Every request, dialog and form is the development face's own, imported from
  * `metadata-admin/packageActions.tsx`; ⛔ never a second copy. What differs is
@@ -33,7 +33,7 @@
  * B), reached by Manage in Setup….
  *
  * The host draws the menu only where there is a current package (never on
- * `~org` or `~all`) and only for a `manage_metadata` holder
+ * `~all`) and only for a `manage_metadata` holder
  * (`useCanAuthorMetadata`). Writability the host has not learned yet (still
  * reading, or the read failed) greys nothing: the server's write gate stays the
  * authority, the same courtesy posture as the rest of Studio.
@@ -41,7 +41,7 @@
 
 import * as React from 'react';
 import { toast } from 'sonner';
-import { Copy, Inbox, MoreHorizontal, Pencil, Settings } from 'lucide-react';
+import { Copy, MoreHorizontal, Pencil, Settings } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -56,21 +56,18 @@ import {
 } from '@object-ui/components';
 import { t, tFormat } from '../metadata-admin/i18n.js';
 import {
-  AdoptLooseItemsDialog,
   DuplicatePackageForm,
   EditPackageDialog,
-  adoptLooseItems,
-  adoptedText,
 } from '../metadata-admin/packageActions.js';
 import type { PackageManifestRow } from '../metadata-admin/PackagesPage.js';
 import { setupPackagePath } from '../metadata-admin/packageSource.js';
 import { duplicatePackage, fetchListedPackageManifests } from './packages-io.js';
 
 /** The menu's items, in their order; each `data-testid` is `studio-package-menu-<item>`. */
-export const STUDIO_PACKAGE_MENU_ITEMS = ['edit', 'duplicate', 'adopt', 'manage'] as const;
+export const STUDIO_PACKAGE_MENU_ITEMS = ['edit', 'duplicate', 'manage'] as const;
 export type StudioPackageMenuItem = (typeof STUDIO_PACKAGE_MENU_ITEMS)[number];
 
-type Busy = 'edit' | 'duplicate' | 'adopt' | null;
+type Busy = 'edit' | 'duplicate' | null;
 
 const failureText = (e: unknown, locale: string): string =>
   e instanceof Error && e.message ? e.message : t('engine.packages.detail.actionFailed', locale);
@@ -80,7 +77,6 @@ export function StudioPackageMenu({
   packageName,
   writable,
   locale,
-  onChanged,
   onRenamed,
   beforeNavigate,
   navigate,
@@ -92,8 +88,6 @@ export function StudioPackageMenu({
   /** The server's verdict; `null` / `undefined` while unknown greys nothing. */
   writable: boolean | null | undefined;
   locale: string;
-  /** An adoption changed what the package holds: the host re-reads it. */
-  onChanged: () => void;
   /** The package info was saved under this name. */
   onRenamed: (name: string) => void;
   /** The host's unsaved-work veto: return false to stay. */
@@ -105,22 +99,9 @@ export function StudioPackageMenu({
   const [editOpen, setEditOpen] = React.useState(false);
   const [dupOpen, setDupOpen] = React.useState(false);
   const [dupRefusal, setDupRefusal] = React.useState<string | null>(null);
-  const [adoptOpen, setAdoptOpen] = React.useState(false);
 
   const readOnly = writable === false;
   const readOnlyReason = t('engine.studio.pkg.readonlyHint', locale);
-
-  /** One action from start to answer: busy while it runs, a toast with its answer. */
-  async function run(action: Exclude<Busy, null>, fn: () => Promise<string>) {
-    setBusy(action);
-    try {
-      toast.success(await fn());
-    } catch (e) {
-      toast.error(failureText(e, locale));
-    } finally {
-      setBusy(null);
-    }
-  }
 
   // The Edit dialog reads the package's manifest as `/api/v1/packages` lists
   // it, the row the development face's sheet opens it on.
@@ -206,13 +187,6 @@ export function StudioPackageMenu({
             },
             readOnly ? readOnlyReason : null,
           )}
-          {item(
-            'adopt',
-            <Inbox className={iconClass} aria-hidden="true" />,
-            t('engine.packages.detail.adoptOrphans', locale),
-            () => setAdoptOpen(true),
-            readOnly ? readOnlyReason : null,
-          )}
           <DropdownMenuSeparator />
           {item(
             'manage',
@@ -261,21 +235,6 @@ export function StudioPackageMenu({
           )}
         </DialogContent>
       </Dialog>
-
-      <AdoptLooseItemsDialog
-        open={adoptOpen}
-        onOpenChange={setAdoptOpen}
-        displayName={packageName}
-        onConfirm={() => {
-          setAdoptOpen(false);
-          void run('adopt', async () => {
-            const count = await adoptLooseItems(packageId);
-            onChanged();
-            return adoptedText(count, locale);
-          });
-        }}
-        locale={locale}
-      />
     </>
   );
 }

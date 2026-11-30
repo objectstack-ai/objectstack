@@ -166,7 +166,6 @@ export const zhHant: TranslationData = {
         group_developer: { label: '開發者' },
         nav_api_console: { label: 'API 控制台' },
         nav_flow_runs: { label: '流程執行記錄' },
-        nav_public_forms: { label: '公開表單' },
         nav_integrations: { label: '整合與 API' },
         group_integration: { label: '整合' },
         nav_email_templates: { label: '郵件範本' },

@@ -793,26 +793,29 @@ On the declared page:
   rule already switched off has no served projection, so its clone continues
   in the pre-filled New form, which asks for the criteria.
 
-### Package-less flows (`/studio/~org/metadata/flow`)
+### Items that belong to no package (the "Loose" list)
 
-A flow that belongs to no package — a clone of a packaged flow is one, by
-ADR-0126 §7.1 — matches no package scope, so Studio gives it one scope of its
-own, segment `STUDIO_ORG_SCOPE_SEGMENT` (`~org`): its own leg of the "All
-metadata" area. The list is `/studio/~org/metadata/flow?source=runtime` and a
-flow opens full-screen in the flow designer at
-`/studio/~org/metadata/flow/<name>?source=runtime` (`studioOrgScopePath()`,
-`orgScopeFlowOf()`). It is the same `StudioDesignSurface` with no package under
-it, reached from the Studio home and the left menu. The list holds every flow
-whose served `_packageId` names no package and offers no create; each flow opens
-editable and saves package-less drafts. An empty list says how a packaged flow
-is changed instead (in its package, with New similar). Publish promotes the
-scope's drafts one by one through the single-item publish door, because the
-package batch publish cannot reach a draft bound to no package. `~` is outside
-every package-id alphabet, so the segment can never name a package. A package's
-address naming a package-less flow opens it in this scope; one naming a flow
-nowhere held says so and opens no other flow. The retired
-`/studio/~org/automations` addresses (with or without `?surface=flow:<name>`)
-redirect to the list or the flow (objectstack#36903).
+A metadata item that belongs to no package — a clone of a packaged flow is one,
+by ADR-0126 §7.1 — is in no package's list. A type's list on the "All metadata"
+area's cross-package leg holds every package's items and those of none, and its
+source filter's "Loose" value narrows it to the latter
+(`/studio/~all/metadata/<type>?source=loose`, `looseListPath()`). There a
+person who may author metadata selects loose items and moves them into a
+package (objectstack#38150). A loose row opens the item's page on the same leg
+(`/studio/~all/metadata/<type>/<name>`, `packageLessItemPath()`), where its
+draft is published or discarded; Home's Publish all publishes it too. A
+package's address naming a flow that belongs to no package opens that flow's
+page there; one naming a flow nowhere held says so and opens no other flow. The
+flow designer opens a package's flows only.
+
+Studio's package-less scope, which listed the flows among these items at
+`/studio/~org/metadata/flow`, is retired. Every `/studio/~org/...` address —
+the list, a flow, the old `/studio/~org/automations` deep links, and a
+`?package=~org` link — lands on the Loose list of flows,
+`/studio/~all/metadata/flow?source=loose`, keeping the address's search (`q`)
+and sort (`sort`) (`retiredOrgScopeTarget()`, segment
+`RETIRED_ORG_SCOPE_SEGMENT`). `~` is outside every package-id alphabet, so the
+segment can never name a package.
 
 ### Access matrix (package-scoped)
 

@@ -159,7 +159,6 @@ export const arSourceHashes: Readonly<Record<string, string>> = {
   'apps.studio.navigation.group_developer.label': '59668ec5af5afb55',
   'apps.studio.navigation.nav_api_console.label': 'd90e508f1921e8d3',
   'apps.studio.navigation.nav_flow_runs.label': '0bdee1504c505862',
-  'apps.studio.navigation.nav_public_forms.label': '4592e97959994e86',
   'apps.studio.navigation.nav_integrations.label': 'edbd97d7f401a5b8',
   'apps.studio.navigation.group_integration.label': 'a1f2ddfb5c00c83a',
   'apps.studio.navigation.nav_email_templates.label': '3463bce831c833d5',

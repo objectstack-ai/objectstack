@@ -22,6 +22,7 @@ import {
   BulkActionBar,
   SELECTION_EXPOSED_ACTIONS,
   planExposedEntries,
+  planPinnedEntries,
   singleRecordEntries,
 } from '../components/SelectionBar';
 import type { RowActionMenuPlan } from '../components/RowActionMenu';
@@ -46,6 +47,25 @@ const exposedNames = () =>
     .queryAllByRole('button')
     .map((b) => b.getAttribute('data-testid'))
     .filter((id) => id !== 'bulk-selection-clear' && id !== 'selection-actions-more');
+
+// objectstack#36496 — `actionLayout.selection.pinned` names the bar's buttons.
+describe('planPinnedEntries', () => {
+  const entries = (...names: string[]) => names.map((name) => ({ key: `k_${name}`, def: { name } }));
+
+  it('exposes the pinned entries in pin order and leaves every other one, Delete included, in menu order', () => {
+    const all = [...entries('a', 'b', 'c'), { key: 'delete' }];
+    const { exposed, rest } = planPinnedEntries(all, ['c', 'a'], 3);
+    expect(exposed.map((e) => e.key)).toEqual(['k_c', 'k_a']);
+    expect(rest.map((e) => e.key)).toEqual(['k_b', 'delete']);
+  });
+
+  it('`[]` pins none, a pin that names no entry draws nothing, and the fit trims from the end', () => {
+    const all = entries('a', 'b');
+    expect(planPinnedEntries(all, [], 3)).toEqual({ exposed: [], rest: all });
+    expect(planPinnedEntries(all, ['ghost', 'b'], 3).exposed.map((e) => e.key)).toEqual(['k_b']);
+    expect(planPinnedEntries(all, ['a', 'b'], 1).exposed.map((e) => e.key)).toEqual(['k_a']);
+  });
+});
 
 describe('planExposedEntries', () => {
   const entries = (...keys: string[]) => keys.map((key) => ({ key, destructive: key.startsWith('delete') }));

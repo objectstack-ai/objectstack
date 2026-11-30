@@ -9,6 +9,7 @@ import type {
   IQueueService,
   IRealtimeService,
   JobRunOutcome,
+  QueueBatchOutcome,
   QueueMessage,
 } from '@objectstack/spec/contracts';
 import type { KnowledgeSource } from '@objectstack/spec/ai';
@@ -22,8 +23,8 @@ import {
 import { aiTestEmbedderActionHandler } from '@objectstack/service-settings';
 import { RECORD_RESTORED_EVENT } from '@objectstack/spec/data';
 import { stripReadDecorations } from '@objectstack/spec/kernel';
-import { KnowledgeService } from './knowledge-service.js';
-import type { KnowledgeLogger } from './knowledge-service.js';
+import { KnowledgeService, heldSourcesText } from './knowledge-service.js';
+import type { KnowledgeHeldReading, KnowledgeLogger } from './knowledge-service.js';
 import {
   RECONCILE_DEFAULT_CRON,
   RECONCILE_JOB,
@@ -37,6 +38,7 @@ import { createKnowledgeReapGuard, guardedObjectsFor } from './knowledge-reap-gu
 import { KnowledgeRecordHooks, recordHookEngineOf } from './knowledge-record-hooks.js';
 import {
   KNOWLEDGE_RECORD_SYNC_QUEUE,
+  RECORD_SYNC_BATCH_SIZE,
   readRecordSyncMessage,
   recordSyncPublishOptions,
   resolveRecordSyncQueue,
@@ -113,6 +115,22 @@ type EmbedderFromSettings =
        */
       quiet: boolean;
     };
+
+/**
+ * What `KnowledgeServicePlugin.provideEmbedder` provided: whether an embedder
+ * is available now, and its boot line, said by the caller — not at all when
+ * the service is held, whose one line says it instead.
+ */
+interface EmbedderProvision {
+  /** An embedder another plugin registered, or one the saved settings built. */
+  available: boolean;
+  /** Why none is available (`available: false`), as operator text. */
+  reason?: string;
+  /** `available: false` only: nothing asked for an embedder (the line is `info`), or the saved settings build none (`warn`). */
+  quiet?: boolean;
+  /** Log the provision's own boot line. */
+  say: () => void;
+}
 
 /**
  * The `IEmbedder` registered when the settings configure none. Every use of it
@@ -425,6 +443,30 @@ export interface KnowledgeServicePluginOptions {
    */
   deploymentAdapter?: string;
   /**
+   * [ADR-0161 K8, the dated note on item 12] The runtime composed this plugin
+   * (`resolveCapabilityArgument` in `@objectstack/core`, beside
+   * {@link deploymentAdapter}), so the service is enabled by configuration:
+   * mounted is not enabled. At `kernel:bootstrapped` the boot reads, once,
+   * whether an embedder is available (another plugin registered one, or the
+   * saved `ai.embedder_*` settings build one) and whether the deployment's
+   * store is mounted (an adapter of {@link deploymentAdapter}'s id is
+   * registered). Both ⇒ the service serves, as one a host mounts always does.
+   * Either missing ⇒ every source is held, whichever store it names: loaded
+   * and listed to administrators, never built, synced, reconciled or searched;
+   * no tool definition is handed out; no lifecycle reap guard is registered
+   * and no store is called (`KnowledgeService.settleEnablement`). The state is
+   * said once, in one line: `info` when only a shipped `knowledge_source`
+   * mounted the service and nothing was saved; `warn` when `declared` (the
+   * stack lists `requires: ['knowledge']`), when the saved embedder settings
+   * do not build an embedder, or when the store is not mounted. Never a boot
+   * refusal (ADR-0078 §4). A change takes effect at the next restart.
+   *
+   * Left unset (a host that mounts the plugin itself), nothing of this
+   * applies: its adapters may embed on their own (K1), and the service serves
+   * from the start, as it always has.
+   */
+  runtimeComposed?: { declared: boolean };
+  /**
    * The reconcile (ADR-0161 K1: "a reconcile pass keeps it correct";
    * `KnowledgeService.reconcileSources`): one job on the platform's job
    * service walks every source whose store lists its documents, completely,
@@ -528,8 +570,18 @@ export class KnowledgeServicePlugin implements Plugin {
   private syncQueue: IQueueService | undefined;
   /** Whether init() bound a data engine to the service: the queued sync's worker re-reads through it. */
   private dataEngineBound = false;
+  /**
+   * Whether the lifecycle reap guard may be registered ({@link syncReapGuards}):
+   * from the start on a plugin a host mounted; on one the runtime composed,
+   * only once the boot read the service as enabled (ADR-0161 K8, the dated
+   * note on item 12, point 3: none while it is not). The lifecycle service has
+   * no unregister, so registration waits for that reading.
+   */
+  private reapGuardsAllowed: boolean;
 
-  constructor(private readonly options: KnowledgeServicePluginOptions = {}) {}
+  constructor(private readonly options: KnowledgeServicePluginOptions = {}) {
+    this.reapGuardsAllowed = options.runtimeComposed === undefined;
+  }
 
   async init(ctx: PluginContext): Promise<void> {
     let engine: IDataEngine | undefined;
@@ -580,6 +632,7 @@ export class KnowledgeServicePlugin implements Plugin {
       ...(syncState === undefined ? {} : { syncState }),
       defaultTopK: this.options.defaultTopK,
       ...(this.options.deploymentAdapter === undefined ? {} : { deploymentAdapter: this.options.deploymentAdapter }),
+      ...(this.options.runtimeComposed === undefined ? {} : { enabledByConfiguration: true }),
       // The field gate's `security` service, resolved per search so plugin
       // order is free (plugin-security registers it in its own start()).
       // Only a GENUINE absence reads as "no security service" (the contract's
@@ -702,7 +755,17 @@ export class KnowledgeServicePlugin implements Plugin {
         await service.recordSources();
         this.unsubscribes.push(service.onSourcesChanged(() => { void service.recordSources(); }));
       }
-      await this.provideEmbedder(ctx);
+      const embedder = await this.provideEmbedder(ctx);
+      // [ADR-0161 K8, the dated note on item 12] A service the runtime
+      // composed is enabled by configuration, read here once per boot: an
+      // embedder (just provided) and the deployment's store (registered in
+      // its own start()). Not enabled ⇒ held, said in one line, and nothing
+      // below runs for it.
+      if (this.options.runtimeComposed !== undefined && this.service) {
+        const held = this.settleEnablement(ctx, this.service, embedder);
+        if (held) return;
+      }
+      embedder.say();
       // [ADR-0161 K7] The first build: every source a build is due for is
       // built once, in the background — after the embedder is provided,
       // since a build embeds, and never awaited, so the boot does not wait
@@ -720,7 +783,9 @@ export class KnowledgeServicePlugin implements Plugin {
     });
     // Every store registers its adapter in its own start(), so the reading of
     // which sources name an unmounted one is taken once all have started.
+    // Held, the one line of the held state names what is missing instead.
     ctx.hook('kernel:bootstrapped', () => {
+      if (this.service?.heldReading()) return;
       this.service?.reportUnmountedAdapters();
     });
     // [ADR-0161 K1] The daily reconcile. The job service may start after this
@@ -855,6 +920,13 @@ export class KnowledgeServicePlugin implements Plugin {
    * The worker throws what a retry can change, so the queue retries it on the
    * {@link KnowledgeServicePluginOptions.recordSyncRetry} budget; on the last
    * attempt it also says, at `error`, that the message is now a dead letter.
+   *
+   * [#38413] Where the queue has `IQueueService.subscribeBatch` (the database
+   * queue), the worker subscribes with it and takes up to
+   * `RECORD_SYNC_BATCH_SIZE` messages per call
+   * (`KnowledgeService.processRecordSyncBatch`), answering one outcome per
+   * message, so a failed message is retried and dead-lettered alone. Any
+   * other durable queue keeps per-message `subscribe`.
    */
   private async startRecordSyncQueue(ctx: PluginContext, service: KnowledgeService): Promise<void> {
     const hasEngine = this.dataEngineBound;
@@ -874,32 +946,61 @@ export class KnowledgeServicePlugin implements Plugin {
       return;
     }
     const retry = resolveRecordSyncRetry(this.options.recordSyncRetry);
-    await queue.subscribe(KNOWLEDGE_RECORD_SYNC_QUEUE, async (message: QueueMessage) => {
-      try {
-        await service.processRecordSync(message.data);
-      } catch (err) {
-        if (message.attempts >= retry.maxAttempts) {
-          // [ADR-0161] One failure per dead letter, never one per attempt.
-          await service.recordSyncFailure(message.data, err, { attempt: message.attempts, maxAttempts: retry.maxAttempts });
-          const named = readRecordSyncMessage(message.data);
-          const report =
-            `KnowledgeServicePlugin: the sync of record '${named?.recordId ?? '?'}' of source '${named?.source ?? '?'}' ` +
-            `failed its last attempt (${message.attempts} of ${retry.maxAttempts}: ${err instanceof Error ? err.message : String(err)}) ` +
-            `and is now a dead letter on queue '${KNOWLEDGE_RECORD_SYNC_QUEUE}'. The record's document stays as it was ` +
-            'until the record\'s next save or the reconcile; replay the message, or rebuild the source with os knowledge rebuild.';
-          if (ctx.logger.error) ctx.logger.error(report);
-          else ctx.logger.warn?.(report);
+    // [ADR-0161] One failure per dead letter, never one per attempt.
+    const lastAttempt = async (message: QueueMessage, err: unknown): Promise<void> => {
+      if (message.attempts < retry.maxAttempts) return;
+      await service.recordSyncFailure(message.data, err, { attempt: message.attempts, maxAttempts: retry.maxAttempts });
+      const named = readRecordSyncMessage(message.data);
+      const report =
+        `KnowledgeServicePlugin: the sync of record '${named?.recordId ?? '?'}' of source '${named?.source ?? '?'}' ` +
+        `failed its last attempt (${message.attempts} of ${retry.maxAttempts}: ${err instanceof Error ? err.message : String(err)}) ` +
+        `and is now a dead letter on queue '${KNOWLEDGE_RECORD_SYNC_QUEUE}'. The record's document stays as it was ` +
+        'until the record\'s next save or the reconcile; replay the message, or rebuild the source with os knowledge rebuild.';
+      if (ctx.logger.error) ctx.logger.error(report);
+      else ctx.logger.warn?.(report);
+    };
+    // [#38413] A queue that consumes in batches hands the worker up to
+    // RECORD_SYNC_BATCH_SIZE messages per call, each settled by its own
+    // result; any other durable queue keeps per-message delivery, which is
+    // correct, only slower.
+    const batched = typeof queue.subscribeBatch === 'function';
+    if (batched) {
+      await queue.subscribeBatch!(KNOWLEDGE_RECORD_SYNC_QUEUE, async (messages: QueueMessage[]) => {
+        const results = await service.processRecordSyncBatch(
+          messages.map((message) => ({ data: message.data, publishedAt: message.timestamp })),
+        );
+        const outcomes: QueueBatchOutcome[] = [];
+        for (let i = 0; i < messages.length; i++) {
+          const result = results[i];
+          if (result?.ok) {
+            outcomes.push({ ok: true });
+            continue;
+          }
+          const error = result ? result.error : new Error('the batch answered no result for this message');
+          await lastAttempt(messages[i]!, error);
+          outcomes.push({ ok: false, error });
         }
-        throw err;
-      }
-    });
+        return outcomes;
+      }, { maxBatch: RECORD_SYNC_BATCH_SIZE });
+    } else {
+      await queue.subscribe(KNOWLEDGE_RECORD_SYNC_QUEUE, async (message: QueueMessage) => {
+        try {
+          await service.processRecordSync(message.data, message.timestamp);
+        } catch (err) {
+          await lastAttempt(message, err);
+          throw err;
+        }
+      });
+    }
     this.syncQueue = queue;
     service.useRecordSyncQueue(queue);
     service.routeRecordSyncs((message) =>
       queue.publish(KNOWLEDGE_RECORD_SYNC_QUEUE, message, recordSyncPublishOptions(message, retry)),
     );
     ctx.logger.info?.(
-      `KnowledgeServicePlugin: record sync runs through queue '${KNOWLEDGE_RECORD_SYNC_QUEUE}' (up to ` +
+      `KnowledgeServicePlugin: record sync runs through queue '${KNOWLEDGE_RECORD_SYNC_QUEUE}'` +
+        (batched ? ` in batches of up to ${RECORD_SYNC_BATCH_SIZE} messages` : ', one message at a time') +
+        ' (up to ' +
         `${retry.maxAttempts} attempts, backoff ${retry.backoffMs} ms doubling to ${retry.maxBackoffMs} ms): a save ` +
         "publishes once its unit of work commits and does not wait for the embedder.",
     );
@@ -915,6 +1016,8 @@ export class KnowledgeServicePlugin implements Plugin {
    * not stale anywhere: `debug` only.
    */
   private onPredicateWrite(ctx: PluginContext, service: KnowledgeService, object: string, type: string, matched: unknown): void {
+    // Held: nothing is synced or reconciled, which the boot line said once.
+    if (service.heldReading()) return;
     const count = typeof matched === 'number' ? matched : 'an unreported number of';
     const head =
       `KnowledgeServicePlugin: '${object}' had a predicate write (${type}) affecting ${count} record(s). ` +
@@ -971,7 +1074,8 @@ export class KnowledgeServicePlugin implements Plugin {
    */
   private async scheduleReconcile(ctx: PluginContext): Promise<void> {
     const service = this.service;
-    if (!service) return;
+    // Held (ADR-0161 K8, the dated note on item 12): no reconcile job.
+    if (!service || service.heldReading()) return;
     const option = this.options.reconcile;
     if (option === false) {
       ctx.logger.info?.(
@@ -1040,7 +1144,7 @@ export class KnowledgeServicePlugin implements Plugin {
    * settings page says so). Nothing is sent to a provider until the operator
    * has saved one, and the API key is never logged.
    */
-  private async provideEmbedder(ctx: PluginContext): Promise<void> {
+  private async provideEmbedder(ctx: PluginContext): Promise<EmbedderProvision> {
     let registered = true;
     let existing: unknown;
     try {
@@ -1050,32 +1154,80 @@ export class KnowledgeServicePlugin implements Plugin {
     }
     if (registered) {
       const id = (existing as { id?: unknown } | undefined)?.id;
-      ctx.logger.info?.(
-        `KnowledgeServicePlugin: an embedder is already registered as '${EMBEDDER_SERVICE}'` +
-          `${typeof id === 'string' ? ` (id=${id})` : ''} — kept; the ai.embedder_* settings are not applied.`,
-      );
-      return;
+      return {
+        available: true,
+        say: () =>
+          ctx.logger.info?.(
+            `KnowledgeServicePlugin: an embedder is already registered as '${EMBEDDER_SERVICE}'` +
+              `${typeof id === 'string' ? ` (id=${id})` : ''} — kept; the ai.embedder_* settings are not applied.`,
+          ),
+      };
     }
 
     const outcome = await embedderFromSettings(ctx);
     if (outcome.kind === 'configured') {
       ctx.registerService(EMBEDDER_SERVICE, outcome.embedder);
-      ctx.logger.info?.(
-        `KnowledgeServicePlugin: registered '${EMBEDDER_SERVICE}' from the ai.embedder_* settings ` +
-          `(provider=${outcome.provider}, endpoint=${outcome.endpointHost}, model=${outcome.model ?? '(embedder default)'}, ` +
-          `batch size=${outcome.batchSize ?? "the model's own cap"}` +
-          `${outcome.savedBatchSize !== undefined ? ` — the saved ${outcome.savedBatchSize}, held to the model's documented cap` : ''}). ` +
-          'A saved change takes effect on the next restart.',
-      );
-      return;
+      return {
+        available: true,
+        say: () =>
+          ctx.logger.info?.(
+            `KnowledgeServicePlugin: registered '${EMBEDDER_SERVICE}' from the ai.embedder_* settings ` +
+              `(provider=${outcome.provider}, endpoint=${outcome.endpointHost}, model=${outcome.model ?? '(embedder default)'}, ` +
+              `batch size=${outcome.batchSize ?? "the model's own cap"}` +
+              `${outcome.savedBatchSize !== undefined ? ` — the saved ${outcome.savedBatchSize}, held to the model's documented cap` : ''}). ` +
+              'A saved change takes effect on the next restart.',
+          ),
+      };
     }
 
     ctx.registerService(EMBEDDER_SERVICE, new UnconfiguredEmbedder(outcome.reason));
     const line =
       `KnowledgeServicePlugin: no embedder is configured (${outcome.reason}). The knowledge service is mounted; ` +
       'an adapter that embeds refuses indexing and search with this reason until an embedder is configured.';
-    if (outcome.quiet) ctx.logger.info?.(line);
+    return {
+      available: false,
+      reason: outcome.reason,
+      quiet: outcome.quiet,
+      say: () => {
+        if (outcome.quiet) ctx.logger.info?.(line);
+        else ctx.logger.warn?.(line);
+      },
+    };
+  }
+
+  /**
+   * [ADR-0161 K8, the dated note on item 12] Read, once per boot, whether the
+   * service the runtime composed is enabled, and settle it
+   * (`KnowledgeService.settleEnablement`). Enabled ⇒ the reap guard may now
+   * be registered, and the boot goes on as for a service a host mounts.
+   * Not enabled ⇒ the one line that says so, at the level the note rules,
+   * and the answer `true`: the caller builds nothing.
+   */
+  private settleEnablement(ctx: PluginContext, service: KnowledgeService, embedder: EmbedderProvision): boolean {
+    const store = this.options.deploymentAdapter;
+    const storeMissing = store !== undefined && !service.listAdapters().includes(store);
+    if (embedder.available && !storeMissing) {
+      service.settleEnablement(undefined);
+      this.reapGuardsAllowed = true;
+      if (this.options.enableEventSync !== false) this.syncReapGuards(ctx, service);
+      return false;
+    }
+    const reading: KnowledgeHeldReading = {
+      ...(embedder.available ? {} : { embedder: embedder.reason }),
+      ...(storeMissing ? { store } : {}),
+    };
+    service.settleEnablement(reading);
+    const held = service.describeSources().map(({ id }) => id);
+    const line =
+      `KnowledgeServicePlugin: ${heldSourcesText(reading).replace(/^\[knowledge\] /, '')} ` +
+      `${held.length} source(s) held${held.length > 0 ? `: ${held.join(', ')}` : ''}.`;
+    // `info` only where a shipped item alone mounted the service and nothing
+    // was saved; a request, saved settings that build nothing, or a missing
+    // store is `warn`. Never a boot refusal (ADR-0078 §4).
+    const quiet = this.options.runtimeComposed?.declared !== true && embedder.quiet !== false && !storeMissing;
+    if (quiet) ctx.logger.info?.(line);
     else ctx.logger.warn?.(line);
+    return true;
   }
 
   /**
@@ -1188,6 +1340,7 @@ export class KnowledgeServicePlugin implements Plugin {
    * de-indexes nothing.
    */
   private syncReapGuards(ctx: PluginContext, service: KnowledgeService): void {
+    if (!this.reapGuardsAllowed) return;
     const objects = guardedObjectsFor(service.indexedSources()).filter((object) => !this.guardedObjects.has(object));
     if (objects.length === 0) return;
 

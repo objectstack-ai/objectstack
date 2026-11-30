@@ -68,7 +68,7 @@ import { AggregationFunction } from '../data/query.zod';
 // `{ formats }` while the grid reads `.formats` and lifts nothing. Declared
 // outside the `ui` barrel so the two carriers share it without publishing it.
 import { ListViewExportOptionsSchema } from './list-view-export-options';
-import { ActionSchema, ActionType, InlineActionSchema, ActionLocationSchema } from './action.zod';
+import { ActionSchema, ActionType, InlineActionSchema, PageComponentActionLocationSchema, RecordQuickActionsLocationSchema } from './action.zod';
 import { ASK_AI_RETIRED } from './action-ask-ai-retired';
 import { CONFIRM_BESIDE_PARAMS_REFUSAL, declaresConfirmBesideParams } from './action-confirm-beside-params';
 import { ACTION_TARGET_ALIASES } from './action-target-aliases';
@@ -2499,7 +2499,7 @@ export const RecordQuickActionsProps = strictObject({
 }, {
   actionNames: z.array(z.string()).optional().describe('Names of actions declared on this object (`actions[]`), in display order. The engine still location-filters named actions. Measured: when omitted (and the host supplies nothing) the bar resolves NO actions and renders its empty placeholder — it does not fall back to "every action at this location", whatever the registration\'s input list claims.'),
   requiredPermissions: z.array(z.string()).optional().describe(RECORD_BLOCK_REQUIRED_PERMISSIONS_DESCRIPTION),
-  location: ActionLocationSchema.optional().describe('Which declared action location this bar renders (renderer default: `record_page`). At `record_page` it draws the record page\'s actions that are not folded into its ⋯ menu (`component: \'action:menu\'`); an action placed at `record` is drawn at `record_page` and at `record_row`.'),
+  location: RecordQuickActionsLocationSchema.optional().describe('Which single place this bar draws actions for (renderer default: `record_page`) — any action location but `record` and `selection`: on an action those words say what the action acts on (one record, on the record page and each list row; many selected records, on a grid\'s selection bar), and a bar sits in one place. At `record_page` it draws the record page\'s actions that are not folded into its ⋯ menu (`component: \'action:menu\'`); an action placed at `record` is drawn by a bar at `record_page` and at `record_row`.'),
   align: z.enum(['start', 'center', 'end']).optional().describe('Horizontal alignment of the button row (renderer default: `end`).'),
   inline: z.boolean().optional().describe('Render in the flow instead of pulling up into the record-header band. The page header sets this itself when it hosts the bar in its own action slot.'),
   variant: z.enum(['default', 'destructive', 'outline', 'secondary', 'ghost', 'link']).optional().describe('Button variant for every action — the Button primitive\'s own vocabulary; a per-action `variant` on the resolved def wins (renderer default: `default`).'),
@@ -4150,7 +4150,7 @@ export const ActionButtonPropsSchema = lazySchema(() => strictObject({
   refreshAfter: z.boolean().optional().describe('Refresh the surrounding data after the action runs'),
   undoable: z.boolean().optional().describe('Offer an Undo affordance after an update action'),
   recordIdField: z.string().optional().describe('Row field whose value identifies the record the action acts on'),
-  locations: z.array(ActionLocationSchema).optional()
+  locations: z.array(PageComponentActionLocationSchema).optional()
     .describe('Action locations, forwarded to the runner — the console uses them to tell a record-scoped action from an object-level one'),
   toast: z.unknown().optional().describe('Toast behaviour, forwarded to the runner'),
   resultDialog: z.unknown().optional().describe('One-shot result dialog for a value the response shows exactly once, forwarded to the runner'),
@@ -4258,7 +4258,7 @@ export const ActionIconPropsSchema = lazySchema(() => strictObject({
   successMessage: actionRowCopy('successMessage').optional().describe(ACTION_ROW_COPY_DESCRIBE.successMessage),
   errorMessage: actionRowCopy('errorMessage').optional().describe(ACTION_ROW_COPY_DESCRIBE.errorMessage),
   refreshAfter: z.boolean().optional().describe('Refresh the surrounding data after the action runs'),
-  locations: z.array(ActionLocationSchema).optional()
+  locations: z.array(PageComponentActionLocationSchema).optional()
     .describe('Action locations, forwarded to the runner — the console uses them to tell a record-scoped action from an object-level one'),
   toast: z.unknown().optional().describe('Toast behaviour, forwarded to the runner'),
   resultDialog: z.unknown().optional().describe('One-shot result dialog for a value the response shows exactly once, forwarded to the runner'),
@@ -4417,7 +4417,7 @@ function actionContainerMemberShape() {
     successMessage: actionRowCopy('successMessage').optional().describe(ACTION_ROW_COPY_DESCRIBE.successMessage),
     errorMessage: actionRowCopy('errorMessage').optional().describe(ACTION_ROW_COPY_DESCRIBE.errorMessage),
     refreshAfter: z.boolean().optional().describe('Refresh the surrounding data after the action runs'),
-    locations: z.array(ActionLocationSchema).optional()
+    locations: z.array(PageComponentActionLocationSchema).optional()
       .describe('Action locations, forwarded to the runner — an `action:group` with a `location` draws only the members that list it, and the console uses them to tell a record-scoped action from an object-level one'),
     toast: z.unknown().optional().describe('Toast behaviour, forwarded to the runner'),
     resultDialog: z.unknown().optional().describe('One-shot result dialog for a value the response shows exactly once, forwarded to the runner'),
@@ -4619,8 +4619,8 @@ export const ActionGroupPropsSchema = lazySchema(() => strictObject({
     .describe('The actions in this group, in order — each an action object the group draws and runs itself (`name`, `label`, `icon`, `type`, `target`, `visible`, `disabled`, `size`, …); a member\'s executor is its `type`'),
   display: z.enum(['inline', 'dropdown']).optional()
     .describe('Display mode: `inline` renders every action as a button row; `dropdown` renders one trigger button and lists the actions in its menu (renderer default: `inline`)'),
-  location: ActionLocationSchema.optional()
-    .describe('Render only the members whose `locations` include this location. Omit to render every member'),
+  location: PageComponentActionLocationSchema.optional()
+    .describe('Render only the members whose `locations` include this location — any action location but `selection`, which places a declared action on a grid\'s selection bar. Omit to render every member'),
   label: z.string().optional()
     .describe('Dropdown trigger text (renderer default: `Actions`). Inline mode renders no group label. A literal string — localize through the translation bundle entry for this component id'),
   icon: z.string().optional()
@@ -5024,6 +5024,13 @@ const GridOperationsSchema = lazySchema(() => strictObject({
 }));
 
 /**
+ * [#36496] The `object-grid` block's action-name list (`bulkActions` /
+ * `batchActions`), the accept set the list view's retired `bulkActions`
+ * declared, by value. One instance, so both spellings hold one def.
+ */
+const ObjectGridBulkActionNamesSchema = z.array(z.string());
+
+/**
  * `object-grid` (objectui's `ObjectGrid`; read points recorded in
  * `liveness/page.json`, row `regions`). Read points per key: `objectName`
  * (throughout), `columns`/`fields`, `filter` (lowered via `toFilterNode` to
@@ -5326,10 +5333,9 @@ export const ObjectGridPropsSchema = lazySchema(() => strictObject({
    * `…` in its own describe says authors pass them — which is a wider
    * narrowing than the defect measured above and a different decision. So what
    * narrows is the accept set of a page size; what does NOT narrow is which
-   * keys the bag may carry. `BuildProgressFrameSchema`
-   * (`ai/build-progress.zod.ts`) is the house precedent for a floor-not-ceiling
-   * shape, and `DashboardWidgetConfigSchema` for an open bag with declared
-   * members.
+   * keys the bag may carry. `DashboardWidgetConfigSchema` (declared in
+   * `ui/packages/types`, `src/zod/complex.zod.ts`) is the house precedent for
+   * an open bag with declared members.
    *
    * Read points recorded in `liveness/page.json`, row `regions`: the grid
    * reads `(schema.pagination as any)?.pageSize ?? schema.pageSize`,
@@ -5439,21 +5445,25 @@ export const ObjectGridPropsSchema = lazySchema(() => strictObject({
   rowActions: ListViewSchema.shape.rowActions
     .describe('Per-row action names — `edit` / `delete` select the generic entries, any other name resolves against the object\'s actions; the same list a list view\'s `rowActions` declares'),
   /**
-   * [#21464] The list view's own `bulkActions` member, by reference: action
-   * NAMES, which `resolveBulkActions` folds against the object's actions
-   * (read points recorded in `liveness/page.json`, row `regions`). An object entry such as
-   * `{ name }` is the def vocabulary, which belongs on `bulkActionDefs`; the
-   * fold skipped it in silence.
+   * [#21464] Action NAMES, which `resolveBulkActions` folds against the
+   * object's actions (read points recorded in `liveness/page.json`, row
+   * `regions`). An object entry such as `{ name }` is the def vocabulary,
+   * which belongs on `bulkActionDefs`; the fold skipped it in silence.
+   * [#36496] The list view's own `bulkActions` was retired in protocol 19 (an
+   * action placed at `selection` is drawn on every grid of its object), so
+   * this member no longer borrows it by reference: the same accept set,
+   * declared here by value. Whether the block keeps it is its own
+   * enforce-or-remove decision.
    */
-  bulkActions: ListViewSchema.shape.bulkActions
-    .describe('Bulk action names shown on selection — the same list a list view\'s `bulkActions` declares; a full def goes on `bulkActionDefs`'),
+  bulkActions: ObjectGridBulkActionNamesSchema.optional()
+    .describe('Bulk action names shown on selection; a full def goes on `bulkActionDefs`'),
   /**
    * [#21464] The alternate spelling of `bulkActions`, read FIRST
    * (`batchActions ?? bulkActions`), so it takes `bulkActions`'s def: one capability, one
-   * accept set. The list view declares only `bulkActions`; this second
-   * spelling is typed here, not retired — retiring it is its own decision.
+   * accept set. This second spelling is typed here, not retired — retiring it
+   * is its own decision.
    */
-  batchActions: ListViewSchema.shape.bulkActions
+  batchActions: ObjectGridBulkActionNamesSchema.optional()
     .describe('Alternate spelling of `bulkActions` that the renderer reads FIRST (`batchActions ?? bulkActions`) — the same action-name list. Prefer `bulkActions`'),
   /**
    * [#21445] The list view's own bulk-action def, {@link BulkActionDefSchema},
@@ -5485,7 +5495,7 @@ export const ObjectGridPropsSchema = lazySchema(() => strictObject({
    * never had an effect there.
    *
    * The live mechanism is `editable` (with the viewer's write verdict). The
-   * protocol-18 conversion `object-grid-single-click-edit-removed` deletes the
+   * protocol-19 conversion `object-grid-single-click-edit-removed` deletes the
    * key from authored grids.
    */
   singleClickEdit: retiredKey(
@@ -5493,7 +5503,7 @@ export const ObjectGridPropsSchema = lazySchema(() => strictObject({
     + 'a grid that renders editable now selects a cell on a click and opens its editor on double-click, '
     + 'Enter, F2 or typing, so a single-click entry no longer exists for this key to switch. '
     + 'Delete the key; `editable` (with the viewer\'s write verdict) decides whether the grid edits. '
-    + 'Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.',
+    + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.',
   ),
   /**
    * [#20694] Declared AHEAD of its reader, deliberately: objectui#11068 chose

@@ -182,7 +182,8 @@ describe('runtime publish gate (#4463)', () => {
   // ── Dispatch ─────────────────────────────────────────────────────────
 
   it('runs nothing for a metadata type no rule gates', () => {
-    const result = runRuntimeAuthoringRules({ type: 'translation', item: { name: 'x' } });
+    // `doc`: `translation` held this place until #38623 crossed it.
+    const result = runRuntimeAuthoringRules({ type: 'doc', item: { name: 'x' } });
     expect(result.rulesRun).toEqual([]);
     expect(result.errors).toEqual([]);
   });
@@ -224,7 +225,8 @@ describe('runtime publish gate (#4463)', () => {
     };
 
     it('returns null for an unmapped type or a non-object body', () => {
-      expect(buildRuntimeWriteSnapshots({ type: 'translation', item: { name: 'x' }, context })).toBeNull();
+      // `doc` is unmapped; `translation` held this place until #38623 mapped it.
+      expect(buildRuntimeWriteSnapshots({ type: 'doc', item: { name: 'x' }, context })).toBeNull();
       expect(buildRuntimeWriteSnapshots({ type: 'flow', item: 'not-an-object', context })).toBeNull();
     });
 

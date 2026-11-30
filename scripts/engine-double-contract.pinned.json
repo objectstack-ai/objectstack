@@ -157,6 +157,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/mcp/src/mcp-knowledge-tools.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/mcp/src/mcp-stdio-tools.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -297,6 +302,21 @@
       "pinned": 4
     },
     {
+      "file": "packages/metadata-protocol/src/package-namespace-rename-flow-refs-38595.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/package-namespace-rename-flow-refs-38595.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/package-namespace-rename-flow-refs-38595.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/package-unmanaged-install.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -433,16 +453,6 @@
     },
     {
       "file": "packages/metadata-protocol/src/protocol.active-save-namespace-prefix.test.ts",
-      "verb": "update",
-      "pinned": 1
-    },
-    {
-      "file": "packages/metadata-protocol/src/protocol.adopt-orphans-owner-judges.test.ts",
-      "verb": "findOne",
-      "pinned": 1
-    },
-    {
-      "file": "packages/metadata-protocol/src/protocol.adopt-orphans-owner-judges.test.ts",
       "verb": "update",
       "pinned": 1
     },
@@ -2363,6 +2373,36 @@
     },
     {
       "file": "packages/metadata-protocol/src/protocol.summary-rollup-publish-gate.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.translation-apps-door-38649.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.translation-apps-door-38649.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.translation-apps-door-38649.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.translation-target-door-38623.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.translation-target-door-38623.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.translation-target-door-38623.test.ts",
       "verb": "update",
       "pinned": 1
     },
@@ -5112,6 +5152,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/rest/src/change-owner-vary-38567.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/rest/src/email-send-display-name.test.ts",
       "verb": "update",
       "pinned": 1
@@ -5234,6 +5279,11 @@
     {
       "file": "packages/rest/src/meta-published-overlay.test.ts",
       "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/rest/src/meta-qualified-item-route.test.ts",
+      "verb": "findOne",
       "pinned": 1
     },
     {
@@ -5365,6 +5415,11 @@
       "file": "packages/rest/src/rest-write-route-hook-refusal-sentence.ledger.test.ts",
       "verb": "update",
       "pinned": 1
+    },
+    {
+      "file": "packages/rest/src/route-error-vary-38542.test.ts",
+      "verb": "update",
+      "pinned": 2
     },
     {
       "file": "packages/rest/src/user-work-routes.test.ts",
@@ -5539,6 +5594,11 @@
     {
       "file": "packages/runtime/src/domains/meta-published-runtime-publish.test.ts",
       "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/runtime/src/domains/meta-qualified-item-read.test.ts",
+      "verb": "findOne",
       "pinned": 1
     },
     {

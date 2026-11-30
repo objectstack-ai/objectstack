@@ -53,6 +53,11 @@ describe('authoredKnowledgeSourceRefusal — source admission at save', () => {
                 // The reason, the item, and the remedy in its order: the token, a restart, then the save.
                 expect(refusal?.message).toMatch(/^The knowledge source 'faq' was not saved: this deployment runs no knowledge service/);
                 expect(refusal?.message).toMatch(/requires: \['knowledge'\].*restart the server.*then save the source again/);
+                // [ADR-0161 K8, note on item 12] The service the token mounts serves only with an embedder,
+                // whose settings it contributes: a provider is saved after that restart, then one more.
+                expect(refusal?.message).toMatch(
+                    /restart the server, save an embedder provider and restart again, then save the source again: /,
+                );
             }
         }
         // An item with no name is still refused, without a name to quote.
@@ -125,6 +130,8 @@ describe('authoredKnowledgeSourceRefusal — source admission at save', () => {
         expect(none).toMatchObject({ status: 503, code: 'SERVICE_UNAVAILABLE' });
         expect(none?.message).toMatch(/^The knowledge source 'faq' cannot be copied: this deployment runs no knowledge service/);
         expect(none?.message).toMatch(/requires: \['knowledge'\].*restart the server, then duplicate the package again: /);
+        // Unchanged for this door (ADR-0161 K8, note on item 12): a duplicate is not refused while held.
+        expect(none?.message).not.toContain('embedder');
 
         const scoped = await ask(() => knowledgeServiceNotInScope('northwind'));
         expect(scoped).toMatchObject({ status: 503, code: 'SERVICE_UNAVAILABLE' });

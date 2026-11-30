@@ -78,8 +78,11 @@ There is no switch that lets an administrator lift a lock in place.
 - **`403 NOT_OVERRIDABLE`** refuses an in-place edit of an item a package
   ships because the package, not the environment, owns it. It is asked before
   the lock, so it is the answer you get first for the platform's own objects and
-  apps: a save that names no package, and the delete of an object, answer
-  `NOT_OVERRIDABLE` even though those items are also locked. A package you
+  apps: a save that names no package answers `NOT_OVERRIDABLE` even though
+  those items are also locked, and so does the delete of an object where the
+  deployment runs an environment kernel. A save that names the read-only
+  package instead answers `403 ITEM_LOCKED`, and its message says the package
+  is read-only rather than giving the item's reason. A package you
   installed is customized through its paired customization package instead:
   see [What a managed install keeps](/docs/deployment/install-modes#what-a-managed-install-keeps).
   Flows, actions and permission sets name their own routes, such as a clone or

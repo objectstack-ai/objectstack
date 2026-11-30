@@ -26,7 +26,7 @@ import {
 
 const ENTRY_ID = 'hook-action-body-system-identity-assignment-write-refused';
 const FOUR = [...IDENTITY_ASSIGNMENT_WRITE_OBJECTS];
-const WRITE_METHODS = ['insert', 'update', 'delete', 'updateMany', 'deleteMany', 'upsert'] as const;
+const WRITE_METHODS = ['insert', 'update', 'updateById', 'delete', 'updateMany', 'deleteMany', 'upsert'] as const;
 const ASSIGNMENT = new Set(['sys_user_position', 'sys_user_permission_set']);
 
 const writeSource = (object: string, method: string = 'insert') =>
@@ -155,6 +155,30 @@ describe('ActionSchema — a script action whose body writes an identity-assignm
 
   it('CONTROL: an expression body is not judged — it performs no IO', () => {
     expectAccepted(ActionSchema, action('', { body: { language: 'expression', source: "'sys_member'" } }));
+  });
+});
+
+describe('`updateById` is one of the write methods judged', () => {
+  // The id-first single-record write the sandbox installs behind `api.write`.
+  // `update\b` does not match inside the name, so the method is listed on its
+  // own: without it an elevated body could write the row this way and pass save.
+  const byId = (object: string) => `await ctx.api.object('${object}').updateById(ctx.input.owner, { position: 'admin' });`;
+
+  it('a runAs: \'system\' hook that writes `sys_user_position` through updateById is refused at `body.source`', () => {
+    const issues = issuesOf(HookSchema, hook(byId('sys_user_position')));
+    expect(issues.map(({ code, path }) => ({ code, path }))).toEqual([{ code: 'custom', path: 'body.source' }]);
+    expect(issues[0]!.message.startsWith("`body.source` writes 'sys_user_position' and this hook runs as system")).toBe(true);
+  });
+
+  it('a script action that writes `sys_user_position` through updateById is refused at `body.source`', () => {
+    const issues = issuesOf(ActionSchema, action(byId('sys_user_position')));
+    expect(issues.map(({ code, path }) => ({ code, path }))).toEqual([{ code: 'custom', path: 'body.source' }]);
+    expect(issues[0]!.message.startsWith("`body.source` writes 'sys_user_position' and an action body runs as system")).toBe(true);
+  });
+
+  it('CONTROL: the same updateById on a non-identity object parses, on both faces', () => {
+    expectAccepted(HookSchema, hook(byId('crm_account')));
+    expectAccepted(ActionSchema, action(byId('crm_account')));
   });
 });
 

@@ -276,6 +276,22 @@ const CALLERS: Record<string, Classification> = {
       'Pinned by `packages/services/service-knowledge/src/__tests__/knowledge-service.test.ts` (a parent-scoped ' +
       'search makes no engine call naming the parent object) and `knowledge-search-scope.test.ts`',
   },
+  // [#38503] A knowledge source's `affinity` (ADR-0161, the dated note of 2026-11-29 under K1).
+  'packages/services/service-knowledge/src/knowledge-source-admission.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      "the save door's affinity arm (`affinityTargetRefusalText`) names the object an entry's field points at only to " +
+      "compare that name with the fixed platform object its `caller` names (`sys_user` or `sys_business_unit`); it " +
+      'reads no record of the target and serves nothing of it. The feature does read rows of those two objects, and no ' +
+      "other: `resolveAffinityFacts` (`knowledge-affinity.ts`) reads the caller's own `sys_user` row and each " +
+      "`sys_business_unit` row up their chain, by id, as the caller through `engine.find` with the search's " +
+      'ExecutionContext, only when an entry reads `business_unit`. Those targets are FIXED platform objects, never the ' +
+      'authored target this pin holds (its header names fixed-object reads as outside it); the reads serve nothing to ' +
+      'the caller but an order among hits that each passed their own re-check, and the target refusal keeps an entry ' +
+      'from naming any other object. Pinned by ' +
+      '`packages/services/service-knowledge/src/__tests__/affinity-38503.test.ts` (a refused save makes no engine call; ' +
+      'a `user`-only source reads no row; a `business_unit` source reads its user row and units alone, as the caller)',
+  },
   'packages/qa/scenarios/src/score/scenario-graph.ts': {
     kind: 'not-a-served-read',
     reason:
@@ -319,6 +335,11 @@ const CALLERS: Record<string, Classification> = {
   },
   // [#36714] A `transferBehavior: 'cascade'` judged against the parent's declared Change Owner switch.
   'packages/lint/src/validate-transfer-cascades.ts': {
+    kind: 'not-a-served-read',
+    reason: 'authoring-time static analysis of metadata; reads no record',
+  },
+  // [#38537] A knowledge source's `documentBy` judged as a parent link: asks only whether a target is declared.
+  'packages/lint/src/validate-knowledge-source.ts': {
     kind: 'not-a-served-read',
     reason: 'authoring-time static analysis of metadata; reads no record',
   },

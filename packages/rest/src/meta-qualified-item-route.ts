@@ -15,7 +15,8 @@
  *    every holder;
  *  - `_env`: the environment's own item, or `409` naming every served
  *    holder (`admitEnvironmentQualifier`), read as a caller with no package;
- *    a name only disabled packages hold answers that read's `404` (#33385).
+ *    a name only disabled packages hold answers that read's `404` (#33385),
+ *    its draft and layered reads included (#34261).
  *
  * D5's order, as the runtime dispatcher's `/meta` domain reads the same path:
  * a sub-resource literal in the last position keeps its route — registered
@@ -59,7 +60,8 @@ type MetaItemAddress =
 interface QualifiedAddressProtocol {
     resolveMetaItemAddress?(request: { type: string; segment: string; name: string }): MetaItemAddress | undefined;
     admitEnvironmentQualifier?(request: { type: string; name: string; member?: string }): void;
-    getMetaItem?(request: { type: string; name: string; member?: string }): Promise<{ item?: unknown } | undefined>;
+    getMetaItem?(request: { type: string; name: string; member?: string; state?: 'draft'; previewDrafts?: true }): Promise<{ item?: unknown } | undefined>;
+    getMetaItemLayered?: unknown;
 }
 
 /**
@@ -72,6 +74,19 @@ interface QualifiedAddressProtocol {
 const DISABLED_HOLDERS_ONLY_REFUSAL = Symbol.for('objectstack.metadata-protocol.disabledHoldersOnlyRefusal');
 
 /**
+ * [#34261] The switches of the read the item read answers this caller, beyond
+ * the plain read: an admitted draft switch (`?state=draft` is `state`,
+ * `?preview=draft` is `previewDrafts`), as the item read hands them to
+ * `getMetaItem`. The layered view (`?layers=`) adds none: its chain withholds
+ * every layer whenever the plain read withholds a disabled holder's item
+ * (`createMetaLayeredAnswer` step 1b).
+ */
+interface EnvironmentReadSwitches {
+    readonly state?: 'draft';
+    readonly previewDrafts?: true;
+}
+
+/**
  * Admit `_env` for `request`, or throw the protocol's refusal. A refusal
  * marked {@link DISABLED_HOLDERS_ONLY_REFUSAL} is admitted when the read
  * naming no package withholds the name: a disabled package holds no name,
@@ -79,30 +94,38 @@ const DISABLED_HOLDERS_ONLY_REFUSAL = Symbol.for('objectstack.metadata-protocol.
  * serves an item or refuses, a package holds the name through a stored row
  * the registry has not read, and the refusal stands.
  *
- * [#33385, review S1] Only the read that judged the name is admitted this
- * way. An admitted draft read (`?state=draft`, `?preview=draft`) or the
- * deprecated layered view (`?layers=`) reads other rows than the plain read,
- * so for it the marked refusal stands, as on `main` (`readsAsJudged`, asked
- * only once the refusal is marked).
+ * [#34261, ADR-0150 2026-11-26 note] The read judged is the one the caller is
+ * answered. An admitted draft read (`?state=draft`, `?preview=draft`) is
+ * admitted when the plain read AND that draft read withhold the name, so it
+ * answers its own 404 (`404 NO_DRAFT` for `?state=draft`, as the by-name
+ * draft read answers); an enabled package's stored draft the plain read does
+ * not see keeps the refusal, and is never served at `_env`. The layered view
+ * (`?layers=`) is judged by the plain read and answers its own 404.
  */
 async function admitEnvironmentAddress(
     p: QualifiedAddressProtocol,
     request: { type: string; name: string; member?: string },
-    readsAsJudged: () => Promise<boolean>,
+    answeredRead: () => Promise<EnvironmentReadSwitches>,
 ): Promise<void> {
     try {
         p.admitEnvironmentQualifier?.(request);
     } catch (refusal) {
         if ((refusal as Record<symbol, unknown> | null)?.[DISABLED_HOLDERS_ONLY_REFUSAL] !== true
-            || typeof p.getMetaItem !== 'function'
-            || !(await readsAsJudged())) throw refusal;
-        let withheld: boolean;
-        try {
-            withheld = (await p.getMetaItem(request))?.item == null;
-        } catch {
-            throw refusal;
-        }
-        if (!withheld) throw refusal;
+            || typeof p.getMetaItem !== 'function') throw refusal;
+        const getMetaItem = p.getMetaItem.bind(p);
+        const withholds = async (switches: EnvironmentReadSwitches): Promise<boolean> => {
+            try {
+                return (await getMetaItem({ ...request, ...switches }))?.item == null;
+            } catch (error) {
+                // The strict draft read's absence is its `404 NO_DRAFT` (no
+                // other read throws it); any other failure is no withheld name.
+                if ((error as { code?: unknown } | null)?.code === 'NO_DRAFT') return true;
+                return false;
+            }
+        };
+        if (!(await withholds({}))) throw refusal;
+        const switches = await answeredRead();
+        if (Object.keys(switches).length > 0 && !(await withholds(switches))) throw refusal;
     }
 }
 
@@ -161,16 +184,19 @@ export function registerMetaQualifiedItemRoute(
                     query.package = address.packageId;
                 } else {
                     const member = typeof query.member === 'string' && query.member !== '' ? query.member : undefined;
-                    // [#33385, review S1] The read the item read answers this caller: the
-                    // plain read unless `?layers=` asks for the layered view, or a
-                    // draft switch is sent by a caller `mayReadPendingDrafts` admits.
-                    const readsAsJudged = async (): Promise<boolean> => {
-                        if (wantsMetaItemLayers(query)) return false;
+                    // [#33385, review S1, #34261] The read the item read answers this
+                    // caller: the layered view when `?layers=` asks for it and the
+                    // protocol has one (the item read answers it first, before
+                    // either draft switch), else the draft switches a caller
+                    // `mayReadPendingDrafts` admits, else the plain read.
+                    const answeredRead = async (): Promise<EnvironmentReadSwitches> => {
+                        if (wantsMetaItemLayers(query) && typeof p.getMetaItemLayered === 'function') return {};
                         const draft = (value: unknown) => typeof value === 'string' && value.toLowerCase() === 'draft';
-                        if (!draft(query.state) && !draft(query.preview)) return true;
-                        return !mayReadPendingDrafts(await this.resolveExecCtx(environmentId, req).catch(rethrowAuthzStoreUnavailable));
+                        if (!draft(query.state) && !draft(query.preview)) return {};
+                        if (!mayReadPendingDrafts(await this.resolveExecCtx(environmentId, req).catch(rethrowAuthzStoreUnavailable))) return {};
+                        return { ...(draft(query.state) ? { state: 'draft' as const } : {}), ...(draft(query.preview) ? { previewDrafts: true as const } : {}) };
                     };
-                    await admitEnvironmentAddress(p, { type: params.type, name: params.name, ...(member ? { member } : {}) }, readsAsJudged);
+                    await admitEnvironmentAddress(p, { type: params.type, name: params.name, ...(member ? { member } : {}) }, answeredRead);
                 }
                 await readItem(asItemRead(req, params, query), res);
             } catch (error: any) {

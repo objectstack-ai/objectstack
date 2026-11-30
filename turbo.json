@@ -288,6 +288,7 @@
         "$TURBO_ROOT$/content/docs/deployment/index.mdx",
         "$TURBO_ROOT$/content/docs/deployment/troubleshooting.mdx",
         "$TURBO_ROOT$/content/docs/getting-started/index.mdx",
+        "$TURBO_ROOT$/content/docs/getting-started/build-with-claude-code.mdx",
         "$TURBO_ROOT$/content/docs/permissions/authentication.mdx",
       "$TURBO_ROOT$/content/docs/plugins/index.mdx",
       "$TURBO_ROOT$/content/docs/protocol/kernel/index.mdx",
@@ -376,6 +377,11 @@
         "$TURBO_ROOT$/examples/app-showcase/src/ui/pages/task-visualizations.pages.ts",
         "$TURBO_ROOT$/examples/app-showcase/src/data/objects/task.object.ts",
         "$TURBO_ROOT$/examples/app-showcase/src/ui/views/task.view.ts",
+        "$TURBO_ROOT$/examples/app-showcase/src/data/objects/index.ts",
+        "$TURBO_ROOT$/examples/app-showcase/src/data/objects/external/index.ts",
+        "$TURBO_ROOT$/examples/app-showcase/src/data/extensions/account.extension.ts",
+        "$TURBO_ROOT$/examples/app-showcase/src/security/permission-sets.ts",
+        "$TURBO_ROOT$/examples/app-showcase/src/ui/apps/index.ts",
         "$TURBO_ROOT$/sdui.manifest.json",
         "$TURBO_ROOT$/scripts/js-comment-mask.mjs",
         "$TURBO_ROOT$/scripts/js-comment-mask.d.mts",
@@ -726,7 +732,8 @@
         "$TURBO_ROOT$/docs/qa/scenarios/builds/*.json",
         "$TURBO_ROOT$/docs/qa/platform-checklist/areas/*.json",
         "$TURBO_ROOT$/packages/cli/src/lint/corpus.ts",
-        "$TURBO_ROOT$/docs/adr/0150-behavioural-metadata-addressed-by-package-objects-keep-the-literal-prefix.md"
+        "$TURBO_ROOT$/docs/adr/0150-behavioural-metadata-addressed-by-package-objects-keep-the-literal-prefix.md",
+        "$TURBO_ROOT$/packages/create-objectstack/src/templates/blank/objectstack.config.ts"
       ]
     },
     "create-objectstack#test": {

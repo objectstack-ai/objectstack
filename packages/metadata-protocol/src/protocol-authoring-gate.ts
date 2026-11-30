@@ -54,11 +54,12 @@ import { storedFlowVerdictBody } from './protocol-flow-save-replay.js';
 import { withoutPlatformOrigin } from '@objectstack/metadata';
 import { noPendingDraftError } from './protocol-authoring-refusals.js';
 import { memberOption } from './protocol-bundle-members.js';
-import { evaluateRuntimeAuthoringGate } from './runtime-authoring-gate.js';
+import { evaluateRuntimeAuthoringGate, flowCallsAnotherFlow } from './runtime-authoring-gate.js';
 import { withDisabledExtensionsFolded } from './metadata-diagnostics.js';
 import { unresolvedConnectorSteps, type ProbeAutomation } from './build-probes.js';
 import type { PackagedRuleCopyRefusal, RuntimeAuthoringIssue, RuntimeAuthoringVerdict, RuntimePendingDeclarations } from './runtime-authoring-gate.js';
 import { savedItemNameRefusal } from '@objectstack/metadata/view-container-name';
+import { isMissingTableError } from '@objectstack/metadata/errors';
 import { PLURAL_TO_SINGULAR, SINGULAR_TO_PLURAL } from '@objectstack/spec/shared';
 import type { IObjectQLEngine } from '@objectstack/spec/contracts';
 import type { StoredObjectExtension } from '@objectstack/lint/runtime';
@@ -341,7 +342,15 @@ export function withTargetFoldedWithout(
  * The members {@link judgeRuntimeAuthoringRules} reads: the host facts and
  * collections every judgement of the shared rules is made against.
  */
-type RuntimeRulesHost = Pick<AuthoringGateHost, 'authoringChannel' | 'engine' | 'foldStoredCollection' | 'hierarchyResolverMounted' | 'orgWallEnforced' | 'resolveSduiManifest' | 'resolveWritePackageScope' | 'rlsMembershipResolverKeys' | 'sealedFlowNodeTypeVocabulary' | 'tenancyPostureInForce'>;
+type RuntimeRulesHost = Pick<AuthoringGateHost, 'authoringChannel' | 'engine' | 'foldStoredCollection' | 'hierarchyResolverMounted' | 'orgWallEnforced' | 'resolveSduiManifest' | 'resolveWritePackageScope' | 'rlsMembershipResolverKeys' | 'sealedFlowNodeTypeVocabulary' | 'tenancyPostureInForce'> & {
+    /**
+     * [#35143] The protocol's services registry reader, read per call and
+     * recorded nowhere: {@link deploymentFlowNamesOf} asks its `automation`
+     * service for the flows the engine holds. Optional: a host that does not
+     * state it gets no `subflow` / `map` target judgement at the publish gate.
+     */
+    servicesRegistry?: () => (() => Map<string, any>) | undefined;
+};
 
 /** The body of `ObjectStackProtocolImplementation#assertRuntimeAuthoringRules`; the method's docblock there is its contract. */
 export async function assertRuntimeAuthoringRules(
@@ -376,9 +385,9 @@ export async function judgeRuntimeAuthoringRules(
     packageId?: string | null;
     /**
      * [#10377] The declarations this write's own BATCH is publishing
-     * alongside it, when the caller HAS a batch. Only
-     * `publishPackageDrafts` does; every other door writes one item, so its
-     * closure is the live universe and it states nothing here.
+     * alongside it, when the caller HAS a batch: `publishPackageDrafts`, and a
+     * package copy's flow write, its copy's flow names only (#35143). Every other
+     * door writes one item, so its closure is the live universe: it states none.
      *
      * Threaded rather than gathered: the batch's pending drafts are
      * `sys_metadata` rows the caller has already listed and is about to
@@ -565,7 +574,27 @@ export async function judgeRuntimeAuthoringRules(
     // `sys_metadata` read and they do not depend on one another, so the
     // store leg costs one round trip of latency for the whole context
     // instead of five.
-    const [restoredCredentialPaths, objects, permissions, books, datasets, flows] = await Promise.all([
+    // [#38649] On a TRANSLATION write, the apps the environment serves: the
+    // same registry-plus-stored read as the collections here, each app then
+    // given its navigation contributions by the registry's own fold — the one
+    // `GET /meta/app` applies, so an item a platform package contributes into
+    // an app resolves exactly where the menu shows it. Read only when the
+    // registry can list at all: a host that cannot answer states nothing, and
+    // the translation rule then leaves the `apps` family unjudged rather than
+    // calling every key an orphan. Every other write type pays nothing for it.
+    const registry = this.engine?.registry;
+    const readsServedApps = singular === 'translation' && typeof registry?.listItems === 'function';
+    const servedAppOf = (app: unknown): unknown => {
+        if (typeof registry?.applyNavContributions !== 'function' || app === null || typeof app !== 'object') return app;
+        try {
+            return registry.applyNavContributions(app);
+        } catch {
+            // The fold failing leaves the app as authored: its own navigation
+            // still resolves, and a contributed id reads as an advisory only.
+            return app;
+        }
+    };
+    const [restoredCredentialPaths, objects, permissions, books, datasets, flows, servedApps] = await Promise.all([
         // [#20611] The host's half of the redaction context — positions
         // only, read from the row at rest; see the evt field.
         evt.restoredCredentialPaths?.(),
@@ -591,7 +620,16 @@ export async function judgeRuntimeAuthoringRules(
         singular === 'object'
             ? listCollection('flow', 'flows').then((all) => flowsOfWrittenPackage(all, evt.packageId))
             : undefined,
+        // [#38649] The served apps, on a translation write only (see above).
+        readsServedApps
+            ? listCollection('app', 'apps').then((all) => all.map(servedAppOf))
+            : undefined,
     ]);
+    // [#38649] The batch's own app drafts get the same fold, so a translation
+    // published beside them judges them as they will be served.
+    const pending = servedApps !== undefined && evt.pending?.apps !== undefined
+        ? { ...evt.pending, apps: evt.pending.apps.map(servedAppOf) }
+        : evt.pending;
 
     // [#9612] The closure this write is judged against. Resolved from the
     // package registry — the impure read — and handed to the pure gate as
@@ -634,6 +672,15 @@ export async function judgeRuntimeAuthoringRules(
     // flow write only, and passed in so the gate stays pure.
     const flowNodeTypeVocabulary = singular === 'flow' ? this.sealedFlowNodeTypeVocabulary() : undefined;
 
+    // [#35143] Every flow the deployment holds, by name, on a flow write whose
+    // body calls another flow only: the universe a `subflow` / `map` call is
+    // judged against, since the gate's own snapshot holds just the written
+    // flow. A flow with no such call pays no read for it. `undefined` when one
+    // source could not be read, and then no call is judged.
+    const deploymentFlowNames = singular === 'flow' && flowCallsAnotherFlow(evt.body, evt.name)
+        ? await deploymentFlowNamesOf.call(this, registeredFlowsWithDisabled(this.engine?.registry))
+        : undefined;
+
     // [#26188] Is a hierarchy resolver mounted — a host fact of the same kind,
     // read here per publish and passed in so the gate stays pure.
     const hierarchyResolverMounted = this.hierarchyResolverMounted();
@@ -666,8 +713,11 @@ export async function judgeRuntimeAuthoringRules(
         datasets,
         ...(flows !== undefined ? { flows } : {}),
         // [#10377] The batch's own pending drafts join the
-        // collections above. Absent on every non-batch door.
-        ...(evt.pending !== undefined ? { pending: evt.pending } : {}),
+        // collections above. Absent on every non-batch door (a package copy's
+        // flow write states its copy's flow names here, #35143).
+        ...(pending !== undefined ? { pending } : {}),
+        // [#38649] With them the translation rule judges the `apps` family.
+        ...(servedApps !== undefined ? { servedApps } : {}),
         ...(packageScope !== undefined ? { packageScope } : {}),
         orgWallEnforced: this.orgWallEnforced(),
         // [#21476] The posture IN FORCE, for the public-form intake
@@ -685,6 +735,8 @@ export async function judgeRuntimeAuthoringRules(
         ...(rlsMembershipResolverKeys !== undefined ? { rlsMembershipResolverKeys } : {}),
         // With it the gate refuses a flow node no executor of this deployment runs.
         ...(flowNodeTypeVocabulary !== undefined ? { flowNodeTypeVocabulary } : {}),
+        // [#35143] With it the gate refuses a subflow / map call to a flow the deployment does not hold.
+        ...(deploymentFlowNames !== undefined ? { deploymentFlowNames } : {}),
         // [#26188] With it the gate refuses a hierarchy scope no resolver enforces.
         ...(hierarchyResolverMounted !== undefined ? { hierarchyResolverMounted } : {}),
         // [#28448] With it the gate refuses a rule copy that changes what the package owns.
@@ -693,6 +745,85 @@ export async function judgeRuntimeAuthoringRules(
         ...(storedObjectExtensions !== undefined ? { storedObjectExtensions } : {}),
     });
     return verdict;
+}
+
+/**
+ * [#35143] Every flow the registry holds, a DISABLED package's included
+ * (`includeDisabledPackages`): the served listing drops a disabled package's
+ * items, and after a restart neither the stored rows nor the engine hold a
+ * disabled code package's flow, so a call to it would read as a call to
+ * nothing. Such a flow is held and not runnable, as a draft is, and it runs
+ * again once its package is enabled. Same singular-then-plural read as the
+ * gate's other registry collections; a registry that cannot list answers none.
+ */
+function registeredFlowsWithDisabled(registry: unknown): unknown[] {
+    const listItems = (registry as { listItems?: (type: string, packageId?: string, options?: { includeDisabledPackages?: boolean }) => unknown[] } | undefined)?.listItems;
+    if (typeof listItems !== 'function') return [];
+    try {
+        const list = (type: string): unknown[] => [...listItems.call(registry, type, undefined, { includeDisabledPackages: true })];
+        const items = list('flow');
+        return items.length > 0 ? items : list('flows');
+    } catch {
+        return [];
+    }
+}
+
+/**
+ * [#35143] The names of every flow this deployment holds, the universe the
+ * publish gate judges a `subflow` / `map` node's `config.flowName` against
+ * (`validateFlowSubflowTargets`): the registry's flows (`registered`, every
+ * installed package's, a disabled package's included:
+ * {@link registeredFlowsWithDisabled}), the stored flow rows of EVERY state (a
+ * draft counts, so two new flows that call each other can be published one at
+ * a time), and every flow the automation engine holds (a flow registered
+ * straight into the engine has no metadata row). The flows of the write's
+ * publish batch or package install (`pending.flows`) are added by the gate
+ * ({@link evaluateRuntimeAuthoringGate}).
+ *
+ * Union only: every source can only make more names resolvable, never fewer.
+ * `undefined`, and so no judgement, when the host cannot state one of the
+ * sources: no store or no automation service, or a read that fails (said
+ * once, at `warn`). Judging against a partial universe would refuse a call to
+ * a flow the missing source holds.
+ */
+async function deploymentFlowNamesOf(
+    this: Pick<RuntimeRulesHost, 'engine' | 'servicesRegistry'>,
+    registered: readonly unknown[],
+): Promise<readonly string[] | undefined> {
+    if (typeof this.engine?.find !== 'function') return undefined;
+    const engineNames = await automationFlowNames.call({ getServicesRegistry: this.servicesRegistry?.() });
+    if (engineNames === undefined) return undefined;
+    const names = new Set<string>(engineNames);
+    for (const item of registered) {
+        const name = (item as { name?: unknown } | null)?.name;
+        if (typeof name === 'string' && name !== '') names.add(name);
+    }
+    try {
+        // One read, both type spellings, projected to `name`: only the names
+        // are asked, so no stored body is carried through the process for
+        // them (the `STORE_MARK_FIELDS` rule, `meta-compile-cache.ts`). Every
+        // state (the stored-collection fold reads `active` only). Unfiltered
+        // for legacy organization rows: a name too many can only let a call
+        // through, never refuse one.
+        const rows = await this.engine.find('sys_metadata', {
+            where: { type: { $in: ['flow', 'flows'] } },
+            fields: ['name'],
+            context: { isSystem: true },
+        } as never);
+        for (const row of (rows ?? []) as Array<{ name?: unknown }>) {
+            if (typeof row?.name === 'string' && row.name !== '') names.add(row.name);
+        }
+    } catch (error) {
+        if (!isMissingTableError(error, 'sys_metadata')) {
+            console.warn(
+                `[Protocol] the runtime authoring gate could not read the stored flows: `
+                + `${(error as { message?: string } | null)?.message ?? String(error)}. `
+                + `This write is NOT blocked; a subflow or map step's called flow is not judged for it.`,
+            );
+            return undefined;
+        }
+    }
+    return [...names];
 }
 
 /**
@@ -968,6 +1099,37 @@ function draftConnectorAdvisories(
             severity: 'warning' as const,
             userMessage: step.userMessage,
         }));
+}
+
+/**
+ * [#35143] The names of every flow the automation engine holds
+ * (`IAutomationService.listFlows`), read per publish and recorded nowhere.
+ * `undefined` when no automation service is registered (no flow runs here at
+ * all) or its read fails; then no `subflow` / `map` call is judged.
+ */
+async function automationFlowNames(
+    this: { readonly getServicesRegistry?: () => Map<string, any> },
+): Promise<readonly string[] | undefined> {
+    let automation: unknown;
+    try {
+        automation = this.getServicesRegistry?.().get('automation');
+    } catch {
+        return undefined;
+    }
+    const list = (automation as { listFlows?: () => unknown } | undefined)?.listFlows;
+    if (typeof list !== 'function') return undefined;
+    let names: unknown;
+    try {
+        names = await list.call(automation);
+    } catch (error) {
+        console.warn(
+            `[Protocol] the runtime authoring gate could not list the automation engine's flows: `
+            + `${(error as { message?: string } | null)?.message ?? String(error)}. `
+            + `This write is NOT blocked; a subflow or map step's called flow is not judged for it.`,
+        );
+        return undefined;
+    }
+    return Array.isArray(names) ? names.filter((n): n is string => typeof n === 'string') : undefined;
 }
 
 /**

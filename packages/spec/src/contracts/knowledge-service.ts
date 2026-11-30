@@ -29,7 +29,8 @@ export interface KnowledgeSearchOptions {
   /**
    * Max number of hits to return. Adapters may cap further. Under
    * `granularity: 'record'` it counts records (or `groupBy` groups), not
-   * passages.
+   * passages. For a source that declares `documentBy` (its document unit),
+   * it counts parent records instead.
    */
   topK?: number;
   /**
@@ -37,7 +38,11 @@ export interface KnowledgeSearchOptions {
    *
    * - `'chunk'` (the default): one hit per matching passage, as before.
    * - `'record'`: one hit per record — the best-scoring passage of the
-   *   record, so `topK` counts records. Each hit returned is checked against
+   *   record, so `topK` counts records. For a source that declares
+   *   `documentBy` (its document unit), one hit per parent record instead —
+   *   the best passage among that parent's records, the parent read from the
+   *   hit's `metadata[documentBy]`, so `topK` counts parent records — and a
+   *   record with no parent is its own hit; two sources never share a parent. Each hit returned is checked against
    *   the record as it reads now: a record that was deleted, left the
    *   source's `where`, or changed since it was indexed is not returned, and
    *   its document is repaired in the background — except in a source with
@@ -49,14 +54,16 @@ export interface KnowledgeSearchOptions {
   granularity?: 'chunk' | 'record';
   /**
    * Group record-level hits by the value of this metadata field instead of by
-   * record — "which policies", not "which clauses" — keeping the best hit of
+   * record (or by parent record, for a source that declares `documentBy`) —
+   * "which policies", not "which clauses" — keeping the best hit of
    * each group; the group value is the hit's `metadata[groupBy]`, and hits
    * with the same value form one group whichever source they come from. Implies
    * `granularity: 'record'`; passing it with `granularity: 'chunk'` (or
    * passing an empty name, or an unknown `granularity`) is refused with
    * `code: 'VALIDATION_ERROR'`, `status: 400`. An `object` source that does not list the field in its
    * `metadataFields` answers no hits for this search (never ungrouped), and
-   * neither does a record with no value for it.
+   * neither does a record with no value for it. An explicit `groupBy` takes
+   * the place of a source's `documentBy` for this search.
    */
   groupBy?: string;
   /** Adapter-specific filter (passed opaquely). */
@@ -192,7 +199,11 @@ export interface IKnowledgeService {
   /**
    * Run a search across one or more sources. Results are
    * permission-filtered before being returned (see
-   * `KnowledgeSearchOptions.executionContext`).
+   * `KnowledgeSearchOptions.executionContext`). They come back best first by
+   * their adapters' scores, except that a source declaring `source.affinity`
+   * re-orders its own hits for the caller, by position, before the cut to
+   * `topK` (ADR-0161, the dated note of 2026-11-29 under K1): each hit keeps
+   * its adapter's `score`, so an answer may then not be in descending score.
    */
   search(query: string, opts?: KnowledgeSearchOptions): Promise<KnowledgeHit[]>;
 }

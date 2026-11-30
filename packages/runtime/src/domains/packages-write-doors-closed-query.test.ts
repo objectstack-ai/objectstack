@@ -14,7 +14,7 @@
  * |---|---|
  * | `DELETE /packages/:id?keepdata=true` (or `?keep_data=true`) | `200`; `deletePackage` received the package id alone, so the protocol dropped the object tables the caller asked to keep |
  * | `POST /packages?overwrite_existing=true` | the name ignored, the install ran as if it were absent |
- * | `PATCH`, `enable`, `disable`, `publish`, `revert`, `rollback`, `commits/:c/revert`, `adopt-orphans`, `duplicate` with any name | `200`; the act performed, the name ignored |
+ * | `PATCH`, `enable`, `disable`, `publish`, `revert`, `rollback`, `commits/:c/revert`, `adopt-orphans` (retired since, #38150; `move-in` took its place and closes its query the same way), `duplicate` with any name | `200`; the act performed, the name ignored |
  *
  * Both halves per door (AGENTS.md route rule 5): a REFUSAL pin — status,
  * code, the shared sentence over the door's declared set, and the act never
@@ -59,7 +59,7 @@ function boot(caller: Record<string, unknown> = AUTHOR) {
         revertStoredPackage: vi.fn(async () => ({ stored: true })),
         rollbackToPackageCommit: vi.fn(async () => ({ success: true })),
         revertCommit: vi.fn(async () => ({ success: true })),
-        reassignOrphanedMetadata: vi.fn(async () => ({ success: true, adoptedCount: 0 })),
+        moveIntoPackage: vi.fn(async (r: any) => ({ outcome: 'moved', targetPackageId: r.targetPackageId, moved: [], refused: [] })),
         duplicatePackage: vi.fn(async (r: any) => ({ success: true, copiedCount: 0, failedCount: 0, targetPackageId: r.targetPackageId, copied: [], failed: [] })),
         ensureCustomizationPackage: vi.fn(async (r: any) => ({ basePackageId: r.basePackageId, packageId: `${r.basePackageId}.custom`, namespace: 'app_custom', dependencyRange: '^1', created: true, writable: true })),
     };
@@ -70,7 +70,7 @@ function boot(caller: Record<string, unknown> = AUTHOR) {
         revertStoredPackage: acts.revertStoredPackage,
         rollbackToPackageCommit: acts.rollbackToPackageCommit,
         revertCommit: acts.revertCommit,
-        reassignOrphanedMetadata: acts.reassignOrphanedMetadata,
+        moveIntoPackage: acts.moveIntoPackage,
         duplicatePackage: acts.duplicatePackage,
         ensureCustomizationPackage: acts.ensureCustomizationPackage,
     };
@@ -124,7 +124,7 @@ const DOORS: Door[] = [
     { door: 'POST /packages/:id/revert', method: 'POST', path: `/packages/${PKG}/revert`, body: {}, declared: [], act: 'revertStoredPackage', okStatus: 200 },
     { door: 'POST /packages/:id/rollback', method: 'POST', path: `/packages/${PKG}/rollback`, body: { commitId: 'c_1' }, declared: [], act: 'rollbackToPackageCommit', okStatus: 200 },
     { door: 'POST /packages/:id/commits/:c/revert', method: 'POST', path: `/packages/${PKG}/commits/c_1/revert`, body: {}, declared: [], act: 'revertCommit', okStatus: 200 },
-    { door: 'POST /packages/:id/adopt-orphans', method: 'POST', path: `/packages/${PKG}/adopt-orphans`, body: {}, declared: [], act: 'reassignOrphanedMetadata', okStatus: 200 },
+    { door: 'POST /packages/:id/move-in', method: 'POST', path: `/packages/${PKG}/move-in`, body: { items: [{ type: 'flow', name: 'f1' }] }, declared: [], act: 'moveIntoPackage', okStatus: 200 },
     { door: 'POST /packages/:id/duplicate', method: 'POST', path: `/packages/${PKG}/duplicate`, body: { targetPackageId: 'com.acme.copy' }, declared: [], act: 'duplicatePackage', okStatus: 200 },
     { door: 'POST /packages/:id/ensure-customization', method: 'POST', path: `/packages/${PKG}/ensure-customization`, body: {}, declared: [], act: 'ensureCustomizationPackage', okStatus: 201 },
 ];

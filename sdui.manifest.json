@@ -387,12 +387,6 @@
           "description": "Names of the actions offered on each row's menu."
         },
         {
-          "name": "bulkActions",
-          "type": "array",
-          "of": "string",
-          "description": "Names of the actions offered once rows are selected. Needs a multi-row `selection`."
-        },
-        {
           "name": "bulkActionDefs",
           "type": "array",
           "of": "object",
@@ -2048,13 +2042,12 @@
           "type": "enum",
           "enum": [
             "list",
-            "record",
             "record_page",
             "record_row",
             "record_related",
             "record_section"
           ],
-          "description": "Which declared action location this bar renders"
+          "description": "Which single place this bar draws actions for — any action location but `record` and `selection`"
         },
         {
           "name": "align",
@@ -2715,7 +2708,7 @@
             "record_related",
             "record_section"
           ],
-          "description": "Render only the members whose `locations` include this location. Omit to render every member"
+          "description": "Render only the members whose `locations` include this location — any action location but `selection`, which places a declared action on a grid's selection bar. Omit to render every member"
         },
         {
           "name": "variant",

@@ -1,0 +1,559 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * objectstack#36444, objectstack#37087 — Studio's `form` editor, over a
+ * metadata client double: the HotCRM acceptance walk on the CRM example's lead
+ * form, read and written as a `form` item (ADR-0159).
+ *
+ *  - editing an installed app's form (make Phone required, remove Title, change
+ *    the title) saves a draft in its customization package, declaring the
+ *    override, then publishes it there; the app's own package is never written;
+ *  - an old-shape form (served through the projection, with `data`) is saved
+ *    as a `form` item without it;
+ *  - removing a field the object requires is refused, with the reason;
+ *  - a new form (four fields) is drafted where the editor is open;
+ *  - an address another form uses is refused, and nothing can be saved;
+ *  - the preview renders the form being edited;
+ *  - a form the app ships cannot be deleted; a form of a writable package can;
+ *  - a new form's name may be no other form's;
+ *  - the editor has no switch: a save and a publish carry the form's sharing as
+ *    stored at that time (a form Setup switched off stays off), and write
+ *    nothing when it cannot be read;
+ *  - the server's address refusal its own check missed (`409
+ *    FORM_ADDRESS_TAKEN`) is shown as the address clash, and any other `409`
+ *    as a pending draft.
+ *
+ * The runtime form renderer is stubbed: it renders the sections it is given.
+ */
+
+import '@testing-library/jest-dom/vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import React from 'react';
+
+vi.mock('@object-ui/plugin-form', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  ObjectForm: ({ schema }: { schema: { sections: Array<{ label?: string; fields: Array<{ field: string; required?: boolean }> }> } }) => (
+    <div data-testid="preview-form">
+      {schema.sections.map((s, i) => (
+        <section key={i} data-testid="preview-section">
+          {s.label && <h4>{s.label}</h4>}
+          {s.fields.map((f) => (
+            <span key={f.field} data-testid={`preview-field-${f.field}`} data-required={f.required ? 'true' : 'false'}>
+              {f.field}
+            </span>
+          ))}
+        </section>
+      ))}
+    </div>
+  ),
+}));
+vi.mock('../../../assistant/assistantBus.js', () => ({ emitMetadataRefresh: vi.fn() }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+/** The package list the editor reads (id → entry); empty unless a test serves one. */
+const servedPackages = vi.hoisted(() => ({ list: new Map<string, unknown>() }));
+vi.mock('../packages-io.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  fetchListedPackageManifests: async () => servedPackages.list,
+}));
+
+import { FormSchema } from '@objectstack/spec/ui';
+import { FormItemEditor } from './PublicFormsDesigner';
+
+afterEach(() => {
+  cleanup();
+  servedPackages.list = new Map();
+});
+
+const BASE = 'com.example.crm';
+const PAIR = 'com.example.crm.custom';
+
+const lead = {
+  name: 'crm_lead',
+  fields: {
+    name: { type: 'text', label: 'Lead Name', required: true },
+    company: { type: 'text', label: 'Company' },
+    email: { type: 'email', label: 'Email', required: true },
+    phone: { type: 'phone', label: 'Phone' },
+    title: { type: 'text', label: 'Title' },
+    score: { type: 'formula', label: 'Score' },
+  },
+};
+
+/** The CRM's contact-us form, as its `form` item. */
+const contactUs = (): Record<string, any> => ({
+  name: 'crm_lead.web_to_lead',
+  object: 'crm_lead',
+  type: 'simple',
+  sections: [
+    {
+      name: 'contact_us',
+      label: 'Contact us',
+      columns: 1,
+      fields: [{ field: 'name', required: true }, { field: 'company' }, { field: 'email', required: true }, { field: 'phone' }, { field: 'title' }],
+    },
+  ],
+  sharing: { enabled: true, publicLink: '/forms/contact-us', allowAnonymous: true },
+});
+
+const drafted = {
+  name: 'crm_lead.event_rsvp',
+  object: 'crm_lead',
+  label: 'Event RSVP',
+  sections: [{ name: 'main', fields: [{ field: 'name', required: true }, { field: 'email', required: true }] }],
+  sharing: { enabled: true, publicLink: '/forms/event-rsvp', allowAnonymous: true },
+};
+
+function clientDouble(opts: { owner?: string; appDoc?: Record<string, unknown> } = {}) {
+  const owner = opts.owner ?? BASE;
+  const appDoc = opts.appDoc ?? contactUs();
+  // What is stored now: the served contact-us form (Setup may switch it meanwhile), and the drafts saved.
+  // The served form is read at the package that ships it (a read at a customization package finds no served item there).
+  const stored = {
+    served: { ...appDoc, _packageId: owner } as Record<string, any>,
+    drafts: new Map<string, Record<string, any>>([['crm_lead.event_rsvp', drafted]]),
+    /** A layered read fails (the server is unreachable). */
+    readsFail: false,
+  };
+  const client = {
+    stored,
+    list: vi.fn(async () => [
+      stored.served,
+      { name: 'crm_lead.quick_add', object: 'crm_lead', sections: [], _packageId: owner },
+      { ...contactUs(), name: 'crm_account.signup', object: 'crm_account', sharing: { enabled: false, allowAnonymous: true, publicLink: '/forms/signup' }, _packageId: owner },
+    ]),
+    listDrafts: vi.fn(async () => [{ type: 'form', name: 'crm_lead.event_rsvp', packageId: owner }]),
+    getDraft: vi.fn(async (_t: string, name: string) => stored.drafts.get(name) ?? null),
+    get: vi.fn(async (type: string, name: string) => (type === 'object' && name === 'crm_lead' ? lead : null)),
+    layered: vi.fn(async (_t: string, name: string, options?: { packageId?: string }) => {
+      if (stored.readsFail) throw new Error('503 Service Unavailable');
+      const draft = stored.drafts.get(name) ?? null;
+      if (name !== 'crm_lead.web_to_lead') return { code: null, effective: null, draft };
+      const atOwner = options?.packageId === undefined || options.packageId === owner;
+      return { code: atOwner ? appDoc : null, effective: atOwner ? stored.served : null, draft };
+    }),
+    save: vi.fn(async (_t: string, name: string, body: Record<string, any>) => {
+      stored.drafts.set(name, body);
+      return {};
+    }),
+    publish: vi.fn(async () => ({})),
+    reset: vi.fn(async () => ({})),
+  };
+  return client;
+}
+
+/** Setup switches the served contact-us form on or off. */
+function switchServed(client: ReturnType<typeof clientDouble>, enabled: boolean) {
+  const served = client.stored.served;
+  client.stored.served = { ...served, sharing: { ...served.sharing, enabled } };
+}
+
+const customization = () => ({
+  base: BASE,
+  baseLabel: 'CRM',
+  basedOn: '4.0.0',
+  walled: false,
+  pairId: null,
+  ensure: vi.fn(async () => PAIR),
+  ensurePackage: vi.fn(),
+  marks: { state: 'loaded' } as never,
+});
+
+function renderEditor(client: ReturnType<typeof clientDouble>, extra: Partial<React.ComponentProps<typeof FormItemEditor>> = {}) {
+  const onDraftSaved = vi.fn();
+  const onCreated = vi.fn();
+  const onDeleted = vi.fn();
+  render(
+    <FormItemEditor
+      name="crm_lead.web_to_lead"
+      client={client as never}
+      packageId={BASE}
+      readOnly
+      customization={customization() as never}
+      publishNonce={0}
+      onDraftSaved={onDraftSaved}
+      onCreated={onCreated}
+      onDeleted={onDeleted}
+      locale="en"
+      previewDataSource={null}
+      objects={[{ name: 'crm_lead', label: 'Lead' }, { name: 'crm_account', label: 'Account' }]}
+      formRoute="/f"
+      {...extra}
+    />,
+  );
+  return { onDraftSaved, onCreated, onDeleted };
+}
+
+const OWN = { readOnly: false, customization: null, packageId: 'com.acme.sales' } as const;
+
+/** A new form of the lead object, its title typed (the address follows it). */
+async function startNew(user: ReturnType<typeof userEvent.setup>, title: string) {
+  await user.selectOptions(await screen.findByTestId('public-form-create-object'), 'crm_lead');
+  await user.type(screen.getByTestId('public-form-create-title'), title);
+}
+
+describe('Studio form editor (objectstack#36444, objectstack#37087)', () => {
+  it('edits an installed app\'s form as a customization: Phone required, Title removed, a new title; then publishes it there', async () => {
+    const user = userEvent.setup();
+    const client = clientDouble();
+    const custom = customization();
+    const { onDraftSaved } = renderEditor(client, { customization: custom as never });
+    await screen.findByTestId('public-form-title');
+    await screen.findByTestId('public-form-required-phone');
+
+    await user.click(screen.getByTestId('public-form-required-phone'));
+    await user.click(screen.getByTestId('public-form-remove-title'));
+    const title = screen.getByTestId('public-form-title');
+    await user.clear(title);
+    await user.type(title, 'Talk to sales');
+
+    // The live preview follows the edit.
+    expect(screen.getByTestId('public-form-preview-title')).toHaveTextContent('Talk to sales');
+    expect(screen.getByTestId('preview-field-phone')).toHaveAttribute('data-required', 'true');
+    expect(screen.queryByTestId('preview-field-title')).toBeNull();
+
+    await user.click(screen.getByTestId('public-form-save'));
+    await waitFor(() => expect(client.save).toHaveBeenCalledTimes(1));
+    expect(custom.ensure).toHaveBeenCalled();
+    const [type, name, body, options] = client.save.mock.calls[0] as unknown as [string, string, any, any];
+    expect([type, name]).toEqual(['form', 'crm_lead.web_to_lead']);
+    expect(options).toMatchObject({ mode: 'draft', packageId: PAIR, surface: 'studio', ifNoneMatch: '*' });
+    expect(body.overrides).toEqual({ package: BASE, basedOn: '4.0.0' });
+    expect(body._packageId).toBeUndefined();
+    expect(body.label).toBe('Talk to sales');
+    expect(body.title).toBe('Talk to sales');
+    expect(body.config).toBeUndefined();
+    expect(body.sections[0].fields).toEqual([
+      { field: 'name', required: true },
+      { field: 'company' },
+      { field: 'email', required: true },
+      { field: 'phone', required: true },
+    ]);
+    expect(body.sharing).toEqual({ enabled: true, publicLink: '/forms/contact-us', allowAnonymous: true });
+    expect(FormSchema.safeParse(body).success).toBe(true);
+    expect(onDraftSaved).toHaveBeenCalledWith({ type: 'form', name: 'crm_lead.web_to_lead' });
+
+    await user.click(await screen.findByTestId('public-form-publish'));
+    await waitFor(() => expect(client.publish).toHaveBeenCalledWith('form', 'crm_lead.web_to_lead', { packageId: PAIR }));
+    // Nothing is ever written to the app's own package.
+    for (const call of [...client.save.mock.calls, ...client.publish.mock.calls] as unknown as unknown[][]) {
+      expect(JSON.stringify(call)).not.toContain(`"packageId":"${BASE}"`);
+    }
+  });
+
+  it('saves an old-shape form (served through the projection) as a `form` item, without its `data`', async () => {
+    const user = userEvent.setup();
+    const projected = { ...contactUs(), data: { provider: 'object', object: 'crm_lead' }, _formDefinedIn: 'view' };
+    const client = clientDouble({ appDoc: projected });
+    renderEditor(client);
+    await user.type(await screen.findByTestId('public-form-title'), 'Contact us');
+    await user.click(screen.getByTestId('public-form-save'));
+    await waitFor(() => expect(client.save).toHaveBeenCalledTimes(1));
+    const [type, , body] = client.save.mock.calls[0] as unknown as [string, string, any];
+    expect(type).toBe('form');
+    expect(body.data).toBeUndefined();
+    expect(body._formDefinedIn).toBeUndefined();
+    expect(FormSchema.safeParse(body).success).toBe(true);
+  });
+
+  it('refuses to remove a field the object requires, and says why', async () => {
+    const user = userEvent.setup();
+    renderEditor(clientDouble());
+    await user.click(await screen.findByTestId('public-form-remove-email'));
+    expect(screen.getByTestId('public-form-notice')).toHaveTextContent('“Email” cannot be removed: the object requires it');
+    expect(screen.getByTestId('public-form-field-email')).toBeInTheDocument();
+    // And it stays required: its box is checked and cannot be cleared.
+    expect(screen.getByTestId('public-form-required-email')).toBeChecked();
+    expect(screen.getByTestId('public-form-required-email')).toBeDisabled();
+  });
+
+  it('creates a new form with four fields, drafted where the editor is open, then opens it at its own address', async () => {
+    const user = userEvent.setup();
+    const client = clientDouble({ owner: 'com.acme.sales' });
+    const { onCreated } = renderEditor(client, { ...OWN, name: null });
+    await startNew(user, 'Demo signup');
+    expect(screen.getByTestId('public-form-create-address')).toHaveValue('demo-signup');
+    await waitFor(() => expect(screen.getByTestId('public-form-create-confirm')).toBeEnabled());
+    await user.click(screen.getByTestId('public-form-create-confirm'));
+
+    // Starts with the fields the object requires; two more are added.
+    expect(await screen.findByTestId('public-form-field-name')).toBeInTheDocument();
+    expect(screen.getByTestId('public-form-field-email')).toBeInTheDocument();
+    await user.selectOptions(screen.getByTestId('public-form-add-field-main'), 'company');
+    await user.selectOptions(screen.getByTestId('public-form-add-field-main'), 'phone');
+    // A formula is never offered.
+    expect(within(screen.getByTestId('public-form-add-field-main')).queryByText('Score')).toBeNull();
+
+    await user.click(screen.getByTestId('public-form-save'));
+    await waitFor(() => expect(client.save).toHaveBeenCalledTimes(1));
+    const [type, name, body, options] = client.save.mock.calls[0] as unknown as [string, string, any, any];
+    expect([type, name]).toEqual(['form', 'crm_lead.demo_signup']);
+    expect(options).toMatchObject({ mode: 'draft', packageId: 'com.acme.sales', ifNoneMatch: '*' });
+    expect(body).toMatchObject({ name: 'crm_lead.demo_signup', object: 'crm_lead', label: 'Demo signup' });
+    expect(body.sections[0].fields.map((f: { field: string }) => f.field)).toEqual(['name', 'email', 'company', 'phone']);
+    expect(body.sharing).toEqual({ enabled: true, allowAnonymous: true, publicLink: '/forms/demo-signup' });
+    expect(body.overrides).toBeUndefined();
+    expect(FormSchema.safeParse(body).success).toBe(true);
+    expect(onCreated).toHaveBeenCalledWith('crm_lead.demo_signup', 'com.acme.sales');
+  });
+
+  it('refuses an address another form uses, switched off or not, and saves nothing', async () => {
+    const user = userEvent.setup();
+    const client = clientDouble();
+    renderEditor(client, { name: null });
+    await startNew(user, 'Contact us');
+    await waitFor(() =>
+      expect(screen.getByTestId('public-form-create-address-problem')).toHaveTextContent('Another form already uses this address'),
+    );
+    expect(screen.getByTestId('public-form-create-confirm')).toBeDisabled();
+    // The address of a switched-off form of another object is taken too.
+    await user.clear(screen.getByTestId('public-form-create-address'));
+    await user.type(screen.getByTestId('public-form-create-address'), 'signup');
+    expect(screen.getByTestId('public-form-create-confirm')).toBeDisabled();
+    cleanup();
+
+    // An existing form moved onto another's address cannot be saved.
+    renderEditor(client);
+    const address = await screen.findByTestId('public-form-address');
+    await waitFor(() => expect(client.getDraft).toHaveBeenCalled());
+    await user.clear(address);
+    await user.type(address, 'event-rsvp');
+    // The holder is named by its title, never its item name.
+    const problem = await screen.findByTestId('public-form-address-problem');
+    expect(problem).toHaveTextContent('The form “Event RSVP” already uses this address.');
+    expect(problem).not.toHaveTextContent('crm_lead.event_rsvp');
+    expect(screen.getByTestId('public-form-save')).toBeDisabled();
+    expect(client.save).not.toHaveBeenCalled();
+  });
+
+  it('names a holder that shares the open form\'s title by its package\'s name, never an item name or package id', async () => {
+    const user = userEvent.setup();
+    const client = clientDouble();
+    servedPackages.list = new Map([['com.example.support', { id: 'com.example.support', name: 'Support desk', writable: true, manifest: {} }]]);
+    const listed = await client.list();
+    client.list.mockResolvedValue([
+      ...listed,
+      { name: 'crm_case.contact_us', object: 'crm_case', label: 'Contact us', sharing: { publicLink: '/forms/help' }, _packageId: 'com.example.support' },
+    ]);
+    renderEditor(client);
+    const address = await screen.findByTestId('public-form-address');
+    await waitFor(() => expect(client.getDraft).toHaveBeenCalled());
+    await user.clear(address);
+    await user.type(address, 'help');
+    const problem = await screen.findByTestId('public-form-address-problem');
+    expect(problem).toHaveTextContent('The form “Contact us (Support desk)” already uses this address.');
+    expect(problem).not.toHaveTextContent('crm_case.contact_us');
+    expect(problem).not.toHaveTextContent('com.example.support');
+  });
+
+  it('groups fields into a named section', async () => {
+    const user = userEvent.setup();
+    renderEditor(clientDouble());
+    await user.click(await screen.findByTestId('public-form-add-section'));
+    const sections = within(screen.getByTestId('public-form-sections')).getAllByTestId(/^public-form-section-label-/);
+    expect(sections).toHaveLength(2);
+    await user.clear(sections[1]);
+    await user.type(sections[1], 'About you');
+    expect(screen.getAllByTestId('preview-section')).toHaveLength(2);
+    expect(screen.getByText('About you', { selector: 'h4' })).toBeInTheDocument();
+  });
+
+  it('does not delete a form the app ships; deletes one of a writable package', async () => {
+    const user = userEvent.setup();
+    renderEditor(clientDouble());
+    expect(await screen.findByTestId('public-form-delete-shipped')).toHaveTextContent('switch it off in Setup');
+    cleanup();
+
+    const own = clientDouble({ owner: 'com.acme.sales' });
+    const { onDeleted } = renderEditor(own, OWN);
+    await user.click(await screen.findByTestId('public-form-delete'));
+    await user.click(screen.getByTestId('public-form-delete-yes'));
+    await waitFor(() => expect(own.reset).toHaveBeenCalledWith('form', 'crm_lead.web_to_lead', { packageId: 'com.acme.sales' }));
+    expect(onDeleted).toHaveBeenCalled();
+  });
+
+  it('refuses a new form whose name another form of the object already has', async () => {
+    const user = userEvent.setup();
+    const client = clientDouble();
+    renderEditor(client, { name: null });
+    // `quick add` names the new form `crm_lead.quick_add`: the object's internal form.
+    await startNew(user, 'Quick add');
+    expect(screen.getByTestId('public-form-create-address')).toHaveValue('quick-add');
+    await waitFor(() =>
+      expect(screen.getByTestId('public-form-create-address-problem')).toHaveTextContent('Another form already uses this address'),
+    );
+    expect(screen.getByTestId('public-form-create-confirm')).toBeDisabled();
+    // A form only drafted too.
+    await user.clear(screen.getByTestId('public-form-create-address'));
+    await user.type(screen.getByTestId('public-form-create-address'), 'event-rsvp');
+    expect(screen.getByTestId('public-form-create-confirm')).toBeDisabled();
+    // A free one is accepted.
+    await user.clear(screen.getByTestId('public-form-create-address'));
+    await user.type(screen.getByTestId('public-form-create-address'), 'all-leads');
+    expect(screen.getByTestId('public-form-create-confirm')).toBeEnabled();
+    expect(client.save).not.toHaveBeenCalled();
+  });
+
+  it('has no switch: saves and publishes the form\'s sharing as it is stored at that time, not as it was when the form was opened', async () => {
+    const user = userEvent.setup();
+    const client = clientDouble({ owner: 'com.acme.sales' });
+    renderEditor(client, OWN);
+    const title = await screen.findByTestId('public-form-title');
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.getByTestId('public-form-switch-in-setup')).toHaveTextContent('Setup');
+    // Switched off in Setup after the form was opened here.
+    switchServed(client, false);
+    await user.type(title, '!');
+    await user.click(screen.getByTestId('public-form-save'));
+    await waitFor(() => expect(client.save).toHaveBeenCalledTimes(1));
+    const [, , body] = client.save.mock.calls[0] as unknown as [string, string, any];
+    expect(body.sharing.enabled).toBe(false);
+    expect(body.title).toBe('!');
+
+    // Switched back on before the draft is published: the draft is brought in line first.
+    switchServed(client, true);
+    await user.click(screen.getByTestId('public-form-publish'));
+    await waitFor(() => expect(client.publish).toHaveBeenCalledTimes(1));
+    expect(client.save).toHaveBeenCalledTimes(2);
+    const [, , again, options] = client.save.mock.calls[1] as unknown as [string, string, any, any];
+    expect(again.sharing.enabled).toBe(true);
+    expect(again.title).toBe('!');
+    expect(options).toMatchObject({ mode: 'draft', packageId: 'com.acme.sales' });
+    expect(client.save.mock.invocationCallOrder[1]).toBeLessThan(client.publish.mock.invocationCallOrder[0]);
+  });
+
+  it('publishes a draft whose sharing is the stored one without saving it again', async () => {
+    const user = userEvent.setup();
+    const client = clientDouble({ owner: 'com.acme.sales' });
+    renderEditor(client, OWN);
+    await user.type(await screen.findByTestId('public-form-title'), '!');
+    await user.click(screen.getByTestId('public-form-save'));
+    await waitFor(() => expect(client.save).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByTestId('public-form-publish'));
+    await waitFor(() => expect(client.publish).toHaveBeenCalledTimes(1));
+    expect(client.save).toHaveBeenCalledTimes(1);
+  });
+
+  it('publishes an installed app\'s form with the switch as stored at the app, after it was switched off', async () => {
+    const user = userEvent.setup();
+    const client = clientDouble();
+    const custom = customization();
+    renderEditor(client, { customization: custom as never });
+    await user.type(await screen.findByTestId('public-form-title'), '!');
+    await user.click(screen.getByTestId('public-form-save'));
+    await waitFor(() => expect(client.save).toHaveBeenCalledTimes(1));
+    expect((client.save.mock.calls[0] as unknown as [string, string, any])[2].sharing.enabled).toBe(true);
+
+    // Switched off in Setup while the draft waits: the draft (on) is saved again, off, before it goes live.
+    switchServed(client, false);
+    // The draft read for display comes back translated; the one written back is the stored draft, never that.
+    client.getDraft.mockImplementation(async (_t: string, name: string) => {
+      const d = client.stored.drafts.get(name);
+      return d ? { ...d, title: '¡Gracias!' } : null;
+    });
+    client.layered.mockClear();
+    await user.click(screen.getByTestId('public-form-publish'));
+    await waitFor(() => expect(client.publish).toHaveBeenCalledWith('form', 'crm_lead.web_to_lead', { packageId: PAIR }));
+    // The customization package serves nothing yet, so the switch is read where the app ships the form.
+    expect(client.layered.mock.calls.slice(0, 2).map((c) => (c as unknown[])[2])).toEqual([{ packageId: PAIR }, { packageId: BASE }]);
+    expect(client.save).toHaveBeenCalledTimes(2);
+    const [, , again, options] = client.save.mock.calls[1] as unknown as [string, string, any, any];
+    expect(again.sharing.enabled).toBe(false);
+    expect(again.title).toBe('!');
+    expect(again.overrides).toEqual({ package: BASE, basedOn: '4.0.0' });
+    expect(options).toMatchObject({ mode: 'draft', packageId: PAIR });
+    expect(client.save.mock.invocationCallOrder[1]).toBeLessThan(client.publish.mock.invocationCallOrder[0]);
+  });
+
+  it('saves nothing when the form\'s switch cannot be read', async () => {
+    const user = userEvent.setup();
+    const client = clientDouble({ owner: 'com.acme.sales' });
+    renderEditor(client, OWN);
+    await user.type(await screen.findByTestId('public-form-title'), '!');
+    client.stored.readsFail = true;
+    await user.click(screen.getByTestId('public-form-save'));
+    expect(await screen.findByTestId('public-form-notice')).toBeInTheDocument();
+    expect(client.save).not.toHaveBeenCalled();
+  });
+
+  it('publishes nothing when the draft cannot be read', async () => {
+    const user = userEvent.setup();
+    const client = clientDouble({ owner: 'com.acme.sales' });
+    renderEditor(client, OWN);
+    await user.type(await screen.findByTestId('public-form-title'), '!');
+    await user.click(screen.getByTestId('public-form-save'));
+    await waitFor(() => expect(client.save).toHaveBeenCalledTimes(1));
+
+    // The read fails outright.
+    client.stored.readsFail = true;
+    await user.click(screen.getByTestId('public-form-publish'));
+    expect(await screen.findByTestId('public-form-notice')).toBeInTheDocument();
+    // The read answers, but with no draft in it.
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByTestId('public-form-notice')).toBeNull();
+    client.stored.readsFail = false;
+    client.stored.drafts.delete('crm_lead.web_to_lead');
+    await user.click(screen.getByTestId('public-form-publish'));
+    expect(await screen.findByTestId('public-form-notice')).toBeInTheDocument();
+    expect(client.publish).not.toHaveBeenCalled();
+    expect(client.save).toHaveBeenCalledTimes(1);
+  });
+
+  it('edits a form with no public address (one an action opens) without asking for one', async () => {
+    const user = userEvent.setup();
+    const client = clientDouble({ owner: 'com.acme.sales' });
+    const internal = { name: 'crm_lead.quick_add', object: 'crm_lead', sections: [{ name: 'main', fields: [{ field: 'name', required: true }, { field: 'email', required: true }] }], _packageId: 'com.acme.sales' };
+    client.layered.mockImplementation(async (_t: string, name: string) => ({
+      code: null,
+      effective: name === 'crm_lead.quick_add' ? internal : null,
+      draft: client.stored.drafts.get(name) ?? null,
+    }));
+    renderEditor(client, { ...OWN, name: 'crm_lead.quick_add' });
+    await user.type(await screen.findByTestId('public-form-title'), 'Quick add');
+    expect(screen.queryByTestId('public-form-address')).toBeNull();
+    await user.click(screen.getByTestId('public-form-save'));
+    await waitFor(() => expect(client.save).toHaveBeenCalledTimes(1));
+    const [, , body] = client.save.mock.calls[0] as unknown as [string, string, any];
+    expect(body.sharing).toBeUndefined();
+    expect(body.title).toBe('Quick add');
+  });
+
+  /** A refusal as the metadata client throws it: the envelope's status and code on the error. */
+  const refusal = (status: number, code: string, message: string) => Object.assign(new Error(message), { status, code });
+
+  it('shows the server\'s address refusal its own check missed (409 FORM_ADDRESS_TAKEN) as the address clash, at save and at publish', async () => {
+    const user = userEvent.setup();
+    const client = clientDouble({ owner: 'com.acme.sales' });
+    renderEditor(client, OWN);
+    await user.type(await screen.findByTestId('public-form-title'), '!');
+    // Another form took the address after this one was read: the editor's own check saw it free.
+    client.save.mockRejectedValueOnce(
+      refusal(409, 'FORM_ADDRESS_TAKEN', "The form 'crm_lead.web_to_lead' cannot open the public address '/forms/contact-us': the form 'crm_lead.other' holds it."),
+    );
+    await user.click(screen.getByTestId('public-form-save'));
+    const notice = await screen.findByTestId('public-form-notice');
+    expect(notice).toHaveTextContent('Another form already uses this address. Choose a different one.');
+    expect(notice).not.toHaveTextContent('draft of this form pending');
+
+    // The same refusal at publish (a draft whose address another form took after it was saved).
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+    await user.click(screen.getByTestId('public-form-save'));
+    await waitFor(() => expect(client.save).toHaveBeenCalledTimes(2));
+    client.publish.mockRejectedValueOnce(refusal(409, 'FORM_ADDRESS_TAKEN', 'taken'));
+    await user.click(await screen.findByTestId('public-form-publish'));
+    expect(await screen.findByTestId('public-form-notice')).toHaveTextContent('Another form already uses this address. Choose a different one.');
+  });
+
+  it('CONTROL: shows any other 409 as a pending draft', async () => {
+    const user = userEvent.setup();
+    const client = clientDouble({ owner: 'com.acme.sales' });
+    renderEditor(client, OWN);
+    await user.type(await screen.findByTestId('public-form-title'), '!');
+    client.save.mockRejectedValueOnce(refusal(409, 'METADATA_CONFLICT', 'A draft exists.'));
+    await user.click(screen.getByTestId('public-form-save'));
+    const notice = await screen.findByTestId('public-form-notice');
+    expect(notice).toHaveTextContent('Someone else has a draft of this form pending. Reopen the form to see it.');
+    expect(notice).not.toHaveTextContent('already uses this address');
+  });
+});

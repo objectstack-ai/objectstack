@@ -1,9 +1,10 @@
 // Copyright (c) 2026 ObjectStack contributors. Apache-2.0 license.
 //
-// The blank template's companies and contacts ARE the platform's Starter app
-// (`examples/app-starter`), as source a new project owns. The two must never
-// drift: a project scaffolded today and an environment that installed the
-// Starter hold the same objects, the same views and the same menu entries.
+// The blank template's companies, contacts and help articles ARE the
+// platform's Starter app (`examples/app-starter`), as source a new project
+// owns. The two must never drift: a project scaffolded today and an
+// environment that installed the Starter hold the same objects, the same
+// views, the same menu entries and the same sample articles.
 //
 // ## Why a pin, and not a copy at build time
 //
@@ -16,25 +17,27 @@
 //
 // ## What "equal" means: the code, modulo the namespace, blind to comments
 //
-// The Starter names its objects under its own namespace (`starter_company`);
+// The Starter names its objects under its own namespace (`biz_company`);
 // the template names them under the template's (`blank_company`), and the
 // scaffolder moves every such literal onto the project's namespace
 // (`rewriteObjectNamePrefix`, which rewrites every quoted `blank_…` literal,
 // references included — see `rewrite-identity.test.ts`). So the Starter's
-// source is compared with `starter_` literals spelled `blank_`, and nothing
+// source is compared with `biz_` literals spelled `blank_`, and nothing
 // else changed.
 //
 // Comments are NOT compared. The template's comments are written for a
 // newcomer reading their own project (what the org-wide default means, how to
 // remove the objects); the Starter's for a package author. Both files are
 // parsed with the TypeScript compiler and the definition (the argument of
-// `ObjectSchema.create` / `defineView`, each menu entry) is printed without
-// comments, so formatting and commentary are free and every key and value is
-// held.
+// `ObjectSchema.create` / `defineView`, each menu entry, the whole
+// `defineSeed(Article, …)` call) is printed without comments, so formatting
+// and commentary are free and every key and value is held.
 //
 // The template's menu is the Starter's object entries — companies, contacts,
-// and the platform's tasks and notes — without the Starter's dashboard entry:
-// the template ships no dashboard.
+// articles, and the platform's tasks and notes — without the Starter's
+// dashboard entry: the template ships no dashboard. Of the Starter's seed the
+// template carries only the help articles: its companies and contacts start
+// empty.
 
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
@@ -50,7 +53,7 @@ const BLANK_SRC = path.join(BLANK, 'src');
 const STARTER_SRC = path.resolve(HERE, '../../../examples/app-starter/src');
 const STARTER_CONFIG = path.resolve(HERE, '../../../examples/app-starter/objectstack.config.ts');
 
-/** The template's namespace, from its config: what every `starter_` literal is spelled as here. */
+/** The template's namespace, from its config: what every `biz_` literal is spelled as here. */
 const BLANK_NAMESPACE = /\bnamespace:\s*'([a-z0-9_]+)'/.exec(
   fs.readFileSync(path.join(BLANK, 'objectstack.config.ts'), 'utf8'),
 )?.[1];
@@ -107,17 +110,31 @@ function navigation(file: string, rename: boolean): { type: string | undefined; 
   });
 }
 
+// Object pairs in file-name order: the object-file guard below compares them
+// with the directory listing.
 const PAIRS = [
+  { what: 'article object', file: 'objects/article.object.ts', callee: 'ObjectSchema.create' },
   { what: 'company object', file: 'objects/company.object.ts', callee: 'ObjectSchema.create' },
   { what: 'contact object', file: 'objects/contact.object.ts', callee: 'ObjectSchema.create' },
   { what: 'company views', file: 'views/company.view.ts', callee: 'defineView' },
   { what: 'contact views', file: 'views/contact.view.ts', callee: 'defineView' },
+  { what: 'article views', file: 'views/article.view.ts', callee: 'defineView' },
 ];
 
-describe('blank template — the Starter app\'s companies and contacts, as source', () => {
+/** The printed `defineSeed(<seeded>, …)` calls of the file — the whole call, records included. */
+function seeds(file: string, seeded: string, rename: boolean): string[] {
+  const sf = parse(file, rename);
+  return findAll(
+    sf,
+    (n): n is ts.CallExpression =>
+      ts.isCallExpression(n) && n.expression.getText(sf) === 'defineSeed' && n.arguments[0]?.getText(sf) === seeded,
+  ).map((call) => print(call, sf));
+}
+
+describe('blank template — the Starter app\'s companies, contacts and articles, as source', () => {
   it('reads two real namespaces (vacuity guard)', () => {
     expect(BLANK_NAMESPACE).toBe('blank');
-    expect(STARTER_NAMESPACE).toBe('starter');
+    expect(STARTER_NAMESPACE).toBe('biz');
   });
 
   it.each(PAIRS)('the $what is the Starter\'s definition, modulo the namespace', ({ file, callee }) => {
@@ -149,17 +166,42 @@ describe('blank template — the Starter app\'s companies and contacts, as sourc
     expect(objectFiles(BLANK_SRC)).toEqual(PAIRS.filter((p) => p.callee === 'ObjectSchema.create').map((p) => path.basename(p.file)));
   });
 
-  it('the menu is the Starter\'s four object entries: companies, contacts, and the platform\'s tasks and notes', () => {
+  it('the sample help articles are the Starter\'s seed, modulo the namespace', () => {
+    const starter = seeds(path.join(STARTER_SRC, 'data', 'articles.ts'), 'Article', true);
+    const template = seeds(path.join(BLANK_SRC, 'data', 'articles.ts'), 'Article', false);
+    // Vacuity guard: one seed found on each side, carrying records.
+    expect(starter).toHaveLength(1);
+    expect(starter[0]).toMatch(/records: \[/);
+    expect(template).toEqual(starter);
+  });
+
+  it('CONTROL: a one-word change in a template article is caught', () => {
+    const file = path.join(BLANK_SRC, 'data', 'articles.ts');
+    const sf = ts.createSourceFile(
+      file,
+      fs.readFileSync(file, 'utf8').replace('Plug the laptop into power', 'Plug the laptop into a socket'),
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.TS,
+    );
+    const mutated = findAll(sf, (n): n is ts.CallExpression => ts.isCallExpression(n) && n.expression.getText(sf) === 'defineSeed')
+      .map((call) => print(call, sf));
+    expect(mutated).toHaveLength(1);
+    expect(mutated).not.toEqual(seeds(path.join(STARTER_SRC, 'data', 'articles.ts'), 'Article', true));
+  });
+
+  it('the menu is the Starter\'s five object entries: companies, contacts, articles, and the platform\'s tasks and notes', () => {
     const starter = navigation(path.join(STARTER_SRC, 'apps', 'starter.app.ts'), true);
     const template = navigation(path.join(BLANK_SRC, 'apps', 'main.app.ts'), false);
     const starterObjects = starter.filter((e) => e.type === 'object');
     // The Starter also carries a dashboard entry, which the template does not ship.
     expect(starter.length).toBeGreaterThan(starterObjects.length);
-    expect(starterObjects).toHaveLength(4);
+    expect(starterObjects).toHaveLength(5);
     expect(template.map((e) => e.text)).toEqual(starterObjects.map((e) => e.text));
+    expect(template[2].text).toMatch(/objectName: 'blank_article'/);
     // The last two are the platform's own objects, gated as such.
-    expect(template[2].text).toMatch(/objectName: 'sys_task', requiresObject: 'sys_task'/);
-    expect(template[3].text).toMatch(/objectName: 'sys_note', requiresObject: 'sys_note'/);
+    expect(template[3].text).toMatch(/objectName: 'sys_task', requiresObject: 'sys_task'/);
+    expect(template[4].text).toMatch(/objectName: 'sys_note', requiresObject: 'sys_note'/);
   });
 
   it('the scaffolder\'s closing summary names what the project starts with', () => {

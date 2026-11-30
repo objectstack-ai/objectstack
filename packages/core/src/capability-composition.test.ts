@@ -361,10 +361,30 @@ describe("stackItemCapabilities — a stack's items mount their reader", () => {
     for (const input of [pg, file]) {
       const { argument } = resolveCapabilityArgument('knowledge', input);
       const [store] = resolveCapabilityExtras('knowledge', input);
-      expect(argument).toEqual({ deploymentAdapter: resolveKnowledgeStore(input).store.adapterId });
+      expect(argument).toEqual({
+        deploymentAdapter: resolveKnowledgeStore(input).store.adapterId,
+        runtimeComposed: { declared: false },
+      });
       expect(store?.pkg).toBe(resolveKnowledgeStore(input).store.pkg);
     }
-    expect(resolveCapabilityArgument('knowledge', pg).argument).toEqual({ deploymentAdapter: 'pgvector' });
-    expect(resolveCapabilityArgument('knowledge', file).argument).toEqual({ deploymentAdapter: 'turso' });
+    expect(resolveCapabilityArgument('knowledge', pg).argument).toEqual({
+      deploymentAdapter: 'pgvector',
+      runtimeComposed: { declared: false },
+    });
+    expect(resolveCapabilityArgument('knowledge', file).argument).toEqual({
+      deploymentAdapter: 'turso',
+      runtimeComposed: { declared: false },
+    });
+  });
+
+  it('[ADR-0161 K8, note on item 12] marks the service runtime-composed, declared only when the stack lists the token', () => {
+    const database = { driver: 'sqlite', url: 'file:/app/.objectstack/data/objectstack.db' };
+    const argumentOf = (stack: unknown) =>
+      resolveCapabilityArgument('knowledge', { stack, packageRoot: '/app', database }).argument as {
+        runtimeComposed: { declared: boolean };
+      };
+    // A shipped `knowledge_source` mounts the service (an item token), and is no request for it.
+    expect(argumentOf({ knowledgeSources: [{ name: 'faq' }] }).runtimeComposed).toEqual({ declared: false });
+    expect(argumentOf({ requires: ['knowledge'] }).runtimeComposed).toEqual({ declared: true });
   });
 });

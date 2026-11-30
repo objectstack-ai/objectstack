@@ -4284,6 +4284,11 @@ const pt = {
       memberActions: 'Ações do membro',
       loadFailed: 'Falha ao carregar os membros',
     },
+    pendingInvitations: {
+      title: "Convites pendentes",
+      description: "Você foi convidado para participar destas organizações.",
+      open: "Ver convite",
+    },
     invitations: {
       title: "Convites",
       empty: "Nenhum convite encontrado.",
@@ -4713,6 +4718,48 @@ const pt = {
     recordCitations: {
       title: 'Citado de registros',
     },
+    // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
+    answerFeedback: {
+      groupLabel: 'Avaliar esta resposta',
+      rateUp: 'Boa resposta',
+      rateDown: 'Resposta ruim',
+      consent: 'Um polegar para baixo compartilha esta pergunta e sua nota com os administradores da sua organização',
+      noteLabel: 'Nota (opcional)',
+      notePlaceholder: 'Adicionar uma nota (opcional)',
+      send: 'Enviar',
+      cancel: 'Cancelar',
+      remove: 'Remover avaliação',
+      saveFailed: 'Não foi possível salvar sua avaliação. Tente novamente.',
+    },
+    // Keep an answer: a saved question, the member's view, or a report /
+    // dashboard widget draft (nothing is published from the chat).
+    answerSave: {
+      open: 'Salvar esta resposta',
+      saveQuestion: 'Salvar pergunta',
+      saveView: 'Salvar como minha visualização',
+      saveReport: 'Salvar como rascunho de relatório',
+      saveWidget: 'Adicionar como rascunho de widget de painel',
+      draftsNote: 'Relatórios e widgets de painel são salvos como rascunhos. Nada é publicado pelo chat.',
+      savedQuestion: 'Pergunta salva. Ela fica em Perguntas salvas.',
+      savedView: 'Salva como sua visualização "{{label}}".',
+      savedReport: 'Rascunho de relatório salvo ({{names}}). Ele não está publicado.',
+      savedWidget: 'Rascunho de widget de painel salvo ({{names}}). Ele não está publicado.',
+      refusedManageMetadata: 'Salvar rascunhos de relatórios e painéis exige permissão para gerenciar metadados.',
+      failed: 'Não foi possível salvar esta resposta. Tente novamente.',
+    },
+    // The composer's Saved questions side panel: run again, delete.
+    savedQuestions: {
+      title: 'Perguntas salvas',
+      description: 'Perguntas que você salvou de respostas. Execute uma para ver um resultado atualizado.',
+      loading: 'Carregando perguntas salvas…',
+      loadFailed: 'Não foi possível carregar as perguntas salvas.',
+      empty: 'Nenhuma pergunta salva ainda. Salve uma a partir de uma resposta.',
+      run: 'Executar',
+      delete: 'Excluir',
+      deleteFailed: 'Não foi possível excluir a pergunta. Tente novamente.',
+      noQuery: 'Esta pergunta foi salva sem consulta, então não pode ser executada novamente.',
+      runFailed: 'Não foi possível executar a pergunta novamente. Tente novamente.',
+    },
     // The drafts an ask turn saved, with their verdicts and Studio review links.
     draftReview: {
       title: 'Rascunhos salvos nesta rodada',
@@ -4733,6 +4780,15 @@ const pt = {
       more_one: '+{{count}} outro',
       more_many: '+{{count}} outros',
       more_other: '+{{count}} outros',
+    },
+    // The Continue control under an answer the server says may be carried on.
+    continueTurn: {
+      label: 'Continuar',
+      hint: 'Retomar de onde esta resposta parou, mantendo o que já foi lido',
+      left: 'mais {{count}} vezes',
+      left_one: 'mais {{count}} vez',
+      left_many: 'mais {{count}} vezes',
+      left_other: 'mais {{count}} vezes',
     },
     questionCard: {
       aiAsks: 'A IA pergunta:',
@@ -6043,6 +6099,8 @@ const pt = {
     refusalShippedOff: "o aplicativo o entrega desativado, então ele não pode ser ativado aqui.",
     refusalForbidden: "você não tem permissão para alterar a configuração do aplicativo.",
     refusalServer: "o servidor recusou a alteração. Tente novamente ou fale com um administrador.",
+    refusalAddressTaken: "o formulário “{{holder}}” já usa o mesmo endereço. Dê outro endereço a um dos dois formulários no App Studio.",
+    refusalAddressTakenUnknown: "outro formulário já usa o mesmo endereço. Dê outro endereço a um dos dois formulários no App Studio.",
     switchedOnEarlierVersion: "{{name}} está ativado. Ele continua na versão anterior {{version}} do aplicativo, que este ambiente personalizou; para usar o formulário atual do aplicativo, restaure o original no App Studio.",
     noSwitchPermission: "Ativar ou desativar formulários exige permissão para alterar a configuração do aplicativo, que você não tem.",
     shippedOff: "Desativado (pelo aplicativo)",

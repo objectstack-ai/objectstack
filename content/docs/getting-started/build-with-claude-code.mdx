@@ -79,7 +79,7 @@ The scaffolder does more than copy files. It:
 ────────────────────────────────────────
   Environment: support-desk
   Namespace: support_desk
-  Template: blank — Companies and contacts, with platform tasks and notes in the menu — ready to extend
+  Template: blank — Companies, contacts and help articles, with tasks and notes from the platform in the menu — ready to extend
   …
   → Installing AI skills for your coding agent from @objectstack/skills@<version>...
   …
@@ -111,7 +111,7 @@ language:
 > (open/pending/resolved/closed). Add a **Resolve** action that only shows on
 > tickets that aren't already resolved or closed. Add a list view (subject,
 > status, priority) with an "Open tickets" filter, a form for entering tickets,
-> and an app with a Support nav group. Run `npm run validate` when you're done.
+> and a Support nav group in the app. Run `npm run validate` when you're done.
 
 You don't specify field types in TypeScript, wire barrel exports, or remember the
 CEL scoping rules — the agent does, because the skills told it how.
@@ -157,6 +157,13 @@ export const Ticket = ObjectSchema.create({
       ],
     }),
   },
+
+  // The create and edit forms lay a ticket out by these groups: one section,
+  // its fields in the order its `fields` list gives. No field is marked
+  // `showOnCreate: false`, so the create form asks for all four.
+  fieldGroups: [
+    { key: 'ticket', label: 'Ticket', fields: ['subject', 'description', 'priority', 'status'] },
+  ],
 
   sharingModel: 'private',      // org-wide default (OWD) — required by the security gate
   enable: { apiEnabled: true, searchable: true },
@@ -212,27 +219,45 @@ export const TicketViews = defineView({
       sort: [{ field: 'priority', order: 'desc' }],
     },
   },
-  form: {
-    type: 'simple',
-    data,
-    sections: [
-      {
-        name: 'ticket',
-        label: 'Ticket',
-        fields: [{ field: 'subject' }, { field: 'description' }, { field: 'priority' }, { field: 'status' }],
-      },
-    ],
-  },
 });
 ```
 
-```typescript title="src/apps/support.app.ts"
-import { defineApp } from '@objectstack/spec';
+The fourth change is an edit, not a new file. The `blank` template already
+ships the project's one app, `src/apps/main.app.ts` (`support_desk_main_app` once
+the scaffolder has renamed it), and its own comment says where a new object
+goes: "A package whose manifest type is 'app' holds at most one app, so this is
+the one: to put another object in the Console, add a navigation entry for it
+below (a 'group' entry with children nests them) rather than a second app". So
+the agent puts the **Support** group at the top of that app's `navigation` and
+leaves the rest of the file as it was:
 
-export const SupportApp = defineApp({
-  name: 'support_desk_support',
-  label: 'Support',
+```typescript title="src/apps/main.app.ts"
+import * as UI from '@objectstack/spec/ui';
+
+/**
+ * Main App
+ */
+// This project's app: what the Console lists beside the platform's own apps,
+// and what puts an object in the Console's navigation. An object no app lists
+// is still served over REST and MCP, but the Console has no route to it. A
+// package whose manifest type is 'app' holds at most one app, so this is the
+// one: to put another object in the Console, add a navigation entry for it
+// below (a 'group' entry with children nests them) rather than a second app,
+// and give it a list view — `objectstack generate view OBJECT` writes one.
+//
+// The menu is the platform's Starter app's: this project's companies,
+// contacts and help articles, then the platform's tasks and notes. Tasks and notes are the
+// platform objects `sys_task` and `sys_note`, which every environment carries;
+// this project declares no copy of them, so a task or a note can be about any
+// record without changing who may see that record. No entry carries a label:
+// each shows the current, localized label of what it opens.
+const mainApp: UI.App = {
+  name: 'support_desk_main_app',
+  label: 'Main',
   navigation: [
+    // Added: the Support group, first in the menu. It names its own labels:
+    // a group opens no object to take one from, and 'Open' names the one
+    // list view of tickets it opens.
     {
       id: 'grp_support',
       type: 'group',
@@ -248,9 +273,23 @@ export const SupportApp = defineApp({
         },
       ],
     },
+    { id: 'nav_companies', type: 'object', objectName: 'support_desk_company', icon: 'building-2' },
+    { id: 'nav_contacts', type: 'object', objectName: 'support_desk_contact', icon: 'contact' },
+    { id: 'nav_articles', type: 'object', objectName: 'support_desk_article', icon: 'book-open' },
+    // `requiresObject` names the object again because `defineStack` refuses a
+    // menu entry for an object the stack does not declare unless the entry
+    // says the object comes from elsewhere — here, the platform.
+    { id: 'nav_tasks', type: 'object', objectName: 'sys_task', requiresObject: 'sys_task', icon: 'square-check' },
+    { id: 'nav_notes', type: 'object', objectName: 'sys_note', requiresObject: 'sys_note', icon: 'notebook-pen' },
   ],
-});
+};
+
+export default mainApp;
 ```
+
+A second app file, a `support.app.ts` beside it, would not get past the gate:
+`os validate` refuses a package whose manifest type is `app` and that defines
+two apps, and names both of them.
 
 The **Resolve** action is a *declarative field write*: `operation: 'update'` with
 `patch: { status: 'resolved' }` sets the ticket's status when it is clicked.
@@ -263,29 +302,50 @@ passes an unregistered one, the `os dev` boot log warns
 fails when clicked (the
 [two paths](/docs/ui/actions#give-it-server-behavior--two-paths) a handler takes).
 
-The view file also declares the create and edit **form**, and the form is where the
-long-text `description` is entered and shown. The list columns leave it out, so the
-form is the only metadata that names it. A field that no consumer names (a view, a form, a
-flow, a formula or an action, among the others the rule counts) gets an advisory
-`field-no-consumers` warning from `os validate`.
+The view file declares lists only: no file declares a create or edit **form**.
+Both forms lay a ticket out by the object's `fieldGroups`: the one **Ticket**
+group's `fields` list places the four fields in that section, in the order it
+lists them. No field is marked `showOnCreate: false`, so the create form asks
+for all four, the long-text `description` among them. The list columns leave
+`description` out, so its entry in the group's `fields` list is the only
+metadata that names it, and that placement counts as a consumer: a field that
+no consumer names (a view column, a field group, a flow, a formula or an
+action, among the others the rule counts) gets an advisory
+`field-no-consumers` warning from `os validate`, and the run below prints none
+for `description`.
 
-The agent also **exports each new file from its directory's barrel** — the object
-from `src/objects/index.ts`, and the action, view and app from
-`src/actions/index.ts`, `src/views/index.ts` and `src/apps/index.ts`. The
-starter's `objectstack.config.ts` already hands every barrel to `defineStack()`
-through `exportsOf()`, so that export line is the whole wiring and the config is
-not edited; adding an `actions:` / `views:` / `apps:` key for the file instead
-would duplicate the key and replace that barrel's wiring. There is no
-filename-suffix magic: metadata exists in the app only if its barrel exports it,
-so if a freshly-authored action doesn't show up, its export line is the first
-thing to check.
+The agent also **exports each new file from its directory's barrel**: one line
+at the end of each of the three `index.ts` files, beside the lines the starter
+already has there.
 
-What it does **not** touch is what the `blank` template scaffolded in step 1:
-the companies and contacts (`src/objects/company.object.ts` and
-`contact.object.ts`, seven fields each). Nothing asked for them to go, so they
-stay in the project — which is why the counts below read **three** objects and
-**eighteen** fields, not one and four. Delete them once the ticket object has
-replaced them and the same run reports `1 Objects  4 Fields`.
+```typescript
+// src/objects/index.ts
+export { Ticket } from './ticket.object.js';
+
+// src/actions/index.ts
+export { ResolveTicketAction } from './ticket.actions';
+
+// src/views/index.ts
+export { TicketViews } from './ticket.view';
+```
+
+The app needs no line of its own: `src/apps/index.ts` already exports
+`main.app.ts`, the file the agent edited. The starter's `objectstack.config.ts`
+already hands every barrel to `defineStack()` through `exportsOf()`, so those
+export lines are the whole wiring and the config is not edited; adding an
+`actions:` / `views:` key for the file instead would duplicate the key and
+replace that barrel's wiring. There is no filename-suffix magic: metadata exists
+in the app only if its barrel exports it, so if a freshly-authored action
+doesn't show up, its export line is the first thing to check.
+
+Apart from that one edit to the app, what it does **not** touch is what the
+`blank` template scaffolded in step 1: the companies and contacts
+(`src/objects/company.object.ts` and `contact.object.ts`, seven fields each) and the help articles
+(`article.object.ts`, four fields, with its view and sample articles). Nothing
+asked for them to go, so they stay in the project — which is why the counts
+below read **four** objects and **twenty-two** fields, not one and four. Delete
+them once the ticket object has replaced them and the same run reports
+`1 Objects  4 Fields`.
 
 This is the same metadata that powers the REST API, the Console UI, **and the MCP
 tools exposed to AI** — define it once, and ObjectStack derives the rest.
@@ -347,8 +407,8 @@ Once it's clean:
 
   Support Desk v0.1.0
 
-  Data: 3 Objects  18 Fields
-  UI: 1 Apps  3 Views  1 Actions
+  Data: 4 Objects  22 Fields
+  UI: 1 Apps  4 Views  1 Actions
   Logic: 0 Flows
   Security: 0 Positions  0 Permissions
   Runtime: 3 plugins

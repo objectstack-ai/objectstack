@@ -51,6 +51,7 @@
  */
 
 import type { ApiError, ErrorCode } from '@objectstack/spec/api';
+import { answerVariesByLanguage, LOCALIZED_ANSWER_VARY } from './localized-answer-vary.js';
 import { logServerFault, type ServerFaultRequest } from './server-fault-log.js';
 
 /**
@@ -64,6 +65,13 @@ import { logServerFault, type ServerFaultRequest } from './server-fault-log.js';
 export interface EnvelopeResponse {
   status(code: number): EnvelopeResponse;
   json(body: unknown): unknown;
+  /**
+   * [#38567] Set a response header, `IHttpResponse.header`'s shape: an array
+   * value is the multi-value form the hosts APPEND. Optional because a
+   * capturing sink (a batch entry's recorder, a row's classified answer) has
+   * no response to vary; every live response carries it.
+   */
+  header?(name: string, value: string | string[]): unknown;
 }
 
 /**
@@ -297,5 +305,11 @@ function writeErrorEnvelope(
   message: string,
   extra?: Pick<ApiError, 'category' | 'httpStatus' | 'details' | 'requestId' | 'declaredCode' | 'userMessage'>,
 ): void {
-  res.status(status).json({ success: false, error: { code, message, ...extra } });
+  const body = { success: false, error: { code, message, ...extra } };
+  // [#38567] A body carrying a `userMessage` says it varies by
+  // `Accept-Language`, asked at the one write so no door re-sending a
+  // classified answer can forget it; appended, so other `Vary` tokens stay.
+  // The rule and its reasons are `answerVariesByLanguage`'s.
+  if (answerVariesByLanguage(body)) res.header?.('Vary', [LOCALIZED_ANSWER_VARY]);
+  res.status(status).json(body);
 }

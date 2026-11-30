@@ -91,7 +91,7 @@ describe('actionLayout (objectstack#36366)', () => {
   });
 
   it('refuses a built-in the scope does not have, naming the ones it has', () => {
-    expect(OBJECT_ACTION_LAYOUT_BUILTINS).toEqual({ list: ['$import', '$export'], record: [] });
+    expect(OBJECT_ACTION_LAYOUT_BUILTINS).toEqual({ list: ['$import', '$export'], record: [], selection: [] });
     expect(refusal({ list: { pinned: ['$print'] } })).toEqual([
       "actionLayout.list.pinned.0: `$print` is not a built-in of the list scope: the list scope's built-ins are `$import`, `$export`.",
     ]);

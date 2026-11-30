@@ -147,13 +147,12 @@ function withRules(rules: Record<string, Record<string, unknown>>) {
   return { ...BASE_SCHEMA, fields };
 }
 
-function viewEnvelope(sections: unknown[]) {
+function formItem(sections: unknown[]) {
   return {
     name: 'showcase_task.edit',
     object: 'showcase_task',
-    viewKind: 'form',
     label: 'Task',
-    config: { type: 'simple', sections },
+    ...{ type: 'simple', sections },
   };
 }
 
@@ -188,7 +187,7 @@ function renderInternalWithScope(
   vi.stubGlobal(
     'fetch',
     stubFetch([
-      { match: '/meta/view/', body: viewEnvelope(sections) },
+      { match: '/meta/form/', body: formItem(sections) },
       { match: '/meta/object/', body: objectSchema },
     ]),
   );
@@ -398,8 +397,8 @@ describe('#6110 hop 1 — `/forms/:name` publishes the SESSION principal', () =>
       'fetch',
       stubFetch([
         {
-          match: '/meta/view/',
-          body: viewEnvelope([
+          match: '/meta/form/',
+          body: formItem([
             { label: 'Basics', fields: ['priority'] },
             { label: 'Compensation', visibleWhen: GATE, fields: ['notes'] },
           ]),

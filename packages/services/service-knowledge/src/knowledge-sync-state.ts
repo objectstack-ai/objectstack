@@ -312,11 +312,39 @@ export class ObjectStoreKnowledgeSyncState implements KnowledgeSyncStateStore {
     )[0];
   }
 
-  /** Update the rows `where` matches; answers how many changed. */
+  /**
+   * Update the rows a predicate `where` matches; answers how many changed.
+   *
+   * ⛔ `where` names more than the row's id. A `where` of the id alone is the
+   * engine's by-id update, even under `multi: true`, and that answers the
+   * record, not a count, which {@link affectedRows} reads as none: write one
+   * row by its id through {@link updateById}.
+   */
   private async updateWhere(where: Row, data: Row): Promise<number> {
-    return affectedRows(
-      await this.engine.update(KNOWLEDGE_SYNC_STATE_OBJECT, data, { where, multi: true, context: SYSTEM_CONTEXT }),
-    );
+    return affectedRows(await this.sendUpdate(where, data, true));
+  }
+
+  /** The engine's update of this object, its answer as it gave it: a predicate write under `multi`, by id without. */
+  private sendUpdate(where: Row, data: Row, multi: boolean): Promise<unknown> {
+    return this.engine.update(KNOWLEDGE_SYNC_STATE_OBJECT, data, { where, multi, context: SYSTEM_CONTEXT });
+  }
+
+  /**
+   * Update the row `key`; answers whether it was there. The engine's by-id
+   * update answers the record it wrote (`IDataEngine.update`: the record, a
+   * count, or `null` when it matched nothing), and refuses an id that names no
+   * row with `RECORD_NOT_FOUND`, which here means only that: no row yet.
+   */
+  private async updateById(key: string, data: Row): Promise<boolean> {
+    let written: unknown;
+    try {
+      written = await this.sendUpdate({ id: key }, data, false);
+    } catch (err) {
+      if ((err as { code?: unknown } | null)?.code === 'RECORD_NOT_FOUND') return false;
+      throw err;
+    }
+    if (typeof written === 'number') return written > 0;
+    return written !== null && typeof written === 'object';
   }
 
   /**
@@ -325,11 +353,11 @@ export class ObjectStoreKnowledgeSyncState implements KnowledgeSyncStateStore {
    * an update.
    */
   private async upsert(key: string, data: Row, inserted: Row): Promise<void> {
-    if ((await this.updateWhere({ id: key }, data)) > 0) return;
+    if (await this.updateById(key, data)) return;
     try {
       await this.engine.insert(KNOWLEDGE_SYNC_STATE_OBJECT, { id: key, ...inserted, ...data }, { context: SYSTEM_CONTEXT });
     } catch (err) {
-      if ((await this.updateWhere({ id: key }, data)) > 0) return;
+      if (await this.updateById(key, data)) return;
       throw err;
     }
   }

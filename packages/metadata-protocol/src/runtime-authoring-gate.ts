@@ -242,6 +242,22 @@ function walkNodes(
 }
 
 /**
+ * [#35143] Does this flow body call another flow by name: a `subflow` or
+ * `map` node, at any depth, whose `config.flowName` is a non-empty string
+ * other than the flow's own name? The question the publish gate asks before
+ * it reads the deployment's flow names, so a flow with no such call pays no
+ * read for them (`validateFlowSubflowTargets` judges nothing else).
+ */
+export function flowCallsAnotherFlow(body: unknown, ownName: string): boolean {
+    if (!isRec(body)) return false;
+    return walkNodes(body, 'flows[0]').some(({ node }) => {
+        if (node.type !== 'subflow' && node.type !== 'map') return false;
+        const called = isRec(node.config) ? node.config.flowName : undefined;
+        return typeof called === 'string' && called.trim() !== '' && called.trim() !== ownName;
+    });
+}
+
+/**
  * Does this flow bind to the SCHEDULE trigger?
  *
  * Mirrors `AutomationEngine.resolveTriggerBinding`
@@ -747,6 +763,14 @@ export function findHierarchyScopeCapabilityGaps(args: {
  */
 export type RuntimePendingDeclarations = RuntimeStackContext & {
     objectExtensions?: readonly unknown[];
+    /**
+     * [#38649] The batch's `app` drafts, collected only for a batch carrying a
+     * `translation` draft. Not a context collection either: they join the
+     * served apps a TRANSLATION write is judged against (`servedApps`), so a
+     * package publishing an app beside the translation of its navigation is
+     * judged against the app it publishes.
+     */
+    apps?: readonly unknown[];
 };
 
 /**
@@ -780,12 +804,18 @@ export const CLOSURE_CONTEXT_KEY_BY_TYPE = {
     // same batch is judged against the flows the batch leaves live: a live flow
     // the batch redrafts is the draft's own write to answer for, against this
     // batch's objects ({@link objectWriteFlowSubjects}). They are not folded in
-    // as subjects themselves, and no other write type reads them.
+    // as subjects themselves. A FLOW write reads only their names, so a flow
+    // the batch publishes, or the same package install writes, resolves as a
+    // subflow target ({@link withPendingFlowNames}).
     flow: 'flows',
     // [#33152] A batch's extension drafts, folded onto their targets in
     // `objects` ({@link foldPendingObjectExtensions}), never a context
     // collection of their own (see {@link RuntimePendingDeclarations}).
     object_extension: 'objectExtensions',
+    // [#38649] A batch's app drafts, joined into the served apps a translation
+    // write of the same batch is judged against, never a context collection
+    // (see {@link RuntimePendingDeclarations}).
+    app: 'apps',
 } as const satisfies Readonly<Record<string, keyof RuntimePendingDeclarations>>;
 
 /**
@@ -989,6 +1019,20 @@ export function objectWriteFlowSubjects(
         if (isRec(entry) && typeof entry.name === 'string' && entry.name !== '') redrafted.add(entry.name);
     }
     return liveFlows.filter((entry) => !(isRec(entry) && typeof entry.name === 'string' && redrafted.has(entry.name)));
+}
+
+/**
+ * The deployment's flow names with this batch's own flow drafts added (or a
+ * package install's flows, which its door states the same way): a flow
+ * published in the same batch or install as the flow that calls it is held
+ * once the batch lands. Additive only, as {@link mergePendingDeclarations} is.
+ */
+function withPendingFlowNames(names: readonly string[], pending: readonly unknown[] | undefined): string[] {
+    const out = new Set(names);
+    for (const entry of pending ?? []) {
+        if (isRec(entry) && typeof entry.name === 'string' && entry.name !== '') out.add(entry.name);
+    }
+    return [...out];
 }
 
 /** [#32666] `pending` without the entries named `name` — the written item's own draft. */
@@ -1324,7 +1368,9 @@ export function evaluateRuntimeAuthoringGate(args: {
      *
      * Stated by the batch door (`publishPackageDrafts`), which is the only
      * caller that HAS a batch; the single-item door publishes one item, so its
-     * batch is itself and it passes nothing. Absent ⇒ the closure is the live
+     * batch is itself and it passes nothing, except [#35143] a package
+     * install's flow write, which states its install's flow names as
+     * `flows` (`copyPlanFlowNames`; names only). Absent ⇒ the closure is the live
      * universe alone, exactly as before, which is the correct answer for every
      * write that is not part of a package publish rather than a fallback.
      *
@@ -1469,6 +1515,28 @@ export function evaluateRuntimeAuthoringGate(args: {
      * judged.
      */
     flowNodeTypeVocabulary?: readonly string[];
+    /**
+     * On a `flow` write: the names of every flow the deployment holds, as the
+     * impure caller read them (every installed package's flows, the stored
+     * flow rows in every state, the automation engine's flows). A fact only
+     * the host holds, of the #6285 kind. The batch's own flow drafts, or a
+     * package install's flows (`pending.flows`), are added here, so a flow
+     * published in the same batch or install as its caller resolves. Handed to the shared rules, where
+     * `validateFlowSubflowTargets` refuses a `subflow` / `map` call naming none
+     * of them. Absent (the host could not read one of the sources), a call to
+     * another flow is not judged.
+     */
+    deploymentFlowNames?: readonly string[];
+    /**
+     * [#38649] On a `translation` write: the apps the host serves, navigation
+     * contributions folded in, as the impure caller read them. The batch's own
+     * app drafts (`pending.apps`) are folded in by name before the rules run,
+     * and the result is handed to the shared rules as `servedApps`, where the
+     * translation rule judges `apps.APP` and `apps.APP.navigation.ID` against
+     * it, at `warning`. Ignored on every other write type. Absent (a host whose
+     * registry cannot list), the `apps` family is not judged.
+     */
+    servedApps?: readonly unknown[];
 }): RuntimeAuthoringVerdict {
     const toIssue = issueOf(args.userTextLocales ?? []);
     // [#26188] The one finding a draft hears: a hierarchy scope this runtime
@@ -1547,6 +1615,14 @@ export function evaluateRuntimeAuthoringGate(args: {
             : {}),
         ...(args.flowNodeTypeVocabulary !== undefined
             ? { flowNodeTypeVocabulary: args.flowNodeTypeVocabulary }
+            : {}),
+        ...(args.type === 'flow' && args.deploymentFlowNames !== undefined
+            ? { deploymentFlowNames: withPendingFlowNames(args.deploymentFlowNames, args.pending?.flows) }
+            : {}),
+        // [#38649] The served apps a translation write's `apps` keys resolve
+        // against, with the batch's app drafts replacing their live selves.
+        ...(args.type === 'translation' && args.servedApps !== undefined
+            ? { servedApps: mergePendingDeclarations(args.servedApps, args.pending?.apps) }
             : {}),
     });
 

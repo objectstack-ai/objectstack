@@ -72,6 +72,24 @@ describe('extractHookBody', () => {
     expect(extractHookBody(fn, 'hook c2').capabilities).toEqual(['api.write']);
   });
 
+  // `updateById` is a sandbox `api.write` leaf too, the id-first write the spec
+  // contract declares. `update\b` does not match inside the name, so the verb is
+  // named in the pattern; a handler whose only write is it must get the grant.
+  it('infers api.write from a lone updateById', () => {
+    const fn = async (ctx: any) => {
+      await ctx.api.object('crm_deal').updateById(ctx.recordId, { stage: 'won' });
+    };
+    expect(extractHookBody(fn, 'hook c3').capabilities).toEqual(['api.write']);
+  });
+
+  it('infers api.write from updateById on a bound handle', () => {
+    const fn = async (ctx: any) => {
+      const deals = ctx.api.object('crm_deal');
+      await deals.updateById(ctx.recordId, { stage: 'won' });
+    };
+    expect(extractHookBody(fn, 'hook c4').capabilities).toEqual(['api.write']);
+  });
+
   // [#35143] The shapes the publish check `action-body-write-capability-undeclared`
   // reads (`bodyApiWriteCalls`) beyond a direct chain. Each lowered without a
   // grant before, so `os build` lowered a handler and then refused it.
@@ -101,6 +119,87 @@ describe('extractHookBody', () => {
       return repo.find({});
     };
     expect(extractHookBody(fn, 'hook read handle').capabilities).not.toContain('api.write');
+  });
+
+  // [#38653] The read twin of the bound-handle walk. The sandbox installs the
+  // read leaves behind `api.read` on the same handle it installs the writes on,
+  // so a handler that reads through a bound handle and is lowered without the
+  // token is refused at its first read. The first case is the
+  // `verify-delete-behaviors` control hook's shape, byte for byte in its body.
+  it('infers api.read and api.write from a read and a write through one bound handle', () => {
+    const fn = async (ctx: any) => {
+      const contacts = ctx.api.object('vdb_contact');
+      for (const row of await contacts.find({ where: { account: ctx.input.id } })) {
+        await contacts.updateById(row.id, { account: null });
+      }
+    };
+    expect(extractHookBody(fn, 'hook read+write handle').capabilities).toEqual(['api.read', 'api.write']);
+  });
+
+  it.each([
+    ['a bound handle', async (ctx: any) => {
+      const repo = ctx.api.object('foo');
+      return repo.findOne({ where: { id: ctx.input.id } });
+    }],
+    ['a bound handle through an alias of ctx.api', async (ctx: any) => {
+      const api = ctx.api;
+      const repo = api.object('foo');
+      return repo.count({});
+    }],
+    ['`?.` before the leaf', async (ctx: any) => {
+      return ctx.api.object('foo')?.aggregate({});
+    }],
+    ['an object argument holding a call', async (ctx: any) => {
+      return ctx.api.object(String('foo')).find({});
+    }],
+  ])('infers api.read through %s', (_shape, fn) => {
+    expect(extractHookBody(fn, 'hook read shapes').capabilities).toEqual(['api.read']);
+  });
+
+  it('infers no api.read from a bound handle that only writes (control)', () => {
+    const fn = async (ctx: any) => {
+      const repo = ctx.api.object('foo');
+      await repo.updateById(ctx.input.id, { done: true });
+    };
+    expect(extractHookBody(fn, 'hook write handle').capabilities).toEqual(['api.write']);
+  });
+
+  // [#38653] `ctx.api.transaction(fn)` is gated behind `api.transaction` in the
+  // sandbox, and nothing inferred the token, so a lowered handler that grouped
+  // its writes in one was refused at the call.
+  it.each([
+    ['ctx.api.transaction', async (ctx: any) => {
+      await ctx.api.transaction(async () => {
+        await ctx.api.object('foo').insert({ name: 'x' });
+      });
+    }],
+    ['a root alias of ctx.api', async (ctx: any) => {
+      const api = ctx.api;
+      await api.transaction(async () => {
+        await api.object('foo').insert({ name: 'x' });
+      });
+    }],
+    ['`?.` on either side of the member', async (ctx: any) => {
+      await ctx.api?.transaction?.(async () => {
+        await ctx.api.object('foo').insert({ name: 'x' });
+      });
+    }],
+    ['the member destructured off ctx.api', async (ctx: any) => {
+      const { transaction } = ctx.api;
+      await transaction(async () => {
+        await ctx.api.object('foo').insert({ name: 'x' });
+      });
+    }],
+  ])('infers api.transaction through %s', (_shape, fn) => {
+    expect(extractHookBody(fn, 'hook tx').capabilities).toEqual(['api.transaction', 'api.write']);
+  });
+
+  it('infers no api.transaction from a record field named transaction (control)', () => {
+    const fn = async (ctx: any) => {
+      const ref = ctx.input.transaction;
+      await ctx.api.object('foo').insert({ name: 'x', ref });
+    };
+    expect(extractHookBody(fn, 'hook tx field').capabilities).toEqual(['api.write']);
   });
 
   it('infers log', () => {
@@ -414,7 +513,7 @@ describe('extractHookBody', () => {
   // Same family as `sudo()` above, one layer over. The host `ObjectRepository`
   // aliases `create(data)` to `insert(data)` and the spec contract
   // `IScopedObjectRepository` declares `insert` only, while the VM installs
-  // `insert / update / delete / updateMany / deleteMany / upsert` and no
+  // `insert / update / updateById / delete / updateMany / deleteMany / upsert` and no
   // `create` leaf — so a lowered body's `.create()` TypeErrors on its first
   // run and, under a hook's default `onError: 'abort'`, aborts the triggering
   // write. What made it worse than an omission: the extractor ledger in
@@ -442,7 +541,7 @@ describe('extractHookBody', () => {
       message = (err as Error).message;
     }
     expect(message).toMatch(/`\.insert\(\{ \.\.\. \}\)`/);
-    expect(message).toMatch(/`insert` \/ `update` \/ `delete` \/ `updateMany` \/ `deleteMany` \/ `upsert`/);
+    expect(message).toMatch(/`insert` \/ `update` \/ `updateById` \/ `delete` \/ `updateMany` \/ `deleteMany` \/ `upsert`/);
     expect(message).toMatch(/no `create` leaf/);
     // The carve-out is stated in the refusal itself, so an author who hits it
     // over an `Object.create()` false positive is told it is not the subject.

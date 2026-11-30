@@ -287,8 +287,8 @@ describe('Automations pillar — the fourth site, found by sweeping (#6795 C, si
     mockClient.layered.mockClear();
 
     render(
-      <MemoryRouter initialEntries={['/studio/~org/metadata/flow/nobody_has_this?source=runtime']}>
-        <AutomationsPillar packageId={null} flowName="nobody_has_this" />
+      <MemoryRouter initialEntries={['/studio/com.acme.app/metadata/flow/nobody_has_this']}>
+        <AutomationsPillar packageId="com.acme.app" flowName="nobody_has_this" />
       </MemoryRouter>,
     );
 
@@ -297,7 +297,9 @@ describe('Automations pillar — the fourth site, found by sweeping (#6795 C, si
       'No metadata designers are registered in this session, so this flow cannot be designed here.',
     );
     // The header's chip; objectstack#36903 — no Configuration aside is drawn
-    // beside a flow the scope does not hold, so the chip is the one site.
+    // beside a flow the package does not hold, so the chip is the one site.
+    // objectstack#38150 — mounted on a package: the designer is a package's
+    // now (it was the retired package-less scope's here).
     expect(hits.length).toBe(1);
     expect(mockClient.layered).not.toHaveBeenCalledWith('flow', expect.anything());
   });

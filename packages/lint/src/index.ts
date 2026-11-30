@@ -188,6 +188,7 @@ export {
 } from './validate-flow-trigger-readiness.js';
 export type {
   FlowTriggerReadinessFinding,
+  FlowSubflowTargetOptions,
   FlowTriggerReadinessSeverity,
 } from './validate-flow-trigger-readiness.js';
 
@@ -424,6 +425,7 @@ export {
   KNOWLEDGE_SOURCE_OBJECT_NOT_SEARCHABLE,
   KNOWLEDGE_SOURCE_SYSTEM_OBJECT_NOT_AI_READABLE,
   KNOWLEDGE_SOURCE_FIELD_NEVER_INDEXED,
+  KNOWLEDGE_SOURCE_DOCUMENT_BY_NOT_PARENT_LINK,
 } from './validate-knowledge-source.js';
 export type { KnowledgeSourceFinding, KnowledgeSourceSeverity } from './validate-knowledge-source.js';
 
@@ -725,6 +727,8 @@ export {
   LIST_VIEW_FIELD_UNKNOWN,
   LIST_VIEW_FIELD_DOTTED,
   LIST_VIEW_GROUP_ORDER_UNORDERABLE,
+  // [#38433] A grouping level over a field the engine does not group by.
+  LIST_VIEW_GROUP_FIELD_UNGROUPABLE,
   LIST_VIEW_SUMMARY_FIELD_TYPE_REFUSED,
   LIST_VIEW_CHART_DATASET_FOREIGN_OBJECT,
   LIST_VIEW_KANBAN_LANE_UNKNOWN,
@@ -1171,7 +1175,11 @@ export {
 // `os explain` can carry an entry for each (the explanation table holds an
 // entry only for an id the barrel exports). The rules themselves run through
 // the registry and are not exported.
-export { ACTION_BODY_WRITE_CAPABILITY_UNDECLARED } from './validate-action-body-capabilities.js';
+export {
+  ACTION_BODY_WRITE_CAPABILITY_UNDECLARED,
+  ACTION_BODY_CAPABILITY_UNDECLARED,
+  HOOK_BODY_CAPABILITY_UNDECLARED,
+} from './validate-action-body-capabilities.js';
 export { SEED_RECORD_UNKNOWN_FIELD } from './validate-seed-record-keys.js';
 // [#35143] The Views, dashboards and app shell family's app-shell ids, all
 // advisory, exported for `os explain` as the two above; the rules run through

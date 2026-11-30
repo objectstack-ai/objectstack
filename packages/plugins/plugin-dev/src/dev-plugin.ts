@@ -738,7 +738,7 @@ export class DevPlugin implements Plugin {
       // plugin-auth's manifest into their own one-app packages. Register each
       // after AuthPlugin so they load alongside the auth objects they navigate.
       // NOTE: @objectstack/studio is intentionally NOT default-loaded — the
-      // console ships a dedicated Studio surface at /_console/studio/<pkg>/<pillar>,
+      // console ships a dedicated Studio surface at /_console/studio/<pkg>,
       // so Studio no longer needs to exist as a navigable app tile.
       //
       // [#20376] Each entry carries its own LITERAL `import('…')`, as every

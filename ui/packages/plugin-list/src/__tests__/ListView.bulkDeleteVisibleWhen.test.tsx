@@ -63,7 +63,6 @@ const schema: ListViewSchema = {
   objectName: OBJECT,
   viewType: 'gallery',
   fields: ['name', 'status'],
-  bulkActions: ['delete', 'archive'] as any,
 };
 
 function makeDataSource(userActionsDelete?: unknown) {
@@ -80,9 +79,9 @@ function makeDataSource(userActionsDelete?: unknown) {
         name: { type: 'text' },
         status: { type: 'text' },
       },
-      // `archive` is declared: the non-grid bar draws a bare `bulkActions`
-      // name only when the object declares it (objectstack#30394).
-      actions: [{ name: 'archive', label: 'Archive' }],
+      // `archive` is placed at `selection`: the non-grid bar draws the
+      // object's selection actions, then Delete (objectstack#36496).
+      actions: [{ name: 'archive', label: 'Archive', locations: ['selection'] }],
       ...(userActionsDelete === undefined ? {} : { userActions: { delete: userActionsDelete } }),
     }),
   };

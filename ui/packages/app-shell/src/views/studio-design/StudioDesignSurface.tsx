@@ -49,6 +49,7 @@ import {
   StudioSaveControls,
 } from './studioSaveBar.js';
 import { STUDIO_METADATA_AREA, settledAreaAddress } from './metadataArea.js';
+import { isRetiredOrgScope, retiredOrgScopeTarget } from './studioOrgScopeRetired.js';
 import { useMetadataLocale } from '../metadata-admin/i18n.js';
 import {
   customizationPairBaseOf,
@@ -117,10 +118,16 @@ export interface StudioDesignSurfaceProps {
  * objectstack#37958 — the pair's bare address is its base's 概览 Overview, as
  * the base's own bare address is. The route answers that before this surface
  * mounts too; a host that mounts the surface without it gets the same landing.
+ *
+ * objectstack#38150 — the retired package-less scope's segment (`~org`) names
+ * no package and has no page: every address of it lands on the Loose list of
+ * flows (`studioOrgScopeRetired.ts`) before anything of the surface mounts, so
+ * no read is ever asked of the segment as though it were a package id.
  */
 export function StudioDesignSurface(props: StudioDesignSurfaceProps): React.ReactElement {
   const params = useParams<{ packageId?: string; tab?: string }>();
   const location = useLocation();
+  if (isRetiredOrgScope(params.packageId)) return <Navigate to={retiredOrgScopeTarget(location.search)} replace />;
   const pairBase = props.area ? null : customizationPairBaseOf(params.packageId ?? null);
   if (pairBase !== null) {
     const tab = params.tab ?? STUDIO_OVERVIEW_SECTION;
@@ -186,7 +193,7 @@ function StudioDesignSurfaceBody({ aiSlot, area }: StudioDesignSurfaceProps): Re
     publishRefusalFor,
     shownPendingCount,
     pillarPendingDrafts,
-  } = useStudioDraftLedger({ packageId, draftScope, publishNonce, setDraftNonce, locale });
+  } = useStudioDraftLedger({ draftScope, publishNonce, setDraftNonce, locale });
 
   const { openAccessRef, doPublish } = useStudioPublishAction({
     shellClient,
@@ -214,7 +221,7 @@ function StudioDesignSurfaceBody({ aiSlot, area }: StudioDesignSurfaceProps): Re
   const notFoundExit = studioEntryFallbackPath(useStudioEntryPermissions());
   // objectstack#37139 — the package's 「⋯」 menu (`StudioPackageMenu`) is a
   // manage_metadata holder's, as 概览's Export and revert are
-  // (objectstack#37958). A revert or an adoption changes what the package
+  // (objectstack#37958). A revert changes what the package
   // holds: the pillars re-read their baseline, the pending count re-reads (the
   // nonce's effect above), and the other surfaces hear of it. Saved package
   // info renames the bar's package name in place.
@@ -248,7 +255,6 @@ function StudioDesignSurfaceBody({ aiSlot, area }: StudioDesignSurfaceProps): Re
 
   const { requestSurface, reenterPillar, showMenu, paletteSurface, paletteHosted } = useStudioSurfaceNavigation({
     scopeSegment,
-    allScope,
     packageId,
     draftScope,
     pkgMissing,
@@ -259,7 +265,7 @@ function StudioDesignSurfaceBody({ aiSlot, area }: StudioDesignSurfaceProps): Re
   });
 
   // objectstack#37139 — the package's 「⋯」 menu: a current package (never
-  // `~org` or `~all`) that is there, and a manage_metadata holder.
+  // `~all`) that is there, and a manage_metadata holder.
   // objectstack#37454 — drawn in 概览 Overview's header, moved there from the
   // top bar (ADR-0084, amended 2026-11-26). objectstack#37958 — Export and the
   // revert left it for the page itself, which acts on the pair where the
@@ -271,7 +277,6 @@ function StudioDesignSurfaceBody({ aiSlot, area }: StudioDesignSurfaceProps): Re
         packageName={pkgEntry?.id === packageId ? pkgEntry.name : packageId}
         writable={pkgWritable}
         locale={locale}
-        onChanged={onPackageChanged}
         onRenamed={onPackageRenamed}
         beforeNavigate={confirmLeavePillar}
         navigate={shellNavigate}
@@ -296,7 +301,6 @@ function StudioDesignSurfaceBody({ aiSlot, area }: StudioDesignSurfaceProps): Re
   return (
     <StudioSurfaceFrame
       scopeSegment={scopeSegment}
-      allScope={allScope}
       packageId={packageId}
       pkgMissing={pkgMissing}
       pkgEntry={pkgEntry}
@@ -310,7 +314,6 @@ function StudioDesignSurfaceBody({ aiSlot, area }: StudioDesignSurfaceProps): Re
       changesOpen={changesOpen}
       setChangesOpen={setChangesOpen}
       publishing={publishing}
-      shownPendingCount={shownPendingCount}
       renderPublishRefusal={renderPublishRefusal}
       pillarPendingDrafts={pillarPendingDrafts}
       doPublish={doPublish}

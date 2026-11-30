@@ -4,10 +4,12 @@ import { describe, it, expect, vi } from 'vitest';
 import {
   PublicFormSwitchRefusal,
   baseShipsFormOff,
+  isAddressTakenRefusal,
   markShippedOff,
   overrideHoldsOnlySwitch,
   publicFormRowOf,
   publicFormRowsOf,
+  refusedAddressHolderOf,
   switchPublicForm,
 } from './publicForms';
 
@@ -24,15 +26,20 @@ const sharing = (enabled: boolean, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
+/** A served `form` item (ADR-0159): its body at the top level. */
 const formItem = (overrides: Record<string, unknown> = {}, enabled = true) => ({
   name: 'web_to_lead',
   object: 'crm_lead',
-  viewKind: 'form',
   label: 'Contact us',
   _packageId: 'crm',
-  config: { title: 'Contact us', data: { object: 'crm_lead' }, sharing: sharing(enabled), sections: [] },
+  title: 'Contact us',
+  sharing: sharing(enabled),
+  sections: [],
   ...overrides,
 });
+/** The same form as the effective read projects an app's old view shape (ADR-0159 D5). */
+const projectedItem = (overrides: Record<string, unknown> = {}, enabled = true) =>
+  formItem({ data: { provider: 'object', object: 'crm_lead' }, _formDefinedIn: 'view', ...overrides }, enabled);
 
 describe('publicFormRowOf', () => {
   it('lists a form open to anonymous intake as on', () => {
@@ -51,26 +58,29 @@ describe('publicFormRowOf', () => {
   });
 
   it('does not list an internal form: not anonymous, or no address', () => {
-    const notAnonymous = formItem({ config: { title: 'x', sharing: { enabled: true, allowAnonymous: false, publicLink: 'x' } } });
-    const noLink = formItem({ config: { title: 'x', sharing: { enabled: true, allowAnonymous: true } } });
-    const noSharing = formItem({ config: { title: 'x' } });
+    const notAnonymous = formItem({ sharing: { enabled: true, allowAnonymous: false, publicLink: 'x' } });
+    const noLink = formItem({ sharing: { enabled: true, allowAnonymous: true } });
+    const noSharing = formItem({ sharing: undefined });
     expect(publicFormRowOf(notAnonymous)).toBeNull();
     expect(publicFormRowOf(noLink)).toBeNull();
     expect(publicFormRowOf(noSharing)).toBeNull();
   });
 
-  it('does not list a view that is not a form, or one with no config', () => {
-    expect(publicFormRowOf(formItem({ viewKind: 'list' }))).toBeNull();
-    expect(publicFormRowOf(formItem({ config: null }))).toBeNull();
+  it('lists a form an app still ships as an old view shape, as the effective read projects it', () => {
+    expect(publicFormRowOf(projectedItem())).toEqual(publicFormRowOf(formItem()));
+  });
+
+  it('does not list an item with no name, or nothing', () => {
+    expect(publicFormRowOf(formItem({ name: '' }))).toBeNull();
     expect(publicFormRowOf(null)).toBeNull();
   });
 
   it('names a form by its served label, else its title, else its first section, else its name; a package-less item has none', () => {
     expect(publicFormRowOf(formItem({ label: undefined }))?.title).toBe('Contact us');
-    const sectioned = { sharing: sharing(true), sections: [{ name: 'contact_us', label: 'Get in touch', fields: [] }] };
-    expect(publicFormRowOf(formItem({ label: undefined, config: sectioned }))?.title).toBe('Get in touch');
-    expect(publicFormRowOf(formItem({ label: '', config: { sharing: sharing(true) } }))?.title).toBe('web_to_lead');
-    expect(publicFormRowOf(formItem({ name: 'crm_lead.web_to_lead', label: '', config: { sharing: sharing(true) } }))?.title).toBe(
+    const sectioned = { title: undefined, sections: [{ name: 'contact_us', label: 'Get in touch', fields: [] }] };
+    expect(publicFormRowOf(formItem({ label: undefined, ...sectioned }))?.title).toBe('Get in touch');
+    expect(publicFormRowOf(formItem({ label: '', title: undefined }))?.title).toBe('web_to_lead');
+    expect(publicFormRowOf(formItem({ name: 'crm_lead.web_to_lead', label: '', title: undefined }))?.title).toBe(
       'web_to_lead',
     );
     expect(publicFormRowOf(formItem({ _packageId: undefined }))?.packageId).toBeNull();
@@ -81,10 +91,64 @@ describe('publicFormRowsOf', () => {
   it('reads `{ items }` or a bare array, drops internal forms and sorts by the name shown', () => {
     const b = formItem({ name: 'b_form', label: 'Beta' });
     const a = formItem({ name: 'a_form', label: 'Alpha' });
-    const list = formItem({ name: 'all', viewKind: 'list' });
+    const list = formItem({ name: 'all', sharing: undefined });
     expect(publicFormRowsOf({ items: [b, list, a] }).map((r) => r.name)).toEqual(['a_form', 'b_form']);
     expect(publicFormRowsOf([b, a]).map((r) => r.name)).toEqual(['a_form', 'b_form']);
     expect(publicFormRowsOf(undefined)).toEqual([]);
+  });
+});
+
+describe('[#38626] refusedAddressHolderOf: the holder the refusal names', () => {
+  const refusal = (body: unknown) => Object.assign(new Error('taken'), { status: 409, code: 'FORM_ADDRESS_TAKEN', body });
+  const holder = { name: 'crm_lead.newsletter', packageId: 'crm' };
+  /** The list the page shows: the holder under its shown name. */
+  const rows = [publicFormRowOf(formItem({ name: 'crm_lead.newsletter', label: 'Newsletter signup' }))!];
+
+  it('reads both doors\' spellings: RestServer\'s flat body and the dispatcher\'s nested envelope', () => {
+    const named = { name: 'crm_lead.newsletter', title: 'Newsletter signup', packageId: 'crm' };
+    expect(refusedAddressHolderOf(refusal({ error: 'x', code: 'FORM_ADDRESS_TAKEN', details: { holder } }), rows)).toEqual(named);
+    expect(refusedAddressHolderOf(refusal({ success: false, error: { code: 'FORM_ADDRESS_TAKEN', message: 'x', details: { holder } } }), rows)).toEqual(named);
+  });
+
+  it('a stale list: the list row\'s address does not matter, the refusal\'s holder is named by name and package', () => {
+    const stale = [{ ...rows[0], slug: 'newsletter' }, publicFormRowOf(formItem({}, false))!];
+    expect(refusedAddressHolderOf(refusal({ details: { holder } }), stale)?.title).toBe('Newsletter signup');
+    // The same name in another package is another form.
+    expect(refusedAddressHolderOf(refusal({ details: { holder: { ...holder, packageId: 'hr' } } }), stale)).toEqual({
+      name: 'crm_lead.newsletter',
+      title: 'newsletter',
+      packageId: 'hr',
+    });
+  });
+
+  it('a holder the list does not show is named by its name without the object prefix; a package-less holder reads as null', () => {
+    expect(refusedAddressHolderOf(refusal({ details: { holder: { name: 'crm_lead.internal', packageId: null } } }), rows)).toEqual({
+      name: 'crm_lead.internal',
+      title: 'internal',
+      packageId: null,
+    });
+  });
+
+  it('answers null when the refusal carries no holder, or not one', () => {
+    expect(refusedAddressHolderOf(refusal({ error: 'x' }), rows)).toBeNull();
+    expect(refusedAddressHolderOf(refusal({ details: { holder: { name: '' } } }), rows)).toBeNull();
+    expect(refusedAddressHolderOf(refusal({ details: { holder: { name: 'a', packageId: 3 } } }), rows)).toBeNull();
+    expect(refusedAddressHolderOf(new Error('no body'), rows)).toBeNull();
+    expect(refusedAddressHolderOf(undefined, rows)).toBeNull();
+  });
+});
+
+describe('[#37087] isAddressTakenRefusal', () => {
+  it('is the server\'s 409 FORM_ADDRESS_TAKEN, by either status key', () => {
+    expect(isAddressTakenRefusal(Object.assign(new Error('taken'), { status: 409, code: 'FORM_ADDRESS_TAKEN' }))).toBe(true);
+    expect(isAddressTakenRefusal({ statusCode: 409, code: 'FORM_ADDRESS_TAKEN' })).toBe(true);
+  });
+
+  it('is not a pending-draft conflict, another status with the code, or no error at all', () => {
+    expect(isAddressTakenRefusal({ status: 409, code: 'METADATA_CONFLICT' })).toBe(false);
+    expect(isAddressTakenRefusal({ status: 400, code: 'FORM_ADDRESS_TAKEN' })).toBe(false);
+    expect(isAddressTakenRefusal({ status: 409 })).toBe(false);
+    expect(isAddressTakenRefusal(undefined)).toBe(false);
   });
 });
 
@@ -93,6 +157,10 @@ describe('overrideHoldsOnlySwitch', () => {
   it('is true when the override differs from the base only by the switch, its declaration and the decorations', () => {
     const override = { ...formItem({}, false), _layer: 'custom', overrides: { package: 'crm', basedOn: '3.0.0' } };
     expect(overrideHoldsOnlySwitch(override, base)).toBe(true);
+  });
+  it('[#37087] is true over an old-shape base: its projection\'s `data` binding and marker are not design', () => {
+    const override = { ...stripped(formItem({}, false)), overrides: { package: 'crm', basedOn: '3.0.0' } };
+    expect(overrideHoldsOnlySwitch(override, projectedItem())).toBe(true);
   });
   it('is false when the override also changes the design', () => {
     const override = {
@@ -130,10 +198,11 @@ describe('switchPublicForm', () => {
     expect(out).toBe('published');
     expect(client.save).toHaveBeenCalledTimes(1);
     const [type, name, body, options] = client.save.mock.calls[0] as unknown as [string, string, any, any];
-    expect([type, name]).toEqual(['view', 'web_to_lead']);
+    expect([type, name]).toEqual(['form', 'web_to_lead']);
     expect(options).toMatchObject({ mode: 'draft', ifNoneMatch: '*', packageId: 'crm' });
-    expect(body).toEqual({ ...stripped(doc), config: { ...doc.config, sharing: sharing(false) } });
-    expect(client.publish).toHaveBeenCalledWith('view', 'web_to_lead', { packageId: 'crm' });
+    expect(body).toEqual({ ...stripped(doc), sharing: sharing(false) });
+    expect(client.publish).toHaveBeenCalledWith('form', 'web_to_lead', { packageId: 'crm' });
+    expect(client.layered).toHaveBeenCalledWith('form', 'web_to_lead', { packageId: 'crm' });
     expect(invalidateViewKeys).toHaveBeenCalledWith('crm_lead', 'web_to_lead');
   });
 
@@ -147,9 +216,9 @@ describe('switchPublicForm', () => {
     const [, , body, options] = client.save.mock.calls[0] as unknown as [string, string, any, any];
     expect(options).toMatchObject({ packageId: 'crm.custom' });
     expect(body.overrides).toEqual({ package: 'crm', basedOn: '3.0.0' });
-    expect(body.config.sharing).toEqual(sharing(false));
+    expect(body.sharing).toEqual(sharing(false));
     expect(body._packageId).toBeUndefined();
-    expect(client.publish).toHaveBeenCalledWith('view', 'web_to_lead', { packageId: 'crm.custom' });
+    expect(client.publish).toHaveBeenCalledWith('form', 'web_to_lead', { packageId: 'crm.custom' });
     expect(client.reset).not.toHaveBeenCalled();
   });
 
@@ -158,10 +227,10 @@ describe('switchPublicForm', () => {
     const client = clientOf((_n, pkg) => (pkg === 'crm' ? { code: doc, effective: doc } : { code: null, effective: null }));
     const doors = listed({ crm: { writable: false, version: '3.0.0' }, 'crm.custom': { writable: true, version: '0.0.0' } });
     await switchPublicForm(row, false, client, {}, doors);
-    expect(client.layered).toHaveBeenNthCalledWith(1, 'view', 'web_to_lead', { packageId: 'crm.custom' });
-    expect(client.layered).toHaveBeenNthCalledWith(2, 'view', 'web_to_lead', { packageId: 'crm' });
+    expect(client.layered).toHaveBeenNthCalledWith(1, 'form', 'web_to_lead', { packageId: 'crm.custom' });
+    expect(client.layered).toHaveBeenNthCalledWith(2, 'form', 'web_to_lead', { packageId: 'crm' });
     const [, , body] = client.save.mock.calls[0] as unknown as [string, string, any];
-    expect(body.config.sharing).toEqual(sharing(false));
+    expect(body.sharing).toEqual(sharing(false));
   });
 
   it('switching back on restores the app\'s own form when the override held nothing but the switch', async () => {
@@ -173,7 +242,7 @@ describe('switchPublicForm', () => {
     const out = await switchPublicForm(row, true, client, { dataSource: { invalidateViewKeys } as any }, doors);
     expect(out).toBe('restored');
     expect(client.reset).toHaveBeenCalledTimes(1);
-    expect(client.reset).toHaveBeenCalledWith('view', 'web_to_lead', { packageId: 'crm.custom' });
+    expect(client.reset).toHaveBeenCalledWith('form', 'web_to_lead', { packageId: 'crm.custom' });
     expect(client.save).not.toHaveBeenCalled();
     expect(invalidateViewKeys).toHaveBeenCalledWith('crm_lead', 'web_to_lead');
   });
@@ -189,7 +258,7 @@ describe('switchPublicForm', () => {
     const [, , body, options] = client.save.mock.calls[0] as unknown as [string, string, any, any];
     expect(options).toMatchObject({ packageId: 'crm.custom' });
     expect(body.label).toBe('Talk to us');
-    expect(body.config.sharing).toEqual(sharing(true));
+    expect(body.sharing).toEqual(sharing(true));
     expect(body.overrides).toEqual({ package: 'crm', basedOn: '3.0.0' });
   });
 
@@ -203,7 +272,7 @@ describe('switchPublicForm', () => {
     expect(out).toEqual({ kind: 'earlier-version', basedOn: '2.0.0' });
     expect(client.reset).not.toHaveBeenCalled();
     const [, , body] = client.save.mock.calls[0] as unknown as [string, string, any];
-    expect(body.config.sharing).toEqual(sharing(true));
+    expect(body.sharing).toEqual(sharing(true));
     // The override keeps the version it declared: re-basing is a person's call.
     expect(body.overrides).toEqual({ package: 'crm', basedOn: '2.0.0' });
   });
@@ -220,13 +289,14 @@ describe('switchPublicForm', () => {
   describe('a form the installed app ships switched off', () => {
     const shippedOff = {
       'enabled: false': formItem({}, false),
-      'no enabled': formItem({ config: { title: 'Contact us', data: { object: 'crm_lead' }, sharing: { allowAnonymous: true, publicLink: 'contact-us' } } }),
+      'no enabled': formItem({ sharing: { allowAnonymous: true, publicLink: 'contact-us' } }),
+      'enabled: false, as an old shape': projectedItem({}, false),
     };
     const doors = () => listed({ crm: { writable: false, version: '3.0.0' }, 'crm.custom': { writable: true, version: '0.0.0' } });
 
     for (const [how, base] of Object.entries(shippedOff)) {
       it(`(${how}) is never switched on: nothing is written, and the refusal says the app ships it off`, async () => {
-        expect(baseShipsFormOff(base, 'web_to_lead')).toBe(true);
+        expect(baseShipsFormOff(base)).toBe(true);
         // No override yet: the list serves the app's own document.
         const fresh = clientOf(() => ({ code: base, effective: base }));
         const freshDoors = doors();
@@ -257,9 +327,9 @@ describe('switchPublicForm', () => {
     }
 
     it('(allowAnonymous: false) the routes\' own rule: an app that ships the form closed to anonymous visitors withdraws it, even once an override opens it', async () => {
-      const base = formItem({ config: { title: 'Contact us', data: { object: 'crm_lead' }, sharing: sharing(true, { allowAnonymous: false }) } });
+      const base = formItem({ sharing: sharing(true, { allowAnonymous: false }) });
       const override = { ...stripped(formItem()), overrides: { package: 'crm', basedOn: '3.0.0' } };
-      expect(baseShipsFormOff(base, 'web_to_lead', override)).toBe(true);
+      expect(baseShipsFormOff(base)).toBe(true);
       // The served override reads on, by the candidates rule alone.
       const served = publicFormRowOf({ ...override, _packageId: 'crm' })!;
       expect(served.on).toBe(true);
@@ -280,9 +350,26 @@ describe('switchPublicForm', () => {
       expect(marked.shippedOff).toBeUndefined();
     });
 
+    it('[#37087] does not read a form as on when the read answers no document of the app\'s own', async () => {
+      const client = clientOf(() => ({ code: null, effective: formItem() }));
+      const [marked] = await markShippedOff([publicFormRowOf(formItem())!], client, doors());
+      expect(marked).toMatchObject({ on: false, unknown: true });
+      // …and switching it on writes nothing.
+      await expect(switchPublicForm(row, true, client, {}, doors())).rejects.toMatchObject({ reason: 'load-failed' });
+      expect(client.save).not.toHaveBeenCalled();
+    });
+
+    it('[#37087] withdraws by the form\'s name whatever slug the served override declares (ADR-0159 D6 rule 6)', async () => {
+      const base = formItem({}, false);
+      const elsewhere = { ...stripped(formItem({ sharing: sharing(true, { publicLink: 'elsewhere' }) })), overrides: { package: 'crm', basedOn: '3.0.0' } };
+      const client = clientOf(() => ({ code: base, effective: elsewhere }));
+      const [marked] = await markShippedOff([publicFormRowOf({ ...elsewhere, _packageId: 'crm' })!], client, doors());
+      expect(marked).toMatchObject({ on: false, shippedOff: true });
+    });
+
     it('leaves a form the app ships on, a writable package\'s form and a form with no package as listed', async () => {
       const on = formItem();
-      expect(baseShipsFormOff(on, 'web_to_lead')).toBe(false);
+      expect(baseShipsFormOff(on)).toBe(false);
       const client = clientOf((name) => ({ code: name === 'own' ? formItem({}, false) : on, effective: on }));
       const listedDoors = listed({ crm: { writable: false, version: '3.0.0' }, mine: { writable: true } });
       const rows = [
@@ -335,12 +422,22 @@ describe('switchPublicForm', () => {
     for (const c of [ok, unreadable]) expect(c.save).not.toHaveBeenCalled();
   });
 
+  it('[#37087] saves an old shape\'s switch as a `form` item: no `data`, no projection marker', async () => {
+    const doc = projectedItem();
+    const client = clientOf(() => ({ code: doc, effective: doc }));
+    await switchPublicForm(row, false, client, {}, listed({ crm: { writable: true } }));
+    const [type, , body] = client.save.mock.calls[0] as unknown as [string, string, any];
+    expect(type).toBe('form');
+    expect(body).toEqual({ ...stripped(formItem()), sharing: sharing(false) });
+    expect('data' in body).toBe(false);
+  });
+
   it('saves a form that names no package where it lives', async () => {
     const doc = formItem({ _packageId: undefined });
     const client = clientOf(() => ({ code: doc, effective: doc }));
     const out = await switchPublicForm({ ...row, packageId: null }, false, client, {}, listed({}));
     expect(out).toBe('published');
-    expect(client.layered).toHaveBeenCalledWith('view', 'web_to_lead', {});
+    expect(client.layered).toHaveBeenCalledWith('form', 'web_to_lead', {});
     const [, , , options] = client.save.mock.calls[0] as unknown as [string, string, any, any];
     expect(options).toEqual({ mode: 'draft', ifNoneMatch: '*' });
   });

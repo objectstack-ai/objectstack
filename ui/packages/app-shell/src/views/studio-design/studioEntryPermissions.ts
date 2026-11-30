@@ -7,12 +7,13 @@
  * Every exit from Studio that names no package — bare `/studio` with nothing
  * remembered, the retired `/studio?new=package` bookmark, the package-not-found
  * state's way out — lands on Setup → Packages for a principal who may open
- * that page, and on the package-less scope (`~org`, its flows) for one who may
- * enter Studio and not that Setup page (`studioEntryFallbackPath`). That
- * fallback was the cross-package directory until it moved to Setup
- * (objectstack#37565), which such a principal may not open; it holds until the
- * package-less scope retires with the door that moves loose items into a
- * package (ADR-0084, amended 2026-11-26), when its next home is decided. The host
+ * that page, and on the Loose list of flows on the cross-package leg for one
+ * who may enter Studio and not that Setup page (`studioEntryFallbackPath`).
+ * That list is where every address of the retired package-less scope lands
+ * (`studioOrgScopeRetired.ts`, objectstack#38150), the scope this fallback
+ * opened before; the cross-package directory, the fallback before that, is
+ * Setup's (objectstack#37565), which such a principal may not open. No ruling
+ * gives that principal another landing. The host
  * that gates `/studio` (the console's `RequireStudioAccess`) provides the set
  * it read; a screen outside that provider reads `undefined`, which holds
  * nothing, so it never sends anyone to a page they may not open.
@@ -20,7 +21,7 @@
 
 import * as React from 'react';
 import { SETUP_NEW_PACKAGE_PATH, SETUP_PACKAGES_PATH } from '../metadata-admin/packageSource.js';
-import { studioOrgScopePath } from './studioScope.js';
+import { retiredOrgScopeTarget } from './studioOrgScopeRetired.js';
 
 const StudioEntryPermissionsContext = React.createContext<readonly string[] | undefined>(undefined);
 
@@ -47,14 +48,15 @@ export function holdsSetupPackages(systemPermissions: readonly string[] | undefi
 
 /**
  * Where Studio's entry goes when no remembered package opens: Setup → Packages
- * for a holder of {@link SETUP_PACKAGES_CAPABILITIES}, else the package-less
- * scope (`~org`), which every principal who may enter Studio may open.
- * `undefined` (no answer reported) holds nothing.
+ * for a holder of {@link SETUP_PACKAGES_CAPABILITIES}, else the Loose list of
+ * flows on the cross-package leg ({@link retiredOrgScopeTarget}), which every
+ * principal who may enter Studio may open. `undefined` (no answer reported)
+ * holds nothing.
  */
 export function studioEntryFallbackPath(systemPermissions: readonly string[] | undefined): string {
   return holdsSetupPackages(systemPermissions)
     ? SETUP_PACKAGES_PATH
-    : studioOrgScopePath();
+    : retiredOrgScopeTarget();
 }
 
 /**
@@ -77,5 +79,5 @@ export function studioNewPackageEntryPath(systemPermissions: readonly string[] |
  * non-holder (objectstack#36908).
  */
 export function newPackageDoorPath(holdsSetupPackagesPair: boolean): string {
-  return holdsSetupPackagesPair ? SETUP_NEW_PACKAGE_PATH : studioOrgScopePath();
+  return holdsSetupPackagesPair ? SETUP_NEW_PACKAGE_PATH : retiredOrgScopeTarget();
 }

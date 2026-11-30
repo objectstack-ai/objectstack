@@ -125,17 +125,20 @@ function noticesIn(payload: Record<string, unknown>): Array<Record<string, unkno
 }
 
 /**
- * A stack with no advisory of its own on any of the three commands — an app,
- * an engines range, a private object — so under `--strict` the ONLY thing that
+ * A stack with no advisory of its own on any of the three commands — an app
+ * whose navigation opens the object, an engines range, a private object with a
+ * list view (the app-shell rules warn on an object no entry opens, and on one
+ * opened with no list view) — so under `--strict` the ONLY thing that
  * could move the exit status is the notice. `body` is the page source, or
  * `null` for a stack with no pages at all.
  */
 function stack(body: string | null): string {
   const pages = body === null ? '' : `pages: [{ name: 'jxg_landing', label: 'Landing', kind: 'html', source: '${body}' }],`;
+  // The object entry in every member, so the app-shell rules find the object
+  // reachable; the page entry beside it only where there is a page to open.
+  const ticket = `{ id: 'nav_ticket', type: 'object', label: 'Tickets', objectName: 'jxg_ticket' }`;
   const nav =
-    body === null
-      ? `{ id: 'nav_ticket', type: 'object', label: 'Tickets', objectName: 'jxg_ticket' }`
-      : `{ id: 'nav_landing', type: 'page', label: 'Landing', pageName: 'jxg_landing' }`;
+    body === null ? ticket : `${ticket}, { id: 'nav_landing', type: 'page', label: 'Landing', pageName: 'jxg_landing' }`;
   return `
 import { defineStack } from '@objectstack/spec';
 
@@ -144,7 +147,7 @@ export default defineStack({
   ${pages}
   apps: [{ name: 'jxg_app', label: 'JXG', navigation: [${nav}] }],
   objects: [
-    { name: 'jxg_ticket', label: 'Ticket', sharingModel: 'private', fields: { title: { type: 'text', label: 'Title' } } },
+    { name: 'jxg_ticket', label: 'Ticket', sharingModel: 'private', fields: { title: { type: 'text', label: 'Title' } }, listViews: { all: { type: 'grid', columns: ['title'] } } },
   ],
 }, { strict: false });
 `;
@@ -172,7 +175,7 @@ export default defineStack({
   ],
   apps: [{ name: 'jxg_app', label: 'JXG', navigation: [{ id: 'nav_ticket', type: 'object', label: 'Tickets', objectName: 'jxg_ticket' }] }],
   objects: [
-    { name: 'jxg_ticket', label: 'Ticket', sharingModel: 'private', fields: { title: { type: 'text', label: 'Title' } } },
+    { name: 'jxg_ticket', label: 'Ticket', sharingModel: 'private', fields: { title: { type: 'text', label: 'Title' } }, listViews: { all: { type: 'grid', columns: ['title'] } } },
   ],
 }, { strict: false });
 `;

@@ -39,7 +39,7 @@ import {
     translatedEchoNotices,
 } from './protocol-translated-echo.js';
 import { PROTOCOL_VERSION, stripReadDecorations } from '@objectstack/spec/kernel';
-import { collectDecisionModeReview } from './stored-migration.js';
+import { collectDecisionModeReview, collectViewAllFieldsReview } from './stored-migration.js';
 import type {
     StoredFlowCanonicalization,
     StoredMigrationNotice,
@@ -1952,6 +1952,13 @@ export class ProtocolSaveFacet {
             // [#32656] The locales the door stated for the findings' user
             // sentences (`advisories[].userMessage`, the 422's `issues[]`).
             ...(request.userTextLocales !== undefined ? { userTextLocales: request.userTextLocales } : {}),
+            // [#35143] A package copy's flows, stated by its door: a flow the
+            // same copy loop writes later resolves as a `subflow` / `map`
+            // target, as a batch's own flow drafts do. Names only, on a flow
+            // write only, so no other rule reads them.
+            ...(singularType === 'flow' && request.copyPlanFlowNames !== undefined && request.copyPlanFlowNames.length > 0
+                ? { pending: { flows: request.copyPlanFlowNames.map((name) => ({ name })) } }
+                : {}),
             // [#20611] The redaction context. The read path withholds a
             // credential from every served definition (a flow's start-node
             // `config.secret`), so a body saved back after a read arrives
@@ -2650,6 +2657,7 @@ export class ProtocolSaveFacet {
             failed: 0,
             rows: [],
             decisionModeReview: [],
+            viewAllFieldsReview: [],
         };
 
         // Two scoped queries rather than one unfiltered scan: `state` is an
@@ -2809,6 +2817,28 @@ export class ProtocolSaveFacet {
                         packageId,
                         state,
                         ...node,
+                    });
+                }
+            }
+
+            // [ruling A on #36055] The View All Fields review list — REPORT ONLY,
+            // the same posture as the decision list above. A stored permission
+            // set's `objects` entry with View All or Modify All and no
+            // `viewAllFields` read every field before protocol 19 and reads no
+            // field another set hides now; by ruling the row keeps that new
+            // meaning (no pass rewrites it), and this names each such entry so
+            // an operator can add `viewAllFields: true` where the set meant to
+            // read every field. Read off the stored body, before the chain, so
+            // it touches no count, no outcome and no write.
+            if (singular === 'permission') {
+                for (const entry of collectViewAllFieldsReview(body)) {
+                    report.viewAllFieldsReview.push({
+                        id: base.id,
+                        name: base.name,
+                        organizationId,
+                        packageId,
+                        state,
+                        ...entry,
                     });
                 }
             }

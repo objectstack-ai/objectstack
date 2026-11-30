@@ -80,6 +80,8 @@ import type {
 } from '../kernel/package-registry.zod';
 
 import { lazySchema } from '../shared/lazy-schema';
+import { strictObject } from '../shared/strict-object';
+import { TurnEndSchema } from '../ai/turn-end.zod';
 import { canonicalMetaUrlType } from '../meta-spelling/metadata-url-spelling';
 export const AutomationTriggerRequestSchema = lazySchema(() => z.object({
   trigger: z.string(),
@@ -1278,9 +1280,10 @@ export const SaveMetaItemRequestSchema = lazySchema(() => z.object({
     + 'that package does, is refused `409 RESOURCE_CONFLICT` when they are '
     + 'bound to two or more, and with none writes the env-local overlay (no '
     + 'package stamp). Bound to two or more, one exception: a bundled type\'s '
-    + 'member whose active rows a base package and a package declaring it '
-    + 'both hold, with no package-unbound row beside them, is the row-held '
-    + 'base\'s, as the read naming no package serves it, and the save (either '
+    + 'member of a name no package ships in code, whose active rows a base '
+    + 'package and one or more packages declaring it hold, with no '
+    + 'package-unbound row beside them, is the row-held base\'s, as the read '
+    + 'naming no package serves it, and the save (either '
     + 'mode) writes the base\'s row or draft as a save naming the base does; '
     + 'two packages neither of which declares the other are still refused '
     + '`409`. A `draft` save writes the draft of the one package '
@@ -1457,8 +1460,9 @@ export const SaveMetaItemResponseSchema = lazySchema(() => z.object({
  */
 export const FieldStillShownBySchema = lazySchema(() => z.object({
   type: z.string().describe(
-    'The metadata type of the item: `view` (a list view or a form), `dataset`, `dashboard`, `page`, '
-    + '`flow`, `report`, or `object` (another object, or the saved object\'s own body).',
+    'The metadata type of the item: `view` (a list view, or a form in an old-shape view), `form` (an '
+    + 'authored form item), `dataset`, `dashboard`, `page`, `flow`, `report`, or `object` (another '
+    + 'object, or the saved object\'s own body).',
   ),
   name: z.string().describe(
     'The item\'s name, as the served list names it. One item can appear in more than one entry: a '
@@ -1468,8 +1472,9 @@ export const FieldStillShownBySchema = lazySchema(() => z.object({
     'Each position inside the item that names the field, as a path relative to the item as the '
     + 'served listing presents it: `config.columns[1]` or `config.sections[0].fields[2]` on a view '
     + 'item (the served listing never presents a `{ list, form, listViews }` container, only the '
-    + 'view items it expands into), `columns[1]` on a flattened list overlay, `widgets[3]` on a '
-    + 'dashboard. The literal `(root)` when the finding sits on the item itself.',
+    + 'view items it expands into), `columns[1]` on a flattened list overlay, `sections[0].fields[1]` '
+    + 'on a `form` item, `widgets[3]` on a dashboard. The literal `(root)` when the finding sits on '
+    + 'the item itself.',
   ),
   via: z.string().optional().describe(
     'A dashboard widget shows the field through this dataset: it names a dimension or measure of '
@@ -1505,11 +1510,13 @@ export const DestructiveChangeIssueSchema = lazySchema(() => z.object({
     + 'absent when it could not be computed: a listing could not be read, a judge threw or could not '
     + 'be loaded, or the retyped field\'s new definition carries no readable `type` (absent is "not '
     + 'computed", `[]` is "computed, none"). '
-    + 'On `field_removed`: the `object`, `view`, `dataset`, `dashboard`, `page`, `flow` and `report` '
-    + 'items in which the platform\'s reference-integrity suite, form-layout check and widget-binding '
-    + 'check (`@objectstack/lint`, the judges `os validate` runs) find a reference that resolves with '
-    + 'the field and dangles without it, the saved body taken as the save would write it; plus each '
-    + 'dashboard widget bound to a dataset dimension or measure that dangles (`via`). A position '
+    + 'On `field_removed`: the `object`, `view`, `dataset`, `dashboard`, `page`, `flow`, `report` and '
+    + '`form` items in which the platform\'s reference-integrity suite, form-layout check and '
+    + 'widget-binding check (`@objectstack/lint`, the judges `os validate` runs) find a reference that '
+    + 'resolves with the field and dangles without it, the saved body taken as the save would write it; '
+    + 'an authored `form` item is judged in the form view item shape the form-layout check reads, and '
+    + 'a form the served `form` listing projects from an old-shape `view` is named once, as that view; '
+    + 'plus each dashboard widget bound to a dataset dimension or measure that dangles (`via`). A position '
     + 'those judges do not read is not seen, nor is an item of any other type (an app, an action, a '
     + 'permission set), nor code outside the metadata. On `field_type_change`: each filter rule of a '
     + 'served `view` item bound to the saved object that names the field by its bare name and whose '
@@ -1636,9 +1643,10 @@ export const PublishMetaItemRequestSchema = lazySchema(() => z.object({
     + 'a package it is the package-unbound draft, else the one package\'s '
     + 'draft. It is refused `409 RESOURCE_CONFLICT` when the active rows (or, '
     + 'with none and no package-unbound draft, the drafts) are bound to two or '
-    + 'more packages, except a bundled type\'s member whose active rows a base '
-    + 'package and a package declaring it both hold, with no package-unbound '
-    + 'row beside them: the read naming no package serves the base\'s row, and '
+    + 'more packages, except a bundled type\'s member of a name no package '
+    + 'ships in code, whose active rows a base package and one or more packages '
+    + 'declaring it hold, with no package-unbound row beside them: the read '
+    + 'naming no package serves the base\'s row, and '
     + 'the publish promotes the base\'s draft into it, as naming the base does '
     + '(two packages neither of which declares the other are still refused). '
     + '⚠️ `null` is '
@@ -2550,15 +2558,22 @@ export const DeleteMetaItemRequestSchema = lazySchema(() => z.object({
     + 'one package the item\'s active rows are bound to, is refused `409 '
     + 'RESOURCE_CONFLICT` when they are bound to two or more, and with none '
     + 'removes the env-local row (no package stamp). Bound to two or more, '
-    + 'one exception: a bundled type\'s member whose active rows a base '
-    + 'package and a package declaring it both hold, with no package-unbound '
-    + 'row beside them, is the row-held base\'s, as the read naming no '
-    + 'package serves it, and the delete removes the base\'s row as naming '
-    + 'the base does (two packages neither of which declares the other are '
-    + 'still refused `409`). The dependent\'s row is then the item\'s only '
-    + 'row at that address: the read naming no package serves it next, and a '
-    + 'second delete naming no package removes it too; the base\'s copy comes '
-    + 'back only by saving it again. The discard of the '
+    + 'one exception: a bundled type\'s member of a name no package ships in '
+    + 'code, whose active rows a base package and one or more packages '
+    + 'declaring it hold, with no package-unbound row beside them, is the '
+    + 'row-held base\'s, as the read naming no package serves it, and the '
+    + 'delete removes the base\'s row as naming the base does (two packages '
+    + 'neither of which declares the other are still refused `409`). The '
+    + 'dependents\' rows stay. Where the base holds no other member of the '
+    + 'name, or the member is the canonical one, the next request naming no '
+    + 'package is judged over them alone: one dependent\'s row is served next '
+    + 'and a second delete naming no package removes it too, while two or more '
+    + 'are judged by the rule above. At a named non-canonical member while the '
+    + 'base still holds another member, the read naming no package still takes '
+    + 'the base\'s address and answers `404` until the base holds a row there '
+    + 'again, and a second delete naming no package still removes a lone '
+    + 'dependent\'s row there. The base\'s copy comes back only by saving it '
+    + 'again. The discard of the '
     + '`draft` removes the draft a draft save naming no package writes, the '
     + 'one the per-item publish naming none promotes, and is refused where '
     + 'that publish is (see `PublishMetaItemRequestSchema.packageId`). That '
@@ -2779,9 +2794,10 @@ const HISTORY_PACKAGE_SELECTOR_DESCRIPTION =
   + 'Versions attributed to no package, or to the environment, are that slot\'s only '
   + 'while it is the name\'s sole slot. Absent, a name two holders hold (in stored rows '
   + 'or in code) is refused 409 naming every holder, except where the read naming no '
-  + 'package serves the row-held base (a bundled type\'s member whose active rows a base '
-  + 'package and a package declaring it both hold, with no package-unbound row beside '
-  + 'them): there the base\'s slot is addressed, as naming the base addresses it. Two '
+  + 'package serves the row-held base (a bundled type\'s member of a name no package ships '
+  + 'in code, whose active rows a base package and one or more packages declaring it hold, '
+  + 'with no package-unbound row beside them): there the base\'s slot is addressed, as '
+  + 'naming the base addresses it. Two '
   + 'packages neither of which declares the other are still refused. Refused with 400 `VALIDATION_ERROR` '
   + 'on a type not stored per (package, name).';
 
@@ -4580,7 +4596,27 @@ export const AiChatRequestSchema = lazySchema(() => z.object({
   maxTokens: z.number().int().positive().optional().describe('Maximum tokens to generate'),
   stream: z.boolean().optional().describe('false → JSON response; otherwise the UI Message Stream Protocol'),
   conversationId: z.string().optional().describe('Conversation to persist this turn into (auto-created when omitted)'),
-  turnId: z.string().optional().describe('Stable per-turn idempotency key (ADR-0013 D1)'),
+  turnId: z.string().optional().describe('Stable per-turn idempotency key (ADR-0013 D1); not read on a resume (`resume`)'),
+  resume: strictObject(
+    {
+      surface: 'a chat resume request',
+      history: 'Declared closed from its first day: an unrecognized key is refused, never dropped.',
+    },
+    {
+      turnId: z.string().min(1).describe(
+        'The turn to carry on: the `turnId` of a turn end (`TurnEndSchema`) the server sent with `resumable: true`',
+      ),
+    },
+  ).optional().describe(
+    'Carry a stopped turn on instead of starting a new one: the server rebuilds the named turn from what it stored '
+    + 'and streams the rest of its answer into that turn. Sent with no new user message. The server accepts it only '
+    + 'for a turn whose last turn end said `resumable: true` with resumes left, and refuses it otherwise. A resume '
+    + 'names its turn itself: the request\'s top-level `turnId` is not read on a resume (the console sends none), so '
+    + 'the ADR-0013 D1 dedup never answers a resume from store. The chat sends the id of the answer being carried on '
+    + 'as the request\'s `messageId` (the UI-message-stream transport\'s key, not declared here); the resume stream\'s '
+    + '`start` chunk carries that id or none, because a `start` naming any other id makes the chat draw the rest as a '
+    + 'second answer',
+  ),
   options: z.record(z.string(), z.unknown()).optional().describe('Legacy nested request options'),
 }));
 
@@ -4635,12 +4671,18 @@ export const AiModelsResponseSchema = lazySchema(() => z.object({
 
 /**
  * One message of a persisted conversation, as the `/ai/conversations` routes
- * return it: {@link AiMessageSchema} plus the turn it belongs to.
+ * return it: {@link AiMessageSchema} plus the turn it belongs to, and on the
+ * turn's last message the turn's end.
  */
 export const AiConversationMessageSchema = lazySchema(() => AiMessageSchema.extend({
   turnId: z.string().nullable().optional().describe(
     'The turn the server stamped on the message: the `turnId` of the chat request that wrote it. '
     + 'Absent or null on a message stored with no turn',
+  ),
+  turnEnd: TurnEndSchema.nullable().optional().describe(
+    'Why the turn ended and whether it may be resumed (`TurnEndSchema`), on the turn\'s last message only: the same '
+    + 'object the streamed `data-turn-end` part carried, so a reloaded conversation can offer Continue again. '
+    + 'Absent or null on every other message, and on a turn stored with none',
   ),
 }));
 

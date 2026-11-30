@@ -120,7 +120,8 @@ export function formHeldSlug(form: unknown): string | undefined {
  * refusal on the new type only: an old-shape `view` write keeps today's
  * first-match behaviour.
  *
- * `409`, code {@link FORM_ADDRESS_TAKEN}.
+ * `409`, code {@link FORM_ADDRESS_TAKEN}, with the holding form as `holder`
+ * (`{ name, packageId }`), answered as `details.holder`.
  */
 export async function formAddressClashRefusal(
     host: FormReadHost,
@@ -128,7 +129,7 @@ export async function formAddressClashRefusal(
     item: unknown,
     name: string,
     packageId: string | null | undefined,
-): Promise<(Error & { code: typeof FORM_ADDRESS_TAKEN; status: 409 }) | undefined> {
+): Promise<(Error & { code: typeof FORM_ADDRESS_TAKEN; status: 409; holder: { name: string; packageId: string | null } }) | undefined> {
     if ((PLURAL_TO_SINGULAR[type] ?? type) !== 'form') return undefined;
     if (!item || typeof item !== 'object' || Array.isArray(item)) return undefined;
     const slug = anonymousFormIntakeSlug((item as { sharing?: unknown }).sharing);
@@ -149,14 +150,18 @@ export async function formAddressClashRefusal(
         return true;
     }) as { name?: unknown; _packageId?: unknown } | undefined;
     if (holder === undefined) return undefined;
-    const owner = typeof holder._packageId === 'string' && holder._packageId !== '' ? ` of the package '${holder._packageId}'` : '';
+    const holderPkg = typeof holder._packageId === 'string' && holder._packageId !== '' ? holder._packageId : null;
+    const owner = holderPkg !== null ? ` of the package '${holderPkg}'` : '';
     const err = new Error(
         `The form '${name}' cannot open the public address '/forms/${slug}': the form '${String(holder.name)}'${owner} `
         + `holds it. Give '${name}' another public link, or clear the link of '${String(holder.name)}' first. A form `
         + `holds an address while its public link names it, switched on or off.`,
-    ) as Error & { code: typeof FORM_ADDRESS_TAKEN; status: 409 };
+    ) as Error & { code: typeof FORM_ADDRESS_TAKEN; status: 409; holder: { name: string; packageId: string | null } };
     err.code = FORM_ADDRESS_TAKEN;
     err.status = 409;
+    // [#38626] The holder as data, which every door answers in
+    // `details.holder` (`formAddressRefusalHolder`, `@objectstack/types`).
+    err.holder = { name: String(holder.name), packageId: holderPkg };
     return err;
 }
 

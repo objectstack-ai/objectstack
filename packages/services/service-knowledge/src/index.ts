@@ -20,7 +20,6 @@ export {
   indexExpectation,
 } from './knowledge-index-fingerprint.js';
 export type { IndexFingerprintInput, RecipeHashInput } from './knowledge-index-fingerprint.js';
-export { SPLIT_ALGORITHM_VERSION } from './split/index.js';
 export {
   SEARCH_KNOWLEDGE_DEFAULT_TOP_K,
   SEARCH_KNOWLEDGE_MAX_TOP_K,
@@ -95,6 +94,8 @@ export type {
 } from './knowledge-settings-contribution.js';
 export { KNOWLEDGE_RECORD_SYNC_QUEUE, RECORD_SYNC_RETRY_DEFAULTS } from './knowledge-record-sync-queue.js';
 export type {
+  KnowledgeRecordSyncBatchItem,
+  KnowledgeRecordSyncBatchResult,
   KnowledgeRecordSyncMessage,
   KnowledgeRecordSyncOutcome,
   KnowledgeRecordSyncReason,

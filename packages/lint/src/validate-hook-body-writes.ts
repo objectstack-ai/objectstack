@@ -317,8 +317,8 @@ const HOOK_APPLICABLE_IDS: ReadonlySet<string> = new Set(HOOK_BODY_WRITE_PATTERN
  *             `create(data)` to `insert(data)`, but this map grades L2
  *             (`language:'js'`) BODIES, which run in QuickJS, and `installCtx`
  *             (runtime/src/sandbox/quickjs-runner.ts) installs exactly
- *             `insert / update / delete / updateMany / deleteMany / upsert` as
- *             the `ctx.api.object()` write leaves. The spec contract agrees and
+ *             `insert / update / updateById / delete / updateMany / deleteMany /
+ *             upsert` as the `ctx.api.object()` write leaves. The spec contract agrees and
  *             is the authority: `IScopedObjectRepository`
  *             (packages/spec/src/contracts/scoped-context.ts) declares `insert`
  *             and names `create` as measured-and-excluded. So a body's

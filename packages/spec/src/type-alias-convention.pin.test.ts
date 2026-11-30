@@ -268,8 +268,8 @@ import type * as M185 from './shared/epoch.zod.js';
 // [#18122] The closed duration vocabulary beside that instant — new module,
 // next free index (M186 is `automation/schedule-organization.zod.ts`).
 import type * as M187 from './shared/duration.zod.js';
-// [#18451] The build-progress PHASE vocabulary -- new module, next free index.
-import type * as M188 from './ai/build-progress.zod.js';
+// M188 was './ai/build-progress.zod.js' (#18451) — retired whole by #37753 (ADR-0049
+// enforce-or-remove); the M-indices are positional, so the slot stays vacant.
 // The host fate supplement (ADR-0131 D10's C10 stage) -- new module, next free index.
 import type * as M189 from './system/fate-supplement.zod.js';
 // [#23287] The ADR-0069 posture vocabulary and its scope -- next free index.
@@ -305,7 +305,7 @@ import type * as M205 from './ai/object-query-source.zod.js';
 import type * as M207 from './api/ai-answer.zod.js';
 
 // ---------------------------------------------------------------------------
-// 881 isomorphic aliases: `z.input` === `z.infer`, so no `XParsed` is declared.
+// 882 isomorphic aliases: `z.input` === `z.infer`, so no `XParsed` is declared.
 //
 // That number is machine-checked, not hand-kept. The runtime companion at the
 // bottom of this file recomputes the pin count from the source and asserts that
@@ -359,18 +359,6 @@ import type * as M207 from './api/ai-answer.zod.js';
 export type Iso_ai_agent__StructuredOutputFormatSchema = Assert<Eq< z.input< typeof M0.StructuredOutputFormatSchema >, z.infer< typeof M0.StructuredOutputFormatSchema > >>;
 export type Iso_ai_agent__TransformPipelineStepSchema = Assert<Eq< z.input< typeof M0.TransformPipelineStepSchema >, z.infer< typeof M0.TransformPipelineStepSchema > >>;
 
-// ai/build-progress.zod.ts -- the closed build-progress PHASE vocabulary
-// (#18451, cloud#2172 ruling A) and the frame that carries it. The enum has
-// no default and no transform; the frame is a `z.looseObject` whose three
-// members are a bare enum and two plain optionals, so both are the (RISE)
-// case. The frame pin is the load-bearing one: it is deliberately a FLOOR
-// that passes the consumer's own panel fields through untouched, and the day
-// someone gives `phase` or `hop` a `.default()` to 'help' a producer that
-// omits it, author state and parsed state part company -- this is the line
-// that says so by name.
-export type Iso_ai_buildProgress__BuildProgressFrameSchema = Assert<Eq< z.input< typeof M188.BuildProgressFrameSchema >, z.infer< typeof M188.BuildProgressFrameSchema > >>;
-export type Iso_ai_buildProgress__BuildProgressPhaseSchema = Assert<Eq< z.input< typeof M188.BuildProgressPhaseSchema >, z.infer< typeof M188.BuildProgressPhaseSchema > >>;
-
 // ai/conversation.zod.ts
 export type Iso_ai_conversation__ConversationContextSchema = Assert<Eq< z.input< typeof M1.ConversationContextSchema >, z.infer< typeof M1.ConversationContextSchema > >>;
 export type Iso_ai_conversation__ConversationSummarySchema = Assert<Eq< z.input< typeof M1.ConversationSummarySchema >, z.infer< typeof M1.ConversationSummarySchema > >>;
@@ -405,6 +393,7 @@ export type Iso_ai_knowledgeDocument__KnowledgeDocumentSchema = Assert<Eq< z.inp
 export type Iso_ai_knowledgeDocument__KnowledgeHitSchema = Assert<Eq< z.input< typeof M3.KnowledgeHitSchema >, z.infer< typeof M3.KnowledgeHitSchema > >>;
 
 // ai/knowledge-source.zod.ts
+export type Iso_ai_knowledgeSource__KnowledgeRetrievalModeSchema = Assert<Eq< z.input< typeof M4.KnowledgeRetrievalModeSchema >, z.infer< typeof M4.KnowledgeRetrievalModeSchema > >>;
 export type Iso_ai_knowledgeSource__ObjectKnowledgeSourceSchema = Assert<Eq< z.input< typeof M4.ObjectKnowledgeSourceSchema >, z.infer< typeof M4.ObjectKnowledgeSourceSchema > >>;
 
 // ai/mcp.zod.ts
@@ -1600,6 +1589,8 @@ export type Iso_ui_action__ActionLocationSchema = Assert<Eq< z.input< typeof M15
 export type Iso_ui_action__ActionRefusalSchema = Assert<Eq< z.input< typeof M155.ActionRefusalSchema >, z.infer< typeof M155.ActionRefusalSchema > >>;
 export type Iso_ui_action__ActionTextSchema = Assert<Eq< z.input< typeof M155.ActionTextSchema >, z.infer< typeof M155.ActionTextSchema > >>;
 export type Iso_ui_action__ActionType = Assert<Eq< z.input< typeof M155.ActionType >, z.infer< typeof M155.ActionType > >>;
+export type Iso_ui_action__PageComponentActionLocationSchema = Assert<Eq< z.input< typeof M155.PageComponentActionLocationSchema >, z.infer< typeof M155.PageComponentActionLocationSchema > >>;
+export type Iso_ui_action__RecordQuickActionsLocationSchema = Assert<Eq< z.input< typeof M155.RecordQuickActionsLocationSchema >, z.infer< typeof M155.RecordQuickActionsLocationSchema > >>;
 
 // ui/app.zod.ts
 export type Iso_ui_app__AppBrandingSchema = Assert<Eq< z.input< typeof M156.AppBrandingSchema >, z.infer< typeof M156.AppBrandingSchema > >>;
@@ -1858,7 +1849,7 @@ describe('ADR-0122 type-alias convention', () => {
   // this title and the section header above the pin list — are now asserted
   // against the recomputed count below, so neither can go stale without a red
   // test naming it.
-  it('still declares all 881 isomorphic pins', () => {
+  it('still declares all 882 isomorphic pins', () => {
     // The truth of each pin is proved by tsc, not here — an `Assert<Eq<...>>`
     // that stops holding is a compile error with the alias named. What tsc
     // cannot notice is a pin that was DELETED: removing the assertion removes
@@ -2990,7 +2981,23 @@ describe('ADR-0122 type-alias convention', () => {
     // `ai/embedding.zod.ts` leaves whole, its only composer having been the
     // removed `embedding` and `vectorStore` keys (Iso_ai_embedding__*, three
     // pins; RETIRED_DEFS_BY_MAJOR[19]). -6.
-    expect(pins).toHaveLength(881);
+    // 881 -> 879 is #37753: `ai/build-progress.zod.ts` leaves whole, its one
+    // reader (the build panel in plugin-chatbot) and its producer having been
+    // deleted by the build retirement (Iso_ai_buildProgress__BuildProgressFrameSchema,
+    // __BuildProgressPhaseSchema; RETIRED_DEFS_BY_MAJOR[19]). -2.
+    // 879 -> 880 is #38045: a `record:quick_actions` bar's own location,
+    // `RecordQuickActionsLocationSchema` (`ui/action.zod.ts`), the shared
+    // location enum less `record`, with no default or transform
+    // (Iso_ui_action__RecordQuickActionsLocationSchema). +1 added.
+    // 880 -> 881 is #36496: the locations an action written on a page
+    // component takes, `PageComponentActionLocationSchema` (`ui/action.zod.ts`),
+    // the shared location enum less `selection`, with no default or transform
+    // (Iso_ui_action__PageComponentActionLocationSchema). +1 added.
+    // 881 -> 882 is #38692: the mode a knowledge source's searches run in,
+    // `KnowledgeRetrievalModeSchema` (`ai/knowledge-source.zod.ts`), a plain
+    // enum with no default or transform
+    // (Iso_ai_knowledgeSource__KnowledgeRetrievalModeSchema). +1 added.
+    expect(pins).toHaveLength(882);
 
     // The count is stated in PROSE twice as well — this case's title and the
     // section header above the pin list — and until commit c6b05c76a nothing read either

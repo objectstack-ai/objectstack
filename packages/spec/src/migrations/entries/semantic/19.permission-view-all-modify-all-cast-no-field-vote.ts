@@ -58,8 +58,9 @@ export const entry: SemanticMigration = {
     + 'STORED permission sets (Studio-saved, in `sys_metadata`): they are NOT rewritten on upgrade and are '
     + 'read with the 19 meaning, by maintainer ruling. Studio\'s permission matrix has no `viewAllFields` '
     + 'control today (it keeps the key when it saves a set that already carries it), so restore a stored '
-    + 'set\'s reads by adding `viewAllFields: true` to its entry through the metadata API. No command lists '
-    + 'the affected stored sets yet. The error direction is fewer fields seen, never a field opened.',
+    + 'set\'s reads by adding `viewAllFields: true` to its entry through the metadata API. '
+    + '`os migrate meta --stored` lists every affected entry of a stored set (`viewAllFieldsReview`, read-only: '
+    + 'it writes nothing). The error direction is fewer fields seen, never a field opened.',
   acceptanceCriteria:
     'Before or after moving a deployment to protocol 19, the one-step check, for every permission set in '
     + 'source and every one stored in the deployment: the set is '
@@ -69,7 +70,8 @@ export const entry: SemanticMigration = {
     + 'Modify All it does not restore a field the same set\'s own `readable: false` row hides: that row now '
     + 'hides the field from the set\'s holders, so delete it where they should still read the field. Sets in '
     + 'source: run `os migrate meta --from 18 --write`, which adds the bit to every such entry, then delete it '
-    + 'where the set should NOT read fields another set hides. Stored sets: they are not rewritten and read '
+    + 'where the set should NOT read fields another set hides. Stored sets: `os migrate meta --stored` lists '
+    + 'each affected entry; they are not rewritten and read '
     + 'with the 19 meaning; add the bit to each affected entry through the metadata API (Studio has no '
     + 'control for it today). Then, where a Modify All holder must still EDIT a field, add an explicit '
     + '`editable: true` field row in the set that should edit it: for a field another set locks, and for a '

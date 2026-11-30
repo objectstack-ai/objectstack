@@ -29,6 +29,23 @@ type SaveMetaItemRequest = {
      */
     inheritedGrantObjects?: readonly string[],
     /**
+     * [#35143, #38595] The names of the flows the same package copy plans to
+     * write, under the names it writes them as: the copy door's plan. Both
+     * copy doors state it on each flow write: `importUnmanagedPackage`, whose
+     * items are the request's body, and `duplicatePackage`, whose items are
+     * stored rows renamed into the target namespace (a copied step calls the
+     * COPY's flow, which no stored row holds until the loop writes it). A
+     * `flow` write's `subflow` / `map` call naming one of them is resolved by
+     * the publish gate, as it resolves a flow of a `publishPackageDrafts`
+     * batch (`pending.flows`). The plan holds once the loop ends: the import
+     * is all-or-nothing, and on the best-effort duplicate a copied caller
+     * whose planned callee was not written is withdrawn with it, into
+     * `failed[]`.
+     * Additive only: a name can let a call through, never refuse one. Set by
+     * server code only; no HTTP door forwards it.
+     */
+    copyPlanFlowNames?: readonly string[],
+    /**
      * [#32656] The locales the findings' user sentences are composed in, in
      * ladder order: the request's locale, then the workspace default
      * (`SaveMetaItemRequestSchema.userTextLocales`). Stated by the door.
@@ -66,7 +83,10 @@ type PublishMetaItemRequest = {
      * publish promotes the draft a draft save naming no package writes
      * ({@link packagelessDraftAddress}), and is refused `409
      * RESOURCE_CONFLICT` when the item's active rows are bound to two or
-     * more packages. Spread it in conditionally; never write
+     * more packages, except where the read naming no package serves the
+     * row-held base ({@link packagelessRowHeldBaseAddress}): there it
+     * promotes the base's draft into the base's row, as naming the base
+     * does. Spread it in conditionally; never write
      * `packageId: maybeUndefined`, which arrives as a present-and-undefined
      * key, coerces to `null` downstream, and makes a package-bound draft
      * unfindable — a silent `no_draft` on the untouched path.
@@ -131,8 +151,11 @@ type RollbackMetaItemRequest = {
      * or the package-less row its read falls back to; the version must be
      * that holder's — one attributed to no package, or to the environment,
      * only while it is the name's sole slot. Absent, a name two row slots
-     * hold, or one the bare plain read refuses, is refused `409` naming every
-     * holder, before anything is written; a name one holder holds restores
+     * hold is refused `409` naming every holder, before anything is written,
+     * except where the read naming no package serves the row-held base
+     * ({@link packagelessRowHeldBaseAddress}): there the base's slot is
+     * restored, as naming the base restores it. A name the bare plain read
+     * refuses is refused `409` the same way; a name one holder holds restores
      * any of its versions, as before.
      */
     packageId?: string;
@@ -163,8 +186,11 @@ type DeleteMetaItemRequest = {
      * the delete removes that package's row and no other. Absent or `null`
      * names no package: the delete removes the row of the one package the
      * item's rows at its state are bound to, is refused `409
-     * RESOURCE_CONFLICT` when they are bound to two or more, and with none
-     * removes the package-unbound row ({@link packagelessAddress}).
+     * RESOURCE_CONFLICT` when they are bound to two or more (except where the
+     * read naming no package serves the row-held base,
+     * {@link packagelessRowHeldBaseAddress}: there it removes the base's row,
+     * as naming the base does), and with none removes the package-unbound
+     * row ({@link packagelessAddress}).
      * [#23495] A draft discard naming none removes the draft a draft save
      * naming none writes ({@link packagelessDraftAddress}), the one the
      * per-item publish naming none promotes.

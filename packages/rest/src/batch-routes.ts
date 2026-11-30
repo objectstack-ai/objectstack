@@ -562,6 +562,16 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                     return out;
                 };
                 let results: any[];
+                // Who owns this unit: with none open, the engine opens it and
+                // commits or rolls it back itself; inside a unit an outer
+                // caller opened, the engine JOINS it (ADR-0067 D2) and that
+                // caller decides commit or rollback, for these ops' writes too.
+                // It is opened here, not through the metadata protocol's
+                // overlay-cache guard, and needs none: no op can write a
+                // `sys_metadata` row (that object exposes `get` and `list`
+                // only, refused above before the unit opens), so its rollback
+                // never takes back a metadata write a cached read still serves.
+                // `rest-batch-no-rollback-driver.test.ts` pins both halves.
                 try {
                     results = await ql.transaction(runOps, context, { require: true });
                 } catch (error: unknown) {

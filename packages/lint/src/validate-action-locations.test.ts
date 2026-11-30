@@ -96,14 +96,6 @@ describe('validateActionLocations', () => {
   });
 
   describe('— a view that places the action by NAME exempts it', () => {
-    it('exempts an action named in a list view’s bulkActions', () => {
-      const findings = validateActionLocations({
-        ...unplaced(),
-        views: [{ name: 'crm_lead', list: { bulkActions: ['crm_convert_lead'] } }],
-      });
-      expect(findings).toEqual([]);
-    });
-
     it('exempts an action named in a bulkActionDefs entry (incl. aggregate defs)', () => {
       // objectui#3139: an aggregate bulk action has no single-record location
       // by construction — the view naming it IS the placement.
@@ -134,7 +126,7 @@ describe('validateActionLocations', () => {
     it('exempts via a named listViews entry, not just the default list', () => {
       const findings = validateActionLocations({
         ...unplaced(),
-        views: [{ name: 'crm_lead', listViews: { hot: { bulkActions: ['crm_convert_lead'] } } }],
+        views: [{ name: 'crm_lead', listViews: { hot: { rowActions: ['crm_convert_lead'] } } }],
       });
       expect(findings).toEqual([]);
     });
@@ -144,7 +136,7 @@ describe('validateActionLocations', () => {
         objects: [
           {
             name: 'crm_lead',
-            listViews: { all: { bulkActions: ['crm_convert_lead'] } },
+            listViews: { all: { rowActions: ['crm_convert_lead'] } },
           },
         ],
         actions: [{ name: 'crm_convert_lead', label: 'Convert', type: 'script' }],
@@ -158,7 +150,7 @@ describe('validateActionLocations', () => {
           { name: 'named_one', type: 'script' },
           { name: 'orphan_one', type: 'script' },
         ],
-        views: [{ name: 'crm_lead', list: { bulkActions: ['named_one'] } }],
+        views: [{ name: 'crm_lead', list: { rowActions: ['named_one'] } }],
       });
       expect(findings.map((f) => f.where)).toEqual(['action "orphan_one"']);
     });

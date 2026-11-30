@@ -708,7 +708,23 @@ export const REFERENCE_INTEGRITY_RULES: readonly ReferenceIntegrityRule[] = [
   // maintainer ruling of 2026-08-12 makes THIS the mandatory companion, so the
   // prune is never silent to the author who wrote the row.
   { name: 'validateNavObjectServability', run: validateNavObjectServability },
-  { name: 'validateTranslationReferences', run: validateTranslationReferences },
+  // [#38623] `runtimeTypes` gains `translation`: a translation item saved over
+  // the metadata API (Studio, REST `/meta`, an MCP/AI author) was published
+  // `valid` while `os validate` refused the same orphan key. At that door the
+  // rule takes its save-door reading off `ctx.runtimeWriteType`, the signal
+  // the members above read for `wholeCollection`: it
+  // judges only the families the per-write snapshot carries — `objects.<name>`
+  // (not under a package closure), its `fields` (with inline `options`),
+  // `_validations`, `_milestones`, and `permissions.<name>` — and reports at
+  // `warning`, so the finding is an advisory on the save answer and never a
+  // 422. Every other family (apps and their navigation among them) resolves
+  // into a collection no snapshot carries and is not judged at the door.
+  // MEASURED before crossing on `examples/app-showcase`'s bundle at the door's
+  // own snapshot: the unrestricted rule reports 85 orphans the whole stack does
+  // not; the judged families report 0 of 287 keys, as on the whole stack.
+  // The member hands its run context straight through: the rule reads
+  // `runtimeWriteType` and `packageScope` off it (`TranslationReferenceOptions`).
+  { name: 'validateTranslationReferences', runtimeTypes: ['flow', 'translation'], run: validateTranslationReferences },
   // The same family from the other end (#5417). Its sibling above asks "does
   // this bundle key resolve?"; this one asks "is there a key at all?" — a form
   // section authored with a `label` and no `name` renders a heading that

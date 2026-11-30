@@ -381,6 +381,19 @@ gh label create needs:pack-smoke -R objectstack-ai/objectstack -c 006b75 -d "Opt
 # belongs to: an opt-in pre-merge check.
 gh label create needs:upgrade-harness -R objectstack-ai/objectstack -c 006b75 -d "Opt-in pre-merge 18.x upgrade harness: an 18.0 database boots on this PR's merge preview (#24522)" 2>/dev/null || true
 
+# needs:dogfood-battery — the opt-in pre-merge dogfood battery (#38688, maintainer
+# ruling 7269391948, letter D, 「云端流水线代跑」). Its first consumer is the job
+# guard in `.github/workflows/dogfood-optin.yml`, which runs the three queue
+# shards on the PR's merge preview only while this label is on the PR. Unlike
+# its two siblings above it has a second consumer in scripts/pm/: the landing
+# door (`label-write.mjs --land`, through `land-dogfood-lane.mjs`) refuses a
+# breaking or narrowing PR until that lane's `Dogfood battery (opt-in)` check
+# run concludes `success` on the PR's head, and its refusal tells the seat to
+# add this label. The owning seat hangs it by hand on the head it means to
+# land; nothing auto-applies it, and every later push to a labelled PR is
+# another full run. Same colour as its family: an opt-in pre-merge check.
+gh label create needs:dogfood-battery -R objectstack-ai/objectstack -c 006b75 -d "Opt-in pre-merge dogfood battery: the three queue shards on a breaking PR head (ruling D, #38688)" 2>/dev/null || true
+
 # needs:contract-review — a MARKER, never a gate; rules in
 # .claude/skills/pm-dispatch/references/contract-review.md 〈等 L2 标记〉. The
 # dispatching seat hangs it on the PR at ACCEPT when either clause-② limb hits

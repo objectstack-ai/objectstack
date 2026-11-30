@@ -78,7 +78,11 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       relatedLists: {
         label: "Related Lists",
-        helpText: "The record page tabs after the overview, in order. Each entry is a child object name (e.g. task), object.field when that child has more than one relationship to this object, a built-in tab (sys_attachment, sys_approval_request, sys_activity), or an entry with its own title and columns, set in Studio's object settings. Once anything is listed, a related list no entry names shows no tab, a list another package adds included, until this object names it; attachments show only when listed. Empty: every list shows in the default order. A name that matches no relationship pointing at this object is refused when the object is saved."
+        helpText: "The record page tabs after the overview, in order. Each entry is a child object name (e.g. task), object.field when that child has more than one relationship to this object, a built-in tab (sys_attachment, sys_approval_request, sys_activity), or an entry with its own title and columns, set in App Studio's object settings. Once anything is listed, a related list no entry names shows no tab, a list another package adds included, until this object names it; attachments show only when listed. Empty: every list shows in the default order. A name that matches no relationship pointing at this object is refused when the object is saved."
+      },
+      pinOverview: {
+        label: "Pin Overview",
+        helpText: "Whether the wide desktop record page pins the overview (the record's own fields) to a left column beside the other tabs. Unset: it pins as before wherever the page is wide enough and has other tabs; an untouched switch writes nothing, so it reads off while the page still pins. Off once set: the desktop full page never pins, at any width, and the overview is its first tab, open by default, its fields laid out by width in up to three columns, also when the overview holds a related table. The side preview and a phone draw the same either way."
       },
       searchableFields: {
         label: "Searchable Fields",
@@ -611,6 +615,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "actionLayout.record": {
         label: "Record",
         helpText: "The record header (record page, side preview, phone bar), as {\"pinned\": [...], \"more\": [...]}: action names placed in the record header or its More menu. At most 3 pinned. os validate refuses a name that is no action of this object or is not placed on the record page; such a name draws nothing."
+      },
+      "actionLayout.selection": {
+        label: "Selection",
+        helpText: "The selection bar a grid shows once two or more rows are selected, on every grid view of this object, as {\"pinned\": [...], \"more\": [...]}: action names placed at selection. At most 3 pinned; [] pins none, so every action, Delete included, goes to the bar's More. With this set, a view's own bulk action defs lead the More; without it they lead the bar. os validate refuses a name that is no action of this object or is not placed at selection; such a name draws nothing."
       },
       editMode: {
         label: "Edit Mode",
@@ -2999,7 +3007,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       variables: {
         label: "Variables",
-        description: "Declared variables. Rendered as hints in Studio and validated by sendTemplate() when required."
+        description: "Declared variables. Rendered as hints in App Studio and validated by sendTemplate() when required."
       },
       delivery_overrides: {
         label: "Delivery overrides",
@@ -3365,7 +3373,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       label: {
         label: "Label",
-        helpText: "Display name for Studio UI"
+        helpText: "Display name shown in App Studio"
       },
       description: {
         label: "Description",
@@ -3557,6 +3565,27 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Filter fields",
         helpText: "Fields kept beside each passage, so a search can filter on them (for example a status or an owner). Each one must be a field you may query."
       },
+      "source.documentBy": {
+        label: "Document unit",
+        helpText: "Optional. The field that links each record to the parent record it is a part of (a clause to its policy): a lookup or master-detail field, single-valued, also listed in Filter fields. A record-level search then answers one hit per parent instead of one per record; a record with no parent is its own hit. Setting it rebuilds nothing; adding the field to Filter fields does."
+      },
+      "source.affinity": {
+        label: "Order for the asker",
+        helpText: "Optional. Lists entries that move hits related to the person asking up the answer, for example [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] puts their own unit first, then its parent units, then the rest, and [{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] lets a hit they own pass up to 3 others (1 to 20). Each field must be in Filter fields and point at users (caller user) or business units (caller business_unit); at most one nearest. Nothing is dropped or scored differently, and setting it rebuilds nothing."
+      },
+      "source.retrieval": {
+        label: "Search",
+        helpText: "How a search of this source finds passages. Leave it blank for the store's default. Changing it rebuilds nothing."
+      },
+      "source.retrieval.mode": {
+        label: "Retrieval mode",
+        helpText: "Blank: the store's default (hybrid on turso and pgvector). Vector ranks passages by meaning; keyword by the words they hold, with no call to the embedding provider, which suits document or clause numbers; hybrid merges both. The knowledge service refuses a mode the store does not run when the source is saved.",
+        options: {
+          vector: "Vector only (by meaning)",
+          keyword: "Keyword only (by words)",
+          hybrid: "Hybrid (both)"
+        }
+      },
       "source.where": {
         label: "Records to index",
         helpText: "An ObjectQL filter on the object, for example {\"status\": {\"$ne\": \"done\"}}. Only the records it matches are indexed. Blank: every record."
@@ -3580,7 +3609,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "source.split.minChars": {
         label: "Shortest passage",
-        helpText: "In characters. Needs a strategy. Adjacent pieces shorter than this are merged, up to this length (default 200). Recursive and Markdown only."
+        helpText: "In characters. Needs a strategy. Adjacent pieces shorter than this are merged, up to this length (default 200). Recursive and Markdown only; under Markdown a section that fits is one passage, so this merges only the pieces of a section that does not."
       },
       refresh: {
         label: "Refresh",

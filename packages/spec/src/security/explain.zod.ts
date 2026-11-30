@@ -173,6 +173,31 @@ export type ExplainRecordAttribution = z.input<typeof ExplainRecordAttributionSc
 /** Post-parse shape of {@link ExplainRecordAttribution} — defaults applied, transforms run (ADR-0122). */
 export type ExplainRecordAttributionParsed = z.infer<typeof ExplainRecordAttributionSchema>;
 
+/**
+ * [Field-axis split, ruling of record 6912661484] The source of one winning
+ * READ vote, as `ExplainLayer.fieldChannels` reports it. Deliberately NOT
+ * exported: consumers hold it as
+ * `NonNullable<NonNullable<ExplainLayer['fieldChannels']>[number]['read']>`.
+ */
+const ExplainFieldReadChannelSchema = lazySchema(() => z.object({
+  channel: z.enum(['own_row', 'other_set_row', 'view_all_fields', 'default'])
+    .describe('own_row = a set\'s own row opens it and no held set\'s row closes it; other_set_row = a set\'s row opens it while another held set\'s row closes it; view_all_fields = only a set\'s viewAllFields bit opens it; default = no held set names the field.'),
+  sets: z.array(z.string()).optional()
+    .describe('The permission sets that cast the vote through this channel, in resolution order; absent for default.'),
+}));
+
+/**
+ * [Field-axis split, ruling of record 6912661484] The source of one winning
+ * EDIT vote. `viewAllFields` is read-only, so it is not an edit channel.
+ * Deliberately NOT exported, as {@link ExplainFieldReadChannelSchema}.
+ */
+const ExplainFieldEditChannelSchema = lazySchema(() => z.object({
+  channel: z.enum(['own_row', 'other_set_row', 'default'])
+    .describe('own_row = a set\'s own row opens the edit and no held set\'s row closes it; other_set_row = a set\'s row opens it while another held set\'s row closes it; default = no held set names the field.'),
+  sets: z.array(z.string()).optional()
+    .describe('The permission sets that cast the vote through this channel, in resolution order; absent for default.'),
+}));
+
 /** One evaluation-pipeline layer's contribution to the decision. */
 export const ExplainLayerSchema = lazySchema(() => z.object({
   /** Pipeline layer id, in evaluation order. */
@@ -233,6 +258,48 @@ export const ExplainLayerSchema = lazySchema(() => z.object({
      */
     state: z.enum(['active', 'expired', 'deactivated']).optional(),
   })).default([]),
+  /**
+   * [Field-axis split, ruling of record 6912661484] `fls` layer only: for each
+   * field of the object, the channel that cast the winning READ vote and the
+   * one that cast the winning EDIT vote — so "which permission set opened this
+   * field, and why" is answered by the report, not by reading the merge code.
+   * Omitted on every other layer, and by engines that predate it.
+   *
+   * The channels are the field merge's four vote sources:
+   *  - `own_row` — a set's own field row votes it open, and no held set's row
+   *    closes it;
+   *  - `other_set_row` — a set's row votes it open while ANOTHER held set's row
+   *    closes it: the union re-opened a field that set hides;
+   *  - `view_all_fields` — no row votes it open, and a set's `viewAllFields`
+   *    bit casts the read vote (never an edit vote: the bit is read-only);
+   *  - `default` — no held set names the field, so it follows the object grant.
+   *
+   * View All and Modify All are not channels: they widen which records the
+   * caller reaches and cast no field vote. `sets` names the sets that cast the
+   * vote through the channel, in resolution order; it is absent for `default`.
+   * `read` / `edit` is present when the field merge kept that vote open, and
+   * absent when it did not. `read` is absent when a row hides the field, a
+   * field capability gate closes it, the field is withheld for what it is
+   * computed from, the delegator closes it (ADR-0090 D10: the channel names
+   * the principal's own sets), or it is served only through its masking rule
+   * (the PARTIALLY masked fields of `detail`). `edit` is absent when a row
+   * locks the field, a field capability gate closes it, the delegator
+   * closes it, or it is a computed field the caller is not served whole
+   * (withheld for what it reads, hidden, or served only through its masking
+   * rule), which the write gate refuses in a payload; a stored field a row
+   * hides but leaves editable (a write-only row) keeps its `edit` entry with
+   * no `read`.
+   * Whether the object grant allows the operation at all is the
+   * `object_crud` layer's answer, not this list's.
+   */
+  fieldChannels: z.array(z.object({
+    field: z.string().describe('The field name, without the object prefix.'),
+    read: ExplainFieldReadChannelSchema.optional()
+      .describe('The channel that cast the winning read vote; present when the field merge kept the read vote open and the value is served whole, absent otherwise. The object grant is the object_crud layer\'s answer.'),
+    edit: ExplainFieldEditChannelSchema.optional()
+      .describe('The channel that cast the winning edit vote; present when the field merge kept the edit vote open, absent otherwise. The object grant is the object_crud layer\'s answer.'),
+  })).optional()
+    .describe('fls layer only: per field, the channel that cast the winning read and edit vote — own_row, other_set_row (re-opens a field another held set hides), view_all_fields (read axis only) or default (no held set names the field) — with the voting set names.'),
   /**
    * [C2] Per-record attribution — present only when the request carried a
    * `recordId`. The row-level analogue of `contributors`: what this layer did to

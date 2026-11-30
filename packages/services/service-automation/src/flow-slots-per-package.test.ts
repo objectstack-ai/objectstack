@@ -1551,3 +1551,63 @@ describe('[#33893] the served holder of a name a disabled package co-holds keeps
         expect(await fireAll()).toEqual(['alpha']);
     });
 });
+
+/**
+ * [ADR-0150 D4] The status rows (`getFlowRuntimeStates`, the reading
+ * `GET /automation/_status` serves and the toggle door reads back) carry each
+ * slot's package, so a name two packages hold reads as two rows told apart by
+ * `(packageId, name)`, and a reader that means one package's flow picks its
+ * own row, never the other holder's.
+ */
+describe('[ADR-0150 D4] the status rows carry their slot\'s package', () => {
+    it('a name two packages hold: two rows of the name, each carrying its own package and its own state', async () => {
+        ship(P1, leaf('f', 'p1'));
+        ship(P2, leaf('f', 'p2'));
+        await engine.toggleFlowSlot(P2, 'f', false);
+        const rows = engine.getFlowRuntimeStates().filter((row) => row.name === 'f');
+        expect(rows.map((row) => [row.packageId, row.name, row.enabled])).toEqual([[P1, 'f', true], [P2, 'f', false]]);
+    });
+
+    it('a name one package holds carries its package; a flow no package holds carries no package key at all', () => {
+        ship(P1, leaf('solo', 'p1'));
+        engine.registerFlow('own', leaf('own', 'env'));
+        const rows = new Map(engine.getFlowRuntimeStates().map((row) => [row.name, row]));
+        expect(rows.get('solo')?.packageId).toBe(P1);
+        expect(Object.keys(rows.get('own') ?? {})).not.toContain('packageId');
+    });
+
+    it('measured: a slot republished `obsolete` while its switch awaits the durable write — the switch resolves, and the slot\'s own row reads it off', async () => {
+        const store = new InMemoryFlowActivationStore();
+        engine.setFlowActivationStore(store);
+        ship(P1, leaf('f', 'p1'));
+        ship(P2, leaf('f', 'p2'));
+        await engine.toggleFlowSlot(P2, 'f', false);
+
+        // The durable write is held open, as a database write is.
+        const write = store.setActive.bind(store);
+        let landWrite!: () => void;
+        const held = new Promise<void>((resolve) => { landWrite = resolve; });
+        let awaiting!: () => void;
+        const reached = new Promise<void>((resolve) => { awaiting = resolve; });
+        store.setActive = (async (...args: Parameters<typeof write>) => {
+            awaiting();
+            await held;
+            return write(...args);
+        }) as typeof store.setActive;
+
+        const switching = engine.toggleFlowSlot(P2, 'f', true);
+        await reached;
+        // The republish lands while the switch awaits: P2's flow is now `obsolete`.
+        engine.registerFlow('f', { ...leaf('f', 'p2'), status: 'obsolete' }, { source: 'package', packageId: P2, holder: P2 });
+        landWrite();
+        await expect(switching).resolves.toBeUndefined();
+
+        const rows = engine.getFlowRuntimeStates().filter((row) => row.name === 'f');
+        // Two rows of the name: an answer picked by name alone cannot be read back.
+        expect(rows).toHaveLength(2);
+        // The switched slot's own row reads it off, though the switch was asked to turn it on.
+        expect(rows.find((row) => row.packageId === P2)).toMatchObject({ enabled: false, status: 'obsolete' });
+        expect(rows.find((row) => row.packageId === P1)).toMatchObject({ enabled: true });
+        expect(await engine.executeSlot(P2, 'f')).toMatchObject({ success: false, code: 'FLOW_DISABLED' });
+    });
+});

@@ -34,9 +34,10 @@ import { holdersOfName, servedHolderOf } from './permission-set-holder.js';
 import { usePackageCustomizations } from '../studio-design/CustomizationMark.js';
 import { customizationMarkOf, customizationTotal } from '../studio-design/customizationMarks.js';
 import { classifyProvenance } from './ResourceListPage.js';
+import { isPackageLessItem } from '../studio-design/studioScope.js';
 import { useListChangedAt } from './listChangedAt.js';
 import { useInSetupApp } from '../../console/setupApp.js';
-import { studioListSource, studioSourceKind } from './studioListSource.js';
+import { isWritablePackageItem, studioListSource, studioSourceKind, useWritablePackageIds } from './studioListSource.js';
 import {
   decodeListState,
   hasListContext,
@@ -49,8 +50,8 @@ import {
 export interface ListOrderedNames {
   /**
    * `loading` until the list — and any read its filters need (the
-   * customization read, the activation ledger) — has answered; `error` when
-   * the list read failed.
+   * customization read, the package list, the activation ledger) — has
+   * answered; `error` when the list read failed.
    */
   status: 'loading' | 'ready' | 'error';
   /** The names in list order; empty until `ready`. */
@@ -101,12 +102,18 @@ export function useListOrderedNames(type: string): ListOrderedNames {
   const locale = useMetadataLocale();
   const activePackage = envScope ? null : host ? host.packageId : urlPackage;
   const unscoped = envScope || activePackage === null;
+  // objectstack#38150 — the cross-package leg (`ResourceListPage`'s `allLeg`) offers "Loose".
+  const looseOffered = !!host && host.packageId === null && !envScope;
   const pairId = React.useMemo(() => {
     if (!host?.packageId || envScope) return null;
     const pair = customizationPackageId(host.packageId);
     return pair.ok ? pair.value : null;
   }, [host?.packageId, envScope]);
   const customizations = usePackageCustomizations(host?.packageId ?? null);
+  // objectstack#38150 — the Studio list's Source reads whether a row's package
+  // is one the author can write; asked only when the order is narrowed by it.
+  const sourceNarrowed = studioList && state.source !== 'all';
+  const writablePackages = useWritablePackageIds(sourceNarrowed);
 
   const [rows, setRows] = React.useState<{ type: string; rows: Row[] } | 'error' | null>(null);
   React.useEffect(() => {
@@ -155,9 +162,10 @@ export function useListOrderedNames(type: string): ListOrderedNames {
   return React.useMemo((): ListOrderedNames => {
     if (rows === 'error') return { status: 'error', names: EMPTY, fromList };
     if (rows === null || rows.type !== type) return { status: 'loading', names: EMPTY, fromList };
-    if ((state.customizedOnly || (studioList && state.source !== 'all')) && customizations.status === 'loading') {
+    if ((state.customizedOnly || sourceNarrowed) && customizations.status === 'loading') {
       return { status: 'loading', names: EMPTY, fromList };
     }
+    if (writablePackages.status === 'loading') return { status: 'loading', names: EMPTY, fromList };
     if (needsLedger && ledger === null) return { status: 'loading', names: EMPTY, fromList };
     if (state.sort.key === 'changed' && changedAt === null) return { status: 'loading', names: EMPTY, fromList };
 
@@ -184,7 +192,12 @@ export function useListOrderedNames(type: string): ListOrderedNames {
       name: (row) => String(row.item[primaryKey] ?? ''),
       label: (row) => (typeof row.item.label === 'string' ? row.item.label : undefined),
       matches: (row, query) => matchesQuery(row.item, query, searchKey.split('\n')),
-      source: (row) => (studioList ? studioListSource(studioSourceKind(row.source, markOf(row))) : row.source),
+      source: (row) =>
+        studioList
+          ? studioListSource(studioSourceKind(row.source, markOf(row), isWritablePackageItem(row.item, writablePackages)))
+          : row.source,
+      // objectstack#38150 — the list offers "Loose" on the area's cross-package leg alone.
+      ...(looseOffered ? { loose: (row: Row) => isPackageLessItem(row.item) } : {}),
       changedAt: (row) => changedAt?.[String(row.item[primaryKey] ?? '')],
       ...(customizedOffered && !studioList ? { customized: (row: Row) => markOf(row) !== null } : {}),
       ...(envScope && hasCatalogActivation(type)
@@ -201,5 +214,5 @@ export function useListOrderedNames(type: string): ListOrderedNames {
     };
     return { status: 'ready', names: orderedListNames(scoped, state, read, locale), fromList };
     // Keyed on the config members read, never on `config`, rebuilt every render.
-  }, [rows, changedAt, type, locale, state, fromList, customizations, needsLedger, ledger, envScope, unscoped, activePackage, pairId, primaryKey, listFilter, bundleMemberField, searchKey, studioList]);
+  }, [rows, changedAt, type, locale, state, fromList, customizations, needsLedger, ledger, envScope, unscoped, activePackage, pairId, primaryKey, listFilter, bundleMemberField, searchKey, studioList, looseOffered, sourceNarrowed, writablePackages]);
 }

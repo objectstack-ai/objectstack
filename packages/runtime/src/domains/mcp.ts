@@ -37,7 +37,7 @@ import {
 // [ADR-0131 D3 · D12 items 7–8 · D11] The walled refusal every door that writes
 // the environment's metadata asks, read through this transport's one posture read.
 import { packageResolutionClosure, walledCatalogWriteVerdict } from '@objectstack/metadata-core';
-import { shouldDenyAnonymous, ANONYMOUS_DENY_STATUS, ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE, userTextLocalesOf } from '@objectstack/core';
+import { shouldDenyAnonymous, ANONYMOUS_DENY_STATUS, ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE, userTextLocalesOf, resolveCallerIdentity, type CallerIdentity } from '@objectstack/core';
 import { readEffectiveTenancyPosture } from './activation-gate.js';
 import { buildApiError } from '../error-envelope.js';
 import * as actionExec from '../action-execution.js';
@@ -1030,6 +1030,17 @@ function actionCallDoorWiring(
     };
 }
 
+// [#38363] The caller's identity resolver lives in `@objectstack/core`
+// (`caller-identity.ts`), so the knowledge service's affinity ordering calls
+// the same function `get_current_user` does; re-exported for this door's tests.
+export {
+    CALLER_UNIT_CHAIN_MAX_DEPTH,
+    resolveCallerIdentity,
+    type CallerBusinessUnit,
+    type CallerIdentity,
+    type CallerRecordReader,
+} from '@objectstack/core';
+
 /**
  * Build a principal-bound {@link McpDataBridge}: every method runs AS the
  * request's ExecutionContext through {@link callData} (RLS/permissions) and
@@ -1449,6 +1460,16 @@ export function buildMcpBridge(
         // compose (`ifNotRecorded`): this request's, as the dataset tools'
         // `nextStep` reads it on this door (`userTextLocalesOf`).
         userTextLocales: async (): Promise<readonly string[]> => userTextLocalesOf(ec),
+        // [#38363] `get_current_user`: the caller's own identity facts, through
+        // the one resolver ({@link resolveCallerIdentity}), every read by id
+        // AS this request's caller through {@link callData} — the data API's
+        // permissions, row-level security and field masking.
+        currentUser: async (): Promise<CallerIdentity> => resolveCallerIdentity(ec, async (object, id, fields) => {
+            const res: any = await callData('query', { object, query: { where: { id }, fields: [...fields], limit: 1 } }, driver, envId, ec);
+            const rows: unknown = Array.isArray(res) ? res : res?.records;
+            const row = Array.isArray(rows) ? rows[0] : undefined;
+            return row && typeof row === 'object' ? (row as Record<string, unknown>) : undefined;
+        }),
 
         // ── Skill metadata → MCP prompts (#3905) ──────────────────
         // ADR-0063 §2 names skills the only third-party extension primitive,

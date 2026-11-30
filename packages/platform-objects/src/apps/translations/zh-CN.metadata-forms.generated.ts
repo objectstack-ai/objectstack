@@ -78,7 +78,11 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       relatedLists: {
         label: "记录页页签",
-        helpText: "记录页在概览之后显示的页签，按顺序排列。每一项是子对象名称（例如 task）；当该子对象与本对象有多个关系时写 object.field；也可以是内置页签（sys_attachment、sys_approval_request、sys_activity），或带自己标题和列的一项（在 Studio 的对象设置里设置）。一旦列出任何一项，没有列出的相关列表就不显示页签（其他包添加的列表也一样），直到本对象列出它；附件只有列出时才显示。为空时，所有列表按默认顺序显示。不对应任何指向本对象的关系的名称，在保存对象时会被拒绝。"
+        helpText: "记录页在概览之后显示的页签，按顺序排列。每一项是子对象名称（例如 task）；当该子对象与本对象有多个关系时写 object.field；也可以是内置页签（sys_attachment、sys_approval_request、sys_activity），或带自己标题和列的一项（在应用搭建的对象设置里设置）。一旦列出任何一项，没有列出的相关列表就不显示页签（其他包添加的列表也一样），直到本对象列出它；附件只有列出时才显示。为空时，所有列表按默认顺序显示。不对应任何指向本对象的关系的名称，在保存对象时会被拒绝。"
+      },
+      pinOverview: {
+        label: "固定概览",
+        helpText: "桌面宽屏记录页是否把概览（记录自己的字段）固定在左栏、其他页签排在旁边。未设置：只要页面够宽且有其他页签，就照旧固定；没动过的开关不写任何值，所以它显示为关闭，页面却仍然固定。设置为关闭后：桌面整页在任何宽度下都不再固定，概览是第一个页签并默认打开，字段按页面宽度最多排三列，概览里有子表时也一样。侧边预览和手机无论设不设都一样。"
       },
       searchableFields: {
         label: "可搜索字段",
@@ -611,6 +615,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "actionLayout.record": {
         label: "记录",
         helpText: "记录页头（记录页、侧边预览、手机底栏），写作 {\"pinned\": [...], \"more\": [...]}：放在记录页头或其「更多」菜单中的动作名称。最多固定 3 个。os validate 会拒绝不是本对象动作、或未放在记录页上的名称；这样的名称什么也不显示。"
+      },
+      "actionLayout.selection": {
+        label: "选中项",
+        helpText: "网格选中两行或以上时显示的选中栏（本对象的每个网格视图都显示），写作 {\"pinned\": [...], \"more\": [...]}：放在 selection 的动作名。最多固定 3 个；[] 不固定任何动作，所有动作（包括删除）都进入选中栏的「更多」。设置后，视图自己的批量动作定义排在「更多」最前；未设置时排在选中栏最前。os validate 会拒绝不是本对象动作、或未放在 selection 的名称；这样的名称不会显示。"
       },
       editMode: {
         label: "编辑方式",
@@ -2999,7 +3007,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       variables: {
         label: "变量",
-        description: "声明的变量。Studio 会将其渲染为提示，并在必填时由 sendTemplate() 校验。"
+        description: "声明的变量。应用搭建会将其渲染为提示，并在必填时由 sendTemplate() 校验。"
       },
       delivery_overrides: {
         label: "发送覆盖项",
@@ -3365,7 +3373,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       label: {
         label: "显示名称",
-        helpText: "Studio 中展示的名称"
+        helpText: "在应用搭建中显示的名称"
       },
       description: {
         label: "描述",
@@ -3557,6 +3565,27 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "筛选字段",
         helpText: "保存在每个段落旁边的字段，使检索可以按它们筛选（例如状态或负责人）。每个字段都必须是你可以查询的字段。"
       },
+      "source.documentBy": {
+        label: "文档单位",
+        helpText: "可选。把每条记录关联到它所属父记录的字段（例如条款所属的制度）：须是单值的查找或主从字段，并且同时列在筛选字段中。按记录检索时，每个父记录只返回一条命中，而不是每条记录一条；没有父记录的记录单独作为一条命中。设置它不会触发重建；把该字段首次加入筛选字段则会。"
+      },
+      "source.affinity": {
+        label: "按提问人排序",
+        helpText: "可选。列出把与提问人相关的命中往前排的条目，例如 [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] 先排提问人本单位，再按上级单位逐级，最后其余；[{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] 让提问人负责的命中最多越过 3 条其他命中（1 到 20）。每个字段须列在筛选字段中，并指向用户（caller 为 user）或业务单位（caller 为 business_unit）；nearest 最多一条。不会丢弃命中，也不改分数，设置它不会触发重建。\", \"places\": 3}] lets a hit they own pass up to 3 others (1 to 20). Each field must be in Filter fields and point at users (caller user) or business units (caller business_unit); at most one nearest. Nothing is dropped or scored differently, and setting it rebuilds nothing."
+      },
+      "source.retrieval": {
+        label: "检索",
+        helpText: "检索此来源时如何查找段落。留空则使用存储的默认方式。修改它不会触发重建。"
+      },
+      "source.retrieval.mode": {
+        label: "检索方式",
+        helpText: "留空：使用存储的默认方式（turso 和 pgvector 为混合）。向量按含义对段落排序；关键词按段落包含的词语排序，不调用嵌入服务，适合文件编号或条款编号；混合则合并两者。存储不支持的方式在保存时会被拒绝。",
+        options: {
+          vector: "仅向量（按含义）",
+          keyword: "仅关键词（按词语）",
+          hybrid: "混合（两者）"
+        }
+      },
       "source.where": {
         label: "要索引的记录",
         helpText: "对该对象的 ObjectQL 筛选条件，例如 {\"status\": {\"$ne\": \"done\"}}。只有匹配的记录会被索引。留空：所有记录。"
@@ -3580,7 +3609,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "source.split.minChars": {
         label: "最短段落",
-        helpText: "以字符计。需要选择策略。短于此长度的相邻片段会被合并，直至达到此长度（默认 200）。仅适用于递归和 Markdown。"
+        helpText: "以字符计。需要选择策略。短于此长度的相邻片段会被合并，直至达到此长度（默认 200）。仅适用于递归和 Markdown；在 Markdown 下，放得下的小节整节为一个段落，因此只合并放不下的小节切出的片段。"
       },
       refresh: {
         label: "刷新",

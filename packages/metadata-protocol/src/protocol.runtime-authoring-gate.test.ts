@@ -55,6 +55,7 @@ import {
     HIERARCHY_SCOPE_CAPABILITY_REQUIRED,
     HIERARCHY_SCOPE_RESOLVER_SERVICE,
     PUBLIC_FORM_INTAKE_UNAVAILABLE,
+    evaluateRuntimeAuthoringGate,
     stampHtmlPageRequires,
 } from './runtime-authoring-gate.js';
 
@@ -5753,5 +5754,169 @@ describe('ai_context author defects at save (ADR-0160 D1)', () => {
         // Non-vacuous: the same body saved active is told.
         const active = await savePack(protocol, item);
         expect((active.advisories ?? []).map((a: any) => a.rule)).toEqual(['ai-context-field-unknown']);
+    });
+});
+
+// [#35143] A `subflow` / `map` call to a flow the deployment does not hold is
+// refused at the publish door, judged against every flow the deployment holds:
+// the registry's, the stored rows in every state, the automation engine's, and
+// the batch's own drafts. No source readable, no judgement.
+describe('runtime authoring gate on a subflow call to an unknown flow (#35143)', () => {
+    let warn: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => {
+        warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+    afterEach(() => warn.mockRestore());
+
+    const calling = (name: string, flowName: string) => ({
+        name,
+        label: name,
+        type: 'autolaunched',
+        status: 'active',
+        nodes: [
+            { id: 'start', type: 'start', label: 'Start' },
+            { id: 'call', type: 'subflow', label: 'Call', config: { flowName } },
+        ],
+        edges: [{ id: 'e1', source: 'start', target: 'call' }],
+    });
+
+    /** A protocol whose automation engine holds `engineFlows`, and whose registry lists `registryFlows`. */
+    const protocolWith = (
+        engineFlows: readonly string[] | undefined,
+        registryFlows: readonly string[] = [],
+        options: {
+            listFlows?: () => Promise<unknown>;
+            namesRead?: () => Promise<unknown>;
+            /** Flows of a DISABLED package: listed only when the read asks for `includeDisabledPackages`, as the registry does. */
+            disabledPackageFlows?: readonly string[];
+        } = {},
+    ) => {
+        const { engine, rows } = makeStubEngine();
+        const objectsOf = engine.registry.listItems;
+        engine.registry.listItems = (type: string, _packageId?: string, opts?: { includeDisabledPackages?: boolean }) =>
+            type === 'flow'
+                ? [...registryFlows, ...(opts?.includeDisabledPackages === true ? options.disabledPackageFlows ?? [] : [])]
+                    .map((name) => ({ name }))
+                : objectsOf(type);
+        // The gate's read of the stored flow names, told apart by its
+        // projection: every read of it is recorded, and `namesRead` replaces
+        // its answer.
+        const namesReads: Array<{ where: unknown; fields: unknown }> = [];
+        const find = engine.find;
+        engine.find = async (table: string, opts: { where: Record<string, unknown>; fields?: unknown }) => {
+            if (table === 'sys_metadata' && Array.isArray(opts.fields) && opts.fields.join() === 'name') {
+                namesReads.push({ where: opts.where, fields: opts.fields });
+                if (options.namesRead) return options.namesRead();
+            }
+            return find(table, opts);
+        };
+        const services = new Map<string, unknown>();
+        if (engineFlows !== undefined) {
+            services.set('automation', { listFlows: options.listFlows ?? (async () => [...engineFlows]) });
+        }
+        const protocol = new ObjectStackProtocolImplementation(engine, () => services as Map<string, any>, 'env_test');
+        return { protocol: protocol as any, rows, namesReads };
+    };
+    const publish = (protocol: any, item: { name: string; [key: string]: unknown }) =>
+        protocol.saveMetaItem({ type: 'flow', name: item.name, item });
+
+    it('refuses an active save calling a flow nothing in the deployment holds', async () => {
+        const { protocol, rows } = protocolWith(['child'], ['packaged_child']);
+        const err = await publish(protocol, calling('parent', 'missing_child')).catch((e: any) => e);
+        expect(err).toBeInstanceOf(Error);
+        expect(err.status).toBe(422);
+        expect(err.code).toBe('INVALID_METADATA');
+        const issue = err.issues.find((i: any) => i.rule === 'flow-subflow-unknown');
+        expect(issue, `issues: ${JSON.stringify(err.issues)}`).toBeDefined();
+        expect(issue.path).toBe('flows[0].nodes[1].config.flowName');
+        expect(err.rulesRun).toContain('validateFlowSubflowTargets');
+        expect(flowRows(rows)).toEqual([]);
+    });
+
+    it("lets a call through to the engine's flow, an installed package's flow, or a stored draft", async () => {
+        const { protocol } = protocolWith(['engine_child'], ['packaged_child']);
+        expect((await publish(protocol, calling('a', 'engine_child'))).success).toBe(true);
+        expect((await publish(protocol, calling('b', 'packaged_child'))).success).toBe(true);
+        await protocol.saveMetaItem({ type: 'flow', name: 'draft_child', item: calling('draft_child', 'a'), mode: 'draft' });
+        expect((await publish(protocol, calling('c', 'draft_child'))).success).toBe(true);
+        // …and a flow published earlier is a stored active row.
+        expect((await publish(protocol, calling('d', 'a'))).success).toBe(true);
+    });
+
+    it("lets a call through to a disabled package's flow, which the served listing leaves out", async () => {
+        // After a restart neither the stored rows nor the engine hold a disabled
+        // code package's flow; only the registry, read with its disabled packages.
+        const { protocol } = protocolWith(['other'], [], { disabledPackageFlows: ['parked_child'] });
+        expect((await publish(protocol, calling('parent', 'parked_child'))).success).toBe(true);
+        const err = await publish(protocol, calling('other_parent', 'missing_child')).catch((e: any) => e);
+        expect(err.status).toBe(422);
+        expect(err.issues.map((i: { rule: string }) => i.rule)).toContain('flow-subflow-unknown');
+    });
+
+    it('judges nothing when no automation service states its flows', async () => {
+        const { protocol } = protocolWith(undefined, ['packaged_child']);
+        expect((await publish(protocol, calling('parent', 'missing_child'))).success).toBe(true);
+    });
+
+    it('reads the stored names once, projected to name, and not at all for a flow that calls no other flow', async () => {
+        const { protocol, namesReads } = protocolWith(['child']);
+        await publish(protocol, calling('parent', 'child'));
+        expect(namesReads).toEqual([{ where: { type: { $in: ['flow', 'flows'] } }, fields: ['name'] }]);
+        // A step calling the flow itself is no call to another flow.
+        await publish(protocol, calling('selfie', 'selfie'));
+        await publish(protocol, {
+            name: 'plain',
+            label: 'plain',
+            type: 'autolaunched',
+            status: 'active',
+            nodes: [{ id: 'start', type: 'start', label: 'Start' }],
+            edges: [],
+        });
+        expect(namesReads).toHaveLength(1);
+    });
+
+    it('judges nothing when the stored read fails, and says so once at warn', async () => {
+        const { protocol } = protocolWith(['child'], [], {
+            namesRead: async () => { throw new Error('connection reset'); },
+        });
+        expect((await publish(protocol, calling('parent', 'missing_child'))).success).toBe(true);
+        const said = warn.mock.calls.filter((c: unknown[]) => String(c[0]).includes('could not read the stored flows'));
+        expect(said).toHaveLength(1);
+        expect(String(said[0]![0])).toContain('connection reset');
+    });
+
+    it("judges nothing when the automation engine's flow list fails, and says so once at warn", async () => {
+        const { protocol } = protocolWith(['child'], [], {
+            listFlows: async () => { throw new Error('engine not ready'); },
+        });
+        expect((await publish(protocol, calling('parent', 'missing_child'))).success).toBe(true);
+        const said = warn.mock.calls.filter((c: unknown[]) => String(c[0]).includes("could not list the automation engine's flows"));
+        expect(said).toHaveLength(1);
+        expect(String(said[0]![0])).toContain('engine not ready');
+    });
+
+    it('a missing metadata table is no stored flow: the other sources still decide', async () => {
+        const missing = async () => { throw new Error('SQLITE_ERROR: no such table: sys_metadata'); };
+        const { protocol } = protocolWith(['engine_child'], ['packaged_child'], { namesRead: missing });
+        expect((await publish(protocol, calling('a', 'engine_child'))).success).toBe(true);
+        expect((await publish(protocol, calling('b', 'packaged_child'))).success).toBe(true);
+        const err = await publish(protocol, calling('c', 'missing_child')).catch((e: any) => e);
+        expect(err.status).toBe(422);
+        expect(err.issues.map((i: { rule: string }) => i.rule)).toContain('flow-subflow-unknown');
+        expect(warn.mock.calls.filter((c: unknown[]) => String(c[0]).includes('could not read the stored flows'))).toEqual([]);
+    });
+
+    it('a flow the same batch publishes resolves; without it the call is refused', () => {
+        const body = calling('parent', 'batch_child');
+        const judge = (pending?: { flows: unknown[] }) => evaluateRuntimeAuthoringGate({
+            type: 'flow',
+            name: 'parent',
+            state: 'active',
+            body,
+            deploymentFlowNames: ['other'],
+            ...(pending !== undefined ? { pending: pending as never } : {}),
+        });
+        expect(((judge().error as any)?.issues ?? []).map((i: { rule: string }) => i.rule)).toContain('flow-subflow-unknown');
+        expect(judge({ flows: [{ name: 'batch_child' }] }).error).toBeNull();
     });
 });

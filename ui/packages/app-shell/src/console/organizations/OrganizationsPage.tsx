@@ -4,6 +4,11 @@
  * Supabase-style landing page that lists the organizations the current user
  * belongs to. Users can search, select (which switches the active
  * organization and navigates to `/home`), or create a new organization.
+ *
+ * Above the list it shows the user's pending invitations (the server's
+ * `list-user-invitations` inbox), each opening the existing accept page. While
+ * one is open neither first-run shortcut fires — the one-org auto-skip and the
+ * zero-org create dialog would otherwise carry the user past it.
  * @module
  */
 
@@ -18,13 +23,31 @@ import {
   EmptyTitle,
   EmptyDescription,
 } from '@object-ui/components';
-import { Plus, Search, Loader2 } from 'lucide-react';
+import { Plus, Search, Loader2, Mail } from 'lucide-react';
 import { useAuth } from '@object-ui/auth';
-import type { AuthOrganization } from '@object-ui/auth';
-import { useObjectTranslation } from '@object-ui/i18n';
+import type { AuthInvitation, AuthOrganization } from '@object-ui/auth';
+import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { CreateWorkspaceDialog } from './CreateWorkspaceDialog.js';
 import { resolveRootUrl } from './resolveHomeUrl.js';
+import { resolveOrgRoleLabel } from './orgRoleLabel.js';
+
+/**
+ * better-auth's code for the invitation inbox refused to a session whose
+ * address is not verified (objectstack plugin-auth
+ * `list-user-invitations-verification.ts`). The page then shows no section:
+ * the accept page is where an unverified invitee is sent to verify.
+ */
+const LIST_INVITATIONS_NEEDS_VERIFIED_EMAIL_CODE =
+  'EMAIL_VERIFICATION_REQUIRED_FOR_INVITATION';
+
+/**
+ * The server answers `pending` rows only, expired ones included; an expired
+ * invitation cannot be accepted, so it is not offered.
+ */
+function isOpenInvitation(inv: AuthInvitation, now: number): boolean {
+  return !inv.expiresAt || Date.parse(inv.expiresAt) > now;
+}
 
 function getOrgInitials(name: string): string {
   return name
@@ -37,6 +60,7 @@ function getOrgInitials(name: string): string {
 
 export function OrganizationsPage() {
   const { t } = useObjectTranslation();
+  const displayLocale = useDisplayLocale();
   const navigate = useNavigate();
   // Two deliberate ways to reach this page (vs the auto-skipping post-login
   // redirect), both from the avatar menu:
@@ -52,11 +76,13 @@ export function OrganizationsPage() {
   const manageMode = searchParams.get('manage') === '1';
   const wantsCreate = searchParams.get('create') === '1';
   const {
+    user,
     organizations,
     activeOrganization,
     isOrganizationsLoading,
     switchOrganization,
     getAuthConfig,
+    listUserInvitations,
   } = useAuth();
 
   const [query, setQuery] = useState('');
@@ -82,6 +108,39 @@ export function OrganizationsPage() {
       cancelled = true;
     };
   }, [getAuthConfig]);
+
+  // `null` while the inbox is being read; `[]` when there is nothing to offer
+  // (none pending, or the listing refused).
+  const [pendingInvitations, setPendingInvitations] = useState<AuthInvitation[] | null>(null);
+
+  // Read once per signed-in user, keyed on the id, never on the identity of the
+  // context's callback (ui/AGENTS.md #10).
+  const listUserInvitationsRef = useRef(listUserInvitations);
+  listUserInvitationsRef.current = listUserInvitations;
+  const userId = user?.id;
+  useEffect(() => {
+    let cancelled = false;
+    listUserInvitationsRef.current()
+      .then((rows) => {
+        if (cancelled) return;
+        const now = Date.now();
+        setPendingInvitations(rows.filter((inv) => isOpenInvitation(inv, now)));
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        const code = (err as { code?: unknown } | null)?.code;
+        if (code !== LIST_INVITATIONS_NEEDS_VERIFIED_EMAIL_CODE) {
+          console.warn('[OrganizationsPage] Pending invitations are not shown: listing failed:', err);
+        }
+        setPendingInvitations([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
+
+  const invitationsLoading = pendingInvitations === null;
+  const hasPendingInvitations = (pendingInvitations?.length ?? 0) > 0;
 
   const orgList = organizations ?? [];
 
@@ -128,8 +187,9 @@ export function OrganizationsPage() {
   const autoSelectedRef = useRef(false);
   useEffect(() => {
     if (autoSelectedRef.current) return;
-    if (isOrganizationsLoading) return;
+    if (isOrganizationsLoading || invitationsLoading) return;
     if (wantsCreate) return; // came to create — don't bounce
+    if (hasPendingInvitations) return; // a pending invitation is a choice to make here
     if (orgList.length !== 1) return;
     autoSelectedRef.current = true;
     // Single-org users have no real choice to make. In manage mode (`?manage=1`,
@@ -142,7 +202,14 @@ export function OrganizationsPage() {
       void handleSelect(orgList[0]);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOrganizationsLoading, orgList.length, manageMode, wantsCreate]);
+  }, [
+    isOrganizationsLoading,
+    invitationsLoading,
+    hasPendingInvitations,
+    orgList.length,
+    manageMode,
+    wantsCreate,
+  ]);
 
   // Open the create dialog when arriving via the header "Create workspace"
   // entry (`?create=1`), OR for a brand-new user who has ZERO organizations:
@@ -153,22 +220,32 @@ export function OrganizationsPage() {
   const createOpenedRef = useRef(false);
   useEffect(() => {
     if (isOrganizationsLoading) return;
-    const firstRunNoOrg = orgList.length === 0 && canCreateOrg;
+    // A zero-org user with a pending invitation is joining, not creating.
+    const firstRunNoOrg =
+      orgList.length === 0 && canCreateOrg && !invitationsLoading && !hasPendingInvitations;
     if ((wantsCreate || firstRunNoOrg) && !createOpenedRef.current) {
       createOpenedRef.current = true;
       setIsCreateOpen(true);
     }
-  }, [wantsCreate, orgList.length, canCreateOrg, isOrganizationsLoading]);
+  }, [
+    wantsCreate,
+    orgList.length,
+    canCreateOrg,
+    isOrganizationsLoading,
+    invitationsLoading,
+    hasPendingInvitations,
+  ]);
 
   // Show a spinner while we're either still loading, about to auto-redirect
   // because there's only one org, or about to auto-open the create dialog for a
   // brand-new zero-org user. This prevents the picker / empty-state from
-  // briefly flashing on screen before the redirect or dialog.
+  // briefly flashing on screen before the redirect or dialog. The invitation
+  // inbox is part of "still loading": both shortcuts wait for its answer.
   const willAutoSelect =
-    !wantsCreate && !isOrganizationsLoading && orgList.length === 1;
+    !wantsCreate && !hasPendingInvitations && orgList.length === 1;
   const willAutoCreate =
-    !isOrganizationsLoading && orgList.length === 0 && canCreateOrg && !createOpenedRef.current;
-  if (isOrganizationsLoading || willAutoSelect || willAutoCreate) {
+    !hasPendingInvitations && orgList.length === 0 && canCreateOrg && !createOpenedRef.current;
+  if (isOrganizationsLoading || invitationsLoading || willAutoSelect || willAutoCreate) {
     return (
       <div className="flex flex-1 items-center justify-center py-20">
         <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
@@ -209,6 +286,62 @@ export function OrganizationsPage() {
           </Button>
         )}
       </div>
+
+      {hasPendingInvitations && pendingInvitations && (
+        <section
+          className="mb-8"
+          aria-labelledby="organizations-pending-invitations-title"
+          data-testid="organizations-pending-invitations"
+        >
+          <h2 id="organizations-pending-invitations-title" className="text-lg font-semibold">
+            {t('organization.pendingInvitations.title', { defaultValue: 'Pending invitations' })}
+          </h2>
+          <p className="text-sm text-muted-foreground mt-1">
+            {t('organization.pendingInvitations.description', {
+              defaultValue: 'You have been invited to join these organizations.',
+            })}
+          </p>
+          <ul className="mt-3 space-y-2">
+            {pendingInvitations.map((inv) => (
+              <li
+                key={inv.id}
+                className="flex items-center gap-3 rounded-lg border bg-card p-4"
+                data-testid={`pending-invitation-${inv.id}`}
+              >
+                <Avatar className="h-10 w-10 rounded-md shrink-0">
+                  <AvatarFallback className="rounded-md bg-primary/10 text-primary">
+                    <Mail className="h-4 w-4" />
+                  </AvatarFallback>
+                </Avatar>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-medium">
+                    {inv.organizationName ?? inv.organizationId}
+                  </div>
+                  <div className="truncate text-xs text-muted-foreground">
+                    {resolveOrgRoleLabel(inv.role, t)}
+                    {inv.expiresAt && (
+                      <>
+                        {' · '}
+                        {t('organization.invitations.expiresAt', { defaultValue: 'Expires' })}{' '}
+                        {new Date(inv.expiresAt).toLocaleDateString(displayLocale)}
+                      </>
+                    )}
+                  </div>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="shrink-0"
+                  onClick={() => navigate(`/accept-invitation/${encodeURIComponent(inv.id)}`)}
+                  data-testid={`pending-invitation-open-${inv.id}`}
+                >
+                  {t('organization.pendingInvitations.open', { defaultValue: 'View invitation' })}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {orgList.length === 0 ? (
         <Empty>

@@ -686,6 +686,8 @@ function printWriteOutcome(outcome: WriteOutcome, appliedCount: number): void {
     for (const m of plan.manual) {
       const a = m.application;
       console.log(`    ${chalk.yellow('•')} ${a.path}: ${a.from} → ${a.to} ${chalk.dim(`(${a.conversionId})`)}`);
+      // The path names its items by position; the line names them as the author does.
+      if (m.items) console.log(chalk.dim(`        where ${m.items.map((i) => `${i.at} is \`${i.name}\``).join(', ')}`));
       console.log(chalk.dim(`        not written [${m.refusal.kind}]: ${m.refusal.reason}`));
     }
     console.log('');
@@ -1606,6 +1608,7 @@ export default class MigrateMeta extends Command {
         failed: 0,
         rows: [],
         decisionModeReview: [],
+        viewAllFieldsReview: [],
       };
       const report: StoredMigrationReport = reads.absent('sys_metadata')
         ? noStoredRows

@@ -38,7 +38,6 @@ import { datasourceDriverMongoToMongodb } from './entries/17/datasource-driver-m
 import { retryPolicyConverged } from './entries/17/retry-policy-converged.js';
 import { pageHeaderSubtitleAlias } from './entries/17/page-header-subtitle-alias.js';
 import { inlineActionApiParamsToBodyExtra } from './entries/17/inline-action-api-params-to-body-extra.js';
-import { fieldInlineEditBooleanRemoved } from './entries/18/field-inline-edit-boolean-removed.js';
 import { fieldMalformedScalePrecisionRemoved } from './entries/18/field-malformed-scale-precision-removed.js';
 import { permissionSetManagedByRemoved } from './entries/18/permission-set-managed-by-removed.js';
 import { personalViewDeclarationsRemoved } from './entries/18/view-personal-declarations-removed.js';
@@ -72,7 +71,6 @@ import { objectExternalSharingModelRemoved } from './entries/18/object-external-
 import { objectGridDefaultFiltersRemoved } from './entries/18/object-grid-default-filters-removed.js';
 import { objectGridDefaultSortRemoved } from './entries/18/object-grid-default-sort-removed.js';
 import { objectGridResizableColumnsRemoved } from './entries/18/object-grid-resizable-columns-removed.js';
-import { objectGridSingleClickEditRemoved } from './entries/18/object-grid-single-click-edit-removed.js';
 import { objectKanbanQuickAddRemoved } from './entries/18/object-kanban-quick-add-removed.js';
 import { pageHeaderBreadcrumbRemoved } from './entries/18/page-header-breadcrumb-removed.js';
 import { pageHeaderShowStarRemoved } from './entries/18/page-header-show-star-removed.js';
@@ -122,7 +120,6 @@ import { actionAriaRemoved } from './entries/18/action-aria-removed.js';
 import { dashboardWidgetChartConfigStructureRemoved } from './entries/18/dashboard-widget-chart-config-structure-removed.js';
 import { objectMasterDetailFormDetailSortFieldRemoved } from './entries/18/object-master-detail-form-detail-sort-field-removed.js';
 import { objectTenancyOrganizationFieldRemoved } from './entries/18/object-tenancy-organization-field-removed.js';
-import { viewColumnStateRemoved } from './entries/18/view-column-state-removed.js';
 import { viewItemOwnerHiddenRemoved } from './entries/18/view-item-owner-hidden-removed.js';
 import { viewOverlayOwnerHiddenRemoved } from './entries/18/view-overlay-owner-hidden-removed.js';
 import { viewListFilterableFieldsRemoved } from './entries/18/view-list-filterable-fields-removed.js';
@@ -141,11 +138,15 @@ import { flowDecisionModeInclusiveExplicit } from './entries/18/flow-decision-mo
 import { actionLocationsActedOn } from './entries/19/action-locations-acted-on.js';
 import { actionTypeAskAiRemoved } from './entries/19/action-type-ask-ai-removed.js';
 import { agentModelProviderRemoved } from './entries/19/agent-model-provider-removed.js';
+import { fieldInlineEditBooleanRemoved } from './entries/19/field-inline-edit-boolean-removed.js';
 import { formViewModalSizeRemoved } from './entries/19/form-view-modal-size-removed.js';
 import { knowledgeSourceContentFieldsToContent } from './entries/19/knowledge-source-content-fields-to-content.js';
 import { knowledgeSourceIdToName } from './entries/19/knowledge-source-id-to-name.js';
 import { knowledgeSourceInertKeysRemoved } from './entries/19/knowledge-source-inert-keys-removed.js';
+import { objectGridSingleClickEditRemoved } from './entries/19/object-grid-single-click-edit-removed.js';
 import { permissionViewAllFieldsBesideRecordBypass } from './entries/19/permission-view-all-fields-beside-record-bypass.js';
+import { viewBulkActionsToActionSelection } from './entries/19/view-bulk-actions-to-action-selection.js';
+import { viewColumnStateRemoved } from './entries/19/view-column-state-removed.js';
 
 /**
  * One conversion of an OPEN major, with its place in that major's application
@@ -241,7 +242,6 @@ const MAJOR_18_CONVERSIONS: readonly OrderedConversion[] = [
   { conversion: elementTextVariantHeadingLevels, order: 59 },
   { conversion: emailTemplateCategoryIsSystemRemoved, order: 62 },
   { conversion: fieldColumnListsCanonicalized, order: 6 },
-  { conversion: fieldInlineEditBooleanRemoved, order: 84 },
   { conversion: fieldMalformedScalePrecisionRemoved, order: 1 },
   { conversion: fieldReferenceToAlias, order: 18 },
   { conversion: flowDecisionModeInclusiveExplicit, order: 45 },
@@ -266,7 +266,6 @@ const MAJOR_18_CONVERSIONS: readonly OrderedConversion[] = [
   { conversion: objectGridDefaultFiltersRemoved, order: 35.5 },
   { conversion: objectGridDefaultSortRemoved, order: 14 },
   { conversion: objectGridResizableColumnsRemoved, order: 57 },
-  { conversion: objectGridSingleClickEditRemoved, order: 83 },
   { conversion: objectKanbanQuickAddRemoved, order: 15 },
   { conversion: objectMasterDetailFormDetailSortFieldRemoved, order: 60 },
   { conversion: objectTenancyOrganizationFieldRemoved, order: 35 },
@@ -303,7 +302,6 @@ const MAJOR_18_CONVERSIONS: readonly OrderedConversion[] = [
   { conversion: translationWidgetSubCaptionRemoved, order: 55 },
   { conversion: tursoConfigEncryptionKeyRemoved, order: 74 },
   { conversion: tursoConfigTimeoutToTimeoutMs, order: 28 },
-  { conversion: viewColumnStateRemoved, order: 83 },
   { conversion: viewItemOwnerHiddenRemoved, order: 37 },
   { conversion: viewListFilterableFieldsRemoved, order: 71 },
   { conversion: viewListTabsRemoved, order: 46 },
@@ -340,6 +338,14 @@ const MAJOR_18_CONVERSIONS: readonly OrderedConversion[] = [
  * the stack as a possible name of a declared `ask_ai` action, a `modalSize`
  * value included. It applies before this delete, so such a value still counts
  * there, and that is its conservative side: the action is kept for the author.
+ *
+ * Three apply first (`order` below 1): the `object-grid` `singleClickEdit`
+ * delete, the view `columnState` delete and the relationship field's boolean
+ * `inlineEdit` delete. They first shipped in a 19 prerelease, after the last
+ * 18.x release, so they belong to this major; they were authored as the last
+ * three of major 18, and these orders keep them in that place in
+ * {@link ALL_CONVERSIONS}: after every major-18 conversion, before every other
+ * major-19 one, in the same order among themselves.
  */
 const MAJOR_19_CONVERSIONS: readonly OrderedConversion[] = [
   { conversion: actionLocationsActedOn, order: 3 },
@@ -348,11 +354,18 @@ const MAJOR_19_CONVERSIONS: readonly OrderedConversion[] = [
   // first, so it cannot hold a `record_header` group back as a TODO there.
   { conversion: actionTypeAskAiRemoved, order: 2.5 },
   { conversion: agentModelProviderRemoved, order: 2 },
+  { conversion: fieldInlineEditBooleanRemoved, order: 0.2 },
   { conversion: formViewModalSizeRemoved, order: 4 },
   { conversion: knowledgeSourceContentFieldsToContent, order: 2 },
   { conversion: knowledgeSourceIdToName, order: 1 },
   { conversion: knowledgeSourceInertKeysRemoved, order: 3 },
+  { conversion: objectGridSingleClickEditRemoved, order: 0.1 },
   { conversion: permissionViewAllFieldsBesideRecordBypass, order: 1 },
+  // AFTER `actionLocationsActedOn`: it appends `selection` to the locations of
+  // the actions a view's `bulkActions` names, which that entry never rewrites,
+  // so the order is for reading, not for the result.
+  { conversion: viewBulkActionsToActionSelection, order: 5 },
+  { conversion: viewColumnStateRemoved, order: 0.1 },
 ];
 
 /**

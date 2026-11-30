@@ -1051,13 +1051,13 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.pageBlock.field.record:quick_actions.actionNames': 'Action names',
   'engine.inspector.pageBlock.placeholder.record:quick_actions.actionNames': 'action name',
   'engine.inspector.pageBlock.field.record:quick_actions.location': 'Location',
-  'engine.inspector.pageBlock.option.location.record': 'Record · page and rows',
   'engine.inspector.pageBlock.option.location.record_page': 'Record page',
   'engine.inspector.pageBlock.option.location.record_section': 'Record section',
   'engine.inspector.pageBlock.option.location.record_related': 'Record related',
   'engine.inspector.pageBlock.option.location.list': 'List toolbar',
   'engine.inspector.pageBlock.option.location.record_row': 'List row',
   // `…option.location.global_nav` retired with the location itself
+  // `…option.location.record` went with its option: a quick-actions bar takes one place, never `record` (objectstack#38045)
   // (objectstack#6888, @objectstack/spec 17.0.0-rc.6). Its only reader was the
   // dropdown option removed from `previews/block-config.ts`; a key kept past its
   // option is dead vocabulary that the next author reads as a live surface.
@@ -1103,6 +1103,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.action.location.record_related': 'Record · related list',
   'engine.inspector.action.location.list': 'List toolbar',
   'engine.inspector.action.location.record_row': 'List · row',
+  'engine.inspector.action.location.selection': 'List · selected rows',
   'engine.inspector.action.target.url.label': 'URL',
   'engine.inspector.action.target.url.placeholder': 'https://… or /path?x=${param.x}',
   'engine.inspector.action.target.url.hint': 'Supports ${param.x} and ${ctx.x} interpolation.',
@@ -1174,7 +1175,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.action.addInput': 'Add input',
   'engine.inspector.action.placement': 'Placement',
   'engine.inspector.action.placementHint': 'Where this action surfaces in the UI.',
-  'engine.inspector.action.noPlacement': 'No placement selected — this action will not appear on any record or list surface. Tick a placement above, or place it from a view’s bulk actions.',
+  'engine.inspector.action.noPlacement': 'No placement selected — this action will not appear on any record or list surface. Tick a placement above.',
   'engine.inspector.action.capabilityGate': 'Capability-gated on {capabilities} — every placement ticked above hides this action from anyone who does not hold {whom}. Not greyed out and not an error: the button is simply absent, and the server refuses the invocation with a 403 either way.',
   'engine.inspector.action.capabilityGateAll': 'all of them',
   'engine.inspector.action.capabilityGateOne': 'it',
@@ -1667,6 +1668,7 @@ const STUDIO_EN: Record<string, string> = {
   // A picker that takes objects only (the new-automation trigger object).
   'engine.inspector.objectPicker.noMatchObjectsOnly': 'No object matches. Choose one from the list.',
   'engine.inspector.objectPicker.notChosen': 'No object chosen: \u201c{text}\u201d is not an object. Choose one from the list.',
+  'engine.inspector.objectPicker.notAnObjectKept': '\u201c{text}\u201d is not an object; the current object is kept.',
   // objectstack#28240 — objects outside the edited package's closure.
   'engine.inspector.objectPicker.groupOutside': 'Outside this package\u2019s dependencies',
   'engine.inspector.objectPicker.showOutside': 'Show objects outside this package\u2019s dependencies ({count})',
@@ -2154,12 +2156,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.packages.detail.duplicate': 'Duplicate',
   'engine.packages.detail.duplicating': 'Duplicating…',
   'engine.packages.detail.duplicated': 'Package duplicated into a new base.',
-  'engine.packages.detail.adoptOrphans': 'Adopt loose items',
-  'engine.packages.detail.adopting': 'Adopting…',
-  'engine.packages.detail.adoptTitle': 'Adopt loose items into "{name}"?',
-  'engine.packages.detail.adoptDescription': 'Every package-less (loose) metadata item in this system moves into this base. Items that already belong to a package stay where they are.',
-  'engine.packages.detail.adoptedOne': '{count} item adopted into this base.',
-  'engine.packages.detail.adoptedOther': '{count} items adopted into this base.',
   // engine.studio.{access,if,data,auto,settings}, the data source pages
   // (engine.datasource, engine.externalDatasource, engine.datasourcePreview) and
   // the field types (engine.fieldType, engine.fieldTypeDesc, engine.fieldCategory)
@@ -2703,6 +2699,60 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.data.tab.hooks': 'Hooks',
   'engine.studio.data.tab.actions': 'Actions',
   'engine.studio.data.tab.api': 'API',
+  // objectstack#36444, objectstack#37087 — Studio's `form` editor (ADR-0159 D9).
+  'engine.studio.publicForms.stateOn': 'On',
+  'engine.studio.publicForms.stateOff': 'Off',
+  'engine.studio.publicForms.switchInSetup': 'Switch a form on or off in Setup → Public forms.',
+  'engine.studio.publicForms.newTitle': 'New form',
+  'engine.studio.publicForms.newHint': 'The form starts with the fields its object requires. Add more, group them and save a draft; a public form takes submissions once published.',
+  'engine.studio.publicForms.create': 'Create',
+  'engine.studio.publicForms.cancel': 'Cancel',
+  'engine.studio.publicForms.unreadable': '“{name}” could not be read.',
+  'engine.studio.publicForms.readOnly': 'This app is installed and cannot be changed here.',
+  'engine.studio.publicForms.noVersion': 'The installed app states no version, so a change to its form cannot be saved.',
+  'engine.studio.publicForms.dismiss': 'Dismiss',
+  'engine.studio.publicForms.missingRequired': 'This form is missing fields the object requires: {fields}. Add them before saving.',
+  'engine.studio.publicForms.title': 'Title',
+  'engine.studio.publicForms.description': 'Description',
+  'engine.studio.publicForms.address': 'Address',
+  'engine.studio.publicForms.addressEmpty': 'Enter an address.',
+  'engine.studio.publicForms.addressShape': 'Use 2 to 64 lowercase letters, digits and hyphens, such as contact-us.',
+  'engine.studio.publicForms.addressTaken': 'Another form already uses this address. Choose a different one.',
+  'engine.studio.publicForms.addressTakenBy': 'The form “{form}” already uses this address. Choose a different one.',
+  'engine.studio.publicForms.fields': 'Fields',
+  'engine.studio.publicForms.addSection': 'Add section',
+  'engine.studio.publicForms.newSection': 'New section',
+  'engine.studio.publicForms.sectionUnnamed': 'Untitled section',
+  'engine.studio.publicForms.sectionName': 'Section name',
+  'engine.studio.publicForms.moveUp': 'Move up',
+  'engine.studio.publicForms.moveDown': 'Move down',
+  'engine.studio.publicForms.removeSection': 'Remove section',
+  'engine.studio.publicForms.removeSectionHint': 'Its fields move to the section next to it.',
+  'engine.studio.publicForms.required': 'Required',
+  'engine.studio.publicForms.requiredLockedHint': 'The object requires this field, so every form must keep it and it is always required.',
+  'engine.studio.publicForms.removeField': 'Remove field',
+  'engine.studio.publicForms.requiredByObject': '“{field}” cannot be removed: the object requires it, so a submission without it could not be saved.',
+  'engine.studio.publicForms.sectionEmpty': 'No fields in this section yet. Drag one here, or add one below.',
+  'engine.studio.publicForms.addField': 'Add field…',
+  'engine.studio.publicForms.afterSubmit': 'After submitting',
+  'engine.studio.publicForms.thankYouTitle': 'Heading',
+  'engine.studio.publicForms.thankYouMessage': 'Message',
+  'engine.studio.publicForms.deleteShipped': 'This form comes with the installed app and cannot be deleted. To stop it taking submissions, switch it off in Setup → Public forms.',
+  'engine.studio.publicForms.deleteConfirm': 'Delete “{name}”? Its address will stop working. Records already submitted are kept.',
+  'engine.studio.publicForms.delete': 'Delete form',
+  'engine.studio.publicForms.deleted': 'Deleted “{name}”.',
+  'engine.studio.publicForms.draftChip': 'Draft saved',
+  'engine.studio.publicForms.discard': 'Discard',
+  'engine.studio.publicForms.saveDraft': 'Save draft',
+  'engine.studio.publicForms.publish': 'Publish',
+  'engine.studio.publicForms.publishNeedsSave': 'Save the draft first.',
+  'engine.studio.publicForms.saved': 'Draft saved: “{name}”.',
+  'engine.studio.publicForms.published': 'Published “{name}”.',
+  'engine.studio.publicForms.draftConflict': 'Someone else has a draft of this form pending. Reopen the form to see it.',
+  'engine.studio.publicForms.preview': 'Preview',
+  'engine.studio.publicForms.object': 'Object',
+  'engine.studio.publicForms.pickObject': 'Choose the object each submission is saved to…',
+  'engine.studio.publicForms.noPackage': 'Open the form in a package to save it.',
   'engine.studio.data.addField': 'Add field',
   'engine.studio.data.addFieldCreate': 'Create',
   'engine.studio.data.addFieldNeedsLabel': 'Type a label first.',
@@ -3102,6 +3152,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.actionPreview.placement.row': 'Row {n}',
   'engine.actionPreview.placement.section': 'Section',
   'engine.actionPreview.placement.sectionBody': '…section content…',
+  'engine.actionPreview.placement.selected': '{n} selected',
   'engine.actionPreview.placement.more': 'More',
   'engine.actionPreview.api.paramsOne': '+ {count} user-supplied param collected at runtime',
   'engine.actionPreview.api.paramsOther': '+ {count} user-supplied params collected at runtime',
@@ -3442,6 +3493,12 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.aiDraft.discardConfirmUnsaved':
     'Discarding the AI’s changes also drops the changes on this page that you have not saved. Discard anyway?',
   'engine.studio.aiDraft.discardFailed': 'The AI’s changes were not discarded: {reason}',
+  // objectstack#38302 — an item never published has no live version: dropping
+  // its draft deletes it, so the button's title and the unsaved-edit confirm say so.
+  'engine.studio.aiDraft.discardTitleUnpublished':
+    'This item has never been published, so dropping its draft deletes it',
+  'engine.studio.aiDraft.discardConfirmUnsavedUnpublished':
+    'This item has never been published, so discarding the AI’s changes deletes it, together with the changes on this page that you have not saved. Discard anyway?',
   // objectstack#36511 — the create dialogs of the editors whose Save is live
   // (objects, automations, permission sets): the item is created and live at
   // once, so the confirm says Create, never Save as draft.
@@ -3532,9 +3589,11 @@ const STUDIO_EN: Record<string, string> = {
   // where Studio's entries that name no package land since the Studio home went.
   'engine.studio.notFound.packageList': 'Open the package list',
   // The same way out for a principal who may enter Studio but not open
-  // Setup → Packages: the organization's flows (`~org`), which every
-  // principal who may enter Studio may open (objectstack#37565).
-  'engine.studio.notFound.allMetadata': 'Open organization flows',
+  // Setup → Packages: the flows that belong to no package, the "Loose" list
+  // on the cross-package leg, which every principal who may enter Studio may
+  // open (objectstack#37565; objectstack#38150 retired the package-less
+  // scope this opened, and its name with it).
+  'engine.studio.notFound.allMetadata': 'Open loose flows',
   'engine.studio.notFound.pillar': 'This page does not exist. App Studio has no "{pillar}" section; pick Data, Automations, Interfaces, Access or All metadata above.',
   // objectui#12725 — the Studio right slot (the properties panel).
   'engine.studio.slot.label': 'Right panel',
@@ -3558,7 +3617,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.menu.expand': 'Show the menu',
   'engine.studio.menu.collapse': 'Hide the menu',
   'engine.studio.menu.itemCount': '{count} items',
-  'engine.studio.menu.orgFlows': 'Organization flows',
   'engine.studio.menu.owd': 'Default sharing',
   'engine.studio.menu.diagnostics': 'Diagnostics',
   'engine.studio.menu.environment': 'Positions and permissions',
@@ -3611,8 +3669,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.interfacesRetired.sentence': 'Interface edits have moved into the app.',
   'engine.studio.interfacesRetired.backToApp': 'Back to the app',
   'engine.studio.interfacesRetired.dismiss': 'Dismiss',
-  // Header · package-level publish + app bridge
-  'engine.studio.changes': 'Changes',
+  // Header · app bridge
   // objectstack#36501 — the top bar's left end: 「‹ Back to app」, the app's
   // name, and the Studio mark. It returns to the app page the author came from.
   'engine.studio.backToApp': 'Back to app',
@@ -3627,9 +3684,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.pkg.search': 'Search packages',
   'engine.studio.pkg.noMatches': 'No package matches',
   'engine.studio.pkg.newPackage': 'New package',
-  // The switcher's name for the package-less scope (`~org`): its menu lists more
-  // than flows, so it is not named after its flow entry.
-  'engine.studio.pkg.orgScope': 'Organization metadata',
   // objectstack#37139 — the 「⋯」 package menu beside the app or package name:
   // the development face's whole-package actions, for a manage_metadata holder.
   'engine.studio.packageMenu.trigger': 'Package actions',
@@ -3716,12 +3770,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.landing.dupDefaultName': '{name} copy',
   'engine.studio.landing.dupNamePlaceholder': 'Copy name',
   'engine.studio.landing.dupIdPlaceholder': 'Copy package ID',
-  // objectui#11553 — the package-less scope: the organization's own flows.
-  'engine.studio.org.name': 'Organization flows',
-  'engine.studio.org.hint': 'Flows that belong to no package',
-  'engine.studio.org.description': 'The organization’s own flows that belong to no package, such as a clone of a packaged flow. They open editable.',
-  // ADR-0146 D11 — no link out: no Setup page copies a flow into this scope any more.
-  'engine.studio.org.none': 'No flows outside a package. To change a packaged flow, open its package and use New similar.',
   // objectstack#36748 — the new-app step of the package dialog (`newAppDoor.ts`),
   // run by the create-package dialog's 「同时创建应用」 (objectstack#37134).
   'engine.studio.newApp.nameTaken': 'The app “{label}” already uses the identifier “{name}”. Change the namespace under Advanced.',
@@ -3741,8 +3789,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.area.formEditor.usedByOther': 'Once published, a change here reaches the {count} items built on this dataset:',
   'engine.studio.area.formEditor.usedByNone': 'Nothing uses this dataset yet: no dashboard, report or other item names it.',
   'engine.studio.area.formEditor.usedByError': 'The dashboards and reports that use this dataset could not be read, so what a change here reaches is not known.',
-  'engine.studio.publishedAllFlows': 'Published {count} flows',
-  'engine.studio.publishedAllFlowsOne': 'Published flow "{label}"',
   'engine.studio.designer.search': 'Search…',
   'engine.studio.designer.select': 'Select…',
   'engine.studio.designer.pickDate': 'Pick a date…',
@@ -4021,6 +4067,10 @@ const STUDIO_EN: Record<string, string> = {
     'This object has unpublished changes from the AI assistant. Saving this row makes all of them live too.',
   'engine.studio.owd.aiDraftDiscardConfirmUnsaved':
     'Discarding the AI’s changes drops all of this object’s unpublished changes, and this row’s change that you have not saved. Discard anyway?',
+  // objectstack#38302 — an object never published is deleted by the discard;
+  // only this row's unsaved change goes with it, the other rows keep theirs.
+  'engine.studio.owd.aiDraftDiscardConfirmUnsavedUnpublished':
+    'This object has never been published, so discarding the AI’s changes deletes it, together with this row’s change that you have not saved. Discard anyway?',
   'engine.studio.owd.byParent': 'Follows its {master}',
   'engine.studio.owd.cbpPrereqTitle': 'Make the relationship required?',
   'engine.studio.owd.cbpPrereqDesc':
@@ -4107,6 +4157,36 @@ const STUDIO_EN: Record<string, string> = {
   'engine.packageAsk.systemApp.view': 'A shared view can’t be saved in a system app: it ships with the platform and has no package for your changes. Save it to My views instead, or add the view in one of your business apps.',
   'engine.packageAsk.systemApp.report': 'A report can’t be saved in a system app: it ships with the platform and has no package for your changes. Create the report in one of your business apps instead.',
   'engine.packageAsk.callerRefused': 'This can’t be saved in the app’s package for you: {reason}',
+  // objectstack#38150 — the move door's console half: the "Loose" list's selection, the confirm step, the Packages page banner.
+  'engine.looseMove.col.select': 'Select',
+  'engine.looseMove.select': 'Select {name}',
+  'engine.looseMove.selectAll': 'Select all ({count})',
+  'engine.looseMove.selected': 'Selected: {count}',
+  'engine.looseMove.start': 'Move into package…',
+  'engine.looseMove.pick.title': 'Which package should the selected items move into?',
+  'engine.looseMove.pick.description': 'Loose items belong to no package. Moving puts each one in the package you choose, checked as a save into that package is. Choose one of your packages, or create a new one.',
+  'engine.looseMove.confirm.title': 'Move into {package}',
+  'engine.looseMove.confirm.description': 'Each item is checked as a save into the package is. The move is whole or nothing: if any item is refused, nothing moves.',
+  'engine.looseMove.confirm.checking': 'Checking what the move would do…',
+  'engine.looseMove.confirm.failed': 'The move could not be checked: {error}',
+  'engine.looseMove.confirm.draftOnly': '(draft only)',
+  'engine.looseMove.confirm.address': 'Address:',
+  'engine.looseMove.confirm.aiFace': 'Name AI clients see:',
+  'engine.looseMove.confirm.refused': 'These items can’t move, so nothing will move:',
+  'engine.looseMove.confirm.refusedOnMove': 'The move was refused, and nothing moved:',
+  'engine.looseMove.confirm.addReferences': 'Add the loose items they use and check again: {items}',
+  'engine.looseMove.confirm.dryRunNote': 'This is a check, not the move. Some save checks run only when the move is made, so an item can still be refused then; if one is, nothing moves.',
+  'engine.looseMove.confirm.undoNote': 'To undo the move later: reverting its package commit takes these items out of the package. It does not make them loose again.',
+  'engine.looseMove.confirm.cancel': 'Cancel',
+  'engine.looseMove.confirm.retry': 'Try again',
+  'engine.looseMove.confirm.moving': 'Moving…',
+  'engine.looseMove.confirm.move': 'Move',
+  'engine.looseMove.moved': 'Moved into {package}: {count}.',
+  'engine.looseItems.banner': '{count} items belong to no package',
+  'engine.looseItems.bannerOne': '1 item belongs to no package',
+  'engine.looseItems.bannerHint': 'Open a type to select its loose items and move them into a package.',
+  'engine.looseItems.typeCount': '{type} ({count})',
+  'engine.looseItems.unread': 'These types could not be counted: {types}',
   'engine.list.refresh': 'Refresh',
   'engine.list.search': 'Search name, label, description…',
   'engine.list.empty': 'No items yet.',
@@ -4144,10 +4224,13 @@ const STUDIO_EN: Record<string, string> = {
   'engine.list.sourceFilter.all': 'All sources ({count})',
   'engine.list.sourceFilter.changed': 'Modified and new ({count})',
   'engine.list.sourceFilter.system': 'System-shipped ({count})',
+  'engine.list.sourceFilter.loose': 'Loose ({count})',
   'engine.list.col.name': 'Name',
   'engine.list.col.label': 'Label',
   'engine.list.col.source': 'Source',
   'engine.list.col.object': 'Object',
+  'engine.list.col.publicAddress': 'Public address',
+  'engine.list.col.publicState': 'Status',
   // objectstack#29569 — an object_extension lists by the object it extends.
   'engine.list.col.extend': 'Object',
   'engine.list.col.type': 'Type',

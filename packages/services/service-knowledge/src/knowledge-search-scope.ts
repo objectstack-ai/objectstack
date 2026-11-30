@@ -131,36 +131,104 @@ export function scopeTermsFor(
 
 /**
  * The parent links a source carries: each `metadataFields` member that is a
- * `lookup` / `master_detail` field of the indexed object, not withheld by
- * assembly, by the object it points at. Empty without a registered definition.
- * A field whose target cannot be read is no link.
+ * parent link of the indexed object ({@link parentLinkRule}), by the object it
+ * points at. Empty without a registered definition.
  */
 function parentLinksOf(objSource: ObjectKnowledgeSource, schema: unknown): Map<string, string[]> {
   const links = new Map<string, string[]>();
+  const linkOf = parentLinkRule(schema);
+  if (linkOf === undefined) return links;
+  for (const field of new Set(objSource.metadataFields ?? [])) {
+    const verdict = linkOf(field);
+    if (!verdict.link) continue;
+    const fields = links.get(verdict.target);
+    if (fields) fields.push(field);
+    else links.set(verdict.target, [field]);
+  }
+  return links;
+}
+
+/** Why a field of a source's object is no parent link ({@link parentLinkRule}). */
+export type ParentLinkRefusal =
+  /** The object declares no field of that name (an injected system column included). */
+  | 'undeclared'
+  /** A credential-class or `internal` field: assembly withholds it, so no document carries it. */
+  | 'withheld'
+  /** Declared, of a type that links to no parent record (`text`, `user`, `tree`, ...). */
+  | 'not-a-link'
+  /** A `lookup` / `master_detail` field whose target cannot be read. */
+  | 'no-target';
+
+/** What {@link parentLinkRule} answers for one field. */
+export type ParentLinkVerdict =
+  | { link: true; target: string; type: string; multiple: boolean }
+  | { link: false; reason: ParentLinkRefusal; type?: string };
+
+/**
+ * The parent-link rule, one answer for every reader of it: the search scope
+ * ({@link scopeTermsFor}, which resolves a parent entry through it) and the
+ * document unit (`source.documentBy`, {@link documentUnitOf}).
+ *
+ * A field is a parent link when the object declares it, its type is `lookup`
+ * or `master_detail` (reading (3): never `user`, never `tree`), assembly does
+ * not withhold it (credential-class, `internal`), and its target can be read
+ * (`referenceTargetOf`, the spec's one answer). `multiple` says whether the
+ * field holds a list of parents (`multiple: true`); the scope takes such a
+ * field, the document unit does not.
+ *
+ * Takes the object's registered definition and answers a reader over its
+ * fields, or `undefined` when the definition declares no fields to read (no
+ * definition, or fields that cannot be enumerated): no verdict can be drawn.
+ * Pure: it reads only the definition, so a caller with no knowledge service
+ * (a lint over a stack's definitions) can ask it too.
+ */
+export function parentLinkRule(schema: unknown): ((field: string) => ParentLinkVerdict) | undefined {
   const declared = declaredFields(schema);
-  if (declared === undefined) return links;
+  if (declared === undefined) return undefined;
   const defs = new Map(declared);
   const withheld = new Set<string>([
     ...collectCredentialWriteResponseFields(schema),
     ...collectInternalWriteResponseFields(schema),
   ]);
-  for (const field of new Set(objSource.metadataFields ?? [])) {
-    if (withheld.has(field)) continue;
+  return (field) => {
+    if (!defs.has(field)) return { link: false, reason: 'undeclared' };
     const def = defs.get(field);
     const type = (def as { type?: unknown } | null | undefined)?.type;
-    if (typeof type !== 'string' || !PARENT_LINK_TYPES.has(type)) continue;
+    const typeName = typeof type === 'string' ? type : undefined;
+    if (withheld.has(field)) return { link: false, reason: 'withheld', ...(typeName ? { type: typeName } : {}) };
+    if (typeName === undefined || !PARENT_LINK_TYPES.has(typeName)) {
+      return { link: false, reason: 'not-a-link', ...(typeName ? { type: typeName } : {}) };
+    }
     let target: string | undefined;
     try {
       target = referenceTargetOf(def);
     } catch {
       target = undefined;
     }
-    if (target === undefined) continue;
-    const fields = links.get(target);
-    if (fields) fields.push(field);
-    else links.set(target, [field]);
-  }
-  return links;
+    if (target === undefined) return { link: false, reason: 'no-target', type: typeName };
+    return { link: true, target, type: typeName, multiple: (def as { multiple?: unknown }).multiple === true };
+  };
+}
+
+/** What {@link documentUnitOf} answers: the parent object, or why the field cannot be the document unit. */
+export type DocumentUnitVerdict =
+  | { unit: true; target: string }
+  | { unit: false; reason: ParentLinkRefusal | 'multiple'; type?: string };
+
+/**
+ * May `field` be the document unit of a source over the object `schema`
+ * defines (`source.documentBy`)? Only a single-valued parent link: the
+ * parent-link rule ({@link parentLinkRule}) and not `multiple: true`, since a
+ * record that names several parents belongs to no one document. `undefined`
+ * when no verdict can be drawn (the definition declares no fields to read).
+ */
+export function documentUnitOf(field: string, schema: unknown): DocumentUnitVerdict | undefined {
+  const linkOf = parentLinkRule(schema);
+  if (linkOf === undefined) return undefined;
+  const verdict = linkOf(field);
+  if (!verdict.link) return { unit: false, reason: verdict.reason, ...(verdict.type ? { type: verdict.type } : {}) };
+  if (verdict.multiple) return { unit: false, reason: 'multiple', type: verdict.type };
+  return { unit: true, target: verdict.target };
 }
 
 /**

@@ -379,20 +379,21 @@ describe('/studio/* — the entry decision, both ways', () => {
     expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
   });
 
-  it('the package-less scope\'s bare leg lands on its flow list, the builder mounted (objectui#11553)', async () => {
-    // `~org` is the reserved segment for the organization's own, package-less
-    // flows. Without its own leg it falls to `:packageId`, whose redirect
-    // targets an object list that scope does not have. objectstack#36909 — in
-    // one hop, not through the retired Automations pillar's address.
+  // objectstack#38150 — rewritten on purpose: the package-less scope is retired. It landed on
+  // `/studio/~org/metadata/flow?source=runtime`, that scope's own flow list.
+  it('the retired package-less scope\'s bare leg lands on the Loose list of flows, the builder mounted (objectui#11553)', async () => {
+    // `~org` was the segment of the organization's own, package-less flows and
+    // stays reserved. Without its own leg it falls to `:packageId`, which would
+    // read it as a package id and open that package's overview.
     answerWith(OPERATOR_CAPS);
     renderStudioDeepLink('/studio/~org');
 
-    await waitFor(() => expect(pathname()).toBe('/studio/~org/metadata/flow?source=runtime'));
+    await waitFor(() => expect(pathname()).toBe('/studio/~all/metadata/flow?source=loose'));
     await waitFor(() => expect(screen.getByTestId('studio-pillar-builder')).toBeInTheDocument());
     expect(designSurface).toHaveBeenCalled();
   });
 
-  it('the package-less scope is behind the same entry gate (objectui#11553)', async () => {
+  it('the retired package-less scope\'s addresses are behind the same entry gate (objectui#11553)', async () => {
     renderStudioDeepLink('/studio/~org/automations');
 
     await expectRefusedAt('/studio/~org/automations', '/home');

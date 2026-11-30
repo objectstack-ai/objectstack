@@ -56,14 +56,13 @@ import {
   areaLocationRedirect,
   studioMetadataAreaPath,
 } from './metadataArea.js';
-import { STUDIO_ORG_SCOPE_SEGMENT } from './studioScope.js';
 import { holdsSetupAccess, studioAddressAfterSetupMove, studioAllLegSetupRedirect } from '../setup/accessDirectory.js';
 import { useStudioEntryPermissions } from './studioEntryPermissions.js';
-import { STUDIO_ORG_SCOPE_TYPE } from './studioAddress.js';
 import { StudioBundleItemEditor } from './StudioBundleItemEditor.js';
 import { AutomationsPillar } from './AutomationsPillar.js';
 import { DataPillar } from './DataPillar.js';
 import { StudioPermissionSetPage } from './StudioPermissionSetPage.js';
+import { FormItemPage } from './publicForm/PublicFormsDesigner.js';
 import { BUNDLE_MEMBER_PARAM, getMetadataResource } from '../metadata-admin/registry.js';
 import { ITEM_TOOL_TAB_PARAM } from '../item-tools/ItemToolTabs.js';
 import type { StudioBaseCustomization } from './StudioDesignSurface.js';
@@ -143,8 +142,6 @@ interface AreaEditorProps {
   publishNonce: number;
   onDraftSaved?: (saved?: { type: string; name: string }) => void;
   publishRefusalFor?: (type: string, name: string) => StudioRefusal | null;
-  /** objectstack#36903 — the area is the package-less scope's: its flows open writable, with no package. */
-  orgScope?: boolean;
   /** objectstack#36904, objectstack#36903 — the object and flow designers' held edit, reported to the surface. */
   onHeldEditChange?: (clause: string | null) => void;
   /** The object designer's copilot-changes line opens the surface's Changes. */
@@ -189,16 +186,13 @@ function AreaItemOpen({
   const host = useMetadataAreaHost();
   const [opens] = React.useState(() => {
     const at = { packageId: host?.packageId ?? null, type, search };
-    // objectstack#36903 — the package-less scope's area holds its flows
-    // alone, and a flow there opens the flow designer as on a package's leg.
     // A review link (or the environment scope) asks the generic page, whose
     // draft review it opens (objectstack#36904: the object's, as a pillar's
     // did). A type whose item page is its own editor (`registerMetadataResource`'s
     // `EditPage`: the permission set's matrix, objectstack#36905) has no such
     // review there, so it keeps its designer page on any query.
     const genericPage = areaItemAsksGenericPage(search) && !getMetadataResource(type)?.EditPage;
-    const designer =
-      (areaItemOpensDesignerPage(at) || (editor.orgScope === true && type === STUDIO_ORG_SCOPE_TYPE)) && !genericPage;
+    const designer = areaItemOpensDesignerPage(at) && !genericPage;
     if (designer) return { designer: true, formEditor: false };
     if (areaItemOpensFormEditor({ ...at, readOnly: host?.readOnly === true })) return { designer: false, formEditor: true };
     return { designer: false, formEditor: false };
@@ -220,17 +214,15 @@ function AreaItemOpen({
       </div>
     );
   }
-  if (opens.designer && type === 'flow') {
-    // objectstack#36903 — the flow designer, full-screen on the flow's
-    // address. The package-less scope's flows are the organization's own and
-    // open writable (its area is read-only to the list's create alone).
+  if (opens.designer && host?.packageId && type === 'flow') {
+    // objectstack#36903 — the flow designer, full-screen on the flow's address.
     return (
       <div className="h-full min-h-0" data-testid="studio-flow-designer">
         <AutomationsPillar
-          packageId={host?.packageId ?? null}
+          packageId={host.packageId}
           flowName={name}
-          readOnly={editor.orgScope ? false : host?.readOnly === true}
-          customization={editor.orgScope ? null : editor.customization}
+          readOnly={host.readOnly}
+          customization={editor.customization}
           publishNonce={editor.publishNonce}
           onDraftSaved={editor.onDraftSaved}
           onHeldEditChange={editor.onHeldEditChange}
@@ -263,6 +255,19 @@ function AreaItemOpen({
         onDraftSaved={editor.onDraftSaved}
         publishRefusal={editor.publishRefusalFor?.(type, name) ?? null}
         basePath={host.basePath}
+      />
+    );
+  }
+  // objectstack#37087 — a form opens Studio's form editor (its registered
+  // `EditPage`), handed what only the area's surface holds: a read-only base's
+  // customization, where a form the app ships is saved as a declared override.
+  if (type === 'form' && host?.packageId) {
+    return (
+      <FormItemPage
+        name={name}
+        customization={editor.customization}
+        publishNonce={editor.publishNonce}
+        onDraftSaved={editor.onDraftSaved}
       />
     );
   }
@@ -407,12 +412,6 @@ export interface StudioMetadataAreaProps {
    * at the item it refused.
    */
   publishRefusalFor?: (type: string, name: string) => StudioRefusal | null;
-  /**
-   * objectstack#36903 — the area of the package-less scope (`~org`, with no
-   * `packageId`): its flows, listed and opened full-screen. It creates nothing
-   * (`studioScope.ts`), so its host is read-only to the list's create.
-   */
-  orgScope?: boolean;
   /** objectstack#36904, objectstack#36903 — handed to the object and flow designers (`AreaEditorProps`). */
   onHeldEditChange?: (clause: string | null) => void;
   onReviewChanges?: () => void;
@@ -424,7 +423,6 @@ export function StudioMetadataArea({
   publishNonce = 0,
   onDraftSaved,
   publishRefusalFor,
-  orgScope = false,
   onHeldEditChange,
   onReviewChanges,
 }: StudioMetadataAreaProps): React.ReactElement {
@@ -432,39 +430,31 @@ export function StudioMetadataArea({
   const locale = useMetadataLocale();
   // objectstack#37565 — whoever may open Setup has the leg's directory there.
   const toSetup = holdsSetupAccess(useStudioEntryPermissions());
-  const segment = packageId ?? (orgScope ? STUDIO_ORG_SCOPE_SEGMENT : STUDIO_ALL_PACKAGES_SEGMENT);
+  const segment = packageId ?? STUDIO_ALL_PACKAGES_SEGMENT;
   const basePath = studioMetadataAreaPath(segment);
   // The courtesy gate the pillars apply, read for the area from the listed
   // manifests (see the hook). Unknown stays ungated, as on the pillars: the
   // server's write gate is the authority, and a failed probe must not lock an
   // author out of a writable package.
   const { writable, kernel } = useListedPackageWritable(packageId);
-  // objectstack#36903 — the package-less scope creates nothing: read-only to
-  // the list's create (its designer opens writable, `AreaItemOpen`).
-  const readOnly = orgScope || (packageId !== null && writable === false);
+  const readOnly = packageId !== null && writable === false;
   // objectstack#36897 — the list offers a create exactly where `AreaCreate`
   // opens one in the pair; never on a kernel package, which has none.
   const pairCreate = readOnly && !kernel && !!customization && !customization.walled;
-  // objectstack#36903 — the scope's empty flow list keeps the guidance its
-  // pillar's empty state gave: a packaged flow is changed in its package, with
-  // New similar (ADR-0146 D11).
-  const emptyListHint = orgScope ? t('engine.studio.org.none', locale) : undefined;
   const host = React.useMemo<MetadataAreaHost>(
     () => ({
       packageId,
       readOnly,
       basePath,
       ...(pairCreate ? { pairCreate } : {}),
-      ...(emptyListHint ? { emptyListHint } : {}),
     }),
-    [packageId, readOnly, basePath, pairCreate, emptyListHint],
+    [packageId, readOnly, basePath, pairCreate],
   );
   const editor: AreaEditorProps = {
     customization,
     publishNonce,
     onDraftSaved,
     publishRefusalFor,
-    orgScope,
     onHeldEditChange,
     onReviewChanges,
   };

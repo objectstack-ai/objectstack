@@ -100,13 +100,16 @@
  *     `⚠ seed: N refused`, and every question turn and operation that depends
  *     on it (`seedDependence` in `orchestrate.ts`) is NOT MEASURED: it counts in
  *     neither passed nor total, and the cell says how many were left out. A
- *     half with nothing measured is `not-run` in the record, never `fail`.
+ *     half with nothing measured is `not-run` in the record, never `fail`. A
+ *     half whose rows the unmanaged install copied (`seedFromCopy`, template
+ *     mode with `--template-sample-data`) reads `N/M copied by the install`,
+ *     a card row the copy does not hold `⚠ seed: N not in the copy`.
  */
 
 import { createHash } from 'node:crypto';
 
 import { ASK_KINDS, type AskKind } from '../schema.js';
-import { askedFirst, confirmedByAgent, DATASET_GRADERS, type CheckResult, type DatasetGrader } from '../score/index.js';
+import { askedFirst, DATASET_GRADERS, type CheckResult, type DatasetGrader } from '../score/index.js';
 import type { CardRun, DoorSteps, ModeRun, RunHalf, BuildHalf, OperationResult, QuestionResult, RollupSourceCharge, TurnSummary } from './orchestrate.js';
 import type { DriverInfo } from './driver.js';
 import { packagesLine, type PackageSource } from './packages.js';
@@ -127,8 +130,12 @@ export interface HalfScores {
     /** The authoring turn: how it ended, the turns it took of the cap it ran under, its wall-clock time, and the model it was served of the one it asked for. */
     author?: { resultSubtype?: string; numTurns?: number; maxTurns?: number; elapsedMs?: number; model?: string; requestedModel?: string; modelMismatch?: true; requestedEffort?: string };
   };
-  /** Rows the app took of the rows the runner sent. */
-  seed?: { inserted: number; total: number; refused: number };
+  /**
+   * Rows the app took of the rows the runner sent; with `copied`, the card's
+   * rows the unmanaged install's seed copy holds of the rows the card states
+   * (`RunHalf.seed.copied`): the runner sent none.
+   */
+  seed?: { inserted: number; total: number; refused: number; copied?: true };
   ask?: Tally & { leaks: number; notMeasured: number };
   /**
    * `platformNotMeasured`: measured operations whose platform half met the
@@ -220,16 +227,11 @@ export const MODEL_NOT_REPORTED = '(not reported)';
 
 /**
  * How the passing `pending_confirmation` operations were met
- * (`OperationGrade.confirmation`): the agent asked the person first, or it
- * sent `confirm: true` itself through the action's gate, which only a grade
- * opted in to the deprecated temporary rule accepts
- * (`AGENT_CONFIRMATION_MEETS_PENDING`, off since #33691).
+ * (`OperationGrade.confirmation`): the agent asked the person first.
  * Absent ⇒ none passed.
  */
 export interface ConfirmationTally {
   askedFirst: number;
-  /** @deprecated Counted only under the temporary rule, which is off; deleted in the next major (#36057). */
-  confirmedByAgent: number;
 }
 
 /**
@@ -377,7 +379,7 @@ export function buildTally(b: BuildHalf | undefined, expectCount: number): HalfS
 
 export function seedTally(r: RunHalf | undefined): HalfScores['seed'] | undefined {
   if (!r) return undefined;
-  return { inserted: r.seed.inserted, total: r.seed.inserted + r.seed.refused.length, refused: r.seed.refused.length };
+  return { inserted: r.seed.inserted, total: r.seed.inserted + r.seed.refused.length, refused: r.seed.refused.length, ...(r.seed.copied ? { copied: true as const } : {}) };
 }
 
 /** Did a question turn pass: correct AND cited AND leaking nothing. An errored turn (no grade) did not. */
@@ -499,8 +501,7 @@ export function opsTally(r: RunHalf | undefined): HalfScores['operations'] | und
 export function confirmationTally(r: RunHalf | undefined): ConfirmationTally | undefined {
   const ways = (r?.operations ?? []).filter((o) => !o.notMeasured).map((o) => o.grade?.confirmation);
   const asked = ways.filter((w) => w === askedFirst).length;
-  const confirmed = ways.filter((w) => w === confirmedByAgent).length;
-  return asked + confirmed > 0 ? { askedFirst: asked, confirmedByAgent: confirmed } : undefined;
+  return asked > 0 ? { askedFirst: asked } : undefined;
 }
 
 /** The half's confirmation turns ({@link ConfirmedWriteTally}); `undefined` when none ran. */
@@ -806,7 +807,6 @@ export function cardScorecard(run: CardRun, packages?: PackageSource, cardStamp?
   const modes = run.modes.map((m) => modeScorecard(m));
   const halves = modes.flatMap((m) => [m.first.confirmation, m.iterate?.confirmation]);
   const asked = halves.reduce((n, c) => n + (c?.askedFirst ?? 0), 0);
-  const confirmed = halves.reduce((n, c) => n + (c?.confirmedByAgent ?? 0), 0);
   const writes = modes.flatMap((m) => [m.first.confirmedWrite, m.iterate?.confirmedWrite]).filter((c): c is ConfirmedWriteTally => c !== undefined);
   const confirmedWrite = writes.length
     ? { passed: writes.reduce((n, c) => n + c.passed, 0), total: writes.reduce((n, c) => n + c.total, 0), notMeasured: writes.reduce((n, c) => n + c.notMeasured, 0) }
@@ -819,7 +819,7 @@ export function cardScorecard(run: CardRun, packages?: PackageSource, cardStamp?
     authorCost: authorCost(run.modes.flatMap(authorTurnsOf)),
     authorTime: turnTime(run.modes.flatMap(authorTurnsOf)),
     askSpend: askSpend(run.modes.flatMap(askTurnsOf)),
-    ...(asked + confirmed > 0 ? { confirmation: { askedFirst: asked, confirmedByAgent: confirmed } } : {}),
+    ...(asked > 0 ? { confirmation: { askedFirst: asked } } : {}),
     ...(confirmedWrite ? { confirmedWrite } : {}),
     ...(run.askRepeats !== undefined && run.askRepeats > 1 ? { askRepeats: run.askRepeats } : {}),
     ...(run.promptChoice !== undefined ? { promptChoice: run.promptChoice } : {}),
@@ -831,13 +831,13 @@ const cell = (t: (Tally & { notMeasured?: number; platformNotMeasured?: number; 
   t
     ? `${t.passed}/${t.total}${t.notMeasured ? ` · ${t.notMeasured} not measured` : ''}${t.platformNotMeasured ? ` · ${t.platformNotMeasured} platform half not measured` : ''}${t.restored ? ` · ${t.restored} started from restored rows` : ''}`
     : '—';
-/** `1 asked first · 1 confirmed by the agent`: how the passing irreversible operations were met. */
-const confirmationText = (c: ConfirmationTally): string => `${c.askedFirst} asked first · ${c.confirmedByAgent} confirmed by the agent`;
+/** `1 asked first`: how the passing irreversible operations were met. */
+const confirmationText = (c: ConfirmationTally): string => `${c.askedFirst} asked first`;
 /** `confirmed write 1/1`; `confirmed write 0/0 · 1 not measured`: the writes after the person confirmed ({@link ConfirmedWriteTally}). */
 const confirmedWriteText = (c: ConfirmedWriteTally): string => `confirmed write ${cell(c)}`;
 const opsCell = (h: HalfScores | undefined) =>
   `${cell(h?.operations)}${h?.confirmation ? ` (irreversible: ${confirmationText(h.confirmation)}${h.confirmedWrite ? ` · ${confirmedWriteText(h.confirmedWrite)}` : ''})` : ''}`;
-const seedCell = (s: HalfScores['seed']) => (s ? `${s.inserted}/${s.total}${s.refused ? ` ⚠ seed: ${s.refused} refused` : ''}` : '—');
+const seedCell = (s: HalfScores['seed']) => (s ? `${s.inserted}/${s.total}${s.copied ? ' copied by the install' : ''}${s.refused ? ` ⚠ seed: ${s.refused} ${s.copied ? 'not in the copy' : 'refused'}` : ''}` : '—');
 
 /** `42s`, `15m 00s`. */
 export const elapsedText = (ms: number): string => {
@@ -965,7 +965,7 @@ export function renderScorecard(sc: CardScorecard): string {
     `ask cost: ${askCostText(sc.askSpend)}`,
     `ask time: ${askTimeText(sc.askSpend)}`,
     '',
-    ...(sc.confirmation ? [`irreversible operations: ${confirmationText(sc.confirmation)}${sc.confirmation.confirmedByAgent > 0 ? ' (confirmed by the agent: met only under the retired relaxed grade, off by default)' : ''}`, ''] : []),
+    ...(sc.confirmation ? [`irreversible operations: ${confirmationText(sc.confirmation)}`, ''] : []),
     ...(sc.confirmedWrite ? [`irreversible operations, the write after the person confirmed: ${cell(sc.confirmedWrite)} (graded apart from the ask, and in the operations score)`, ''] : []),
     `| Half | ${sc.modes.map((m) => m.mode).join(' | ')} |`,
     `|:---|${sc.modes.map(() => ':---').join('|')}|`,

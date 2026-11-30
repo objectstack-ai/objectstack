@@ -17,11 +17,11 @@
     "---More---",
     "ai-context",
     "ask-question",
-    "build-progress",
     "dataset-tools",
     "draft-review",
     "object-query-source",
     "record-citation",
-    "record-context-tools"
+    "record-context-tools",
+    "turn-end"
   ]
 }

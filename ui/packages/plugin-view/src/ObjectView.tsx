@@ -36,7 +36,6 @@ import type {
   TreeViewConfig,
 } from '@object-ui/types';
 import { ObjectGrid } from '@object-ui/plugin-grid';
-import { ObjectForm } from '@object-ui/plugin-form';
 import {
   cn,
   Dialog,
@@ -98,6 +97,17 @@ import type { HandleClickModifiers } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import { ViewSwitcher } from './ViewSwitcher';
 import { useStableIdentity, isStructurallyEqual } from './stableIdentity';
+
+/**
+ * The create / edit form, loaded the first time one opens (objectstack#37444).
+ *
+ * A static import put the whole of `@object-ui/plugin-form` on every list's
+ * first screen, though the form is drawn only inside the drawer or modal below,
+ * whose content mounts when it opens. Its chunk now loads on that first open.
+ */
+const ObjectForm = React.lazy(() =>
+  import('@object-ui/plugin-form').then((m) => ({ default: m.ObjectForm })),
+);
 
 /**
  * SchemaRenderer from @object-ui/react, used to render sub-view schemas.
@@ -2797,7 +2807,9 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
       // reference (objectui#10946), so the relay type-checks as written.
       conditionalFormatting: currentNamedViewConfig?.conditionalFormatting ?? tableRelay.conditionalFormatting,
       rowActions: currentNamedViewConfig?.rowActions ?? tableRelay.rowActions,
-      bulkActions: currentNamedViewConfig?.bulkActions ?? tableRelay.bulkActions,
+      // [objectstack#36496] The `table` slot's own (an `object-grid` key); a
+      // named view no longer lists bulk actions — the object's `selection` ones are the grid's.
+      bulkActions: tableRelay.bulkActions,
       // Same as `conditionalFormatting`: the protocol's `visible` expression
       // wire may carry `ast` alongside (or, on the installed spec, instead of)
       // `source`, and `BulkActionDef.visible` reads that slot by reference
@@ -2934,7 +2946,9 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
   const renderDrawerForm = () => {
     const form = (
       <div className="flex-1 overflow-y-auto px-4 pb-4">
-        <ObjectForm schema={buildFormSchema()} dataSource={dataSource} />
+        <React.Suspense fallback={null}>
+          <ObjectForm schema={buildFormSchema()} dataSource={dataSource} />
+        </React.Suspense>
       </div>
     );
     if (isMobile) {
@@ -2981,7 +2995,9 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
             <DialogDescription>{formDescriptionText}</DialogDescription>
           )}
         </DialogHeader>
-        <ObjectForm schema={buildFormSchema()} dataSource={dataSource} />
+        <React.Suspense fallback={null}>
+          <ObjectForm schema={buildFormSchema()} dataSource={dataSource} />
+        </React.Suspense>
       </DialogContent>
     </Dialog>
   );
@@ -3234,7 +3250,11 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
           appearance: currentNamedViewConfig?.appearance ?? activeView?.appearance,
           rowActions: currentNamedViewConfig?.rowActions ?? activeView?.rowActions ?? (schema as any).rowActions,
           rowActionDefs: (activeView as any)?.rowActionDefs ?? (schema as any).rowActionDefs,
-          bulkActions: currentNamedViewConfig?.bulkActions ?? activeView?.bulkActions ?? (schema as any).bulkActions,
+          // [objectstack#36496] A named view no longer lists bulk actions (the
+          // grid draws the object's `selection` actions), so only the host's
+          // composition key is relayed. `ListView` no longer reads it; dropping
+          // it from the objectui#5097 exemption is a new ruling, not this card's.
+          bulkActions: (schema as any).bulkActions,
           bulkActionDefs: currentNamedViewConfig?.bulkActionDefs ?? activeView?.bulkActionDefs,
           sharing: currentNamedViewConfig?.sharing ?? activeView?.sharing ?? (schema as any).sharing,
           addRecord: currentNamedViewConfig?.addRecord ?? activeView?.addRecord ?? (schema as any).addRecord,

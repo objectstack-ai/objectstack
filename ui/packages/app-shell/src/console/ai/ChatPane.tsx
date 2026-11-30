@@ -352,6 +352,7 @@ export function ChatPane({
     sendMessage,
     stop,
     reload,
+    resumeTurn,
     clear,
     setMessages,
   } = useObjectChat({
@@ -856,6 +857,14 @@ export function ChatPane({
         messages={shownMessages}
         // Keys the question card's skip marks to this conversation.
         conversationId={conversationId}
+        // objectstack#31865 — the member rates each answer of their own
+        // conversation, on the same AI service the conversation is read from.
+        rateAnswers
+        answerFeedbackApiBase={apiBase}
+        // objectstack#31889 — save an answer as a question, the member's view,
+        // or a report / dashboard widget draft; the Saved questions panel.
+        saveAnswers
+        answerSaveApiBase={apiBase}
         placeholder={
           activeAgent
             ? agentRouteName(activeAgent) === 'ask'
@@ -918,6 +927,8 @@ export function ChatPane({
         hideClearBar
         onStop={isLoading ? stop : undefined}
         onReload={reload}
+        // The Continue control under an answer the server says may be carried on.
+        onResumeTurn={resumeTurn}
         // objectstack#34462 — busy while a turn's attachments are still being
         // read, too: a message typed then queues behind that turn.
         isLoading={isLoading || preparingTurn}

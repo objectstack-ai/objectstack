@@ -12,8 +12,8 @@
  *    in the reader's language where the package's translation bundle carries
  *    one (`packages.<id>.name`, objectstack#35513), else `manifest.name` — with the
  *    app's logo, or a neutral tile, before the name. The rows are named the
- *    same way. The package-less scope (`~org`) and the cross-package leg
- *    (`~all`) name the scope; they are not rows of the list (item 3).
+ *    same way. The cross-package leg (`~all`) names the leg; it is not a row
+ *    of the list (item 3).
  *  - **Read-only** (decision 8). A package the person cannot write to shows a
  *    lock beside its name, and its row says so; the lock's tooltip is the
  *    reason. No list carries a banner for it. The reason is not the tooltip's
@@ -45,7 +45,7 @@ import {
   PopoverTrigger,
 } from '@object-ui/components';
 import { useMetadata } from '@object-ui/react';
-import { Boxes, Building2, Check, ChevronsUpDown, KeyRound, Lock, Plus, Search } from 'lucide-react';
+import { Boxes, Check, ChevronsUpDown, KeyRound, Lock, Plus, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import type { I18nLabel } from '@objectstack/spec/ui';
 import { AppMark, type AppMarkApp } from '../../layout/AppMark.js';
@@ -115,10 +115,8 @@ export function studioSwitcherRowMatches(row: StudioSwitcherRow, query: string):
 }
 
 export interface StudioPackageSwitcherProps {
-  /** The open package, or `null` in the package-less scope and on the cross-package leg. */
+  /** The open package, or `null` on the cross-package leg (`~all`), which the trigger then names. */
   packageId: string | null;
-  /** The scope the row names when there is no package: `~org` or `~all`. */
-  scope?: 'org' | 'all';
   /** The surface's own entry for the open package: names it while the list loads, or when the list leaves it out. */
   openEntry?: PkgEntry | null;
   /** The open package cannot be written to: the lock is drawn beside its name. */
@@ -137,7 +135,6 @@ export interface StudioPackageSwitcherProps {
 
 export function StudioPackageSwitcher({
   packageId,
-  scope,
   openEntry = null,
   readOnly = false,
   canCreate = false,
@@ -187,12 +184,11 @@ export function StudioPackageSwitcher({
   const openApp = packageId === null ? null : (listed?.app ?? studioPackageApp(packageId, apps));
   const openLabel =
     packageId === null
-      ? t(scope === 'all' ? 'engine.studio.menu.environment' : 'engine.studio.pkg.orgScope', locale)
+      ? t('engine.studio.menu.environment', locale)
       : (listed?.label ??
         (openApp ? navItemLabelText(openApp.label, locale) || openApp.name : null) ??
         (openEntry?.id === packageId ? packageName(openEntry) : null) ??
         packageId);
-  const ScopeIcon = scope === 'all' ? KeyRound : Building2;
   const readOnlyHint = t('engine.studio.pkg.readonlyHint', locale);
   const openReadOnly = packageId !== null && readOnly;
   const readOnlyReasonId = React.useId();
@@ -207,7 +203,7 @@ export function StudioPackageSwitcher({
   const mark =
     packageId === null ? (
       <span className="flex size-[22px] shrink-0 items-center justify-center rounded-[5px] bg-muted text-muted-foreground" aria-hidden="true">
-        <ScopeIcon className="size-3.5" />
+        <KeyRound className="size-3.5" />
       </span>
     ) : openApp ? (
       <AppMark app={openApp} size="sm" />

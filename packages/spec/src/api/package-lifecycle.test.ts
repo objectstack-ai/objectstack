@@ -17,7 +17,6 @@ import {
   RollbackToPackageCommitResponseSchema,
   PackageExportManifestSchema,
   PackageExportBundleSchema,
-  ReassignOrphanedMetadataResponseSchema,
   MoveIntoPackageRequestSchema,
   MoveIntoPackageResponseSchema,
   DuplicatePackageResponseSchema,
@@ -403,30 +402,6 @@ describe('PackageExportBundleSchema declares the whole-deployment export as comp
       expect(text).toContain('enabled');
     }
     expect(InstalledPackageSourceSchema.options).toContain('code');
-  });
-});
-
-describe('ReassignOrphanedMetadataResponseSchema declares the adopt-orphans body', () => {
-  /** A verbatim-shaped capture of a real `reassignOrphanedMetadata` return. */
-  const realResponse = {
-    success: true,
-    reassignedCount: 2,
-    reassigned: [
-      { type: 'view', name: 'orphan_view' },
-      { type: 'flow', name: 'orphan_flow' },
-    ],
-    targetPackageId: 'com.example.crm',
-  };
-
-  it('parses the real adoption report and PRESERVES every member', () => {
-    const result = ReassignOrphanedMetadataResponseSchema.safeParse(realResponse);
-    expect(result.success).toBe(true);
-    if (result.success) expect(result.data).toEqual(realResponse);
-  });
-
-  it('the honest-empty report parses — no orphans to adopt is a declared, legal body', () => {
-    const empty = { success: true, reassignedCount: 0, reassigned: [], targetPackageId: 'com.example.crm' };
-    expect(ReassignOrphanedMetadataResponseSchema.safeParse(empty).success).toBe(true);
   });
 });
 

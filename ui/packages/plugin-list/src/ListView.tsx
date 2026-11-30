@@ -80,7 +80,7 @@ import { BOOLEAN_VALUE_TYPES, canonicalAstOperator, isAggregateCompatibleWithFie
 import { SystemFieldName } from '@objectstack/spec/system';
 import { usePermissions } from '@object-ui/permissions';
 import { RecordDetailPanel } from '@object-ui/plugin-detail';
-import { resolveBulkActions, useBulkActionItems, useUndeclaredActionNamesWarning, readListScrollState } from '@object-ui/plugin-grid';
+import { resolveBulkActions, selectionBarActions, useBulkActionItems, readListScrollState } from '@object-ui/plugin-grid';
 
 /**
  * The `case 'map'` branch below builds an `object-map` schema by flattening
@@ -3420,10 +3420,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
 
   // [objectstack#3720] Bulk-action gate for the NON-grid views (kanban / calendar /
   // gallery / …), whose bulk bar this component renders itself — the grid path
-  // delegates to ObjectGrid, which gates its own. A declared `bulkActions`
-  // entry is a WIRING declaration, not a permission grant, so the built-in
-  // `delete` is dropped unless the object's resolved delete affordance allows
-  // it: the ADR-0103 bucket lock ∧ `userActions.delete` ∧ the server's
+  // delegates to ObjectGrid, which gates its own. The built-in `delete` is
+  // dropped unless the object's resolved delete affordance allows it: the ADR-0103 bucket lock ∧ `userActions.delete` ∧ the server's
   // effective API operation set (objectstack#3391). Custom action ids pass through
   // untouched — they route through the action runner with their own gates.
   // [#4096] ∧ the CURRENT PRINCIPAL's `allowDelete` — the three layers above
@@ -3437,12 +3435,19 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     () => resolveAffordance('listBulkDelete', { objectSchema: objectDef as SchemaLike, objectName: schema.objectName, perms: affordancePerms }),
     [objectDef, schema.objectName, affordancePerms],
   );
+  // [objectstack#36496] The bar's actions are the object's actions placed at
+  // `selection`, in the order its `actionLayout.selection` gives, then the
+  // built-in Delete where the object allows it — the grid's own set and order
+  // (`selectionBarActions`); a list view no longer lists them.
   const permittedBulkActions = React.useMemo(() => {
-    const declared = schema.bulkActions;
-    if (!declared || declared.length === 0) return declared;
-    if (bulkDeleteVerdict.allowed) return declared;
-    return declared.filter((a: unknown) => String(a).toLowerCase() !== 'delete');
-  }, [schema.bulkActions, bulkDeleteVerdict]);
+    const declared = selectionBarActions(
+      objectDef?.actions as Parameters<typeof selectionBarActions>[0],
+      (objectDef as { actionLayout?: { selection?: unknown } } | null | undefined)?.actionLayout?.selection,
+    ).actions
+      .map((action) => String(action.name))
+      .filter((name) => name.toLowerCase() !== 'delete');
+    return bulkDeleteVerdict.allowed ? [...declared, 'delete'] : declared;
+  }, [objectDef, bulkDeleteVerdict]);
 
   /**
    * [objectstack#30394] What the non-grid bar DRAWS out of `permittedBulkActions`:
@@ -3453,11 +3458,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
    * labelled from that declaration (through the app's i18n bundle, as the grid
    * labels it). The canonical `delete` keeps its own path: it is not an object
    * action but the built-in bulk delete, gated above by `bulkDeleteVerdict`,
-   * so it is held out of the fold exactly as the grid holds it out. Any other
-   * name draws nothing; `undeclared` exists only for the development warning
-   * below. Before this fold every member drew a button, so a name the object
-   * never declared, an action a disabled package withholds included, showed a
-   * button that only toasted "not executable" when pressed.
+   * so it is held out of the fold exactly as the grid holds it out. Since
+   * objectstack#36496 every name comes from the object's own actions placed at
+   * `selection`, so none can be undeclared and no warning is owed.
    *
    * [objectstack#30535] A declared action then passes the grid bar's OWN gate,
    * `useBulkActionItems`, before it draws: its `requiredPermissions` (ADR-0066
@@ -3477,7 +3480,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       seen.add(key);
       return true;
     });
-    const { defs, undeclared } = resolveBulkActions({
+    const { defs } = resolveBulkActions({
       bulkActions: names.filter((a) => a.toLowerCase() !== 'delete'),
       objectActions: objectDef?.actions,
       localizeLabel: (actionName, fallback) =>
@@ -3485,7 +3488,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           ? resolveActionLabel(schema.objectName, actionName, fallback)
           : fallback,
     });
-    return { names, defs, undeclared };
+    return { names, defs };
   }, [permittedBulkActions, objectDef, schema.objectName, resolveActionLabel]);
   const nonGridBulkItems = useBulkActionItems({
     selectedRows,
@@ -3499,20 +3502,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     const drawn = nonGridBulkFold.names
       .filter((a) => a.toLowerCase() === 'delete' || labels.has(a))
       .map((name) => ({ name, label: labels.get(name) }));
-    return { drawn, undeclared: nonGridBulkFold.undeclared };
+    return { drawn };
   }, [nonGridBulkFold, nonGridBulkItems]);
-  // The grid says its own (ObjectGrid warns for the names it leaves undrawn),
-  // so this one speaks only while a non-grid view is on screen, and only once
-  // the object's schema read has settled. A list with an object but no schema
-  // in hand (no `getObjectSchema`, or the read failed) reports the names as
-  // unread, never as undeclared: the grid's own reading.
-  useUndeclaredActionNamesWarning({
-    key: 'bulkActions',
-    names: nonGridBulkBar.undeclared,
-    ready: objectDefLoaded && currentView !== 'grid',
-    basis: schema.objectName && objectDef == null ? 'unread' : 'declared',
-    address: { component: 'ListView', blockType: currentView, objectName: schema.objectName, label: schema.label },
-  });
 
   /**
    * [objectui#4420] The PER-RECORD half of the same key, for the same bar.
@@ -4077,6 +4068,27 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     listFetchesForItself &&
     !!schema.objectName &&
     typeof dataSource?.find === 'function';
+  /**
+   * objectstack#38558 — can the board handed this component's window reach
+   * every record of the view on its own? It can where its lanes come from the
+   * data, flat, over a lookup or a text lane field, and the source has the
+   * grouped-aggregate door: the board's lane read then draws a lane for every
+   * value of the query, a lane past the page included, and each lane loads its
+   * records past the page itself ("Load more", objectstack#37327,
+   * objectstack#38120, objectstack#38506). The footer then says no
+   * "Showing first N": the board is not a window. Any other lane field (a
+   * number, boolean or date field), declared lanes or swimlanes draw the
+   * page's lanes only, so the line stays.
+   */
+  const kanbanLaneFieldDef: { type?: unknown; reference?: unknown } | undefined =
+    kanbanLaneField ? objectDef?.fields?.[kanbanLaneField] : undefined;
+  const kanbanHostedBoardReachesEveryRecord =
+    kanbanLaneStatisticHosted &&
+    ((typeof kanbanLaneFieldDef?.reference === 'string' && kanbanLaneFieldDef.reference !== '') ||
+      kanbanLaneFieldDef?.type === 'text') &&
+    !kanbanDeclaredLanes(kanbanBlockOf(schema).lanes, undefined) &&
+    !(groupingConfig?.fields?.length) &&
+    typeof dataSource?.queryGroupHeaders === 'function';
 
   /**
    * The calendar's date bindings, for the fetch effect's window
@@ -5612,7 +5624,6 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
            * the declared `bulkActionDefs` below as that pin's control.
            */
           ...(hostRowActionDefsOf(schema) ? { rowActionDefs: hostRowActionDefsOf(schema) } : {}),
-          ...(schema.bulkActions ? { batchActions: schema.bulkActions } : {}),
           ...(schema.bulkActionDefs ? { bulkActionDefs: schema.bulkActionDefs } : {}),
           // ⛔ No `options.grid` spread (objectui#6152 round 14). A grid has no
           // per-kind block: the spec refuses the whole `options` bag (#25923;
@@ -7088,8 +7099,17 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // objectstack#35702 — a grid that draws its resident footer row says the
   // count there, in its first cell; the bar keeps only the cap warning.
   const recordCountTextShown = recordCountShown && !(currentView === 'grid' && gridDrawsCount);
+  // objectstack#38558 — the board handed this component's window counts each
+  // lane over the whole query, so the footer counts the whole query too: the
+  // total this component's own query answered, not the window's length. The
+  // "Showing first N" line goes only where the board reaches every record
+  // itself (`kanbanHostedBoardReachesEveryRecord`).
+  const hostedBoardTotal: number | null =
+    kanbanLaneStatisticHosted && typeof fetchedTotal === 'number' ? fetchedTotal : null;
+  const recordCountFigure = hostedBoardTotal ?? serverTotal ?? data.length;
   const dataLimitWarningShown =
-    recordCountShown && dataLimitReached && !(paginate && serverTotal != null) && !infiniteScroll;
+    recordCountShown && dataLimitReached && !(paginate && serverTotal != null) && !infiniteScroll &&
+    !(hostedBoardTotal !== null && kanbanHostedBoardReachesEveryRecord);
   // objectui#12619 — a board that pages its own lanes draws every record of the
   // view, a page per lane at a time, so the footer counts the VIEW: the total
   // this component's own query answered, which is the sum of the board's lane
@@ -7102,7 +7122,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   const leadingRecordCount: number | null = boardRecordCountShown
     ? (fetchedTotal as number)
     : !loading && surfaceDrawsFetchedRows && schema.showRecordCount !== false && !calendarWindowed && !kanbanLanesPaged
-      ? (serverTotal ?? data.length)
+      ? recordCountFigure
       : null;
   const drawnToolbarLeading = typeof toolbarLeading === 'function'
     ? toolbarLeading({ recordCount: leadingRecordCount, layout: currentView })
@@ -9107,7 +9127,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                 view's total. */}
             {calendarWindowed
               ? t('list.calendarRecordCount', { count: data.length })
-              : t('list.recordCount', { count: serverTotal ?? data.length })}
+              : t('list.recordCount', { count: recordCountFigure })}
           </span>
           )}
           {/* The cap warning is about rows the user CANNOT REACH. A paged grid

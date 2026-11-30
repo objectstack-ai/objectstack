@@ -13,6 +13,7 @@ description: Publish and subscribe to async job queues with services.queue — q
 ```ts
 services.queue.publish<T = unknown>(queue: string, data: T, options?: QueuePublishOptions): Promise<string>
 services.queue.subscribe<T = unknown>(queue: string, handler: QueueHandler<T>): Promise<void>
+services.queue.subscribeBatch?<T = unknown>(queue: string, handler: QueueBatchHandler<T>, options: QueueBatchSubscribeOptions): Promise<void>
 services.queue.unsubscribe(queue: string): Promise<void>
 services.queue.getQueueSize?(queue: string): Promise<number>
 services.queue.purge?(queue: string): Promise<void>
@@ -20,6 +21,8 @@ services.queue.listFailed?(queue?: string, options?: { limit?: number; offset?: 
 services.queue.replay?(messageId: string): Promise<void>
 services.queue.purgeFailed?(messageId: string): Promise<void>
 ```
+
+`subscribeBatch` is optional. It hands the handler up to `options.maxBatch` messages of one queue per call, and the handler answers one `QueueBatchOutcome` per message, in order: `{ ok: true }`, or `{ ok: false, error }`. A failed message takes the same retry and dead-letter path alone, while its neighbours complete. A handler that throws, or answers a different number of outcomes, fails every message of that call. A queue takes either per-message handlers or one batch handler, and `unsubscribe` removes either. A queue service without `subscribeBatch` is consumed one message at a time with `subscribe`. The database queue implements it.
 
 ## Typical Errors
 

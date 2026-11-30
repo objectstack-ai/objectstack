@@ -310,7 +310,7 @@ describe('object-grid `bulkActionDefs` members are FULL DEFS (objectui#8071)', (
       expect(lines).toHaveLength(1);
       expect(lines[0]).toContain('bulkActionDefs[0]');
       expect(lines[0]).toContain("'approve'");
-      expect(lines[0]).toContain('bulkActions');
+      expect(lines[0]).toContain("`'selection'`");
       // WHERE: the block is addressed, so the author knows which grid to open.
       expect(lines[0]).toContain("objectName: 'os_invoice'");
     } finally {
