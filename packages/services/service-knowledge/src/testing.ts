@@ -161,7 +161,9 @@ export interface KnowledgeAdapterContractOptions {
      * the three modes, and each listed mode is asserted by behaviour: `vector`
      * leaves out the passage only the keyword leg ranks, `keyword` ranks by
      * the query's words alone, `hybrid` answers what the default answers when
-     * it is the default. A `vector` or `keyword` case needs `keywordLeg`.
+     * it is the default. The `keyword` case needs `keywordLeg`; the `vector`
+     * case holds for a store with no keyword leg too, so a vector-only store
+     * (`modes: ['vector']`) attests.
      * Absent: `false`.
      */
     retrieval?: boolean;
@@ -623,7 +625,6 @@ export function runKnowledgeAdapterContract(opts: KnowledgeAdapterContractOption
         it('`vector` runs the vector leg alone: the passage only the keyword leg ranks is not answered', async () => {
           const { adapter, a, listed } = await seeded();
           if (!listed.includes('vector')) return;
-          expect(opts.implements.keywordLeg, 'the vector case reads the keyword-leg fixture').toBe(true);
           const hits = await adapter.search(QUESTION, { source: a, topK: 3, retrieval: { mode: 'vector' } });
           expect(hits.map((h) => h.documentId)).not.toContain(`${a.name}:clause`);
           nonIncreasing(hits);

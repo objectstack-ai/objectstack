@@ -3571,7 +3571,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "source.retrieval.mode": {
         label: "Retrieval mode",
-        helpText: "Blank: the store's default (hybrid on turso and pgvector). Vector ranks passages by meaning; keyword by the words they hold, with no call to the embedding provider, which suits document or clause numbers; hybrid merges both. A mode the store does not run is refused at save.",
+        helpText: "Blank: the store's default (hybrid on turso and pgvector). Vector ranks passages by meaning; keyword by the words they hold, with no call to the embedding provider, which suits document or clause numbers; hybrid merges both. The knowledge service refuses a mode the store does not run when the source is saved.",
         options: {
           vector: "Vector only (by meaning)",
           keyword: "Keyword only (by words)",

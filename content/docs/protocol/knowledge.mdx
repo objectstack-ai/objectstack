@@ -181,6 +181,14 @@ that name (ADR-0161 K4):
   `VALIDATION_ERROR` (400), naming them. The adapter is placed where it is
   used, so a source registered before its store started finds it.
 
+**How a source is searched: `source.retrieval.mode`** (ADR-0161, the dated
+note of 2026-11-30 under K8). `'vector'` ranks by meaning alone, `'keyword'`
+by the question's words alone (the embedder is never called), `'hybrid'` runs
+both and merges them; omitted (or `retrieval: {}`), the adapter's default
+(`capabilities.retrieval.default`, `'hybrid'` on `turso` and `pgvector`). The
+mode is read by search alone: it enters neither the index fingerprint nor the
+recipe hash, so changing it rebuilds nothing.
+
 **What mounts the service.** A stack that ships a `knowledge_source` — any
 item in its `knowledgeSources`, at the top level or in a package — is served
 the knowledge service and the deployment's store, exactly as

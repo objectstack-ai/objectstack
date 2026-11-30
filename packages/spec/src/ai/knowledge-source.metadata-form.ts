@@ -93,7 +93,7 @@ export const knowledgeSourceForm = defineMetadataForm({
                     { label: 'Keyword only (by words)', value: 'keyword' },
                     { label: 'Hybrid (both)', value: 'hybrid' },
                   ],
-                  helpText: 'Blank: the store\'s default (hybrid on turso and pgvector). Vector ranks passages by meaning; keyword by the words they hold, with no call to the embedding provider, which suits document or clause numbers; hybrid merges both. A mode the store does not run is refused at save.',
+                  helpText: 'Blank: the store\'s default (hybrid on turso and pgvector). Vector ranks passages by meaning; keyword by the words they hold, with no call to the embedding provider, which suits document or clause numbers; hybrid merges both. The knowledge service refuses a mode the store does not run when the source is saved.',
                 },
               ],
             },
