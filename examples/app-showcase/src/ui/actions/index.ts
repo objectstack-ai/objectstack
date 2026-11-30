@@ -273,10 +273,10 @@ export const LogTimeAction = defineAction({
   icon: 'clock',
   objectName: task,
   type: 'form',
-  // Targets the container's default FORM view, `showcase_task.form`.
-  // `showcase_task.default` is the LIST view (the container's main `list`
-  // implicitly claims the `default` key), so pointing a form action there opens
-  // a list as a form — now a build error (#2554).
+  // Targets the task's simple `form` item, `showcase_task.form`
+  // (`ui/forms/task.form.ts`). `showcase_task.default` is the default LIST
+  // view, so pointing a form action there opens a list as a form — a build
+  // error (#2554).
   target: 'showcase_task.form',
   locations: ['record_page', 'record_related'],
   refreshAfter: true,
@@ -285,7 +285,7 @@ export const LogTimeAction = defineAction({
 /**
  * headless command action — "New Task" (`locations: []`).
  *
- * `type: 'form'` + an `<object>.<view>` FORM-view target, structurally
+ * `type: 'form'` + an `OBJECT.KEY` `form` item target, structurally
  * identical to `LogTimeAction` above. It used to be `type: 'modal'` +
  * `target: 'showcase_component_gallery'` — a command labelled "New Task" whose
  * target named the showcase HOME PAGE, so the dispatch opened the welcome page
@@ -325,6 +325,57 @@ export const NewTaskAction = defineAction({
   type: 'form',
   target: 'showcase_task.form',
   locations: [],
+  refreshAfter: true,
+});
+
+/**
+ * [ADR-0159 D1] One door per form layout. A `form` item is a named form that
+ * something opens, so each of the task's layout forms (`ui/forms/task.form.ts`)
+ * is opened by one `type: 'form'` action: the two create layouts from the task
+ * list's toolbar, the two edit layouts from a task's record page, where the
+ * form page loads the record it was opened on.
+ */
+export const NewTaskTabbedAction = defineAction({
+  name: 'showcase_new_task_tabbed',
+  label: 'New Task (Tabbed)',
+  icon: 'layout-panel-top',
+  objectName: task,
+  type: 'form',
+  target: 'showcase_task.tabbed',
+  locations: ['list'],
+  refreshAfter: true,
+});
+
+export const NewTaskWizardAction = defineAction({
+  name: 'showcase_new_task_wizard',
+  label: 'New Task (Wizard)',
+  icon: 'list-ordered',
+  objectName: task,
+  type: 'form',
+  target: 'showcase_task.wizard',
+  locations: ['list'],
+  refreshAfter: true,
+});
+
+export const EditTaskInTabsAction = defineAction({
+  name: 'showcase_edit_task_tabs',
+  label: 'Edit in Tabs',
+  icon: 'columns-2',
+  objectName: task,
+  type: 'form',
+  target: 'showcase_task.split',
+  locations: ['record_page'], component: 'action:menu',
+  refreshAfter: true,
+});
+
+export const QuickEditTaskAction = defineAction({
+  name: 'showcase_quick_edit_task',
+  label: 'Quick Edit',
+  icon: 'pencil',
+  objectName: task,
+  type: 'form',
+  target: 'showcase_task.quick',
+  locations: ['record_page'], component: 'action:menu',
   refreshAfter: true,
 });
 
@@ -577,6 +628,10 @@ export const allActions = [
   RecalcSelectionAction,
   LogTimeAction,
   NewTaskAction,
+  NewTaskTabbedAction,
+  NewTaskWizardAction,
+  EditTaskInTabsAction,
+  QuickEditTaskAction,
   SubmitForSignoffAction,
   GenerateInvoicePdfAction,
   ActionParamGalleryAction,
