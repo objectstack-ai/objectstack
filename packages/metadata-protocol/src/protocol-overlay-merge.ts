@@ -409,18 +409,41 @@ export function mergePackageAwareOverlay(
     const buckets = new Map<string, Contribution[]>();
     const order: string[] = []; // first-seen slot order → stable output
     // [#33904, ADR-0150 D4] An `action` is keyed `(package, objectName,
-    // name)`: its slot is `(name, object)` (object-less is its own key), so
-    // the environment's own action on an object no package's action binds is
-    // listed beside the package's, as the read naming no package and the
-    // action route serve it, and never stands in for the package's slot on
-    // another object. Slotted by name alone, the list dropped it.
-    const actionObjectKey = (item: unknown): string => {
-        const object = canonicalMetaUrlType(type) === 'action' ? boundObjectOf(item) : undefined;
-        return object === undefined ? '' : `\u0001${object}`;
+    // name)`: a package's action on one object and the environment's own
+    // package-less action of the name on an object no package's action binds
+    // are two items, so the latter is listed beside the package's, as the read
+    // naming no package and the action route serve it, and never stands in
+    // for the package's slot on another object. Slotted by name alone, the
+    // list dropped it. The object joins the slot only where a PACKAGE's
+    // contribution of the name binds it (object-less is its own key): a
+    // package-less row there is that package's customization and shares its
+    // slot, and package-less contributions on no package's object keep the
+    // name's slot, as before (a platform item and the environment's
+    // object-less row of its name stay one slot, which the action route reads
+    // as the platform item's key).
+    const canonicalSlotType = canonicalMetaUrlType(type);
+    const actionObjectOf = (item: unknown): string => boundObjectOf(item) ?? '';
+    const packageHeldObjects = new Map<string, Set<string>>();
+    if (canonicalSlotType === 'action') {
+        const hold = (name: unknown, item: unknown, pkg: unknown) => {
+            if (name === undefined || typeof pkg !== 'string' || pkg === '') return;
+            const objects = packageHeldObjects.get(String(name)) ?? new Set<string>();
+            objects.add(actionObjectOf(item));
+            packageHeldObjects.set(String(name), objects);
+        };
+        for (const raw of baseItems) hold(listSlotNameOf(canonicalSlotType, raw), raw, (raw as any)?._packageId);
+        for (const { data, packageId, stored } of records) {
+            hold(listSlotNameOf(canonicalSlotType, data) ?? (stored?.name || undefined), data, packageId);
+        }
+    }
+    const actionSlotSuffix = (item: unknown, name: unknown): string => {
+        if (canonicalSlotType !== 'action') return '';
+        const object = actionObjectOf(item);
+        return object !== '' && packageHeldObjects.get(String(name))?.has(object) === true ? `\u0001${object}` : '';
     };
     const slotOf = (item: unknown, name: unknown): string => {
         const disc = itemDiscriminator(type, item);
-        return (disc === undefined ? String(name) : `${String(name)}\u0000${disc}`) + actionObjectKey(item);
+        return (disc === undefined ? String(name) : `${String(name)}\u0000${disc}`) + actionSlotSuffix(item, name);
     };
     // [#32606] The name each slot is of, so a slot's name grain reads its
     // sibling members' slots too.
