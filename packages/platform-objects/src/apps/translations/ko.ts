@@ -167,7 +167,6 @@ export const ko: TranslationData = {
         group_developer: { label: '개발자' },
         nav_api_console: { label: 'API 콘솔' },
         nav_flow_runs: { label: '플로우 실행' },
-        nav_public_forms: { label: '공개 양식' },
         nav_integrations: { label: '통합 및 API' },
         group_integration: { label: '통합' },
         nav_email_templates: { label: '이메일 템플릿' },

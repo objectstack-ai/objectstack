@@ -1422,8 +1422,10 @@ const ACTION_BODY_WRITE_UNKNOWN_FIELD_EXPLANATION: RuleExplanation = {
   rule: 'action-body-write-unknown-field',
   covers: 'why an undeclared field write is refused',
   paragraphs: [
-    'An action body persists records only through ' +
-      '`ctx.api.object(NAME).insert / create / update / updateById(…)`. `ctx.api` is a scoped handle on ' +
+    'An action body persists records only through `ctx.api`: ' +
+      '`ctx.api.object(NAME).insert({ … })`, `.update({ id, … })` or `.updateById(id, { … })` for one record, ' +
+      '`.upsert(…)` or `.updateMany(…)`, the leaves the sandbox installs that carry fields. `ctx.api` is a ' +
+      'scoped handle on ' +
       'the running engine, so the payload arrives as an ordinary CALLER write. An action\'s `ctx.input` ' +
       'is its params bag, validated against the action\'s own `params`, so it is never resolved against ' +
       'fields.',
@@ -1506,10 +1508,10 @@ const ACTION_BODY_WRITE_CAPABILITY_UNDECLARED_EXPLANATION: RuleExplanation = {
   covers: 'the grant a script action body\'s writes need',
   paragraphs: [
     'A script action body runs in the QuickJS sandbox with only the capabilities its `body.capabilities` ' +
-      'lists (none by default). The sandbox installs the six `ctx.api` write leaves (`insert`, `update`, ' +
-      '`delete`, `updateMany`, `deleteMany`, `upsert`) behind `api.write`, and a call the body was not ' +
-      'granted throws at the call site: the action answers `403 INSUFFICIENT_PRIVILEGES` every time it ' +
-      'reaches the call, and nothing is written.',
+      'lists (none by default). The sandbox installs the `ctx.api` write leaves (`insert`, `update`, ' +
+      '`updateById`, `delete`, `updateMany`, `deleteMany`, `upsert`) behind `api.write`, and a call the ' +
+      'body was not granted throws at the call site: the action answers `403 INSUFFICIENT_PRIVILEGES` ' +
+      'every time it reaches the call, and nothing is written.',
     'The rule reads the body\'s source with comments, strings and template literals blanked, and finds ' +
       'a write leaf called through `ctx.api` (with `?.` allowed), through a local bound once to `ctx.api` ' +
       '(`const api = ctx.api`, or `api` destructured from `ctx`), or through a handle bound once to ' +
@@ -1519,6 +1521,56 @@ const ACTION_BODY_WRITE_CAPABILITY_UNDECLARED_EXPLANATION: RuleExplanation = {
     'To fix it, add `\'api.write\'` to the action\'s `body.capabilities` (Studio\'s action inspector ' +
       'draws the list), or remove the write. A body `os build` lowers from a handler gets the grant ' +
       'inferred from the same shapes, so a handler is not refused by its own build.',
+  ],
+};
+
+/**
+ * [#37815] The two ids beside `action-body-write-capability-undeclared`: every
+ * other sandbox gate on an action body, and every gate on a hook body. One
+ * paragraph set, worded per kind.
+ */
+const BODY_GATES_PARAGRAPH =
+  'The sandbox gates these calls, each behind its own token: the `ctx.api.object(…)` read leaves (`find`, ' +
+  '`findOne`, `count`, `aggregate`) behind `api.read`, the write leaves behind `api.write`, ' +
+  '`ctx.api.transaction(…)` behind `api.transaction`, `ctx.log.debug|info|warn|error(…)` behind `log`, ' +
+  '`ctx.crypto.randomUUID()` behind `crypto.uuid`, `ctx.email.send(…)` behind `email.send` and ' +
+  '`ctx.activity.append(…)` behind `activity.append`. A call the body was not granted throws at the call site ' +
+  'with `403 INSUFFICIENT_PRIVILEGES`.';
+const BODY_GATES_READING =
+  'The rule reads the body\'s source with comments, strings and template literals blanked, and finds a gated ' +
+  'call on the `ctx` member itself (with `?.` allowed), on a local bound once to it (`const log = ctx.log`, or ' +
+  '`log` destructured from `ctx`), or, for the `ctx.api.object(…)` leaves, on a handle bound once to ' +
+  '`.object(…)`. It does not parse or run the body: the runtime save door may load no parser. A call spelled ' +
+  'another way is not found, which leaves the author where the sandbox would.';
+
+const ACTION_BODY_CAPABILITY_UNDECLARED_EXPLANATION: RuleExplanation = {
+  rule: 'action-body-capability-undeclared',
+  covers: 'the grant an action body\'s other gated calls need',
+  paragraphs: [
+    'A script action body runs in the QuickJS sandbox with only the capabilities its `body.capabilities` ' +
+      'lists (none by default). ' + BODY_GATES_PARAGRAPH + ' The action answers that refusal every time it ' +
+      'reaches the call. A write without `api.write` has its own id, `action-body-write-capability-undeclared`.',
+    BODY_GATES_READING,
+    'To fix it, add the token the message names to the action\'s `body.capabilities` (Studio\'s action ' +
+      'inspector draws the list), or remove the call. Only a body the author wrote is judged: an action body ' +
+      'the build lowered from an inline `target` function is not, since its grant is the build\'s inference ' +
+      '(its writes are still judged under `action-body-write-capability-undeclared`).',
+  ],
+};
+
+const HOOK_BODY_CAPABILITY_UNDECLARED_EXPLANATION: RuleExplanation = {
+  rule: 'hook-body-capability-undeclared',
+  covers: 'the grant a hook body\'s gated calls need',
+  paragraphs: [
+    'A hook body runs in the same QuickJS sandbox as an action body, with only the capabilities its ' +
+      '`body.capabilities` lists (none by default). ' + BODY_GATES_PARAGRAPH + ' A hook body also has ' +
+      '`ctx.title(FIELD)`, which reads the related record and needs `api.read`; `ctx.title()` with no argument ' +
+      'needs no token. Under the hook\'s default `onError: \'abort\'` the refusal aborts the write that ran it.',
+    BODY_GATES_READING,
+    'To fix it, add the token the message names to the hook\'s `body.capabilities`, or remove the call. A hook ' +
+      'body is never granted `email.send`, because a message cannot be taken back if the write that runs the ' +
+      'hook rolls back: remove the `ctx.email.send` call and send the mail from an action, a job or a flow. ' +
+      'Only a body the author wrote is judged: a hook body the build lowered from an inline `handler` is not.',
   ],
 };
 
@@ -1558,7 +1610,10 @@ const LIST_VIEW_KANBAN_GROUP_FIELD_UNCATEGORICAL_EXPLANATION: RuleExplanation = 
       'declaration. Not judged: a dotted `groupByField`, one that names no field (`list-view-field-unknown`), ' +
       'and a field whose type is not readable.',
     'To fix it, group the board by a single-valued `select` field (one lane per option), a boolean or a ' +
-      'lookup; or show the field as a grid column or grouping instead of board lanes.',
+      'lookup; or show the field in a grid instead of board lanes. A stored, single-valued field (text, ' +
+      'number, date) can be a grid grouping. A multi-valued field, a JSON-stored field (`json`, `address`, ' +
+      '`composite` and the like) or a `formula` field can only be a grid column: the engine refuses to group ' +
+      'a list by one (`400 INVALID_FIELD`), so a grid grouping on it opens on an error.',
   ],
 };
 
@@ -4494,6 +4549,28 @@ const LIST_VIEW_GROUP_ORDER_UNORDERABLE_EXPLANATION: RuleExplanation = {
   ],
 };
 
+const LIST_VIEW_GROUP_FIELD_UNGROUPABLE_EXPLANATION: RuleExplanation = {
+  rule: 'list-view-group-field-ungroupable',
+  covers: 'which fields a grid list view can be grouped by',
+  paragraphs: [
+    'A grid list view sends its grouping to the engine as one aggregate: each grouping level\'s `field` is one ' +
+      '`groupBy` column of the group header query. The engine refuses to group by three kinds of field ' +
+      '(`400 INVALID_FIELD`), before any database is asked: a multi-valued field (`multiselect`, `checkboxes`, ' +
+      '`tags`, or a `multiple` select or reference), a JSON-stored field (`json`, `address`, `composite` and the ' +
+      'like), and a `formula` field, which is computed on read and stores no column. A grid grouped by one saves ' +
+      'and publishes, then opens on that error and renders no group.',
+    'An error, so the publish is refused and `os validate` and `os build` fail. The verdict asks the same spec ' +
+      'predicates the engine asks, so it refuses exactly the three storage classes the engine refuses. A dotted ' +
+      'name is refused by the engine on another ground, which this verdict does not report. Judged on a list view ' +
+      'whose `type` is `grid` or absent (the default is `grid`); any other kind is not judged, because none was ' +
+      'measured to send its grouping to the engine: a gallery groups the cards it fetched, and a kanban board ' +
+      'keeps drawing its cards when its grouped count read is refused. Not judged either: a name that resolves ' +
+      'to nothing (`list-view-field-unknown`) and a field whose type is not readable.',
+    'To fix it, show the field as a grid column, or group by a stored single-valued field: a single-valued ' +
+      '`select`, a boolean, a single-valued lookup, or a text, number or date field.',
+  ],
+};
+
 const LIST_VIEW_SUMMARY_FIELD_TYPE_REFUSED_EXPLANATION: RuleExplanation = {
   rule: 'list-view-summary-field-type-refused',
   covers: 'which functions a column summary can apply to its field',
@@ -4896,7 +4973,9 @@ const OBJECT_FIELD_REF_UNKNOWN_EXPLANATION: RuleExplanation = {
       'not have never gets one, so it stays gated for good) and, through `param` or the bare name, ' +
       'against the referenced object ' +
       '(the picker scopes its candidates by that key). The referenced object is judged only on ' +
-      '`lookup`, `master_detail` and `user` fields, the types that render the picker, and a bare ' +
+      '`lookup`, `master_detail` and `user` fields, the types that render the picker, except for the ' +
+      '`dependsOn` filter key, which is also judged on a `tree` field, since an import scopes a tree ' +
+      'cell by it too; a bare ' +
       '`dependsOn` name that misses on the owning object is reported once, there. The `dependsOn` ' +
       'filter key is refused too when it names a field of the referenced object computed on read, ' +
       'such as a `formula`: the engine cannot filter on it, so every picker query the entry scopes is ' +
@@ -7180,9 +7259,11 @@ const FLOW_SUBFLOW_UNKNOWN_EXPLANATION: RuleExplanation = {
   paragraphs: [
     'A `subflow` or `map` step runs another flow by the name in `config.flowName`. When no flow has that ' +
       'name, the step fails on every run, and every run of the calling flow fails with it.',
-    'A warning, and on the CLI only. Another installed package may ship the called flow, which this stack ' +
-      'cannot see. And the runtime publish gate judges one flow per write, so a call to another stored flow ' +
-      'could not be told from a call to a missing one there.',
+    'On the CLI it is a warning: another installed package may ship the called flow, which this stack ' +
+      'cannot see. At publish it is an error, judged against every flow the deployment holds: every ' +
+      'installed package\'s flows (a disabled package\'s too), the stored flows in every state (a draft ' +
+      'counts), the flows published in the same batch or installed in the same package, and the flows the ' +
+      'automation engine holds. Save the called flow first, then publish the one that calls it.',
   ],
 };
 
@@ -7328,6 +7409,8 @@ export const RULE_EXPLANATIONS: Readonly<Record<string, RuleExplanation>> = Obje
   [ACTION_BODY_SOURCE_UNPARSEABLE_EXPLANATION.rule]: ACTION_BODY_SOURCE_UNPARSEABLE_EXPLANATION,
   [ACTION_BODY_DOES_NOT_COMPILE_EXPLANATION.rule]: ACTION_BODY_DOES_NOT_COMPILE_EXPLANATION,
   [ACTION_BODY_WRITE_CAPABILITY_UNDECLARED_EXPLANATION.rule]: ACTION_BODY_WRITE_CAPABILITY_UNDECLARED_EXPLANATION,
+  [ACTION_BODY_CAPABILITY_UNDECLARED_EXPLANATION.rule]: ACTION_BODY_CAPABILITY_UNDECLARED_EXPLANATION,
+  [HOOK_BODY_CAPABILITY_UNDECLARED_EXPLANATION.rule]: HOOK_BODY_CAPABILITY_UNDECLARED_EXPLANATION,
   [SEED_RECORD_UNKNOWN_FIELD_EXPLANATION.rule]: SEED_RECORD_UNKNOWN_FIELD_EXPLANATION,
   [LIST_VIEW_KANBAN_GROUP_FIELD_UNCATEGORICAL_EXPLANATION.rule]: LIST_VIEW_KANBAN_GROUP_FIELD_UNCATEGORICAL_EXPLANATION,
   [LIST_VIEW_FILTER_FIELD_VIRTUAL_EXPLANATION.rule]: LIST_VIEW_FILTER_FIELD_VIRTUAL_EXPLANATION,
@@ -7435,6 +7518,7 @@ export const RULE_EXPLANATIONS: Readonly<Record<string, RuleExplanation>> = Obje
   [LIST_VIEW_FIELD_UNKNOWN_EXPLANATION.rule]: LIST_VIEW_FIELD_UNKNOWN_EXPLANATION,
   [LIST_VIEW_FIELD_DOTTED_EXPLANATION.rule]: LIST_VIEW_FIELD_DOTTED_EXPLANATION,
   [LIST_VIEW_GROUP_ORDER_UNORDERABLE_EXPLANATION.rule]: LIST_VIEW_GROUP_ORDER_UNORDERABLE_EXPLANATION,
+  [LIST_VIEW_GROUP_FIELD_UNGROUPABLE_EXPLANATION.rule]: LIST_VIEW_GROUP_FIELD_UNGROUPABLE_EXPLANATION,
   [LIST_VIEW_SUMMARY_FIELD_TYPE_REFUSED_EXPLANATION.rule]: LIST_VIEW_SUMMARY_FIELD_TYPE_REFUSED_EXPLANATION,
   [LIST_VIEW_CHART_DATASET_FOREIGN_OBJECT_EXPLANATION.rule]: LIST_VIEW_CHART_DATASET_FOREIGN_OBJECT_EXPLANATION,
   [LIST_VIEW_KANBAN_LANE_UNKNOWN_EXPLANATION.rule]: LIST_VIEW_KANBAN_LANE_UNKNOWN_EXPLANATION,

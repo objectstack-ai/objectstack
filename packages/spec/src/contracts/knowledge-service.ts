@@ -199,7 +199,11 @@ export interface IKnowledgeService {
   /**
    * Run a search across one or more sources. Results are
    * permission-filtered before being returned (see
-   * `KnowledgeSearchOptions.executionContext`).
+   * `KnowledgeSearchOptions.executionContext`). They come back best first by
+   * their adapters' scores, except that a source declaring `source.affinity`
+   * re-orders its own hits for the caller, by position, before the cut to
+   * `topK` (ADR-0161, the dated note of 2026-11-29 under K1): each hit keeps
+   * its adapter's `score`, so an answer may then not be in descending score.
    */
   search(query: string, opts?: KnowledgeSearchOptions): Promise<KnowledgeHit[]>;
 }

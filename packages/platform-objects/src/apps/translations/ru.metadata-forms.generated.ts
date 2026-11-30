@@ -80,6 +80,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Вкладки страницы записи",
         helpText: "Вкладки страницы записи после обзора, по порядку. Каждый элемент — имя дочернего объекта (например, task), object.field, если у этого дочернего объекта больше одной связи с этим объектом, встроенная вкладка (sys_attachment, sys_approval_request, sys_activity) или элемент с собственным заголовком и столбцами, заданными в настройках объекта в Studio. Как только что-либо перечислено, связанный список, который не назван ни одним элементом, не показывает вкладку — в том числе список, добавленный другим пакетом, — пока этот объект его не назовёт; вложения показываются, только если они перечислены. Пусто: все списки показываются в порядке по умолчанию. Имя, не соответствующее ни одной связи, указывающей на этот объект, отклоняется при сохранении объекта."
       },
+      pinOverview: {
+        label: "Pin Overview",
+        helpText: "Whether the wide desktop record page pins the overview (the record's own fields) to a left column beside the other tabs. Unset: it pins as before wherever the page is wide enough and has other tabs; an untouched switch writes nothing, so it reads off while the page still pins. Off once set: the desktop full page never pins, at any width, and the overview is its first tab, open by default, its fields laid out by width in up to three columns, also when the overview holds a related table. The side preview and a phone draw the same either way."
+      },
       searchableFields: {
         label: "Поля поиска",
         helpText: "Имена полей, по которым ищет запрос $search (ADR-0061): значение по умолчанию для выбора записей, быстрого поиска в списке и глобального поиска; представление может его сузить. Если не задано, поиск использует поле названия/заголовка и короткие текстовые поля. Каждая запись должна указывать хранимое поле этого объекта — неизвестное имя или виртуальное поле формулы отклоняется при публикации."
@@ -3556,6 +3560,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "source.documentBy": {
         label: "Document unit",
         helpText: "Optional. The field that links each record to the parent record it is a part of (a clause to its policy): a lookup or master-detail field, single-valued, also listed in Filter fields. A record-level search then answers one hit per parent instead of one per record; a record with no parent is its own hit. The index is unchanged and nothing is rebuilt."
+      },
+      "source.affinity": {
+        label: "Order for the asker",
+        helpText: "Optional. Lists entries that move hits related to the person asking up the answer, for example [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] puts their own unit first, then its parent units, then the rest, and [{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] lets a hit they own pass up to 3 others (1 to 20). Each field must be in Filter fields and point at users (caller user) or business units (caller business_unit); at most one nearest. Nothing is dropped or scored differently, and setting it rebuilds nothing."
       },
       "source.where": {
         label: "Records to index",

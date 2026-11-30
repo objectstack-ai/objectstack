@@ -3,21 +3,19 @@
 /**
  * The page the design surface draws beside its menu, moved out of
  * `StudioDesignSurface.tsx` unchanged by objectstack#37553 (a move-only
- * split): the "All metadata" area in a package, in the package-less scope or
- * on the cross-package leg, 概览 Overview with its Pending tab, the sharing
- * overview, and the not-found states. It holds no state: every value is the
- * surface's.
+ * split): the "All metadata" area in a package or on the cross-package leg,
+ * 概览 Overview with its Pending tab, the sharing overview, and the not-found
+ * states. It holds no state: every value is the surface's.
  */
 
 import * as React from 'react';
-import { Navigate, type NavigateFunction } from 'react-router-dom';
+import type { NavigateFunction } from 'react-router-dom';
 import { Button } from '@object-ui/components';
 import { FileQuestion, PackageX } from 'lucide-react';
 import { StudioEmptyState } from './StudioEmptyState.js';
 import { SETUP_PACKAGES_PATH } from '../metadata-admin/packageSource.js';
 import { StudioPackageOverviewPage } from './StudioPackageOverviewPage.js';
 import type { StudioBaseCustomization } from './StudioPillarKit.js';
-import { studioOrgScopePath } from './studioScope.js';
 import { STUDIO_METADATA_AREA } from './metadataArea.js';
 import { StudioMetadataArea } from './StudioMetadataArea.js';
 import { StudioOwdOverviewPage } from './StudioOwdOverviewPage.js';
@@ -102,28 +100,11 @@ export function StudioSurfacePage({
      each list effect kept the open item (it keeps the current one
      on a re-read of the same package, a publish or a copilot
      pulse, as it must), its load did not re-run, and an edit saved
-     the previous package's item into the next package.
-     objectui#11553 — the package-less scope is keyed the same way,
-     by its segment, and serves its one pillar: another pillar's
-     URL lands on it rather than on a package pillar with no
-     package under it. */
-  return allScope ? (
+     the previous package's item into the next package. The
+     cross-package leg is keyed the same way, by its segment; no
+     package is open there (`packageId` is `null` on that leg alone). */
+  return allScope || packageId === null ? (
     <StudioMetadataArea key={scopeSegment} packageId={null} />
-  ) : packageId === null ? (
-    // objectstack#36903 — the package-less scope's area: its flows,
-    // listed and opened full-screen (`studioScope.ts`).
-    tab === STUDIO_METADATA_AREA ? (
-      <StudioMetadataArea
-        key={scopeSegment}
-        packageId={null}
-        orgScope
-        publishNonce={publishNonce}
-        onDraftSaved={onDraftSaved}
-        onHeldEditChange={setHeldEdit}
-      />
-    ) : (
-      <Navigate to={studioOrgScopePath()} replace />
-    )
   ) : pkgMissing ? (
     <StudioEmptyState
       icon={PackageX}

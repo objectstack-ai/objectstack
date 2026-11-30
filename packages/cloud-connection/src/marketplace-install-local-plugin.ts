@@ -389,8 +389,10 @@ import {
     registerInstallRenamePlanner,
 } from './marketplace-install-rename-planner.js';
 import type {
-    AuthSessionApi, ConnectorCredentialRef, IAuthService, IAutomationService, IHttpServer, IMetadataService, IObjectQLEngine,
+    AudienceBindingSuggestion, AuthSessionApi, ConnectorCredentialRef, IAuthService, IAutomationService, IHttpServer,
+    IMetadataService, IObjectQLEngine, ISecurityService,
 } from '@objectstack/spec/contracts';
+import { EVERYONE_POSITION } from '@objectstack/spec/identity';
 import type {
     DeletePackageRequest,
     UninstallCleanup,
@@ -1489,6 +1491,70 @@ interface InstallStoredExpressionAdvisory {
     path: string;
     message: string;
     hint: string;
+}
+
+/**
+ * [ADR-0090 D5] The rule id of one element of the install answer's
+ * `pendingSuggestions`: a permission set this package declares with
+ * `isDefault: true`, suggested for the `everyone` position and NOT accepted.
+ */
+const AUDIENCE_BINDING_SUGGESTION_PENDING = 'audience-binding-suggestion-pending';
+
+/**
+ * One element of the install answer's `pendingSuggestions`: the advisory shape
+ * of `advisories` (`rule`, `severity`, `where`, `path`, `message`, `hint`), plus
+ * the row's id and the set's name, so a client can accept it without parsing
+ * a sentence.
+ */
+interface InstallPendingSuggestion {
+    rule: typeof AUDIENCE_BINDING_SUGGESTION_PENDING;
+    severity: 'warning';
+    where: string;
+    path: string;
+    message: string;
+    hint: string;
+    suggestionId: string;
+    /** The suggesting package: the install's own id, or a member of the composed artifact it installed. */
+    packageId: string;
+    permissionSet: string;
+    anchor: typeof EVERYONE_POSITION;
+}
+
+/**
+ * [ADR-0090 D5] The suggestion rows the answer names, as one element each.
+ * Only a row the security service holds `pending` for the `everyone` anchor
+ * under a package of THIS install's unit (`unit`,
+ * {@link installedUnitPackageIds}: the install's id, and every member of a
+ * composed artifact): an accepted, dismissed or baseline-observed row asks
+ * nothing of anyone, and a row of another install's package is not this one's.
+ */
+function pendingSuggestionsOf(rows: readonly AudienceBindingSuggestion[], unit: ReadonlySet<string>): InstallPendingSuggestion[] {
+    const out: InstallPendingSuggestion[] = [];
+    for (const row of rows) {
+        if (row?.status !== 'pending' || row.anchor !== EVERYONE_POSITION) continue;
+        const packageId = row.package_id;
+        if (typeof packageId !== 'string' || !unit.has(packageId)) continue;
+        const id = row.id;
+        const set = row.permission_set_name;
+        if (typeof id !== 'string' || id === '' || typeof set !== 'string' || set === '') continue;
+        out.push({
+            rule: AUDIENCE_BINDING_SUGGESTION_PENDING,
+            severity: 'warning',
+            where: `permission set "${set}" · position "${EVERYONE_POSITION}"`,
+            path: `permissions.${set}`,
+            message: `The package '${packageId}' suggests granting the permission set '${set}' to every signed-in member (the `
+                + `Everyone position), and the suggestion is pending: installing never accepts it (ADR-0090 D5). Until `
+                + `it is accepted, a member who holds no grant of '${set}' is refused (403) on everything the set grants.`,
+            hint: 'A manage_metadata holder (under a walled tenancy posture, the platform operator) accepts it once for '
+                + `the whole deployment: Grant on the page of '${packageId}' in the console's Marketplace, or `
+                + `POST /api/v1/security/suggested-bindings/${id}/confirm. The acceptance applies at once, with no restart.`,
+            suggestionId: id,
+            packageId,
+            permissionSet: set,
+            anchor: EVERYONE_POSITION,
+        });
+    }
+    return out.sort((a, b) => a.permissionSet.localeCompare(b.permissionSet));
 }
 
 /** The data-engine member the fill asks, duck-typed: `ObjectQL#captureStoredExpressions`. */
@@ -3942,6 +4008,12 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         const door = described?.writable === undefined || unsetRefs.some((r) => described.writable!.has(r));
         if (withheldMaps.length > 0) ctx.logger?.warn?.(withheldMapsLogLine(manifestId, 'managed', withheldMaps));
 
+        // 8. [ADR-0090 D5] The package's `isDefault` permission sets still
+        //    waiting for an acceptance — LAST, once everything above has made
+        //    the version live, so the reconcile the listing runs reads what
+        //    the security catalog serves now.
+        const pendingSuggestions = await this.describePendingSuggestions(ctx, manifestId, manifest, converted);
+
         return c.json({
             success: true,
             data: {
@@ -3990,6 +4062,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 // the version changed none over rows, so that answer's key
                 // set is unchanged.
                 ...(storedExpressionAdvisories.length > 0 ? { advisories: storedExpressionAdvisories } : {}),
+                // [ADR-0090 D5] Each `isDefault` set of this package the
+                // `everyone` position waits on: pending, never accepted by the
+                // install, with where it is accepted. Omitted when there is
+                // none, so that answer's key set is unchanged.
+                ...(pendingSuggestions.length > 0 ? { pendingSuggestions } : {}),
                 translationsLoaded: seededSummary.translationsLoaded,
                 seeded: seededSummary.seeded,
                 // #6721: the RESOLVED ledger directory on THIS host — the same
@@ -4004,8 +4081,15 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 // [#22695] The note makes the same claim `hotLoaded` does, so it
                 // follows the same record: it never says "now available" over a
                 // kernel that does not hold the package.
+                // [ADR-0090 D5] …and it does not say "available" to everyone
+                // while the `everyone` position still waits on a suggestion.
                 note: hotLoadError === undefined
-                    ? 'App is now available in this runtime. Refresh the console to see it in the app switcher.'
+                    ? (pendingSuggestions.length > 0
+                        ? 'App is now available in this runtime to the members who hold one of its permission sets. '
+                            + 'Every other signed-in member is refused until a pending suggestion is accepted '
+                            + '(`pendingSuggestions` names each and where to accept it). Refresh the console to see the app in '
+                            + 'the app switcher.'
+                        : 'App is now available in this runtime. Refresh the console to see it in the app switcher.')
                     : 'App installed and cached on this runtime, but the running kernel could not load it '
                         + '(`hotLoadError` says why). The runtime registers it again at its next restart.',
             },
@@ -7685,6 +7769,66 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             ? undefined
             : new Set([...declared.keys()].filter((ref) => listing!.get(ref)?.writable !== false));
         return { entries, ...(writable ? { writable } : {}) };
+    };
+
+    /**
+     * [ADR-0090 D5] The `everyone` suggestions of this package still waiting
+     * for an acceptance, as answer elements ({@link pendingSuggestionsOf}).
+     *
+     * The source is the suggestion record itself, read through the security
+     * service's own listing (`ISecurityService.listAudienceBindingSuggestions`),
+     * which runs the convergent suggestion reconcile BEFORE it reads — the
+     * pass a boot, a package publish and every Setup list run. So the answer
+     * names a row only once it exists, as `pending`: never one the deployment
+     * already accepted or dismissed, nor a set the `everyone` definition
+     * already names, and it does not depend on when the security plugin's
+     * fire-and-forget metadata-mutation listener runs. The reconcile only
+     * records suggestions; ⛔ nothing here accepts one, and no call here can
+     * (D5: "It is never auto-bound").
+     *
+     * The rows are this install's unit's ({@link installedUnitPackageIds}, the
+ * ids the uninstall withdraws): a composed artifact registers each member
+ * under its own id, and each member's sets are suggested under it.
+ *
+ * Asked as the system: the record is the deployment's, and the installer
+     * is told what waits on someone holding `manage_metadata` whether or not
+     * the installer holds it. Asked only when the body declares an
+     * `isDefault: true` set (`resolveStackCollection`, ADR-0130 D4): a package
+     * that declares none can hold no pending row once the reconcile ran.
+     *
+     * Empty when the composition has no security service with the listing.
+     * A listing that throws — a walled deployment whose host declares the
+     * accepted defaults as configuration, or one with no organization to own
+     * the record — names nothing on the answer and says why, once, at `warn`:
+     * the install stands, and the cause names its own remedy.
+     */
+    private describePendingSuggestions = async (
+        ctx: PluginContext,
+        manifestId: string,
+        entryManifest: unknown,
+        converted: unknown,
+    ): Promise<InstallPendingSuggestion[]> => {
+        const declaresDefault = resolveStackCollection(converted, 'permissions')
+            .some((set) => (set as { isDefault?: unknown } | null)?.isDefault === true);
+        if (!declaresDefault) return [];
+        let security: Partial<Pick<ISecurityService, 'listAudienceBindingSuggestions'>> | undefined;
+        try { security = ctx.getService<Partial<ISecurityService>>('security'); } catch { /* no security service */ }
+        if (typeof security?.listAudienceBindingSuggestions !== 'function') return [];
+        try {
+            const unit = installedUnitPackageIds(manifestId, entryManifest);
+            const listed = await security.listAudienceBindingSuggestions(
+                { isSystem: true },
+                unit.length === 1 ? { status: 'pending', packageId: unit[0] } : { status: 'pending' },
+            );
+            return pendingSuggestionsOf(Array.isArray(listed?.suggestions) ? listed.suggestions : [], new Set(unit));
+        } catch (err: any) {
+            ctx.logger?.warn?.(
+                `[MarketplaceInstallLocal] ${manifestId} declares an isDefault permission set, and the audience-binding `
+                + 'suggestion listing could not be read, so the install answer names no pending suggestion. Members '
+                + `without a grant of that set are refused until it is accepted or granted. Cause: ${err?.message ?? err}`,
+            );
+            return [];
+        }
     };
 
     /**

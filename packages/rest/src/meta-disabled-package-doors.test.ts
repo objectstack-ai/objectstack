@@ -27,8 +27,10 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch, assertEngineFindOnePredicate } from '@objectstack/metadata-core';
+import { SysMetadataAuditObject, SysMetadataCommitObject, SysMetadataHistoryObject, SysMetadataObject } from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
-import { SchemaRegistry } from '@objectstack/objectql';
+import { ObjectQL, SchemaRegistry } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
 import { createRegistryEmailTemplateLoader } from '@objectstack/plugin-email';
 // [#34901] Paid at collection, not inside a case's clock: the withheld-field pins boot the real plugin.
 import { SecurityPlugin } from '@objectstack/plugin-security';
@@ -1253,6 +1255,79 @@ describe('[ADR-0106 D1/D3, #34901] RestServer: a disabled package\'s withheld fi
             expect(item.status, label).toBe(200);
             expect(itemOf(item.body)?._withheldFields, label).toBeUndefined();
             expect(listed((await host.list()).body)?._withheldFields, label).toBeUndefined();
+        }
+    }, 60_000);
+});
+
+/**
+ * [#37915, ADR-0150 D3] `GET /meta/:type/:name/history` of a name only a
+ * disabled package holds, over the real ObjectQL engine (better-sqlite3
+ * `:memory:`, the real `sys_metadata*` objects) so the history rows are the
+ * protocol's own: `com.acme.mail` ships `acme.welcome` in `en-US` and
+ * `zh-CN`, and the environment saved two versions at `fr-FR`, a member the
+ * package never shipped. An `email_template` is no type `eventDoorRefusal`
+ * fetches, so the protocol's answer is the door's.
+ */
+describe('[#37915] RestServer: the history naming no package of a name only a disabled package holds', () => {
+    const MAIL = 'com.acme.mail';
+    const NAME = 'acme.welcome';
+    const template = (locale: string, subject: string) => ({ name: NAME, label: 'Welcome', locale, subject, bodyHtml: `<p>${subject}</p>` });
+
+    it('answers the plain read\'s 404 body, byte for byte, while the package is disabled; re-enabled, the versions; `?package=` answers as before', async () => {
+        const engine = new ObjectQL();
+        engine.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }), true);
+        await engine.init();
+        try {
+            for (const o of [SysMetadataObject, SysMetadataHistoryObject, SysMetadataAuditObject, SysMetadataCommitObject]) {
+                engine.registry.registerObject(o as any, 'test-package');
+            }
+            await engine.syncSchemas();
+            engine.registerApp({
+                id: MAIL, name: 'acme_mail', version: '1.0.0', namespace: 'acmemail',
+                emailTemplates: [template('en-US', 'PKG en'), template('zh-CN', 'PKG zh')],
+            } as any);
+            const protocol = new ObjectStackProtocolImplementation(engine as any, () => new Map(), 'env_prod');
+            await protocol.loadMetaFromDb();
+            for (const subject of ['SAVED fr 1', 'SAVED fr 2']) {
+                await protocol.saveMetaItem({ type: 'email_template', name: NAME, item: template('fr-FR', subject) } as any);
+            }
+            const server = {
+                get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn(), patch: vi.fn(), use: vi.fn(),
+                listen: vi.fn().mockResolvedValue(undefined), close: vi.fn().mockResolvedValue(undefined),
+            };
+            const rest = new RestServer(server as any, protocol as any, { api: { requireAuth: false } } as any);
+            (rest as any).resolveExecCtx = async () => ({ isSystem: true });
+            (rest as any).objectQLProvider = async () => engine;
+            rest.registerRoutes();
+            const get = async (suffix: string, query: Record<string, string>) => {
+                const route = rest.getRoutes().find((r: any) => r.method === 'GET' && r.path === `${META}/:type/:name${suffix}`);
+                if (!route) throw new Error(`GET /:type/:name${suffix} is not registered`);
+                const res = makeRes();
+                await route.handler({ method: 'GET', path: `${META}/email_template/${NAME}${suffix}`, params: { type: 'email_template', name: NAME }, query, body: {}, headers: {} }, res);
+                return { status: res.statusCode as number, body: res.body };
+            };
+            const history = (query: Record<string, string> = {}) => get('/history', { member: 'fr-FR', ...query });
+            const enabled = await history();
+            expect([enabled.status, enabled.body?.events?.length], JSON.stringify(enabled.body)).toEqual([200, 2]);
+            const namedBefore = await history({ package: MAIL });
+
+            engine.registry.disablePackage(MAIL);
+            const read = await get('', { member: 'fr-FR' });
+            expect([read.status, read.body?.error?.code], JSON.stringify(read.body)).toEqual([404, 'RESOURCE_NOT_FOUND']);
+            // FROM (`main` ee9fd3d4): `200` with both versions. TO: the plain read's own answer.
+            const withheld = await history();
+            expect([withheld.status, withheld.body?.error?.code], JSON.stringify(withheld.body)).toEqual([404, 'RESOURCE_NOT_FOUND']);
+            expect(JSON.stringify(withheld.body)).toBe(JSON.stringify(read.body));
+            expect(JSON.stringify(withheld.body)).not.toContain(MAIL);
+            // The history naming the package answers as it did with the package enabled.
+            expect(await history({ package: MAIL })).toEqual(namedBefore);
+
+            // CONTROL — re-enabled: both versions again.
+            engine.registry.enablePackage(MAIL);
+            const again = await history();
+            expect([again.status, again.body?.events?.length], JSON.stringify(again.body)).toEqual([200, 2]);
+        } finally {
+            await engine.destroy().catch(() => undefined);
         }
     }, 60_000);
 });

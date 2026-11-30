@@ -28,8 +28,11 @@
  *      origin `generic`, tier `starter` or `delivery`), or with `debut` the
  *      first of them by id — only into a gallery that lists no app yet.
  *   6. The run (`deps.run`; the CLI's is `run-scenarios` on the published
- *      packages of exactly that version, scratch mode), then the export into
- *      the gallery directory (`exporter.ts`).
+ *      packages of exactly that version, scratch and template modes, the
+ *      template half with the card's sample data copied by the install), then
+ *      the export into the gallery directory (`exporter.ts`): a card whose
+ *      template half was refused or failed stays out, its reason under the PR
+ *      body's `Refused`.
  *   7. Refused when no app exported, when an exported app states another
  *      framework version, or when anything outside `apps/` and `index.json`
  *      changed in the checkout.
@@ -112,9 +115,12 @@ export interface RunPlan {
 
 /**
  * The `run-scenarios` command line for a plan: the published packages of
- * exactly that release, scratch mode only (the gallery ships the scratch
- * project, and the exporter's pass rule owes scratch mode's six halves, the
- * iterate Run included).
+ * exactly that release, scratch and template modes. The gallery ships the
+ * scratch project, and the exporter's pass rule owes scratch mode's six
+ * halves, the iterate Run included; it owes template mode's three too, run as
+ * a trial user installs the app: the scratch build installed unmanaged with
+ * the card's seed rows as its sample data, copied by the install door, and the
+ * questions asked over the copied rows (`--template-sample-data`).
  */
 export function runnerArgv(plan: RunPlan): string[] {
   return [
@@ -122,7 +128,8 @@ export function runnerArgv(plan: RunPlan): string[] {
     '--only',
     plan.cards.join(','),
     '--modes',
-    'scratch',
+    'scratch,template',
+    '--template-sample-data',
     '--packages',
     'published',
     '--create-version',
@@ -308,7 +315,7 @@ export function refreshPrBody(p: PrBodyInput): string {
     `- Branch: \`${p.branch}\`, one commit \`${p.commit.slice(0, 10)}\``,
     `- Previous framework version in index.json: ${prev}`,
     `- Cards run: ${p.debut ? 'the debut, one card' : 'every generic starter or delivery card'}: ${p.cards.map((c) => `\`${c}\``).join(', ')}`,
-    `- Run: scratch mode, published packages \`create-objectstack@${p.version}\`, model ${p.model ? `\`${p.model}\`` : 'the login\'s default'}`,
+    `- Run: scratch and template modes (the template half installs the scratch build unmanaged, the card's sample data copied by the install), published packages \`create-objectstack@${p.version}\`, model ${p.model ? `\`${p.model}\`` : 'the login\'s default'}`,
     '',
     `## Exported (${s.exported.length})`,
     '',

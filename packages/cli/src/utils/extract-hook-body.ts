@@ -356,7 +356,7 @@ const FORBIDDEN_PATTERNS: Array<{ rx: RegExp; reason: string; face?: LoweringFac
   // contract `IScopedObjectRepository` declares `insert` and NOT `create`
   // (packages/spec/src/contracts/scoped-context.ts — `create` is listed there
   // as measured and deliberately excluded), and the VM installs exactly
-  // `insert / update / delete / updateMany / deleteMany / upsert` as the
+  // `insert / update / updateById / delete / updateMany / deleteMany / upsert` as the
   // `ctx.api.object()` write leaves (`installCtx`,
   // runtime/src/sandbox/quickjs-runner.ts). So a lowered body's `.create()` is
   // `TypeError: not a function` on its FIRST run, and under a hook's default
@@ -387,7 +387,8 @@ const FORBIDDEN_PATTERNS: Array<{ rx: RegExp; reason: string; face?: LoweringFac
     rx: /(?<!\bObject\s*)\.\s*create\s*\(/,
     reason:
       '`create()` is not reachable from a sandboxed body — the VM\'s `ctx.api.object()` installs '
-      + '`insert` / `update` / `delete` / `updateMany` / `deleteMany` / `upsert` and no `create` leaf, so '
+      + '`insert` / `update` / `updateById` / `delete` / `updateMany` / `deleteMany` / `upsert` and no '
+      + '`create` leaf, so '
       + 'the call is a TypeError at run time (and under a hook\'s default `onError: \'abort\'` that aborts '
       + 'the triggering write). Spell the same payload `.insert({ ... })`, which is the member the sandbox '
       + 'actually has and the only insert verb the spec contract declares; `Object.create()` is unaffected. '
@@ -505,7 +506,7 @@ const FORBIDDEN_PATTERNS: Array<{ rx: RegExp; reason: string; face?: LoweringFac
   },
 ];
 
-const CAPABILITY_PATTERNS: Array<{ rx: RegExp; cap: 'api.read' | 'api.write' | 'crypto.uuid' | 'log' | 'email.send' | 'activity.append' }> = [
+const CAPABILITY_PATTERNS: Array<{ rx: RegExp; cap: 'api.read' | 'api.write' | 'api.transaction' | 'crypto.uuid' | 'log' | 'email.send' | 'activity.append' }> = [
   // Match `ctx.api.object(...)` directly OR a local alias like
   // `const api = ctx.api;` then `api.object(...)`. We accept any
   // identifier (or chain) ending in `.object(...)` followed by a known
@@ -515,8 +516,30 @@ const CAPABILITY_PATTERNS: Array<{ rx: RegExp; cap: 'api.read' | 'api.write' | '
   // patterns at the end of this list.
   { rx: /\.object\s*\([^)]+\)\s*\.\s*(?:find|findOne|count|aggregate|get|list)\b/, cap: 'api.read' },
   // [#35143] `updateMany` / `deleteMany` spelled out: `update\b` does not match
-  // inside either name, and both are sandbox `api.write` leaves.
-  { rx: /\.object\s*\([^)]+\)\s*\.\s*(?:insert|updateMany|update|upsert|deleteMany|delete|patch|remove|create)\b/, cap: 'api.write' },
+  // inside either name, and both are sandbox `api.write` leaves. `updateById`
+  // likewise, for the same reason: the id-first single-record write the spec
+  // contract declares, installed behind `api.write`.
+  { rx: /\.object\s*\([^)]+\)\s*\.\s*(?:insert|updateById|updateMany|update|upsert|deleteMany|delete|patch|remove|create)\b/, cap: 'api.write' },
+  // [#38653] `ctx.api.transaction(fn)`, the body's one transaction route: the
+  // sandbox installs it on `ctx.api` and gates it behind `api.transaction`
+  // (`installTxLeaf`, quickjs-runner.ts), so a handler that calls it and is
+  // lowered without the token is refused at the call. Read in the shapes the
+  // hook-face refusal of `ctx.transaction` above leaves standing as this route:
+  //
+  // - a call of `.transaction` off any receiver, `?.` allowed on either side
+  //   (`ctx.api.transaction(…)`, `api.transaction(…)` off a root alias of
+  //   `ctx.api`, `ctx.api?.transaction?.(…)`). Receiver-loose like the
+  //   `.object(…)` patterns: `api.transaction` is no door, so an over-inferred
+  //   grant opens nothing the body does not call, and `api.write` stays a
+  //   separate grant;
+  // - the member destructured off its receiver (`const { transaction } =
+  //   ctx.api`, nested `const { api: { transaction } } = ctx`), whose bare
+  //   `transaction(fn)` call reaches the same gate: the VM's sugar closes over
+  //   the context and reads no `this`.
+  //
+  // A read of a `transaction` FIELD (`ctx.input.transaction`) is no call and
+  // infers nothing.
+  { rx: /\.\s*transaction\s*(?:\?\.\s*)?\(|\{[^{}]*\btransaction\b[^{}]*\}(?:\s*\})*\s*=(?![=>])/, cap: 'api.transaction' },
   { rx: /ctx\.crypto\.randomUUID\b/, cap: 'crypto.uuid' },
   // NO `ctx.crypto.hash` pattern: the `crypto.hash` token was removed in spec 17
   // (#4391) because the sandbox never installed the function. Inferring a
@@ -555,8 +578,11 @@ const CAPABILITY_PATTERNS: Array<{ rx: RegExp; cap: 'api.read' | 'api.write' | '
   { rx: /ctx\.activity\.append\b/, cap: 'activity.append' },
 ];
 
+/** The read leaves the `api.read` pattern above names, as one alternation. */
+const OBJECT_READ_LEAVES = 'find|findOne|count|aggregate|get|list';
+
 /** The write leaves the `api.write` pattern above names, as one alternation. */
-const OBJECT_WRITE_LEAVES = 'insert|updateMany|update|upsert|deleteMany|delete|patch|remove|create';
+const OBJECT_WRITE_LEAVES = 'insert|updateById|updateMany|update|upsert|deleteMany|delete|patch|remove|create';
 
 /** The index of the `)` closing the `(` at `open`, or -1. Counts nesting; strings are not special. */
 function closingParen(source: string, open: number): number {
@@ -570,34 +596,56 @@ function closingParen(source: string, open: number): number {
 }
 
 /**
- * [#35143] Whether the body writes through `.object(...)` in a shape the
- * `api.write` pattern's single regex cannot read — the shapes the publish
- * check `action-body-write-capability-undeclared` reads, so a handler `os build`
- * lowers is never refused by the next step of the same build:
+ * [#35143] Whether the body calls one of `leaves` through `.object(...)` in a
+ * shape the single-regex `api.read` / `api.write` patterns cannot read — the
+ * shapes the publish checks `action-body-write-capability-undeclared` and
+ * `action-body-capability-undeclared` / `hook-body-capability-undeclared` read,
+ * so a handler `os build` lowers is never refused by the next step of the same
+ * build:
  *
  * - an argument holding a call or other parentheses: `ctx.api.object(name()).update(…)`;
  * - `?.` before the leaf: `ctx.api.object('x')?.update(…)`;
  * - a bound handle: `const repo = ctx.api.object('x'); … repo.update(…)`.
  *
+ * Asked twice, once per token: {@link callsObjectWriteThroughHandle} for the
+ * write leaves and {@link callsObjectReadThroughHandle} (#38653) for the read
+ * leaves — one walk, so a read and a write through the same handle are read
+ * the same way.
+ *
  * Receiver-loose like the patterns above, for their reason: an over-inferred
  * grant is one the sandbox never checks, an under-inferred one is a 403 at
  * every call.
  */
-function callsObjectWriteThroughHandle(source: string): boolean {
-  const chainedWrite = new RegExp(String.raw`^\s*\??\.\s*(?:${OBJECT_WRITE_LEAVES})\b`);
+function callsObjectLeafThroughHandle(source: string, leaves: string): boolean {
+  const chainedLeaf = new RegExp(String.raw`^\s*\??\.\s*(?:${leaves})\b`);
   const handles: string[] = [];
   for (const m of source.matchAll(/\??\.\s*object\s*\(/g)) {
     const open = (m.index ?? 0) + m[0].length - 1;
     const close = closingParen(source, open);
     if (close < 0) continue;
     const after = source.slice(close + 1);
-    if (chainedWrite.test(after)) return true;
+    if (chainedLeaf.test(after)) return true;
     const bound = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:await\s+)?[\w$.? \t]*$/.exec(source.slice(0, m.index ?? 0));
     if (bound && /^\s*(?:;|\n|$)/.test(after)) handles.push(bound[1]);
   }
   return handles.some((name) =>
-    new RegExp(String.raw`(?<![\w$.])${name.replace(/\$/g, '\\$')}\s*\??\.\s*(?:${OBJECT_WRITE_LEAVES})\s*\(`).test(source),
+    new RegExp(String.raw`(?<![\w$.])${name.replace(/\$/g, '\\$')}\s*\??\.\s*(?:${leaves})\s*\(`).test(source),
   );
+}
+
+/** [#35143] A write leaf through `.object(...)` in a shape the `api.write` regex cannot read. */
+function callsObjectWriteThroughHandle(source: string): boolean {
+  return callsObjectLeafThroughHandle(source, OBJECT_WRITE_LEAVES);
+}
+
+/**
+ * [#38653] The read twin: a read leaf through `.object(...)` in a shape the
+ * `api.read` regex cannot read — above all a bound handle,
+ * `const rows = ctx.api.object('x'); … rows.find(…)`, which a handler that
+ * reads and then writes through one handle spells.
+ */
+function callsObjectReadThroughHandle(source: string): boolean {
+  return callsObjectLeafThroughHandle(source, OBJECT_READ_LEAVES);
 }
 
 export interface ExtractedBody {
@@ -609,7 +657,7 @@ export interface ExtractedBody {
    * is retired (see this file's header). An author whose needs differ from what
    * inference derives writes `body.capabilities` on the hook instead.
    */
-  capabilities: Array<'api.read' | 'api.write' | 'crypto.uuid' | 'log' | 'email.send' | 'activity.append'>;
+  capabilities: Array<'api.read' | 'api.write' | 'api.transaction' | 'crypto.uuid' | 'log' | 'email.send' | 'activity.append'>;
   /** True when source is a single expression (arrow with implicit return). */
   isExpression: boolean;
 }
@@ -704,8 +752,9 @@ export function extractLoweredBody(
   for (const { rx, cap } of CAPABILITY_PATTERNS) {
     if (rx.test(source)) inferred.add(cap);
   }
-  // [#35143] The `.object(...)` write shapes one regex cannot read; see the helper.
+  // [#35143] [#38653] The `.object(...)` write and read shapes one regex cannot read; see the helper.
   if (callsObjectWriteThroughHandle(source)) inferred.add('api.write');
+  if (callsObjectReadThroughHandle(source)) inferred.add('api.read');
   // [#22837] The ctx-anchored patterns above spell `ctx.`; a rebound body
   // reaches the same members through the handler's own names.
   for (const cap of reboundCapabilities(source, rebind)) inferred.add(cap);

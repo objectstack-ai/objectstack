@@ -16,7 +16,6 @@ import {
   areaDesignerItemOf,
   areaItemAsksGenericPage,
   areaItemOpensDesignerPage,
-  orgScopeFlowOf,
   areaItemOpensFormEditor,
   areaLocationRedirect,
   dataPillarRedirect,
@@ -24,7 +23,7 @@ import {
   settledAreaAddress,
   studioMetadataAreaPath,
 } from './metadataArea';
-import { STUDIO_ORG_SCOPE_SEGMENT } from './studioScope';
+import { RETIRED_ORG_SCOPE_SEGMENT } from './studioOrgScopeRetired';
 
 const PKG = 'com.example.crm';
 
@@ -35,8 +34,8 @@ describe('the area legs (objectstack#28561)', () => {
     expect(isStudioAllPackagesScope('~all')).toBe(true);
     // A package may be called `metadata`; the leg is not `/studio/metadata`.
     expect(isStudioAllPackagesScope('metadata')).toBe(false);
-    // And it is not the package-less flows scope.
-    expect(STUDIO_ALL_PACKAGES_SEGMENT).not.toBe(STUDIO_ORG_SCOPE_SEGMENT);
+    // And it is not the retired package-less scope's segment, which redirects.
+    expect(STUDIO_ALL_PACKAGES_SEGMENT).not.toBe(RETIRED_ORG_SCOPE_SEGMENT);
   });
 });
 
@@ -83,27 +82,30 @@ describe('areaLocationRedirect — the query names the leg', () => {
     expect(areaLocationRedirect(STUDIO_ALL_PACKAGES_SEGMENT, 'flow/f1', '?review=1')).toBeNull();
   });
 
-  it('the package-less scope is never written into `?package=`: it lands on its flows (objectstack#36899)', () => {
-    // objectstack#36903 — on its own leg of the area, with the scope's source filter.
-    const LIST = '/studio/~org/metadata/flow?source=runtime';
-    expect(areaLocationRedirect('~org', '', '')).toBe(LIST);
-    expect(areaLocationRedirect('~org', 'flow', '')).toBe(LIST);
-    expect(areaLocationRedirect('~org', 'object', '?source=runtime')).toBe(LIST);
-    expect(areaLocationRedirect('~org', 'flow/new', '?source=runtime')).toBe(LIST);
-    expect(areaLocationRedirect(STUDIO_ALL_PACKAGES_SEGMENT, 'flow', '?package=~org')).toBe(LIST);
-    expect(areaLocationRedirect(PKG, 'flow', '?package=~org')).toBe(LIST);
-    expect(areaLocationRedirect(PKG, 'flow/f1', '?package=~org&tab=history')).toBe('/studio/~org/metadata/flow/f1?tab=history&source=runtime');
+  it('the retired package-less scope is never written into `?package=`: it lands on the Loose list of flows (objectstack#38150)', () => {
+    const LOOSE = '/studio/~all/metadata/flow?source=loose';
+    // As the segment: the scope's root, its list, a type it never listed, a create address.
+    expect(areaLocationRedirect('~org', '', '')).toBe(LOOSE);
+    expect(areaLocationRedirect('~org', 'flow', '')).toBe(LOOSE);
+    expect(areaLocationRedirect('~org', 'flow', '?source=runtime')).toBe(LOOSE);
+    expect(areaLocationRedirect('~org', 'object', '?source=runtime')).toBe(LOOSE);
+    expect(areaLocationRedirect('~org', 'flow/new', '?source=runtime')).toBe(LOOSE);
+    // As `?package=`, from either other leg.
+    expect(areaLocationRedirect(STUDIO_ALL_PACKAGES_SEGMENT, 'flow', '?package=~org')).toBe(LOOSE);
+    expect(areaLocationRedirect(PKG, 'flow', '?package=~org')).toBe(LOOSE);
   });
 
-  it('objectstack#36903 — the scope\'s leg settles on its flows, and re-roots a link naming a package', () => {
-    expect(areaLocationRedirect('~org', 'flow', '?source=runtime')).toBeNull();
-    expect(areaLocationRedirect('~org', 'flow/f1', '?source=runtime&tab=source')).toBeNull();
-    expect(areaLocationRedirect('~org', 'flow/f1/history', '?source=runtime')).toBeNull();
-    // The filter is the scope's meaning: a URL without it gets it.
-    expect(areaLocationRedirect('~org', 'flow/f1', '')).toBe('/studio/~org/metadata/flow/f1?source=runtime');
-    // A packaged row reached by clearing the filter opens in its package.
-    expect(areaLocationRedirect('~org', 'flow/f1', `?package=${PKG}`)).toBe(`/studio/${PKG}/metadata/flow/f1?package=${PKG}`);
-    expect(areaLocationRedirect('~org', 'flow', '?package=all')).toBe('/studio/~all/metadata/flow?package=all');
+  it('objectstack#38150 — a flow of the retired scope lands on the list, not on the flow, and the list keeps no tab', () => {
+    const LOOSE = '/studio/~all/metadata/flow?source=loose';
+    expect(areaLocationRedirect('~org', 'flow/f1', '')).toBe(LOOSE);
+    expect(areaLocationRedirect('~org', 'flow/f1', '?source=runtime&tab=source')).toBe(LOOSE);
+    expect(areaLocationRedirect('~org', 'flow/f1/history', '?source=runtime')).toBe(LOOSE);
+    expect(areaLocationRedirect(PKG, 'flow/f1', '?package=~org&tab=history')).toBe(LOOSE);
+    // The scope's addresses have one target, a `?package=` they carried included.
+    expect(areaLocationRedirect('~org', 'flow/f1', `?package=${PKG}`)).toBe(LOOSE);
+    expect(areaLocationRedirect('~org', 'flow', '?package=all')).toBe(LOOSE);
+    // The target is settled: the cross-package leg changes nothing on it.
+    expect(areaLocationRedirect(STUDIO_ALL_PACKAGES_SEGMENT, 'flow', '?source=loose')).toBeNull();
   });
 });
 
@@ -115,7 +117,7 @@ describe('settledAreaAddress — an area address where the area would put it (ob
       '/studio/com.example.hr/metadata/flow/f?package=com.example.hr',
     );
     expect(settledAreaAddress(`/studio/${PKG}/metadata/object?scope=environment`)).toBe('/studio/~all/metadata/object?scope=environment');
-    expect(settledAreaAddress('/studio/~org/metadata/object')).toBe('/studio/~org/metadata/flow?source=runtime');
+    expect(settledAreaAddress('/studio/~org/metadata/object')).toBe('/studio/~all/metadata/flow?source=loose');
   });
 
   it('leaves every address outside the area as it is', () => {
@@ -237,17 +239,8 @@ describe('areaDesignerItemOf — the copilot reads the open flow off its address
     expect(areaDesignerItemOf('/studio/~all/metadata/flow/f_1', '~all')).toBeNull();
     expect(areaDesignerItemOf(`/studio/${PKG}/data`, PKG)).toBeNull();
     expect(areaDesignerItemOf(`/studio/${PKG}/metadata/flow/f_1`, undefined)).toBeNull();
-    // The package-less scope is not a package's leg: orgScopeFlowOf answers for it.
+    // The retired package-less scope's segment names no package: it has no designer address.
     expect(areaDesignerItemOf('/studio/~org/metadata/flow/f_1', '~org')).toBeNull();
-  });
-
-  it('orgScopeFlowOf names the package-less scope\'s flow, and nothing on any other leg', () => {
-    expect(orgScopeFlowOf('/studio/~org/metadata/flow/a%3Ab', '~org')).toEqual({ type: 'flow', name: 'a:b' });
-    expect(orgScopeFlowOf('/studio/~org/metadata/flow/a/history', '~org')).toEqual({ type: 'flow', name: 'a' });
-    expect(orgScopeFlowOf('/studio/~org/metadata/flow', '~org')).toBeNull();
-    expect(orgScopeFlowOf('/studio/~org/metadata/flow/new', '~org')).toBeNull();
-    expect(orgScopeFlowOf('/studio/~org/metadata/object/o', '~org')).toBeNull();
-    expect(orgScopeFlowOf(`/studio/${PKG}/metadata/flow/f_1`, PKG)).toBeNull();
   });
 });
 

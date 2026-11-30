@@ -95,7 +95,7 @@ describe('loadPackageSurfaces', () => {
 });
 
 /**
- * objectui#11553 — the package-less scope's rail. Measured on objectstack
+ * objectui#11553 — the items of no package, once the package-less scope's rail. Measured on objectstack
  * 17.6.0: the package-scoped flow list omits a clone (its row names no
  * package), the bare list includes it beside every packaged flow. So this
  * loader reads unscoped and keeps only what names no package, on both halves.

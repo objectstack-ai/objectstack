@@ -468,13 +468,16 @@
  * an `effort:` 定档 gives that size (`claimTierWriteRefusal`, `dispatch-gates.mjs`). Absence is a refusal there and nowhere
  * else: the other readers also judge claims already written, whose authors cannot add the line.
  * A second row is write-time only too: on a comment that OPENS with `Claim:`, a `File surface:` line the in-flight
- * check's own reader (`fileSurfaceValue`, `surfaceTokens`, `check-handover.mjs`) reads as naming no path, or a key
- * spelled so that reader sees no line (`fileSurfaceRefusal`). Nothing already on the board is re-judged.
+ * check's own reader (`fileSurfaceValue`, `surfaceTokens`, `check-handover.mjs`) reads as naming no path, a key
+ * spelled so that reader sees no line, no surface line at all, or an entry that reader's width classifier
+ * (`surfaceWidth`) reads as `wide` — a whole package, a top-level directory, a package-wide `**` — with no
+ * `(reason: …)` directly after its code span (`fileSurfaceRefusal`). Packages are the globs of the
+ * `pnpm-workspace.yaml` in the checkout this file runs from. Nothing already on the board is re-judged.
  *
  * ## The first line is the seat's signature, or the body is refused (#27113)
  *
  * Every write here lands under one bot login, so the TEXT is the only place a reader learns who wrote it. The first
- * non-empty line of every body this tool writes — `--comment` and `--body` alike — is `LANE#N · ACCOUNT · SESSION`,
+ * non-empty line of every body this tool writes — `--comment` and `--body` alike — is `LANE@ACCOUNT · ACCOUNT · SESSION`,
  * read by `readSignatureLine` (`check-half-states.mjs`, whose banner carries the shape and the ruling); a body whose
  * first line is not one is `EXIT_REFUSED` before any request, a dry run included. It is judged beside the stamp
  * contract, not behind it, so a body missing both hears both. ⛔ Nothing inserts the line: a `--sign-from` that
@@ -971,18 +974,21 @@ import {
   markerMatches,
   protocolStamps,
   proxyRearmPlan,
+  readSignatureLine,
   resolveSweepRepo,
   signatureRefusal,
   signatureRefusalText,
   SEAT_SIGNATURE_SHAPE,
+  seatMarkOf,
   stampDriftMinutes,
   stampSpan,
   stripMarkdownCode,
   stripSignatureLine,
   threadReadField,
+  withSeatNumbers,
 } from './check-half-states.mjs';
 import { readClause2Line } from './clause2-line.mjs';
-import { fileSurfaceValue, surfaceTokens } from './check-handover.mjs';
+import { fileSurfaceValue, surfaceTokens, surfaceWidth, workspacePackageGlobs } from './check-handover.mjs';
 // The fourth owner: the `model:` value of a claim's `Container & model:` line
 // is judged against the tier ladder `dispatch-gates.mjs` derives — the
 // ceiling's spellings live there, beside the constant, and are never restated.
@@ -2006,10 +2012,10 @@ export function substitutionSummary({ substituted = 0, quoted = 0, verbatim = 0 
 
 /** What each owning reader accepts, printed BY the refusal so the fix is one line away. */
 export const CLAIM_KEY_SPELLINGS = Object.freeze({
-  Seat: '`Seat: domain:LANE#N` at the START of a line, lane and number both — e.g. `Seat: domain:skills#2`',
+  Seat: '`Seat: LANE@ACCOUNT` at the START of a line, the lane and the SIGNING account attached, no space — e.g. `Seat: repo:objectstack@os-justin`. A seat whose rename has not landed writes its old `LANE#N` name here, the name its signature carries',
   'Thread-read': '`Thread-read: ID` at the START of a line — ONE comment id, or `none`, and nothing after it',
   'Clause-②': '`Clause-②: yes` or `Clause-②: no` at the START of a line — reasoning after the value is fine, a quotation around it is not',
-  'File surface': '`File surface: `PATH`, `PATH` (stop on breach; explain in the report)` at the START of a line — every path in its own code span (a qualifier is the same key: `File surface (PR 1): …`); a path outside a code span, or a value of prose alone, names no path to `check-handover --inflight`',
+  'File surface': '`File surface: `FILE`, `FILE` (stop on breach; explain in the report)` at the START of a line — the FILES the card expects to touch, every path in its own code span (a qualifier is the same key: `File surface (PR 1): …`); a path outside a code span, or a value of prose alone, names no path to `check-handover --inflight`. A directory entry is followed by its reason, directly after its code span and on its line: `DIRECTORY/` (reason: why the whole directory). A test beside a claimed file, a generated output and the changeset are implicit and are not listed',
   // The line's 定档 half prints its pairs FROM the table's one copy (`EFFORT_BY_SIZE`), never typed here.
   'Container & model': `\`Container & model: …, model: TIER (…)\` at the START of a line — the ceiling tier (\`CONTRACT_REVIEW_TIER\`) carries, on the SAME line, the \`MANDATORY\` line \`dispatch-gates --tier\` printed for the card's paths (\`--tier --repo owner/name PATH…\` for a sister repo) or \`reason: …\` naming the per-card ruling; the default and floor tiers cite nothing. A claim being written carries the line, opening with its size and ending in its effort (\`Container & model: SIZE, mode:…, model: TIER (…), effort: VALUE\`) — ${Object.entries(EFFORT_BY_SIZE).map(([size, effort]) => `${size} \`${effort}\``).join(', ')}; any other pairing carries \`reason: …\` inside the effort slot, and \`${EFFORT_ABOVE_TABLE.value}\` is for a \`File surface:\` naming \`${EFFORT_ABOVE_TABLE.surface}**\` alone`,
 });
@@ -2028,29 +2034,83 @@ const THREAD_READ_VALUE = /^(?:[1-9]\d*|none)$/;
 const FILE_SURFACE_NEAR_MISS = /^[ \t]*(?:>[ \t]*)?(?:[-*+][ \t]+)?[*_`]*files?[ \t_-]*surfaces?\b[^\n:：]{0,40}[:：]/iu;
 
 /**
+ * A code span of the surface value and, when one is written, the reason that follows it: `(reason: TEXT)` directly
+ * after the span and on its line — the one spelling the claim template gives a directory entry. The key is the
+ * `reason:` the `Container & model:` line already carries; a full-width bracket or colon reads the same; an empty
+ * reason is none. ⛔ Any other parenthesis is not a reason: the template's own `(stop on breach; …)` follows the
+ * last entry of every claim.
+ */
+const SURFACE_SPAN_AND_REASON = /`([^`\n]+)`([ \t]*[(（][ \t]*reason[ \t]*[:：][ \t]*[^\s)）])?/giu;
+
+/**
+ * The package globs of the checkout this file runs from — its `pnpm-workspace.yaml`, read once through the in-flight
+ * check's own parser — which is what tells a whole package from a sub-directory. An unreadable file answers no globs:
+ * a top-level directory still reads `wide`, a package then reads `dir` and is not refused.
+ */
+let checkoutWorkspaceGlobsMemo = null;
+function checkoutWorkspaceGlobs() {
+  if (checkoutWorkspaceGlobsMemo === null) {
+    try {
+      checkoutWorkspaceGlobsMemo = workspacePackageGlobs(readFileSync(new URL('../../pnpm-workspace.yaml', import.meta.url), 'utf8'));
+    } catch {
+      checkoutWorkspaceGlobsMemo = [];
+    }
+  }
+  return checkoutWorkspaceGlobsMemo;
+}
+
+/**
+ * The entries of a surface value that read `wide` and carry no reason. WHAT is an entry and what a span names stay
+ * the reader's (`surfaceTokens`, asked for the whole value and then for each span alone); how wide an entry is stays
+ * the classifier's (`surfaceWidth`). Only the reason is read here. An entry written twice needs its reason once.
+ * A path in a code span INSIDE a reason is an entry to that reader, so it is judged like any other. Pure.
+ * @returns {{ path: string, why: string }[]}
+ */
+function wideEntriesWithoutReason(value, workspace) {
+  const reasoned = new Set();
+  for (const m of String(value ?? '').matchAll(SURFACE_SPAN_AND_REASON)) {
+    if (m[2] !== undefined) for (const path of surfaceTokens(`\`${m[1]}\``).paths) reasoned.add(path);
+  }
+  return surfaceTokens(value)
+    .paths.filter((path) => !reasoned.has(path))
+    .map((path) => ({ path, ...surfaceWidth(path, { workspace }) }))
+    .filter((entry) => entry.width === 'wide')
+    .map(({ path, why }) => ({ path, why }));
+}
+
+/**
  * The `File surface:` row of a claim being written, judged by the in-flight check's OWN reader (`fileSurfaceValue`,
- * `surfaceTokens`, imported from `check-handover.mjs`) — so what is refused here is exactly what `--inflight` would
- * read as a surface naming no path, and a spelling that reader learns is accepted here the same day:
+ * `surfaceTokens`, `surfaceWidth`, imported from `check-handover.mjs`) — so what is refused here is exactly what
+ * `--inflight` would read, and a spelling that reader learns is accepted here the same day. Four kinds:
  *
+ *   absent      no line reads and none spells the key another way: the claim declares no surface at all, which
+ *               `--inflight` reads as a surface naming no path on every later dispatch;
  *   unreadable  no line reads, but a line spells the key another way (`FILE_SURFACE_NEAR_MISS`): `--inflight` sees no
  *               surface at all;
- *   no path     the line reads and names no path: prose only, paths outside code spans, a placeholder, or a value its
- *               own fence empties.
+ *   no-path     the line reads and names no path: prose only, paths outside code spans, a placeholder, or a value its
+ *               own fence empties;
+ *   wide        an entry reads `wide` — a whole package, a top-level directory, a package-wide `**` — and no
+ *               `(reason: …)` follows its code span (`wideEntriesWithoutReason`). A sub-directory (`dir`) is not
+ *               refused: the template asks its reason too, and the reader prints its width on every `--inflight` run.
  *
- * ⛔ A claim with NO surface line, however spelled, is not this row's: the key's absence is the fleet's read-time
- * half-state, and refusing it at write time is not what this row was given to decide. Pure.
- * @returns {{ key: 'File surface', line: string, why: string } | null}
+ * The caller asks only for a comment that OPENS with `Claim:` (`claimKeyedLineRefusals`), so an absent line is a row
+ * for a claim being made and for nothing else. `workspace` is the package globs the width is read against. Pure.
+ * @returns {{ key: 'File surface', kind: 'absent'|'unreadable'|'no-path'|'wide', line: string, why: string } | null}
  */
-export function fileSurfaceRefusal(body) {
+export function fileSurfaceRefusal(body, { workspace = [] } = {}) {
   const text = String(body ?? '');
   const value = fileSurfaceValue(text);
   if (value === null) {
     const miss = text.split(/\r?\n/u).find((l) => FILE_SURFACE_NEAR_MISS.test(l));
-    if (miss === undefined) return null;
-    return { key: 'File surface', line: offendingSpan(miss.trim(), 160), why: '`fileSurfaceValue` (`check-handover.mjs`) reads NO line here: the key is spelled another way, so `check-handover --inflight` reads this claim as declaring no surface, and every later dispatch hears exit 5 over it.' };
+    if (miss === undefined)
+      return { key: 'File surface', kind: 'absent', line: '(no line carries the key)', why: 'this claim carries NO `File surface:` line: `check-handover --inflight` reads it as a held claim whose surface names no path, and every later dispatch hears exit 5 over it. A claim names the files its card expects to touch.' };
+    return { key: 'File surface', kind: 'unreadable', line: offendingSpan(miss.trim(), 160), why: '`fileSurfaceValue` (`check-handover.mjs`) reads NO line here: the key is spelled another way, so `check-handover --inflight` reads this claim as declaring no surface, and every later dispatch hears exit 5 over it.' };
   }
-  if (surfaceTokens(value).paths.length > 0) return null;
-  return { key: 'File surface', line: keyLine(text, 'File surface'), why: 'the line reads, but `surfaceTokens` (`check-handover.mjs`) finds no path in it — paths are read from code spans only, and a `Not …` fence removes what it names — so `check-handover --inflight` reads this claim as surface UNREAD, and every later dispatch hears exit 5 over it.' };
+  if (surfaceTokens(value).paths.length === 0)
+    return { key: 'File surface', kind: 'no-path', line: keyLine(text, 'File surface'), why: 'the line reads, but `surfaceTokens` (`check-handover.mjs`) finds no path in it — paths are read from code spans only, and a `Not …` fence removes what it names — so `check-handover --inflight` reads this claim as surface UNREAD, and every later dispatch hears exit 5 over it.' };
+  const wide = wideEntriesWithoutReason(value, workspace);
+  if (wide.length === 0) return null;
+  return { key: 'File surface', kind: 'wide', line: keyLine(text, 'File surface'), why: `${wide.map((entry) => `\`${entry.path}\` reads as ${entry.why}`).join('; ')} (\`surfaceWidth\`, \`check-handover.mjs\`), with no \`(reason: …)\` directly after its code span. A claim names the FILES its card expects to touch; an entry this wide queues every later dispatch that meets it, so it says why the whole of it is needed, or it is narrowed to the files. A path in a code span is an entry wherever it stands on the line, inside a reason too.` };
 }
 
 /** The first line naming a key — a LOCATOR for the writer's eye, ⛔ never the judgement. */
@@ -2074,14 +2134,22 @@ function keyLine(text, key) {
  *                then files: quoting changes what is RENDERED, never what was AUTHORED.
  *   FIRST MATCH  each reader stops at its first readable declaration — that is what a duplicate key gets.
  * @param {string} body — the bytes this act is about to send.
+ * @param {{ workspace?: string[] }} [options] — the package globs the surface's width is read against; left out, the
+ *   checkout's own (`checkoutWorkspaceGlobs`), which is the one read that keeps this from being pure.
  * @returns {{ key: string, why: string, line: string }[]} — empty when the body is not a claim, or when every key reads.
  */
-export function claimKeyedLineRefusals(body) {
+export function claimKeyedLineRefusals(body, { workspace = checkoutWorkspaceGlobs() } = {}) {
   const text = String(body ?? '');
   if (!markerMatches(CLAIM_COMMENT_MARKER, text)) return [];
   const rows = [];
-  if (claimSeatNumber(text) === null)
+  const declaredSeat = claimSeatNumber(text);
+  const signer = readSignatureLine(text);
+  if (declaredSeat === null)
     rows.push({ key: 'Seat', line: keyLine(text, 'Seat'), why: '`claimSeatNumber` reads `null` here — the declaration is present and names no seat. The claim lands on NO seat, and H38 rows another seat\'s post over it.' });
+  // A seat named by an account is that account's alone and does not change hands (ruling record 7249169754, Q2 A):
+  // the signature already holds it to its signer (`readSignatureLine`), and the `Seat:` line is held to it here.
+  else if (typeof declaredSeat === 'string' && signer !== null && declaredSeat !== `@${signer.account.toLowerCase()}`)
+    rows.push({ key: 'Seat', line: keyLine(text, 'Seat'), why: `the \`Seat:\` line names the seat of account \`${declaredSeat.slice(1)}\`, and this claim is signed by \`${signer.account}\` — a seat named by an account is that account's alone. Half the readers would put this claim on that account's seat and half on the signer's.` });
   const thread = threadReadField(text);
   if (!thread.present && THREAD_READ_DECLARATION_ANYWHERE.test(text))
     rows.push({ key: 'Thread-read', line: keyLine(text, 'Thread-read'), why: '`threadReadField` sees NO line: the key is off the line start, so H50 reads this claim as carrying no `Thread-read:` at all.' });
@@ -2099,8 +2167,8 @@ export function claimKeyedLineRefusals(body) {
   // author can still write the line. One row per key, so the ceiling row above is not doubled.
   const sizing = model === null && openingClaimLine(text) !== null ? claimTierWriteRefusal(text) : null;
   if (sizing !== null) rows.push({ key: sizing.key, line: offendingSpan(sizing.line, 160), why: sizing.why });
-  // The surface, on a claim BEING MADE only, as 定档: a claim already on the board, or quoted down a report, is not re-judged.
-  const surface = openingClaimLine(text) !== null ? fileSurfaceRefusal(text) : null;
+  // The surface, on a claim BEING MADE only, as 定档 — absence is a row here too: a claim already on the board, or quoted down a report, is not re-judged.
+  const surface = openingClaimLine(text) !== null ? fileSurfaceRefusal(text, { workspace }) : null;
   if (surface !== null) rows.push(surface);
   return rows;
 }
@@ -2108,10 +2176,10 @@ export function claimKeyedLineRefusals(body) {
 /** The refusal a caller reads, from `claimKeyedLineRefusals`' rows. */
 export function keyedLineRefusalText(rows) {
   return (
-    `post-stamped: REFUSED — ${rows.length} keyed line(s) in this \`Claim:\` cannot be read by the checker that owns them. Nothing was written.\n` +
+    `post-stamped: REFUSED — ${rows.length} keyed line(s) in this \`Claim:\` cannot be read by the checker that owns them, or are refused by it. Nothing was written.\n` +
     rows.map((r, i) => `  ${i + 1}. [${r.key}] ${r.why}\n      line:  ${r.line}\n      write: ${CLAIM_KEY_SPELLINGS[r.key]}`).join('\n') +
     '\n\n  `claimSeatNumber` and `h50ThreadReadMismatch` (`check-half-states.mjs`), `readClause2Line` (`clause2-line.mjs`) and\n' +
-    '  `containerModelRefusal` and `claimTierWriteRefusal` (`dispatch-gates.mjs`), and `fileSurfaceValue` and `surfaceTokens` (`check-handover.mjs`)\n' +
+    '  `containerModelRefusal` and `claimTierWriteRefusal` (`dispatch-gates.mjs`), and `fileSurfaceValue`, `surfaceTokens` and `surfaceWidth` (`check-handover.mjs`)\n' +
     '  are imported HERE, so this IS the row they would file — hours earlier,\n' +
     '  and on your own claim rather than on someone else\'s post. ⛔ No flag turns it off: a line those readers cannot read\n' +
     '  is a half-state, not a formatting preference.'
@@ -2710,7 +2778,7 @@ export function triageContractReviewKnockText(knock) {
   return (
     `post-stamped: REFUSED — a \`Request: contract-review\` knock addressed to triage (\`To: ${knock.to}\`). Nothing was written.\n` +
     '  A lane that cannot take CONTRACT_REVIEW_TIER (the account cannot reach it, a 429 refusal, or the maintainer\n' +
-    '  rationed it) knocks a seated L2 seat\'s mailbox — `To: l2-review#N`, the PR its seat post\'s `Mailbox:` line\n' +
+    '  rationed it) knocks a seated L2 seat\'s mailbox — `To: l2-review@ACCOUNT`, the PR its seat post\'s `Mailbox:` line\n' +
     '  names — and, while no L2 seat is seated, a sibling lane seat that can take the tier; with neither, the PR\n' +
     '  waits on the owed-review list (`scripts/pm/check-owed-reviews.mjs`). ⛔ Never triage. The route is\n' +
     '  `references/contract-review.md` 〈L2 归属与资格〉. ⛔ No flag turns it off.'
@@ -4362,14 +4430,14 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the size refusal: a 422 the platform answered is not a route that never existed': 53,
   'the two positions: a declaration renders as bare digits, and the patrol reads digits': 24,
   'the shared rule: this tool and H56 cannot come to disagree': 6,
-  'the keyed lines: a claim\'s exact-value fields, judged by the readers that own them': 44,
+  'the keyed lines: a claim\'s exact-value fields, judged by the readers that own them': 57,
   'the record line: a `## Contract review` record\'s `Head-sha:` and `Local-runs:` lines, judged when present — an absent line is not re-judged': 18,
   'the vacant body: a VACANT seat post\'s ledger holds pointers, never obligations': 27,
   'the decision facets: a decision analysis carries its marker, and a delta, a record or a quotation is not one': 22,
   'the relay transport: the same act as one op, the comment found on the board, the exit register kept apart': 13,
   "the size route: over the relay's body cap under auto THIS write goes direct with one line naming bytes, cap and identity; at or under it the relay; explicit dispatch refuses naming the bytes; nothing else re-routes": 13,
-  'the signature: every body opens with LANE#N · ACCOUNT · SESSION or is refused, beside the stamp contract; one leading signature changes no reading': 11,
-  'the one judge: every body refusal on ONE path — `main` and `label-write.mjs --comment-file` call `judgeBody`, never a copy': 11,
+  'the signature: every body opens with LANE@ACCOUNT · ACCOUNT · SESSION or is refused, beside the stamp contract; one leading signature changes no reading': 11,
+  'the one judge: every body refusal on ONE path — `main` and `label-write.mjs --comment-file` call `judgeBody`, never a copy': 14,
   'the review route: a `Request: contract-review` knock addressed to triage is refused; to a review or sibling seat, and every other key to triage, it passes': 13,
   'the record tier: a record naming `CONTRACT_REVIEW_TIER` is written only on a transcript `verify-review-tier.mjs` passes; another tier and a non-record comment are untouched': 16,
   'the claim stroke: a comment opening `Claim:` is refused on every route but `direct`, pointing at the `label-write` fold; the same body through that fold passes': 21,
@@ -5534,10 +5602,16 @@ export function selfTest() {
   battery('the keyed lines: a claim\'s exact-value fields, judged by the readers that own them');
   {
     // Every claim BEING WRITTEN carries 定档 (`claimTierWriteRefusal`), so the helper appends a sized line unless the case brings its own.
+    // Every claim BEING WRITTEN names its surface too (`fileSurfaceRefusal`): the helper appends a file-level line unless the case spells the key itself, in any spelling.
     const SIZED = `Container & model: \`S\`, \`mode:subagent\`, \`model: ${TIER_DEFAULT}\`, \`effort: medium\``;
-    const CLAIM = (...lines) => ['Claim: PM loop round 1', 'Session: `session_x`', ...lines, ...(lines.some((l) => l.includes('Container & model')) ? [] : [SIZED])].join('\n');
-    const keys = (body) => claimKeyedLineRefusals(body).map((r) => r.key).join();
-    const MISLAID_SEAT = `Claim: PM loop round 1 — dispatched. Seat: domain:skills#2 — R1.\n${SIZED}`;
+    const SURFACED = 'File surface: `scripts/pm/x.mjs` (stop on breach; explain in the report)';
+    const CARRIED = `${SURFACED}\n${SIZED}`;
+    const CLAIM = (...lines) => ['Claim: PM loop round 1', 'Session: `session_x`', ...lines, ...(lines.some((l) => /files?[ _-]*surfaces?/iu.test(l)) ? [] : [SURFACED]), ...(lines.some((l) => l.includes('Container & model')) ? [] : [SIZED])].join('\n');
+    // The width is read against a FIXED workspace here, never this checkout's: the cases are offline and say their own packages.
+    const WS = ['packages/*', 'packages/plugins/*'];
+    const refusals = (body) => claimKeyedLineRefusals(body, { workspace: WS });
+    const keys = (body) => refusals(body).map((r) => r.key).join();
+    const MISLAID_SEAT = `Claim: PM loop round 1 — dispatched. Seat: domain:skills#2 — R1.\n${CARRIED}`;
     let ownerSource = ''; try { ownerSource = readFileSync(new URL('./check-half-states.mjs', import.meta.url), 'utf8'); } catch { ownerSource = ''; }
     t('⭐ a well-formed claim passes — every key reads', keys(CLAIM('Seat: `domain:skills#2`', 'Thread-read: 5747819898', 'Clause-②: no')) === '');
     t('⭐ the measured `Seat:` shape — declared inside the opening sentence — is REFUSED, on the OWNER\'s verdict and ⛔ no rule spelled here', keys(MISLAID_SEAT) === 'Seat' && claimSeatNumber(MISLAID_SEAT) === null);
@@ -5546,15 +5620,15 @@ export function selfTest() {
     t('⭐ the measured `Thread-read:` shape — a list of ids — is refused, named as a value H50\'s EQUALITY can never match', keys(CLAIM('Thread-read: 5747819898, 5752364802, 5747819899')) === 'Thread-read' && keyedLineRefusalText(claimKeyedLineRefusals(CLAIM('Thread-read: 1, 2'))).includes('EQUALITY'));
     t('`none` reads, and so does a backticked id the field reader unwraps', keys(CLAIM('Thread-read: none')) === '' && keys(CLAIM('Thread-read: `5747819898`')) === '');
     t('an id with the reason glued on, an EMPTY value and the UNFILLED placeholder are all refused', ['Thread-read: 5747819898 — the lane grading', 'Thread-read:', 'Thread-read: id of the newest comment, or none'].every((line) => keys(CLAIM(line)) === 'Thread-read'));
-    t('a `Thread-read:` declared off the line start is refused, though the field reader calls it absent', keys(`Claim: x. Thread-read: 5747819898 was the tail.\n${SIZED}`) === 'Thread-read' && threadReadField('Claim: x. Thread-read: 5747819898 was the tail.').present === false);
-    t('⛔ prose naming the key with no id behind it is not a declaration', keys(`Claim: x. The Thread-read: line goes last.\n${SIZED}`) === '');
+    t('a `Thread-read:` declared off the line start is refused, though the field reader calls it absent', keys(`Claim: x. Thread-read: 5747819898 was the tail.\n${CARRIED}`) === 'Thread-read' && threadReadField('Claim: x. Thread-read: 5747819898 was the tail.').present === false);
+    t('⛔ prose naming the key with no id behind it is not a declaration', keys(`Claim: x. The Thread-read: line goes last.\n${CARRIED}`) === '');
     t('⭐ `Clause-②: yes — reasoning` is ACCEPTED — its reader\'s own control shape, ⛔ not tightened here', keys(CLAIM('Clause-②: yes — the ruling states it outright')) === '');
     t('⭐ …while the quoted-and-continued spelling that reader calls `describing` IS refused', keys(CLAIM('`Clause-②: yes` — the ruling states it outright')) === 'Clause-②');
     t('a value the clause reader cannot grade is refused', keys(CLAIM('Clause-②: YES')) === 'Clause-②' && keys(CLAIM('Clause-②: yes|no')) === 'Clause-②');
     t('⛔ ABSENCE is nobody\'s row here: no `Seat:` line is seat 1 by the owner\'s own default, and no clause line is no declaration to grade', keys(CLAIM('Thread-read: none')) === '' && keys(CLAIM('Seat: `domain:skills#2`')) === '');
     t('⛔ NOT a claim: a report carrying the same mislaid declaration is untouched', keys('os-dev-report\n\nThe claim declared Seat: domain:skills#2 mid-sentence.') === '');
     t('⭐ SCOPED by the fleet\'s marker, ⛔ not by the first line: a `Claim:` further down is judged', keys('Round report\n\nClaim: x. Seat: domain:skills#2 taken.') === 'Seat');
-    t('⭐ QUOTE-BLIND: backticks round a mid-sentence declaration buy no exemption, while a line-initial one inside a FENCE still reads as the declaration the owner reads there — masking either way would store the row', keys(`Claim: x, \`Seat: domain:skills#2\`, R1.\n${SIZED}`) === 'Seat' && keys(CLAIM('```', 'Seat: domain:skills#2', '```')) === '');
+    t('⭐ QUOTE-BLIND: backticks round a mid-sentence declaration buy no exemption, while a line-initial one inside a FENCE still reads as the declaration the owner reads there — masking either way would store the row', keys(`Claim: x, \`Seat: domain:skills#2\`, R1.\n${CARRIED}`) === 'Seat' && keys(CLAIM('```', 'Seat: domain:skills#2', '```')) === '');
     t('FIRST MATCH: a readable declaration followed by a malformed duplicate passes, exactly as the owner reads it', keys(CLAIM('Seat: `domain:skills#2`', 'Thread-read: 5747819898', 'Seat: domain:skills')) === '');
     t('↔ owner coupling: the id pattern and the `none` are `check-half-states.mjs`\'s own spellings, read off its source', ownerSource.includes('/^[1-9]\\d*$/') && ownerSource.includes("'none'") && THREAD_READ_VALUE.source.includes('[1-9]\\d*') && THREAD_READ_VALUE.test('none'));
     t('structural: the CLI runs this on `--comment` only, ⛔ never on a card body, and every reader is imported, ⛔ none restated', /const keyed = options\.mode === 'comment' \? claimKeyedLineRefusals\(rendered\.body\) : \[\];/u.test(stampSource) && new RegExp('function\\s+(claimSeatNumber|threadReadField|readClause2Line|containerModelRefusal)\\b').test(stampSource) === false);
@@ -5575,7 +5649,7 @@ export function selfTest() {
     // FLIPPED, on purpose: this case used to pin that a claim with no `Container & model:` line is untouched. That is still the
     // READ-time rule — `readContainerModelLine` answers `present: false` and files nothing on a claim already on the board, or
     // on one quoted further down a report — but at WRITE time the author is here to add the line, so absence is the refusal.
-    const BARE = ['Claim: PM loop round 1', 'Session: `session_x`', 'Seat: `domain:skills#2`', 'Thread-read: none', 'Clause-②: no'].join('\n');
+    const BARE = ['Claim: PM loop round 1', 'Session: `session_x`', 'Seat: `domain:skills#2`', 'Thread-read: none', 'Clause-②: no', SURFACED].join('\n');
     t('⛔ WRITE TIME: a claim being made with no `Container & model:` line is REFUSED — while the same lines quoted under a report, and the read-time reader, are untouched', keys(BARE) === 'Container & model' && keys(`Round report\n\n${BARE}`) === '' && containerModelRefusal(BARE) === null);
     const SIZING = (size, effort, surface = 'scripts/pm/**') => CLAIM(`File surface: \`${surface}\``, `Container & model: \`${size}\`, \`mode:subagent\`, \`model: ${TIER_DEFAULT}\`${effort}`);
     t('⭐ 定档 reads: S at `medium`, M at `high`, and a reasoned exception inside the effort slot', [SIZING('S', ', `effort: medium`'), SIZING('XS', ', effort: medium'), SIZING('M', ', `effort: high (M card)`'), SIZING('XL', ', `effort: high`'), SIZING('S', ', `effort: high, reason: not mechanical — the judgement is in the design`')].every((b) => keys(b) === ''));
@@ -5588,17 +5662,40 @@ export function selfTest() {
     t('structural: the fourth reader is IMPORTED from the ladder\'s own file, ⛔ never restated here', /import \{[^}]*\bcontainerModelRefusal\b[^}]*\} from '\.\/dispatch-gates\.mjs';/u.test(stampSource) && new RegExp('function\\s+(containerModelRefusal|readContainerModelLine|ceilingTierSpellings|claimTierWriteRefusal|readClaimEffort)\\b').test(stampSource) === false);
     // ── the fifth key: `File surface:`, write time only, judged by `check-handover --inflight`'s own reader ──
     const SURFACE = (line) => CLAIM(line);
-    const TEMPLATE_FORM = 'File surface: `scripts/pm/**` (stop on breach; explain in the report)';
-    const THIS_CARDS_CLAIM = 'File surface: `scripts/pm/check-handover.mjs`, `scripts/pm/post-stamped.mjs`, and their co-located self-test or test files only (stop on breach; explain in the report)';
-    t('⭐ CONTROL — the claim template\'s current form passes, and so does the measured claim line of a file-level dispatch', keys(SURFACE(TEMPLATE_FORM)) === '' && keys(SURFACE(THIS_CARDS_CLAIM)) === '' && fileSurfaceRefusal(SURFACE(TEMPLATE_FORM)) === null);
+    const kindOf = (body) => fileSurfaceRefusal(body, { workspace: WS })?.kind ?? null;
+    const TEMPLATE_FILLED = 'File surface: `scripts/pm/post-stamped.mjs`, `packages/lint/` (reason: the rename moves every rule file) (stop on breach; explain in the report)';
+    const TEMPLATE_BEFORE = 'File surface: `scripts/pm/**` (stop on breach; explain in the report)';
+    const FILE_LEVEL_CLAIM = 'File surface: `scripts/pm/check-handover.mjs`, `scripts/pm/post-stamped.mjs`, and their co-located self-test or test files only (stop on breach; explain in the report)';
+    // The surface line of the claim this row was dispatched under, as it stands on its card: prose in parentheses after each file, key names in code spans.
+    const MEASURED_CLAIM = 'File surface: `.claude/skills/pm-dispatch/SKILL.md` (the claim template\'s `File surface:` line only, net bytes paid by deletion in the same file: the ratchet cap is 33327 = the file today), `.claude/skills/pm-dispatch/references/execution-duties.md` (the 并行纪律 ① line and the 认领 lines on the surface only), `.claude/skills/pm-dispatch/references/area-lease.md` (the widening step only), `scripts/pm/post-stamped.mjs` (`fileSurfaceRefusal` / `claimKeyedLineRefusals` rows and their self-test), `scripts/pm/label-write.mjs` (the self-test claim fixtures gain a surface line, nothing else), `scripts/pm/check-skill-line-ratchet.mjs` (the cap rows of the two files above, only if the ratchet asks for the new byte counts). If the change needs anything else, stop and say so in the report.';
+    t('⭐ CONTROL — the claim template\'s form, filled in, passes: files, and a whole package followed by its reason', keys(SURFACE(TEMPLATE_FILLED)) === '' && kindOf(SURFACE(TEMPLATE_FILLED)) === null);
+    t('⭐ CONTROL — two measured claim lines pass as written, and so does the form the template had before (a `**` over a sub-directory)', [MEASURED_CLAIM, FILE_LEVEL_CLAIM, TEMPLATE_BEFORE].every((line) => keys(SURFACE(line)) === '' && kindOf(SURFACE(line)) === null) && surfaceTokens(fileSurfaceValue(MEASURED_CLAIM)).paths.length === 6);
     t('⭐ the qualified spelling `File surface (PR 1):` passes — the reader learnt it, so this door accepts it the same day', keys(SURFACE('File surface (PR 1): `a/b.ts`')) === '' && keys(SURFACE('**File surface (PR 2):** `a/c.ts`')) === '');
-    t('⛔ a surface line that NAMES NO PATH is refused: prose only, a path outside a code span, the unfilled placeholder, a value its own fence empties', ['File surface: none in the repository this round; the thread writes a design note.', 'File surface: scripts/pm/x.mjs only', 'File surface: `<预期触碰的目录>` (stop on breach; explain in the report)', 'File surface: Not `scripts/pm/x.mjs`.'].every((line) => keys(SURFACE(line)) === 'File surface'));
-    t('⛔ a key spelled so the reader sees NO line is refused, named as unreadable', ['File-surface: `a/b.mjs`', 'File surfaces: `a/b.mjs`', 'file surface: `a/b.mjs`', '- **Files surface:** `a/b.mjs`'].every((line) => keys(SURFACE(line)) === 'File surface' && /reads NO line/u.test(fileSurfaceRefusal(SURFACE(line))?.why ?? '')));
-    t('the refusal prints the spelling that reads and names the reader it borrows', (() => { const text = keyedLineRefusalText(claimKeyedLineRefusals(SURFACE('File surface: the usual files'))); return text.includes(CLAIM_KEY_SPELLINGS['File surface']) && text.includes('fileSurfaceValue') && text.includes('surfaceTokens') && text.includes('line:  File surface: the usual files'); })());
-    t('⛔ WRITE TIME only: the same no-path line in a claim quoted down a report, and a comment with no `Claim:`, are untouched', keys('Round report\n\nClaim: PM loop round 1\nFile surface: none this round') === '' && keys('Claim amendment: narrowed\nFile surface: prose only') === '');
-    t('⛔ ABSENCE is not this row\'s: a claim being made with no surface line at all passes it — stated, not hidden', fileSurfaceRefusal(CLAIM('Seat: `domain:skills#2`')) === null && keys(CLAIM('Seat: `domain:skills#2`')) === '');
-    t('⛔ prose naming the key mid-sentence is no near miss — only a line-start key is', fileSurfaceRefusal(CLAIM('Note: the file surfaces: line is read by hand.')) === null);
-    t('structural: the surface reader is IMPORTED from the in-flight check, ⛔ never restated here', /^import \{ fileSurfaceValue, surfaceTokens \} from '\.\/check-handover\.mjs';$/mu.test(stampSource) && !/function\s+(fileSurfaceValue|surfaceTokens|isPathToken)\b/u.test(stampSource) && /const surface = openingClaimLine\(text\) !== null \? fileSurfaceRefusal\(text\) : null;/u.test(stampSource));
+    t('⛔ a surface line that NAMES NO PATH is refused: prose only, a path outside a code span, the template left unfilled (today\'s and the one before), a value its own fence empties', ['File surface: none in the repository this round; the thread writes a design note.', 'File surface: scripts/pm/x.mjs only', 'File surface: `FILE`, `FILE` (stop on breach; explain in the report)', 'File surface: `<预期触碰的目录>` (stop on breach; explain in the report)', 'File surface: Not `scripts/pm/x.mjs`.'].every((line) => keys(SURFACE(line)) === 'File surface' && kindOf(SURFACE(line)) === 'no-path'));
+    t('⛔ a key spelled so the reader sees NO line is refused, named as unreadable', ['File-surface: `a/b.mjs`', 'File surfaces: `a/b.mjs`', 'file surface: `a/b.mjs`', '- **Files surface:** `a/b.mjs`'].every((line) => keys(SURFACE(line)) === 'File surface' && kindOf(SURFACE(line)) === 'unreadable'));
+    t('the refusal prints the spelling that reads and names the reader it borrows', (() => { const text = keyedLineRefusalText(claimKeyedLineRefusals(SURFACE('File surface: the usual files'))); return text.includes(CLAIM_KEY_SPELLINGS['File surface']) && text.includes('fileSurfaceValue') && text.includes('surfaceTokens') && text.includes('surfaceWidth') && text.includes('line:  File surface: the usual files'); })());
+    t('⛔ WRITE TIME only: a no-path line, a wide entry with no reason and a missing line are each untouched in a claim quoted down a report and in a comment with no `Claim:`', ['File surface: none this round', 'File surface: `scripts/`', 'Seat: `domain:skills#2`'].every((line) => keys(`Round report\n\nClaim: PM loop round 1\n${line}`) === '' && keys(`Claim amendment: narrowed\n${line}`) === '' && keys(`os-dev-report\n\n${line}`) === ''));
+    // FLIPPED, on purpose (the seat's ruling on this row): this case used to pin that a claim being made with NO surface line passes. The
+    // template mandates the line and `--inflight` reads its absence as a surface naming no path on every later dispatch, so at WRITE time,
+    // where the author can still add it, absence is the refusal — as it is for the 定档 line above.
+    const NO_SURFACE = ['Claim: PM loop round 1', 'Session: `session_x`', 'Seat: `domain:skills#2`', SIZED].join('\n');
+    t('⛔ ABSENCE is this row\'s too: a claim being made with no surface line at all is REFUSED, named as absent and ⛔ not as an unreadable key', keys(NO_SURFACE) === 'File surface' && kindOf(NO_SURFACE) === 'absent' && fileSurfaceValue(NO_SURFACE) === null);
+    t('⭐ CONTROL — the same claim with its surface line passes, and one line is all it takes', keys(`${NO_SURFACE}\n${SURFACED}`) === '' && keys(`${NO_SURFACE}\nFile surface: \`a/b.ts\``) === '');
+    t('⛔ prose naming the key mid-sentence is no near miss and no surface line — the claim is refused as absent, only a line-start key is a spelling', kindOf(CLAIM('Note: the file surfaces: line is read by hand.')) === 'absent');
+    // ── the width: an entry the classifier reads `wide` says why, directly after its code span ──
+    const WIDE_ENTRIES = ['scripts/', 'docs/**', '.claude/**', 'packages/lint', 'packages/lint/', 'packages/lint/**', 'packages/plugins/', 'packages/plugins/plugin-auth/**', 'packages/*'];
+    t('⛔ WIDE with no reason is refused: a top-level directory, a whole package, a directory holding packages, a package-wide `**` — alone or beside files', WIDE_ENTRIES.every((e) => keys(SURFACE(`File surface: \`${e}\` (stop on breach; explain in the report)`)) === 'File surface' && kindOf(SURFACE(`File surface: \`scripts/pm/x.mjs\`, \`${e}\`, \`a/b.ts\``)) === 'wide'));
+    t('⭐ CONTROL — every one of those entries passes once `(reason: …)` follows its code span, with files beside it', WIDE_ENTRIES.every((e) => keys(SURFACE(`File surface: \`scripts/pm/x.mjs\`, \`${e}\` (reason: every file under it is renamed), \`a/b.ts\` (stop on breach; explain in the report)`)) === ''));
+    t('⭐ a sub-directory, a `**` over one and a glob over one directory\'s files are NOT refused — `dir` is the classifier\'s word, and only `wide` is this row\'s', ['scripts/pm/', 'scripts/pm/**', 'docs/adr/**', 'packages/lint/src', 'packages/lint/src/**', 'scripts/pm/*.mjs'].every((e) => keys(SURFACE(`File surface: \`${e}\``)) === ''));
+    t('the reason reads in the spellings a claim is written in: a full-width bracket and colon, no space before it, `Reason:`, a list item, a brace group', ['File surface: `packages/lint/`（reason：every rule moves）', 'File surface: `packages/lint/`(reason:every rule moves)', 'File surface: `packages/lint/` (Reason: every rule moves)', 'File surface:\n- `packages/lint/` (reason: every rule moves)\n- `scripts/pm/x.mjs`', 'File surface: `packages/{lint,spec}/**` (reason: one rename across both)'].every((line) => keys(SURFACE(line)) === ''));
+    t('⛔ what is NOT a reason: the template\'s own closing parenthesis, an empty `(reason:)`, prose with no parenthesis, a reason on the next line, a reason before the entry, the reason of ANOTHER entry', ['File surface: `packages/lint/` (stop on breach; explain in the report)', 'File surface: `packages/lint/` (reason: )', 'File surface: `packages/lint/` (reason:)', 'File surface: `packages/lint/` reason: every rule moves', 'File surface: `packages/lint/`\n(reason: every rule moves)', 'File surface: (reason: every rule moves) `packages/lint/`', 'File surface: `packages/lint/`, `scripts/pm/x.mjs` (reason: the test harness)', 'File surface: `packages/{lint,spec}/**`, `packages/lint/**` (reason: only this one)'].every((line) => kindOf(SURFACE(line)) === 'wide'));
+    t('an entry written twice needs its reason once, and a FENCED wide entry is not an entry', keys(SURFACE('File surface: `packages/lint/` (reason: every rule moves). No changes outside `packages/lint/`.')) === '' && keys(SURFACE('File surface: `scripts/pm/x.mjs`. Not `docs/`, not `packages/lint/**`.')) === '');
+    t('⭐ a path in a code span INSIDE a reason is an entry to the reader, so a wide one there is refused and the same words without the span pass — the reader is not second-guessed', kindOf(SURFACE('File surface: `scripts/pm/x.mjs` (reason: the only caller under `scripts/`)')) === 'wide' && keys(SURFACE('File surface: `scripts/pm/x.mjs` (reason: the only caller under scripts/)')) === '' && keys(SURFACE('File surface: `packages/lint/` (reason: every file under `packages/lint/src/rules/` moves)')) === '');
+    t('the wide refusal NAMES each entry with the classifier\'s own reading, and prints the spelling that reads', (() => { const rows = refusals(SURFACE('File surface: `scripts/`, `packages/lint/**`, `a/b.ts`, `docs/` (reason: the whole tree is re-homed)')); const text = keyedLineRefusalText(rows); return rows.length === 1 && rows[0].kind === 'wide' && rows[0].why.includes('`scripts/`') && rows[0].why.includes(surfaceWidth('scripts/', { workspace: WS }).why) && rows[0].why.includes('`packages/lint/**`') && rows[0].why.includes(surfaceWidth('packages/lint/**', { workspace: WS }).why) && !rows[0].why.includes('`docs/`') && !rows[0].why.includes('`a/b.ts`') && text.includes(CLAIM_KEY_SPELLINGS['File surface']) && CLAIM_KEY_SPELLINGS['File surface'].includes('(reason: '); })());
+    t('the packages are the workspace\'s: with no globs a package reads `dir` and passes, a top-level directory is refused all the same', fileSurfaceRefusal(SURFACE('File surface: `packages/lint/`')) === null && fileSurfaceRefusal(SURFACE('File surface: `packages/lint/`'), { workspace: [] }) === null && fileSurfaceRefusal(SURFACE('File surface: `scripts/`'), { workspace: [] })?.kind === 'wide');
+    t('⭐ left to itself the door reads THIS checkout\'s `pnpm-workspace.yaml`, through the in-flight check\'s own parser: a real package of this repository is wide with no reason and passes with one', claimKeyedLineRefusals(SURFACE('File surface: `packages/spec/`')).some((r) => r.key === 'File surface' && r.kind === 'wide') && claimKeyedLineRefusals(SURFACE('File surface: `packages/spec/` (reason: the whole contract package is regenerated)')).length === 0 && /workspacePackageGlobs\(readFileSync\(new URL\('\.\.\/\.\.\/pnpm-workspace\.yaml', import\.meta\.url\), 'utf8'\)\)/u.test(stampSource));
+    t('one row per key: a claim whose surface is wide AND whose other keys read is refused once, on the surface', refusals(SURFACE('File surface: `scripts/`')).map((r) => `${r.key}/${r.kind}`).join() === 'File surface/wide');
+    t('structural: the surface reader and the width classifier are IMPORTED from the in-flight check, ⛔ never restated here, and absence and width are judged on a claim BEING MADE only', /^import \{ fileSurfaceValue, surfaceTokens, surfaceWidth, workspacePackageGlobs \} from '\.\/check-handover\.mjs';$/mu.test(stampSource) && !/function\s+(fileSurfaceValue|surfaceTokens|isPathToken|surfaceWidth|workspacePackageGlobs|directoryWidth)\b/u.test(stampSource) && /const surface = openingClaimLine\(text\) !== null \? fileSurfaceRefusal\(text, \{ workspace \}\) : null;/u.test(stampSource));
   }
 
   // ── the record line ──────────────────────────────────────────────────────
@@ -5880,11 +5977,11 @@ export function selfTest() {
   }
 
   // ── the signature (#27113) ─────────────────────────────────────────────────
-  battery('the signature: every body opens with LANE#N · ACCOUNT · SESSION or is refused, beside the stamp contract; one leading signature changes no reading');
+  battery('the signature: every body opens with LANE@ACCOUNT · ACCOUNT · SESSION or is refused, beside the stamp contract; one leading signature changes no reading');
   {
     const SIG = 'domain:skills#2 · os-justin · session_01QSeKYmhU5KEj1nukYhp1Tg';
     t('a signed body has no refusal row; an unsigned one has one naming the line it read', signatureRefusal(`${SIG}\nbody`) === null && signatureRefusal('Hello\nbody')?.line === 'Hello');
-    t('the refusal text prints the shape to write and says nothing was written', signatureRefusalText(signatureRefusal('Hello'), { tool: 'post-stamped' }).includes('LANE#N · ACCOUNT · SESSION') && signatureRefusalText(signatureRefusal('Hello'), { tool: 'post-stamped' }).includes('Nothing was written'));
+    t('the refusal text prints the shape to write and says nothing was written', signatureRefusalText(signatureRefusal('Hello'), { tool: 'post-stamped' }).includes('LANE@ACCOUNT · ACCOUNT · SESSION') && signatureRefusalText(signatureRefusal('Hello'), { tool: 'post-stamped' }).includes('Nothing was written'));
     t('⛔ the positional stamp rule still reads the ACT\'s line: a bare stamp on the claim line under a signature is refused', kinds(`${SIG}\nClaim: seat 2026-09-10T06:37Z`, NOW_MS).join() === 'positional');
     t('…and `{{NOW}}` there is accepted, the signature sent as written above it', renderBody(`${SIG}\nClaim: seat {{NOW}}`, NOW_MS).ok && renderBody(`${SIG}\nClaim: seat {{NOW}}`, NOW_MS).body.split('\n')[0] === SIG);
     const PLAIN = ['Decision record: who lands the gate', '', '- **A**: the seat lands it', '- **B**: the maintainer lands it', '', 'This seat recommends **A**.'].join('\n');
@@ -5918,15 +6015,23 @@ export function selfTest() {
   battery('the one judge: every body refusal on ONE path — `main` and `label-write.mjs --comment-file` call `judgeBody`, never a copy');
   {
     const SIG = 'domain:skills#2 · os-justin · session_01QSeKYmhU5KEj1nukYhp1Tg';
-    const ok = judgeBody(`${SIG}\nClaim: PM loop round 1 · {{NOW}}\nSeat: \`domain:skills#2\`\nContainer & model: \`S\`, \`mode:subagent\`, \`model: ${TIER_DEFAULT}\`, \`effort: medium\``, { mode: 'comment' }, NOW_MS);
+    const ok = judgeBody(`${SIG}\nClaim: PM loop round 1 · {{NOW}}\nSeat: \`domain:skills#2\`\nFile surface: \`scripts/pm/x.mjs\`\nContainer & model: \`S\`, \`mode:subagent\`, \`model: ${TIER_DEFAULT}\`, \`effort: medium\``, { mode: 'comment' }, NOW_MS);
     t('⭐ a signed, stamped claim passes and comes back RENDERED — the clock this act read is in it', ok.ok && ok.rendered.substituted === 1 && ok.rendered.body.includes(ok.rendered.stamp) && !ok.rendered.body.includes(STAMP_TOKEN));
-    // The second seat mark (ruling record 7249169754): readers take `LANE@ACCOUNT` beside `LANE#N`; the writers' printed shape is still `#N`.
+    // The seat mark (ruling record 7249169754): the writers print `LANE@ACCOUNT` as the shape to write; readers take an old `LANE#N` beside it for good.
     const ACC = 'repo:objectstack@os-justin · os-justin · session_01QSeKYmhU5KEj1nukYhp1Tg';
-    const claimOf = (sig, seat) => `${sig}\nClaim: PM loop round 1 · {{NOW}}\nSeat: \`${seat}\`\nContainer & model: \`S\`, \`mode:subagent\`, \`model: ${TIER_DEFAULT}\`, \`effort: medium\``;
+    const claimOf = (sig, seat) => `${sig}\nClaim: PM loop round 1 · {{NOW}}\nSeat: \`${seat}\`\nFile surface: \`scripts/pm/x.mjs\`\nContainer & model: \`S\`, \`mode:subagent\`, \`model: ${TIER_DEFAULT}\`, \`effort: medium\``;
     t('⭐ both seat marks pass the one judge: a claim signed `LANE@ACCOUNT` whose `Seat:` line names that seat is accepted exactly as the `LANE#N` one is — signature and keyed line both read', [judgeBody(claimOf(ACC, 'repo:objectstack@os-justin'), { mode: 'comment' }, NOW_MS).ok, judgeBody(claimOf(ACC, 'repo:objectstack@os-justin'), { mode: 'body' }, NOW_MS).ok, claimKeyedLineRefusals(claimOf(ACC, 'repo:objectstack@os-justin')).length, claimSeatNumber(claimOf(ACC, 'repo:objectstack@os-justin')), claimSeatNumber(claimOf(SIG, 'domain:skills#2'))].join() === [true, true, 0, '@os-justin', 2].join());
     const other = judgeBody(claimOf('repo:objectstack@os-justin · os-elon · session_01QSeKYmhU5KEj1nukYhp1Tg', 'repo:objectstack@os-justin'), { mode: 'comment' }, NOW_MS);
     t('⛔ account X signing account Y\'s seat is REFUSED before the write, as a near miss — it is never posted as Y\'s seat', !other.ok && other.text.includes('reads like a signature and is not one') && other.text.includes('only that same account signs'));
     t('⛔ a `Seat:` line naming an account seat off the line start is still refused by its owner — present, unreadable, ⛔ never seat 1', claimKeyedLineRefusals(`${ACC}\nClaim: PM loop round 1 — dispatched. Seat: repo:objectstack@os-justin — R1.`).some((r) => r.key === 'Seat') && !claimKeyedLineRefusals(claimOf(ACC, 'repo:objectstack@os-justin')).some((r) => r.key === 'Seat'));
+    t('⛔ N1 — a claim\'s `Seat:` line is held to its signer: signed by one account\'s seat and declaring ANOTHER account\'s is refused on the `Seat` key before the write, under an account signature and under a numbered one', [claimOf(ACC, 'repo:objectstack@os-elon'), claimOf('repo:objectstack#5 · os-justin · session_01QSeKYmhU5KEj1nukYhp1Tg', 'repo:objectstack@os-elon')].map((body) => [judgeBody(body, { mode: 'comment' }, NOW_MS).ok, claimKeyedLineRefusals(body).map((r) => r.key).join()]).join(';') === 'false,Seat;false,Seat');
+    t('N1 CONTROL — its OWN account on the line reads, in any case and under the old numbered signature too; a numbered `Seat:` line is held to nothing new', [claimOf(ACC, 'repo:objectstack@OS-Justin'), claimOf('repo:objectstack#5 · os-justin · session_01QSeKYmhU5KEj1nukYhp1Tg', 'repo:objectstack@os-justin'), claimOf(SIG, 'domain:skills#3'), claimOf(ACC, 'repo:objectstack#5')].map((body) => claimKeyedLineRefusals(body).length).join() === '0,0,0,0');
+    // Before its rename lands a seat writes its OLD name on the signature AND on the `Seat:` line (seat-post-protocol.md):
+    // that claim is one seat to every reader. The mixed claim — old signature, new `Seat:` name — is still accepted (no
+    // new refusal), and is one seat only once the seat's row is in the retired-number table; the hint names both forms.
+    const OLD5 = 'repo:objectstack#5 · os-justin · session_01QSeKYmhU5KEj1nukYhp1Tg';
+    const seatsOf = (body) => [claimSeatNumber(body), readSignatureLine(body)?.seat].map((mark) => seatMarkOf('repo:objectstack', mark, 'os-justin'));
+    t('S1 — an unrenamed seat\'s claim keeps the old name on the signature and on the `Seat:` line and reads as ONE seat; the mixed claim is accepted as before and is one seat only through the seat\'s table row; the `Seat` hint names both forms', [judgeBody(claimOf(OLD5, 'repo:objectstack#5'), { mode: 'comment' }, NOW_MS).ok, seatsOf(claimOf(OLD5, 'repo:objectstack#5')).join(), claimKeyedLineRefusals(claimOf(OLD5, 'repo:objectstack@os-justin')).length, seatsOf(claimOf(OLD5, 'repo:objectstack@os-justin')).join(), withSeatNumbers([{ lane: 'repo:objectstack', number: 5, account: 'os-justin' }], () => seatsOf(claimOf(OLD5, 'repo:objectstack@os-justin')).join()), CLAIM_KEY_SPELLINGS.Seat.includes('LANE@ACCOUNT') && CLAIM_KEY_SPELLINGS.Seat.includes('LANE#N')].join(';') === 'true;5,5;0;@os-justin,5;@os-justin,@os-justin;true');
     const unsigned = judgeBody('Claim: PM loop round 1 · {{NOW}}', { mode: 'comment' }, NOW_MS, 'label-write');
     t('⭐ an unsigned comment is refused, and the refusal names the SENDER it was handed', !unsigned.ok && unsigned.text.startsWith('label-write: REFUSED') && unsigned.text.includes('opens with no signature line'));
     const typed = judgeBody(`${SIG}\nClaim: PM loop round 1 · 2026-09-10T06:37Z`, { mode: 'comment' }, NOW_MS);
@@ -5948,7 +6053,7 @@ export function selfTest() {
   battery('the claim stroke: a comment opening `Claim:` is refused on every route but `direct`, pointing at the `label-write` fold; the same body through that fold passes');
   {
     const SIG = 'domain:skills#2 · os-justin · session_01QSeKYmhU5KEj1nukYhp1Tg';
-    const CLAIM = `${SIG}\nClaim: PM loop round 1 · {{NOW}}\nSession: \`session_x\`\nBranch: \`claude/issue-7-fold\`\nSeat: \`domain:skills#2\`\nContainer & model: \`S\`, \`mode:subagent\`, \`model: ${TIER_DEFAULT}\`, \`effort: medium\`\n`;
+    const CLAIM = `${SIG}\nClaim: PM loop round 1 · {{NOW}}\nSession: \`session_x\`\nBranch: \`claude/issue-7-fold\`\nSeat: \`domain:skills#2\`\nFile surface: \`scripts/pm/x.mjs\`\nContainer & model: \`S\`, \`mode:subagent\`, \`model: ${TIER_DEFAULT}\`, \`effort: medium\`\n`;
     const RELAY = { transport: 'dispatch', error: null };
     const DIRECT = { transport: 'direct', error: null };
     const UNDECIDED = { transport: null, error: 'no session' };
@@ -6014,12 +6119,12 @@ export function selfTest() {
     const judged = (to, key) => judgeBody(KNOCK(to, key), { mode: 'comment' }, NOW_MS);
     const refused = judged('triage#1');
     t('⭐ a contract-review knock addressed to `triage#1` is refused, and the refusal names the seat it was addressed to', !refused.ok && refused.text.startsWith('post-stamped: REFUSED') && refused.text.includes('`To: triage#1`'));
-    t('⭐ …and the refusal names the L2 seat\'s mailbox, the sibling fallback, the owed-review list and the rule\'s home', refused.text.includes('`To: l2-review#N`') && refused.text.includes('`Mailbox:`') && refused.text.includes('sibling lane seat') && refused.text.includes('check-owed-reviews.mjs') && refused.text.includes('references/contract-review.md') && refused.text.includes('Nothing was written'));
+    t('⭐ …and the refusal names the L2 seat\'s mailbox, the sibling fallback, the owed-review list and the rule\'s home', refused.text.includes('`To: l2-review@ACCOUNT`') && refused.text.includes('`Mailbox:`') && refused.text.includes('sibling lane seat') && refused.text.includes('check-owed-reviews.mjs') && refused.text.includes('references/contract-review.md') && refused.text.includes('Nothing was written'));
     t('⭐ a MALFORMED knock to triage is refused too — no reason, a bare PR number, a second line: the reader\'s unreadable reading still names the key and the seat', [`Request: contract-review · PR #26766 · head ${HEAD}`, 'Request: contract-review · 26766 · rationed', `Request: contract-review · PR #26766 · head ${HEAD} · rationed\nbecause fable is short today`].every((key) => { const r = judged('triage#1', key); return !r.ok && r.text.includes('`To: triage#1`'); }) && judged('review#1', `Request: contract-review · PR #26766 · head ${HEAD}`).ok);
     t('a bare `To: triage` reads as `triage#1` (the doorbell reader\'s seat spelling) and is refused the same way', !judged('triage').ok && !judged('Triage#2').ok);
     t('⭐ both seat marks: the same knock addressed to a triage seat named by its account (`triage@ACCOUNT`) is refused exactly as `triage#1` is, whatever the case of the account, and the refusal names the seat as addressed', (() => { const r = judged('triage@os-help'); return !r.ok && r.text.startsWith('post-stamped: REFUSED') && r.text.includes('`To: triage@os-help`') && !judged('Triage@OS-Help').ok && !judged('triage#1').ok; })());
     t('⭐ …a MALFORMED knock to it is refused too, and every other key to it passes, as for the numbered seat', !judged('triage@os-help', `Request: contract-review · PR #26766 · head ${HEAD}`).ok && judged('triage@os-help', 'Request: urgent-triage · #26766 · main red on Test Core').ok && judged('triage@os-help', 'Request: triage · #26766 · which lane takes it').ok);
-    t('⛔ control — the lane word is what is judged, not the mark: an L2 or a sibling lane seat named by its account passes as its numbered seat does, and a lane that only starts with the word is not triage', judged('l2-review@os-bill').ok && judged('review@os-bill').ok && judged('domain:server@os-bill').ok && judged('repo:objectstack@os-help').ok && ['triage#1', 'triage@os-help'].every((to) => triageContractReviewKnock(KNOCK(to))?.to === to) && [KNOCK('l2-review@os-help'), KNOCK('repo:triage@os-help'), KNOCK('repo:triage#1')].every((b) => triageContractReviewKnock(b) === null));
+    t('⛔ control — the lane word is what is judged, not the mark: an L2 or a sibling lane seat named by its account passes as its numbered seat does, and a lane that only ends with the word (`repo:triage`) is not the triage lane', judged('l2-review@os-bill').ok && judged('review@os-bill').ok && judged('domain:server@os-bill').ok && judged('repo:objectstack@os-help').ok && ['triage#1', 'triage@os-help'].every((to) => triageContractReviewKnock(KNOCK(to))?.to === to) && [KNOCK('l2-review@os-help'), KNOCK('repo:triage@os-help'), KNOCK('repo:triage#1')].every((b) => triageContractReviewKnock(b) === null));
     t('⭐ the same knock addressed to an L2 seat passes — under its lane word `l2-review` and under the old spelling `review`', judged('l2-review#1').ok && judged('l2-review#2').ok && judged('review#1').ok && judged('review#2').ok);
     t('…and to a sibling lane seat, the fallback while no L2 seat is seated', judged('domain:server#2').ok);
     t('⛔ every other key to triage is untouched: `Request: urgent-triage` and `Request: triage` pass', judged('triage#1', 'Request: urgent-triage · #26766 · main red on Test Core').ok && judged('triage#1', 'Request: triage · #26766 · which lane takes it').ok);

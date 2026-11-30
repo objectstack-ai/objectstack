@@ -37,7 +37,7 @@
  *  - It opens itself while the open page is one of its entries (a bookmark to
  *    the hook list), without writing the cookie.
  *  - A search ignores it: the matches of both tiers are listed flat.
- *  - `~org` and `~all` draw no fold: their entries are listed flat.
+ *  - `~all` draws no fold: its entries are listed flat.
  *
  * The fold's last row, below its groups and under no group's label, is
  * 全部类型 All types (ADR-0084, amended 2026-11-25; objectstack#37360): it
@@ -65,11 +65,11 @@ import {
   Bot,
   Boxes,
   Brain,
-  Building2,
   CalendarClock,
   ChevronRight,
   File,
   FileText,
+  FormInput,
   Gauge,
   Globe,
   Inbox,
@@ -170,6 +170,7 @@ export const STUDIO_MENU_TYPE_ICONS: Readonly<Record<string, LucideIcon>> = {
   page: File,
   dashboard: Gauge,
   report: BarChart3,
+  form: FormInput,
   flow: Workflow,
   permission: Shield,
   agent: Bot,
@@ -201,7 +202,6 @@ export const STUDIO_MENU_TYPE_ICONS: Readonly<Record<string, LucideIcon>> = {
 
 /** The icon of each entry that is not a type: the page it opens. */
 const STUDIO_MENU_KIND_ICONS: Readonly<Record<Exclude<StudioMenuEntry['kind'], 'type'>, LucideIcon>> = {
-  orgFlows: Building2,
   owd: ShieldCheck,
   diagnostics: Activity,
   allTypes: AppWindow,
@@ -304,7 +304,7 @@ export function StudioMenuDataProvider({
 }
 
 export interface StudioMenuProps {
-  /** The `/studio/:segment` route segment: a package id, `~org` or `~all`. */
+  /** The `/studio/:segment` route segment: a package id or `~all`. */
   segment: string;
   locale: string;
   /**
@@ -374,7 +374,7 @@ function StudioMenuBody({
   const overview = studioMenuOverviewEntry(scope, pendingDrafts?.count ?? null);
   const overviewLabel = t(STUDIO_MENU_OVERVIEW_LABEL_KEY, locale);
   const overviewMatches = !!overview && studioMenuOverviewMatches(overviewLabel, query);
-  // The fold is a package's: a search, `~org` and `~all` list their entries flat.
+  // The fold is a package's: a search and `~all` list their entries flat.
   const folded = scope.kind === 'package' && !searching;
   const tiers = studioMenuTiers(menu);
 
