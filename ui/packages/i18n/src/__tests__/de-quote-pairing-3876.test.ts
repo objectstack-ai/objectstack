@@ -508,7 +508,8 @@ describe('objectui#3876 — de pack closes „ with “ and not with a straight 
     // 133 once the list page's half of the same card added
     // `console.objectView.sharedMappingNameTaken` and `.sharedMappingDraftPending`,
     // one „{{name}}“ each — two spans.
-    expect(okSpans, 'correctly paired spans').toBe(133);
+    // 134 once objectstack-ai/objectstack#37087 added `publicFormsSetup.refusalAddressTaken` and its „{{holder}}“ — one span.
+    expect(okSpans, 'correctly paired spans').toBe(134);
   });
 
   it('keeps the count identity that replaces the card’s count(„) === count(“)', () => {
@@ -660,7 +661,8 @@ describe('objectui#3876 — de pack closes „ with “ and not with a straight 
     // pairs to `grid.import.sharedSaveHint` and `grid.import.sharedSaved`.
     // 133 / 133 / 0 after the same card added `console.objectView.sharedMappingNameTaken`
     // and `.sharedMappingDraftPending`, one matched pair each.
-    expect({ open, close, rdq }).toEqual({ open: 133, close: 133, rdq: 0 });
+    // 134 / 134 / 0 after objectstack-ai/objectstack#37087 added `publicFormsSetup.refusalAddressTaken`, one matched pair.
+    expect({ open, close, rdq }).toEqual({ open: 134, close: 134, rdq: 0 });
     // The durable shape: every „ closed by a “, every surplus “ an English
     // opener answered by a ”. Survived translating the two English values.
     expect(close).toBe(open + rdq);

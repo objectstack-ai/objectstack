@@ -151,6 +151,7 @@
     "ui/RecordHistoryProps",
     "ui/RecordLineItemsProps",
     "ui/RecordPathProps",
+    "ui/RecordQuickActionsLocation",
     "ui/RecordQuickActionsProps",
     "ui/RecordReferenceRailProps",
     "ui/RecordRelatedListProps",

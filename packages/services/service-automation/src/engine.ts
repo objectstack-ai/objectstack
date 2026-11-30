@@ -215,6 +215,7 @@ import {
     withdrawFlow,
     hydrateFlowActivations,
     toggleFlow,
+    type FlowRuntimeStateRow,
 } from './flow-definitions.js';
 // [#25222] The subflow guards' bodies: finding and describing disabled or
 // packaged subflows and their callers, and refusing what would reach a disabled
@@ -5978,19 +5979,13 @@ export class AutomationEngine implements IAutomationService {
      * is `GET /automation/_status`, which passes these rows through verbatim and
      * has no access to {@link getTriggerBindingAudit}. Same sentence, same
      * eligibility, one computation — see {@link describeUnboundReason}.
+     *
+     * [ADR-0150 D4] One row per slot, under the flow's own name, carrying the
+     * slot's `packageId` (absent for a slot no package holds): a name two
+     * packages hold reads as two rows of that name, told apart by it, so the
+     * toggle door reads back the slot it switched.
      */
-    getFlowRuntimeStates(): Array<{
-        name: string;
-        enabled: boolean;
-        bound: boolean;
-        status?: string;
-        triggerType?: string;
-        object?: string;
-        reason?: string;
-        unboundCause?: FlowUnboundCause;
-        armedFrom?: FlowContender;
-        shadowed?: FlowContender[];
-    }> {
+    getFlowRuntimeStates(): FlowRuntimeStateRow[] {
         // The body lives in ./flow-definitions.ts (#25222).
         const host: ThisParameterType<typeof getFlowRuntimeStates> = {
             flows: this.flows,
@@ -6000,6 +5995,7 @@ export class AutomationEngine implements IAutomationService {
             isFlowEnabled: (...a) => this.isFlowEnabled(...a),
             boundFlowTriggers: this.boundFlowTriggers,
             flowSlotName: (...a) => this.flowSlotName(...a),
+            flowSlotPackage: (...a) => this.flowSlotPackage(...a),
         };
         return getFlowRuntimeStates.call(host);
     }

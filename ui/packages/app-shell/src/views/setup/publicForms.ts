@@ -65,12 +65,22 @@
  * where it would save: that draft is its saver's and is never published on
  * their behalf.
  *
+ * ## An address another form holds
+ *
+ * The server refuses a switch-on that would leave two forms open on one
+ * address (`409 FORM_ADDRESS_TAKEN`, ADR-0159 ruled question 3). Its envelope
+ * names the other form in its message prose alone, so the page reads the
+ * environment's forms again and finds the holder by the server's own rule
+ * ({@link publicAddressHolderOf}): it then names both forms, the one being
+ * switched on and the one that holds the address (objectstack#37087).
+ *
  * Not listed here: when a form last took a submission. A submission is an
  * ordinary record of the form's object and records no form, so there is
  * nothing to read.
  */
 
-import { anonymousFormIntakeSlug, formExplicitlyWithdraws } from '@objectstack/spec/ui';
+import { anonymousFormIntakeSlug, formExplicitlyWithdraws, publicFormSlug } from '@objectstack/spec/ui';
+import { errorCodeIs } from '@object-ui/types';
 import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
 import {
   resolveDashboardEditTarget,
@@ -171,6 +181,82 @@ export function publicFormRowsOf(answer: unknown): PublicFormRow[] {
     if (row) rows.push(row);
   }
   return rows.sort((a, b) => a.title.localeCompare(b.title) || a.name.localeCompare(b.name));
+}
+
+/** The server's code for a form left open on an address another form holds (`409`). */
+export const FORM_ADDRESS_TAKEN = 'FORM_ADDRESS_TAKEN';
+
+/** Whether `err` is the server's refusal of an address another form holds. */
+export function isAddressTakenRefusal(err: unknown): boolean {
+  const e = err as { status?: unknown; statusCode?: unknown } | null | undefined;
+  return (e?.status === 409 || e?.statusCode === 409) && errorCodeIs(err, FORM_ADDRESS_TAKEN);
+}
+
+/** The form that holds an address another form asked for. */
+export interface PublicAddressHolder {
+  /** The `form` item's name. */
+  name: string;
+  /** What the page shows as its name ({@link shownName}). */
+  title: string;
+  /** The package that serves it, or `null` when it names none. */
+  packageId: string | null;
+}
+
+/**
+ * The slug a form's public link names, switched on or off: the address the
+ * server's write rule reads the form to hold (`formHeldSlug`,
+ * `@objectstack/metadata-protocol`).
+ */
+function heldSlug(form: FormDoc): string | undefined {
+  const link = isDoc(form.sharing) ? form.sharing.publicLink : undefined;
+  return typeof link === 'string' && link !== '' ? publicFormSlug(link) : undefined;
+}
+
+const packageOf = (item: FormDoc): string | null =>
+  typeof item._packageId === 'string' && item._packageId ? item._packageId : null;
+
+const overriddenPackageOf = (item: FormDoc): string | null =>
+  isDoc(item.overrides) && typeof item.overrides.package === 'string' && item.overrides.package
+    ? item.overrides.package
+    : null;
+
+/**
+ * The OTHER form that holds `row`'s address in a `GET /meta/form` answer
+ * (`{ items }`, or a bare array), or `null` when the answer holds none.
+ *
+ * Judged as the server judges the write it refuses (module header): a form
+ * holds an address while its public link names it, switched on or off, so a
+ * switched-off holder and a form that was never anonymous both count. `row`
+ * itself is not "another form": the item of its name in its own package, the
+ * app's document that item overrides and an override of it, and, for a row
+ * bound to no package, every item of its name.
+ */
+export function publicAddressHolderOf(
+  answer: unknown,
+  row: Pick<PublicFormRow, 'name' | 'slug' | 'packageId'>,
+): PublicAddressHolder | null {
+  const items: FormDoc[] = (
+    Array.isArray(answer) ? answer : isDoc(answer) && Array.isArray(answer.items) ? answer.items : []
+  ).filter((item: unknown): item is FormDoc => isDoc(item) && typeof item.name === 'string' && !!item.name);
+  // The packages `row` stands in: its own, and the app's it overrides.
+  const own = new Set<string>();
+  if (row.packageId) {
+    own.add(row.packageId);
+    for (const item of items) {
+      if (item.name !== row.name || packageOf(item) !== row.packageId) continue;
+      const base = overriddenPackageOf(item);
+      if (base) own.add(base);
+    }
+  }
+  const isRow = (item: FormDoc): boolean => {
+    if (item.name !== row.name) return false;
+    if (!row.packageId) return true;
+    const pkg = packageOf(item);
+    const base = overriddenPackageOf(item);
+    return (pkg !== null && own.has(pkg)) || (base !== null && own.has(base));
+  };
+  const holder = items.find((item) => heldSlug(item) === row.slug && !isRow(item));
+  return holder ? { name: holder.name, title: shownName(holder), packageId: packageOf(holder) } : null;
 }
 
 /** The metadata client calls {@link switchPublicForm} makes. */

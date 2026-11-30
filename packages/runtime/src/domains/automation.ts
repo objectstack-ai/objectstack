@@ -3890,10 +3890,16 @@ async function respondToRecordUpdateStarts(
  *                                  disables it → 409 `RESOURCE_CONFLICT` naming the
  *                                  status; nothing changes. 200 answers
  *                                  `{ name, enabled }` with `enabled` read back from
- *                                  `getFlowRuntimeStates` while the name has one
- *                                  row there (echoed by a service that does not
- *                                  implement that read, and for a name two packages
- *                                  hold, which reads one row per holder)
+ *                                  the switched flow's `getFlowRuntimeStates` row:
+ *                                  where the door serves one package's slot (a
+ *                                  name two packages hold, ADR-0150 D4), the row
+ *                                  of `(packageId, name)`; elsewhere the name's
+ *                                  one row. Echoed only by a service that does not
+ *                                  implement that read, or by a reading that holds
+ *                                  no row of the switched flow, or (on a door
+ *                                  serving no slot) two or more rows of the name,
+ *                                  which the composed runtime never reaches: the
+ *                                  bare `toggleFlow` refuses a shared name
  *                                  ⚑ authoring write — `manage_metadata` (commit 266436a7f):
  *                                    enablement is environment-wide, so an
  *                                    unentitled toggle reached every organization
@@ -4178,6 +4184,9 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
     // is served from that holder's slot, as its address is (seat ruling
     // 6884403301). `item` is the address's item, else the bare door's own.
     let connectorPackage: string | undefined;
+    // [ADR-0150 D4] The package whose slot a by-name door serves, when it
+    // serves one (`flowSlotView`): the toggle reads back that slot's row.
+    let flowSlotPackage: string | undefined;
     {
         const door = bareByNameItem(parts, m);
         const item = address.qualifier ? address.item : door;
@@ -4192,6 +4201,7 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                 : undefined;
             if (slotted) {
                 automationService = slotted;
+                flowSlotPackage = admission.packageId;
             } else if (address.qualifier || door?.type !== 'flow') {
                 return { handled: true, response: automationAddressRefusalResponse(deps, { status: 409, refusal: admission.refusal }) };
             }
@@ -4547,22 +4557,31 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                 // not move, so "the write landed" and "the flow is on" are two
                 // facts. Read through `getFlowRuntimeStates`, the one reading
                 // `GET /_status` serves, so the two doors cannot disagree.
-                // That reading names the switched flow only while the name
-                // has ONE row. A name two packages hold reaches here too: by
-                // its address, or bare with one served holder left, through
-                // `flowSlotView`, whose `toggleFlow` switches one slot while
-                // the engine still reads one row per slot under the bare
-                // name ([ADR-0150 D4], `getFlowRuntimeStates`). A row picked
-                // by name there may be the other holder's, so two or more
-                // rows read back nothing. Then, as for a service that does
-                // not implement the read or holds no row of the name, the
-                // request is echoed, the legacy answer; for the engine's own
-                // service (the only one with slots) that echo is true by
-                // construction, since every toggle entry refuses switching
-                // on a flow its status keeps off.
+                //
+                // [ADR-0150 D4] The row read is the SWITCHED flow's. A name
+                // two packages hold reaches here too: by its address, or bare
+                // with one served holder left, through `flowSlotView`, whose
+                // `toggleFlow` switches one slot while the engine reads one
+                // row per slot under the bare name. Each row carries its
+                // slot's `packageId`, so a door serving a slot reads the row
+                // of `(flowSlotPackage, name)`, ⛔ never a row picked by name
+                // alone (it may be the other holder's). That is also what
+                // keeps the answer true when the slot is republished
+                // `obsolete` while the switch awaits its durable write: the
+                // row then reads off, and so does the answer. A bare door
+                // reads the name's one row.
+                //
+                // The request is echoed, the legacy answer, only where the
+                // reading cannot name the switched flow: a service that does
+                // not implement the read, a read that holds no row of it, or,
+                // on a door serving no slot, two or more rows of the name. The
+                // composed runtime never reaches that last case: the bare
+                // `toggleFlow` refuses a name two packages hold, and such a
+                // name reaches this door through a slot.
                 const svc = automationService as Pick<IAutomationService, 'getFlowRuntimeStates'>;
                 const rows = typeof svc.getFlowRuntimeStates === 'function'
-                    ? svc.getFlowRuntimeStates().filter((s) => s.name === name)
+                    ? svc.getFlowRuntimeStates().filter((s) => s.name === name
+                        && (flowSlotPackage === undefined || s.packageId === flowSlotPackage))
                     : [];
                 const state = rows.length === 1 ? rows[0] : undefined;
                 return { handled: true, response: deps.success({ name, enabled: state ? state.enabled : enabled }) };

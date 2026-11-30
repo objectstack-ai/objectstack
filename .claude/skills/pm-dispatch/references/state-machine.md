@@ -30,7 +30,7 @@
 - 工已完而被门禁缺陷卡住者同用本态,⛔ 不设新标签、不重派;`Blocked-by:` 指向门禁卡。
 - 正文行 `Unlock-action: re-check PR #M`(重查落地)或 `re-check #N when label <标签> <absent|present>`。
 - 只认此二值,别的拼写静默回落重派,散文另起行;停放的 PR 正文须点名那张门禁卡。
-- 目标全关(PR 已合并)⇒ 每日扫描过可安装检查,一条评论放回队列;仍有阻塞即改写该行。
+- 目标全关(PR 已合并)⇒ 车道席每轮(`execution-duties.md`)、分诊每日扫描兜底,过可安装检查,一条评论放回队列;仍有阻塞即改写该行。
 - 每日扫描另报:blocked 卡无该行或无 open 目标,互挡与成环,挡路卡级低于所挡,hold 不一致。
 - 挡路卡取自身与所挡 open 卡(同仓跨仓同)里最高的级;人定的级 ⛔ 不动,由扫描报维护者。
 - `scheduled-full-run-card.yml` 经 `scripts/ci/scheduled-full-run.mjs` 刷新小时红卡时亦放回,规则更窄:
