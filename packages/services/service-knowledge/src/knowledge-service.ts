@@ -1510,8 +1510,10 @@ export class KnowledgeService implements IKnowledgeService {
    * are held like every other source), and the engine's own write is
    * admitted, so a shipped source still installs and is held.
    *
-   * `options.door` words the sentences for the door that asks (the gates and
-   * the status and code are the same at both): `save`, the default, for a
+   * `options.door` words the sentences for the door that asks, and decides
+   * whether the held refusal above applies (it does at `save`, never at
+   * `duplicate`; the gates, and their status and code, are the same at
+   * both): `save`, the default, for a
    * door that saves one item; `duplicate` for the package duplicate, which
    * copies a package's sources. Its caller is told the source cannot be
    * copied and to duplicate the package again, never to save the source, and

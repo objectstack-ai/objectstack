@@ -946,6 +946,17 @@ export class ProtocolSaveFacet {
                 followedBase = base;
             }
         }
+        // [#34346, ADR-0150 D3/D5] …and an ambiguous draft address whose
+        // rows are bound to a disabled package too is refused naming the
+        // holders the read naming no package counts, never the disabled one
+        // ({@link disabledRowHoldersRefusal}); the repository's `409` named
+        // the rows' bindings.
+        if (draftAddress?.kind === 'ambiguous') {
+            const besideDisabled = disabledRowHoldersRefusal(
+                host, 'save', request.type, singularType, request.name, itemDiscriminator(singularType, request.item), draftAddress.candidates,
+            );
+            if (besideDisabled) throw besideDisabled;
+        }
         // [ADR-0150 D4] The environment's own action draft is one slot per
         // name, and its per-item publish writes the one package-unbound row:
         // a holder's customization stored in either is refused, never moved
@@ -3145,10 +3156,10 @@ export class ProtocolSaveFacet {
  *    disabled packages hold (no served holder to take the write; that judgment
  *    refuses it naming no package).
  *
- * Known gap: two or more ENABLED packages hold the name and the stored rows
- * are bound to a disabled package and to exactly one of them. The enabled
- * bindings above pick that one (the save answers 200) where the read refuses
- * `409` naming every enabled holder. A follow-up card is filed.
+ * [#34346] Two or more ENABLED packages hold the name and the stored rows
+ * are bound to a disabled package and to exactly one of them: refused naming
+ * the enabled holders, as the read refuses it. The enabled binding picked
+ * that one package (the save answered 200).
  *
  * Without it the save door counted the disabled holder as a holder: over no
  * stored row it wrote a package-unbound row (an environment-own item that
@@ -3186,6 +3197,15 @@ async function servedPackagelessSaveAddress(
     if (!address.candidates.some(disabled)) return undefined;
     const enabled = address.candidates.filter((id) => !disabled(id));
     if (enabled.length > 1) throw packagelessAddressAmbiguityRefusal('save', type, name, enabled);
+    // [#34346, ADR-0150 D5] …and where the rows name one enabled package but
+    // two or more enabled packages hold the name (they ship it), the bare
+    // read refuses naming those, so the save does too: the one row's binding
+    // wrote that package's row. A package-unbound row at the address is the
+    // row the write edits, as with no disabled holder.
+    if (!address.unbound && !atObject) {
+        const enabledHolders = enabledHoldersRefusal(registry as HolderRegistry, 'save', type, type, name, member);
+        if (enabledHolders) throw enabledHolders;
+    }
     if (enabled.length === 1) return { packageId: enabled[0] ?? null };
     if (address.unbound) return { packageId: null };
     if (atObject) {
@@ -3621,10 +3641,15 @@ export async function packagelessRowHeldBaseDraftAddress(
  *    leave to the write), a type the registry does not read by package, or a
  *    registry without the reads.
  *
- * Known gap: with an enabled and a disabled holder, the draft save and the
- * delete have no {@link servedPackagelessSaveAddress} step and still take
- * their address from the rows, and that step's own gap stands for the publish
- * save. A follow-up card is filed.
+ * [#34346] With two or more ENABLED shippers and a disabled holder, the draft
+ * save and the delete take their address from the rows, so their refusal of
+ * rows bound to two or more packages is judged by
+ * {@link disabledRowHoldersRefusal}, which never names the disabled package.
+ *
+ * Known gap (#38753): with ONE enabled shipper and the rows bound to it and to
+ * a disabled package, that helper answers `undefined` and the draft save and
+ * the delete still refuse `409` naming the disabled package, where the read
+ * serves the enabled shipper and the publish save writes its row.
  */
 export function packagelessHolderRefusal(
     host: Pick<ProtocolHost, 'engine' | 'shippedArtifactsOf'>,
@@ -3660,17 +3685,9 @@ export function packagelessHolderRefusal(
     // A package-unbound row at the address leaves the ENABLED holders' answer
     // as it was (the write edits that row); only the disabled-holders
     // judgment below reads past it.
-    if (arms === 'all' && verb !== 'rollback' && !address.unbound && typeof registry.resolveItem === 'function') {
-        try {
-            registry.resolveItem(type, name, null, member);
-        } catch (error) {
-            const refusal = packageScopedRefusalOf(error);
-            if (refusal === undefined) throw error;
-            const held = refusal.reason === 'ambiguous-in-environment'
-                ? refusal.candidates.flatMap((candidate) => (candidate.kind === 'package' ? [candidate.packageId] : []))
-                : [];
-            if (held.length > 1) return packagelessAddressAmbiguityRefusal(verb, shownType, name, held);
-        }
+    if (arms === 'all' && verb !== 'rollback' && !address.unbound) {
+        const enabledHolders = enabledHoldersRefusal(registry, verb, shownType, type, name, member);
+        if (enabledHolders) return enabledHolders;
     }
     if (typeof registry.packageScopedHoldersOf !== 'function' || typeof registry.isPackageDisabled !== 'function') return undefined;
     const disabled = (id: string): boolean => registry.isPackageDisabled?.(id) === true;
@@ -3690,7 +3707,78 @@ export function packagelessHolderRefusal(
         : disabledHoldersOnlyRefusal(verb, shownType, name);
 }
 
-/** The registry reads {@link packagelessHolderRefusal} asks, each optional-called. */
+/**
+ * The package-scoped resolver's own refusal of a name two or more ENABLED
+ * packages hold (`resolveItem` naming no package, the judgment the by-name
+ * read asks before any layer), restated as the write's refusal naming those
+ * packages; `undefined` when the resolver serves the name or the registry
+ * cannot judge it. A disabled package is never among them (ADR-0150 D3).
+ */
+function enabledHoldersRefusal(
+    registry: HolderRegistry,
+    verb: Exclude<DisabledHoldersWriteVerb, 'rollback'>,
+    shownType: string,
+    type: string,
+    name: string,
+    member: string | undefined,
+): (Error & { code: 'RESOURCE_CONFLICT'; status: 409 }) | undefined {
+    if (typeof registry.resolveItem !== 'function') return undefined;
+    try {
+        registry.resolveItem(type, name, null, member);
+    } catch (error) {
+        const refusal = packageScopedRefusalOf(error);
+        if (refusal === undefined) throw error;
+        const held = refusal.reason === 'ambiguous-in-environment'
+            ? refusal.candidates.flatMap((candidate) => (candidate.kind === 'package' ? [candidate.packageId] : []))
+            : [];
+        if (held.length > 1) return packagelessAddressAmbiguityRefusal(verb, shownType, name, held);
+    }
+    return undefined;
+}
+
+/**
+ * [#34346, ADR-0150 D3/D5] The refusal a write naming no package gives where
+ * the item's stored rows are bound to a disabled package and its address is
+ * otherwise judged from those rows alone (the draft save's ambiguous draft
+ * address, the delete's and the draft discard's rows). The holders are the
+ * ones the read naming no package counts, never the disabled package:
+ *
+ *  - two or more ENABLED packages hold the name in the registry: the
+ *    package-scoped resolver's refusal naming them
+ *    ({@link enabledHoldersRefusal}), as the bare read refuses it;
+ *  - else two or more enabled packages the rows are bound to: refused
+ *    naming only those;
+ *  - `undefined` otherwise (no row bound to a disabled package, a type the
+ *    registry does not read by package, the environment's own item, or one
+ *    enabled holder or none): the door answers as before.
+ *
+ * The refusal named the rows' bindings, the disabled package among them,
+ * while the read refused naming the enabled holders.
+ */
+export function disabledRowHoldersRefusal(
+    host: Pick<ProtocolHost, 'engine'>,
+    verb: Exclude<DisabledHoldersWriteVerb, 'rollback'>,
+    shownType: string,
+    type: string,
+    name: string,
+    member: string | undefined,
+    candidates: readonly string[],
+): (Error & { code: 'RESOURCE_CONFLICT'; status: 409 }) | undefined {
+    const registry = host.engine?.registry as HolderRegistry | undefined;
+    if (typeof registry?.isPackageDisabled !== 'function') return undefined;
+    if (typeof registry.readsByPackage !== 'function' || registry.readsByPackage(type) !== true) return undefined;
+    const disabled = (id: string): boolean => registry.isPackageDisabled?.(id) === true;
+    if (!candidates.some(disabled)) return undefined;
+    if (typeof registry.getEnvironmentScopedItem === 'function' && registry.getEnvironmentScopedItem(type, name, member) !== undefined) {
+        return undefined;
+    }
+    const enabledHolders = enabledHoldersRefusal(registry, verb, shownType, type, name, member);
+    if (enabledHolders) return enabledHolders;
+    const enabled = candidates.filter((id) => !disabled(id));
+    return enabled.length > 1 ? packagelessAddressAmbiguityRefusal(verb, shownType, name, enabled) : undefined;
+}
+
+/** The registry reads {@link packagelessHolderRefusal} and the two refusals above ask, each optional-called. */
 interface HolderRegistry {
     readsByPackage?(type: string): boolean;
     getEnvironmentScopedItem?(type: string, name: string, member?: string): unknown;

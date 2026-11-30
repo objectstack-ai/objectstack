@@ -23,6 +23,9 @@ describe('describeUnservedKnowledgeSources — items with no knowledge service (
     expect(line).toContain('or remove the item.');
     // The remedy an author's save on such a deployment is refused with: the token, then a restart.
     expect(line).toContain("Declare requires: ['knowledge'] in the stack and restart");
+    // [ADR-0161 K8, the dated note on item 12] ...and, as the save's remedy does, the embedder step: the
+    // service the token mounts is held until a provider is saved and the server restarted once more.
+    expect(line).toContain("in the stack and restart, then save an embedder provider and restart again");
   });
 
   it(`names at most ${UNSERVED_KNOWLEDGE_SOURCES_NAMED} items, counts the rest, and says a name two packages hold once`, () => {

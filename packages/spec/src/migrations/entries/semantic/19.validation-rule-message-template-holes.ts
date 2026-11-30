@@ -15,7 +15,7 @@ export const entry: SemanticMigration = {
     + '— a sentence carrying a single-brace `{…}` or `${…}` token, or a `{{ }}` hole',
   replacement: 'a sentence with no braces, or a `{{ }}` hole naming one of the object\'s own fields under `record` '
     + '(the merged record the rule judged) or `previous` (the stored row before an update), one segment deep, with '
-    + 'an optional whitelisted formatter: `Total {total_price} is below {received}` becomes `Total {{ '
+    + 'an optional whitelisted formatter: `Total {total_price} is below {received_amount}` becomes `Total {{ '
     + 'record.total_price | currency }} is below {{ record.received_amount | currency }}`, and a brace that was '
     + 'prose (`must be { tier: standard|premium }`) is reworded without it (`must name a tier: standard or '
     + 'premium`).',

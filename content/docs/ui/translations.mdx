@@ -490,15 +490,17 @@ Honest limits worth knowing before you plan around them:
   position in the component tree.** That is a settled refusal (maintainer
   ruling 2026-09-03, #14749) — not a gap awaiting a fix, and not something to
   plan around.
-- **Validation messages are translatable, but substituted whole — there is no
-  interpolation.** Author the message on the rule
+- **Validation messages are translatable, and a translation fills the same
+  `{{ }}` holes.** Author the message on the rule
   (`object.validations[].message`), which the engine returns on every rejected
   write, and translate it under `objects.<name>._validations.<rule>.message`
-  (the row in the table above) — live since 17.3.0. The write path swaps the
-  whole sentence for the bundle's, so only the language changes: an authored
-  message has no parameter contract, so `{variable}` placeholders in it are not
-  filled, and a key the bundle does not carry falls back to the authored
-  literal.
+  (the row in the table above) — live since 17.3.0. Both are templates over
+  `record` and `previous`
+  ([Messages](/docs/data-modeling/validation#messages)): the write path picks
+  the translation for the refusal's language and fills it first; one that does
+  not render falls back to the authored message, filled the same way, and the
+  server log names the translation. A key the bundle does not carry falls back
+  to the authored message. A single-brace `{variable}` is refused at publish.
 
   The retired top-level `validationMessages` group is **not** what came back.
   It was removed in 17.0.0 (#4667) because nothing read it — a translated rule

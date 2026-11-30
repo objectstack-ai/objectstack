@@ -575,23 +575,35 @@ describe.each([
         }
     });
 
-    // [review M1] The same stored row hydrated by the production read
-    // (`loadMetaFromDb`) after the artifacts registered: the hydrator grafts
-    // the first holder's envelope onto it, so no package-less entry exists
-    // and every bare door refuses naming both, as on main (measured at
-    // origin/main c9346317 and at this head). The other holder's address
-    // reads its own doc.
-    it('CONTROL [#34248]: the row hydrated after the artifacts (`loadMetaFromDb`) wears the first holder\'s envelope, and the bare doors refuse 409 naming both on both transports', async () => {
+    // [#34417, ruling 6942962369] The same stored row hydrated by the
+    // production read (`loadMetaFromDb`) after the artifacts registered is
+    // the environment's own item, as when it was hydrated before them: it
+    // wears no holder's envelope, every bare door serves it, and each
+    // holder's exact address (the plain read and /layers; `/published` takes
+    // no `?package=`) reads that holder's own doc. FROM (`main` 7213177e, this rig, both orders; pinned
+    // here as review M1's CONTROL): the hydrator grafted the FIRST holder's
+    // envelope onto the row (`_packageId` that holder, `_provenance:
+    // 'package'`), so `?package=FIRST` served the environment's row under
+    // that holder's name and every bare door refused 409 naming both.
+    it('[#34417] the row hydrated after the artifacts (`loadMetaFromDb`) wears no holder\'s envelope: every bare door serves it on both transports, and each holder\'s exact address reads its own doc on the plain read and /layers', async () => {
         await layRowOnce();
         const hydrated = await (booted!.kernel.getService('protocol') as { loadMetaFromDb(): Promise<{ loaded: number; errors: number }> }).loadMetaFromDb();
         expect([hydrated.loaded > 0, hydrated.errors]).toEqual([true, 0]);
-        const entry = docRegistryOf(booted!).get('shared_doc') as { _packageId?: unknown; _provenance?: unknown } | undefined;
-        expect([entry?._packageId, entry?._provenance]).toEqual([packages[0], 'package']);
-        await expectRefusedNamingBoth();
-        const second = packages[1]!;
-        for (const answer of await exactDocDoors(booted!, second)) {
-            expect([answer.status, (answer.body?.item ?? answer.body)?.label, answer.door], JSON.stringify(answer.body))
-                .toEqual([200, `${second.split('.').pop()} doc`, answer.door]);
+        const entry = docRegistryOf(booted!).get('shared_doc') as { label?: unknown; _packageId?: unknown; _provenance?: unknown } | undefined;
+        expect([entry?.label, entry?._packageId, entry?._provenance]).toEqual(['environment doc', undefined, 'org']);
+        await expectBareDoorsServe({ item: 'environment doc', code: undefined, overlay: 'environment doc' });
+        for (const packageId of packages) {
+            const label = `${packageId.split('.').pop()} doc`;
+            // `/layers` reports the environment's row as the `env`-scoped
+            // overlay beside the holder's code, as on `main`; the served
+            // (`effective`) layer is the holder's own doc.
+            for (const answer of await exactDocAndLayers(booted!, packageId)) {
+                const served = answer.door.includes('/layers')
+                    ? [answer.body?.code?.label, answer.body?.effective?.label]
+                    : [(answer.body?.item ?? answer.body)?.label, (answer.body?.item ?? answer.body)?._packageId];
+                const want = answer.door.includes('/layers') ? [label, label] : [label, packageId];
+                expect([answer.status, ...served, answer.door], JSON.stringify(answer.body)).toEqual([200, ...want, answer.door]);
+            }
         }
         docRegistryOf(booted!).delete('shared_doc');
     });

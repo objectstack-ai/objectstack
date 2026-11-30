@@ -707,7 +707,11 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
         });
     });
 
-    it('FROM (the read half): the version the read naming no package serves is P\'s item\'s, so a save on `task` carrying it as the parent is refused as a version conflict, before and after the environment\'s row exists', async () => {
+    // [#33904, ruling 6942962369] The read half: once the environment's own
+    // row on `task` exists, the read naming no package serves it and its
+    // version (FROM: P's item and P's version, so the save carrying it was
+    // refused as a version conflict after the environment's row existed too).
+    it('[#33904] the version the read naming no package serves is P\'s item\'s until the environment\'s row exists (a save on `task` carrying it is refused), then the environment\'s, which a save on `task` carries as its parent', async () => {
         const { protocol, rows } = makeProtocol();
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p', 'invoice'), packageId: WRITABLE });
         const atPackage = await protocol.getMetaItem({ type: 'action', name: NAME, packageId: WRITABLE });
@@ -723,12 +727,72 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
 
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'env', 'task') });
         const after = await protocol.getMetaItem({ type: 'action', name: NAME });
-        expect(after.version).toBe(atPackage.version);
-        const again = resolveThrownHttpError(await refusalOf(() => protocol.saveMetaItem({
-            type: 'action', name: NAME, item: action(NAME, 'env2', 'task'), parentVersion: after.version,
-        })));
-        expect([again.status, again.code]).toEqual([409, 'METADATA_CONFLICT']);
-        expect(stored(rows('action', NAME))).toEqual([[WRITABLE, 'invoice', 'p'], [null, 'task', 'env']]);
+        expect([(after.item as any)?.objectName, (after.item as any)?.label]).toEqual(['task', 'env']);
+        expect(after.version).toEqual(expect.any(String));
+        expect(after.version).not.toBe(atPackage.version);
+        await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'env2', 'task'), parentVersion: after.version });
+        expect(stored(rows('action', NAME))).toEqual([[WRITABLE, 'invoice', 'p'], [null, 'task', 'env2']]);
+        expect(await protocol.getMetaItem({ type: 'action', name: NAME, packageId: WRITABLE })).toMatchObject({ version: atPackage.version });
+    });
+
+    // [#33904, ADR-0150 D4, ruling 6942962369] The environment's own action on
+    // `task` beside P's on `invoice` is a second item of the name, in both save
+    // orders: the list names both, the layered read's `effective` and
+    // `/published` serve the environment's as the plain read does, and the
+    // delete naming no package removes the environment's row, never P's.
+    for (const order of ['P first', 'environment first'] as const) {
+        it(`[#33904] ${order}: the list names both items, the layered and published reads serve the environment's, and the delete naming no package removes the environment's row`, async () => {
+            const { protocol, rows } = makeProtocol();
+            const saveP = () => protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p', 'invoice'), packageId: WRITABLE });
+            const saveEnv = () => protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'env', 'task') });
+            if (order === 'P first') { await saveP(); await saveEnv(); } else { await saveEnv(); await saveP(); }
+            expect(stored(rows('action', NAME))).toEqual([[WRITABLE, 'invoice', 'p'], [null, 'task', 'env']]);
+            const face = (item: any) => [item?.objectName ?? null, item?.label ?? null];
+
+            const listed = ((await protocol.getMetaItems({ type: 'action' })).items as any[])
+                .filter((item) => item?.name === NAME).map(face)
+                .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+            // FROM: `[['invoice', 'p']]`, the environment's item left out.
+            expect(listed).toEqual([['invoice', 'p'], ['task', 'env']]);
+            // FROM: P's item.
+            expect(face((await protocol.getMetaItem({ type: 'action', name: NAME })).item)).toEqual(['task', 'env']);
+            expect(face((await protocol.getMetaItemLayered({ type: 'action', name: NAME })).effective)).toEqual(['task', 'env']);
+            expect(face((await protocol.getMetaItem({ type: 'action', name: NAME, packageId: WRITABLE })).item)).toEqual(['invoice', 'p']);
+
+            const deleted = await protocol.deleteMetaItem({ type: 'action', name: NAME });
+            // FROM: `Deleted action '…' (package=P)`, P's row removed and the environment's left.
+            expect(deleted.message).not.toContain(`(package=${WRITABLE})`);
+            expect(stored(rows('action', NAME))).toEqual([[WRITABLE, 'invoice', 'p']]);
+        });
+    }
+
+    // [#33904, ADR-0150 D4] P's OBJECT-LESS action is a key of its own, so
+    // the environment's row on `task` is its own item beside it: the list
+    // names both, as the read and the delete naming no package already serve
+    // and remove the environment's (BASE: the list named P's item only).
+    it('[#33904] P\'s action OBJECT-LESS, the environment\'s on `task`: the list names both, the read naming no package serves the environment\'s, and the delete naming no package removes it', async () => {
+        const { protocol, rows } = makeProtocol();
+        await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p'), packageId: WRITABLE });
+        await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'env', 'task') });
+        expect(stored(rows('action', NAME))).toEqual([[WRITABLE, null, 'p'], [null, 'task', 'env']]);
+        const face = (item: any) => [item?.objectName ?? null, item?.label ?? null];
+
+        const listed = ((await protocol.getMetaItems({ type: 'action' })).items as any[])
+            .filter((item) => item?.name === NAME).map(face)
+            .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+        expect(listed).toEqual([[null, 'p'], ['task', 'env']]);
+        expect(face((await protocol.getMetaItem({ type: 'action', name: NAME })).item)).toEqual(['task', 'env']);
+
+        await protocol.deleteMetaItem({ type: 'action', name: NAME });
+        expect(stored(rows('action', NAME))).toEqual([[WRITABLE, null, 'p']]);
+    });
+
+    it('[#33904] CONTROL: with no environment row on another object, the delete naming no package removes P\'s row, as the generic re-addressing does', async () => {
+        const { protocol, rows } = makeProtocol();
+        await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p', 'invoice'), packageId: WRITABLE });
+        const deleted = await protocol.deleteMetaItem({ type: 'action', name: NAME });
+        expect(deleted.message).toContain(`package=${WRITABLE}`);
+        expect(rows('action', NAME)).toEqual([]);
     });
 
     // The at-object judgment declines here (no disabled holder on `task`), so
