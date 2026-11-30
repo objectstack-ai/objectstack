@@ -27,8 +27,12 @@ import { defineMetadataForm } from '../ui/view.zod';
  *   `metadataFields`, `places` on a `boost` alone) no list widget states.
  * - `source.retrieval.mode` is the `knowledge-retrieval-mode` picker: Studio
  *   offers the modes the source's store runs and names its default, or says
- *   the store declares none; the three `options` are what a host without that
- *   picker offers. Which modes the store runs is judged at save either way.
+ *   the store declares none. A host whose widget registry lacks that picker
+ *   draws its unregistered-widget face for this row (the JSON editor with its
+ *   notice), not a select: the hint is read before `options`. The three
+ *   `options` stay because the form's generated translations carry their
+ *   labels; no renderer reads them while the hint is set. Which modes the
+ *   store runs is judged at save either way.
  *
  * ADR-0161 K5 and K10 rule 5: embedding is egress, so `content` offers named
  * fields only, and its help says beside it what a build sends and to whom.

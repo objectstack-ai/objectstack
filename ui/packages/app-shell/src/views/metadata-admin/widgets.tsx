@@ -866,7 +866,7 @@ const STORE_DEFAULT = '__store_default__';
  * default ("Store default (hybrid)"); the value written is the mode, or
  * `undefined` for the default.
  *
- *  - LOADED, the store reports modes — those, in the spec's order;
+ *  - LOADED, the store reports modes — those, in the order it reports them;
  *  - LOADED, the store reports none (memory) — the default alone, and the
  *    sentence that the store declares no modes; a mode already written is kept
  *    as its own option, flagged, so the author sees what the save will refuse;
