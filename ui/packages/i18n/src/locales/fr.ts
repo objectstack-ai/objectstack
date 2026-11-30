@@ -4285,6 +4285,11 @@ const fr = {
       memberActions: 'Actions du membre',
       loadFailed: 'Échec du chargement des membres',
     },
+    pendingInvitations: {
+      title: "Invitations en attente",
+      description: "Vous avez été invité à rejoindre ces organisations.",
+      open: "Voir l’invitation",
+    },
     invitations: {
       title: "Invitations",
       empty: "Aucune invitation.",
@@ -4776,6 +4781,15 @@ const fr = {
       more_one: '+{{count}} autre',
       more_many: '+{{count}} autres',
       more_other: '+{{count}} autres',
+    },
+    // The Continue control under an answer the server says may be carried on.
+    continueTurn: {
+      label: 'Continuer',
+      hint: 'Reprendre là où cette réponse s\'est arrêtée, en gardant ce qui a déjà été lu',
+      left: 'encore {{count}} fois',
+      left_one: 'encore {{count}} fois',
+      left_many: 'encore {{count}} fois',
+      left_other: 'encore {{count}} fois',
     },
     questionCard: {
       aiAsks: 'L’IA demande :',

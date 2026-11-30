@@ -49,6 +49,7 @@ import {
 } from '../metadata-admin/DraftConflictDialog.js';
 import type { HookTargetScope } from '../metadata-admin/inspectors/HookDefaultInspector.js';
 import { t, tFormat, useMetadataLocale } from '../metadata-admin/i18n.js';
+import { aiDraftDiscardConfirmUnsaved } from './StudioAiDraftNotice.js';
 import { loadPackageSurfaces } from './packageSurfaces.js';
 import { confirmDropUnsavedWork } from './StudioPillarKit.js';
 import { publishSavedItem, useStudioSaveEntry, type StudioSaveResult } from './studioSaveBar.js';
@@ -116,6 +117,11 @@ export interface ObjectHooksBuffer {
   blockingIssues: number;
   /** The open hook's pending draft was written by the AI assistant (copilot or MCP). */
   aiDraft: boolean;
+  /**
+   * objectstack#38302 — the open hook has a published version (the published
+   * list held its name at load): `false` means the AI draft's discard deletes it.
+   */
+  aiDraftPublished: boolean;
   /** Drop the open hook's AI draft at the package; asks first over an unsaved edit. */
   discardAiDraft: () => void;
   /** That discard is in flight. */
@@ -168,6 +174,8 @@ export function useObjectHooksBuffer({
   // The listed hooks whose pending draft the AI assistant wrote (a `copilot`
   // or `mcp` entry in the draft read's `draftChanges`).
   const [aiDrafted, setAiDrafted] = React.useState<ReadonlySet<string>>(() => new Set());
+  // objectstack#38302 — the names the published list served at load, whatever they target.
+  const [publishedNames, setPublishedNames] = React.useState<ReadonlySet<string>>(() => new Set());
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [selected, setSelected] = React.useState<string | null>(null);
@@ -341,6 +349,7 @@ export function useObjectHooksBuffer({
         setRefusedHooks(refused);
         setDrafted(pending);
         setAiDrafted(byAgent);
+        setPublishedNames(new Set((pub || []).map((h) => String(h?.name ?? '')).filter(Boolean)));
         // A hook whose buffer holds an unsent edit keeps the pins that edit was built on.
         const open = bufferRef.current;
         for (const [n, pin] of pins) {
@@ -499,7 +508,7 @@ export function useObjectHooksBuffer({
   const discardAiDraft = React.useCallback(() => {
     const name = bufferRef.current.hook;
     if (name === null || !aiDrafted.has(name)) return;
-    if (bufferRef.current.dirty && !window.confirm(t('engine.studio.aiDraft.discardConfirmUnsaved', locale))) return;
+    if (bufferRef.current.dirty && !window.confirm(aiDraftDiscardConfirmUnsaved(locale, publishedNames.has(name)))) return;
     setDiscardingAiDraft(true);
     setError(null);
     void (async () => {
@@ -517,8 +526,9 @@ export function useObjectHooksBuffer({
         setDiscardingAiDraft(false);
       }
     })();
-  }, [aiDrafted, client, locale, packageId, reloadHooks]);
+  }, [aiDrafted, client, locale, packageId, publishedNames, reloadHooks]);
   const aiDraft = draftFor !== null && !isCreated && aiDrafted.has(draftFor);
+  const aiDraftPublished = draftFor !== null && publishedNames.has(draftFor);
 
   const cancel = React.useCallback(() => {
     setError(null);
@@ -557,6 +567,7 @@ export function useObjectHooksBuffer({
     renamedFrom,
     blockingIssues,
     aiDraft,
+    aiDraftPublished,
     discardAiDraft,
     discardingAiDraft,
     hookTargetScope,

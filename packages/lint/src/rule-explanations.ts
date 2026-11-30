@@ -6496,6 +6496,24 @@ const KNOWLEDGE_SOURCE_FIELD_NEVER_INDEXED_EXPLANATION: RuleExplanation = {
   ],
 };
 
+const KNOWLEDGE_SOURCE_DOCUMENT_BY_NOT_PARENT_LINK_EXPLANATION: RuleExplanation = {
+  rule: 'knowledge-source-document-by-not-parent-link',
+  covers: 'why a document unit must be a single parent link',
+  paragraphs: [
+    'A source\'s `documentBy` names its document unit: the field that links each indexed record to the parent ' +
+      'record it is part of, such as the policy a clause belongs to. Record-level search then answers one hit ' +
+      'per parent instead of one per record, read from the parent value each passage carries in its metadata.',
+    'So the field must be a single-valued parent link: declared by the object, a `lookup` or `master_detail` ' +
+      'field (a `user` field names a person, not a document), with a target the platform can read (its ' +
+      '`reference`), not `multiple: true` (a record that names several parents belongs to no one document), and ' +
+      'neither credential-class nor `internal`, because the index never stores such a field. It must also be ' +
+      'listed in `metadataFields`; the schema refuses it otherwise.',
+    'To clear it, name the lookup or master_detail field that points at each record\'s parent record, or remove ' +
+      '`documentBy`. The same rule refuses the source when it is saved through the metadata API.',
+    KNOWLEDGE_SOURCE_DOORS,
+  ],
+};
+
 // ── Assignment rules (`validate-assignment-rules.ts`) ──
 
 const ASSIGNMENT_RULE_USER_TARGET_EXPLANATION: RuleExplanation = {
@@ -7596,6 +7614,7 @@ export const RULE_EXPLANATIONS: Readonly<Record<string, RuleExplanation>> = Obje
   [KNOWLEDGE_SOURCE_OBJECT_NOT_SEARCHABLE_EXPLANATION.rule]: KNOWLEDGE_SOURCE_OBJECT_NOT_SEARCHABLE_EXPLANATION,
   [KNOWLEDGE_SOURCE_SYSTEM_OBJECT_NOT_AI_READABLE_EXPLANATION.rule]: KNOWLEDGE_SOURCE_SYSTEM_OBJECT_NOT_AI_READABLE_EXPLANATION,
   [KNOWLEDGE_SOURCE_FIELD_NEVER_INDEXED_EXPLANATION.rule]: KNOWLEDGE_SOURCE_FIELD_NEVER_INDEXED_EXPLANATION,
+  [KNOWLEDGE_SOURCE_DOCUMENT_BY_NOT_PARENT_LINK_EXPLANATION.rule]: KNOWLEDGE_SOURCE_DOCUMENT_BY_NOT_PARENT_LINK_EXPLANATION,
   [ASSIGNMENT_RULE_USER_TARGET_EXPLANATION.rule]: ASSIGNMENT_RULE_USER_TARGET_EXPLANATION,
   [ASSIGNMENT_RULE_QUEUE_UNSTAFFED_EXPLANATION.rule]: ASSIGNMENT_RULE_QUEUE_UNSTAFFED_EXPLANATION,
   [SEED_VALUE_OUTSIDE_STATE_MACHINE_EXPLANATION.rule]: SEED_VALUE_OUTSIDE_STATE_MACHINE_EXPLANATION,

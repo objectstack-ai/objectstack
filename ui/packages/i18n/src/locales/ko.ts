@@ -4200,6 +4200,11 @@ const ko = {
       memberActions: '멤버 작업',
       loadFailed: '멤버를 불러오지 못했습니다',
     },
+    pendingInvitations: {
+      title: "대기 중인 초대",
+      description: "다음 조직에서 초대를 받았습니다.",
+      open: "초대 보기",
+    },
     invitations: {
       title: "초대",
       empty: "초대가 없습니다.",
@@ -4683,6 +4688,14 @@ const ko = {
       more: '외 {{count}}개',
       more_one: '외 {{count}}개',
       more_other: '외 {{count}}개',
+    },
+    // The Continue control under an answer the server says may be carried on.
+    continueTurn: {
+      label: '계속 조사',
+      hint: '이 답변이 멈춘 지점부터 이미 읽은 내용을 유지한 채 이어갑니다',
+      left: '{{count}}회 더 가능',
+      left_one: '{{count}}회 더 가능',
+      left_other: '{{count}}회 더 가능',
     },
     questionCard: {
       aiAsks: 'AI 질문:',

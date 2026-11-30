@@ -339,10 +339,11 @@ export function chartAnswerParts(
  * part takes three edits: an entry here, its write in
  * {@link storedAnswerParts}, and its read in `storedAnswerData`.
  *
- * `recordCitations` is spelled here rather than imported so this eager module
- * stays free of `@objectstack/spec/ai` and the schemas it loads;
- * `useObjectChat.recordCitationsReload-37487.test.tsx` pins it to the spec's
- * `RECORD_CITATIONS_PART_TYPE`.
+ * `recordCitations` and `turnEnd` are spelled here rather than imported so this
+ * eager module stays free of `@objectstack/spec/ai` and the schemas it loads;
+ * `useObjectChat.recordCitationsReload-37487.test.tsx` pins the first to the
+ * spec's `RECORD_CITATIONS_PART_TYPE`, and `continueTurn-38609.test.tsx` the
+ * second to `TURN_END_PART_TYPE`.
  */
 export const STORED_ANSWER_DATA_PARTS = {
   /** Positional: written between the text runs at each chart's `textOffset`. */
@@ -353,27 +354,40 @@ export const STORED_ANSWER_DATA_PARTS = {
    * (ruling Q1 on objectstack#37144). Not positional: it follows the text.
    */
   recordCitations: 'data-record-citations',
+  /**
+   * Why the turn ended and whether it may be resumed (`TurnEndSchema`), on the
+   * turn's last answer. Kept so a reloaded conversation still offers Continue
+   * under an answer the server says may be carried on. Not positional.
+   */
+  turnEnd: 'data-turn-end',
 } as const;
 
 /** The part id the live stream gives the citations part, so a rebuilt store holds one part as the stream did. */
 const RECORD_CITATIONS_PART_ID = 'record-citations';
+
+/** The part id a rebuilt store gives the turn end part, so a later turn end of the same answer is read after it. */
+const TURN_END_PART_ID = 'turn-end';
 
 /** The payloads {@link storedAnswerParts} keeps, read off a rendered message. */
 export interface StoredAnswerData {
   charts?: readonly ChatChart[];
   /** The already-parsed list the message carries; written as it is. */
   recordCitations?: readonly unknown[];
+  /** The already-parsed turn end the message carries; written as it is. */
+  turnEnd?: object;
 }
 
 /** One part {@link storedAnswerParts} writes. */
 export type StoredAnswerPart =
   | ChartAnswerPart
-  | { type: typeof STORED_ANSWER_DATA_PARTS.recordCitations; id: string; data: unknown[] };
+  | { type: typeof STORED_ANSWER_DATA_PARTS.recordCitations; id: string; data: unknown[] }
+  | { type: typeof STORED_ANSWER_DATA_PARTS.turnEnd; id: string; data: object };
 
 /**
  * An answer's text with every data part {@link STORED_ANSWER_DATA_PARTS}
  * keeps: the charts at their offsets ({@link chartAnswerParts}), then the
- * citations list. An empty or absent list writes no part.
+ * citations list, then the turn end. An empty or absent list writes no part,
+ * nor does an absent turn end.
  */
 export function storedAnswerParts(content: string, data: StoredAnswerData): StoredAnswerPart[] {
   const parts: StoredAnswerPart[] = chartAnswerParts(content, data.charts);
@@ -383,6 +397,9 @@ export function storedAnswerParts(content: string, data: StoredAnswerData): Stor
       id: RECORD_CITATIONS_PART_ID,
       data: [...data.recordCitations],
     });
+  }
+  if (data.turnEnd) {
+    parts.push({ type: STORED_ANSWER_DATA_PARTS.turnEnd, id: TURN_END_PART_ID, data: data.turnEnd });
   }
   return parts;
 }

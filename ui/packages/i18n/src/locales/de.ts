@@ -4201,6 +4201,11 @@ const de = {
       memberActions: 'Mitgliedsaktionen',
       loadFailed: 'Mitglieder konnten nicht geladen werden',
     },
+    pendingInvitations: {
+      title: "Ausstehende Einladungen",
+      description: "Sie wurden eingeladen, diesen Organisationen beizutreten.",
+      open: "Einladung ansehen",
+    },
     invitations: {
       title: "Einladungen",
       empty: "Keine Einladungen vorhanden.",
@@ -4684,6 +4689,14 @@ const de = {
       more: '+{{count}} weitere',
       more_one: '+{{count}} weiterer',
       more_other: '+{{count}} weitere',
+    },
+    // The Continue control under an answer the server says may be carried on.
+    continueTurn: {
+      label: 'Weiter',
+      hint: 'Dort weitermachen, wo diese Antwort aufgehört hat, ohne bereits Gelesenes erneut zu lesen',
+      left: 'noch {{count}} Mal',
+      left_one: 'noch {{count}} Mal',
+      left_other: 'noch {{count}} Mal',
     },
     questionCard: {
       aiAsks: 'KI fragt:',

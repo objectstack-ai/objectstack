@@ -4455,6 +4455,11 @@ const zh = {
       memberActions: '成员操作',
       loadFailed: '加载成员失败',
     },
+    pendingInvitations: {
+      title: '待处理的邀请',
+      description: '以下组织邀请您加入。',
+      open: '查看邀请',
+    },
     invitations: {
       title: '邀请',
       empty: '暂无邀请。',
@@ -4938,6 +4943,14 @@ const zh = {
       more: '还有 {{count}} 个',
       more_one: '还有 {{count}} 个',
       more_other: '还有 {{count}} 个',
+    },
+    // The Continue control under an answer the server says may be carried on.
+    continueTurn: {
+      label: '继续查',
+      hint: '从这条回答停下的地方接着查，已读过的内容不会重读',
+      left: '还可继续 {{count}} 次',
+      left_one: '还可继续 {{count}} 次',
+      left_other: '还可继续 {{count}} 次',
     },
     questionCard: {
       aiAsks: 'AI 问：',

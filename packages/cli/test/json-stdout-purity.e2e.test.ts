@@ -188,6 +188,10 @@ const FAMILY: Record<string, string[]> = {
   'migrate security-catalog-overlays': [],
   // Its dry run takes the `summary-nulls` shape: a read-only boot, no row written.
   'migrate stored-expressions': [],
+  // [ADR-0159 D7] Read-only, its only form: it boots as `os serve` composes
+  // (`deferSchemaDdl` + `readOnlyProbe`) and reports. No table exists in the
+  // fixture, so the face driven here is its empty census.
+  'migrate stored-forms': [],
   // [ADR-0150 D10] Read-only, its only form: it boots as `os serve` composes
   // (`deferSchemaDdl` + `readOnlyProbe`) and reports. Its `bind` declares no
   // `json:` literal of its own (it spreads the report's flags), so this

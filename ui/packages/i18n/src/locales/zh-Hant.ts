@@ -4455,6 +4455,11 @@ const zhHant = {
       memberActions: '成員操作',
       loadFailed: '載入成員失敗',
     },
+    pendingInvitations: {
+      title: '待處理的邀請',
+      description: '以下組織邀請您加入。',
+      open: '檢視邀請',
+    },
     invitations: {
       title: '邀請',
       empty: '暫無邀請。',
@@ -4938,6 +4943,14 @@ const zhHant = {
       more: '還有 {{count}} 個',
       more_one: '還有 {{count}} 個',
       more_other: '還有 {{count}} 個',
+    },
+    // The Continue control under an answer the server says may be carried on.
+    continueTurn: {
+      label: '繼續查',
+      hint: '從這條回答停下的地方接著查，已讀過的內容不會重讀',
+      left: '還可繼續 {{count}} 次',
+      left_one: '還可繼續 {{count}} 次',
+      left_other: '還可繼續 {{count}} 次',
     },
     questionCard: {
       aiAsks: 'AI 問：',

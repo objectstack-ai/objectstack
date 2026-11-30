@@ -57,7 +57,7 @@ import { confirmUnsavedLeave } from '../../chrome/unsavedEdits.js';
 import { SuggestedBindingsPanel } from '../../components/SuggestedBindingsPanel.js';
 import { suggestedSetLabel } from '../../components/suggestedSetLabel.js';
 import { StudioReadOnlyLink } from './StudioPillarKit.js';
-import { StudioAiDraftNotice } from './StudioAiDraftNotice.js';
+import { StudioAiDraftNotice, aiDraftDiscardConfirmUnsaved } from './StudioAiDraftNotice.js';
 import { isAgentDraftSurface } from './StudioDraftMark.js';
 import type { StudioItemStatus } from './StudioItemHeader.js';
 import { customizationPairBaseOf } from './StudioRailCustomizations.js';
@@ -209,7 +209,8 @@ export function StudioPermissionSetPage({
   // The AI's draft: asked first only when the matrix holds unsaved edits.
   const discardAiDraft = () =>
     dropDraft(
-      () => !matrixDirty || window.confirm(t('engine.studio.aiDraft.discardConfirmUnsaved', locale)),
+      (_item, neverPublished) =>
+        !matrixDirty || window.confirm(aiDraftDiscardConfirmUnsaved(locale, !neverPublished)),
       (e) =>
         toast.error(tFormat('engine.studio.aiDraft.discardFailed', locale, { reason: formatMetadataError(e) }), {
           classNames: { description: 'whitespace-pre-line' },
@@ -390,6 +391,7 @@ export function StudioPermissionSetPage({
       {aiDraft && (
         <StudioAiDraftNotice
           locale={locale}
+          published={read === null ? undefined : read.published.has(name)}
           onDiscard={readOnly ? undefined : () => void discardAiDraft()}
           busy={discarding}
           className="mx-3 mt-2"

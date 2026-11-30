@@ -495,3 +495,21 @@ export const METADATA_VALUE_JSON = `CASE type
  * matches the id `'7'`. Booleans, null and objects match no id.
  */
 export const SCOPE_SCALAR_TYPES = `('text', 'integer', 'real')`;
+
+/**
+ * The statement that estimates the share of the passages of `table` a
+ * `WHERE` (`inScope`, over the table's own columns) keeps, from `size` rows
+ * at evenly spread rowids between the least and the greatest: `seen`, the
+ * sampled rowids that hold a row (a removed row leaves a gap; none for an
+ * empty table), and `hit`, those in scope. Two seeks for the bounds (each
+ * bound a scalar subquery of its own, which SQLite answers from the end of
+ * the table's b-tree) and `size` key lookups, never a pass over the table.
+ */
+export function scopeSampleSql(table: string, inScope: string, size: number): string {
+  if (!Number.isInteger(size) || size < 2) throw new RangeError(`knowledge-turso: a scope sample holds 2 rows or more, got ${String(size)}`);
+  const t = quoted(table);
+  return `WITH RECURSIVE k(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM k WHERE i < ${size - 1}),
+       b AS (SELECT (SELECT min(rowid) FROM ${t}) AS lo, (SELECT max(rowid) FROM ${t}) AS hi)
+  SELECT count(*) AS seen, coalesce(sum(CASE WHEN ${inScope} THEN 1 ELSE 0 END), 0) AS hit
+    FROM ${t} WHERE rowid IN (SELECT b.lo + ((b.hi - b.lo) * k.i) / ${size - 1} FROM k, b)`;
+}
