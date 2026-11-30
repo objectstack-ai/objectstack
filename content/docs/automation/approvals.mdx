@@ -1709,17 +1709,24 @@ that does not list every run, or for more runs than the platform can read, can
 be one whose flow did go on: the platform could not read it in full, so the
 notice asks for a check and does not state a failure.
 
-One long history is not read as incomplete. A run that logged more than 200
-steps is stored with 200 of them: its top-level steps and its failed steps
-first, then the most recent of the rest. A `subflow` or `map` step that is not
-among them (one that succeeded inside a `loop`, `parallel` or `try_catch`, or
-an early step of a very long run) no longer lists the runs it started. A
-judgement made from the stored history does not read those runs: a failure the
-flow routed inside one of them is not seen, and the approval can be written as
-finished, with no notice. A process that still holds the run in memory reads
-all of its steps. For a flow whose run can log more than 200 steps and that
-starts child flows inside such a region, read the outcome of those child runs
-in the flow's run history as well.
+A step history that loses whole steps carries no mark of it; this is a limit
+of this release (ruling 7268216330 on #37767). The platform marks one thing: a
+step that lost the list of the runs it started. Whole steps are lost in three
+ways: a run that logged more than 200 steps is stored with 200 of them (its
+top-level steps and its failed steps first, then the most recent of the rest);
+a history over its 64 KB limit is stored as its most recent steps; and one that
+still does not fit is stored with none. The platform reads what the history
+kept, and a run named only by a step that was dropped reads as one the flow
+went past: it is not read. In the last two cases the platform can still tell,
+from the run's count of its steps, that steps are missing, and treats the
+history as one that does not list every run, above. In the first it cannot. A
+`subflow` or `map` step that is not among the 200 (one that succeeded inside a
+`loop`, `parallel` or `try_catch`, or an early step of a very long run) no
+longer lists the runs it started: a failure the flow routed inside one of them
+is not seen, and the approval can be written as finished, with no notice. A
+process that still holds the run in memory reads all of its steps. For a flow
+whose run can log more than 200 steps and that starts child flows inside such a
+region, read the outcome of those child runs in the flow's run history as well.
 
 Every decision on an approval any step of which can act on an object that
 declares `closedStates` leaves a mark on its request (`unjudged_since`), also

@@ -2007,8 +2007,10 @@ export const HISTORY_STEPS_KEPT = 200;
  * the runs it leaves out are not read, and it does not speak for the runs
  * it does name.
  *
- *  - A step carries `childRunIdsTruncated`: its execution started more
- *    child runs than the 200 the engine names on a step.
+ *  - A step carries `childRunIdsTruncated`: its links to child runs were
+ *    shed. Its execution started more child runs than the 200 the engine
+ *    names on a step, or the history row shed the step's list to fit its
+ *    size.
  *  - The history row of a run in a terminal status keeps fewer steps than
  *    the run logged. The row bounds the log by bytes: over the bound it
  *    keeps a tail of it, or stores none. The run's summary is folded before
@@ -2018,6 +2020,15 @@ export const HISTORY_STEPS_KEPT = 200;
  *    own compaction of a long log is not a cut of the row. A summary that
  *    is absent, or that dropped its per-node detail, gives nothing to
  *    compare, and the log is read as cut.
+ *
+ * [Ruling 7268216330 on #37767, its question q1: as built] The mark is the
+ * only one the engine leaves. A log that loses whole steps carries none:
+ * the engine's compaction of a log of more than {@link HISTORY_STEPS_KEPT}
+ * steps, the row's halving over its size cap, a row stored as null. The
+ * plugin reads what the log kept. The second case above tells a halved row
+ * and a null row from the summary; a compacted log gives nothing to tell it
+ * by, and a child run named only by a step the compaction dropped reads as
+ * one the run went past. That is a stated limit of this release.
  *
  * A run that has not ended is read from its pause, whose step log is not
  * bounded, so only the mark applies to it.
