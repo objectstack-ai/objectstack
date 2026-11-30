@@ -1671,7 +1671,7 @@ function refuseMalformedLookupFilterEntry(
 }
 
 /**
- * The prescription a boolean `inlineEdit` meets (protocol 18, ADR-0049
+ * The prescription a boolean `inlineEdit` meets (protocol 19, ADR-0049
  * enforce-or-remove; the field-group ruling of #35889, 「一律只看分组」).
  *
  * Since a field group of the PARENT decides whether the parent's form inlines
