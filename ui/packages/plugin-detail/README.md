@@ -917,6 +917,14 @@ still edits it. A `markdown`, `html` or `richtext` body draws its `h1`–`h3`
 one step smaller than `prose-sm` (18 / 16 / 14 px); they stay heading elements,
 so a `?section=` link still finds them.
 
+An object that declares `pinOverview: false` (`ObjectSchema.pinOverview`) is
+never pinned: the host passes the key to `RecordPageColumns` as its
+`pinOverview` prop, and where the page would pin it keeps the details as its
+first tab, open by default, their fields laid out in up to three columns.
+Where the page would not pin anyway (a drawer, a pane, a phone, a narrow page)
+the key changes nothing. `recordPagePinsDetails` takes the same value as its
+optional fourth argument.
+
 On a pinned page the left column narrows on its own to leave the tabs 400 px,
 never below 320 px; under that the page is no longer pinned and the details
 become its first tab again. The divider between the column and the tabs is a
