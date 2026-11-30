@@ -26,15 +26,15 @@ const withActions = () => ({
   actions: [{ name: 'crm_convert_lead', label: 'Convert', type: 'script' }],
 });
 
-describe('validateActionNameRefs — list view bulk/row actions', () => {
-  // The literal HotCRM instance: three bulk actions, none of them defined.
-  it('errors on every undefined bulkAction', () => {
+describe('validateActionNameRefs — list view row actions', () => {
+  // The HotCRM shape (its retired `bulkActions` list), on the surviving key.
+  it('errors on every undefined rowAction', () => {
     const findings = validateActionNameRefs({
       ...withActions(),
       views: [
         {
           name: 'crm_lead',
-          list: { bulkActions: ['mass_update', 'mass_delete', 'assign_owner'] },
+          list: { rowActions: ['mass_update', 'mass_delete', 'assign_owner'] },
         },
       ],
     });
@@ -42,9 +42,9 @@ describe('validateActionNameRefs — list view bulk/row actions', () => {
     expect(findings.every((f) => f.severity === 'error')).toBe(true);
     expect(findings.every((f) => f.rule === ACTION_NAME_UNDEFINED)).toBe(true);
     expect(findings.map((f) => f.path)).toEqual([
-      'views[0].list.bulkActions[0]',
-      'views[0].list.bulkActions[1]',
-      'views[0].list.bulkActions[2]',
+      'views[0].list.rowActions[0]',
+      'views[0].list.rowActions[1]',
+      'views[0].list.rowActions[2]',
     ]);
     expect(findings[0].message).toContain('does nothing when clicked');
   });
@@ -69,7 +69,7 @@ describe('validateActionNameRefs — list view bulk/row actions', () => {
       ],
       actions: [{ name: 'crm_convert_lead', label: 'Convert', type: 'script' }],
       views: [
-        { name: 'crm_lead', list: { rowActions: ['crm_convert_lead'], bulkActions: ['crm_mark_hot'] } },
+        { name: 'crm_lead', list: { rowActions: ['crm_convert_lead', 'crm_mark_hot'] } },
       ],
     };
     expect(validateActionNameRefs(stack)).toEqual([]);
@@ -82,20 +82,20 @@ describe('validateActionNameRefs — list view bulk/row actions', () => {
         {
           name: 'crm_lead',
           listViews: {
-            all: { bulkActions: ['crm_convert_lead'] },
-            hot: { bulkActions: ['ghost_action'] },
+            all: { rowActions: ['crm_convert_lead'] },
+            hot: { rowActions: ['ghost_action'] },
           },
         },
       ],
     });
     expect(findings).toHaveLength(1);
-    expect(findings[0].path).toBe('views[0].listViews.hot.bulkActions[0]');
+    expect(findings[0].path).toBe('views[0].listViews.hot.rowActions[0]');
   });
 
   it('offers a did-you-mean for a near-miss', () => {
     const findings = validateActionNameRefs({
       ...withActions(),
-      views: [{ name: 'crm_lead', list: { bulkActions: ['crm_convert_leads'] } }],
+      views: [{ name: 'crm_lead', list: { rowActions: ['crm_convert_leads'] } }],
     });
     expect(findings).toHaveLength(1);
     expect(findings[0].message).toContain('Did you mean "crm_convert_lead"?');
@@ -110,7 +110,7 @@ describe('validateActionNameRefs — list view bulk/row actions', () => {
     const findings = validateActionNameRefs({
       objects: [{ name: 'crm_lead', fields: { name: { type: 'text' } } }],
       actions: [{ name: 'archive_completed_deals', label: 'Archive', type: 'script' }],
-      views: [{ name: 'crm_lead', list: { bulkActions: ['archive'] } }],
+      views: [{ name: 'crm_lead', list: { rowActions: ['archive'] } }],
     });
     expect(findings).toHaveLength(1);
     expect(findings[0].message).toContain('Did you mean "archive_completed_deals"?');
@@ -525,7 +525,7 @@ describe('validateActionNameRefs — bulkActionDefs (#4457)', () => {
     // `resolveBulkActions` resolves an aggregate def's `name` against the
     // object's actions to get the dispatcher it calls once for the selection.
     // No match → no dispatcher → the dialog opens and the run reports "has no
-    // dispatcher wired". Same dead affordance as a bulkActions name.
+    // dispatcher wired". Same dead affordance as a dead row-action name.
     const findings = validateActionNameRefs({
       ...withActions(),
       views: [
@@ -591,13 +591,18 @@ describe('validateActionNameRefs — bulkActionDefs (#4457)', () => {
     expect(findings).toEqual([]);
   });
 
-  it('tells the author no `locations` entry is needed for a selection-bar action', () => {
-    // The selection bar is the ONE surface that does not filter on
-    // `locations` — the generic "with the location this surface needs" hint
-    // would send an author to add a placement that changes nothing.
+  it('tells the author no `locations` entry is needed for an aggregate def', () => {
+    // An aggregate `bulkActionDefs` entry places its action by name — the
+    // generic "with the location this surface needs" hint would send an author
+    // to add a placement that changes nothing.
     const findings = validateActionNameRefs({
       ...withActions(),
-      views: [{ name: 'crm_lead', list: { bulkActions: ['mass_update'] } }],
+      views: [
+        {
+          name: 'crm_lead',
+          list: { bulkActionDefs: [{ name: 'mass_update', operation: 'custom', execution: 'aggregate' }] },
+        },
+      ],
     });
     expect(findings[0].hint).toContain('the selection bar places it by name');
     expect(findings[0].hint).not.toContain('the location this surface needs');
@@ -641,7 +646,7 @@ describe('validateActionNameRefs — object-embedded list views (#4457)', () => 
         {
           name: 'crm_lead',
           actions: [{ name: 'crm_score', type: 'script' }],
-          listViews: { all: { bulkActions: ['crm_score'] } },
+          listViews: { all: { rowActions: ['crm_score'] } },
         },
       ],
     });
@@ -697,10 +702,10 @@ describe('[#22161] one-line verdicts — action-name-undefined', () => {
   it('reads as one sentence per arm', () => {
     const findings = validateActionNameRefs({
       ...relatedListStack(['crm_merge', 'crm_lgo_call', 'crm_score', 'crm_pin']),
-      views: [{ name: 'crm_contact', list: { type: 'grid', bulkActions: ['mass_delete'] } }],
+      views: [{ name: 'crm_contact', list: { type: 'grid', rowActions: ['mass_delete'] } }],
     });
     expect(findings.map((f) => f.message)).toEqual([
-      'Bulk-action menu names action "mass_delete", which no action in this stack defines, so the button does '
+      'Row-action menu names action "mass_delete", which no action in this stack defines, so the button does '
         + 'nothing when clicked.',
       'Related-list actions names action "crm_merge", not an action of related object "crm_contact" (defined '
         + 'only on object "crm_account"), so the list draws no button for it.',
@@ -741,7 +746,7 @@ describe('[#22161] one-line verdicts — action-name-undefined', () => {
     expect(entry, 'no `os explain action-name-undefined` entry').toBeDefined();
     const text = entry!.paragraphs.join('\n');
     for (const fact of [
-      '`rowActions`, `bulkActions`',
+      '`rowActions`',
       '`execution: \'aggregate\'`',
       '`record:quick_actions`',
       '`record:alert`',
@@ -788,7 +793,6 @@ describe('[#22161] one-line verdicts — action-name-undefined', () => {
     // The coverage control first: every surface fired, and all three
     // related-list arms (defined elsewhere, defined nowhere, placed nowhere).
     for (const surface of [
-      'Bulk-action menu',
       'Row-action menu',
       'Aggregate bulk action',
       'Quick-actions bar',

@@ -47,7 +47,7 @@ import { FieldType } from '../data/field.zod';
 //     so nothing resolves an `{ en, zh }` map on this path — and the bar renders
 //     `def.label` as a React child, so blessing the map form would trade a parse
 //     error for a blank screen. Localizing means declaring a real action and
-//     naming it in `bulkActions`: THAT path runs through the i18n resolver
+//     placing it at `selection`: THAT path runs through the i18n resolver
 //     (`toBulkActionDef`'s `localize`).
 //   - `params[]` is STRICT (commit adabccf5f, maintainer ruling batch #146 item 4,
 //     letter A). It used to be `.passthrough()`, mirroring the
@@ -107,9 +107,9 @@ import { FieldType } from '../data/field.zod';
  * an `operation: 'custom'` + `execution: 'aggregate'` entry that dispatches the
  * action it NAMES once for the whole selection.
  *
- * For the per-record dispatch, name the action in the view's
- * `bulkActions: ['<name>']` instead — the bare-string form, promoted with the
- * action's own label, params and `visible`.
+ * For the per-record dispatch, place the action at `selection` instead
+ * (until protocol 19, a view's `bulkActions: ['<name>']`) — it is promoted
+ * with the action's own label, params and `visible`.
  */
 
 /** How the executor mutates the selected records. */
@@ -224,8 +224,8 @@ export type BulkActionResultParsed = z.infer<typeof BulkActionResultSchema>;
  * ⚠️ The prescription refuses the obvious-sounding remedy for all but seven of
  * these keys. An AUTHORED def's params reach the dialog as written: nothing on
  * that path consults the object's field definitions. The bulk surface's
- * field-backed route is the PROMOTED def, an action the object declares, named
- * in the view's `bulkActions`. Its `{ field }` params are resolved when the
+ * field-backed route is the PROMOTED def, an action the object declares, placed
+ * at `selection`. Its `{ field }` params are resolved when the
  * dialog opens, through the single-record dialog's own resolver (objectui
  * `29b99490`: plugin-grid's `resolvePromotedBulkParams` calls
  * `resolveActionParams` from `@object-ui/fields`, then renames the result onto
@@ -293,8 +293,8 @@ export const BulkActionParamSchema = lazySchema(() => strictObject(
         + 'it against the object\'s field definitions. Two ways to fix it. Declare the param '
         + 'inline: `name` + `type`, plus `object` (and optionally `labelField`) for a picker. Or '
         + 'declare the action on the object with this field-backed param (`{ field }`, plus '
-        + '`objectOverride` for another object\'s field) and name it in the view\'s '
-        + '`bulkActions: [\'<action_name>\']`. A promoted action\'s params are resolved through '
+        + '`objectOverride` for another object\'s field) and add `\'selection\'` to its '
+        + '`locations`. A promoted action\'s params are resolved through '
         + 'the single-record dialog\'s resolver when the bulk dialog opens, so the param inherits '
         + 'the field\'s type, label, options and picker target. The promoted form runs the action '
         + 'once per selected record.',
@@ -335,7 +335,7 @@ export const BulkActionParamSchema = lazySchema(() => strictObject(
         + 'bag and whichever widget read one honoured it; that door is shut, so the value is '
         + 'refused rather than silently forwarded. A key declared on the object\'s FIELD reaches '
         + 'this dialog only through a PROMOTED action: an action the object declares with a '
-        + 'field-backed param (`{ field }`), named in the view\'s `bulkActions`. That route '
+        + 'field-backed param (`{ field }`), placed at `selection`. That route '
         + 'carries the field\'s `type`, `label`, `options`, `required`, `description` (as the help '
         + 'text), `placeholder`, `defaultValue`, `multiple`, `accept` and `maxSize`, plus a '
         + 'reference field\'s `reference`, `displayField` and `dependsOn` and its picker settings '
@@ -376,7 +376,7 @@ export const BulkActionParamSchema = lazySchema(() => strictObject(
    * which declares no `dependsOn` at all: the single-record dialog reaches the
    * key through the FIELD-BACKED route (`resolveActionParams` resolves the
    * object's field definitions). The bulk surface has that route for a PROMOTED
-   * def only, an action the object declares, named in the view's `bulkActions`:
+   * def only, an action the object declares, placed at `selection`:
    * since objectui `29b99490` its field-backed params are resolved by the same
    * resolver when the dialog opens, so a reference-bearing field's `dependsOn`
    * arrives on the bulk param from the field. An AUTHORED def (this shape) has
@@ -483,8 +483,8 @@ const BulkConfirmTextSchema = z.union([
  *
  * Two vocabularies reach that bar and they are not interchangeable:
  *
- *  - **`bulkActions: ['<action_name>']`** — names an action the object declares.
- *    The renderer promotes it to a def carrying the action's label, icon,
+ *  - **an action placed at `selection`** — an action the object declares
+ *    (until protocol 19, named in a view's `bulkActions`). The renderer promotes it to a def carrying the action's label, icon,
  *    `visible`, confirm text and params, and dispatches it ONCE PER selected
  *    record. This is the right form for "run this action on each of them".
  *  - **`bulkActionDefs: [{...}]`** (this schema) — a def authored in the view.
@@ -528,8 +528,9 @@ export const BulkActionDefSchema = lazySchema(() => strictObject(
         + 'past the action registry — no permission gate, no param contract, no lint. Declare the '
         + 'action normally and let this def name it.',
       bulkEnabled:
-        '`action.bulkEnabled` was retired in spec 17: the selection bar is driven by the LIST '
-        + "VIEW's `bulkActions` / `bulkActionDefs`, which is this array. There is nothing to set.",
+        '`action.bulkEnabled` was retired in spec 17: an action is on the selection bar when its '
+        + "`locations` include `'selection'`, and a view's own defs are its `bulkActionDefs`, which is this "
+        + 'array. There is nothing to set.',
       recordIdParam:
         '`recordIdParam` belongs on the ACTION, not on the def that names it — a per-record bulk '
         + "run reuses the action's own declaration, and an `execution: 'aggregate'` run carries "
@@ -542,17 +543,17 @@ export const BulkActionDefSchema = lazySchema(() => strictObject(
   },
   {
   name: SnakeCaseIdentifierSchema.describe('Stable identifier — the audit-log action key, and (for an aggregate def) the name of the object action to dispatch.'),
-  label: z.string().optional().describe('Button + dialog-header text. Plain string: an authored def is not i18n-resolved (declare a real action and name it in `bulkActions` to get localization).'),
+  label: z.string().optional().describe('Button + dialog-header text. Plain string: an authored def is not i18n-resolved (declare a real action and place it at `selection` to get localization).'),
   icon: z.string().optional().describe('Lucide icon name (e.g. "user-check", "trash").'),
   variant: z.enum(['primary', 'secondary', 'danger', 'ghost', 'outline']).optional().describe('Visual treatment of the button.'),
   operation: BulkActionOperationSchema.describe("What the executor does: 'update'/'delete' are data-plane mass mutations; 'custom' dispatches an object action (see `execution`)."),
-  execution: BulkActionExecutionSchema.optional().describe("For `operation: 'custom'` — 'aggregate' dispatches the named action ONCE for the whole selection, carrying every id in `params._selectedIds`. Required on a custom def: the per-record form is declared as `bulkActions: ['<name>']` instead."),
+  execution: BulkActionExecutionSchema.optional().describe("For `operation: 'custom'` — 'aggregate' dispatches the named action ONCE for the whole selection, carrying every id in `params._selectedIds`. Required on a custom def: the per-record form is the action placed at `selection` instead."),
   patch: z.record(z.string(), z.unknown()).optional().describe("For `operation: 'update'` — static field values applied to every selected record, merged UNDER the user-supplied params so a fixed value can be declared without exposing it in the dialog."),
   params: z.array(BulkActionParamSchema).optional().describe('Inputs collected once before the run. Omit to skip the params step and go straight to confirm.'),
   confirmText: BulkConfirmTextSchema.optional().describe("Confirmation text shown above the affected-record summary — a `template` slot (ADR-0032): a bare string is shorthand for `{ dialect: 'template', source }`, and text with no hole is shown as written. Holes are `{{ path }}` or `{{ path | formatter[:arg] }}` over two kinds of root, written bare: `count`, the number of records the run covers, and each of the def's params by `name` (`{{ tier }}`, never `{{ params.tier }}`; `count` wins over a param of that name). A param hole renders that param's DISPLAY value: the chosen option's `label` for an option-bearing param (a multi-value param's labels joined with ', '), the picked record's display name for a `lookup` / user param, and the entered value otherwise, so a number, date or currency value takes a formatter (`{{ amount | currency:EUR }}`, `{{ due | date:long }}`). Formatters come from the template engine's whitelist (`TEMPLATE_FORMATTERS`, `@objectstack/formula`); a hole holds no logic (no CEL, no arithmetic). Example: 'Update tier on {{ count }} account(s) to {{ tier }}?'. A hole over any other root, and a single-brace `{x}` token, are refused by name at `objectstack validate`, `compile` and the publish gate, as are a hole holding logic or an unknown formatter and a blank sentence."),
   confirmLabel: z.string().optional().describe('Custom Confirm button label (default: "Run").'),
   visible: EvaluatedExpressionInputSchema.optional().describe('Eligibility predicate (CEL) — a string or a `{dialect, source}` envelope, i.e. `action.visible` without its boolean-literal arm: a per-record predicate has nothing to say as a constant. Evaluated once PER SELECTED RECORD with that record bound: the button is offered when at least one passes, the run covers only those, and the rest are reported as skipped. A record-free predicate (`features.x`, `current_user.y`) therefore behaves as a plain button-level gate. Fail-closed — a predicate that faults excludes the record.'),
-  requiredPermissions: z.array(z.string()).optional().describe("[ADR-0066 D4] Capability gate on the button, `action.requiredPermissions` semantics verbatim: absent or empty always passes, several are AND-ed, and a client that cannot resolve the caller's capabilities fails OPEN (the server stays the authority). This key exists for INLINE defs — notably the `update`/`delete` data-plane forms, which dispatch no action and so have nothing to inherit a gate from; a def promoted from `bulkActions: ['<name>']` (or an aggregate def naming a declared action) inherits the action's own declaration instead. On a data-plane def the gate governs visibility only — the write itself is still authorized by the data API's object permissions and server hooks."),
+  requiredPermissions: z.array(z.string()).optional().describe("[ADR-0066 D4] Capability gate on the button, `action.requiredPermissions` semantics verbatim: absent or empty always passes, several are AND-ed, and a client that cannot resolve the caller's capabilities fails OPEN (the server stays the authority). This key exists for INLINE defs — notably the `update`/`delete` data-plane forms, which dispatch no action and so have nothing to inherit a gate from; a def promoted from an action placed at `selection` (or an aggregate def naming a declared action) inherits the action's own declaration instead. On a data-plane def the gate governs visibility only — the write itself is still authorized by the data API's object permissions and server hooks."),
   maxRecords: z.number().int().positive().optional().describe('Selection size above which the run is blocked. Set it on defs whose server work is expensive — an aggregate def carries every selected id in one request.'),
   batchSize: z.number().int().positive().optional().describe('Records per executor batch (default 200). Data-plane operations only — an aggregate run is a single call by definition.'),
 })
@@ -570,8 +571,8 @@ export const BulkActionDefSchema = lazySchema(() => strictObject(
           `Bulk action "${def.name}" declares \`operation: 'custom'\` without `
           + `\`execution: 'aggregate'\`, which the renderer treats as a no-op — the button runs, `
           + `reports success for every selected record, and does nothing. Pick the form you meant: `
-          + `to run the action ONCE PER record, drop this def and name the action in the view's `
-          + `\`bulkActions: ['${def.name}']\` (it is promoted with the action's label, params and `
+          + `to run the action ONCE PER record, drop this def and add \`'selection'\` to the `
+          + `\`locations\` of the action "${def.name}" (it is promoted with the action's label, params and `
           + `\`visible\`); to run it ONCE for the whole selection, add \`execution: 'aggregate'\` `
           + `(the handler reads \`params._selectedIds\`). For a mass field update or delete, use `
           + `\`operation: 'update'\` / \`'delete'\` instead.`,

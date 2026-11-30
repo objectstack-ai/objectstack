@@ -329,12 +329,6 @@ const LIST_VIEW_INPUTS: ComponentInput[] = [
     description: 'Names of the actions offered on each row\'s menu.',
   },
   {
-    name: 'bulkActions',
-    type: 'array',
-    of: 'string',
-    description: 'Names of the actions offered once rows are selected. Needs a multi-row `selection`.',
-  },
-  {
     name: 'bulkActionDefs',
     type: 'array',
     of: 'object',

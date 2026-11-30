@@ -93,7 +93,7 @@ import { useRecordCrudVerdicts } from './hooks/useRecordCrudVerdicts';
 import { useRowApprovalLocks } from './hooks/useRowApprovalLocks';
 import { resolveLegacyRowActions } from './resolveLegacyRowActions';
 import { rankRowActionDefs } from './rowActionArrangement';
-import { resolveBulkActions, resolvePromotedBulkParams } from './resolveBulkActions';
+import { resolveBulkActions, resolvePromotedBulkParams, selectionBarActions } from './resolveBulkActions';
 import { useUndeclaredActionNamesWarning } from './undeclaredActionNames';
 import { partitionBulkRows } from './bulkEligibility';
 import { RowActionMenu, formatActionLabel } from './components/RowActionMenu';
@@ -1852,7 +1852,17 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   const explicitBulkActions = objectCanDelete
     ? declaredBulkActions
     : declaredBulkActions?.filter((a: unknown) => String(a).toLowerCase() !== 'delete');
-  // `bulkActions` carries a bare action NAME, which the runner cannot execute
+  // [objectstack#36496] The object's actions placed at `selection` are the
+  // bar's own, on every grid of the object, in the order its
+  // `actionLayout.selection` gives (`selectionBarActions`). Keyed on the arm's
+  // content and the served actions, so an unchanged object hands the bar the
+  // same list.
+  const selectionArmKey = JSON.stringify((objectSchema as any)?.actionLayout?.selection ?? null);
+  const selectionBarOrder = React.useMemo(
+    () => selectionBarActions((objectSchema as any)?.actions, JSON.parse(selectionArmKey)),
+    [(objectSchema as any)?.actions, selectionArmKey],
+  );
+  // A block's `bulkActions` carries a bare action NAME, which the runner cannot execute
   // on its own — resolve each against `objectDef.actions` so it dispatches as a
   // real def. See `resolveBulkActions` (objectui#3002). A name the object does
   // not declare gets no button (spec: a bare name "names an action the object
@@ -1864,6 +1874,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     (a: unknown) => String(a).toLowerCase() !== 'delete',
   );
   const { defs: resolvedBulkDefs, undeclared: undeclaredBulkActions } = resolveBulkActions({
+    selectionActions: selectionBarOrder.actions,
     bulkActions: legacyBulkNames,
     bulkActionDefs: Array.isArray(schema.bulkActionDefs) ? schema.bulkActionDefs : [],
     objectActions: (objectSchema as any)?.actions,
@@ -1890,10 +1901,24 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     (a: unknown) => String(a).toLowerCase() === 'delete',
   );
   const changeOwnerDrawn = !!onBulkChangeOwner && bulkChangeOwnerOffered !== false;
+  // [objectstack#36496] The implicit Delete answers to what THIS grid
+  // declares (a block's own list, its authored defs), never to the object's
+  // selection actions: those are drawn on every grid of the object, and the
+  // built-in Delete keeps its place beside them wherever the object allows a
+  // delete, as the record arm keeps New, Edit and Delete in theirs (maintainer
+  // ruling 7268555255: accepted and declared). The authored defs are counted
+  // AFTER the same verdict filter `bulkActionDefs` applies above, as before
+  // the move: a def the user cannot run (a field update without the edit
+  // verdict) is not drawn, so it does not switch the built-in Delete off.
+  const authoredBulkDefCount = (Array.isArray(schema.bulkActionDefs) ? schema.bulkActionDefs : []).filter(
+    (def: BulkActionDef) =>
+      (objectCanDelete || def?.operation !== 'delete')
+      && (rowEditVerdict.allowed || def?.operation !== 'update'),
+  ).length;
   const effectiveBulkActions: string[] = [
     ...(explicitBulkActions && explicitBulkActions.length > 0
       ? keptDeleteAction
-      : canDelete && onBulkDelete && bulkActionDefs.length === 0
+      : canDelete && onBulkDelete && authoredBulkDefCount === 0
         ? ['delete']
         : []),
     // objectstack#35403 — the built-in bulk Change Owner, offered wherever its
@@ -3702,6 +3727,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       singleRowMenu={listPageGrid && selectedRows.length === 1 ? rowActionMenuProps(selectedRows[0]) : undefined}
       actions={effectiveBulkActions ?? []}
       actionDefs={bulkActionDefs}
+      pinned={selectionBarOrder.pinned}
       objectFields={objectSchema?.fields}
       onAction={dispatchBulkAction}
       onActionDef={dispatchBulkActionDef}

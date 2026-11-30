@@ -379,8 +379,10 @@ describe('duplicatePackage of a parent-first package — the publish gate resolv
             sourcePackageId: 'com.example.crm-base', targetPackageId: 'com.example.crm2', targetNamespace: 'crm2',
         });
 
+        // [#38685] The fixture's flow action `crm_run_child` targets `crm_child`, so it is a caller too and
+        // goes with it; a list without it pinned the gap (the action stored running a flow that exists nowhere).
         expect(duplicated.failed.map((f: { type: string; name: string }) => `${f.type}/${f.name}`).sort())
-            .toEqual(['flow/crm_child', 'flow/crm_parent']);
+            .toEqual(['action/crm_run_child', 'flow/crm_child', 'flow/crm_parent']);
         const parent = duplicated.failed.find((f: { name: string }) => f.name === 'crm_parent');
         expect(parent.error).toContain("'crm2_child'");
         expect(duplicated.copied.filter((c: { type: string }) => c.type === 'flow')).toEqual([]);
@@ -411,5 +413,156 @@ describe('duplicatePackage of a parent-first package — the publish gate resolv
         expect(duplicated.failed.find((f: { name: string }) => f.name === 'crm_b').error).toContain("'crm2_c'");
         expect(Object.keys(itemsOf(table, 'com.example.crm2')).filter((k) => k.startsWith('flow/'))).toEqual(['flow/crm2_solo']);
         expect(danglingCalls(table, engineFlows)).toEqual([]);
+    });
+});
+
+// [#38685] A copied item that names a planned flow the duplicate did not write is withdrawn
+// with it — not only a flow calling it through a subflow / map step (above), but a flow
+// action's `target` and every other flow reference site the rename rewrites
+// (`flowReferencesOf`, `package-namespace-rename.ts`). Before the fix such an action stayed
+// in `copied[]`, stored targeting a flow that exists nowhere: 404 "flow not found" at run time.
+describe('duplicatePackage withdraws a copied flow action whose target flow it did not write (#38685)', () => {
+    /** A flow action on the package's object. */
+    const flowAction = (name: string, target: string, type = 'flow') => ({ name, label: name, objectName: 'crm_lead', type, target });
+
+    /** A page whose one region holds an `action:button` block running `target` through `actionType`. */
+    const buttonPage = (name: string, target: string, actionType = 'flow') => ({
+        name,
+        label: name,
+        type: 'app',
+        regions: [{ name: 'main', components: [{ type: 'action:button', properties: { label: 'Run', actionType, target } }] }],
+    });
+
+    /** Every active flow row anywhere, plus the engine's flows: the universe a target can resolve in. */
+    const flowExistsAnywhere = (table: (name: string) => Row[], engineFlows: readonly string[], name: unknown) =>
+        typeof name === 'string'
+        && (engineFlows.includes(name) || table('sys_metadata').some((r) => r.type === 'flow' && r.state === 'active' && r.name === name));
+
+    /**
+     * Install `extra` as package `crm-base` while the engine holds `crm_ghost`,
+     * then drop `crm_ghost` and duplicate it into namespace `crm2`: a copied flow
+     * calling `crm_ghost` fails at the publish gate.
+     */
+    async function duplicateWith(extra: Record<string, unknown>) {
+        const flows = (extra.flows as Array<{ name: string }> | undefined) ?? [];
+        const engineFlows = ['other_flow', 'crm_ghost', ...flows.map((f) => f.name)];
+        const { protocol, table } = makeProtocol(engineFlows);
+        const src = await protocol.importUnmanagedPackage({ manifest: crmBody(extra), targetPackageId: 'com.example.crm-base' });
+        expect(src.failed ?? []).toEqual([]);
+        engineFlows.splice(engineFlows.indexOf('crm_ghost'), 1);
+        const duplicated = await protocol.duplicatePackage({
+            sourcePackageId: 'com.example.crm-base', targetPackageId: 'com.example.crm2', targetNamespace: 'crm2',
+        });
+        return {
+            duplicated,
+            table,
+            engineFlows,
+            copy: itemsOf(table, 'com.example.crm2'),
+            copied: duplicated.copied.map((c: { type: string; name: string }) => `${c.type}/${c.name}`).sort(),
+            failedKeys: duplicated.failed.map((f: { type: string; name: string }) => `${f.type}/${f.name}`).sort(),
+            errorOf: (key: string): string => duplicated.failed.find((f: { type: string; name: string }) => `${f.type}/${f.name}` === key)?.error,
+        };
+    }
+
+    it('a. the action\'s target flow fails: the action is withdrawn, reported naming the flow, and nothing is stored for it', async () => {
+        const out = await duplicateWith({ flows: [flow('crm_child', 'crm_ghost')], actions: [flowAction('crm_run', 'crm_child')] });
+
+        expect(out.failedKeys).toEqual(['action/crm_run', 'flow/crm_child']);
+        expect(out.copied).not.toContain('action/crm2_run');
+        expect(out.errorOf('action/crm_run')).toContain("runs flow 'crm2_child' through its flow action `target`");
+        expect(out.errorOf('action/crm_run')).toContain("the copy of flow 'crm_child' is in failed[]");
+        // The address is put back: the copy holds no such action, and no stored action targets a flow that exists nowhere.
+        expect(out.copy['action/crm2_run']).toBeUndefined();
+        expect(Object.keys(out.copy).filter((k) => k.startsWith('action/') || k.startsWith('flow/'))).toEqual([]);
+        // The rest of the copy is untouched.
+        expect(out.copy['object/crm2_lead']).toBeDefined();
+    });
+
+    it('b. transitive: action → parent → child, child fails: the parent goes, and the action with it', async () => {
+        const out = await duplicateWith({
+            flows: [flow('crm_parent', 'crm_child'), flow('crm_child', 'crm_ghost')],
+            actions: [flowAction('crm_run', 'crm_parent')],
+        });
+
+        expect(out.failedKeys).toEqual(['action/crm_run', 'flow/crm_child', 'flow/crm_parent']);
+        expect(out.copied).not.toContain('action/crm2_run');
+        expect(out.errorOf('action/crm_run')).toContain("runs flow 'crm2_parent' through its flow action `target`");
+        expect(out.errorOf('action/crm_run')).toContain("the copy of flow 'crm_parent' was withdrawn");
+        expect(out.copy['action/crm2_run']).toBeUndefined();
+        expect(Object.keys(out.copy).filter((k) => k.startsWith('flow/'))).toEqual([]);
+    });
+
+    it('c. CONTROL: nothing fails — the action and its flow are both copied, the action targeting the copy\'s flow', async () => {
+        const out = await duplicateWith({ flows: [flow('crm_child')], actions: [flowAction('crm_run', 'crm_child')] });
+
+        expect(out.duplicated.failed).toEqual([]);
+        expect(out.copied).toEqual(expect.arrayContaining(['action/crm2_run', 'flow/crm2_child']));
+        expect(out.copy['action/crm2_run']).toMatchObject({ type: 'flow', target: 'crm2_child' });
+        expect(out.copy['flow/crm2_child']).toBeDefined();
+        expect(flowExistsAnywhere(out.table, out.engineFlows, out.copy['action/crm2_run'].target)).toBe(true);
+    });
+
+    it('CONTROL: a non-flow action whose `target` equals the failed planned flow\'s name stays copied', async () => {
+        const out = await duplicateWith({
+            flows: [flow('crm_child', 'crm_ghost')],
+            // The source spelling and the copy's spelling of the failed flow, on an executor whose target is no flow.
+            actions: [flowAction('crm_open', 'crm_child', 'modal'), flowAction('crm_open_copy', 'crm2_child', 'modal')],
+        });
+
+        expect(out.failedKeys).toEqual(['flow/crm_child']);
+        expect(out.copied).toEqual(expect.arrayContaining(['action/crm2_open', 'action/crm2_open_copy']));
+        expect(out.copy['action/crm2_open']).toMatchObject({ type: 'modal', target: 'crm_child' });
+        expect(out.copy['action/crm2_open_copy']).toMatchObject({ type: 'modal', target: 'crm2_child' });
+    });
+
+    it('a page whose `action:button` block runs the failed flow (`actionType: \'flow\'`, at depth) is withdrawn too; a `url` button page stays', async () => {
+        const out = await duplicateWith({
+            flows: [flow('crm_child', 'crm_ghost')],
+            pages: [buttonPage('crm_home', 'crm_child'), buttonPage('crm_links', '/crm_child', 'url')],
+        });
+
+        expect(out.failedKeys).toEqual(['flow/crm_child', 'page/crm_home']);
+        expect(out.errorOf('page/crm_home'))
+            .toContain("runs flow 'crm2_child' through its flow action `regions[0].components[0].properties.target`");
+        expect(out.copy['page/crm2_home']).toBeUndefined();
+        expect(out.copied).not.toContain('page/crm2_home');
+        // CONTROL: the same string beside another executor names no flow.
+        expect(out.copied).toContain('page/crm2_links');
+        expect(out.copy['page/crm2_links'].regions[0].components[0].properties.target).toBe('/crm_child');
+    });
+
+    it('(i) a copied translation bundle whose `flows` key names the failed flow is withdrawn whole', async () => {
+        const out = await duplicateWith({
+            flows: [flow('crm_child', 'crm_ghost')],
+            translations: [{ 'zh-CN': { flows: { crm_child: { label: 'Child' } }, objects: { crm_lead: { label: 'Lead' } } } }],
+        });
+
+        expect(out.failedKeys).toEqual(['flow/crm_child', 'translation/crm_zh_cn']);
+        expect(out.errorOf('translation/crm_zh_cn')).toContain("names flow 'crm2_child' at its flow reference `flows.crm2_child`");
+        // Whole: the bundle's other labels go with it, and nothing is stored at its address.
+        expect(out.copied.filter((k: string) => k.startsWith('translation/'))).toEqual([]);
+        expect(Object.keys(out.copy).filter((k) => k.startsWith('translation/'))).toEqual([]);
+    });
+
+    it('(ii) a copied object whose inline flow action runs the failed flow is withdrawn whole; (iii) a view of it stays as it is', async () => {
+        const out = await duplicateWith({
+            flows: [flow('crm_child', 'crm_ghost')],
+            objects: [{
+                name: 'crm_lead',
+                label: 'Lead',
+                sharingModel: 'private',
+                fields: { title: { type: 'text', label: 'Title' } },
+                actions: [{ name: 'run_child', label: 'Run child', type: 'flow', target: 'crm_child' }],
+            }],
+        });
+
+        expect(out.failedKeys).toEqual(['flow/crm_child', 'object/crm_lead']);
+        expect(out.errorOf('object/crm_lead')).toContain("runs flow 'crm2_child' through its flow action `actions[0].target`");
+        expect(out.copied).not.toContain('object/crm2_lead');
+        expect(out.copy['object/crm2_lead']).toBeUndefined();
+        // (iii) The referrer is not cascaded, the same as when the object settle refuses an object today:
+        // the copied view keeps naming the withdrawn object's copy name, and is reported copied.
+        expect(out.copied).toContain('view/crm2_lead_open');
+        expect(out.copy['view/crm2_lead_open']).toMatchObject({ object: 'crm2_lead' });
     });
 });

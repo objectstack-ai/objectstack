@@ -107,7 +107,8 @@ const MEMBERS: Record<string, { named: unknown; table: unknown }> = {
     table: [{ condition: "stage == 'open'", style: { backgroundColor: '#e0f2fe' } }],
   },
   rowActions: { named: ['archive'], table: ['node_row'] },
-  bulkActions: { named: ['delete'], table: ['node_bulk'] },
+  // `bulkActions` left with objectstack#36496: the spec retires it on a view;
+  // the `table` slot's own (an `object-grid` key) still relays.
   bulkActionDefs: {
     named: [{ name: 'close_all', label: 'Close all', operation: 'update', patch: { stage: 'closed' } }],
     table: [{ name: 'node_def', label: 'Node', operation: 'delete' }],
