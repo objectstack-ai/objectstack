@@ -574,7 +574,27 @@ export async function judgeRuntimeAuthoringRules(
     // `sys_metadata` read and they do not depend on one another, so the
     // store leg costs one round trip of latency for the whole context
     // instead of five.
-    const [restoredCredentialPaths, objects, permissions, books, datasets, flows] = await Promise.all([
+    // [#38649] On a TRANSLATION write, the apps the environment serves: the
+    // same registry-plus-stored read as the collections here, each app then
+    // given its navigation contributions by the registry's own fold — the one
+    // `GET /meta/app` applies, so an item a platform package contributes into
+    // an app resolves exactly where the menu shows it. Read only when the
+    // registry can list at all: a host that cannot answer states nothing, and
+    // the translation rule then leaves the `apps` family unjudged rather than
+    // calling every key an orphan. Every other write type pays nothing for it.
+    const registry = this.engine?.registry;
+    const readsServedApps = singular === 'translation' && typeof registry?.listItems === 'function';
+    const servedAppOf = (app: unknown): unknown => {
+        if (typeof registry?.applyNavContributions !== 'function' || app === null || typeof app !== 'object') return app;
+        try {
+            return registry.applyNavContributions(app);
+        } catch {
+            // The fold failing leaves the app as authored: its own navigation
+            // still resolves, and a contributed id reads as an advisory only.
+            return app;
+        }
+    };
+    const [restoredCredentialPaths, objects, permissions, books, datasets, flows, servedApps] = await Promise.all([
         // [#20611] The host's half of the redaction context — positions
         // only, read from the row at rest; see the evt field.
         evt.restoredCredentialPaths?.(),
@@ -600,7 +620,16 @@ export async function judgeRuntimeAuthoringRules(
         singular === 'object'
             ? listCollection('flow', 'flows').then((all) => flowsOfWrittenPackage(all, evt.packageId))
             : undefined,
+        // [#38649] The served apps, on a translation write only (see above).
+        readsServedApps
+            ? listCollection('app', 'apps').then((all) => all.map(servedAppOf))
+            : undefined,
     ]);
+    // [#38649] The batch's own app drafts get the same fold, so a translation
+    // published beside them judges them as they will be served.
+    const pending = servedApps !== undefined && evt.pending?.apps !== undefined
+        ? { ...evt.pending, apps: evt.pending.apps.map(servedAppOf) }
+        : evt.pending;
 
     // [#9612] The closure this write is judged against. Resolved from the
     // package registry — the impure read — and handed to the pure gate as
@@ -686,7 +715,9 @@ export async function judgeRuntimeAuthoringRules(
         // [#10377] The batch's own pending drafts join the
         // collections above. Absent on every non-batch door (a package copy's
         // flow write states its copy's flow names here, #35143).
-        ...(evt.pending !== undefined ? { pending: evt.pending } : {}),
+        ...(pending !== undefined ? { pending } : {}),
+        // [#38649] With them the translation rule judges the `apps` family.
+        ...(servedApps !== undefined ? { servedApps } : {}),
         ...(packageScope !== undefined ? { packageScope } : {}),
         orgWallEnforced: this.orgWallEnforced(),
         // [#21476] The posture IN FORCE, for the public-form intake

@@ -1,5 +1,6 @@
 ---
 '@objectstack/service-knowledge': patch
+'@objectstack/spec': patch
 ---
 
 feat(service-knowledge): the knowledge service reads a source's retrieval mode

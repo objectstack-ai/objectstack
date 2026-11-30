@@ -21,7 +21,7 @@ The message is now a `{{ }}` template (ADR-0032 §3) over the record the rule ju
 
 Filling the holes at run time is the next change on this card; until it lands, a hole that passes the doors is returned as written.
 
-- **Exports.** `@objectstack/spec/data` gains `VALIDATION_MESSAGE_TEMPLATE_ROOTS` (`['record', 'previous']`). The `message` describe of the six validation-rule variants and of the `_validations` translation entry now state the template.
+- **Exports.** `@objectstack/spec/data` gains `VALIDATION_RULE_MESSAGE_TEMPLATE_ROOTS` (`['record', 'previous']`). The `message` describe of the six validation-rule variants and of the `_validations` translation entry now state the template.
 - **The ADR-0087 ledger** gains the semantic entry `validation-rule-message-template-holes` under step 19.
 
 FROM → TO:
