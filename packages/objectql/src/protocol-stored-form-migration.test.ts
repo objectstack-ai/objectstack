@@ -347,15 +347,22 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
         });
     }
 
-    it('served at two modules: the read serves the stored body at each, and the census plans a move at each address, into that module\'s pair', async () => {
-        const { engine, protocol } = await bootSuite({ second: true });
+    it('served at two modules: the read serves the stored body at each, and the census holds the upgrade at each address, the row named once (ruling record 7265816895)', async () => {
+        const { engine, protocol, snapshot } = await bootSuite({ second: true });
         // No link of its own: at each address the row stands over that module's linked form.
         await storeRow(engine, SUITE_NAME, { ...viewItem(SUITE_NAME, SUITE_OBJECT), label: 'No link' }, SUITE);
+        const before = snapshot();
         expect((await servedForms(protocol)).sort()).toEqual([[SECOND, 'No link'], [MODULE, 'No link']]);
-        expect((await plansOf(protocol)).map((f) => [f.address.packageId, f.outcome, f.destination]).sort()).toEqual([
-            [SECOND, 'move', { kind: 'pair_override', base: SECOND, pair: SUITE_PAIR, basedOn: '3.2.0' }],
-            [MODULE, 'move', { kind: 'pair_override', base: MODULE, pair: SUITE_PAIR, basedOn: '3.1.0' }],
+        const result = await census(protocol);
+        expect(result.forms.filter((f: any) => f.form === SUITE_NAME).map((f: any) => [f.address.packageId, f.outcome, f.cause]).sort()).toEqual([
+            [SECOND, 'hold', 'app_author'],
+            [MODULE, 'hold', 'app_author'],
         ]);
+        expect(result.precheck.canSwitch).toBe(false);
+        expect(result.precheck.holds).toEqual([expect.objectContaining({ row: expect.objectContaining({ packageId: SUITE }), cause: 'app_author' })]);
+        // Nothing written, and both addresses answer as they did.
+        expect(snapshot()).toBe(before);
+        expect((await servedForms(protocol)).sort()).toEqual([[SECOND, 'No link'], [MODULE, 'No link']]);
     });
 
     it('a withdrawal it holds behind the module\'s own open override is read today in its own package\'s layer: the census carries it and does not name the form newly closed', async () => {
@@ -393,14 +400,16 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
         expect((await plansOf(protocol)).map((f) => [f.address.packageId, f.served.packageId, f.destination?.kind])).toEqual([[SUITE, SUITE, 'pair_form']]);
     });
 
-    it('served at its own package as well: the read serves the stored body at both, and the census plans a move at each', async () => {
+    it('served at its own package as well: the read serves the stored body at both, and the census holds the upgrade at each, the row named once (ruling record 7265816895)', async () => {
         const { engine, protocol } = await bootSuite({ appShipsForm: true });
         await storeRow(engine, SUITE_NAME, { ...viewItem(SUITE_NAME, SUITE_OBJECT), label: 'No link' }, SUITE);
         expect((await servedForms(protocol)).sort()).toEqual([[SUITE, 'No link'], [MODULE, 'No link']]);
-        expect((await plansOf(protocol)).map((f) => [f.address.packageId, f.outcome, f.destination]).sort()).toEqual([
-            [SUITE, 'move', { kind: 'pair_override', base: SUITE, pair: SUITE_PAIR, basedOn: '3.0.0' }],
-            [MODULE, 'move', { kind: 'pair_override', base: MODULE, pair: SUITE_PAIR, basedOn: '3.1.0' }],
+        const result = await census(protocol);
+        expect(result.forms.filter((f: any) => f.form === SUITE_NAME).map((f: any) => [f.address.packageId, f.outcome, f.cause]).sort()).toEqual([
+            [SUITE, 'hold', 'app_author'],
+            [MODULE, 'hold', 'app_author'],
         ]);
+        expect(result.precheck).toMatchObject({ canSwitch: false, holds: [{ row: { packageId: SUITE }, cause: 'app_author' }] });
     });
     it('a member of a stored container is read at the package the container is bound to: the read serves the module\'s shipped form at the module, and the census plans the member at its own address', async () => {
         const { engine, protocol } = await bootSuite({ appOwnsObject: true, moduleForm: {} });
@@ -412,4 +421,51 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
             [SUITE, SUITE, 'expansion', 'move', { kind: 'pair_form', base: SUITE, pair: SUITE_PAIR }],
         ]);
     });
+
+    /** The stored container whose member is `SUITE_NAME`, bound to the App, and the row ahead of it at the App's address. */
+    const memberBehind = async (engine: ObjectQL, shape: 'bound to the App' | 'a pair\'s override declaring the App', member: boolean, ahead: boolean) => {
+        await storeRow(engine, SUITE_OBJECT, { name: SUITE_OBJECT, object: SUITE_OBJECT, formViews: { contact: formBody(SUITE_OBJECT, { label: 'Member', ...sharing(member) }) } }, SUITE);
+        const row = { ...viewItem(SUITE_NAME, SUITE_OBJECT, sharing(ahead)), label: 'Ahead' };
+        if (shape === 'bound to the App') await storeRow(engine, SUITE_NAME, row, SUITE);
+        else await storeRow(engine, SUITE_NAME, { ...row, ...declaring(SUITE) }, SUITE_PAIR);
+    };
+    /** The per-package `form` layer of the name: the package each item is listed under, and its label. */
+    const layerOf = async (protocol: ObjectStackProtocolImplementation): Promise<Array<[string, string]>> =>
+        ((await protocol.getMetaItemsPerPackage({ type: 'form' })) as any).items
+            .filter((item: any) => item?.name === SUITE_NAME && item._packageId !== MODULE)
+            .map((item: any) => [item._packageId, item.label] as [string, string]);
+
+    for (const shape of ['bound to the App', 'a pair\'s override declaring the App'] as const) {
+        it(`a member of a stored container behind a row ${shape}: the read serves that row at the module and the member at no address, and the census folds the member behind it there (D7-d)`, async () => {
+            const { engine, protocol, snapshot } = await bootSuite({ appOwnsObject: true });
+            await memberBehind(engine, shape, true, false);
+            const before = snapshot();
+            // The read today: the row ahead at the module, and the member's body at no address.
+            expect(await servedForms(protocol)).toEqual([[MODULE, 'Ahead']]);
+            // The plan: one, at the module's address, the member behind the row served there.
+            expect((await plansOf(protocol)).map((f) => [f.address.packageId, f.outcome, f.destination, f.served.grain, f.behind.map((r: any) => [r.packageId, r.grain])])).toEqual([
+                [MODULE, 'move', { kind: 'pair_override', base: MODULE, pair: SUITE_PAIR, basedOn: '3.1.0' }, 'item', [[SUITE, 'expansion']]],
+            ]);
+            expect(snapshot()).toBe(before);
+        });
+    }
+
+    for (const [shape, layer, newlyClosed] of [
+        ['bound to the App', [SUITE, 'Ahead'], true],
+        ['a pair\'s override declaring the App', [SUITE, 'Member'], false],
+    ] as const) {
+        it(`a withdrawal the member carries behind a row ${shape} closes the form newly only where the App's own layer does not read the member today`, async () => {
+            const { engine, protocol } = await bootSuite({ appOwnsObject: true });
+            await memberBehind(engine, shape, false, true);
+            // The read today: the open row ahead at the module, and what the App's per-package layer holds.
+            expect(await servedForms(protocol)).toEqual([[MODULE, 'Ahead']]);
+            expect((await layerOf(protocol)).filter(([pkg]) => pkg === SUITE)).toEqual([layer]);
+            expect(await plansOf(protocol)).toEqual([expect.objectContaining({
+                address: { kind: 'base', packageId: MODULE },
+                behind: [expect.objectContaining({ packageId: SUITE, grain: 'expansion', withdraws: SLUG })],
+                carries: expect.objectContaining({ slug: SLUG }),
+                newlyClosed,
+            })]);
+        });
+    }
 });

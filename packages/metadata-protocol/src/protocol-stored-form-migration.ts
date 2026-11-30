@@ -82,6 +82,9 @@
  *  - `hold` — the move needs the base's pair and the pair cannot be ensured
  *    (D7-c). Counted: the upgrade does not switch. The hold names the cause,
  *    repeats the ensure door's refusal, and gives the action for its cause.
+ *    A slot of a pair that more than one plan claims holds too, at every
+ *    claimant's address, the row named once ({@link holdContestedPairSlots};
+ *    ruling record `7265816895` on #38661).
  *  - `left_in_place` — nothing moves at the address, and nothing is counted:
  *    the served row carries no form at the name (a list, D7-d: every row of
  *    the name at the address stays as stored; a list alone over a base that
@@ -544,6 +547,42 @@ function pairServedAtUnshippedBase(
 }
 
 /**
+ * [ADR-0159 D7-d] The row the read serves at `packageId`'s address, where
+ * that row is one the plan reads at other addresses and not at this one:
+ * THE one place this case is decided. It answers that row, or `undefined`
+ * when the address's served row is one of its own.
+ *
+ * The plan keeps each row to the addresses its binding names, so at the
+ * address of a package a row is bound to it orders the rows bound there
+ * alone. D7-d finds the served row among every stored row at the address:
+ * where the read's own order there is headed by a row the plan reads
+ * elsewhere ({@link servedAtAnotherAddress}), every row bound to this
+ * address stands behind it and is served nowhere today. Such a row folds
+ * behind that row where that row is planned, and the address gets no plan
+ * of its own: a body the read does not serve today is never served by the
+ * ceremony.
+ *
+ * `layer` is the row the package's per-package layer reads today: the first
+ * row of the order that is not the pair's override. A withdrawal carried
+ * from it closes its name today ({@link foldOf}); one carried from another
+ * row bound to the address is read by no layer.
+ */
+function servedAheadFromElsewhere(
+    places: readonly StoredFormPlace[],
+    name: string,
+    packageId: string,
+    bindings: ReadonlyMap<StoredFormPlace, Binding>,
+    installed: InstalledManifestLookup,
+    ships: ShipsName,
+): { readonly at: readonly string[]; readonly layer: StoredFormPlace | undefined } | undefined {
+    // The served-row order at the address, over every stored row: the read's own order.
+    const order = orderedFormRowsAt(places, name, packageId, installed, undefined, ships);
+    const binding = order[0] === undefined ? undefined : bindings.get(order[0].place);
+    if (binding?.kind !== 'elsewhere' || binding.at.includes(packageId)) return undefined;
+    return { at: binding.at, layer: order.find((row) => row.overrideOf === undefined)?.place };
+}
+
+/**
  * [ADR-0159 D7-d; maintainer ruling 「两行都不动,写进报告」, ruling record
  * 7249158572 on #37111] An internal record form is the served row, and a row
  * behind it at the same address declares a `sharing.publicLink`, switched on
@@ -572,8 +611,16 @@ export const INTERNAL_AHEAD_OF_LINKED_ROW = {
     reason: 'internal_ahead_of_linked_row' as const,
 };
 
-/** [ADR-0159 D7-c] The action an administrator reads for a hold's cause. */
-export function storedFormHoldAction(cause: StoredFormHoldCause, detail: { base?: string; pair?: string; app?: string; earlierPair?: boolean } = {}): string {
+/**
+ * [ADR-0159 D7-c] The action an administrator reads for a hold's cause.
+ * `contested`: the hold of a pair's slot that more than one plan claims
+ * ({@link holdContestedPairSlots}), for a row read at two addresses or for
+ * a slot other rows claim too.
+ */
+export function storedFormHoldAction(
+    cause: StoredFormHoldCause,
+    detail: { base?: string; pair?: string; app?: string; earlierPair?: boolean; contested?: 'two_addresses' | 'slot' } = {},
+): string {
     switch (cause) {
         case 'administrator':
             // [maintainer ruling 7250982640] The earlier per-package pair: no
@@ -586,6 +633,13 @@ export function storedFormHoldAction(cause: StoredFormHoldCause, detail: { base?
             return `Remove the cause the refusal names on this release, then run the upgrade command again: the row then moves`
                 + `${detail.pair !== undefined ? ` into '${detail.pair}'` : ' into the base\'s paired customization package'} with its body as written.`;
         case 'app_author':
+            if (detail.contested !== undefined) {
+                return `Only the author of the App${detail.app !== undefined ? ` '${detail.app}'` : ''} can remove this cause. The deployment stays on`
+                    + ' the release it is running until the App ships a version without it; every address keeps answering as it does today meanwhile.'
+                    + (detail.contested === 'two_addresses'
+                        ? ' Once one package of the App ships the form, the row is read at that address alone and moves there.'
+                        : '');
+            }
             return `Only the author of the App${detail.app !== undefined ? ` '${detail.app}'` : ''} can remove this cause. The deployment stays on`
                 + ' the release it is running until the App ships a version without it; the row keeps closing what it closes today meanwhile.';
         case 'kernel':
@@ -594,6 +648,81 @@ export function storedFormHoldAction(cause: StoredFormHoldCause, detail: { base?
         case 'unreadable':
             return 'Save the view again on this release with its form content repaired (a `form` or `formViews` entry that is an'
                 + ' object), then run the upgrade command again: the row then moves.';
+    }
+}
+
+/** A row as a refusal names it. */
+function rowWords(row: StoredFormRowRef): string {
+    return `${row.type} row '${row.name}'${row.packageId !== undefined ? ` bound to '${row.packageId}'` : ' bound to no package'}`;
+}
+
+/** An address as a refusal names it. */
+function addressWords(address: StoredFormAddress): string {
+    return address.kind === 'environment' ? 'the environment' : `'${address.packageId}'`;
+}
+
+/**
+ * [ADR-0159 D7; maintainer ruling 「A 拦住升级·同类全覆盖」, ruling record
+ * 7265816895 on #38661] A slot of a pair that more than one plan of a name
+ * claims: THE one place this case is decided. A pair holds one row of a type
+ * and name, and a row declares one base (ADR-0146 D2), so no claimant has a
+ * destination. Each claimant's plan holds the upgrade instead, and the
+ * precheck names each claimant's row once, with every address it is read at:
+ * a row the read serves at two addresses of one App (its two plans claim the
+ * App's one pair), and two rows whose plans each land in one pair. Nothing
+ * moves, and every address answers as it does today.
+ *
+ * The cause is the App author's (`app_author`): no administrator's exit that
+ * leaves every address's answer as it is was measured. A row read at two
+ * addresses is read at one once one package of the App ships the form, and
+ * then moves there. No new cause, plan kind or "not counted" kind comes with
+ * it.
+ */
+function holdContestedPairSlots(
+    name: string,
+    plans: { plan: StoredFormAddressPlan; rows: readonly OrderedFormRow[] }[],
+    holds: StoredFormHold[],
+): void {
+    const slotOf = (plan: StoredFormAddressPlan): string | undefined =>
+        (plan.outcome === 'keep' || plan.outcome === 'move') && (plan.destination.kind === 'pair_override' || plan.destination.kind === 'pair_form')
+            ? plan.destination.pair
+            : undefined;
+    const bySlot = new Map<string, number[]>();
+    plans.forEach(({ plan }, index) => {
+        const slot = slotOf(plan);
+        if (slot !== undefined) bySlot.set(slot, [...(bySlot.get(slot) ?? []), index]);
+    });
+    for (const [pair, claimants] of bySlot) {
+        if (claimants.length < 2) continue;
+        // Each claimant's served row, with every address it is planned at.
+        const byRow = new Map<StoredFormPlace, { row: StoredFormRowRef; at: StoredFormAddress[] }>();
+        for (const index of claimants) {
+            const { plan, rows } = plans[index]!;
+            const entry = byRow.get(rows[0]!.place) ?? { row: plan.served, at: [] };
+            entry.at.push(plan.address);
+            byRow.set(rows[0]!.place, entry);
+        }
+        for (const [place, { row, at }] of byRow) {
+            const others = [...byRow].filter(([other]) => other !== place).map(([, entry]) => entry.row);
+            const refusal = (at.length > 1
+                ? `The read serves ${rowWords(row)} at ${at.map(addressWords).join(' and ')}, and each would move it into '${pair}' under the name '${name}'.`
+                : `${rowWords(row)} would move into '${pair}' under the name '${name}'.`)
+                + (others.length > 0 ? ` So would ${others.map(rowWords).join(' and ')}.` : '')
+                + ' A pair holds one row of a type and name, and a row declares one base (ADR-0146 D2), so no destination can be given.';
+            const action = storedFormHoldAction('app_author', { contested: at.length > 1 ? 'two_addresses' : 'slot' });
+            for (const index of claimants) {
+                const { plan, rows } = plans[index]!;
+                if (rows[0]!.place !== place) continue;
+                plans[index] = {
+                    plan: {
+                        form: plan.form, address: plan.address, served: plan.served, behind: plan.behind, untouched: plan.untouched, alsoReadAt: plan.alsoReadAt,
+                        outcome: 'hold', cause: 'app_author', refusal, action,
+                    },
+                    rows,
+                };
+            }
+            holds.push({ row, cause: 'app_author', refusal, action });
+        }
     }
 }
 
@@ -703,7 +832,29 @@ export function planStoredForms(input: StoredFormPlanInput): StoredFormCensus {
                 return binding.packageId === at;
             }, shipsInView);
             rowsAt.set(addressKey(address), rows);
-            for (const row of rows) readAt.set(row.place, [...(readAt.get(row.place) ?? []), address]);
+        }
+        // A row bound to an address whose served row the plan reads
+        // elsewhere folds behind that row where it is planned; the address
+        // gets no plan of its own (D7-d).
+        // Each folded row, and whether its own package's layer reads it today.
+        const folded = new Map<StoredFormPlace, boolean>();
+        for (const address of addresses) {
+            if (address.kind === 'environment') continue;
+            const ahead = servedAheadFromElsewhere(input.places, name, address.packageId, bindings, input.installed, shipsInView);
+            if (ahead === undefined) continue;
+            const behindAhead = rowsAt.get(addressKey(address))!.filter((row) => {
+                const binding = bindings.get(row.place);
+                return binding?.kind === 'at' && binding.packageId === address.packageId;
+            });
+            rowsAt.set(addressKey(address), []);
+            for (const at of ahead.at) {
+                const rows = rowsAt.get(at) ?? [];
+                rowsAt.set(at, [...rows, ...behindAhead.filter((row) => !rows.some((r) => r.place === row.place))]);
+            }
+            for (const row of behindAhead) folded.set(row.place, row.place === ahead.layer);
+        }
+        for (const address of addresses) {
+            for (const row of rowsAt.get(addressKey(address))!) readAt.set(row.place, [...(readAt.get(row.place) ?? []), address]);
         }
         /** Whether `place` is the served row at an address of the name other than `here`. */
         const servedAtAnother = (place: StoredFormPlace, here: StoredFormAddress): boolean =>
@@ -799,11 +950,13 @@ export function planStoredForms(input: StoredFormPlanInput): StoredFormCensus {
             }
             if (destination.kind === 'hold') {
                 // A stored `form` override already at its base's pair: kept, whatever the ensure door says now.
-                push({ ...base, outcome: 'keep', destination: keptDestination(address, first!), ...foldOf(first!, rest, served, behind, address) });
+                push({ ...base, outcome: 'keep', destination: keptDestination(address, first!), ...foldOf(first!, rest, served, behind, address, folded) });
                 continue;
             }
-            push({ ...base, outcome: atDestination ? 'keep' : 'move', destination, ...foldOf(first!, rest, served, behind, address) });
+            push({ ...base, outcome: atDestination ? 'keep' : 'move', destination, ...foldOf(first!, rest, served, behind, address, folded) });
         }
+
+        holdContestedPairSlots(name, plansOfName, holds);
 
         // Each plan names the rows another address reads too, and what it does.
         for (const { plan, rows } of plansOfName) {
@@ -935,7 +1088,10 @@ function isInternal(
  * is read by none. A row served here although it is stored against another
  * package ({@link servedAtAnotherAddress}) is read today in that package's
  * own layer, whatever stands ahead of it, and a withdrawal closes its name
- * in every package: carried from such a row, it closes nothing newly.
+ * in every package: carried from such a row, it closes nothing newly. A row
+ * `folded` here from the address it is bound to
+ * ({@link servedAheadFromElsewhere}) is read today only where its own
+ * package's layer reads it, the value it maps to.
  */
 function foldOf(
     first: OrderedFormRow,
@@ -943,6 +1099,7 @@ function foldOf(
     served: StoredFormRowRef,
     behind: readonly StoredFormRowRef[],
     address: StoredFormAddress,
+    folded: ReadonlyMap<StoredFormPlace, boolean> = new Map(),
 ): { carries?: StoredFormCarriedWithdrawal; newlyClosed: boolean } {
     if (served.link === undefined || served.withdraws !== undefined) return { newlyClosed: false };
     const index = behind.findIndex((row) => row.withdraws !== undefined);
@@ -955,8 +1112,9 @@ function foldOf(
     // nothing); `behind` is the form rows among them, in the same order.
     const forms = rest.filter((row) => row.holding.kind === 'form');
     let layer: StoredFormPlace | undefined;
-    if (address.kind === 'base' && first.overrideOf !== undefined) layer = rest.find((row) => row.overrideOf === undefined)?.place;
-    const closesToday = behind.some((row, i) => row.withdraws !== undefined && (forms[i]?.place === layer || forms[i]?.moved !== undefined));
+    if (address.kind === 'base' && first.overrideOf !== undefined) layer = rest.find((row) => row.overrideOf === undefined && !folded.has(row.place))?.place;
+    const closesToday = behind.some((row, i) => row.withdraws !== undefined
+        && (forms[i]?.place === layer || forms[i]?.moved !== undefined || folded.get(forms[i]!.place) === true));
     // The address that closes is the kept body's: it keeps its own link and switches it off.
     return { carries: { slug: served.link, from }, newlyClosed: !closesToday };
 }

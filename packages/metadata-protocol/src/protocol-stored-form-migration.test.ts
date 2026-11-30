@@ -457,7 +457,8 @@ describe('[ADR-0159 D7] planStoredForms — one outcome per form and address', (
             { packageId: BASE, writable: false, form: { name, object: OBJECT } },
             { packageId: OTHER, writable: false, form: { name, object: OBJECT, ...sharing(true) } },
         ] };
-        const census = planStoredForms(input([containerRow(undefined, null)], { ships }));
+        // Two packages of two Apps: each base has a pair of its own.
+        const census = planStoredForms(input([containerRow(undefined, null)], { ships, pairFix: (base) => ({ ok: true, pair: `${base}.custom`, basedOn: '1.0.0' }) }));
         expect(census.forms.map((f) => [f.address, f.outcome])).toEqual([
             [{ kind: 'base', packageId: BASE }, 'move'],
             [{ kind: 'base', packageId: OTHER }, 'move'],
@@ -587,24 +588,28 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
         expect(unlinked.forms.map((f) => [f.address, f.outcome])).toEqual([[{ kind: 'base', packageId: MODULE }, 'remove']]);
     });
 
-    it('a row two packages serve is read at each of them: a move at each address, each naming the other', () => {
+    it('a row two packages serve holds the upgrade (ruling record 7265816895): a hold at each address, each naming the other, and the row named once', () => {
         const ships = { [NAME]: [shippedBy(MODULE), shippedBy(SECOND)] };
         for (const row of [viewFormRow(SUITE, { enabled: null }), viewFormRow(SUITE_PAIR, { enabled: null, overrides: SUITE })]) {
             const census = planStoredForms(input([row], { ...over(), ships }));
-            expect(census.forms.map((f) => [f.address, f.outcome, destinationOf(f), f.alsoReadAt.map((e) => [e.address, e.outcome, e.served])])).toEqual([
-                [{ kind: 'base', packageId: MODULE }, 'move', toPair(MODULE), [[{ kind: 'base', packageId: SECOND }, 'move', true]]],
-                [{ kind: 'base', packageId: SECOND }, 'move', toPair(SECOND), [[{ kind: 'base', packageId: MODULE }, 'move', true]]],
+            expect(census.forms.map((f) => [f.address, f.outcome, 'cause' in f ? f.cause : undefined, f.alsoReadAt.map((e) => [e.address, e.outcome, e.served])])).toEqual([
+                [{ kind: 'base', packageId: MODULE }, 'hold', 'app_author', [[{ kind: 'base', packageId: SECOND }, 'hold', true]]],
+                [{ kind: 'base', packageId: SECOND }, 'hold', 'app_author', [[{ kind: 'base', packageId: MODULE }, 'hold', true]]],
             ]);
+            expect(census.precheck.canSwitch).toBe(false);
+            expect(census.precheck.holds).toEqual([expect.objectContaining({ row: expect.objectContaining({ packageId: row.packageId }), cause: 'app_author' })]);
+            expect(census.precheck.holds[0]!.refusal).toContain(`'${MODULE}' and '${SECOND}'`);
         }
     });
 
-    it('two rows that could each follow the name there are served by neither read: neither is read at that address, and each is still named, at its own', () => {
+    it('two rows that could each follow the name there are served by neither read: neither is read at that address, each is still named at its own, and the one pair slot both would land in holds the upgrade (ruling record 7265816895)', () => {
         const census = planStoredForms(input([viewFormRow(SUITE, { enabled: false }), viewFormRow(FORMER, { enabled: false })], over()));
-        expect(census.forms.map((f) => [f.address, f.served.packageId, f.outcome]).sort()).toEqual([
-            [{ kind: 'base', packageId: SUITE }, SUITE, 'move'],
-            [{ kind: 'base', packageId: FORMER }, FORMER, 'move'],
+        expect(census.forms.map((f) => [f.address, f.served.packageId, f.outcome, 'cause' in f ? f.cause : undefined]).sort()).toEqual([
+            [{ kind: 'base', packageId: SUITE }, SUITE, 'hold', 'app_author'],
+            [{ kind: 'base', packageId: FORMER }, FORMER, 'hold', 'app_author'],
         ].sort());
-        expect(census.forms.every((f) => 'destination' in f && f.destination.kind === 'pair_form')).toBe(true);
+        expect(census.precheck.canSwitch).toBe(false);
+        expect(census.precheck.holds.map((h) => h.row.packageId).sort()).toEqual([SUITE, FORMER].sort());
     });
 
     it('a withdrawal carried from such a row closes nothing newly: its own package\'s layer reads it today, whatever row is served ahead of it', () => {
@@ -662,15 +667,64 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
         ]);
     });
 
-    it('a row the read serves at its own package as well is read at both addresses', () => {
+    describe('a member of a stored container behind a row the read serves at another address (D7-d)', () => {
+        const name = `${OBJECT}.form`;
+        const moduleShips = () => ({ ...over(), ships: { [name]: [{ packageId: MODULE, writable: false, form: { name, object: OBJECT, ...sharing(true) } }] } });
+        const bound = (enabled: boolean | null): StoredFormPlace => viewFormRow(SUITE, { name, enabled });
+        const declared = (enabled: boolean | null): StoredFormPlace => viewFormRow(SUITE_PAIR, { name, enabled, overrides: SUITE });
+        const shape = (f: StoredFormAddressPlan) => [f.address, f.outcome, destinationOf(f), [f.served.packageId, f.served.grain], f.behind.map((r) => [r.packageId, r.grain])];
+
+        it('is served at no address: it folds behind the row served ahead of it at its own address, where that row is planned, and its own address gets no plan', () => {
+            for (const ahead of [bound(false), declared(false)]) {
+                const census = planStoredForms(input([ahead, containerRow(SUITE, true)], moduleShips()));
+                expect(census.forms.map(shape)).toEqual([
+                    [{ kind: 'base', packageId: MODULE }, 'move', toPair(MODULE), [ahead.packageId, 'item'], [[SUITE, 'expansion']]],
+                ]);
+            }
+        });
+
+        it('a withdrawal it carries closes nothing newly only where its own package\'s layer reads it today: behind the pair\'s override, not behind a row bound ahead of it', () => {
+            for (const [ahead, newlyClosed] of [[bound(true), true], [declared(true), false]] as const) {
+                const [plan, ...more] = planStoredForms(input([ahead, containerRow(SUITE, false)], moduleShips())).forms;
+                expect(more).toEqual([]);
+                expect(plan).toMatchObject({
+                    address: { kind: 'base', packageId: MODULE },
+                    served: { packageId: ahead.packageId, grain: 'item' },
+                    behind: [{ packageId: SUITE, grain: 'expansion', withdraws: SLUG }],
+                    carries: { slug: SLUG, from: { packageId: SUITE, grain: 'expansion' } },
+                    newlyClosed,
+                });
+            }
+        });
+
+        it('beside a package-less row served ahead of both at the shipper, it folds behind them there', () => {
+            const census = planStoredForms(input([viewFormRow(undefined, { name, enabled: true }), bound(false), containerRow(SUITE, true)], moduleShips()));
+            expect(census.forms.map(shape)).toEqual([
+                [{ kind: 'base', packageId: MODULE }, 'move', toPair(MODULE), [undefined, 'item'], [[SUITE, 'item'], [SUITE, 'expansion']]],
+            ]);
+        });
+    });
+
+    it('a row the read serves at its own package as well is read at both addresses, and holds the upgrade at both (ruling record 7265816895)', () => {
         const census = planStoredForms(input([viewFormRow(SUITE, { enabled: null })], {
             ...over(),
             ships: { [NAME]: [shippedBy(MODULE), shippedBy(SUITE)] },
             shipsView: () => [MODULE],
         }));
-        expect(census.forms.map((f) => [f.address, f.outcome, destinationOf(f), f.alsoReadAt.map((e) => e.address)])).toEqual([
-            [{ kind: 'base', packageId: MODULE }, 'move', toPair(MODULE), [{ kind: 'base', packageId: SUITE }]],
-            [{ kind: 'base', packageId: SUITE }, 'move', toPair(SUITE), [{ kind: 'base', packageId: MODULE }]],
+        expect(census.forms.map((f) => [f.address, f.outcome, f.alsoReadAt.map((e) => e.address)])).toEqual([
+            [{ kind: 'base', packageId: MODULE }, 'hold', [{ kind: 'base', packageId: SUITE }]],
+            [{ kind: 'base', packageId: SUITE }, 'hold', [{ kind: 'base', packageId: MODULE }]],
         ]);
+        expect(census.precheck).toMatchObject({ canSwitch: false, holds: [{ row: { packageId: SUITE }, cause: 'app_author' }] });
+    });
+
+    it('control: a row one package serves moves there, and two rows whose plans land in two pairs each move', () => {
+        const one = planStoredForms(input([viewFormRow(SUITE, { enabled: null })], over()));
+        expect(one.forms.map((f) => [f.address, f.outcome])).toEqual([[{ kind: 'base', packageId: MODULE }, 'move']]);
+        const two = planStoredForms(input([viewFormRow(SUITE, { enabled: false }), viewFormRow(FORMER, { enabled: false })], {
+            ...over(), pairFix: (base) => ({ ok: true, pair: `${base}.custom`, basedOn: '2.0.0' }),
+        }));
+        expect(two.forms.map((f) => f.outcome)).toEqual(['move', 'move']);
+        expect(two.precheck.canSwitch).toBe(true);
     });
 });
