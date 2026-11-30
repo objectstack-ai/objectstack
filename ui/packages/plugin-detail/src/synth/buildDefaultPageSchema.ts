@@ -123,6 +123,13 @@ export interface ObjectDefLike {
    * whether an empty `relatedLists` is a declared list with every tab hidden).
    */
   _relatedListsArrangement?: unknown;
+  /**
+   * The spec's `fieldTabs` (`ObjectSchema.fieldTabs`, ADR-0085's Note of
+   * 2026-11-27): field groups the record page draws as tabs of their own,
+   * right after the overview. Each entry names its tab's `key` and its
+   * `groups` (keys of `fieldGroups`). See {@link fieldTabPlacement}.
+   */
+  fieldTabs?: ReadonlyArray<{ key?: unknown; groups?: unknown }>;
   // NOTE: the per-surface `detail` hints block was REMOVED from the spec by
   // ADR-0085 — presentation intent is declared via the top-level semantic
   // roles above (stageField / highlightFields / fieldGroups). Per-page
@@ -842,6 +849,89 @@ function sectionDrawnClosed(def: ObjectDefLike | undefined): (section: Record<st
   };
 }
 
+/** The prefix of a field tab's `value` (and `?related=` id): `fields:<key>`. */
+export const RECORD_PAGE_FIELD_TAB_PREFIX = 'fields:';
+
+/** One field tab the synthesized page draws (see {@link fieldTabPlacement}). */
+export interface FieldTabPlacement {
+  /** The entry's `key`; the tab's value is `fields:<key>`. */
+  key: string;
+  /** The first drawn group's label, as the object declares it (translated where drawn). */
+  label: unknown;
+  /** The first drawn group's icon, when it declares one. */
+  icon?: string;
+  /** The sections the tab draws, in the entry's `groups` order. */
+  sections: Array<Record<string, any>>;
+}
+
+/**
+ * The object's `fieldTabs` (`ObjectSchema.fieldTabs`, ADR-0085's Note of
+ * 2026-11-27, objectstack#37802) laid over the Details sections the page
+ * draws: each tab takes the sections of the groups it names, in its `groups`
+ * order, out of the overview. `null` when the object declares no field tab
+ * that draws anything, so the page is exactly what it was without the key.
+ *
+ * A section belongs to a group by `group` (the spec's reference form, which the
+ * host and the synthesizer write) or by `name` (a resolved section a caller
+ * passes). Read at runtime, not judged (the object's parse refuses an
+ * unknown group, a group two tabs name and a body-table group): a group no
+ * section draws — undeclared, empty, or replaced by a `.custom` package's
+ * `fieldGroups` — is skipped, a group an earlier tab took is not drawn twice,
+ * and a tab left with no section is not drawn. A body-table group is never a
+ * section, so it stays where `bodyTablePlacement` puts it, in the overview.
+ */
+export function fieldTabPlacement(
+  def: ObjectDefLike | undefined,
+  // The Details body's sections: `{ group }` references, enumerated ones, or both.
+  sections: ReadonlyArray<Record<string, any>> | undefined,
+): { overview: Array<Record<string, any>>; tabs: FieldTabPlacement[] } | null {
+  const declared = Array.isArray(def?.fieldTabs) ? def!.fieldTabs : [];
+  if (declared.length === 0 || !Array.isArray(sections) || sections.length === 0) return null;
+  const groups = new Map<string, Record<string, any>>();
+  for (const group of Array.isArray(def?.fieldGroups) ? def!.fieldGroups : []) {
+    if (group && typeof group.key === 'string' && !groups.has(group.key)) groups.set(group.key, group as Record<string, any>);
+  }
+  const groupOf = (section: Record<string, any>): string | undefined => {
+    const key = typeof section?.group === 'string' ? section.group : typeof section?.name === 'string' ? section.name : undefined;
+    return key !== undefined && groups.has(key) ? key : undefined;
+  };
+  const sectionOfGroup = new Map<string, Record<string, any>>();
+  for (const section of sections as Array<Record<string, any>>) {
+    const key = groupOf(section);
+    if (key !== undefined && !sectionOfGroup.has(key)) sectionOfGroup.set(key, section);
+  }
+  const taken = new Set<string>();
+  const tabKeys = new Set<string>();
+  const tabs: FieldTabPlacement[] = [];
+  for (const entry of declared) {
+    const key = entry?.key;
+    if (typeof key !== 'string' || key.length === 0 || tabKeys.has(key) || !Array.isArray(entry?.groups)) continue;
+    const drawn: string[] = [];
+    for (const group of entry.groups as unknown[]) {
+      if (typeof group !== 'string' || taken.has(group) || !sectionOfGroup.has(group)) continue;
+      taken.add(group);
+      drawn.push(group);
+    }
+    if (drawn.length === 0) continue;
+    tabKeys.add(key);
+    const first = groups.get(drawn[0])!;
+    tabs.push({
+      key,
+      label: first.label ?? drawn[0],
+      ...(typeof first.icon === 'string' && first.icon ? { icon: first.icon } : {}),
+      sections: drawn.map((group) => sectionOfGroup.get(group)!),
+    });
+  }
+  if (tabs.length === 0) return null;
+  return {
+    overview: (sections as Array<Record<string, any>>).filter((section) => {
+      const key = groupOf(section);
+      return key === undefined || !taken.has(key);
+    }),
+    tabs,
+  };
+}
+
 /** Rows on the first page of a body table (objectstack#27055, Target 8). */
 export const BODY_TABLE_PAGE_SIZE = 10;
 
@@ -1059,13 +1149,34 @@ function synthTabs(
   // objectstack#35595 — the first tab is 「概览」 (the token the tab strip
   // localizes as `detail.recordTabOverview`); its value stays `details`, the
   // URL token a `?tab=` link already names.
+  // objectstack#37802 — the object's field tabs (`fieldTabs`, ADR-0085's Note
+  // of 2026-11-27) take their groups' sections out of the overview, and sit
+  // right after it, in declared order, before every related and built-in tab.
+  // The overview keeps the rest: the groups no tab names, the ungrouped
+  // fields, the body tables (the host draws the approval band and the meta
+  // line there). Every group moved out leaves an overview of its tables and
+  // an empty field body (`@objectstack/lint` warns of that declaration).
+  const fieldTabs = fieldTabPlacement(def, resolveDetailSections(def, options.sections));
+  const overviewChildren = !fieldTabs
+    ? bodyTablePlacement(def, options.sections, undefined, bodies)
+    : fieldTabs.overview.length > 0
+      ? bodyTablePlacement(def, fieldTabs.overview, undefined, bodies)
+      : [componentNode('record:details', { sections: [] }), ...bodies];
   const items: any[] = [
     {
       label: 'Overview',
       value: 'details',
-      children: bodyTablePlacement(def, options.sections, undefined, bodies),
+      children: overviewChildren,
     },
   ];
+  for (const tab of fieldTabs?.tabs ?? []) {
+    items.push({
+      label: tab.label,
+      value: `${RECORD_PAGE_FIELD_TAB_PREFIX}${tab.key}`,
+      ...(tab.icon ? { icon: tab.icon } : {}),
+      children: [componentNode('record:details', { sections: tab.sections })],
+    });
+  }
   // objectstack#35595 — EVERY ordinary related list is a tab of its own, in
   // the order the host passed (the object's `relatedLists`, then the derived
   // order), whether or not it has records: one table, one tab, one count. The
@@ -1163,6 +1274,9 @@ function arrangeDeclaredTabs(declared: readonly unknown[] | undefined, items: an
   const unlistedRelated = tail < names.length ? tail - 0.5 : unlisted;
   const rank = (tab: any): number | null => {
     const value = typeof tab?.value === 'string' ? tab.value : '';
+    // objectstack#37802 — a field tab is not a related list: no entry places
+    // it, and it stays right after the overview, in declared order.
+    if (value.startsWith(RECORD_PAGE_FIELD_TAB_PREFIX)) return -1;
     const builtin = (Object.keys(BUILTIN_TAB_VALUES) as RecordPageBuiltinTab[])
       .find((name) => BUILTIN_TAB_VALUES[name] === value);
     if (builtin) {

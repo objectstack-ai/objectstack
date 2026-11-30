@@ -10,7 +10,7 @@
 
 import { useState, useEffect, useLayoutEffect, useCallback, useContext, useMemo, useRef, type ReactElement } from 'react';
 import { useParams, useNavigate, useLocation, useSearchParams, Link } from 'react-router-dom';
-import { activityRowToFeedItem, buildCommentThreads, CommentsButton, CommentsPage, RecordCommentsInPanelContext, composeImpersonatedActor, IMPERSONATED_ACTOR_FALLBACK, auditEntriesToFeedItems, bodyTableIdsOf, claimQueuedRecord, RECORD_PAGE_TIMELINE_PANEL, RECORD_TIMELINE_PANEL_MAX_ENTRIES, RecordFieldChangesContext, RecordFieldHistoryContext, RecordTimelineTotalContext, RecordViewApprovalsContext, DefaultRecordPageContext, EMPTY_RELATED_ARRANGEMENT, InlineEditSaveBar, RECORD_PAGE_DETAILS_WIDTH, RecordBodyTablesContext, RecordMetaFooter, RecordPageColumns, buildDefaultPageColumns, buildDefaultPageSchema, extractMentions, recordSitsInQueue, resolveTitleField, useQueueClaimOffered, useRecordEditable, useRecordPageTier } from '@object-ui/plugin-detail';
+import { activityRowToFeedItem, buildCommentThreads, CommentsButton, CommentsPage, RecordCommentsInPanelContext, composeImpersonatedActor, IMPERSONATED_ACTOR_FALLBACK, auditEntriesToFeedItems, bodyTableIdsOf, claimQueuedRecord, RECORD_PAGE_TIMELINE_PANEL, RECORD_TIMELINE_PANEL_MAX_ENTRIES, RecordFieldChangesContext, RecordFieldHistoryContext, RecordTimelineTotalContext, RecordViewApprovalsContext, DefaultRecordPageContext, EMPTY_RELATED_ARRANGEMENT, InlineEditSaveBar, RECORD_PAGE_DETAILS_WIDTH, RecordBodyTablesContext, RecordMetaFooter, RecordPageColumns, buildDefaultPageColumns, buildDefaultPageSchema, extractMentions, fieldTabIdOfField, recordSitsInQueue, resolveTitleField, useQueueClaimOffered, useRecordEditable, useRecordPageTier } from '@object-ui/plugin-detail';
 import { isRefusedFeedRead } from '@object-ui/plugin-detail/core';
 // objectstack#36075 — the comment panel's unresolved count and the moderator's verdict.
 import { unresolvedThreadCount, useRecordVerdict } from '@object-ui/plugin-detail';
@@ -924,6 +924,29 @@ const ignoreArrangementChange = (): void => {};
  */
 let lastCitedSectionOpen: { target: string; opened: string } | null = null;
 let mountedRecordPages = 0;
+
+/**
+ * objectstack#37802 — opens the field tab a cited section sits in, once per
+ * citation (`citation` spells the record, anchor and chip click, as the
+ * section effect's key does), in place of the entry: a tab switch afterwards
+ * keeps the citation and opens nothing. Draws nothing.
+ */
+function OpenCitedFieldTab({
+  tab,
+  citation,
+  open,
+}: {
+  tab: string;
+  citation: string;
+  open: (id: string, options?: { replace?: boolean }) => void;
+}): null {
+  useEffect(() => {
+    open(tab, { replace: true });
+    // Once per citation: `open` is re-made on every navigation.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, citation]);
+  return null;
+}
 
 /** Whether a cited-section open is a new one, and record it when it is. */
 function claimCitedSectionOpen(target: string, opened: string): boolean {
@@ -5835,6 +5858,16 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // page and for a page whose strip the partition cannot read, which is drawn
   // as written, tabs and all.
   const pageColumns = pageColumnsEligible ? buildDefaultPageColumns(renderedPage) : null;
+  // objectstack#37802 — a cited section (`?section=`) whose field sits in one
+  // of the object's field tabs (`fieldTabs`): that tab opens first
+  // (`OpenCitedFieldTab`, drawn beside the laid-out page), and the section
+  // effect above finds the heading once the tab draws it. A cited field the
+  // overview draws opens nothing.
+  const citedFieldTab =
+    pageColumns && citedSectionCandidates.length > 0
+      && citedSectionCandidates.every((c) => fieldTabIdOfField(pageColumns, objectDef, c.field) !== null)
+      ? fieldTabIdOfField(pageColumns, objectDef, citedSectionCandidates[0].field)
+      : null;
   // The child objects' field definitions this view already holds, for the
   // related counts asked up front (objectstack#27056): the relationship's
   // arity is read off them instead of a schema read first.
@@ -6581,6 +6614,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
                   <PageHeaderTrailingContext.Provider
                     value={embedded && !paneBar && panelToggles ? panelToggles : null}
                   >
+                  {citedFieldTab && citedSectionKey && (
+                    <OpenCitedFieldTab tab={citedFieldTab} citation={citedSectionKey} open={openEnlargedRelated} />
+                  )}
                   <RecordPageColumns
                     tier={recordPageTier}
                     columns={pageColumns}

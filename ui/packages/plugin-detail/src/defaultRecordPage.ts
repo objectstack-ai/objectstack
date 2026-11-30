@@ -147,3 +147,15 @@ export function framelessSectionColumns(visibleFieldCount: number, cap: 1 | 2 | 
   if (visibleFieldCount <= 5 || cap === 2) return 2;
   return 3;
 }
+
+/**
+ * objectstack#37802 — the field group whose heading a field tab already draws
+ * as its title: a tab of the object's `fieldTabs` that holds ONE group is
+ * titled by that group (`RecordPageColumns`), so `record:details` draws the
+ * group's fields under the tab without its heading, its card or its fold.
+ * `null` (the default) everywhere else: every group keeps its heading.
+ *
+ * Module-internal, like `DetailsColumnCapContext`: neither a prop nor a
+ * schema key.
+ */
+export const FieldTabTitledGroupContext = React.createContext<string | null>(null);
