@@ -3890,10 +3890,16 @@ async function respondToRecordUpdateStarts(
  *                                  disables it → 409 `RESOURCE_CONFLICT` naming the
  *                                  status; nothing changes. 200 answers
  *                                  `{ name, enabled }` with `enabled` read back from
- *                                  `getFlowRuntimeStates` while the name has one
- *                                  row there (echoed by a service that does not
- *                                  implement that read, and for a name two packages
- *                                  hold, which reads one row per holder)
+ *                                  the switched flow's `getFlowRuntimeStates` row:
+ *                                  where the door serves one package's slot (a
+ *                                  name two packages hold, ADR-0150 D4), the row
+ *                                  of `(packageId, name)`; elsewhere the name's
+ *                                  one row. Echoed only by a service that does not
+ *                                  implement that read, or by a reading that holds
+ *                                  no row of the switched flow, or (on a door
+ *                                  serving no slot) two or more rows of the name,
+ *                                  which the composed runtime never reaches: the
+ *                                  bare `toggleFlow` refuses a shared name
  *                                  ⚑ authoring write — `manage_metadata` (commit 266436a7f):
  *                                    enablement is environment-wide, so an
  *                                    unentitled toggle reached every organization
@@ -4567,7 +4573,11 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                 //
                 // The request is echoed, the legacy answer, only where the
                 // reading cannot name the switched flow: a service that does
-                // not implement the read, or a read that holds no row of it.
+                // not implement the read, a read that holds no row of it, or,
+                // on a door serving no slot, two or more rows of the name. The
+                // composed runtime never reaches that last case: the bare
+                // `toggleFlow` refuses a name two packages hold, and such a
+                // name reaches this door through a slot.
                 const svc = automationService as Pick<IAutomationService, 'getFlowRuntimeStates'>;
                 const rows = typeof svc.getFlowRuntimeStates === 'function'
                     ? svc.getFlowRuntimeStates().filter((s) => s.name === name
