@@ -943,15 +943,12 @@ export function useObjectViewListRenderer({
                     .map((a: any) => localizeActionTexts(objectDef.name, a))
                 : []),
             /**
-             * Selection-bar actions. Unlike `rowActionDefs` above, these are
-             * NOT resolved here: `ObjectGrid` is the single convergence point
-             * of all three list callers (this view, plugin-view's ObjectView
-             * and plugin-list's ListView), so it resolves each `bulkActions`
-             * name against `objectDef.actions` and promotes it into the def
-             * list itself (`resolveBulkActions`, objectui#3002). What we pass
-             * through is the view author's own declaration.
+             * Selection-bar defs. The bar's actions are the object's placed at
+             * `selection` (objectstack#36496), which `ObjectGrid`, the single
+             * convergence point of all three list callers, reads off the
+             * object itself (`selectionBarActions`). What we pass through is
+             * the view author's own inline defs.
              */
-            bulkActions: viewDef.bulkActions ?? listSchema.bulkActions,
             bulkActionDefs: (viewDef as any).bulkActionDefs ?? (listSchema as any).bulkActionDefs,
             sharing: viewDef.sharing ?? listSchema.sharing,
             // objectui#13089 — the Add button `ListView` draws from

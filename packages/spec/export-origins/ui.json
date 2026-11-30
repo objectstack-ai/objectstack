@@ -368,6 +368,8 @@
     "PageAccordionProps": "src/ui/component.zod.ts#PageAccordionProps (const)",
     "PageCardProps": "src/ui/component.zod.ts#PageCardProps (const)",
     "PageComponent": "src/ui/page.zod.ts#PageComponent (type)",
+    "PageComponentActionLocation": "src/ui/action.zod.ts#PageComponentActionLocation (type)",
+    "PageComponentActionLocationSchema": "src/ui/action.zod.ts#PageComponentActionLocationSchema (const)",
     "PageComponentParsed": "src/ui/page.zod.ts#PageComponentParsed (type)",
     "PageComponentSchema": "src/ui/page.zod.ts#PageComponentSchema (const)",
     "PageComponentSlotPosition": "src/ui/component.zod.ts#PageComponentSlotPosition (interface)",

@@ -624,6 +624,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "記錄",
         helpText: "記錄頁頭（記錄頁、側邊預覽、手機底欄），寫作 {\"pinned\": [...], \"more\": [...]}：放在記錄頁頭或其「更多」選單中的動作名稱。最多固定 3 個。os validate 會拒絕不是本物件動作、或未放在記錄頁上的名稱；這樣的名稱什麼也不顯示。"
       },
+      "actionLayout.selection": {
+        label: "Selection",
+        helpText: "The selection bar a grid shows once two or more rows are selected, on every grid view of this object, as {\"pinned\": [...], \"more\": [...]}: action names placed at selection. At most 3 pinned; [] pins none, so every action, Delete included, goes to the bar's More. A view's own bulk action defs lead the bar. os validate refuses a name that is no action of this object or is not placed at selection; such a name draws nothing."
+      },
       editMode: {
         label: "編輯方式",
         helpText: "該物件記錄的編輯互動意圖。留空則由呈現端自行選擇預設方式。這是跨呈現端的意圖宣告，不是樣式。",

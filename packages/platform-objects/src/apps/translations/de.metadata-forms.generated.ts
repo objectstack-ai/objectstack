@@ -624,6 +624,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Datensatz",
         helpText: "Die Datensatzkopfzeile (Datensatzseite, Seitenvorschau, Leiste unten auf dem Telefon), als {\"pinned\": [...], \"more\": [...]}: Namen von Aktionen in der Datensatzkopfzeile oder ihrem Menü „Mehr“. Höchstens 3 angeheftet. os validate lehnt einen Namen ab, der keine Aktion dieses Objekts ist oder nicht auf der Datensatzseite platziert ist; ein solcher Name zeichnet nichts."
       },
+      "actionLayout.selection": {
+        label: "Selection",
+        helpText: "The selection bar a grid shows once two or more rows are selected, on every grid view of this object, as {\"pinned\": [...], \"more\": [...]}: action names placed at selection. At most 3 pinned; [] pins none, so every action, Delete included, goes to the bar's More. A view's own bulk action defs lead the bar. os validate refuses a name that is no action of this object or is not placed at selection; such a name draws nothing."
+      },
       editMode: {
         label: "Bearbeitungsmodus",
         helpText: "Absicht der Bearbeitungsinteraktion für Datensätze dieses Objekts. Fehlt sie, wählt der Renderer seinen eigenen Standard. Rendererübergreifende Absicht, keine Gestaltung.",

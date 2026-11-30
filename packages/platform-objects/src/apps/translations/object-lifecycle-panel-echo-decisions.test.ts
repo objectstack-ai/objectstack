@@ -1361,10 +1361,12 @@ describe('#19403 round 10 — the verdicts, on the live bundles', () => {
       // authored in all three locales.
       // 869 since #37792: the object form's `pinOverview` row (the record
       // page layout switch) — one row label, authored in all three locales.
-      // 872 since #37802: the object form's `fieldTabs` repeater (the record
+      // 870 since #36496: the object form's `actionLayout.selection` row
+      // (the multi-select bar's order), authored in all three locales.
+      // 873 since #37802: the object form's `fieldTabs` repeater (the record
       // page's field tabs) — the row and its `key` and `groups` sub-rows,
       // three labels, authored in all three locales.
-      expect(translated.length, `${locale} positive control`).toBe(872);
+      expect(translated.length, `${locale} positive control`).toBe(873);
     }
     // ⭐ DARK — the blindness, executable. On a synthetic two-locale catalog the
     // all-three predicate returns 0 while the per-locale one returns 1, so the

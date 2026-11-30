@@ -130,6 +130,8 @@ export const deGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "metadataForms.knowledge_source.sections.refresh.description": "79311cb3f9e55b89",
   "metadataForms.knowledge_source.sections.refresh.label": "1b63ae2e002930a6",
   "metadataForms.mapping.fields.name.label": "5274417ff1ccaf01",
+  "metadataForms.object.fields.actionLayout.selection.helpText": "3647854e40367b07",
+  "metadataForms.object.fields.actionLayout.selection.label": "68d28c84b59e72b3",
   "metadataForms.object.fields.enable.feeds.label": "669c64671f632139",
   "metadataForms.object.fields.fieldTabs.groups.helpText": "0c98d15573eccade",
   "metadataForms.object.fields.fieldTabs.helpText": "81a1a0076b489db7",

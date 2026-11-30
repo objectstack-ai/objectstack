@@ -24,7 +24,13 @@ import {
 } from '@objectstack/spec/data';
 import { actionRendersAt, readActionLayoutArm, type ActionLayoutArm } from '@object-ui/types';
 
-export type PinPage = ObjectActionLayoutScope;
+/**
+ * The scopes this panel arranges: the two HEADERS. The object's third arm,
+ * `selection` (objectstack#36496), orders the multi-select bar, which is no
+ * header; the panel leaves it as held, and a save keeps it (`actionLayoutValue`
+ * writes only the changed header scopes over the held value).
+ */
+export type PinPage = Exclude<ObjectActionLayoutScope, 'selection'>;
 
 /** One scope's arrangement: the buttons, then the 「More」 menu's order. */
 export type PinArm = ActionLayoutArm;

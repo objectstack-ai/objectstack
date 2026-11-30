@@ -10,8 +10,7 @@
  * `z.array(z.string())` / `z.string()`, so a name that matches no defined action
  * parses and ships:
  *
- *   - list views — `rowActions[]` / `bulkActions[]`, plus each
- *     `bulkActionDefs[]` entry that is a reference rather than a button id
+ *   - list views — `rowActions[]`, plus each `bulkActionDefs[]` entry that is a reference rather than a button id
  *     (`execution: 'aggregate'` — see the walk). Across all three tiers: the
  *     default `list` container, each `listViews.<key>` entry, and an OBJECT's
  *     own `listViews.<key>` (added in #4457; an object has no top-level `list`,
@@ -38,9 +37,10 @@
  *   - app navigation deep-link auto-run — `{ type: 'object', runAction }`
  *     (#4848 — the declared form of the `?runAction=<name>` URL contract)
  *
- * The HotCRM audit shipped `bulkActions: ['mass_update', 'mass_delete',
- * 'assign_owner']` with none of the three defined anywhere: the toolbar renders
- * the buttons, selecting rows enables them, and clicking does nothing.
+ * The HotCRM audit shipped a view `bulkActions: ['mass_update', 'mass_delete',
+ * 'assign_owner']` list (retired in protocol 19, objectstack#36496: the action
+ * is placed at `selection` instead) with none of the three defined anywhere:
+ * the toolbar rendered the buttons, and clicking did nothing.
  *
  * This is the same failure `validate-dashboard-action-refs` catches for
  * dashboard header/widget buttons (`DASHBOARD_ACTION_TARGET_UNDEFINED`), so it
@@ -83,9 +83,9 @@ export interface ActionNameRefFinding {
   severity: ActionNameRefSeverity;
   /** Diagnostic rule id. */
   rule: string;
-  /** Human-readable location, e.g. `view "crm_lead" · list "all" · bulkActions`. */
+  /** Human-readable location, e.g. `view "crm_lead" · list "all" · rowActions`. */
   where: string;
-  /** Config path, e.g. `views[0].list.bulkActions[1]`. */
+  /** Config path, e.g. `views[0].list.rowActions[1]`. */
   path: string;
   /** What is wrong. */
   message: string;
@@ -140,6 +140,9 @@ const RELATED_LIST_DRAWS: Readonly<Record<ActionLocation, string | null>> = {
   record_row: 'a row-menu item',
   record_related: 'a row-menu item',
   record_section: null,
+  // A selection of related rows is the grid's own selection bar, not this
+  // block's `actions` (objectstack#36496).
+  selection: null,
 };
 
 /** The locations a related list draws, in the spec's own order. */
@@ -292,17 +295,11 @@ export function validateActionNameRefs(stack: AnyRec): ActionNameRefFinding[] {
   ) => {
     if (!container || typeof container !== 'object') return;
     const list = container as AnyRec;
-    for (const key of ['rowActions', 'bulkActions'] as const) {
-      const names = strList(list[key]);
-      for (let ai = 0; ai < names.length; ai++) {
-        check(
-          names[ai],
-          `${owner} · ${label} · ${key}`,
-          `${path}.${key}[${ai}]`,
-          key === 'bulkActions' ? 'Bulk-action menu' : 'Row-action menu',
-          key === 'bulkActions' ? SELECTION_BAR_PLACEMENT : undefined,
-        );
-      }
+    // `bulkActions` is retired (protocol 19, objectstack#36496): parse refuses
+    // it, and a selection draws the actions placed at `selection`, by object.
+    const names = strList(list.rowActions);
+    for (let ai = 0; ai < names.length; ai++) {
+      check(names[ai], `${owner} · ${label} · rowActions`, `${path}.rowActions[${ai}]`, 'Row-action menu');
     }
 
     // `bulkActionDefs` — only SOME entries are name references (#4457).

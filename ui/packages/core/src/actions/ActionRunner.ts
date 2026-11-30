@@ -555,8 +555,8 @@ export interface ActionDef {
   // the schema one major on, which left nothing to mirror. A HOST still passes
   // either one explicitly through `ActionEngine.registerAction(action,
   // { shortcut, bulkEnabled })`; neither is sourced from authored metadata,
-  // and a bulk action is declared in the list view's `bulkActions` /
-  // `bulkActionDefs`.
+  // and a bulk action is declared on the action (`locations` include
+  // `'selection'`) or in a view's `bulkActionDefs`.
 }
 
 /**

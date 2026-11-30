@@ -82,6 +82,28 @@ export function planExposedEntries<E extends { key: string }>(
   return { exposed, rest: all.filter((entry) => !shown.has(entry.key)) };
 }
 
+/**
+ * [objectstack#36496] The bar's buttons when the object's
+ * `actionLayout.selection` names them: the offered entries whose def `pinned`
+ * names, in pin order, capped by `fit`; everything else, the built-in Delete
+ * and Change Owner included, stays behind More in the bar's order. A pinned
+ * name the selection does not offer (hidden by its `visible` or its
+ * permissions) leaves its button out, and no other entry takes its place.
+ */
+export function planPinnedEntries<E extends { key: string; def?: { name?: unknown } }>(
+  all: E[],
+  pinned: readonly string[],
+  fit: number,
+): { exposed: E[]; rest: E[] } {
+  const chosen = pinned
+    .map((name) => all.find((entry) => entry.def?.name === name))
+    .filter((entry): entry is E => !!entry)
+    .filter((entry, i, list) => list.indexOf(entry) === i);
+  const exposed = chosen.slice(0, Math.max(0, fit));
+  const shown = new Set(exposed.map((entry) => entry.key));
+  return { exposed, rest: all.filter((entry) => !shown.has(entry.key)) };
+}
+
 /** The row menu plan of the entries left behind More. */
 function restPlan(plan: RowActionMenuPlan, rest: SingleRecordEntry[]): RowActionMenuPlan {
   const custom = rest.flatMap((entry) => (entry.kind === 'def' ? [entry.def] : []));
@@ -224,17 +246,22 @@ const BulkActions: React.FC<{
   selectedRows: any[];
   actions: string[];
   actionDefs?: BulkActionDef[];
+  pinned?: readonly string[];
   objectFields?: unknown;
   onAction?: (action: string, selectedRows: any[]) => void;
   onActionDef?: (def: BulkActionDef, selectedRows: any[]) => void;
   fit: number;
   onCount: (n: number) => void;
-}> = ({ selectedRows, actions, actionDefs, objectFields, onAction, onActionDef, fit, onCount }) => {
+}> = ({ selectedRows, actions, actionDefs, pinned, objectFields, onAction, onActionDef, fit, onCount }) => {
   const { t } = useObjectTranslation();
   const items = useBulkActionItems({ selectedRows, actions, actionDefs, objectFields });
   const ordered: OrderedBulkItem[] = orderSelectionMenuItems(items);
-  const { exposed, rest } = planExposedEntries(ordered, (entry) => !entry.destructive, SELECTION_EXPOSED_ACTIONS, fit);
-  const chosenCount = Math.min(ordered.length, SELECTION_EXPOSED_ACTIONS);
+  const { exposed, rest } = pinned
+    ? planPinnedEntries(ordered, pinned, fit)
+    : planExposedEntries(ordered, (entry) => !entry.destructive, SELECTION_EXPOSED_ACTIONS, fit);
+  const chosenCount = pinned
+    ? planPinnedEntries(ordered, pinned, SELECTION_EXPOSED_ACTIONS).exposed.length
+    : Math.min(ordered.length, SELECTION_EXPOSED_ACTIONS);
   React.useLayoutEffect(() => onCount(chosenCount), [chosenCount, onCount]);
   if (ordered.length === 0) return null;
   return (
@@ -345,6 +372,12 @@ export interface BulkActionBarProps {
   /** Rich action definitions — authored inline or derived from the object. */
   actionDefs?: BulkActionDef[];
   /**
+   * [objectstack#36496] The object's `actionLayout.selection.pinned`: the
+   * names of the bar's buttons, in order, for two or more selected records.
+   * Absent, the bar draws the first three of its order as buttons.
+   */
+  pinned?: readonly string[];
+  /**
    * The object's field definitions (`objectSchema.fields`). Passed to each
    * def's per-record `visible` so a relation field is bound as the FOREIGN KEY
    * the server stores rather than the record `$expand` substituted for it — the
@@ -402,6 +435,7 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
   selectedRows,
   actions,
   actionDefs,
+  pinned,
   objectFields,
   onAction,
   onActionDef,
@@ -510,6 +544,7 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
           selectedRows={selectedRows}
           actions={actions}
           actionDefs={actionDefs}
+          pinned={pinned}
           objectFields={objectFields}
           onAction={onAction}
           onActionDef={onActionDef}

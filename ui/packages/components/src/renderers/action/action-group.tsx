@@ -20,7 +20,8 @@ import React, { forwardRef, useCallback, useState } from 'react';
 import { ComponentRegistry } from '@object-ui/core';
 import type { ActionDef } from '@object-ui/core';
 import type { UIActionSchema, ActionLocation } from '@object-ui/types';
-import { ACTION_LOCATIONS, actionRendersAt } from '@object-ui/types';
+import { actionRendersAt } from '@object-ui/types';
+import { PageComponentActionLocationSchema } from '@objectstack/spec/ui';
 import { useAction } from '@object-ui/react';
 import { useCondition, toPredicateInput, usePredicateRecordContext } from '@object-ui/react';
 import { Button } from '../../ui';
@@ -544,9 +545,12 @@ ComponentRegistry.register('group', ActionGroupRenderer, {
     {
       name: 'location',
       type: 'enum',
-      enum: [...ACTION_LOCATIONS],
+      // The spec's set for a page component's actions, not every action
+      // location: `selection` places a DECLARED action on a grid's selection
+      // bar, and a group member runs once with no selection (objectstack#36496).
+      enum: [...PageComponentActionLocationSchema.options],
       description:
-        'Render only the members whose `locations` include this location. Omit to render every member',
+        'Render only the members whose `locations` include this location — any action location but `selection`, which places a declared action on a grid\'s selection bar. Omit to render every member',
     },
     {
       name: 'variant',

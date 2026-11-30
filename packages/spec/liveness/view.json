@@ -211,8 +211,9 @@
           "note": "objectui: ObjectGrid.tsx (audit L15)."
         },
         "bulkActions": {
-          "status": "live",
-          "note": "objectui: live only via ListView.tsx:1318 remapping to ObjectGrid's real 'batchActions' key — a direct object-grid caller using bulkActions silently no-ops (audit L23 drift; normalize at one boundary per audit rec 3)."
+          "status": "dead",
+          "verifiedAt": "2026-11-29",
+          "note": "REMOVED 2026-11-29 (objectstack#36496, ADR-0085) — tombstoned at the schema (retiredKey carries the prescription; authoring it is a tsc error and a parse error at ListViewSchema and ObjectListViewSchema) and moved onto the actions by the protocol-19 view-bulk-actions-to-action-selection conversion, which adds `'selection'` to the `locations` of each action a list named and writes the object's `actionLayout.selection` when the lists' order is not the default. The entry stays because retiredKey keeps the key in the walked shape (the rls.priority precedent); to offer an action over a selection of records, place it at `selection` (every grid view of the object draws it), and order the bar with `actionLayout.selection`. A view's own `bulkActionDefs` stay on the view. The object-grid component's `bulkActions` / `batchActions` props are a different surface and are not retired here."
         },
         "bulkActionDefs": {
           "status": "live",
