@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   ACTION_LOCATIONS,
+  RecordQuickActionsLocationSchema,
   PageAccordionProps,
   PageComponentType,
   PageHeaderProps,
@@ -360,9 +361,32 @@ describe('page palette ↔ spec PageComponentType coverage', () => {
 
     // POSITIVE half. Without it the negative pin below passes on an empty
     // option list, which is how a deleted dropdown reads as a passing test.
-    it('offers exactly the locations the spec declares', () => {
+    //
+    // The set is the BAR's, not the whole action-location vocabulary: the spec
+    // narrows `RecordQuickActionsProps.location` to every location but
+    // `record` (objectstack#38045, maintainer ruling A), and this dropdown
+    // offers what that schema accepts — read from the schema at run time, so
+    // the pin cannot agree with a stale copy of the list.
+    it('offers exactly the locations the spec accepts for the bar', () => {
       const offered = (locationField()?.options ?? []).map((o) => o.value);
-      expect([...offered].sort()).toEqual([...ACTION_LOCATIONS].sort());
+      expect(offered.length, 'option list is empty — the pin would be vacuous').toBeGreaterThan(0);
+      expect([...offered].sort()).toEqual([...RecordQuickActionsLocationSchema.options].sort());
+    });
+
+    // NEGATIVE pin for objectstack#38045. `record` says what an ACTION acts on
+    // — the record page and each list row — and a bar sits in one place: a bar
+    // at `record` drew only the actions that declare `record` literally and
+    // skipped the ⋯ fold, an empty or wrong bar with no message. The spec now
+    // refuses the word on the bar with a prescription naming `record_page`, so
+    // offering it would teach authors — and every AI copying this corpus — to
+    // write metadata that fails to parse.
+    it('does NOT offer `record`, which the spec refuses on the bar', () => {
+      const offered = (locationField()?.options ?? []).map((o) => o.value);
+      expect(offered.length, 'option list is empty — the pin would be vacuous').toBeGreaterThan(0);
+      expect(offered).not.toContain('record');
+      expect(RecordQuickActionsLocationSchema.safeParse('record').success).toBe(false);
+      // …while the word itself stays on the action-location vocabulary.
+      expect(ACTION_LOCATIONS as readonly string[]).toContain('record');
     });
 
     // NEGATIVE pin, converted from the coverage the removed option used to
@@ -388,6 +412,19 @@ describe('page palette ↔ spec PageComponentType coverage', () => {
       const key = 'engine.inspector.pageBlock.option.location.global_nav';
       expect(t(key, 'en-US')).toBe(key);
       expect(t(key, 'zh-CN')).toBe(key);
+    });
+
+    // The same for `record` (objectstack#38045): both locale tables lost
+    // `…option.location.record` with the option. The control row is a key the
+    // dropdown still offers, so a `t()` that returned every key unchanged
+    // could not pass this case.
+    it('has no leftover translation for the removed `record` option in either locale', () => {
+      const key = 'engine.inspector.pageBlock.option.location.record';
+      expect(t(key, 'en-US')).toBe(key);
+      expect(t(key, 'zh-CN')).toBe(key);
+      const control = 'engine.inspector.pageBlock.option.location.record_page';
+      expect(t(control, 'en-US')).toBe('Record page');
+      expect(t(control, 'zh-CN')).toBe('记录页');
     });
   });
 });

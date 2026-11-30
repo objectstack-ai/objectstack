@@ -1051,13 +1051,13 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.pageBlock.field.record:quick_actions.actionNames': 'Action names',
   'engine.inspector.pageBlock.placeholder.record:quick_actions.actionNames': 'action name',
   'engine.inspector.pageBlock.field.record:quick_actions.location': 'Location',
-  'engine.inspector.pageBlock.option.location.record': 'Record · page and rows',
   'engine.inspector.pageBlock.option.location.record_page': 'Record page',
   'engine.inspector.pageBlock.option.location.record_section': 'Record section',
   'engine.inspector.pageBlock.option.location.record_related': 'Record related',
   'engine.inspector.pageBlock.option.location.list': 'List toolbar',
   'engine.inspector.pageBlock.option.location.record_row': 'List row',
   // `…option.location.global_nav` retired with the location itself
+  // `…option.location.record` went with its option: a quick-actions bar takes one place, never `record` (objectstack#38045)
   // (objectstack#6888, @objectstack/spec 17.0.0-rc.6). Its only reader was the
   // dropdown option removed from `previews/block-config.ts`; a key kept past its
   // option is dead vocabulary that the next author reads as a live surface.
