@@ -56,7 +56,7 @@ import {
   PublicFormSwitchRefusal,
   isAddressTakenRefusal,
   markShippedOff,
-  publicAddressHolderOf,
+  refusedAddressHolderOf,
   publicFormRowsOf,
   switchPublicForm,
   type PublicAddressHolder,
@@ -193,20 +193,13 @@ function PublicFormsSetupBody() {
     }
   };
 
-  /** The other form that holds `row`'s address, read from the environment's forms, with the package list; `null` when none is read. */
-  const readAddressHolder = async (row: PublicFormRow): Promise<HolderRead | null> => {
-    try {
-      const client: any = (adapter as any)?.getClient?.();
-      if (!client?.meta?.getItems) return null;
-      const holder = publicAddressHolderOf(await client.meta.getItems('form'), row);
-      if (!holder) return null;
-      // Only a holder sharing the row's title is named with its package.
-      const packageNames = holder.title === row.title ? await fetchListedPackageManifests().catch(() => null) : null;
-      return { holder, packageNames };
-    } catch (err) {
-      console.warn('[public forms] address holder read failed:', formatMetadataError(err));
-      return null;
-    }
+  /** The form the refusal names as holding `row`'s address, with the package list; `null` when the refusal names none. */
+  const readAddressHolder = async (row: PublicFormRow, err: unknown): Promise<HolderRead | null> => {
+    const holder = refusedAddressHolderOf(err, read.kind === 'ready' ? read.rows : []);
+    if (!holder) return null;
+    // Only a holder sharing the row's title is named with its package.
+    const packageNames = holder.title === row.title ? await fetchListedPackageManifests().catch(() => null) : null;
+    return { holder, packageNames };
   };
 
   const flip = async (row: PublicFormRow, on: boolean) => {
@@ -233,7 +226,7 @@ function PublicFormsSetupBody() {
       if (isAddressTakenRefusal(err)) {
         // The server's own words (they name both forms and their packages) go to the console log.
         console.warn('[public forms] switch refused:', formatMetadataError(err));
-        const message = addressTakenText(t, row, await readAddressHolder(row));
+        const message = addressTakenText(t, row, await readAddressHolder(row, err));
         toast.error(t('publicFormsSetup.switchFailed', { name: row.title, message }));
         return;
       }
