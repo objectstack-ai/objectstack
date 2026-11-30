@@ -94,7 +94,69 @@ export function vectorTableDdl(schema: string, dimensions: number, vectorType: s
     // term) reads only those records' passages of the generation.
     `CREATE INDEX IF NOT EXISTS "${table}_record" ON ${qualified(schema, table)} (source_id, generation, source_record_id)`,
     keywordIndexDdl(schema, dimensions),
+    metadataIndexDdl(schema, dimensions),
   ];
+}
+
+/** The name of the metadata index of the passage table of one width. */
+export function metadataIndexName(dimensions: number): string {
+  return `${vectorTable(dimensions)}_metadata`;
+}
+
+/**
+ * The statement that makes the metadata index of the passage table of one
+ * width: a GIN index on `metadata` with the `jsonb_path_ops` operator class,
+ * which serves `@>` (containment) and nothing else. A search narrowed by a
+ * `metadata` scope term ({@link metadataScopeForms}) reads the passages in
+ * scope through it instead of computing the distance of every passage of the
+ * generation. Built without `CONCURRENTLY`, as the table's other indexes: an
+ * interrupted concurrent build leaves an invalid index of this name, which
+ * `IF NOT EXISTS` would then take for a made one.
+ */
+export function metadataIndexDdl(schema: string, dimensions: number): string {
+  return `CREATE INDEX IF NOT EXISTS "${metadataIndexName(dimensions)}" ON ${qualified(schema, vectorTable(dimensions))} USING gin (metadata jsonb_path_ops)`;
+}
+
+/**
+ * A scope id that a stored JSON number can print as: the text form
+ * PostgreSQL gives a `numeric` (`jsonb` keeps its numbers as one) — an
+ * optional minus, digits without a leading zero, an optional fraction, never
+ * an exponent.
+ */
+const NUMERIC_TEXT = /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/;
+
+/** A surrogate without its pair, which the driver sends as U+FFFD. */
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+
+/** `text` as the driver sends a text parameter: each lone surrogate as U+FFFD. */
+function wellFormed(text: string): string {
+  return text.replace(LONE_SURROGATE, '\uFFFD');
+}
+
+/**
+ * The `jsonb` values a `metadata` scope term on `field` holds for, as
+ * containment (`metadata @> value`), which the metadata index
+ * ({@link metadataIndexDdl}) serves: for each id, `{field: id}` and
+ * `{field: [id]}` as strings, and, for an id a stored number prints as, the
+ * same two with the id as a number.
+ *
+ * A superset of the term's matches, never the match itself: a stored number
+ * is contained by every number of equal value (`1.50` by `1.5`), whatever its
+ * text, so the search keeps the exact match beside this one. Each value is
+ * JSON text for a bound `jsonb[]`; the id and the field are written well-formed
+ * first, as the driver sends a text parameter (a lone surrogate as U+FFFD), so
+ * the containment compares the same characters the exact match does.
+ */
+export function metadataScopeForms(field: string, ids: readonly string[]): string[] {
+  const key = JSON.stringify(wellFormed(field));
+  const forms: string[] = [];
+  for (const raw of ids) {
+    const id = wellFormed(raw);
+    const text = JSON.stringify(id);
+    forms.push(`{${key}:${text}}`, `{${key}:[${text}]}`);
+    if (NUMERIC_TEXT.test(id)) forms.push(`{${key}:${id}}`, `{${key}:[${id}]}`);
+  }
+  return forms;
 }
 
 /**
