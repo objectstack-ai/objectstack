@@ -350,6 +350,30 @@ describe('[ADR-0159 D7] planStoredForms — one outcome per form and address', (
             expect(census.precheck.holds[0]!.action).toContain(`'${SHIPPER}'`);
         });
 
+        it('a kept `form` row the run writes, because it carries a withdrawal folded into it, reads the seal too: it holds the upgrade, naming that package, and nothing is written', () => {
+            const ships = { [NAME]: [{ packageId: WORKSPACE, writable: true, form: undefined }] };
+            const rows = [formRow(WORKSPACE, { enabled: true }), viewFormRow(undefined, { enabled: false })];
+            const census = planStoredForms(input(rows, { ships, sealedFormShippers: sealedBy }));
+            expect(census.forms.map((f) => [f.address, f.outcome, 'cause' in f ? f.cause : undefined])).toEqual([[{ kind: 'package', packageId: WORKSPACE }, 'hold', 'app_author']]);
+            expect(census.precheck).toMatchObject({ canSwitch: false, holds: [{ row: { packageId: WORKSPACE, name: NAME }, cause: 'app_author' }] });
+            expect(census.precheck.holds[0]!.refusal).toContain(`'${SHIPPER}'`);
+            expect(census.precheck.holds[0]!.refusal).toContain('carry a withdrawal');
+        });
+
+        it('CONTROL: the same kept row where no package ships a `form` item of the name is kept and carries the withdrawal', () => {
+            const ships = { [NAME]: [{ packageId: WORKSPACE, writable: true, form: undefined }] };
+            const rows = [formRow(WORKSPACE, { enabled: true }), viewFormRow(undefined, { enabled: false })];
+            const census = planStoredForms(input(rows, { ships, sealedFormShippers: () => [] }));
+            expect(census.forms.map((f) => [f.address, f.outcome])).toEqual([[{ kind: 'package', packageId: WORKSPACE }, 'keep']]);
+            expect(census.forms[0]).toMatchObject({ carries: { slug: SLUG } });
+        });
+
+        it('CONTROL: a kept row that carries nothing is not written, so the seal does not hold it', () => {
+            const ships = { [NAME]: [{ packageId: WORKSPACE, writable: true, form: undefined }] };
+            const census = planStoredForms(input([formRow(WORKSPACE, { enabled: true })], { ships, sealedFormShippers: sealedBy }));
+            expect(census.forms.map((f) => [f.outcome, 'carries' in f ? f.carries : undefined])).toEqual([['keep', undefined]]);
+        });
+
         it('CONTROL: the same row where no package ships a `form` item of the name moves into the pair', () => {
             const census = planStoredForms(input([viewFormRow(OTHER, { enabled: true })], {
                 pairFix: (base) => ({ ok: true, pair: `${base}.custom`, basedOn: '2.0.0' }),

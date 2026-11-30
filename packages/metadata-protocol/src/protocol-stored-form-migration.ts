@@ -1352,7 +1352,16 @@ export function planStoredForms(input: StoredFormPlanInput): StoredFormCensus {
                 push({ ...base, outcome: 'keep', destination: keptDestination(address, first!), ...foldOf(first!, rest, served, behind, address, folded) });
                 continue;
             }
-            push({ ...base, outcome: atDestination ? 'keep' : 'move', destination, ...foldOf(first!, rest, served, behind, address, folded) });
+            const fold = foldOf(first!, rest, served, behind, address, folded);
+            // A kept row the run writes (it carries a withdrawal) meets the
+            // store's seal the same way a moved row does (ADR-0131 D6).
+            const sealedKeep = atDestination && fold.carries !== undefined ? sealedDestinationHold(name, served, destination, input, 'kept') : undefined;
+            if (sealedKeep !== undefined) {
+                push({ ...base, outcome: 'hold', cause: sealedKeep.cause, refusal: sealedKeep.refusal, action: sealedKeep.action });
+                holds.push(sealedKeep);
+                continue;
+            }
+            push({ ...base, outcome: atDestination ? 'keep' : 'move', destination, ...fold });
         }
 
         const kept = keptRowsOf(plansOfName);
@@ -1480,18 +1489,20 @@ function pairFormDestination(
 }
 
 /**
- * [ADR-0131 D6] The hold of a move whose destination row the store seals. The
- * run writes every destination but a declared override (ADR-0146 D2, a
- * runtime write) as an edit of the item a package ships at the name, and the
- * store refuses that write on a `form` a managed package ships: the census
- * reads the same seal, so the row holds here instead of failing the run. The
- * cause is in the shipping package, its author's to remove.
+ * [ADR-0131 D6] The hold of a plan that writes a destination row the store
+ * seals: a move, or a kept row that carries a withdrawal. The run writes every
+ * destination but a declared override (ADR-0146 D2, a runtime write) as an
+ * edit of the item a package ships at the name, and the store refuses that
+ * write on a `form` a managed package ships: the census reads the same seal,
+ * so the row holds here instead of failing the run. The cause is in the
+ * shipping package, its author's to remove.
  */
 function sealedDestinationHold(
     name: string,
     served: StoredFormRowRef,
     destination: DestinationReading,
     input: Pick<StoredFormPlanInput, 'sealedFormShippers'>,
+    plan: 'moved' | 'kept' = 'moved',
 ): StoredFormHold | undefined {
     if (destination.kind === 'hold' || destination.kind === 'pair_override') return undefined;
     const shippers = input.sealedFormShippers(name);
@@ -1501,7 +1512,10 @@ function sealedDestinationHold(
     return {
         row: served,
         cause: 'app_author',
-        refusal: `The ${rowWords(served)} would move into ${into} as a \`form\` row '${name}', and ${quoted} ${shippers.length > 1 ? 'ship' : 'ships'}`
+        refusal: (plan === 'moved'
+            ? `The ${rowWords(served)} would move into ${into} as a \`form\` row '${name}'`
+            : `The ${rowWords(served)} is a \`form\` row '${name}' kept in ${into} that would be written to carry a withdrawal`)
+            + `, and ${quoted} ${shippers.length > 1 ? 'ship' : 'ships'}`
             + ` a \`form\` item of that name: a managed package's item is sealed against every write onto it (ADR-0131 D6), so the row cannot be written there.`,
         action: `The cause is in ${quoted}, its author's to remove. ${NO_MEASURED_EXIT}`,
     };

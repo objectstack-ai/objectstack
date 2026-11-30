@@ -1609,6 +1609,29 @@ describe('[ADR-0159 D7] the stored-form ceremony\'s --apply through both doors',
     expect(await doors()).toEqual(answers);
   });
 
+  it('the census and the run agree where the store seals a kept row the run writes: a `form` row kept in a package the environment writes, carrying the withdrawal of an old-shape row folded into it, where another package ships the name as a `form` item, holds the upgrade in the census, and --apply writes nothing (ablate: the census read of the store\'s seal for a kept row)', async () => {
+    const b = await booted({});
+    await b.install(DEPENDENT);
+    const SHIPPER = 'com.example.shipper37111';
+    b.engine.registerApp({
+      id: SHIPPER, name: 'shipper37111', version: '1.0.0', type: 'app', namespace: 'fts',
+      dependencies: { [BASE]: '^1.0.0' },
+      forms: [formItem(true, {}, OTHER_SLUG)],
+    } as any);
+    await b.engine.syncSchemas();
+    await b.seedRow('form', NAME, DEPENDENT, formItem(true));
+    await b.seedRow('view', NAME, DEPENDENT, viewItem(false));
+    const before = await allRows(b);
+    const census = await listStoredFormsOf(b.protocol);
+    const plans = census.forms.filter((f: any) => f.form === NAME && f.address.packageId === DEPENDENT).map((f: any) => [f.outcome, (f as any).cause ?? null]);
+    expect(plans).toEqual([['hold', 'app_author']]);
+    expect(census.precheck.canSwitch).toBe(false);
+    expect(census.precheck.holds.map((h: any) => h.refusal).join('\n')).toContain(`'${SHIPPER}'`);
+    const result = await apply(b);
+    expect(result).toMatchObject({ applied: false, written: [], removed: [], rowsChanged: [], pairsEnsured: [] });
+    expect(await allRows(b)).toBe(before);
+  });
+
   it('a form no door serves today is left in place by the upgrade: the row stays as stored, nothing is written, and both doors answer 404 before --apply and after it (ablate: the census read of the form served today)', async () => {
     const b = await booted({});
     b.engine.registerApp({
