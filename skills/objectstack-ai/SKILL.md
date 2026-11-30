@@ -261,7 +261,7 @@ object or field, when you may not search that object or query a field it reads.
 | `source.metadataFields` | Fields kept for search-time filtering (`status`, `owner_id`, `tags`) |
 | `source.where` | ObjectQL `where`: keeps drafts and archived rows out |
 | `source.split` | How documents are cut into passages (below) |
-| `source.retrieval.mode` | `'vector'` (by meaning), `'keyword'` (by words: codes, clause numbers) or `'hybrid'`; omitted: the store's default (`hybrid` on `turso`, `pgvector`). A mode the store does not run is refused at save (`memory` runs none) |
+| `source.retrieval.mode` | `'vector'` (by meaning), `'keyword'` (by words: codes, clause numbers) or `'hybrid'`; omitted: the store's default (`hybrid` on `turso`, `pgvector`). A mode the store lacks fails a run-time save; shipped, every search (503). `memory` runs none |
 | `refresh.onRecordChange` | Sync from record events (default `true`); `false` leaves the index to an external indexer |
 | `aiExposed` | May `search_knowledge` expose it (default `true`) |
 

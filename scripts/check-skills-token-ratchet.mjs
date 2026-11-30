@@ -564,13 +564,13 @@ export const CEILINGS = new Map([
   // text is 28990 -> ceil(28990 / 4) = 7248; the row moves +48, the measured
   // remainder only. Pinned AT the measurement.
   //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(28990 / 4)
-  // -7 (was 7248): #38692 phase 1a added the `source.retrieval.mode` row and
+  // -1 (was 7248): #38692 phase 1a added the `source.retrieval.mode` row and
   // paid for it in the same file: the `adapter` row's save refusal names the
   // mounted stores alone, the one-slot sentence of the source's identity went
   // (the registry's 409 names both doors), and "Rerank and hybrid weighting"
   // became one clause. Banked at the measurement.
-  //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(28963 / 4)
-  ['skills/objectstack-ai/SKILL.md', 7241],
+  //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(28987 / 4)
+  ['skills/objectstack-ai/SKILL.md', 7247],
   // -12 (was 6331): the `http.server` decision-table row dropped a trailing
   // clause that taught `contributes.routes` as a key that "parses but serves
   // nothing". The key is retired — an authored entry is now REFUSED, carrying

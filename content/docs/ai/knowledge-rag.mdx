@@ -141,7 +141,7 @@ one, and the merge happens before the permission re-check. A source can run one
 leg alone with `source.retrieval.mode` (`'vector'`, or `'keyword'`, which calls
 no embedder); its first hit then scores 1. A score orders the hits of one
 source; it is not a measure of relevance, and scores of two sources are not
-compared.
+comparable.
 
 ```ts
 const knowledge = ctx.getService('knowledge');
