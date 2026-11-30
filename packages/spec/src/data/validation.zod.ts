@@ -143,7 +143,7 @@ import { lazySchema } from '../shared/lazy-schema';
  * The message stays a string; a stored rule that carries a refused message
  * keeps loading and is judged at its next save.
  */
-export const VALIDATION_MESSAGE_TEMPLATE_ROOTS = ['record', 'previous'] as const;
+export const VALIDATION_RULE_MESSAGE_TEMPLATE_ROOTS = ['record', 'previous'] as const;
 
 /** The `.describe()` text of a validation rule's `message`, shared by the six variants. */
 const VALIDATION_MESSAGE_DESCRIPTION =

@@ -162,7 +162,7 @@ Translation data for a single field
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **message** | `string` | optional | Translated rejection message — overlays the rule's authored `message` on every rejected write. The same `{{ }}` template the authored message is, over the same roots (`record`, `previous`; `VALIDATION_MESSAGE_TEMPLATE_ROOTS`): a single-brace `{…}` token, a hole over another root or field, and logic in a hole are refused at `objectstack validate`, `compile` and the publish gate. |
+| **message** | `string` | optional | Translated rejection message — overlays the rule's authored `message` on every rejected write. The same `{{ }}` template the authored message is, over the same roots (`record`, `previous`; `VALIDATION_RULE_MESSAGE_TEMPLATE_ROOTS`): a single-brace `{…}` token, a hole over another root or field, and logic in a hole are refused at `objectstack validate`, `compile` and the publish gate. |
 
 ### Nested Shape: `ObjectTranslationData._milestones[string][string]`
 
