@@ -14,7 +14,7 @@
  * The L1 checklist asks every seat to re-read the same mechanical facts by hand on every dev report: the PR's shape,
  * the card relation its first line declares, whether a closing keyword sits next to another OPEN card, the release
  * path, a changeset per published package, the declaration lines, the two floor checks at the head, every other check,
- * whether the dogfood battery is owed, and the `+0/-0` NUL suspects. This file is that reading, one line per item with
+ * whether the dogfood battery is proven on the head, and the `+0/-0` NUL suspects. This file is that reading, one line per item with
  * its verdict — `ok`, `flag` or `not measured` — and the evidence. ⛔ It writes nothing, and it is a READER, not a
  * gate: no exit code here is a merge condition.
  *
@@ -31,8 +31,13 @@
  *      with `check-changeset-no-major.mjs`' `entriesIn` (⛔ no fifth copy of the entry regex);
  *   5. `/git/blobs/SHA` for every `+0/-0` file: NUL bytes and lines, the blob's own answer.
  *
- * The `Clause-②:` and `Metadata-protocol:` lines are read by `clause2-line.mjs`, and the dogfood markers by
- * `label-write.mjs`' `landDogfoodMarkers` — the readers the gates use.
+ * The `Clause-②:` and `Metadata-protocol:` lines are read by `clause2-line.mjs`, the dogfood markers by
+ * `label-write.mjs`' `landDogfoodMarkers`, and the lane's check run and the lane's workflow in the file list by
+ * `land-dogfood-lane.mjs`' two verdicts — the readers the gates use. A marked PR is JUDGED on what the landing door
+ * will read: the opt-in lane's `success` on this head (reading 1's check-runs) and a file list that leaves the lane
+ * alone (reading 2). ⛔ Nothing typed in a report is read. One difference from the door is named, not hidden: reading
+ * 1 asks `filter=latest`, the door `filter=all`, so a success a later red re-run of the SAME workflow run superseded
+ * reads `flag` here and passes there.
  *
  * ## What it does NOT read — named in the footer of every run
  *
@@ -66,6 +71,7 @@ import { closingKeywordTargets, DECISION_INBOX_LABEL, DEFAULT_SWEEP_REPO, h7Part
 import { readClause2Line, readMetadataProtocolLine } from './clause2-line.mjs';
 import { ghApi, readAllPages } from './gh-pages.mjs';
 import { landDogfoodMarkers } from './label-write.mjs';
+import { DOGFOOD_LANE_CHECK, DOGFOOD_LANE_LABEL, DOGFOOD_LANE_WORKFLOW, dogfoodLaneCheckVerdict, dogfoodLaneFilesVerdict } from './land-dogfood-lane.mjs';
 import { fixtureReaders, gitLsRemote, readPrState } from './pr-state.mjs';
 
 const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -107,7 +113,7 @@ export const RULE_FILES = Object.freeze({
     '亲核 Lint & Repo Gates 与 TypeScript Type Check 皆 `success`',
     '入队另要求全 check 绿',
     '门禁读数钉当前 head',
-    '`!` 或 `(narrowing)`:入队前核 `dogfood_battery`',
+    '`!` 或 `(narrowing)`:入队前核 head 上 `Dogfood battery (opt-in)` success',
     '`+0/-0` 先疑 NUL,以 blob 定论',
     '要求源侧写转义序列',
     '`l1-face.mjs --pr N`',
@@ -129,7 +135,7 @@ export const UNREAD_ITEMS = Object.freeze([
   'a PR that moves a send or a write after the response: grep `packages/qa/dogfood/test` for a case that reads the side effect right after the response, made a bounded wait in the same PR',
   'adjacent in-place fixes (the four conditions), one-shot codegen in the diff, move/split growth past a pure move',
   'test evidence: real commands and output, positive controls, `.d.ts` byte-identity readings, git-answerable API reads',
-  "gate readings in the report pinned to this head, and the report's `dogfood_battery` against it",
+  'gate readings in the report pinned to this head',
   'assertions and benefit (the envelope `code`/`status`, sweep direction and build order), premise, stop conditions and deletions',
   "`mergeable_state`, the queue and reviews — read with `pr-state.mjs` (its line is printed above)",
 ]);
@@ -344,7 +350,20 @@ export function readFace({ repo, number, get = ghApi, lsRemote = gitLsRemote, sl
   {
     const m = landDogfoodMarkers({ title: pr.title, body });
     if (m.unreadable) item('dogfood', NOT_MEASURED, m.unreadable);
-    else if (m.markers.length) item('dogfood', FLAG, `owed — ${m.markers.join(' and ')}: the full battery on ${short(head)}, recorded under \`dogfood_battery\` (flagged, not judged)`);
+    else if (m.markers.length) {
+      // What the landing door will read (`label-write.mjs --land`): the lane's success ON THIS HEAD, and a file list
+      // that leaves the lane alone. Judged with the door's own two verdicts, never a second spelling of either.
+      const owed = `owed — ${m.markers.join(' and ')}`;
+      const lane = dogfoodLaneCheckVerdict(tap.runs, head);
+      const edits = files ? dogfoodLaneFilesVerdict(files) : null;
+      const waiting = tap.runs.some((r) => r?.name === DOGFOOD_LANE_CHECK && r.status !== 'completed');
+      if (!files) item('dogfood', NOT_MEASURED, `${owed}: ${filesGap}, so whether this PR changes \`${DOGFOOD_LANE_WORKFLOW}\` is unread`);
+      else if (edits.touched) item('dogfood', FLAG, `${owed}: this PR changes \`${DOGFOOD_LANE_WORKFLOW}\`, so it may not certify itself with that lane — the lane change lands on its own`);
+      else if (!checks) item('dogfood', NOT_MEASURED, `${owed}: the head's check-runs did not read`);
+      else if (lane.success) item('dogfood', OK, `${owed}: \`${DOGFOOD_LANE_CHECK}\` concluded success at ${short(head)} (check run ${lane.success.id ?? 'id not read'})`);
+      else if (waiting) item('dogfood', NOT_MEASURED, `${owed}: \`${DOGFOOD_LANE_CHECK}\` is still running at ${short(head)}`);
+      else item('dogfood', FLAG, `${owed}: no success of \`${DOGFOOD_LANE_CHECK}\` at ${short(head)} (${lane.seen === 0 ? 'no run of that name' : lane.tally}) — add \`${DOGFOOD_LANE_LABEL}\` and wait for the run`);
+    }
     else item('dogfood', OK, 'not owed (no `!` before the title\'s colon, no `(narrowing)` arm)');
   }
 
@@ -588,7 +607,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'PR shape and the card relation: the first line, the shared parser, other open cards': 12,
   'scope and changeset: the release path, published packages, empty changesets': 10,
   'declarations: Clause-②, Metadata-protocol and the Skills-docs line they owe': 6,
-  'gate evidence at the head: the floor checks, every other check via pr-state, dogfood owed': 7,
+  // Raised 7 → 13 with the lane: a marked PR is judged on the lane's check run at the head and on its own file list.
+  'gate evidence at the head: the floor checks, every other check via pr-state, dogfood owed': 13,
   '+0/-0: the blob decides': 5,
   'the face and the CLI: the unread footer, exits and usage': 8,
 });
@@ -631,7 +651,7 @@ export function selfTest() {
   const REQ = '_Requested by **Sales** · [project thread](https://claude.ai/code/project/x?thread=y)_';
   const bodyOf = (...lines) => [ATTR, REQ, ...lines].join('\n');
   const BODY = bodyOf('Part of #500', 'Clause-②: no', 'Metadata-protocol: none', '', 'What changes.');
-  const run = (name, conclusion = 'success', status = 'completed') => ({ name, status, conclusion: status === 'completed' ? conclusion : null, check_suite: { id: 1 } });
+  const run = (name, conclusion = 'success', status = 'completed') => ({ name, status, conclusion: status === 'completed' ? conclusion : null, check_suite: { id: 1 }, head_sha: HEAD, app: { slug: 'github-actions' } });
   const file = (filename, over = {}) => ({ filename, status: 'modified', additions: 3, deletions: 1, sha: sha('b'), ...over });
   const row = (over = {}) => ({ number: 7, state: 'open', draft: true, merged_at: null, mergeable_state: 'clean', head: { sha: HEAD }, base: { ref: 'main' }, auto_merge: null, title: 'feat(pm): x', body: BODY, labels: [{ name: SKIP_CHANGESET_LABEL }], changed_files: 2, ...over });
   const fixture = (over = {}) => ({
@@ -726,8 +746,22 @@ export function selfTest() {
     const skip = read(fixture(runs(run('Lint & Repo Gates'), run('TypeScript Type Check'), run('Build Docs', 'skipped'), run('Lint UI', 'skipped'))));
     t('⭐ every other check is pr-state\'s judgement: an expected skip passes, an unexpected one flags', [v(skip, 'all-checks'), at(skip, 'all-checks').evidence.includes('1 unexpected skip (Lint UI)')], [FLAG, true]);
     t('a pending check leaves all-checks not measured', v(read(fixture(runs(run('Lint & Repo Gates'), run('TypeScript Type Check'), run('Test Core', null, 'queued')))), 'all-checks'), NOT_MEASURED);
-    t('⭐ `!` before the title\'s colon owes the dogfood battery — flagged, not judged', [v(read(fixture({ row: { title: 'feat(pm)!: x' } })), 'dogfood'), v(read(fixture({ row: { body: bodyOf('Part of #500', 'Clause-②: yes (narrowing)', 'Metadata-protocol: narrowed', 'Skills-docs: none — internal') } })), 'dogfood')], [FLAG, FLAG]);
-    t('unreadable check-runs leave both check items not measured', [v(read(fixture({ check_runs: { [HEAD]: null } })), 'floor-checks'), v(read(fixture({ check_runs: { [HEAD]: null } })), 'all-checks')], [NOT_MEASURED, NOT_MEASURED]);
+    const BANG = { title: 'feat(pm)!: x' };
+    const NARROWING = { body: bodyOf('Part of #500', 'Clause-②: yes (narrowing)', 'Metadata-protocol: narrowed', 'Skills-docs: none — internal') };
+    const FLOOR = [run('Lint & Repo Gates'), run('TypeScript Type Check')];
+    const LANE = (conclusion = 'success', status = 'completed') => run(DOGFOOD_LANE_CHECK, conclusion, status);
+    const marked = (laneRuns, over = {}) => read(fixture({ row: BANG, check_runs: { [HEAD]: [...FLOOR, ...laneRuns] }, ...over }));
+    const noLane = read(fixture({ row: BANG }));
+    t('⭐ FLIPPED by ruling D (was: "`!` before the title\'s colon owes the dogfood battery — flagged, not judged"): a marked PR is now JUDGED on the lane — a `!` title or a `(narrowing)` arm with no lane run at the head flags, naming the label to add', [v(noLane, 'dogfood'), v(read(fixture({ row: NARROWING })), 'dogfood'), at(noLane, 'dogfood').evidence.includes(`no run of that name) — add \`${DOGFOOD_LANE_LABEL}\` and wait for the run`)], [FLAG, FLAG, true], at(noLane, 'dogfood').evidence);
+    const proven = marked([LANE('skipped'), LANE('skipped'), LANE()]);
+    t('⭐ a marked PR whose head carries the lane\'s success reads ok — beside two `skipped` runs of the same name: any success on the head, never the newest', [v(proven, 'dogfood'), at(proven, 'dogfood').evidence.includes(`\`${DOGFOOD_LANE_CHECK}\` concluded success at`)], [OK, true], at(proven, 'dogfood').evidence);
+    t('⭐ only `skipped` runs, or a failure, flag — with their tally', [v(marked([LANE('skipped'), LANE('skipped')]), 'dogfood'), at(marked([LANE('skipped'), LANE('skipped')]), 'dogfood').evidence.includes('(skipped ×2)'), v(marked([LANE('failure')]), 'dogfood')], [FLAG, true, FLAG]);
+    t('a lane run still in progress is not measured, never ok and never a flag', v(marked([LANE(null, 'in_progress')]), 'dogfood'), NOT_MEASURED);
+    t('⛔ a success under a SHARD\'s name is not the lane\'s aggregate: flags', v(marked([run('Dogfood battery shard (1/3, opt-in)')]), 'dogfood'), FLAG);
+    const selfCert = marked([LANE()], { files: { 7: [file(DOGFOOD_LANE_WORKFLOW), file('.claude/skills/a.md')] } });
+    t('⭐ a marked PR whose file list changes the lane\'s workflow flags EVEN WITH a success on its head: it may not certify itself', [v(selfCert, 'dogfood'), at(selfCert, 'dogfood').evidence.includes('the lane change lands on its own')], [FLAG, true], at(selfCert, 'dogfood').evidence);
+    t('…and an UNMARKED PR is not owed, whatever it edits and with no lane run', [v(read(fixture()), 'dogfood'), v(read(fixture({ files: { 7: [file(DOGFOOD_LANE_WORKFLOW), file('.claude/skills/a.md')] } })), 'dogfood')], [OK, OK]);
+    t('unreadable check-runs leave both check items not measured, and a marked PR\'s dogfood item with them', [v(read(fixture({ check_runs: { [HEAD]: null } })), 'floor-checks'), v(read(fixture({ check_runs: { [HEAD]: null } })), 'all-checks'), v(read(fixture({ row: BANG, check_runs: { [HEAD]: null } })), 'dogfood')], [NOT_MEASURED, NOT_MEASURED, NOT_MEASURED]);
   }
 
   battery('+0/-0: the blob decides');

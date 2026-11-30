@@ -4891,6 +4891,16 @@ const ru = {
       more_many: 'ещё {{count}}',
       more_other: 'ещё {{count}}',
     },
+    // The Continue control under an answer the server says may be carried on.
+    continueTurn: {
+      label: 'Продолжить',
+      hint: 'Продолжить с места, где остановился этот ответ, сохранив уже прочитанное',
+      left: 'ещё {{count}} раза',
+      left_one: 'ещё {{count}} раз',
+      left_few: 'ещё {{count}} раза',
+      left_many: 'ещё {{count}} раз',
+      left_other: 'ещё {{count}} раза',
+    },
     questionCard: {
       aiAsks: 'ИИ спрашивает:',
       progress: 'Вопрос {{current}} из {{total}}',
