@@ -351,18 +351,22 @@ export interface AddressHolder {
 /**
  * The name a sentence about an address clash gives the form that holds the
  * address, in business words only: its shown name. When that is also the
- * name of the form asking for the address, the holder's package is added —
- * `Contact us (com.example.crm)`, the package Studio lists it under — unless
- * it is the asking form's own package, where nothing shown tells the two
- * apart. Never the holder's item name. The designer's message and Setup's
- * refusal both name the holder this way.
+ * name of the form asking for the address, the holder's package is added by
+ * its display name, as Studio's header names a package — `Contact us
+ * (Support desk)` — read from `packageNames` (the package list, id → entry);
+ * the package id stands in only when no name is read. Nothing is added when
+ * the holder is in the asking form's own package, where nothing shown tells
+ * the two apart. Never the holder's item name. The designer's message and
+ * Setup's refusal both name the holder this way.
  */
 export function addressHolderShownName(
   holder: Pick<AddressHolder, 'title' | 'packageId'>,
   asking: Pick<AddressHolder, 'title' | 'packageId'>,
+  packageNames?: ReadonlyMap<string, { name?: unknown }> | null,
 ): string {
   if (holder.title !== asking.title || !holder.packageId || holder.packageId === asking.packageId) return holder.title;
-  return `${holder.title} (${holder.packageId})`;
+  const name = packageNames?.get(holder.packageId)?.name;
+  return `${holder.title} (${typeof name === 'string' && name.trim() ? name : holder.packageId})`;
 }
 
 /**

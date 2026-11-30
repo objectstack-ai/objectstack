@@ -51,11 +51,24 @@ vi.mock('@object-ui/plugin-form', async (importOriginal) => ({
 }));
 vi.mock('../../../assistant/assistantBus.js', () => ({ emitMetadataRefresh: vi.fn() }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+/** The package list a test serves (id → entry); `null`: the module's own read. */
+const servedPackages = vi.hoisted(() => ({ list: null as ReadonlyMap<string, unknown> | null }));
+vi.mock('../packages-io.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../packages-io.js')>();
+  return {
+    ...actual,
+    fetchListedPackageManifests: () =>
+      servedPackages.list ? Promise.resolve(servedPackages.list as never) : actual.fetchListedPackageManifests(),
+  };
+});
 
 import { FormSchema } from '@objectstack/spec/ui';
 import { FormItemEditor } from './PublicFormsDesigner';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  servedPackages.list = null;
+});
 
 const BASE = 'com.example.crm';
 const PAIR = 'com.example.crm.custom';
@@ -318,9 +331,10 @@ describe('Studio form editor (objectstack#36444, objectstack#37087)', () => {
     expect(client.save).not.toHaveBeenCalled();
   });
 
-  it('names a holder that shares the open form\'s title by its package, never its item name', async () => {
+  it('names a holder that shares the open form\'s title by its package\'s name, never an item name or package id', async () => {
     const user = userEvent.setup();
     const client = clientDouble();
+    servedPackages.list = new Map([['com.example.support', { id: 'com.example.support', name: 'Support desk', writable: true, manifest: {} }]]);
     const listed = await client.list();
     client.list.mockResolvedValue([
       ...listed,
@@ -332,8 +346,9 @@ describe('Studio form editor (objectstack#36444, objectstack#37087)', () => {
     await user.clear(address);
     await user.type(address, 'help');
     const problem = await screen.findByTestId('public-form-address-problem');
-    expect(problem).toHaveTextContent('The form “Contact us (com.example.support)” already uses this address.');
+    expect(problem).toHaveTextContent('The form “Contact us (Support desk)” already uses this address.');
     expect(problem).not.toHaveTextContent('crm_case.contact_us');
+    expect(problem).not.toHaveTextContent('com.example.support');
   });
 
   it('groups fields into a named section', async () => {

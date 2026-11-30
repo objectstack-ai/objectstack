@@ -3,6 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import { anonymousFormIntakeSlug, FormSchema } from '@objectstack/spec/ui';
 import {
+  addressHolderShownName,
   addressProblem,
   fieldsOnForm,
   fillableFields,
@@ -327,6 +328,15 @@ describe('the address', () => {
     expect(addressProblem('demo', 'crm_lead.new', taken)).toBe('taken');
     // The holder comes with the name it is shown by, not only its item name.
     expect(taken.get('demo')).toEqual({ name: 'x.other', title: 'other', packageId: null });
+  });
+  it('names a holder sharing the title by its package name, and by the id only when no name is read', () => {
+    const holder = { title: 'Contact us', packageId: 'com.example.support' };
+    const asking = { title: 'Contact us', packageId: 'com.example.crm' };
+    const names = new Map([['com.example.support', { name: 'Support desk' }]]);
+    expect(addressHolderShownName(holder, asking, names)).toBe('Contact us (Support desk)');
+    expect(addressHolderShownName(holder, asking, null)).toBe('Contact us (com.example.support)');
+    expect(addressHolderShownName({ ...holder, title: 'Help' }, asking, names)).toBe('Help');
+    expect(addressHolderShownName(holder, { ...asking, packageId: 'com.example.support' }, names)).toBe('Contact us');
   });
   it('is the form\'s own address, or a free one', () => {
     expect(addressProblem('contact-us', 'crm_lead.web_to_lead', taken)).toBeNull();

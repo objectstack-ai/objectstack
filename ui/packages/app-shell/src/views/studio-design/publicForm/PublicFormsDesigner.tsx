@@ -39,6 +39,7 @@ import { useMetadataAreaHost } from '../../metadata-admin/metadataAreaHost.js';
 import { declaredOverrideOf, overrideDraftBody } from '../customizeOverride.js';
 import { formPreviewSource } from '../DataPillarHelpers.js';
 import { authorableForm } from '../../setup/publicForms.js';
+import { fetchListedPackageManifests, type ListedPackageManifest } from '../packages-io.js';
 import type { StudioBaseCustomization, StudioSavedDraft } from '../StudioPillarKit.js';
 import {
   addressHolderShownName,
@@ -146,6 +147,8 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
   const [formNames, setFormNames] = React.useState<ReadonlySet<string>>(new Set());
   /** The package that serves each published form. */
   const [owners, setOwners] = React.useState<ReadonlyMap<string, string | null> | null>(null);
+  /** The package list (id → entry), for the display name an address clash names a package by; `null` until read or when unreadable. */
+  const [packageNames, setPackageNames] = React.useState<ReadonlyMap<string, ListedPackageManifest> | null>(null);
   const [listError, setListError] = React.useState<string | null>(null);
   const [listNonce, setListNonce] = React.useState(0);
   const [open, setOpen] = React.useState<OpenForm | null>(null);
@@ -174,9 +177,10 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
     setListError(null);
     (async () => {
       try {
-        const [published, drafts] = await Promise.all([
+        const [published, drafts, packages] = await Promise.all([
           client.list<FormDoc>(FORM_TYPE),
           client.listDrafts({ type: FORM_TYPE }).catch(() => []),
+          fetchListedPackageManifests().catch(() => null),
         ]);
         const items = (published ?? []).filter(isDoc);
         const seen = new Set(items.map((i) => i.name).filter((n): n is string => typeof n === 'string'));
@@ -189,6 +193,7 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
         }
         if (!live) return;
         setTaken(takenAddresses([...items, ...draftItems]));
+        setPackageNames(packages);
         setFormNames(new Set([...seen, ...(drafts ?? []).map((d) => d?.name).filter((n): n is string => typeof n === 'string')]));
         setOwners(new Map(items.map((i) => [String(i.name), typeof i._packageId === 'string' ? i._packageId : null])));
       } catch (err) {
@@ -493,7 +498,7 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
       ? addressHolderShownName(holder, {
           title: publicFormShownName(publicFormItemOf(open.model, open.base)),
           packageId: open.owner ?? open.at ?? packageId,
-        })
+        }, packageNames)
       : '';
 
   const input =
