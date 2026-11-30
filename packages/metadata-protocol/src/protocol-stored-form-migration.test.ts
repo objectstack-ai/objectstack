@@ -347,6 +347,35 @@ describe('[ADR-0159 D7] planStoredForms — one outcome per form and address', (
                 [{ kind: 'base', packageId: PAIR }, 'keep', { kind: 'pair_form', base: BASE, pair: PAIR }],
             ]);
         });
+        describe('where the pair\'s code ships the name itself (an old-shape form among its items), its own row takes the same destination (ablate: the pair read from the address kind where the pair ships the name)', () => {
+            // The ensure door refuses a pair of a pair, as `storedFormPairFix` does.
+            const refuses = (): ReturnType<StoredFormPlanInput['pairFix']> => ({ ok: false, cause: 'app_author', refusal: 'a pair has no pair of its own' });
+            const ownShips = { ...booted, pairFix: refuses, ships: { [NAME]: [{ packageId: PAIR, writable: false, form: { name: NAME, object: OBJECT, ...sharing(true) } }] } };
+            it('its old-shape row moves into the pair\'s own `form` row, and the pair door is not asked for a pair of the pair', () => {
+                const asked: string[] = [];
+                const census = planStoredForms(input([viewFormRow(PAIR, { enabled: true })], {
+                    ...ownShips,
+                    pairFix: (base) => { asked.push(base); return refuses(); },
+                }));
+                expect(census.forms.map((f) => [f.address, f.outcome, destinationOf(f)])).toEqual([
+                    [{ kind: 'base', packageId: PAIR }, 'move', { kind: 'pair_form', base: BASE, pair: PAIR }],
+                ]);
+                expect(asked).toEqual([]);
+                expect(census.precheck).toMatchObject({ canSwitch: true, holds: [] });
+            });
+            it('its stored `form` row is kept where it stands', () => {
+                const census = planStoredForms(input([formRow(PAIR, { enabled: true })], ownShips));
+                expect(census.forms.map((f) => [f.address, f.outcome, destinationOf(f)])).toEqual([
+                    [{ kind: 'base', packageId: PAIR }, 'keep', { kind: 'pair_form', base: BASE, pair: PAIR }],
+                ]);
+            });
+            it('where the pair ships the name as a sealed `form` item, the hold is the store\'s seal, naming the pair, not the pair door\'s refusal', () => {
+                const census = planStoredForms(input([viewFormRow(PAIR, { enabled: true })], { ...ownShips, sealedFormShippers: (name) => (name === NAME ? [PAIR] : []) }));
+                expect(census.forms.map((f) => [f.address, f.outcome])).toEqual([[{ kind: 'base', packageId: PAIR }, 'hold']]);
+                expect(census.precheck.holds[0]!.refusal).toContain('sealed');
+                expect(census.precheck.holds[0]!.refusal).toContain(`'${PAIR}'`);
+            });
+        });
         it('CONTROL: a read-only package that is no pair still moves into its own pair, which the pair door names', () => {
             const census = planStoredForms(input([viewFormRow(OTHER, { enabled: true })], {
                 ...booted,

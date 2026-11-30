@@ -1472,9 +1472,25 @@ function holdOf(fix: Extract<PairFixReading, { ok: false }>): DestinationReading
 function destinationOf(address: StoredFormAddress, input: Pick<StoredFormPlanInput, 'pairFix'>): DestinationReading {
     if (address.kind === 'package') return { kind: 'package_form', packageId: address.packageId };
     if (address.kind === 'environment') return { kind: 'environment_form' };
+    // A pair held as booted code that ships the name itself: the row read at
+    // it is the pair's own, whatever the pair ships (③).
+    const ownForm = bootedPairForm(address.packageId);
+    if (ownForm !== undefined) return ownForm;
     const fix = input.pairFix(address.packageId);
     if (!fix.ok) return holdOf(fix);
     return { kind: 'pair_override', base: address.packageId, pair: fix.pair, basedOn: fix.basedOn };
+}
+
+/**
+ * (③) A pair held as booted code is read-only, so it is read at a `base`
+ * address; the row read there is still the pair's own, and its destination is
+ * the pair's own `form` row, whether or not the pair's code ships the name.
+ * The pair is read by what its package is, not by the address kind, and the
+ * pair door is never asked for a pair of a pair (ADR-0146 D3).
+ */
+function bootedPairForm(packageId: string): DestinationReading | undefined {
+    const base = customizationBasePackageId(packageId);
+    return base === null ? undefined : { kind: 'pair_form', base, pair: packageId };
 }
 
 /**
@@ -1493,12 +1509,8 @@ function pairFormDestination(
 ): DestinationReading {
     if (ownPair !== undefined) return { kind: 'pair_form', base, pair: ownPair };
     if (address.kind === 'package') return { kind: 'pair_form', base, pair: address.packageId };
-    // A pair held as booted code is read-only, so it is read at a `base`
-    // address: its own item is still the pair's own `form` row. The pair is
-    // read by what its package is, not by the address kind, and the pair door
-    // is never asked for a pair of a pair (ADR-0146 D3).
-    const pairedBase = address.kind === 'base' && address.packageId === base ? customizationBasePackageId(base) : null;
-    if (pairedBase !== null) return { kind: 'pair_form', base: pairedBase, pair: base };
+    const ownForm = address.kind === 'base' && address.packageId === base ? bootedPairForm(base) : undefined;
+    if (ownForm !== undefined) return ownForm;
     const fix = input.pairFix(base);
     // [N14] The pair's own item declares no `basedOn`: a base that records no version holds no such move.
     if (!fix.ok) return fix.pairWithoutBasedOn !== undefined ? { kind: 'pair_form', base, pair: fix.pairWithoutBasedOn } : holdOf(fix);
