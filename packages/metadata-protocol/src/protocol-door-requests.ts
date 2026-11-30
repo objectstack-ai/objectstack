@@ -66,7 +66,7 @@ type PublishMetaItemRequest = {
      * publish promotes the draft a draft save naming no package writes
      * ({@link packagelessDraftAddress}), and is refused `409
      * RESOURCE_CONFLICT` when the item's active rows are bound to two or
-     * more packages, but where the read naming no package serves the
+     * more packages, except where the read naming no package serves the
      * row-held base ({@link packagelessRowHeldBaseAddress}): there it
      * promotes the base's draft into the base's row, as naming the base
      * does. Spread it in conditionally; never write
@@ -134,11 +134,12 @@ type RollbackMetaItemRequest = {
      * or the package-less row its read falls back to; the version must be
      * that holder's — one attributed to no package, or to the environment,
      * only while it is the name's sole slot. Absent, a name two row slots
-     * hold, or one the bare plain read refuses, is refused `409` naming every
-     * holder, before anything is written, but where the read naming no
-     * package serves the row-held base ({@link packagelessRowHeldBaseAddress}):
-     * there the base's slot is restored, as naming the base restores it. A
-     * name one holder holds restores any of its versions, as before.
+     * hold is refused `409` naming every holder, before anything is written,
+     * except where the read naming no package serves the row-held base
+     * ({@link packagelessRowHeldBaseAddress}): there the base's slot is
+     * restored, as naming the base restores it. A name the bare plain read
+     * refuses is refused `409` the same way; a name one holder holds restores
+     * any of its versions, as before.
      */
     packageId?: string;
 };
@@ -168,7 +169,7 @@ type DeleteMetaItemRequest = {
      * the delete removes that package's row and no other. Absent or `null`
      * names no package: the delete removes the row of the one package the
      * item's rows at its state are bound to, is refused `409
-     * RESOURCE_CONFLICT` when they are bound to two or more (but where the
+     * RESOURCE_CONFLICT` when they are bound to two or more (except where the
      * read naming no package serves the row-held base,
      * {@link packagelessRowHeldBaseAddress}: there it removes the base's row,
      * as naming the base does), and with none removes the package-unbound
