@@ -104,6 +104,7 @@ import {
   FieldReferenceSchema,
   canServeApiOperation,
   isAiReadExposed,
+  referenceTargetOf,
   resolveDisplayField,
   type EnableLike,
   type TitleEligibleFieldDef,
@@ -421,4 +422,57 @@ export function documentUnitRefusalText(
       return `${named}, ${typed} of object '${object}' declared \`multiple: true\`: a record that names several parents ` +
         `belongs to no one document. ${fix}; it must hold one parent (not \`multiple\`)`;
   }
+}
+
+/** The object each `source.affinity` caller fact is compared with: the field must point at it. */
+export const AFFINITY_CALLER_TARGETS: Readonly<Record<'user' | 'business_unit', string>> = Object.freeze({
+  user: 'sys_user',
+  business_unit: 'sys_business_unit',
+});
+
+/**
+ * [`source.affinity`, ADR-0161, the dated note of 2026-11-29 under K1] The
+ * save-time refusal of an affinity entry whose `field` does not point at the
+ * object its `caller` names (`sys_user` for `user`, `sys_business_unit` for
+ * `business_unit`): such an entry compares a value that is never the caller's
+ * id, so it would match nothing. Judged on the object's definition alone,
+ * through the spec's one answer for a field's target (`referenceTargetOf`).
+ * Answers `undefined` when the entry is sound, or when the object or the
+ * field is not declared (the "does not exist" arm judges that). The remedy
+ * it offers is one the parse admits: a `nearest` entry is pointed at a
+ * `boost`, since `nearest` takes `caller: 'business_unit'` alone. The
+ * sentence ends without its full stop, so the door can add its own remedy.
+ */
+export function affinityTargetRefusalText(
+  object: string,
+  schema: unknown,
+  entry: { field?: unknown; caller?: unknown; mode?: unknown },
+  index: number,
+): string | undefined {
+  const { field, caller, mode } = entry;
+  if (typeof field !== 'string' || (caller !== 'user' && caller !== 'business_unit')) return undefined;
+  const def = declaredFields(schema)?.find(([name]) => name === field)?.[1];
+  if (def === undefined) return undefined;
+  const expected = AFFINITY_CALLER_TARGETS[caller];
+  let target: string | undefined;
+  try {
+    target = referenceTargetOf(def);
+  } catch {
+    target = undefined;
+  }
+  if (target === expected) return undefined;
+  const type = (def as { type?: unknown } | null)?.type;
+  const what = target === undefined
+    ? `${typeof type === 'string' ? `a \`${type}\` field` : 'a field'} that points at no object`
+    : `a field that points at '${target}'`;
+  return `\`source.affinity[${index}]\` compares field '${field}' of object '${object}' with the caller's ` +
+    `${caller === 'user' ? 'user id' : 'business units'}, but '${field}' is ${what}, so its value is never the caller's and ` +
+    `the entry would match nothing. Name a field of '${object}' that points at '${expected}' ` +
+    `(${caller === 'user' ? "a `user` field, or a lookup to 'sys_user'" : "a lookup to 'sys_business_unit'"}), ` +
+    `also listed in \`metadataFields\`, or ${caller === 'user'
+      ? "write `caller: 'business_unit'` for a field that points at 'sys_business_unit'"
+      : mode === 'nearest'
+        ? "write a `boost` entry with `caller: 'user'` and `places` for a field that points at 'sys_user' " +
+          '(`nearest` orders by business unit only)'
+        : "write `caller: 'user'` for a field that points at 'sys_user'"}`;
 }
