@@ -29,7 +29,7 @@ import { bootShowcase } from './showcase-boot.js';
 import { declaredOverride, ensurePair, inPair } from './customization-pair.js';
 import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
 
-const VIEW = '/meta/view/showcase_inquiry.contact';
+const FORM = '/meta/form/showcase_inquiry.contact';
 const BASE = 'com.example.showcase';
 const SYS = { isSystem: true } as const;
 
@@ -55,7 +55,7 @@ describe('showcase, walled posture: the public contact form is not offered, and 
 
   /** The form as the administrator reads it. */
   const read = async (): Promise<Record<string, any>> => {
-    const res = await stack.apiAs(admin, 'GET', VIEW);
+    const res = await stack.apiAs(admin, 'GET', FORM);
     expect(res.status).toBe(200);
     const json = (await res.json()) as { item?: Record<string, any> };
     return (json.item ?? json) as Record<string, any>;
@@ -64,8 +64,8 @@ describe('showcase, walled posture: the public contact form is not offered, and 
   /** Save the form env-wide (the admin has no active organization) with `allowAnonymous` set. */
   const saveAllowAnonymous = async (published: Record<string, any>, allowAnonymous: boolean) => {
     const body = structuredClone(published);
-    body.config.sharing.allowAnonymous = allowAnonymous;
-    const res = await stack.apiAs(admin, 'PUT', inPair(VIEW, BASE), declaredOverride(body, BASE, '0.1.0'));
+    body.sharing.allowAnonymous = allowAnonymous;
+    const res = await stack.apiAs(admin, 'PUT', inPair(FORM, BASE), declaredOverride(body, BASE, '0.1.0'));
     expect(res.status, await res.clone().text()).toBe(200);
   };
 
@@ -87,7 +87,7 @@ describe('showcase, walled posture: the public contact form is not offered, and 
     const tenancy = stack.tenancy();
     expect(tenancy.posture).toBe('isolated');
     expect(await tenancy.defaultOrgId()).toBeNull();
-    expect((await read()).config?.sharing).toMatchObject({ enabled: true, allowAnonymous: true });
+    expect((await read()).sharing).toMatchObject({ enabled: true, allowAnonymous: true });
   });
 
   it('both doors answer the withdrawn form\'s not-found answer byte for byte, and nothing lands', async () => {
