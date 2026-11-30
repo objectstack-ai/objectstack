@@ -97,6 +97,11 @@ import type { AdapterIndexStatus, KnowledgeReindexResult } from '@objectstack/sp
  *   says why.
  * - `not-built-here` — the service cannot build this source here: no data
  *   engine is bound.
+ * - `held` — [ADR-0161 K8, the dated note on item 12] the service the
+ *   runtime composed is not enabled at this boot, so every source is held:
+ *   nothing is built, and the adapter is not asked what it holds (a held
+ *   service calls no store). Not due; `detail` says so, and the `index_status`
+ *   answer's `enablement` names why and the remedy ({@link heldIndexReading}).
  */
 export type KnowledgeIndexState =
   | 'nothing'
@@ -108,7 +113,8 @@ export type KnowledgeIndexState =
   | 'listed-documents'
   | 'unknown'
   | 'unreadable'
-  | 'not-built-here';
+  | 'not-built-here'
+  | 'held';
 
 /** One reading of a source's index (`KnowledgeService.readIndexState`). */
 export interface KnowledgeIndexReading {
@@ -120,6 +126,23 @@ export interface KnowledgeIndexReading {
   detail: string;
   /** What the adapter's `indexStatus` answered, when it has one and answered. */
   held?: AdapterIndexStatus;
+}
+
+/**
+ * [ADR-0161 K8, the dated note on item 12] The reading of a source while the
+ * service holds it: no adapter is read, nothing is due. The one spelling of a
+ * held source's index state; `index_status` answers it in place of
+ * `KnowledgeService.readIndexState`, which would ask the store.
+ */
+export function heldIndexReading(sourceId: string): KnowledgeIndexReading {
+  return {
+    sourceId,
+    state: 'held',
+    due: false,
+    detail:
+      'held: the knowledge service is not enabled on this deployment, so the source is not built, synced or searched, ' +
+      'and what its store holds is not read.',
+  };
 }
 
 /**
