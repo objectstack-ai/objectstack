@@ -1800,7 +1800,7 @@ export const CHANGE_KIND_ROWS = [
         ciJob: 'Test Core',
         ciRunner: 'set -- pnpm turbo run test',
         ciSubset: 'packages/lint/src/validate-react-page-props.test.ts',
-        why: "it holds the chart aggregate enum's options equal to the lint rule's FUNCTIONS list, in order, so a function added to, removed from or renamed in the enum reds it until the rule's vocabulary moves with it (a reorder reds it too, and derives nothing: the set is sorted). Measured: one value added to the enum reds it. lint's vitest config loads the spec from its BUILT dist (it externalises that dist, never aliases it to source). It is a lint test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config does NOT alias the spec package to source, so the test reads the BUILT spec dist and a stale dist answers green for your edit: build the closure first, pnpm --filter '@objectstack/lint^...' build . Repair by moving the rule's FUNCTIONS list",
+        why: "it holds the chart aggregate enum's options equal to its own FUNCTIONS table (the test's, not the rule's), in order, so a function added to, removed from or renamed in the enum reds it until that table moves with it (a reorder reds it too, and derives nothing: the set is sorted). Measured: one value added to the enum reds it. lint's vitest config loads the spec from its BUILT dist (it externalises that dist, never aliases it to source). It is a lint test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config does NOT alias the spec package to source, so the test reads the BUILT spec dist and a stale dist answers green for your edit: build the closure first, pnpm --filter '@objectstack/lint^...' build . Repair by moving the test's own FUNCTIONS table",
       },
     ],
   },
@@ -1813,7 +1813,7 @@ export const CHANGE_KIND_ROWS = [
         ciJob: 'Test Core',
         ciRunner: 'set -- pnpm turbo run test',
         ciSubset: 'packages/objectql/src/validation/record-validator.single-value-blank.test.ts',
-        why: "it classifies every field type enum member the $empty table puts on the null_only arm, so a type added to the enum that lands there unclassified reds it until the validator says how a blank of it reads. Measured: one value added to the enum reds it. It is a objectql test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config does NOT alias the spec package to source, so the test reads the BUILT spec dist and a stale dist answers green for your edit: build the closure first, pnpm --filter '@objectstack/objectql^...' build . Repair by classifying the type in the record validator's value-type sets",
+        why: "it classifies every field type enum member the $empty table puts on the null_only arm, so a type added to the enum that lands there unclassified reds it until the validator says how a blank of it reads. Measured: one value added to the enum reds it. It is a objectql test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config does NOT alias the spec package to source, so the test reads the BUILT spec dist and a stale dist answers green for your edit: build the closure first, pnpm --filter '@objectstack/objectql^...' build . Repair by classifying the type in the spec's value-type sets (packages/spec/src/data/field-value.zod.ts)",
       },
     ],
   },
@@ -2231,14 +2231,14 @@ export const CHANGE_KIND_ROWS = [
     ],
   },
   {
-    kind: 'changes the generated-artifact merge routing (a `merge=os-regen` line added, removed or edited in .gitattributes, read from the DIFF against the merge base) or edits scripts/pm/os-regen-merge.sh itself',
+    kind: 'changes the generated-artifact merge routing (a `merge=os-regen` line added, removed or edited in .gitattributes, read from the DIFF against the merge base) or edits scripts/pm/os-regen-merge.sh itself, or edits the driver table scripts/regen-artifacts.mjs that its self-test imports',
     matches: 'os-regen-merge-input',
     gates: [
       {
         name: 'bash scripts/pm/os-regen-merge.sh --self-test',
         ciJob: 'Lint · repo & tooling gates',
         ciRunner: 'bash scripts/pm/os-regen-merge.sh',
-        why: "its self-test holds the script's OS_REGEN_CLASSES table equal to the `merge=os-regen` lines in .gitattributes (each routed pattern classed for step 2's merge-side selection), and pins the script's own behaviour on synthetic fixture repos, so a routing line added, removed or respelled without its table row, or an edit to the script, reds it. No check family names it: lint.yml runs it as a bare `bash … --self-test` step in the repo & tooling job, and the family discovery reads only node scripts, so a card that added one routing line learned of it a CI round later, after a fully green local ledger. It needs no build, only git and a temp dir, and runs in seconds. Repair by adding the pattern's row to OS_REGEN_CLASSES (or removing it) in the same edit",
+        why: "its self-test holds the script's OS_REGEN_CLASSES table equal to the `merge=os-regen` lines in .gitattributes (each routed pattern classed for step 2's merge-side selection), and pins the script's own behaviour on synthetic fixture repos, so a routing line added, removed or respelled without its table row, or an edit to the script, reds it. It also IMPORTS the driver table scripts/regen-artifacts.mjs and holds its `mixed:` rows equal to OS_REGEN_CLASSES both ways, with one NOT_DRIVER_MANAGED row and its generator present, so any edit to that table derives it too. No check family names it: lint.yml runs it as a bare `bash … --self-test` step in the repo & tooling job, and the family discovery reads only node scripts, so a card that added one routing line learned of it a CI round later, after a fully green local ledger. It needs no build, only git and a temp dir, and runs in seconds. Repair by adding the pattern's row to OS_REGEN_CLASSES (or removing it) in the same edit, and by keeping scripts/regen-artifacts.mjs's `mixed:` rows equal to those classes",
       },
     ],
   },
@@ -2336,7 +2336,8 @@ export const SPEC_MIGRATION_ENTRY_ROOTS = Object.freeze([
  * second `.omit()` or a `.pick()` in the manifest chain) moves the row, and a key added to a link no row reads does
  * too. A literal an arrow function returns is read the same way: the translation groups' row names the arrow as its
  * `call` (`=> ` followed by the literal's parenthesis), and an arrow re-spaced so that text no longer matches reads
- * null, wide, never quiet.
+ * null, wide, never quiet: every `call` row's search stops at the end of its own declaration, so it cannot land on a
+ * later declaration's call of the same spelling (the live file has a second `=> (` arrow after this one).
  *
  * Fourteen types, the thirteen `CARD_PROPERTY_COUNTS` counts in the metadata-protocol test plus `action`, whose count
  * the same file pins in a case of its own; the self-test holds each type's expanded key count equal to the number its
@@ -2515,9 +2516,8 @@ export const SERVED_KEY_SET_DECLARATIONS = Object.freeze([
  * list) were narrowed to the assertions that compare such an enumeration whole (an equality, a count, or a filter that
  * must come back empty). What was READ, and so what this table claims: every such KEY-enumeration hit under
  * `packages/`, and under `ui/` only the files named here (an enum's `.options` held whole was not part of that search;
- * the next paragraph says what of it is measured). ⚠ The rest of the `ui/` half is NOT measured (a partial review pass turned up more whole-set
- * holders outside `ui/packages/types`, spec-parity files included), so this is not a census of `ui/`; #38362 carries
- * the re-measure. In the class this table serves (a schema nested in a metadata type's declaration, or a served
+ * the next paragraph says what of it is measured). The rest of the `ui/` half was re-measured BY RUN, not by reading
+ * (the ui re-measure paragraph below says how and what a green there means). In the class this table serves (a schema nested in a metadata type's declaration, or a served
  * union's member list, held whole so a key ADDED reds it), the rows read eleven key sets and one arm count:
  * metadata-core's five nested reference tables (the inline grid column, the list column and its prefix and summary, the
  * lookupAutofill pair), metadata-protocol's four-arm `view` controls (in the property-count test and the
@@ -2525,11 +2525,14 @@ export const SERVED_KEY_SET_DECLARATIONS = Object.freeze([
  * dashboard widget row), the ui dashboard census of the widget options, service-datasource's pool block, the two ui
  * chart normalizer tests that each keep a sample over ChartAxisSchema's keys (the axis keys test and the x-axis
  * presentation gate, a chart config's axes), and the console index editor's fallback properties (IndexSchema's
- * authorable keys, under `object.indexes[]`). Read and NOT in this table, carried by #38362: the action inspector's
- * script-body census (`ActionDefaultInspector.scriptBodyLanguage-11921.test.tsx`), whose language set has no record
- * to read (the two arm key sets are named declarations a row could read, left to that card with the set); and the
- * TOMBSTONE sets the unauthorable-columns test holds whole (a key retired in place moves no key set, so no row here
- * can derive it). The ui spec-parity battery and the whole-set pins over schemas no metadata type nests are outside
+ * authorable keys, under `object.indexes[]`; a live census in the self-test holds that fallback list equal to the
+ * IndexSchema row's keys less the retired ones). The action inspector's script-body census
+ * (`ActionDefaultInspector.scriptBodyLanguage-11921.test.tsx`) is rowed under the next paragraphs: its two arm key
+ * sets and the hook body union's arm list. ⚠ Its language literals are not a key set: a language renamed inside an
+ * arm's `z.literal(…)` moves no row here and derives nothing (a miss, documented, not a quiet green). NOT in this
+ * table: the TOMBSTONE sets the unauthorable-columns test holds whole. A key retired in place keeps its name in the
+ * literal and changes only its VALUE (a `retiredKey(…)` call), so no key set moves; deriving it needs a member-value
+ * reader, which no row here has. The ui spec-parity battery and the whole-set pins over schemas no metadata type nests are outside
  * this class and are rowed under the next paragraph.
  *
  * The pins OUTSIDE that class, measured at e4a02bee: the non-metadata whole-set pins are read (each test's assertion
@@ -2559,7 +2562,7 @@ export const SERVED_KEY_SET_DECLARATIONS = Object.freeze([
  * spec-symbol probe (ColumnSummarySchema). The value-set POPULATION, measured at d64541cf over the tracked test files
  * outside `packages/spec`, `packages/` included, by search and then by run: every file that enumerates one of the
  * nine enums rowed here (its `.options`, `enumOptions(…)`, or `Object.keys` / `Object.values` of it, under any import
- * alias) is 81 files. The five explain-verb files are set aside (three rowed, two dogfood), and the bulk operation,
+ * alias) is 81 files. The five explain-verb files are set aside (three rowed, two dogfood, both rowed too), and the bulk operation,
  * notification position and report type enums are enumerated only by files already rowed. Each of the other 76 was
  * run on the unchanged tree (all green) and again with one value added to FieldType, ChartTypeSchema,
  * ChartAggregateFunctionSchema, NotificationTypeSchema and ColumnSummarySchema each and the spec dist rebuilt. 22
@@ -2570,14 +2573,39 @@ export const SERVED_KEY_SET_DECLARATIONS = Object.freeze([
  * table, the add-widget picker). The other 54 stayed green (two of them, the bulk operation and toaster position
  * pins, are rowed holders of enums the run left alone): the rest iterate the values without holding the set (a value
  * the code handles by default passes them). ⚠ What that green means is narrow: green FOR THE VALUE PROBED; a value of
- * another shape (one the code's default does not cover) can still red a file this census left unrowed. NOT in this
- * table: the two
- * dogfood tests that hold the explain verbs (they run only in the queue's dogfood shards, and no gate binding here
- * names that job), the rest of ComponentPropsMap's props schemas the registry-inputs parity walks (the three rowed are
- * the list view entry, its own keys and the shape it spreads, the record picker and the text input), the two
- * parity files whose suite reads the spec's DECLARATION files (`page-nav-misc`, `report-chart-query`: not measured,
- * the probe dist was built without them), the export-NAME parities (`auth`, `share-filter-sort`, `offline-nav`),
- * which compare spec export names, not a key set, and the value-set holders above.
+ * another shape (one the code's default does not cover) can still red a file this census left unrowed. ⚠ Both
+ * searches (this one and the key-enumeration one above) started from the enums and schemas that HAVE a row: a test
+ * that holds whole the options of an enum no row reads was searched by neither, so it is unmeasured, not absent. One
+ * read example: the metadata-protocol lock-resolution test holds `MetadataLockSchema.options` whole
+ * (`packages/metadata-protocol/src/protocol.lock-one-resolution.test.ts`), and no row here reads that enum.
+ *
+ * The ui RE-MEASURE, at cb8d8539, by run: one key (or value) added to each of 110 spec declarations (every schema or
+ * enum a tracked `ui/` test enumerates whole by the key-enumeration search, and the props schemas of ComponentPropsMap),
+ * the seven @objectstack packages the Test UI job builds rebuilt (the client without declarations in the one batch whose
+ * aggregation probe its types refused), and the 270 ui test files that
+ * import the spec and enumerate one of them run, with the probes in three batches and once on the clean tree (all
+ * green clean, so every red is a probe's). 46 files went red. 19 were rowed already (each derived before this
+ * measure, dropped with that reading; the registry-inputs parity among them, its schema list grown from three to the
+ * 39 props schemas a probe reds it on). 24 more are rowed here, one pin each: the package source set, the zh approval
+ * panel, the record-scope matrix, the widget colour variant twice (the swatch field and the dataset widget accent),
+ * the script-body census, the end node's message and output variable, the marketplace taxonomy labels, the filter
+ * operator table, the page block config and the page kind channel, the metric widget's aggregation functions, the list
+ * view's gantt block and the object view's gantt and timeline arms, the tree props and tree config readers, the chart
+ * axis config twice and the legacy aggregate retirement, the list view protocol mirror, the record approvals arm, the
+ * select option convergence and the user filter field symbol parity. 3 are NOT rowed: `flat-props-refusal-10872` went
+ * red only because the probe spelled one name into the page component node AND a props schema (its cases need a key
+ * in both, a collision a real edit seldom makes, not a whole set); `object-gantt-properties-bag-10859-b6` went red by
+ * the same collision, by its failures, and was not re-probed one schema at a time; `zod-mirror-parity` pairs eight
+ * spec-only keys dynamically over ComponentPropsMap, which no row here attributes to one schema. ⚠ Green there means
+ * green FOR THE KEY PROBED. Four ComponentPropsMap members stay out of the registry-inputs pin: the image, metadata
+ * viewer and form elements (green under the probe: the parity ledgers them as unjudged), and record approvals, whose
+ * row reads the empty set its own arms test holds. The two parity files whose suite reads the spec's DECLARATION files
+ * (`page-nav-misc`, `report-chart-query`) stayed green under probes of the navigation area, app context selector,
+ * global filter, dashboard widget, chart type and action param schemas on a dist built with declarations: they derive
+ * their sets from the spec by construction. The two dogfood tests that hold the explain verbs are rowed from their
+ * source, not run: they run only in the queue's Dogfood Regression Gate, and that is the job their binding names.
+ * NOT in this table: the export-NAME parities (`auth`, `share-filter-sort`, `offline-nav`), which compare spec export
+ * names, not a key set.
  */
 export const SERVED_KEY_SET_PINS = Object.freeze({
   'field-schema-key-set': Object.freeze({ types: Object.freeze(['field']), throughSpreads: true }),

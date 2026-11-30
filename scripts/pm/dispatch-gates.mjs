@@ -12482,6 +12482,9 @@ export function declaredKeySet(source, row) {
  * `within` step's call when there are steps) and `paren` that call's opening parenthesis; both null for a row with no
  * `call`, whose literal follows the `=`. Null when
  * the declaration is not where the row says it is. The one locator `declaredKeySet` and `declaredChainLinks` share.
+ * The call is searched for only inside the declaration's own statement (up to its `;` at depth zero, or the next
+ * top-level `export` / `const` / `let` / `var` / `function` line), so a call the declaration no longer makes (an arrow
+ * re-spaced, a call renamed) reads null rather than the same call in the NEXT declaration of the file.
  */
 function rowLiteral(masked, { declares, call = null, argument = 0, within = [] }) {
   const decl = new RegExp(`\\b(?:const|let|var)\\s+${declares}\\b[^=]*=`).exec(masked);
