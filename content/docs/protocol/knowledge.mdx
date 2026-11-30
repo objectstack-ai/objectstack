@@ -181,6 +181,14 @@ that name (ADR-0161 K4):
   `VALIDATION_ERROR` (400), naming them. The adapter is placed where it is
   used, so a source registered before its store started finds it.
 
+**How a source is searched: `source.retrieval.mode`** (ADR-0161, the dated
+note of 2026-11-30 under K8). `'vector'` ranks by meaning alone, `'keyword'`
+by the question's words alone (the embedder is never called), `'hybrid'` runs
+both and merges them; omitted (or `retrieval: {}`), the adapter's default
+(`capabilities.retrieval.default`, `'hybrid'` on `turso` and `pgvector`). The
+mode is read by search alone: it enters neither the index fingerprint nor the
+recipe hash, so changing it rebuilds nothing.
+
 **What mounts the service.** A stack that ships a `knowledge_source` — any
 item in its `knowledgeSources`, at the top level or in a package — is served
 the knowledge service and the deployment's store, exactly as
@@ -483,7 +491,10 @@ and [3.5 The split](#35-the-split).
 ```ts
 interface IKnowledgeAdapter {
   readonly id: string;
-  readonly capabilities?: { chunks?: boolean };        // takes the service's passages
+  readonly capabilities?: {
+    chunks?: boolean;                                   // takes the service's passages
+    retrieval?: { modes: readonly ('vector' | 'keyword' | 'hybrid')[]; default: 'vector' | 'keyword' | 'hybrid' };
+  };                                                    //   the retrieval modes it runs, and its default
   readonly embedding?: {                                // what its embedder is
     maxInputTokens?: number;                            //   longest input it accepts
     model?: string; dimensions?: number; variant?: string; // what its vectors are
@@ -523,6 +534,11 @@ caller's organizations; an adapter that reads it ranks only those
 organizations' documents, filtering before it ranks — see
 [Organization scope](#organization-scope). `AdapterSearchOptions.scope` holds a
 search to chosen records the same way — see [Record scope](#record-scope).
+`capabilities.retrieval` reports the retrieval modes an adapter runs
+(`vector`, `keyword`, `hybrid`) and the one it runs by default; it is a
+report, not configuration. `AdapterSearchOptions.retrieval` carries the mode
+a search runs, a per-request parameter like `topK`, and only ever a mode the
+adapter lists.
 `listDocuments` lists the documents the
 adapter holds for a source, a page of at most `limit` entries at a time, each
 with the `docHash` it was stored with; `nextCursor` is absent once the
@@ -1504,7 +1520,9 @@ followed (§4.1, §4.2) are the adapters to run in production.
 
 ### 7.1 Non-goals for Phase 1
 
-- Reranker hooks, hybrid retrieval toggles, MMR — adapter-private.
+- Reranker hooks, MMR — adapter-private. Which legs a search runs is not:
+  a source declares it (`source.retrieval.mode`, §3.1); how the legs are
+  weighted is not authorable yet.
 - Field-level masking inside a passage. A source serving a field the caller
   may not query is not searched for that caller at all (§5, source
   admission); a passage is never re-projected or redacted per caller.

@@ -186,7 +186,14 @@ describe('bench instrument — segment seams over the real adapter and service',
     expect(parts.where).toMatch(/^source_id = \$1 AND generation = \$2 AND EXISTS/);
     expect(parts.where).toContain('jsonb_array_elements(CASE jsonb_typeof(');
     // $1 source, $2 generation, the scope's ids and its field: the leg's LIMIT is the next one.
-    expect(parts.params).toEqual(['clauses', 1, ['u1', 'u2'], 'unit']);
+    expect(parts.params).toEqual([
+      'clauses',
+      1,
+      ['u1', 'u2'],
+      'unit',
+      ['{"unit":"u1"}', '{"unit":["u1"]}', '{"unit":"u2"}', '{"unit":["u2"]}'],
+    ]);
+    expect(parts.where).toContain('metadata @> ANY($5::jsonb[])');
     const highest = Math.max(...[...parts.where.matchAll(/\$(\d+)/g)].map((m) => Number(m[1])));
     expect(highest).toBe(parts.params.length);
   });

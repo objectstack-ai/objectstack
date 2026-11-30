@@ -5722,6 +5722,33 @@ export function selfTest({ tier = 'full' } = {}) {
     'field-type-inline-edit-value-set': 'pnpm --dir ui exec vitest run packages/plugin-detail/src/__tests__/inlineEditTypeCoverage.test.tsx',
     'notification-surfaces-value-set': 'pnpm --dir ui exec vitest run packages/components/src/notifications/__tests__/notification-surfaces.test.tsx',
     'chart-type-widget-picker-value-set': 'pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/previews/AddWidgetPicker.oneRegistry-26745.test.tsx',
+    // The ui/ re-measure (by run) and the two dogfood explain holders (read; their job runs in the merge queue).
+    'script-body-key-set': 'pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/inspectors/ActionDefaultInspector.scriptBodyLanguage-11921.test.tsx',
+    'end-message-key-set': 'pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/inspectors/FlowNodeInspector.endMessage-9336.test.tsx',
+    'end-output-variable-key-set': 'pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/inspectors/FlowNodeInspector.endOutputVariable-9335.test.tsx',
+    'approval-config-zh-key-set': 'pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/inspectors/flow-node-config.zhPanel-34818.test.ts',
+    'package-source-value-set': 'pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/packageSource-12790.test.ts',
+    'access-scope-value-set': 'pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/PermissionMatrixEditor.recordScope-26187.test.tsx',
+    'color-variant-swatch-value-set': 'pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/color-variant-field.test.tsx',
+    'color-variant-accent-value-set': 'pnpm --dir ui exec vitest run packages/plugin-dashboard/src/__tests__/DatasetWidget.colorVariant.test.tsx',
+    'filter-operator-key-set': 'pnpm --dir ui exec vitest run packages/fields/src/widgets/__tests__/FilterConditionField.operators.test.ts',
+    'page-block-type-value-set': 'pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/previews/__tests__/block-config.test.ts',
+    'page-kind-value-set': 'pnpm --dir ui exec vitest run packages/components/src/__tests__/page-kind-node-type-channel-9642.test.tsx',
+    'aggregation-function-value-set': 'pnpm --dir ui exec vitest run packages/plugin-dashboard/src/__tests__/ObjectMetricWidget.countNotCurrency-10356.test.tsx',
+    'list-gantt-block-key-set': 'pnpm --dir ui exec vitest run packages/plugin-list/src/__tests__/ListView.readersRetired-6152.test.tsx',
+    'view-gantt-timeline-key-set': 'pnpm --dir ui exec vitest run packages/plugin-view/src/__tests__/ObjectView.harness.test.tsx',
+    'object-tree-props-key-set': 'pnpm --dir ui exec vitest run packages/plugin-tree/src/ObjectTree.schemaTyped-8655.test.ts',
+    'chart-axis-config-key-set': 'pnpm --dir ui exec vitest run packages/types/src/__tests__/chart-axis-config-7690.test.ts',
+    'object-chart-axis-config-key-set': 'pnpm --dir ui exec vitest run packages/types/src/__tests__/object-chart-axis-config-10518.test.ts',
+    'chart-aggregate-legacy-value-set': 'pnpm --dir ui exec vitest run packages/types/src/__tests__/object-chart-legacy-axis-keys-retired-10608.test.ts',
+    'list-view-protocol-key-set': 'pnpm --dir ui exec vitest run packages/types/src/__tests__/object-view-unmirrored-keys-7779.test.ts',
+    'record-approvals-row-key-set': 'pnpm --dir ui exec vitest run packages/types/src/__tests__/record-panels-arms-12363.test.ts',
+    'select-option-key-set': 'pnpm --dir ui exec vitest run packages/types/src/__tests__/select-option-tier1-convergence-7014.test.ts',
+    'user-filter-field-key-set': 'pnpm --dir ui exec vitest run packages/types/src/__tests__/spec-symbol-parity.test.ts',
+    'tree-config-key-set': 'pnpm --dir ui exec vitest run packages/types/src/__tests__/tree-view-config-readers-8253.test.ts',
+    'marketplace-taxonomy-value-set': 'pnpm --dir ui exec vitest run packages/i18n/src/__tests__/marketplace-taxonomy-labels-31011.test.ts',
+    'explain-door-parity-value-set': 'pnpm --filter @objectstack/dogfood exec vitest run test/explain-write-door-parity.dogfood.test.ts',
+    'explain-master-write-value-set': 'pnpm --filter @objectstack/dogfood exec vitest run test/cbp-explain-master-write.dogfood.test.ts',
   });
   // The pins outside the metadata types' nesting, and the enum value sets, by the package their test runs in.
   const KS_CORE_PKG = Object.freeze({
@@ -5735,20 +5762,23 @@ export function selfTest({ tier = 'full' } = {}) {
     'column-summary-symbol-value-set', 'field-type-value-set', 'chart-type-dispatch-value-set', 'chart-type-renderer-value-set', 'chart-type-families-value-set',
     'report-chart-value-set', 'chart-aggregate-value-set', 'notification-position-value-set', 'notification-hook-value-set',
     'chart-type-declared-families-value-set', 'chart-type-routing-value-set', 'field-type-inline-edit-value-set', 'notification-surfaces-value-set',
-    'chart-type-widget-picker-value-set']);
+    'chart-type-widget-picker-value-set', 'script-body-key-set', 'end-message-key-set', 'end-output-variable-key-set', 'approval-config-zh-key-set', 'package-source-value-set', 'access-scope-value-set', 'color-variant-swatch-value-set', 'color-variant-accent-value-set', 'filter-operator-key-set', 'page-block-type-value-set', 'page-kind-value-set', 'aggregation-function-value-set', 'list-gantt-block-key-set', 'view-gantt-timeline-key-set', 'object-tree-props-key-set', 'chart-axis-config-key-set', 'object-chart-axis-config-key-set', 'chart-aggregate-legacy-value-set', 'list-view-protocol-key-set', 'record-approvals-row-key-set', 'select-option-key-set', 'user-filter-field-key-set', 'tree-config-key-set', 'marketplace-taxonomy-value-set']);
+  // The dogfood holders: one package (the dogfood suite), one job (the queue's Dogfood Regression Gate shards).
+  const KS_DOGFOOD = Object.freeze(['explain-door-parity-value-set', 'explain-master-write-value-set']);
   const KS_JOB = Object.freeze({
     'field-schema-key-set': 'Test Core', 'object-reference-key-set': 'Test Core', 'served-type-key-set': 'Test Core', 'report-inspector-key-set': 'Test UI',
     'served-row-key-set': 'Test Core', 'dashboard-widget-options-key-set': 'Test UI', 'datasource-pool-key-set': 'Test Core',
     'chart-axis-key-set': 'Test UI', 'chart-axis-presentation-key-set': 'Test UI', 'index-console-key-set': 'Test UI',
     ...Object.fromEntries(Object.keys(KS_CORE_PKG).map((k) => [k, 'Test Core'])),
     ...Object.fromEntries(KS_NEW_UI.map((k) => [k, 'Test UI'])),
+    ...Object.fromEntries(KS_DOGFOOD.map((k) => [k, 'Dogfood Regression Gate'])),
   });
   const KS_NAMES = Object.values(KS_GATES);
   const ksEntry = CHANGE_KIND_GATES.filter((k) => k.gates.some((g) => KS_NAMES.includes(g.name)));
   const ksRows = CHANGE_KIND_ROWS.filter((r) => r.gates.some((g) => KS_NAMES.includes(g.name)));
   t('⭐ the pins table and the rows agree: one row per pin, named by the pin\'s key, each carrying exactly its one test, bound to its CI job',
     JSON.stringify(Object.keys(SERVED_KEY_SET_PINS)) === JSON.stringify(Object.keys(KS_GATES))
-      && ksRows.length === 45 && ksEntry.length === 45
+      && ksRows.length === 71 && ksEntry.length === 71
       && ksRows.every((r) => r.gates.length === 1 && KS_GATES[r.matches] === r.gates[0].name && KS_JOB[r.matches] === r.gates[0].ciJob));
   t('…and no pin names a type or a nested schema the reader has no row for (the load-time refusal\'s input is empty)', servedKeySetPinGaps().length === 0);
   t('CONTROL: a pin naming an undeclared type IS a gap, by pin and type',
@@ -5776,8 +5806,13 @@ export function selfTest({ tier = 'full' } = {}) {
       && SERVED_KEY_SET_PINS['clone-flow-request-key-set'].schemas.join() === 'CloneFlowRequestSchema'
       && SERVED_KEY_SET_PINS['engine-option-key-set'].schemas.join() === 'BaseEngineOptionsSchema,EngineQueryOptionsSchema,EngineUpdateOptionsSchema,EngineDeleteOptionsSchema,EngineCountOptionsSchema,EngineAggregateOptionsSchema'
       && ['explain-verb-rows-value-set', 'explain-verb-class-value-set', 'explain-door-value-set'].every((k) => SERVED_KEY_SET_PINS[k].schemas.join() === 'ExplainOperationSchema'));
-  t('…and the ui spec-parity pins: three registry props schemas, the doc nav arm and the union\'s arm list on two pins, the separator arm on the editor\'s, the translation groups, and the eight enum value sets on their tests',
-    SERVED_KEY_SET_PINS['registry-inputs-key-set'].schemas.join() === 'ListViewPageProps,ElementRecordPickerPropsSchema,ElementTextInputPropsSchema'
+  t('…and the ui spec-parity pins: forty-three registry schemas (the block list, the empty-by-design and retired rows among them), every one a component.zod.ts row, the doc nav arm and the union\'s arm list on two pins, the separator arm on the editor\'s, the translation groups, and the eight enum value sets on their tests',
+    SERVED_KEY_SET_PINS['registry-inputs-key-set'].schemas.length === 43
+      && SERVED_KEY_SET_PINS['registry-inputs-key-set'].schemas.slice(0, 3).join() === 'ListViewPageProps,ElementRecordPickerPropsSchema,ElementTextInputPropsSchema'
+      && SERVED_KEY_SET_PINS['registry-inputs-key-set'].schemas.slice(-4).join() === 'RecordApprovalsProps,ElementFormPropsSchema,emptyProps,ComponentPropsMap'
+      && SERVED_KEY_SET_PINS['approval-config-zh-key-set'].schemas.join() === 'ApprovalNodeConfigSchema,DecisionConfigSchema'
+      && SERVED_KEY_SET_PINS['page-block-type-value-set'].schemas.join() === 'PageComponentType,RecordDetailsProps.sections'
+      && SERVED_KEY_SET_PINS['registry-inputs-key-set'].schemas.every((n) => SERVED_KEY_SET_DECLARATIONS.find((d) => d.schema === n)?.path === 'packages/spec/src/ui/component.zod.ts')
       && SERVED_KEY_SET_PINS['nav-doc-arm-key-set'].schemas.join() === 'DocNavItemSchema,NavigationItemSchema'
       && SERVED_KEY_SET_PINS['nav-target-key-set'].schemas.join() === 'DocNavItemSchema,NavigationItemSchema,SeparatorNavItemSchema'
       && SERVED_KEY_SET_PINS['translation-groups-key-set'].schemas.join() === 'appTranslationDataShape'
@@ -5793,7 +5828,7 @@ export function selfTest({ tier = 'full' } = {}) {
       && SERVED_KEY_SET_PINS['chart-aggregate-value-set'].schemas.join() === 'ChartAggregateFunctionSchema'
       && SERVED_KEY_SET_PINS['notification-position-value-set'].schemas.join() === 'NotificationPositionSchema'
       && SERVED_KEY_SET_PINS['notification-hook-value-set'].schemas.join() === 'NotificationTypeSchema,NotificationPositionSchema'
-      && [...Object.keys(KS_CORE_PKG), ...KS_NEW_UI].every((k) => SERVED_KEY_SET_PINS[k].types.length === 0));
+      && [...Object.keys(KS_CORE_PKG), ...KS_NEW_UI, ...KS_DOGFOOD].every((k) => SERVED_KEY_SET_PINS[k].types.length === 0));
   t('…and the census holders: five FieldType holders, two ChartTypeSchema pins and the picker, the lint aggregate list, the notification surfaces table',
     ['field-type-string-width-value-set', 'field-type-blank-arm-value-set', 'field-type-audit-chain-value-set', 'field-type-audit-rules-value-set', 'field-type-aggregate-refusal-value-set',
       'field-type-inline-edit-value-set'].every((k) => SERVED_KEY_SET_PINS[k].schemas.join() === 'FieldType')
@@ -5858,7 +5893,7 @@ export function selfTest({ tier = 'full' } = {}) {
   const FK_PAIR_MEMBER = "    lookupAutofill: z.array(strictObject({ surface: 'this pair' }, {\n      target: z.string(),\n      source: z.string(),\n    })).min(1).optional(),";
   const FK_GRID_DECL = "export const InlineGridColumnSchema = lazySchema(() => strictObject({ surface: 'this inline grid column' }, {\n  name: z.string(),\n  width: z.number().optional(),\n}));\n";
   // …and the FieldType enum the field-type pin reads, declared the same on both sides unless an edit says otherwise.
-  const FK_ENUM_DECL = "export const FieldType = z.enum([\n  'text',\n  'number',\n]);\n";
+  const FK_ENUM_DECL = "export const FieldType = z.enum([\n  'text',\n  'number',\n]);\nexport const SelectOptionSchema = lazySchema(() => strictObject({ surface: 'this option' }, {\n  label: z.string(),\n  value: z.string(),\n}));\n";
   const fkSrc = (shape, opts = "surface: 'this field', guidance: { columnName: 'removed' }", grid = FK_GRID_DECL) =>
     `import { z } from 'zod';\n${FK_ENUM_DECL}${grid}export const FieldSchema = lazySchema(() => {\n  const base = strictObject({ ${opts} }, {\n${shape}\n  });\n  return base.superRefine((f, ctx) => { ctx.addIssue({ code: 'custom', path: ['x'] }); });\n});\n`;
   const FK_SHAPE = `    name: z.string().describe('Machine name'),\n    type: FieldTypeSchema,\n${FK_PAIR_MEMBER}\n    ...MetadataProtectionFields,`;
@@ -5876,7 +5911,7 @@ export function selfTest({ tier = 'full' } = {}) {
   t('…a bare literal row reads the literal after the binding', JSON.stringify(declaredKeySet('export const MetadataProtectionFields = {\n  _lock: x,\n  _provenance: y,\n};', FK_PROT)) === JSON.stringify(['_lock', '_provenance']));
   t('…a factory row reads the literal its arrow body calls with (action\'s `actionObject`)',
     JSON.stringify(declaredKeySet("const actionObject = () => strictObject({ surface: 'this action' }, {\n  name: z.string(),\n  ...OverrideDeclarationFields,\n});", ksRow('action'))) === JSON.stringify(['...OverrideDeclarationFields', 'name']));
-  t('…and null where the declaration is not where the row says', declaredKeySet(fkSrc("    name: z.string(),", undefined, '').replace('strictObject(', 'z.object('), FK_FIELD) === null
+  t('…and null where the declaration is not where the row says', declaredKeySet(fkSrc("    name: z.string(),", undefined, '').replace('const base = strictObject(', 'const base = z.object('), FK_FIELD) === null
     && declaredKeySet('export const Other = {};', FK_PROT) === null);
   // The predicate, over injected base and head blobs: field's own row first, every edit shape.
   const PIN = SERVED_KEY_SET_PINS;
@@ -5950,7 +5985,13 @@ export function selfTest({ tier = 'full' } = {}) {
       ? `export const ${row.declares} = {\n${shape}\n} as const;\n`
       : row.call === 'z.object'
         ? `export const ${row.declares} = lazySchema(() => z.object({\n${shape}\n}));\n`
-        : `export const ${row.declares} = lazySchema(() => strictObject({ surface: 'this ${row.schema}' }, {\n${shape}\n}));\n`);
+        : `export const ${row.declares} = lazySchema(() => strictObject({ surface: 'this ${row.schema}' }, {\n${shape}${ksWithinOf(row).map((w) => `\n${w.within.map((st) => `  ${st.member}: ${st.call}({ surface: 'inner' }, {\n  a: z.string(),\n  }),`).join('\n')}`).join('')}\n}));\n`);
+  // The within rows that read into a plain schema row's own declaration (one record:details section entry, inside
+  // RecordDetailsProps): the plain row renders their member, and the two render as ONE declaration.
+  function ksWithinOf(row) {
+    return row.within !== undefined || row.schema === undefined ? [] : SERVED_KEY_SET_DECLARATIONS.filter((w) => w.within !== undefined && w !== row
+      && w.path === row.path && w.declares === row.declares && SERVED_KEY_SET_DECLARATIONS.every((t) => t.type === undefined || t.declares !== w.declares));
+  }
   const ksTypeDeclares = new Set(SERVED_KEY_SET_DECLARATIONS.filter((d) => d.type !== undefined).map((d) => d.declares));
   // A chained declaration renders once (from its first row), and none of it when `except` is one of its rows (the
   // caller renders the whole declaration with that row's shape); a spread row declared beside a schema renders too.
@@ -5958,6 +5999,11 @@ export function selfTest({ tier = 'full' } = {}) {
     .filter((d) => (d.schema !== undefined || (d.spread !== undefined && d.path !== FK_PROT.path && d.path !== KS_OVR.path)) && d.path === path && d !== except
       && !(d.within !== undefined && ksTypeDeclares.has(d.declares))
       && !(except !== null && except.declares === d.declares && ksChainRows(except).includes(d))
+      // One declaration read by two rows (the list view shape: a spread row, and a schema a pin holds) renders once:
+      // from its schema row, and not at all when either row is the caller's own.
+      && !(except !== null && except.declares === d.declares && except.path === d.path && except.call === d.call)
+      && !(d.spread !== undefined && SERVED_KEY_SET_DECLARATIONS.some((o) => o.schema !== undefined && o.path === d.path && o.declares === d.declares))
+      && !(d.within !== undefined && SERVED_KEY_SET_DECLARATIONS.some((o) => ksWithinOf(o).includes(d)))
       && !(ksChainRows(d).length > 1 && ksChainRows(d)[0] !== d))
     .map((d) => ksSchemaSrc(d)).join('');
   const KS_SHAPE = `  name: z.string(),\n  label: z.string(),\n${FK_PAIR_MEMBER}\n  ...MetadataProtectionFields,\n  ...OverrideDeclarationFields,`;
@@ -5973,7 +6019,7 @@ export function selfTest({ tier = 'full' } = {}) {
     'chart-axis-key-set': ['ChartAxisSchema'],
     'chart-axis-presentation-key-set': ['ChartAxisSchema'],
     'index-console-key-set': ['IndexSchema'],
-    ...Object.fromEntries([...Object.keys(KS_CORE_PKG), ...KS_NEW_UI].map((k) => [k, [...PIN[k].schemas]])),
+    ...Object.fromEntries([...Object.keys(KS_CORE_PKG), ...KS_NEW_UI, ...KS_DOGFOOD].map((k) => [k, [...PIN[k].schemas]])),
   });
   for (const row of SERVED_KEY_SET_DECLARATIONS.filter((d) => d.type !== undefined)) {
     const io = fkIo(ksTypeSrc(row, KS_SHAPE_ADDED) + ksSiblings(row.path), ksTypeSrc(row, KS_SHAPE) + ksSiblings(row.path));
@@ -5984,8 +6030,13 @@ export function selfTest({ tier = 'full' } = {}) {
       Object.values(PIN).every((pin) => !changesServedKeySet(row.path, pin, fkIo(ksTypeSrc(row, KS_SHAPE.replace('z.string(),', "z.string().describe('the name'),")) + ksSiblings(row.path), ksTypeSrc(row, KS_SHAPE) + ksSiblings(row.path)))));
   }
   // Each nested row likewise: a key added to it (its file's type, if any, and every sibling unchanged) derives exactly
-  // the pins that hold it, and a describe() inside it derives none.
-  for (const row of SERVED_KEY_SET_DECLARATIONS.filter((d) => d.schema !== undefined)) {
+  // the pins that hold it, and a describe() inside it derives none. A declaration a spread row also reads (the list view
+  // shape) is a spread member too: who spreads it lives in another file this one-file world cannot read, so the engine
+  // fires every pin held there; its own cases below give it the whole world (the list view entry spreading it or not).
+  const ksSpreadShared = (d) => SERVED_KEY_SET_DECLARATIONS.some((o) => o.spread !== undefined && o.path === d.path && o.declares === d.declares);
+  t('…exactly one nested row is also a spread row\'s declaration, and it is the list view shape',
+    SERVED_KEY_SET_DECLARATIONS.filter((d) => d.schema !== undefined && ksSpreadShared(d)).map((d) => d.schema).join() === 'ListViewShapeSchema');
+  for (const row of SERVED_KEY_SET_DECLARATIONS.filter((d) => d.schema !== undefined && !ksSpreadShared(d))) {
     const typeRow = SERVED_KEY_SET_DECLARATIONS.find((d) => d.type !== undefined && d.path === row.path);
     const typeShape = (pair) => (row.within !== undefined && typeRow?.declares === row.declares
       ? KS_SHAPE.replace(FK_PAIR_MEMBER, pair) : KS_SHAPE);
@@ -6090,7 +6141,9 @@ export function selfTest({ tier = 'full' } = {}) {
     const typeRow = SERVED_KEY_SET_DECLARATIONS.find((d) => d.type !== undefined && d.path === path);
     const parts = SERVED_KEY_SET_DECLARATIONS
       .filter((d) => (d.schema !== undefined || (d.spread !== undefined && d.path !== FK_PROT.path && d.path !== KS_OVR.path)) && d.path === path
-        && !(d.within !== undefined && ksTypeDeclares.has(d.declares)) && !(ksChainRows(d).length > 1 && ksChainRows(d)[0] !== d))
+        && !(d.within !== undefined && ksTypeDeclares.has(d.declares)) && !(ksChainRows(d).length > 1 && ksChainRows(d)[0] !== d)
+        && !(d.spread !== undefined && SERVED_KEY_SET_DECLARATIONS.some((o) => o.schema !== undefined && o.path === d.path && o.declares === d.declares))
+        && !(d.within !== undefined && SERVED_KEY_SET_DECLARATIONS.some((o) => ksWithinOf(o).includes(d))))
       .map((d) => (ksChainRows(d).length > 1
         ? ksChained(ksChainRows(d), Object.fromEntries(ksChainRows(d).filter((r) => bumped.includes(r.schema)).map((r) => [r.schema, KS_BUMP])))
         : ksSchemaSrc(d, bumped.includes(d.schema) ? KS_BUMP : undefined)));
@@ -6100,21 +6153,29 @@ export function selfTest({ tier = 'full' } = {}) {
     const path = ksRow(schemas[0]).path;
     return [path, [ksRender(path, schemas, typeShape), ksRender(path)]];
   };
-  const ksBothIo = ksIoOf(Object.fromEntries([
-    [FK_PATH, [FK_EDITS['a key added'][0].replace("  'number',", "  'number',\n  'email',"), FK_BASE]],
+  // field's file grows its type list and its select option's keys by one; every other declaring file grows the named
+  // rows of it by one, whole-file (several rows of one file move in one edit).
+  const KS_BUMPS = [['ReportType'], ['PageComponentSchema', 'PageComponentType', 'PageTypeSchema'], ['DashboardWidgetOptionsSchema', 'WidgetColorVariantSchema'],
+    ['ChartAxisSchema', 'ChartTypeSchema', 'ChartAggregateFunctionSchema'], ['TemplateManifestSchema'], ['EmailServiceConfigSchema'], ['CloneFlowRequestSchema'],
+    ['BaseEngineOptionsSchema'], ['ExplainOperationSchema'], ['ColumnSummarySchema', 'ObjectListViewSchema', 'GanttConfigSchema', 'TimelineConfigSchema', 'TreeConfigSchema', 'UserFilterFieldSchema'],
+    ['ListViewPageProps', 'RecordApprovalsProps', 'ObjectTreePropsSchema'], ['DocNavItemSchema', 'NavigationItemSchema'], ['BulkActionOperationSchema'],
+    ['NotificationPositionSchema', 'NotificationTypeSchema'], ['appTranslationDataShape'], ['ScriptBodySchema'], ['EndConfigSchema'], ['ApprovalNodeConfigSchema'],
+    ['InstalledPackageSourceSchema'], ['ObjectAccessScopeSchema'], ['FieldOperatorsSchema'], ['AggregationFunction'], ['MarketplaceBusinessFunctionSchema']];
+  const ksByPath = Object.fromEntries([
+    [FK_PATH, [FK_EDITS['a key added'][0].replace("  'number',", "  'number',\n  'email',").replace('  value: z.string(),\n}));', '  value: z.string(),\n  color: z.string(),\n}));'), FK_BASE]],
     [REPORT.path, [ksRender(REPORT.path, ['ReportType'], KS_SHAPE_ADDED), ksRender(REPORT.path)]],
-    ksNestedEdit('PageComponentSchema'), ksNestedEdit('DashboardWidgetOptionsSchema'), ksNestedEdit('DatasourceSchema.pool'),
-    ksBumped(['ChartAxisSchema', 'ChartTypeSchema', 'ChartAggregateFunctionSchema']), ksNestedEdit('IndexSchema'),
-    ksBumped(['TemplateManifestSchema']), ksBumped(['EmailServiceConfigSchema']), ksBumped(['CloneFlowRequestSchema']), ksBumped(['BaseEngineOptionsSchema']),
-    ksBumped(['ExplainOperationSchema']), ksBumped(['ColumnSummarySchema']), ksBumped(['ListViewPageProps']), ksBumped(['DocNavItemSchema', 'NavigationItemSchema']),
-    ksBumped(['BulkActionOperationSchema']), ksBumped(['NotificationPositionSchema', 'NotificationTypeSchema']), ksBumped(['appTranslationDataShape']),
-  ]));
+    ksNestedEdit('DatasourceSchema.pool'), ksNestedEdit('IndexSchema'),
+    ...KS_BUMPS.slice(1).map((names) => ksBumped(names)),
+  ]);
+  t('the union world moves one edit per declaring file, none twice', Object.keys(ksByPath).length === KS_BUMPS.length + 3
+    && new Set(KS_BUMPS.slice(1).map((names) => ksRow(names[0]).path)).size === KS_BUMPS.length - 1
+    && KS_BUMPS.every((names) => names.every((n) => ksRow(n).path === ksRow(names[0]).path)));
+  t('…and field\'s edit grows both its type list and its select option', /'email',/.test(ksByPath[FK_PATH][0]) && /color: z\.string\(\),/.test(ksByPath[FK_PATH][0]));
+  const ksBothIo = ksIoOf(ksByPath);
   const ksBound = ksEntry.map((k) => ({ ...k, matches: (p) => changesServedKeySet(p, PIN[ksRows.find((r) => r.kind === k.kind).matches], ksBothIo) }));
-  const ksPaths = [FK_PATH, REPORT.path, ...['PageComponentSchema', 'DashboardWidgetOptionsSchema', 'DatasourceSchema.pool', 'ChartAxisSchema', 'IndexSchema',
-    'TemplateManifestSchema', 'EmailServiceConfigSchema', 'CloneFlowRequestSchema', 'BaseEngineOptionsSchema', 'ExplainOperationSchema', 'ColumnSummarySchema',
-    'ListViewPageProps', 'DocNavItemSchema', 'BulkActionOperationSchema', 'NotificationPositionSchema', 'appTranslationDataShape'].map((n) => ksRow(n).path)];
+  const ksPaths = Object.keys(ksByPath);
   const ksLines = changeKindLines(ksPaths, ksResolved, ksBound);
-  t('a key or value added in each declaring file renders all forty-five pins runnably, anchored on the delimiter', KS_NAMES.every((n) => ksLines.some((l) => l.includes(`- ${n}   —`))));
+  t('a key or value added in each declaring file renders all seventy-one pins runnably, anchored on the delimiter', KS_NAMES.every((n) => ksLines.some((l) => l.includes(`- ${n}   —`))));
   t('…each line states its build prerequisite as measured: none for driver-sql, the closure build for the four that read the spec dist, the job\'s seven-package build for the five ui tests',
     ksLines.some((l) => l.includes(KS_GATES['field-schema-key-set']) && /needs NO build/.test(l))
       && ksLines.some((l) => l.includes(KS_GATES['object-reference-key-set']) && l.includes("pnpm --filter '@objectstack/metadata-core^...' build"))
@@ -6122,19 +6183,20 @@ export function selfTest({ tier = 'full' } = {}) {
       && ksLines.some((l) => l.includes(KS_GATES['served-row-key-set']) && l.includes("pnpm --filter '@objectstack/metadata-protocol^...' build"))
       && ksLines.some((l) => l.includes(KS_GATES['datasource-pool-key-set']) && l.includes("pnpm --filter '@objectstack/service-datasource^...' build"))
       && ['report-inspector-key-set', 'dashboard-widget-options-key-set', 'chart-axis-key-set', 'chart-axis-presentation-key-set', 'index-console-key-set'].every((k) => ksLines.some((l) => l.includes(KS_GATES[k]) && /seven @objectstack packages/.test(l) && l.includes('--filter=@objectstack/sdui-parser...'))));
-  t('…and the new pins state theirs: the package closure build for the fifteen package tests, the job\'s seven-package build for the twenty ui tests',
+  t('…and the new pins state theirs: the package closure build for the fifteen package tests, the job\'s seven-package build for the forty-four ui tests, the dogfood closure build for the two dogfood tests',
     Object.entries(KS_CORE_PKG).every(([k, pkg]) => ksLines.some((l) => l.includes(KS_GATES[k]) && l.includes(`pnpm --filter '@objectstack/${pkg}^...' build`)))
-      && KS_NEW_UI.every((k) => ksLines.some((l) => l.includes(KS_GATES[k]) && /seven @objectstack packages/.test(l) && l.includes('--filter=@objectstack/sdui-parser...'))));
-  t('…and carries no tracker number in the text a dev is shown', ksLines.length === 90 && ksLines.every((l) => !/#\d{4,5}\b/.test(l)));
+      && KS_NEW_UI.every((k) => ksLines.some((l) => l.includes(KS_GATES[k]) && /seven @objectstack packages/.test(l) && l.includes('--filter=@objectstack/sdui-parser...')))
+      && KS_DOGFOOD.every((k) => ksLines.some((l) => l.includes(KS_GATES[k]) && l.includes("pnpm --filter '@objectstack/dogfood^...' build"))));
+  t('…and carries no tracker number in the text a dev is shown', ksLines.length === 142 && ksLines.every((l) => !/#\d{4,5}\b/.test(l)));
   const ksDerived = commandsFor({ kindGroups: changeKindGates(ksPaths, ksResolved, ksBound) });
-  t('the runnable union carries all forty-five', KS_NAMES.every((n) => ksDerived.includes(n)));
+  t('the runnable union carries all seventy-one', KS_NAMES.every((n) => ksDerived.includes(n)));
   t('CONTROL: a describe-only edit renders none of them',
     changeKindLines([FK_PATH], ksResolved, ksEntry.map((k) => ({ ...k, matches: (p) => changesServedKeySet(p, PIN[ksRows.find((r) => r.kind === k.kind).matches], fkIo(FK_EDITS['a describe() reworded'][0], FK_BASE)) }))).length === 0);
   for (const gate of KS_NAMES) {
     const without = runReconciliation({ derived: ksDerived, record: parseRunRecord(ksDerived.filter((c) => c !== gate).map((c) => `${c} :: exit 0`).join('\n')) });
-    t(`⭐ a run record carrying every derived command BUT ${gate.split(' ')[2]}'s pin is NOT ok, and names it unrun`, !without.ok && without.unrun.some((u) => u.command === gate));
+    t(`⭐ a run record carrying every derived command BUT ${gate.split(' ').at(-1)}'s pin is NOT ok, and names it unrun`, !without.ok && without.unrun.some((u) => u.command === gate));
   }
-  t('CONTROL: the same record WITH all forty-five is ok', runReconciliation({ derived: ksDerived, record: parseRunRecord(ksDerived.map((c) => `${c} :: exit 0`).join('\n')) }).ok);
+  t('CONTROL: the same record WITH all seventy-one is ok', runReconciliation({ derived: ksDerived, record: parseRunRecord(ksDerived.map((c) => `${c} :: exit 0`).join('\n')) }).ok);
   const ksStale = changeKindLines(ksPaths, () => null, ksBound);
   t('an unresolvable binding renders each pin STALE, naming the job and what it lost (the file for a Test Core subset, the runner for the ui one)',
     ksEntry.every((k) => k.gates.every((g) => ksStale.filter((l) => l.includes(`⚠ ${g.name}: STALE`) && l.includes(`job named '${g.ciJob}…'`)
@@ -6152,7 +6214,11 @@ export function selfTest({ tier = 'full' } = {}) {
     })());
   }
   const liveKs = new Map(SERVED_KEY_SET_DECLARATIONS.map((d) => [d, declaredKeySet(readFileSync(nodePath.join(ROOT, d.path), 'utf8'), d)]));
-  t(`⭐ LIVE: every declaration row reads on this tree (${liveKs.size})`, [...liveKs.values()].every((keys) => Array.isArray(keys) && keys.length > 0));
+  // A row whose literal is empty by design (`record:approvals` accepts no key, and its pin holds exactly that) reads
+  // an empty set, never null: its pin reds on the first key added, so an empty reading is the reading it holds.
+  const KS_EMPTY_BY_DESIGN = Object.freeze(['RecordApprovalsProps', 'emptyProps']);
+  t(`⭐ LIVE: every declaration row reads on this tree (${liveKs.size}), non-empty but for the empty-by-design ones`,
+    [...liveKs.entries()].every(([d, keys]) => Array.isArray(keys) && (keys.length > 0 || KS_EMPTY_BY_DESIGN.includes(d.schema))));
   const liveSpreadRows = new Map(SERVED_KEY_SET_DECLARATIONS.filter((d) => d.spread !== undefined).map((d) => [`...${d.spread}`, liveKs.get(d) ?? []]));
   const liveExpanded = (type) => {
     const own = liveKs.get(ksRow(type)) ?? [];
@@ -6248,18 +6314,56 @@ export function selfTest({ tier = 'full' } = {}) {
   t(`⭐ LIVE census: ChartAxisSchema's keys less \`field\` (${liveSet('ChartAxisSchema').filter((k) => k !== 'field').length}) equal the x-axis presentation gate's SAMPLE keys (${axisXSample.length}), which its own test holds equal to the schema less \`field\``,
     axisXSample.length > 3 && JSON.stringify(liveSet('ChartAxisSchema').filter((k) => k !== 'field')) === JSON.stringify(axisXSample)
       && /Object\.keys\(SpecChartAxisSchema\.shape\)\s*\.filter\(\(key\) => key !== 'field'\)/.test(AXIS_X_PIN));
-  t('⭐ a key added to ChartAxisSchema derives BOTH chart normalizer pins, and a describe() inside it neither',
+  t('⭐ a key added to ChartAxisSchema derives BOTH chart normalizer pins and both axis-config holders, and a describe() inside it none',
     (() => {
       const row = ksRow('ChartAxisSchema');
       // The rows declared beside it in chart.zod.ts (the chart type and aggregate enums) unchanged on both sides.
       const sib = ksSiblings(row.path, row);
       const io = fkIo(sib + ksSchemaSrc(row, '  field: z.string(),\n  title: z.string(),\n  ticks: z.number(),'), sib + ksSchemaSrc(row, '  field: z.string(),\n  title: z.string(),'));
       const quiet = fkIo(sib + ksSchemaSrc(row, "  field: z.string(),\n  title: z.string().describe('t'),"), sib + ksSchemaSrc(row, '  field: z.string(),\n  title: z.string(),'));
-      return ksFired(row.path, io).join() === 'chart-axis-key-set,chart-axis-presentation-key-set' && ksFired(row.path, quiet).length === 0;
+      return ksFired(row.path, io).join() === 'chart-axis-key-set,chart-axis-presentation-key-set,chart-axis-config-key-set,object-chart-axis-config-key-set' && ksFired(row.path, quiet).length === 0;
     })());
   const INDEX_PIN = maskComments(readFileSync(nodePath.join(ROOT, 'ui/packages/app-shell/src/views/metadata-admin/EmbeddedItemEditor.indexFallback.test.tsx'), 'utf8'));
   t('⭐ LIVE: the console index pin still enumerates IndexSchema\'s shape whole, and the reader sees a non-empty set',
     /Object\.keys\(IndexSchema\.shape\)/.test(INDEX_PIN) && liveSet('IndexSchema').length > 0);
+  // The console's OWN index property list, read from FALLBACK_SCHEMAS (`index` → `schema` → `properties`), held equal
+  // to IndexSchema's authorable keys: its keys less the ones whose value is a `retiredKey(` tombstone. The pin above
+  // only shows the test enumerates the shape; this holds the two lists themselves equal on this tree.
+  const EDITOR_SRC = readFileSync(nodePath.join(ROOT, 'ui/packages/app-shell/src/views/metadata-admin/EmbeddedItemEditor.tsx'), 'utf8');
+  const editorIndexProps = (() => {
+    const masked = maskCommentsAndLiterals(EDITOR_SRC);
+    const decl = /\bconst FALLBACK_SCHEMAS\b[^=]*=\s*/.exec(masked);
+    if (!decl) return null;
+    let open = decl.index + decl[0].length;
+    for (const member of ['index', 'schema', 'properties']) {
+      const span = objectLiteralMemberValue(masked, open, member);
+      if (span === null) return null;
+      open = masked.indexOf('{', span.start);
+      if (open < 0 || open >= span.end) return null;
+    }
+    const members = objectLiteralMembers(EDITOR_SRC, open, masked);
+    return members === null ? null : [...members].sort();
+  })();
+  const INDEX_SRC = maskComments(readFileSync(nodePath.join(ROOT, ksRow('IndexSchema').path), 'utf8'));
+  const indexAuthorable = liveSet('IndexSchema').filter((k) => !new RegExp(`\\b${k}\\s*:\\s*retiredKey\\(`).test(INDEX_SRC));
+  t(`⭐ LIVE census: the console index editor's own property list (${editorIndexProps?.length ?? 'unread'}) equals IndexSchema's authorable keys (${indexAuthorable.length})`,
+    Array.isArray(editorIndexProps) && editorIndexProps.length > 1 && JSON.stringify(editorIndexProps) === JSON.stringify(indexAuthorable));
+  t('CONTROL: the editor reader reads a nested properties literal, and null where a step is missing',
+    (() => {
+      const read = (src) => {
+        const masked = maskCommentsAndLiterals(src);
+        let open = src.indexOf('{');
+        for (const member of ['index', 'schema', 'properties']) {
+          const span = objectLiteralMemberValue(masked, open, member);
+          if (span === null) return null;
+          open = masked.indexOf('{', span.start);
+          if (open < 0 || open >= span.end) return null;
+        }
+        return objectLiteralMembers(src, open, masked);
+      };
+      return JSON.stringify(read("{ index: { schema: { type: 'object', properties: { name: {}, fields: { items: {} } } } } }")) === JSON.stringify(['name', 'fields'])
+        && read("{ index: { schema: { type: 'object' } } }") === null;
+    })());
   // The `view` row reads the member record because the union maps the branch list over it; the two lists agree.
   const VIEW_SRC = maskComments(readFileSync(nodePath.join(ROOT, ksRow('VIEW_METADATA_MEMBERS').path), 'utf8'));
   const viewBranches = [...(/VIEW_METADATA_BRANCHES = \[([^\]]*)\]/.exec(VIEW_SRC)?.[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]).sort();
@@ -6276,7 +6380,7 @@ export function selfTest({ tier = 'full' } = {}) {
     'explain-verb-rows-value-set': /\[\.\.\.ExplainOperationSchema\.options\]\.sort\(\)\)\.toEqual\(Object\.keys\(VERB_ROWS\)/,
     'explain-verb-class-value-set': /\[\.\.\.ExplainOperationSchema\.options\]\.sort\(\)\)\.toEqual\(Object\.keys\(VERB_CLASS\)/,
     'explain-door-value-set': /\[\.\.\.ExplainOperationSchema\.options\]\.sort\(\)\)\.toEqual\(Object\.keys\(DOORS\)/,
-    'registry-inputs-key-set': /Object\.keys\(ComponentPropsMap\)/,
+    'registry-inputs-key-set': /const specBlocks = Object\.keys\(ComponentPropsMap\)\.sort\(\)[\s\S]*if \(reason\.startsWith\('RETIRED UPSTREAM'\)\)[\s\S]*if \(reason\.startsWith\('EMPTY SPEC SHAPE'\)\)/,
     'nav-doc-arm-key-set': /Object\.keys\(SpecDocNavItemSchema\.shape\)[\s\S]*expect\(specDiscriminator\(\)\)\.toEqual\(TRIAGED_NAV_TYPES\)|expect\(specDiscriminator\(\)\)\.toEqual\(TRIAGED_NAV_TYPES\)[\s\S]*Object\.keys\(SpecDocNavItemSchema\.shape\)/,
     'nav-target-key-set': /expect\(\[\.\.\.NAV_ENTRY_TYPES\]\.sort\(\)\)\.toEqual\(\[\.\.\.SPEC_TYPES\]\.sort\(\)\)[\s\S]*for \(const key of SPEC_BASE_KEYS\) \{[\s\S]*expect\(BASE_VALUES\)\.toHaveProperty\(key\)[\s\S]*SPEC_MEMBERS\.find\(\(m\) => m\.type === 'separator'\)!\.keys[\s\S]*expect\(Object\.keys\(retyped\)\.sort\(\)\)\.toEqual\(\[\.\.\.separatorKeys\]\.sort\(\)\)/,
     'translation-groups-key-set': /const GROUPS = Object\.keys\(TranslationDataSchema\.shape\)[\s\S]*expect\(Object\.keys\(ONE_ENTRY\)\.sort\(\)\)\.toEqual\(\[\.\.\.GROUPS\]\.sort\(\)\)/,
@@ -6304,11 +6408,53 @@ export function selfTest({ tier = 'full' } = {}) {
     'notification-surfaces-value-set': /enumOptions\(NotificationTypeSchema\)[\s\S]*expect\(\[\.\.\.spec\]\.sort\(\)\)\.toEqual\(Object\.keys\(NOTIFICATION_PRESENTATIONS\)\.sort\(\)\)/,
     'chart-type-widget-picker-value-set': /const specTypes: string\[\] = enumOptions\(ChartTypeSchema\)[\s\S]*expect\(\(await addMenuTypes\(\)\)\.sort\(\)\)\.toEqual\(\[\.\.\.specTypes\]\.sort\(\)\)/,
     'notification-hook-value-set': /specNames\.filter\(\(name\) => !implemented\.has\(name\)\)[\s\S]*assertParity\(enumOptions\(NotificationTypeSchema\)[\s\S]*assertParity\(enumOptions\(NotificationPositionSchema\)/,
+  'script-body-key-set': /HookBodySchema\.options\.map\(\(shape\) => \[shape\.shape\.language\.value, Object\.keys\(shape\.shape\)\.sort\(\)\]\)[\s\S]*expect\(\[\.\.\.BODY_KEYS_BY_LANGUAGE\.keys\(\)\]\.sort\(\)\)\.toEqual\(\[\.\.\.specKeys\.keys\(\)\]\.sort\(\)\)/,
+  'end-message-key-set': /Object\.keys\(\(EndConfigSchema as unknown as \{ shape: Record<string, unknown> \}\)\.shape\)/,
+  'end-output-variable-key-set': /Object\.keys\(\(EndConfigSchema as unknown as \{ shape: Record<string, unknown> \}\)\.shape\)/,
+  'approval-config-zh-key-set': /\['approval', ApprovalNodeConfigSchema\],\s*\['decision', DecisionConfigSchema\][\s\S]*jsonSchemaToFlowFields\(z\.toJSONSchema\(schema, \{ io: 'input' \}\)\)[\s\S]*expect\(leftEnglish\)\.toEqual\(\[\]\)/,
+  'package-source-value-set': /expect\(sorted\(PACKAGE_SOURCES\)\)\.toEqual\(sorted\(InstalledPackageSourceSchema\.options\)\)/,
+  'access-scope-value-set': /\.OBJECT_ACCESS_SCOPES\)\.toEqual\(ObjectAccessScopeSchema\.options\)/,
+  'color-variant-swatch-value-set': /const specVariants: string\[\] = enumOptions\(WidgetColorVariantSchema\)[\s\S]*\.map\(\(c\) => c\.value\)\)\.toEqual\(specVariants\)/,
+  'color-variant-accent-value-set': /const specVariants: string\[\] = enumOptions\(WidgetColorVariantSchema\)[\s\S]*expect\(Object\.keys\(VARIANT_TEXT_CLASSES\)\.sort\(\)\)\.toEqual\(\[\.\.\.specVariants\]\.sort\(\)\)/,
+  'filter-operator-key-set': /Object\.keys\(\(FieldOperatorsSchema as unknown as \{ shape\?: Record<string, unknown> \}\)\.shape \?\? \{\}\)[\s\S]*'FieldOperatorsSchema accepts these but no builder operator can author them',\s*\)\.toEqual\(\[\]\)/,
+  'page-block-type-value-set': /const specNames: string\[\] = enumOptions\(PageComponentType\)[\s\S]*!\(t in \(BLOCK_TYPE_META as Record<string, unknown>\)\) && !\(t in PALETTE_EXCLUSIONS\)[\s\S]*expect\(undecided\)\.toEqual\(\[\]\)|listedShapeKeys\(\s*arrayElementSchema\(resolvePropsShape\(RecordDetailsProps\)\?\.sections\)/,
+  'page-kind-value-set': /\[\.\.\.\(PageTypeSchema as unknown as \{ options: readonly string\[\] \}\)\.options\]/,
+  'aggregation-function-value-set': /expect\(Object\.keys\(CARRIES_FIELD_UNIT\)\.sort\(\)\)\.toEqual\(\[\.\.\.AggregationFunction\.options\]\.sort\(\)\)/,
+  'list-gantt-block-key-set': /const declared = Object\.keys\(SpecListViewSchema\.shape\.gantt\.unwrap\(\)\.shape\)[\s\S]*for \(const k of declared\) expect\(node\.gantt\?\.\[k\], k\)\.toBe\(`BLOCK_\$\{k\}`\)/,
+  'view-gantt-timeline-key-set': /Object\.keys\(SpecListViewSchema\.shape\.gantt\.unwrap\(\)\.shape\)[\s\S]*Object\.keys\(SpecListViewSchema\.shape\.timeline\.unwrap\(\)\.shape\)/,
+  'object-tree-props-key-set': /expect\(specElementKeys\('object-tree'\)\?\.sort\(\)\)\.toEqual\(\[/,
+  'chart-axis-config-key-set': /const SPEC_AXIS_KEYS = Object\.keys\(SpecChartAxisSchema\.shape\)\.sort\(\)[\s\S]*expect\(Object\.keys\(FULL_AXIS\)\.sort\(\)\)\.toEqual\(SPEC_AXIS_KEYS\)/,
+  'object-chart-axis-config-key-set': /const SPEC_AXIS_KEYS = Object\.keys\(SpecChartAxisSchema\.shape\)\.sort\(\)[\s\S]*expect\(Object\.keys\(FULL_AXIS\)\.sort\(\)\)\.toEqual\(SPEC_AXIS_KEYS\)/,
+  'chart-aggregate-legacy-value-set': /\(SpecChartAggregateSchema\.shape\.function as unknown as \{ options: string\[\] \}\)\.options/,
+  'list-view-protocol-key-set': /return shapeKeys\(SpecObjectListViewSchema\)\.sort\(\)[\s\S]*expect\(missing, 'objectui is narrower than the protocol on these live keys'\)\.toEqual\(\[\]\)/,
+  'record-approvals-row-key-set': /expect\(keysOf\(rowOf\(type\)\)\)\.toEqual\(\[\]\)[\s\S]*expect\(keysOf\(bagOf\(arm\)\)\)\.toEqual\(keysOf\(rowOf\(type\)\)\)/,
+  'select-option-key-set': /const specKeys = Object\.keys\(SpecSelectOptionSchema\.shape\)/,
+  'user-filter-field-key-set': /expect\(Object\.keys\(MirrorUserFilterField\.shape\)\.sort\(\)\)\.toEqual\(/,
+  'tree-config-key-set': /const specKeys = Object\.keys\(TreeConfigSchema\.shape\)\.sort\(\)/,
+  'marketplace-taxonomy-value-set': /values: MarketplaceBusinessFunctionSchema\.options \}[\s\S]*values: MarketplaceIndustrySchema\.options \}[\s\S]*values: MarketplaceSolutionTypeSchema\.options \}/,
+  'explain-door-parity-value-set': /expect\(\[\.\.\.ExplainOperationSchema\.options\]\.sort\(\)\)\.toEqual\(Object\.keys\(DOORS\)\.sort\(\)\)/,
+  'explain-master-write-value-set': /expect\(\[\.\.\.ExplainOperationSchema\.options\]\.sort\(\)\)\.toEqual\(Object\.keys\(DOORS\)\.sort\(\)\)/,
   });
-  t('the live-spelling table covers exactly the thirty-five pins outside the metadata types\' nesting', JSON.stringify(Object.keys(KS_LIVE_SPELLINGS).sort()) === JSON.stringify([...Object.keys(KS_CORE_PKG), ...KS_NEW_UI].sort()));
+  t('the live-spelling table covers exactly the pins outside the metadata types\' nesting', JSON.stringify(Object.keys(KS_LIVE_SPELLINGS).sort()) === JSON.stringify([...Object.keys(KS_CORE_PKG), ...KS_NEW_UI, ...KS_DOGFOOD].sort()));
   for (const [k, spelling] of Object.entries(KS_LIVE_SPELLINGS)) {
-    t(`⭐ LIVE: ${k}'s test still reads its schema from the spec, and every schema the pin holds reads a non-empty set`, spelling.test(ksPinText(k)) && PIN[k].schemas.every((n) => liveSet(n).length > 0));
+    t(`⭐ LIVE: ${k}'s test still reads its schema from the spec, and every schema the pin holds reads a non-empty set`,
+      spelling.test(ksPinText(k)) && PIN[k].schemas.every((n) => (KS_EMPTY_BY_DESIGN.includes(n) ? Array.isArray(liveKs.get(ksRow(n))) : liveSet(n).length > 0)));
   }
+  t('…and each empty-by-design row is empty on this tree, an array and not a lost place',
+    KS_EMPTY_BY_DESIGN.every((n) => JSON.stringify(liveKs.get(ksRow(n))) === '[]'));
+  // The registry-inputs parity partitions ComponentPropsMap's block list: the row reads it from the literal after the
+  // `=`, every quoted block type by its content, and the blocks the pin's ledger rows stand for are members of it.
+  const KS_MAP = liveSet('ComponentPropsMap');
+  t(`⭐ LIVE: ComponentPropsMap's row reads the block list (${KS_MAP.length}), quoted keys by their content, the ledgered blocks among them`,
+    KS_MAP.length > 40 && ['record:approvals', 'element:form', 'element:filter', 'app:launcher', 'element:divider'].every((b) => KS_MAP.includes(b))
+      && KS_MAP.every((b) => /^[a-z][\w-]*(?::[\w-]+)?$/.test(b)));
+  t('⭐ LIVE: one record:details section entry reads through its `within` step, and holds the key the inspector test requires',
+    liveSet('RecordDetailsProps.sections').includes('name') && !liveSet('RecordDetailsProps').includes('name') && liveSet('RecordDetailsProps').includes('sections'));
+  t('⭐ LIVE: the retired element:form row reads its tombstoned names (a key retired in place keeps its name)',
+    JSON.stringify(liveSet('ElementFormPropsSchema')) === JSON.stringify(['aria', 'fields', 'mode', 'object', 'onSubmit', 'submitLabel']));
+  t('CONTROL: the section entry and its host render as ONE declaration in a fixture, the entry\'s member inside the host',
+    (ksSiblings(ksRow('RecordDetailsProps').path).match(/const RecordDetailsProps\b/g) ?? []).length === 1
+      && /sections: strictObject\(\{ surface: 'inner' \}/.test(ksSchemaSrc(ksRow('RecordDetailsProps'))));
   // A spelling that is a bare schema name holds only that the test still MENTIONS the schema: a test that stopped
   // comparing the set whole would keep it green. Each spelling names an operation on the set (a call or a member read).
   const ksBareSpellings = (spellings) => Object.entries(spellings).filter(([, re]) => !/\\[(.]/.test(re.source)).map(([k]) => k);
@@ -6371,9 +6517,13 @@ export function selfTest({ tier = 'full' } = {}) {
       return ksFired(SEP_NAV.path, io).join() === 'nav-target-key-set' && ksFired(SEP_NAV.path, quiet).length === 0;
     })());
   const sepPinned = maskComments(ksPinText('nav-target-key-set'));
-  t(`⭐ LIVE: the separator arm's own keys (${liveSet('SeparatorNavItemSchema').length}) read on this tree, spread nothing, and are exactly what the editor\'s pin retypes a separator to`,
-    JSON.stringify(liveSet('SeparatorNavItemSchema')) === JSON.stringify(['id', 'order', 'type'])
-      && /expect\(retyped\)\.toEqual\(\{ id: 'nav_item_3', type: 'separator', order: 3 \}\)/.test(sepPinned));
+  // The list is read from the editor test's own `toEqual` literal, so a key added to the arm with the editor and its
+  // test repaired moves both sides together; only the reader and the test disagreeing reds this case.
+  const sepRetyped = /expect\(retyped\)\.toEqual\((\{[^}]*\})\)/.exec(sepPinned)?.[1] ?? null;
+  const sepPinnedKeys = sepRetyped === null ? [] : [...(olm(sepRetyped) ?? [])].sort();
+  t(`⭐ LIVE: the separator arm's own keys (${liveSet('SeparatorNavItemSchema').length}) read on this tree, spread nothing, and are exactly what the editor\'s pin retypes a separator to (${sepPinnedKeys.length})`,
+    sepPinnedKeys.length > 1 && JSON.stringify(liveSet('SeparatorNavItemSchema')) === JSON.stringify(sepPinnedKeys)
+      && liveSet('SeparatorNavItemSchema').every((k) => !k.startsWith('...')));
   // The list view entry of ComponentPropsMap: its own literal, and the list view shape it spreads.
   const LV_PAGE = ksRow('ListViewPageProps');
   const LV_SHAPE = ksRow('ListViewSchema.shape');
@@ -6386,9 +6536,11 @@ export function selfTest({ tier = 'full' } = {}) {
     const byBase = { [LV_PAGE.path]: page(pageBase), [LV_SHAPE.path]: view('  type: z.string(),') };
     return { readHead: (p) => byHead[p] ?? w.readHead(p), readBase: (p) => byBase[p] ?? w.readBase(p) };
   };
-  t('⭐ a key added to the list view shape derives the registry-inputs pin once ListViewPageProps spreads it, read from the entry\'s own members',
-    ksFired(LV_SHAPE.path, lvWorld(true)).join() === 'registry-inputs-key-set');
-  t('CONTROL: …and nothing while the entry does not spread it', ksFired(LV_SHAPE.path, lvWorld(false)).length === 0);
+  t('⭐ a key added to the list view shape derives the registry-inputs pin once ListViewPageProps spreads it, read from the entry\'s own members, and the list view protocol pin, which holds the shape itself',
+    ksFired(LV_SHAPE.path, lvWorld(true)).join() === 'registry-inputs-key-set,list-view-protocol-key-set');
+  t('CONTROL: …and only the protocol pin while the entry does not spread it', ksFired(LV_SHAPE.path, lvWorld(false)).join() === 'list-view-protocol-key-set');
+  t('⭐ the shape is ONE declaration read by two rows, and a fixture renders it once', (ksSiblings(LV_SHAPE.path).match(/const ListViewShapeSchema\b/g) ?? []).length === 1
+    && ksRow('ListViewShapeSchema').declares === LV_SHAPE.declares && ksRow('ListViewShapeSchema').path === LV_SHAPE.path);
   t('⭐ a key added to ListViewPageProps\' own literal (beside the spread) derives the registry-inputs pin',
     ksFired(LV_PAGE.path, lvWorld(true, { shapeHead: '  type: z.string(),', pageHead: '  ...ListViewSchema.shape,\n  columns: z.array(z.string()),\n  options: z.object({}),' })).join() === 'registry-inputs-key-set');
   t('⭐ LIVE: the list view entry spreads ListViewSchema\'s shape through the spread row, and ListViewSchema is ListViewShapeSchema with refinements alone chained',
@@ -6399,6 +6551,13 @@ export function selfTest({ tier = 'full' } = {}) {
   t('the arrow row reads the literal the arrow returns, and null once the arrow is re-spaced past the text its call names',
     JSON.stringify(declaredKeySet('const appTranslationDataShape = () => ({\n  objects: x,\n  /** apps */\n  apps: y,\n});', TR_GROUPS)) === JSON.stringify(['apps', 'objects'])
       && declaredKeySet('const appTranslationDataShape = () =>\n  ({ objects: x });', TR_GROUPS) === null);
+  t('⭐ …and null, not the NEXT declaration\'s literal, when another arrow returning a literal follows it (the search ends with the declaration)',
+    declaredKeySet('const appTranslationDataShape = () =>\n  ({ objects: x, apps: y });\nconst platformSettingsShape = () => ({\n  settings: z,\n});', TR_GROUPS) === null
+      && declaredKeySet('const appTranslationDataShape = () =>\n  ({ objects: x })\nexport const platformSettingsShape = () => ({\n  settings: z,\n})', TR_GROUPS) === null);
+  t('⭐ LIVE: the arrow re-spaced on the live file reads null, never the platform settings arrow below it',
+    declaredKeySet(readFileSync(nodePath.join(ROOT, TR_GROUPS.path), 'utf8').replace('const appTranslationDataShape = () => ({', 'const appTranslationDataShape = () =>\n  ({'), TR_GROUPS) === null);
+  t('CONTROL: every other row\'s call is still found inside its own declaration on this tree (the bound cuts no live row short)',
+    SERVED_KEY_SET_DECLARATIONS.every((d) => Array.isArray(liveKs.get(d))));
   const TR_SRC = readFileSync(nodePath.join(ROOT, TR_GROUPS.path), 'utf8');
   t(`⭐ LIVE: the translation groups read on this tree (${liveSet('appTranslationDataShape').length}), spread nothing, and TranslationDataSchema takes that arrow's return as its shape`,
     liveSet('appTranslationDataShape').length > 10 && liveSet('appTranslationDataShape').every((k) => !k.startsWith('...'))
