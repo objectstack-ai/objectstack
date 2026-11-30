@@ -1541,6 +1541,7 @@ function buildSandboxContext(
   const provenanceRaw = engineCtx?.provenance;
   const provenance = declaredStringMarks({
     flowRunId: provenanceRaw?.flowRunId,
+    flowRootRunId: provenanceRaw?.flowRootRunId,
     attributedUserId: provenanceRaw?.attributedUserId,
     performedByClientId: provenanceRaw?.performedByClientId,
     performedByAgentId: provenanceRaw?.performedByAgentId,

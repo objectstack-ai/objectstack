@@ -170,7 +170,8 @@ import {
 } from './payload-redaction.js';
 import { APPROVAL_REQUEST_CHILD_OBJECTS, type RequestVisibilitySource } from './request-read-gate.js';
 import {
-  detailRowHeldByLockingApproval, detailRowsHeldByLockingApproval, nodeConfigLocksRecord, recordHeldByLockingApproval,
+  ABANDONED_SNAPSHOT_KEY, detailRowHeldByLockingApproval, detailRowsHeldByLockingApproval, nodeConfigLocksRecord,
+  recordHeldByLockingApproval,
 } from './lifecycle-hooks.js';
 import { PendingApproverReadGrantSource, type PendingApproverReadGrants } from './pending-approver-read-grant.js';
 // The ADR-0043 pages — the ONE copy of their text, rendered by the plugin's
@@ -1892,9 +1893,10 @@ const FLOW_NOT_CONTINUED_TOPIC = 'approval.flow_not_continued';
  * [ADR-0162 Execution item 8] The keys of a request's config snapshot that the
  * judgement of an approval leaves: the approval was abandoned (`__abandoned`),
  * and a later step of it could not open (`__laterStepNotOpened`). Internal
- * stamps, like `__round`: the snapshot is not authored config.
+ * stamps, like `__round`: the snapshot is not authored config. The first is
+ * read by the hold as well (`lifecycle-hooks.ts`), which owns its spelling.
  */
-const ABANDONED_KEY = '__abandoned';
+const ABANDONED_KEY = ABANDONED_SNAPSHOT_KEY;
 const LATER_STEP_NOT_OPENED_KEY = '__laterStepNotOpened';
 
 /** The run statuses a run reports while it is being advanced, or is about to be. */
@@ -9992,6 +9994,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       );
       return empty;
     }
+    // [ADR-0162 D5, "the hold"] After the pending requests are read, so that
+    // a delete in a passage ends its approval whether or not one is pending.
+    await this.endApprovalsOfDeletedRecord(object, record);
     if (pending.length === 0) return empty;
 
     const now = this.clock.now().toISOString();
@@ -12435,7 +12440,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       seen.add(key);
       try {
         if (await this.recordIsGone(raw)) {
-          await this.clearApprovalMarks(raw);
+          await this.endApprovalOfDeletedRecord(raw);
           deletedRecords++;
           this.logger?.info?.(
             `[approvals] the reconciler cleared the marks of the approval of ${String(raw.object_name)}/${String(raw.record_id)}: `
@@ -12477,17 +12482,88 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     }
   }
 
-  /** [ADR-0162 Execution item 8] Clear the marks of every request of `row`'s approval on its record, `row` included. */
-  private async clearApprovalMarks(row: any): Promise<void> {
+  /**
+   * [ADR-0162 D5 "the hold", Execution item 8] End the approval `row` belongs
+   * to, whose record was deleted: the approval is marked abandoned on its
+   * latest request on the record, its marks are cleared and nothing is
+   * written, so that no mark of a deleted record stands for good, holds
+   * nothing, and leaves the reconciler nothing to try again or to notify for.
+   * The decisions already made stay on their requests. A request already
+   * marked abandoned is not stamped again.
+   */
+  private async endApprovalOfDeletedRecord(row: any): Promise<void> {
     if (!row?.root_run_id) {
       await this.clearMarks([row]);
       return;
     }
-    const rows = await this.engine.find('sys_approval_request', {
+    const found = await this.engine.find('sys_approval_request', {
       where: { root_run_id: row.root_run_id, object_name: row.object_name, record_id: row.record_id },
-      fields: ['id', 'unjudged_since'], limit: 500, context: SYSTEM_CTX,
+      fields: ['id', 'created_at', 'unjudged_since', 'node_config_json'], limit: 500, context: SYSTEM_CTX,
     });
-    await this.clearMarks(Array.isArray(rows) ? rows : [row]);
+    const rows: any[] = Array.isArray(found) && found.length > 0 ? found : [row];
+    const at = (r: any): number => {
+      const t = new Date(r?.created_at ?? '').getTime();
+      return Number.isFinite(t) ? t : Number.NEGATIVE_INFINITY;
+    };
+    const latest = rows.reduce<any>((best, r) => (best === undefined || at(r) > at(best) ? r : best), undefined);
+    const abandoned = rows.some((r) => parseJson<Record<string, unknown>>(r?.node_config_json, {})[ABANDONED_KEY] !== undefined);
+    if (latest && !abandoned) {
+      const now = this.clock.now().toISOString();
+      const snapshot = parseJson<Record<string, unknown>>(latest.node_config_json, {});
+      await this.engine.update('sys_approval_request', {
+        id: latest.id, updated_at: now,
+        node_config_json: JSON.stringify({ ...snapshot, [ABANDONED_KEY]: { at: now, reason: 'the record was deleted.' } }),
+      }, { context: SYSTEM_CTX });
+    }
+    await this.clearMarks(rows);
+  }
+
+  /**
+   * [ADR-0162 D5 "the hold", Execution item 8] A caller's delete lands in a
+   * passage, as it lands while a request is pending, and ends the approval of
+   * the deleted record ({@link endApprovalOfDeletedRecord}), once for each
+   * approval whose marks stand on it. Best-effort, like the rest of the
+   * record-delete void: a mark this cannot clear is the reconciler's, which
+   * ends the approval the same way.
+   */
+  private async endApprovalsOfDeletedRecord(object: string, record: string): Promise<string[]> {
+    let marked: any[];
+    try {
+      const rows = await this.engine.find('sys_approval_request', {
+        where: { object_name: object, record_id: record, unjudged_since: { $null: false } },
+        limit: RECORD_DELETE_CANCEL_LIMIT, context: SYSTEM_CTX,
+      });
+      marked = Array.isArray(rows) ? rows : [];
+    } catch (err: any) {
+      this.logger?.warn?.('[approvals] could not read the marks on a deleted record; the reconciler ends its approval', {
+        object, record, error: err?.message ?? String(err),
+      });
+      return [];
+    }
+    const ended: string[] = [];
+    const seen = new Set<string>();
+    for (const raw of marked) {
+      if (!isMarked(raw)) continue;
+      const key = raw?.root_run_id ? String(raw.root_run_id) : `request\u0000${String(raw?.id)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      try {
+        await this.endApprovalOfDeletedRecord(raw);
+        ended.push(String(raw.id));
+      } catch (err: any) {
+        this.logger?.warn?.('[approvals] could not end the approval of a record deleted between two of its steps; the reconciler ends it', {
+          object, record, request: raw?.id, error: err?.message ?? String(err),
+        });
+      }
+    }
+    if (ended.length > 0) {
+      this.logger?.info?.(
+        `[approvals] the record ${object}/${record} was deleted between two steps of its approval: the approval was `
+        + 'marked abandoned and its marks cleared; nothing is written.',
+        { object, record, requests: ended },
+      );
+    }
+    return ended;
   }
 
   async releaseDeadRunRequests(): Promise<{ scanned: number; released: number }> {
