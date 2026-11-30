@@ -1012,7 +1012,7 @@ Both non-handshake shapes, and how to classify and probe your own:
 
 ## Post-Task Checklist
 
-1. `pnpm test` — verify nothing broke. Touched a type-check-covered package? `pnpm typecheck` too.
+1. Targeted gates (Multi-agent discipline §10): touched packages' `test` and `typecheck`; CI runs the full suite.
 2. **Land it — don't leave passing work in the working tree.** Once tests pass, create
    a feature branch, commit, push, open a PR, and — once remote CI is fully green and
    the PR is accepted — arm auto-merge so the queue lands it (Multi-agent discipline §7). A finished task
