@@ -145,7 +145,7 @@ export interface SearchKnowledgeHit {
   /**
    * The hit's order among the hits of its own source, higher first: not a
    * measure of relevance, and not comparable across sources (ADR-0161, the
-   * dated note on retrieval modes). Under a one-leg mode it reflects rank
+   * dated note of 2026-11-30 under K8). Under a one-leg mode it reflects rank
    * alone, and the first hit scores 1.
    */
   score: number;
