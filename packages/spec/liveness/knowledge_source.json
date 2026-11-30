@@ -87,6 +87,40 @@
           "producer": "packages/metadata/src/plugin.ts — the stack's `knowledgeSources` collection reaches the metadata service as `knowledge_source` items; packages/services/service-knowledge/src/knowledge-service-plugin.ts#readPublishedSources reads the published items back and packages/services/service-knowledge/src/knowledge-source-loader.ts#KnowledgeSourceLoader registers each as a source (boot, a published change, a metadata reload).",
           "note": "Must be one of `metadataFields` (refused at parse otherwise). Enters neither the index fingerprint nor the recipe hash: adding it rebuilds nothing."
         },
+        "affinity": {
+          "status": "live",
+          "verifiedAt": "2026-11-29",
+          "evidenceScope": "in-repo",
+          "evidence": "packages/services/service-knowledge/src/knowledge-service.ts#affinityOrderFor — a search re-orders the source's units for the caller before the cut to `topK` (chunk granularity in `searchByKey`, record granularity in `answerByRecord`), by `orderByAffinity` (packages/services/service-knowledge/src/knowledge-affinity.ts), against the caller facts `resolveAffinityFacts` reads through `resolveCallerIdentity` (packages/core/src/caller-identity.ts) as the caller; packages/services/service-knowledge/src/knowledge-service.ts#admitAuthoredSource — the save refuses a `field` whose reference target is not the object its `caller` names (`affinityTargetRefusalText`).",
+          "producer": "packages/metadata/src/plugin.ts — the stack's `knowledgeSources` collection reaches the metadata service as `knowledge_source` items; packages/services/service-knowledge/src/knowledge-service-plugin.ts#readPublishedSources reads the published items back and packages/services/service-knowledge/src/knowledge-source-loader.ts#KnowledgeSourceLoader registers each as a source (boot, a published change, a metadata reload).",
+          "note": "Each `field` must be one of `metadataFields` and at most one entry is `nearest` (refused at parse otherwise). By position, never by score; enters neither the index fingerprint nor the recipe hash: adding it rebuilds nothing.",
+          "children": {
+            "field": {
+              "status": "live",
+              "verifiedAt": "2026-11-29",
+              "evidenceScope": "in-repo",
+              "evidence": "packages/services/service-knowledge/src/knowledge-affinity.ts#orderByAffinity — each entry reads the hit's stored `metadata[field]` (strings and numbers, a list by element); packages/services/service-knowledge/src/knowledge-source-admission.ts#affinityTargetRefusalText — the save judges the field's reference target."
+            },
+            "caller": {
+              "status": "live",
+              "verifiedAt": "2026-11-29",
+              "evidenceScope": "in-repo",
+              "evidence": "packages/services/service-knowledge/src/knowledge-affinity.ts#orderByAffinity — `user` compares the caller's user id, `business_unit` the caller's unit chain (packages/services/service-knowledge/src/knowledge-affinity.ts#resolveAffinityFacts, through packages/core/src/caller-identity.ts#resolveCallerIdentity)."
+            },
+            "mode": {
+              "status": "live",
+              "verifiedAt": "2026-11-29",
+              "evidenceScope": "in-repo",
+              "evidence": "packages/services/service-knowledge/src/knowledge-affinity.ts#orderByAffinity — `nearest` parts the source's units into tiers by the chain, `boost` adds `places` to a matching unit's sum."
+            },
+            "places": {
+              "status": "live",
+              "verifiedAt": "2026-11-29",
+              "evidenceScope": "in-repo",
+              "evidence": "packages/services/service-knowledge/src/knowledge-affinity.ts#orderByAffinity — a matching `boost` unit's key is its number in its tier minus the sum of its entries' `places`."
+            }
+          }
+        },
         "where": {
           "status": "live",
           "verifiedAt": "2026-11-26",

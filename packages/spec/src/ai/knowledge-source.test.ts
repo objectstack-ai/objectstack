@@ -27,6 +27,7 @@ import { DEFAULT_METADATA_TYPE_REGISTRY } from '../kernel/metadata-plugin.zod';
 import { getMetadataTypeSchema } from '../kernel/metadata-type-schemas';
 import { ObjectStackDefinitionSchema } from '../stack.zod';
 import {
+  KNOWLEDGE_AFFINITY_MAX_PLACES,
   KnowledgeSourceSchema,
   type KnowledgeSource,
   type KnowledgeSourceParsed,
@@ -326,5 +327,91 @@ describe('KnowledgeSourceSchema — `source.documentBy`, the document unit, is o
     expect(
       issuesOf({ ...CLAUSES, source: { ...CLAUSES.source, documentBy: ['policy'] } }).map(([code, path]) => [code, path]),
     ).toEqual([['invalid_type', 'source.documentBy']]);
+  });
+});
+
+describe('KnowledgeSourceSchema — `source.affinity`, the order for the caller (ADR-0161, the dated note of 2026-11-29)', () => {
+  const POLICIES: KnowledgeSource = {
+    name: 'policies',
+    label: 'Policies',
+    source: { kind: 'object', object: 'policy', content: ['body'], metadataFields: ['business_unit', 'owner'] },
+  };
+  const withAffinity = (affinity: unknown): unknown => ({ ...POLICIES, source: { ...POLICIES.source, affinity } });
+  const NEAREST = { field: 'business_unit', caller: 'business_unit', mode: 'nearest' };
+  const BOOST = { field: 'owner', caller: 'user', mode: 'boost', places: 3 };
+
+  it('positive control: a nearest and a boost entry parse and are kept as written; absent stays absent', () => {
+    const parsed = KnowledgeSourceSchema.parse(withAffinity([NEAREST, BOOST]));
+    expect(parsed.source.affinity).toEqual([NEAREST, BOOST]);
+    expect('affinity' in KnowledgeSourceSchema.parse(POLICIES).source).toBe(false);
+    // Several boosts add: no second-boost rule.
+    expect(KnowledgeSourceSchema.safeParse(withAffinity([BOOST, { ...BOOST, places: 1 }])).success).toBe(true);
+  });
+
+  it('states the places bound on the key: 20, the most hits one search_knowledge answer carries', () => {
+    expect(KNOWLEDGE_AFFINITY_MAX_PLACES).toBe(20);
+    expect(KnowledgeSourceSchema.safeParse(withAffinity([{ ...BOOST, places: 20 }])).success).toBe(true);
+    const issues = issuesOf(withAffinity([{ ...BOOST, places: 21 }]));
+    expect(issues.map(([code, path]) => [code, path])).toEqual([['too_big', 'source.affinity.0.places']]);
+    expect(issues[0]![2]).toMatch(/^`places` is at most 20/);
+    expect(issues[0]![2]).toContain('write a `nearest` entry instead');
+  });
+
+  it('refuses places that is not a positive whole number', () => {
+    for (const places of [0, -1, 1.5, '3']) {
+      const issues = issuesOf(withAffinity([{ ...BOOST, places }]));
+      expect(issues.map(([, path]) => path), `places: ${String(places)}`).toEqual(['source.affinity.0.places']);
+      expect(issues[0]![2]).toContain('`places` is a whole number from 1 to 20');
+    }
+  });
+
+  it('refuses mode: filter with the sentence that narrowing is the search scope and visibility is sharing', () => {
+    const issues = issuesOf(withAffinity([{ ...NEAREST, mode: 'filter' }]));
+    expect(issues.map(([code, path]) => [code, path])).toEqual([['invalid_value', 'source.affinity.0.mode']]);
+    expect(issues[0]![2]).toContain('there is no `filter` mode');
+    expect(issues[0]![2]).toContain('Narrowing what a search reads is the search scope');
+    expect(issues[0]![2]).toContain('who may read a record is sharing');
+    // Any other mode names the two.
+    expect(issuesOf(withAffinity([{ ...NEAREST, mode: 'decay' }]))[0]![2]).toMatch(/is `boost` or `nearest`, got 'decay'/);
+  });
+
+  it('refuses a caller fact outside the closed list of two', () => {
+    const issues = issuesOf(withAffinity([{ ...BOOST, caller: 'organization' }]));
+    expect(issues.map(([code, path]) => [code, path])).toEqual([['invalid_value', 'source.affinity.0.caller']]);
+    expect(issues[0]![2]).toContain("names 'organization', which is not a fact the platform resolves");
+  });
+
+  it('refuses places missing on a boost and present on a nearest, each naming the fix', () => {
+    const { places: _p, ...bare } = BOOST;
+    const missing = issuesOf(withAffinity([bare]));
+    expect(missing.map(([code, path]) => [code, path])).toEqual([['custom', 'source.affinity.0.places']]);
+    expect(missing[0]![2]).toContain('A `boost` entry of `knowledge_source.source.affinity` takes `places`');
+    const extra = issuesOf(withAffinity([{ ...NEAREST, places: 2 }]));
+    expect(extra.map(([code, path]) => [code, path])).toEqual([['custom', 'source.affinity.0.places']]);
+    expect(extra[0]![2]).toContain('A `nearest` entry of `knowledge_source.source.affinity` takes no `places`');
+  });
+
+  it('refuses nearest with a caller other than business_unit', () => {
+    const issues = issuesOf(withAffinity([{ ...NEAREST, field: 'owner', caller: 'user' }]));
+    expect(issues.map(([code, path]) => [code, path])).toEqual([['custom', 'source.affinity.0.caller']]);
+    expect(issues[0]![2]).toContain("its `caller` is 'business_unit', not 'user'");
+  });
+
+  it('refuses a second nearest, naming both entries', () => {
+    const issues = issuesOf(withAffinity([NEAREST, BOOST, NEAREST]));
+    expect(issues.map(([code, path]) => [code, path])).toEqual([['custom', 'source.affinity.2.mode']]);
+    expect(issues[0]![2]).toContain('declares a second `nearest` entry (entries 0 and 2)');
+  });
+
+  it('refuses a field that metadataFields does not list, naming the field and the fix', () => {
+    const issues = issuesOf(withAffinity([{ ...NEAREST, field: 'department' }]));
+    expect(issues.map(([code, path]) => [code, path])).toEqual([['custom', 'source.affinity.0.field']]);
+    expect(issues[0]![2]).toMatch(/^`knowledge_source\.source\.affinity\[0\]\.field` names 'department', which is not one of `source\.metadataFields`/);
+    expect(issues[0]![2]).toContain("Add 'department' to `metadataFields`");
+  });
+
+  it('refuses an unknown key on an entry, never drops it', () => {
+    const issues = issuesOf(withAffinity([{ ...BOOST, weight: 0.5 }]));
+    expect(issues.map(([code, path]) => [code, path])).toEqual([['unrecognized_keys', 'source.affinity.0']]);
   });
 });
