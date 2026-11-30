@@ -31,8 +31,9 @@ export const entry: SemanticMigration = {
     + 'Refused at error as `hook-body-capability-undeclared` or `action-body-capability-undeclared` (422 '
     + 'INVALID_METADATA at the hook and action doors); an action body\'s write without api.write stays '
     + '`action-body-write-capability-undeclared`. A hook written as a handler, or an action written as a target '
-    + 'function, needs no change: os build infers the grant from every gated call the rule reads, so the body it '
-    + 'lowers carries the token, and that lowered body is judged like an authored one.',
+    + 'function, needs no change: os build infers the grant from each gated call in each spelling the rule reads '
+    + '(?., whitespace or a comment between steps, the optional call), so the body it lowers carries the token, and '
+    + 'that lowered body is judged like an authored one.',
   reason:
     'The sandbox installs each gated member behind its token and refuses a call the body was not granted with 403 '
     + 'INSUFFICIENT_PRIVILEGES at the call site. Every authoring door accepted such a body (only an action body\'s '
@@ -41,8 +42,9 @@ export const entry: SemanticMigration = {
     + 'source with strings and comments blanked, without parsing or running it, and judges exactly the gates the '
     + 'sandbox runner installs. A hook body os build lowered from an inline handler, and an action body it lowered '
     + 'from an inline target function, are judged the same way: their grant is the build\'s inference, which reads '
-    + 'every gated shape the rule reads, so a hook written as a handler and an action written as a target function '
-    + 'build clean. Stored metadata is not rewritten or '
+    + 'each gated call in each spelling the rule reads, pinned spelling by spelling against the rule, so a hook '
+    + 'written as a handler and an action written as a target function build clean. Stored metadata is not '
+    + 'rewritten or '
     + 'refused at boot; the next publish of the hook, action or object is refused with the token named. Such a call '
     + 'never succeeded, so no stored row changes shape. There is no mechanical rewrite: granting a token widens what '
     + 'the body may do, which is the author\'s decision.',

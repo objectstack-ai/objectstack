@@ -86,16 +86,25 @@
  * back), so a hook's `ctx.email.send` call is refused with the remedy that
  * works: remove the call and send the mail from an action, a job or a flow.
  *
- * Lowered bodies are judged like authored ones (#38690). A hook body
- * `os build` / `os verify` lowered from an inline handler, and an action body
- * lowered from an inline `target` function, carry the grant the build inferred
- * from their calls. The extractor infers every gate through every receiver this
- * rule reads (`ctx.MEMBER`, a local bound once to it, a destructure off `ctx`,
- * a handle bound once to `.object(…)`; `api.transaction` and the reads through
- * a handle since #38653, the member aliases since #38690), pinned against
- * {@link SANDBOX_CAPABILITY_GATES} in `@objectstack/cli`. So a lowered body
- * this rule refuses is one the sandbox refuses at the call, and the finding is
- * what the author would otherwise meet at runtime as a 403.
+ * Lowered bodies are judged like authored ones (#38690). The rule does not
+ * tell them apart: a body beside a string `handler` or `target` is judged
+ * whether `os build` / `os verify` lowered it from an inline function or the
+ * author wrote it by hand. A lowered body carries the grant the build inferred
+ * from its calls, and the cli extractor reads each gated call the way this
+ * rule reads it: every gate of {@link SANDBOX_CAPABILITY_GATES}, through each
+ * receiver (`ctx.MEMBER`, a local bound once to it, a destructure off `ctx`, a
+ * handle bound once to `.object(…)`, a hook handler's destructured context,
+ * which the build rebinds to a destructure off `ctx`), with `?.` or whitespace
+ * on either side of a step, the optional call `LEAF?.(…)`, and a comment
+ * between steps; it reads more besides (a renamed context root, a spelling
+ * inside a string). Its parity pin in
+ * `@objectstack/cli` judges each of those spellings through this rule twice,
+ * ungranted (a finding) and lowered (none). So a fresh build of an inline
+ * handler draws no finding here, and a lowered body this rule refuses is one
+ * whose grant was lost after the build, which the sandbox refuses at the call.
+ * The build's reading covers this rule's by that enumeration, not by proof: a
+ * spelling outside it may still diverge, and the finding then names the token
+ * the build missed.
  */
 
 import { collectActionBodies } from './validate-action-body-writes.js';
