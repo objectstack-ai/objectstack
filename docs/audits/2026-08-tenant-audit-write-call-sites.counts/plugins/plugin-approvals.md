@@ -14,24 +14,24 @@ a row or a number here — fix the code, or the census, and regenerate.
 
 | Measure | Value |
 |---|---:|
-| Write call sites | 49 |
-| Object name statically decidable | 47 |
+| Write call sites | 50 |
+| Object name statically decidable | 48 |
 | Object name chosen at run time | 2 |
-| Object name spelled inline | 45 |
+| Object name spelled inline | 46 |
 | Object name spelled through a `const` | 2 |
 | Object name is an `object: string` parameter | 1 |
 | Object name is some other run-time expression | 1 |
-| Against a tenancy-enabled object | 47 |
+| Against a tenancy-enabled object | 48 |
 | Against an object declaring tenancy off | 0 |
-| Threading a tenant context | 49 |
+| Threading a tenant context | 50 |
 | Provably carrying none (options read, no context key) | 0 |
 | …and decidably tenancy-enabled | 0 |
 | Options argument unreadable | 0 |
 | …and decidably tenancy-enabled | 0 |
-| Threading a decidably elevated (`isSystem`) context | 47 |
+| Threading a decidably elevated (`isSystem`) context | 48 |
 | Threading a decidably non-elevated context | 0 |
 | Threading a context of undecidable elevation | 2 |
-| Receiver carried a readable engine type | 49 |
+| Receiver carried a readable engine type | 50 |
 | Receiver erased, placed by the object NAME | 0 |
 | Receiver erased, placed by an `object: string` PARAMETER | 0 |
 | Receiver erased, placed by an `UNTYPED_RECEIVERS` row | 0 |
@@ -54,7 +54,7 @@ a row or a number here — fix the code, or the census, and regenerate.
 | `packages/plugins/plugin-approvals/src/approval-service.ts` | `delete` | `sys_approval_approver` | enabled | elevated | 2 |
 | `packages/plugins/plugin-approvals/src/approval-service.ts` | `insert` | `sys_approval_approver` | enabled | elevated | 2 |
 | `packages/plugins/plugin-approvals/src/approval-service.ts` | `insert` | `sys_approval_request` | enabled | elevated | 1 |
-| `packages/plugins/plugin-approvals/src/approval-service.ts` | `update` | `sys_approval_request` | enabled | elevated | 14 |
+| `packages/plugins/plugin-approvals/src/approval-service.ts` | `update` | `sys_approval_request` | enabled | elevated | 15 |
 | `packages/plugins/plugin-approvals/src/approval-service.ts` | `insert` | `sys_approval_token` | enabled | elevated | 1 |
 | `packages/plugins/plugin-approvals/src/approval-service.ts` | `update` | `sys_approval_token` | enabled | elevated | 1 |
 | `packages/plugins/plugin-approvals/src/backfill-platform-row-organizations.ts` | `update` | `objectPlan.object` | undecidable | context, elevation undecidable | 1 |

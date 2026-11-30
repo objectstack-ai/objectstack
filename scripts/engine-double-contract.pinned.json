@@ -5962,6 +5962,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/services/service-automation/src/step-child-runs.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/services/service-automation/src/stranded-run-object-store.test.ts",
       "verb": "delete",
       "pinned": 1

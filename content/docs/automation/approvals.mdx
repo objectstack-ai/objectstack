@@ -1517,7 +1517,8 @@ not swallowed:
 One more ground is the host's, not the author's. An approval any step of which
 can act on an object that declares `closedStates`, concerned or not, opens only
 on a host that runs the approvals plugin's sweeps, which needs a `job` service.
-The sweeps are what release a record held by a dead run, below.
+The sweeps are what release a record held by a dead run, and what judge an
+approval that no action judged, below.
 
 ### An approval that does not mirror onto the closing field
 
@@ -1590,9 +1591,14 @@ request stays the rule. These are left to the first request:
 Three writers abandon a request: its submitter's recall, of a pending request or
 of a returned one in its revise window; an administrator's override of a pending
 request, the override arm of the same recall; and the sweep that releases a
-record held by a dead run. Each records `recalled` on the request. Where the
-object closes on the mirror field at any value, one of its own or a status, an
-abandoned request never writes a closed value of that field:
+record held by a dead run. Each records `recalled` on the request. The platform
+also abandons an approval whose run ended between two steps, below, at the
+action that found it or in the reconciler: the requests keep the decisions
+already made, a line with no actor on the latest request's timeline says that
+the approval did not go on, why, and what the record was put back to, and the
+submitter is told, and submits again. Where the object closes on the mirror
+field at any value, one of its own or a status, an abandoned request never
+writes a closed value of that field:
 
 1. **A closed value the approval did not write is left alone.** Where the field
    holds a closed value that no request of this approval on this record had as
@@ -1623,6 +1629,148 @@ required field that is not `readonly`, with no default the mirror can use, the
 write of empty is refused: the field keeps the value it holds, and the refusal is
 logged, and reported as above where the object closes on the field at `approved`
 or `rejected`.
+
+### When the outcome lands on the record
+
+Where the object closes on a step's mirror field at `approved` or `rejected`,
+the step's decision is held back: the request records it, and the field keeps
+`pending` until the approval is over for the record. Every other status is
+written as before: `pending` as a request opens, `returned` at a send-back, and
+what an abandoned request leaves.
+
+After each action that moves a run of the approval on (a decision, by a person
+or by the escalation clock, a send-back, a resubmission, a recall, and the
+continuation of a restored run), the platform reads the approval's requests on
+the record and every run of the approval: the run that carries the record and,
+through the steps that started them, every `subflow` child under it, and every
+`map` item run that does not carry another record (an item that is a record has
+an approval of its own). It answers one of:
+
+- **In progress.** A request is pending or returned on the record, or a run is
+  parked at a node between two steps. A run parked there on a child run counts
+  as what its child run is. Nothing is written.
+- **Ended between two steps.** A run stopped on a node a step could still follow
+  (it failed or was cancelled there), a failure the flow routed at the top level
+  of a run ended it, to an end or to a pause no step follows, or a later step
+  could not open, and no request of the approval opened after it. The approval
+  is abandoned, above.
+- **Cannot tell.** A run is being advanced by another process, the store did
+  not answer for a run, or the requests cannot be read. Nothing is written.
+- **Finished**, otherwise: every run reached an end of the flow, a refusing end
+  included, stopped after the last step, or is parked at a pause no step can
+  follow. The latest request's decision is written, in the name of the person
+  who decided it.
+
+The platform keeps what it read on the approval's own requests, at each of these
+actions, one that leaves the next request pending included, and as each request
+opens: the runs it read to their end, and a failure between two steps it found
+in one. A run is not read again once it, and every run its steps started, were
+read to their end. Until then it is read again at the next action or sweep, so
+a run that a stored step lists, and that the platform could not read once, is
+not passed over later. One reading takes at most 200 runs beside those it does
+not read again; a larger tree cannot tell on that reading and is read on at the
+next. That has an end: once the approval's marks have stood for an hour, the
+platform reads on only while a reading adds to the runs it does not read again
+(it keeps at most 200 of them), and the reading that adds none places the
+approval by the step last decided, below. Two costs come with that. An approval
+whose runs the platform cannot finish reading is placed without having been
+read to its end, and that can begin at about 399 runs: for a `map` step of 199
+items that each call a `subflow`, every reading takes the run and its 199 item
+runs, and never the runs below them. And the cause is the shape of the flow, so
+the same approval submitted again can meet the same end: give one approval
+fewer runs to read, because submitting again does not help. Reading on can take
+up to 200 further visits after the hour. The reconciler visits an approval once
+a sweep, every five minutes by default (the plugin's `escalationScanIntervalMs`),
+or once a turn of its walk where more requests are marked than one sweep reads,
+below.
+
+The platform trims every flow's run history in time. A run it read before that
+is not needed again. A run it never read counts as passed where the history of
+a run it did read shows that the flow went on past the step that started it:
+that step succeeded, and the flow reached an end or went on to a later step.
+Such a run does not hold the approval. A step that failed does not count, also
+where the flow routed the failure and went on.
+
+Four more states cannot tell at first: a run with no history left to read,
+which the platform never read and which no run it read went on past (a process
+stopped while it was advancing it); a run whose history does not list every run
+its steps started (a `map` step that started more than 200 item runs, or a step
+history that lost steps, or the lists of the runs its steps started, to its
+size limit when it was stored); an approval with more runs than the platform
+can read in full, above;
+and a decided request whose run is still parked at that request's own step (a
+process stopped before the run was resumed), in the run that carries the record
+or in a `subflow` or `map` run below it. An hour after the approval's marks
+were set, each has stopped at the step last decided, once two checks in a row
+find it in the same state. The hour is counted from the marks, not from when
+the run last moved, and a run the platform is resuming at that moment looks
+like one a stopped process left: a run with no history to read, or a paused run
+with nothing to resume it. An approval can wait longer than an hour between two
+steps by design (a `wait` node, a batch of records approved one by one) only
+where none of its steps is concerned: the flow conditions above refuse both for
+one that is. Such an approval holds nothing back, and it is past the hour
+whenever it resumes. So the check that first finds a run in such a state only
+notes it, and the next check places the run if it finds the same. A check made
+within the hour counts as the first, so this adds one visit of the reconciler,
+and only where the check before did not find the same: one sweep, five minutes
+at the default interval, or one turn of the walk where more requests are marked
+than one sweep reads. Where a later step could
+follow that step, the approval is abandoned, above, and a run still parked
+there is cancelled, with the runs that wait on it, so nothing resumes it; the
+decisions already made stay on their requests, and the submitter submits again.
+The cancel is not tried again once the record is put back: where it fails, the
+run stays parked, the approval stays abandoned, and continuing that run is
+refused. Where the step was the last, its decision is written and, once it is
+on the record, the organization's
+administrators are told that the flow could not be seen through to its end
+after that step (the notice `approval.flow_not_continued`). The run's pause is left: where the run is still
+paused, an operator can continue the flow's remaining nodes or cancel the run;
+where it has ended or no run is left, check that the steps after the decision
+were done. A write that a rule or a hook refuses sends no such notice; the
+notice goes out with the write that lands. An approval placed for a history
+that does not list every run, or for more runs than the platform can read, can
+be one whose flow did go on: the platform could not read it in full, so the
+notice asks for a check and does not state a failure.
+
+A step history that loses whole steps carries no mark of it; this is a limit
+of this release (ruling 7268216330 on #37767). The platform marks one thing: a
+step that lost the list of the runs it started. Whole steps are lost in three
+ways: a run that logged more than 200 steps is stored with 200 of them (its
+top-level steps and its failed steps first, then the most recent of the rest);
+a history over its 64 KB limit is stored as its most recent steps; and one that
+still does not fit is stored with none. The platform reads what the history
+kept, and a run named only by a step that was dropped reads as one the flow
+went past: it is not read. In the last two cases the platform can still tell,
+from the run's count of its steps, that steps are missing, and treats the
+history as one that does not list every run, above. In the first it cannot. A
+`subflow` or `map` step that is not among the 200 (one that succeeded inside a
+`loop`, `parallel` or `try_catch`, or an early step of a very long run) no
+longer lists the runs it started: a failure the flow routed inside one of them
+is not seen, and the approval can be written as finished, with no notice. A
+process that still holds the run in memory reads all of its steps. For a flow
+whose run can log more than 200 steps and that starts child flows inside such a
+region, read the outcome of those child runs in the flow's run history as well.
+
+Every decision on an approval any step of which can act on an object that
+declares `closedStates` leaves a mark on its request (`unjudged_since`), also
+where nothing is held back. The mark is cleared once the approval is judged, or
+when its next request opens. The plugin's sweeps run a reconciler that judges
+every approval whose mark still stands, as the action would have: after a run
+that was cancelled, a parent run cancelled while its child's request was pending,
+or a process that stopped, as above. Each sweep reads the oldest marks and the
+next page of a walk over every marked request, so that approvals that stay in
+progress do not keep the newer ones from being judged. Once the mark has stood
+for an hour, it also reads as stopped where it stood a run that reports paused
+while its pause is gone, and a run parked at a `subflow` or a `map` whose child
+run has ended or has no history left, each once two sweeps in a row find it
+so. That holds for a `map` over records too:
+the platform does not read such an item run's steps, which belong to the item's
+own approval, only whether the run has ended.
+Where nothing was held back it clears the mark and writes nothing; where it
+concluded that a run had stopped, a line in the server log says so. A write that
+a rule or a hook refuses is reported as above, once, and tried again on each
+sweep while the mark stands. Where the record was deleted, the reconciler clears
+the mark and writes nothing.
 
 ## Why
 
