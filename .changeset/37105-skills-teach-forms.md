@@ -15,7 +15,7 @@ ADR-0159 makes a form a metadata type of its own. The published skill now teache
 - A form left open on a public address another form holds is refused, naming both forms (`form-public-address-taken` from `os validate`, `409 FORM_ADDRESS_TAKEN` from a save). A form holds its address while its `publicLink` names it, switched on or off.
 - Translations sit under `forms.NAME` (`.label`, `.title`, `.description`, `.submitBehavior.*`, `.sections.SECTION.*`); a section with no key there reads `objects.OBJECT._sections.SECTION`.
 
-No example authors a form inside a view any more: the `defineView` container example lists `list` and `listViews` only, and one sentence says never to author a form inside a view (a container's `form:` or `formViews`, a `viewKind: 'form'` item): one an action opens or that declares a `publicLink` moves to `forms:`, and any other is deleted, since New and Edit never loaded it.
+No example authors a form inside a view any more: the `defineView` container example lists `list` and `listViews` only, and one sentence says never to author a form inside a view (a container's `form:` or `formViews`, a `viewKind: 'form'` item): one an action opens, or that declares a `publicLink` or `overrides`, moves to `forms:`, and only the rest is deleted, since New and Edit never loaded it.
 
 `skills/objectstack-ui/SKILL.md`: Trap 1, the routing table's form row (`*.form.ts`) and the Action Types `form` row name the `form` item. `rules/navigation.md` says `form` item and links the renamed heading.
 

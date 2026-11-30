@@ -331,23 +331,22 @@ group, **no resize handles**. Leaf tasks resize unless `locked: true`.
 ## Forms
 
 **An object's New and Edit forms are not `form` items.** The dialogs, the
-full-page form (`editMode: 'page'`) and a create or edit an action opens are
-built from its fields, sectioned by `fieldGroups` in array order,
+full-page form (`editMode: 'page'`) and an action's create or edit are
+built from the object's fields, sectioned by `fieldGroups` in array order,
 following each field's rules (`visibleWhen`, `readonlyWhen`,
 `requiredWhen`: objectstack-data → Conditional Field Rules). Authored there:
 
-- `collapse: 'collapsed'` on a `fieldGroups` entry folds its section.
+- `collapse: 'collapsed'` on a `fieldGroups` entry folds a rarely filled section.
 - `showOnCreate: false` leaves a field off every create surface; edit,
   the record page and lists keep it. Beside `required: true` it is refused,
   whatever its `defaultValue`: keep it on create, or make it `requiredWhen`.
 - Dialog size and columns are derived, never authored:
   [Record Presentation](./navigation.md#record-presentation--surface-width--columns-are-auto-derived).
 
-**A form is a `form` item in the stack's `forms:`** (`defineForm`, a
+**A form is a `form` item in the stack's `forms:`** (`defineForm`,
 `*.form.ts`); `views:` holds lists only. Something opens it: a
-public form (it declares `sharing.publicLink`), or one an action of
-`type: 'form'` opens, its `target` the form's name. With
-neither, `os validate` warns `form-consumer-less`.
+`sharing.publicLink` (a public form), or an action of `type: 'form'` whose
+`target` is its name. With neither, `os validate` warns `form-consumer-less`.
 
 <!-- os:check -->
 ```typescript
@@ -357,7 +356,7 @@ export const WebToLead = defineForm({
   name: 'crm_lead.web_to_lead',  // OBJECT.KEY: the prefix equals `object`
   object: 'crm_lead',
   sections: [{ group: 'contact_info', columns: 2 }],
-  // public: GET /api/v1/forms/contact-us, POST …/contact-us/submit
+  // public: GET /api/v1/forms/contact-us, POST …/submit
   sharing: { enabled: true, allowAnonymous: true, publicLink: 'contact-us' },
 });
 ```
@@ -375,8 +374,8 @@ export const WebToLead = defineForm({
   `.submitBehavior.*`, `.sections.SECTION.*`; a section with no key there
   reads `objects.OBJECT._sections.SECTION`.
 - ⛔ Never author a form inside a view (a container's `form:` or `formViews`,
-  a `viewKind: 'form'` item). Move one an action opens or with a `publicLink`
-  to `forms:`; delete any other: New and Edit never loaded it.
+  a `viewKind: 'form'` item). Move one an action opens, or with a `publicLink`
+  or `overrides`, to `forms:`; delete only the rest: New and Edit never loaded it.
 
 ## Master-Detail Forms (parent + child line items)
 

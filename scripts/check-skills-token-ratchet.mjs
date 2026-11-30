@@ -2125,9 +2125,9 @@ export const CEILINGS = new Map([
   // this file: `## Field Conditional Rules in Forms` folds into one clause of the Forms
   // paragraph, the third copy of the container scaffold (the `userActions: { search: false }`
   // example) becomes its one key inline, and Master-Detail item 1 drops the sentence
-  // SKILL.md Trap 2 states word for word. 18039 -> 18036 bytes -> 4509 tokens; net shrink,
+  // SKILL.md Trap 2 states word for word. 18039 -> 18035 bytes -> 4509 tokens; net shrink,
   // so the row follows the measurement down.
-  //   ceil($(wc -c < skills/objectstack-ui/rules/list-views.md) / 4) == ceil(18036 / 4)
+  //   ceil($(wc -c < skills/objectstack-ui/rules/list-views.md) / 4) == ceil(18035 / 4)
   ['skills/objectstack-ui/rules/list-views.md', 4509], // -1 to the measurement (was 4510)
   // 2273 -> 2196 (#27059): LOWERED. The Surface bullet points at `rules/record-page.md`,
   // says create / edit is a modal or the `editMode: 'page'` route, and the Overlay-width
