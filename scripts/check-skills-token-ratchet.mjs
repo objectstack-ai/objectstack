@@ -578,7 +578,22 @@ export const CEILINGS = new Map([
   // longer has. Lowered to the measurement, per the shrink-only discipline.
   // 6319 -> 6314: A2′ — the release-stamp line left the count (see
   // STAMP_LINE_REPIN); the file's count fell by the same 5, headroom unchanged.
-  ['skills/objectstack-api/SKILL.md', 5333], // -981 to the measurement (was 6314)
+  // 6314 -> 5333: lowered to the measurement (-981).
+  // 5333 -> 2240 (#34770): the entry becomes a router. It keeps four first checks, the
+  // generated routes with the two request contracts a client gets wrong (the closed query set
+  // of the metadata list, an import mapping's `applyOn`), the `apiMethods` primitives and what
+  // derives from them, one type-checked declared endpoint, six traps (each passes the build
+  // and then answers wrong at run time, or is refused only at publish with the form to write)
+  // and a routing table. This skill has no hand-authored reference file, so nothing MOVED: the
+  // rest is CUT behind a pointer, to the contract (`api/*.zod.ts`, whose strict endpoint shape
+  // refuses a wrong key with the key to write), to the publish gates (`os validate` runs them
+  // and each rejection carries its fix) or to the published API pages. No row rises and no
+  // row is added. The file is 21359 bytes (21332 priced) -> 8986 (8959 priced) -> 2240
+  // tokens, pinned AT the measurement; the sum of all ceilings falls by the same 3093.
+  // Authority: the ruling of record that orders the entry file down to router size, decision
+  // record #34691 S3 = A.
+  //   ceil(($(wc -c < skills/objectstack-api/SKILL.md) - 27) / 4) == ceil(8959 / 4)
+  ['skills/objectstack-api/SKILL.md', 2240],
   // 12511 -> 12643 (#11348): the flow value-expression section documented the
   // expression surface but not the function vocabulary (round/floor/ceil/abs/
   // min/max); an unknown function fails at RUNTIME, not at flow-save, so the
