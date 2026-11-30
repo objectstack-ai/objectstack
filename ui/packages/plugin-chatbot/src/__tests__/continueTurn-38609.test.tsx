@@ -21,6 +21,9 @@
  *   and streams the rest of the answer into the same message; the new turn end
  *   then hides it. That holds when the stream's `start` carries the request's
  *   `messageId` or none; a `start` naming another id is a second answer.
+ * - The runtime's no-message send addresses the newest answer holding an
+ *   answered approval, not the last answer; while an earlier answer holds one,
+ *   the hook offers no resume and no Continue is drawn.
  * - A restored answer keeps its turn end through API mode's store rebuild, so
  *   Continue survives a refresh.
  */
@@ -39,7 +42,7 @@ import {
   storedAnswerParts,
   uiMessageToChatMessage,
 } from '../mapMessages';
-import { resumeTurnRequest } from '../resumeTurn';
+import { noMessageSendTarget, resumeAddressesLastAnswer, resumeTurnRequest } from '../resumeTurn';
 import { useObjectChat, withTurnId } from '../useObjectChat';
 
 afterEach(() => {
@@ -146,6 +149,35 @@ describe('the resume request (objectstack#38609)', () => {
   });
 });
 
+describe('which answer a resume addresses (objectstack#38609)', () => {
+  const answered = (id: string) => ({
+    id,
+    role: 'assistant' as const,
+    parts: [
+      { type: 'text' as const, text: 'Updated the record.' },
+      { type: 'tool-update_record', toolCallId: `call_${id}`, state: 'approval-responded', input: {}, approval: { id: `ap_${id}`, approved: true } },
+    ],
+  });
+  const plain = (id: string, role: 'user' | 'assistant') => ({ id, role, parts: [{ type: 'text' as const, text: id }] });
+
+  it('the last answer, when no answer holds an answered approval', () => {
+    const messages = [plain('u0', 'user'), plain('a0', 'assistant'), plain('u1', 'user'), plain('a1', 'assistant')];
+    expect(noMessageSendTarget(messages as never)).toBe('a1');
+    expect(resumeAddressesLastAnswer(messages as never)).toBe(true);
+  });
+
+  it('an earlier answer holding an answered approval, which the runtime addresses instead', () => {
+    const messages = [plain('u0', 'user'), answered('a0'), plain('u1', 'user'), plain('a1', 'assistant')];
+    expect(noMessageSendTarget(messages as never)).toBe('a0');
+    expect(resumeAddressesLastAnswer(messages as never)).toBe(false);
+  });
+
+  it('the last answer, when it is the one holding the answered approval', () => {
+    const messages = [plain('u0', 'user'), plain('a0', 'assistant'), plain('u1', 'user'), answered('a1')];
+    expect(resumeAddressesLastAnswer(messages as never)).toBe(true);
+  });
+});
+
 /**
  * A UI message stream: the rest of the answer, then a turn end with none to
  * offer. `startMessageId` is what the stream's `start` chunk names, if anything.
@@ -167,12 +199,14 @@ function resumedStream(startMessageId?: string): Response {
 }
 
 /** The console's wiring in small: the hook's messages and resume, drawn by the chat. */
-function Host() {
+function Host({ before = [] }: { before?: unknown[] }) {
   const chat = useObjectChat({
     api: API,
     conversationId: 'c1',
-    // A restored thread: the answer's turn end as hydration hands it in.
+    // A restored thread: the answer's turn end as hydration hands it in,
+    // after whatever earlier exchange `before` restores.
     initialMessages: [
+      ...(before as never[]),
       { id: 'u1', role: 'user', content: QUESTION.content },
       { id: 'a1', role: 'assistant', content: TEXT, turnEnd: END } as never,
     ],
@@ -241,5 +275,49 @@ describe('Continue through the chat runtime (objectstack#38609)', () => {
   it('CONTROL: a `start` that names another id draws the rest as a second answer (what the contract rules out)', async () => {
     await resumeWithStart('a-other');
     expect(screen.getAllByText(/Partial answer: three of the five policies/)).toHaveLength(2);
+  });
+
+  /** An earlier exchange whose answer holds an approval, restored as hydration hands it in. */
+  const earlierExchange = (state: 'approval-responded' | 'output-available') => [
+    { id: 'u0', role: 'user', content: 'Mark the Acme renewal as won.' },
+    {
+      id: 'a0',
+      role: 'assistant',
+      content: 'Marked it as won.',
+      toolInvocations: [
+        {
+          toolCallId: 'call_0',
+          toolName: 'update_record',
+          args: { id: 'opp_1' },
+          state,
+          ...(state === 'approval-responded'
+            ? { approval: { id: 'ap_0', approved: true } }
+            : { result: { ok: true } }),
+        },
+      ],
+    },
+  ];
+
+  it('offers no Continue while an earlier answer still holds an answered approval, which a resume would write into', () => {
+    const fetchMock = vi.fn(async () => resumedStream('a1'));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<Host before={earlierExchange('approval-responded')} />);
+    expect(screen.getByText(/Partial answer: three of the five policies/)).toBeInTheDocument();
+    expect(screen.queryByTestId('continue-turn')).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL: the same thread whose earlier approval has run offers Continue, and the resume addresses the last answer', async () => {
+    const fetchMock = vi.fn(async () => resumedStream('a1'));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<Host before={earlierExchange('output-available')} />);
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('continue-turn-button'));
+    });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    const sent = JSON.parse(((fetchMock.mock.calls[0] as unknown[])[1] as { body: string }).body) as { messageId?: unknown };
+    expect(sent.messageId).toBe('a1');
+    await waitFor(() => expect(screen.getAllByText(/The other two exclude contractors\./)).toHaveLength(1));
+    expect(screen.getAllByText(/Marked it as won\./)).toHaveLength(1);
   });
 });

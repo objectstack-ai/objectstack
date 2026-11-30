@@ -616,6 +616,8 @@ export function AskChat({ api, conversationId }: { api: string; conversationId: 
 - Continue is drawn only under the conversation's last answer, when the turn
   end says `resumable: true` with `resumesLeft` above zero, nothing is
   streaming and the view is not read-only. It shows how many resumes are left.
+  It is not offered while an earlier answer still holds an answered tool
+  approval: the chat runtime would write the resume into that answer instead.
   Whether a turn may be resumed is the server's call; the chat never reads it
   from `reason`.
 - Pressing it calls `onResumeTurn` with the turn end's `turnId`.
