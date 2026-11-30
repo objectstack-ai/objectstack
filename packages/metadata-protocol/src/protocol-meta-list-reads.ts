@@ -20,7 +20,6 @@
 
 import { ITEM_KEY_DISCRIMINATORS, isTenantAuthored, packageDependencyClosure, pairsOf } from '@objectstack/metadata-core';
 import { PLURAL_TO_SINGULAR, SINGULAR_TO_PLURAL } from '@objectstack/spec/shared';
-import type { MetadataPackageBinding } from '@objectstack/spec/contracts';
 import { isAggregatedViewContainer } from '@objectstack/spec/ui';
 import {
     type ItemAddress,
@@ -51,6 +50,7 @@ import { storedEntryRow } from './protocol-stored-overlay-types.js';
 import { viewIdentityPatch } from './protocol-view-normalization.js';
 import { isServedOverrideRowOf, type ServedOverrideRow } from './served-override.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
+import { listedPackageBoundItems } from './listed-package-bindings.js';
 import { listedChangedAt, storedEntryChangedAt, storedRowChangedAt, takeListedRowChangedAt, withListedRowChangedAt } from './listed-row-changed-at.js';
 import { packagelessRowWithheld, withServedObjectDecorations } from './protocol-meta-item-face.js';
 import {
@@ -754,13 +754,9 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
             // ⛔ never under the `_packageId` its body carries: that stamp put
             // the copy in another package's slot (the row listed twice, and
             // under the stamp's package in a list scoped to it) and a legacy
-            // row with no column under the stamp's package. A service without
-            // `listPackageBindings` cannot tell the two apart; its bodies are
-            // read as before. An item no row holds keeps its registration's body.
-            let runtimeItems = typeof metadataService.listPackageBindings === 'function'
-                ? (await metadataService.listPackageBindings(request.type)).items.map(({ data, packageId: column, source }: MetadataPackageBinding) =>
-                    (source === 'row' ? withRowBinding(data, column) : data))
-                : await metadataService.list(request.type);
+            // row with no column under the stamp's package. Read on the
+            // service's `list` footing ({@link listedPackageBoundItems}).
+            let runtimeItems = await listedPackageBoundItems(metadataService, request.type);
             // [#23645] The service's copy of a stored object row is not the
             // base this merge lays the stored rows over: the rows above
             // already serve every live one, and a copy of a deleted one
