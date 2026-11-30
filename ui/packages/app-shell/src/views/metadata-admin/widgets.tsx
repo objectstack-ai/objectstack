@@ -68,6 +68,7 @@ import { expressionSource, writeExpressionSource } from './inspectors/expression
 import { humanizeKey } from './inspectors/json-schema-to-fields.js';
 import { datasetSelectOptions } from './inspectors/dataset-picker-options.js';
 import type { DatasetCatalogEntry } from './previews/useDatasetCatalog.js';
+import { RETRIEVAL_MODES, type KnowledgeStoreRetrieval } from './knowledgeRetrieval.js';
 import { useMonacoFallback } from './useMonacoFallback.js';
 import { DraftChip } from '../studio-design/StudioDraftMark.js';
 import { ContextPackRelatedEntries, isContextPackEntrySchema } from './ContextPackRelatedEntries.js';
@@ -341,6 +342,14 @@ export interface WidgetContext {
    * every render.
    */
   loadCapabilityAudience?: () => Promise<CapabilityAudience>;
+  /**
+   * objectstack#38692 phase 1a — the store the knowledge source on screen binds
+   * to and the retrieval modes it reports, for the `knowledge-retrieval-mode`
+   * picker (`knowledgeRetrieval.ts`). `ResourceEditPage` loads it only for a
+   * form that declares the hint. Absent reads as {@link NOT_ASKED}: the picker
+   * offers the three modes.
+   */
+  knowledgeRetrieval?: LoadState<KnowledgeStoreRetrieval>;
 }
 
 /* Stable empties for the arms that have no catalog to offer yet — `idle` and
@@ -840,6 +849,87 @@ function RefDatasetWidget({ id, ariaLabelledBy, required, value, onChange, readO
         ))}
       </SelectContent>
     </Select>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* knowledge-retrieval-mode — a knowledge source's `source.retrieval.mode`     */
+/* -------------------------------------------------------------------------- */
+
+/** The Select's value for "no mode": Radix refuses an empty-string item. */
+const STORE_DEFAULT = '__store_default__';
+
+/**
+ * The retrieval-mode picker of a knowledge source (objectstack#38692 phase
+ * 1a). It offers the modes the source's store runs, read from
+ * `context.knowledgeRetrieval`, and a blank choice that names the store's
+ * default ("Store default (hybrid)"); the value written is the mode, or
+ * `undefined` for the default.
+ *
+ *  - LOADED, the store reports modes — those, in the spec's order;
+ *  - LOADED, the store reports none (memory) — the default alone, and the
+ *    sentence that the store declares no modes; a mode already written is kept
+ *    as its own option, flagged, so the author sees what the save will refuse;
+ *  - LOADED, the store is not mounted, or the read was refused or failed, or
+ *    no host feeds it — the three modes, and the save judges the choice;
+ *  - LOADING — the stored mode in a disabled control.
+ */
+function KnowledgeRetrievalModeWidget({ id, ariaLabelledBy, required, value, onChange, readOnly, context }: WidgetProps) {
+  const locale = useMetadataLocale();
+  const state = context?.knowledgeRetrieval ?? NOT_ASKED;
+  const current = typeof value === 'string' && value ? value : '';
+  if (isLoading(state)) {
+    return (
+      <Input
+        {...controlNaming({ id, ariaLabelledBy, required })}
+        value={current}
+        disabled
+        placeholder={t('engine.form.loadingOptions', locale)}
+      />
+    );
+  }
+  const store = state.status === 'loaded' && state.data.mounted ? state.data : undefined;
+  const undeclared = store !== undefined && store.modes === undefined;
+  const offered: readonly string[] = undeclared ? [] : (store?.modes ?? RETRIEVAL_MODES);
+  const modeLabel = (mode: string) => t(`engine.form.retrievalMode.${mode}`, locale);
+  const defaultLabel =
+    store?.default !== undefined
+      ? tFormat('engine.form.retrievalMode.defaultIs', locale, { mode: modeLabel(store.default) })
+      : t('engine.form.retrievalMode.default', locale);
+  const kept = current !== '' && !offered.includes(current);
+  return (
+    <div className="space-y-1.5">
+      <Select
+        value={current || STORE_DEFAULT}
+        onValueChange={(next) => onChange(next === STORE_DEFAULT ? undefined : next)}
+        disabled={readOnly}
+      >
+        <SelectTrigger {...controlNaming({ id, ariaLabelledBy, required })} data-testid="knowledge-retrieval-mode">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={STORE_DEFAULT}>{defaultLabel}</SelectItem>
+          {kept && (
+            <SelectItem value={current}>
+              {tFormat('engine.form.flaggedValue', locale, {
+                value: modeLabel(current),
+                flag: t('engine.form.retrievalMode.notRun', locale),
+              })}
+            </SelectItem>
+          )}
+          {offered.map((mode) => (
+            <SelectItem key={mode} value={mode}>
+              {modeLabel(mode)}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {undeclared && (
+        <p data-testid="knowledge-retrieval-mode-undeclared" className="text-xs text-muted-foreground">
+          {tFormat('engine.form.retrievalMode.undeclared', locale, { store: store?.adapter ?? '' })}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -3820,6 +3910,7 @@ export const WIDGETS = {
   'secret': SecretWidget,
   'dynamic-config': DynamicConfigWidget,
   'field-history': FieldHistoryWidget,
+  'knowledge-retrieval-mode': KnowledgeRetrievalModeWidget,
 } satisfies Record<string, WidgetRenderer>;
 
 /** Every key of {@link WIDGETS}, as a literal union. */
@@ -3935,6 +4026,7 @@ export const WIDGET_LABELLING: Record<RegisteredWidgetKey, WidgetLabelling> = {
   'secret': 'control',
   'dynamic-config': 'group',
   'field-history': 'control',
+  'knowledge-retrieval-mode': 'control',
 };
 
 /**

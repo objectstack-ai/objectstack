@@ -25,8 +25,10 @@ import { defineMetadataForm } from '../ui/view.zod';
  * - `source.affinity` is the JSON editor too: a list of `{ field, caller,
  *   mode, places? }` entries whose cross-key rules (a `field` listed in
  *   `metadataFields`, `places` on a `boost` alone) no list widget states.
- * - `source.retrieval.mode` is a select of the three modes, blank for the
- *   store's default; which modes the store runs is judged at save.
+ * - `source.retrieval.mode` is the `knowledge-retrieval-mode` picker: Studio
+ *   offers the modes the source's store runs and names its default, or says
+ *   the store declares none; the three `options` are what a host without that
+ *   picker offers. Which modes the store runs is judged at save either way.
  *
  * ADR-0161 K5 and K10 rule 5: embedding is egress, so `content` offers named
  * fields only, and its help says beside it what a build sends and to whom.
@@ -88,6 +90,7 @@ export const knowledgeSourceForm = defineMetadataForm({
                 {
                   field: 'mode',
                   label: 'Retrieval mode',
+                  widget: 'knowledge-retrieval-mode',
                   options: [
                     { label: 'Vector only (by meaning)', value: 'vector' },
                     { label: 'Keyword only (by words)', value: 'keyword' },

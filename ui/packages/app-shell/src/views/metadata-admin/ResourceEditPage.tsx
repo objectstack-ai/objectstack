@@ -111,6 +111,7 @@ import {
   conditionSubjectsForMetadataType,
 } from './conditionScope.js';
 import { mapLoaded, usePickerLoad } from './loadState.js';
+import { fetchStoreRetrieval, type KnowledgeStoreRetrieval } from './knowledgeRetrieval.js';
 import { useCapabilityAudienceLoader } from './useCapabilityAudienceLoader.js';
 import {
   useMetadataClient,
@@ -1409,6 +1410,26 @@ function MetadataResourceEditPageImpl({
     ),
   );
 
+  // objectstack#38692 phase 1a — the store a knowledge source binds to (the
+  // one its `adapter` names, else the deployment's) and the retrieval modes it
+  // runs, for the `knowledge-retrieval-mode` picker. Loaded only when the form
+  // on screen declares that widget, and again when the source names another
+  // store.
+  const declaresRetrievalMode = formDeclaresWidget(
+    createMode && config.createSchema ? undefined : entry?.form,
+    'knowledge-retrieval-mode',
+  );
+  const draftAdapter =
+    typeof (draft as { adapter?: unknown } | null)?.adapter === 'string' && (draft as { adapter: string }).adapter.trim()
+      ? (draft as { adapter: string }).adapter.trim()
+      : undefined;
+  const knowledgeRetrievalState = usePickerLoad<KnowledgeStoreRetrieval>(
+    React.useMemo(
+      () => (declaresRetrievalMode ? () => fetchStoreRetrieval(draftAdapter) : null),
+      [declaresRetrievalMode, draftAdapter],
+    ),
+  );
+
   // objectstack#34908 — the audience catalog for the `ref-multi:capability`
   // picker (a list view's or a dashboard's `requiredPermissions`): the
   // capabilities the environment knows, the permission sets granting each and
@@ -1476,8 +1497,18 @@ function MetadataResourceEditPageImpl({
       componentIds,
       permissionSets: permissionSetsState,
       loadCapabilityAudience,
+      knowledgeRetrieval: knowledgeRetrievalState,
     }),
-    [type, objectsState, objectCatalogState, objectViewsState, componentIds, permissionSetsState, loadCapabilityAudience],
+    [
+      type,
+      objectsState,
+      objectCatalogState,
+      objectViewsState,
+      componentIds,
+      permissionSetsState,
+      loadCapabilityAudience,
+      knowledgeRetrievalState,
+    ],
   );
 
   // Load layered view + initial draft.
