@@ -638,8 +638,18 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
     if (topK === 0) return [];
 
     // The legs the search's mode runs (ADR-0161, the dated note of 2026-11-30
-    // under K8); the service hands only a mode this adapter lists.
+    // under K8); the service hands only a mode this adapter lists, and any
+    // other is refused, never run on a scale it was not built for.
     const mode = opts.retrieval?.mode ?? RETRIEVAL.default;
+    if (!(RETRIEVAL.modes as readonly string[]).includes(mode)) {
+      throw Object.assign(
+        new Error(
+          `knowledge-pgvector does not run the retrieval mode '${String(mode)}': it runs ` +
+            `${RETRIEVAL.modes.map((m) => `'${m}'`).join(', ')}.`,
+        ),
+        { code: 'VALIDATION_ERROR', status: 400 },
+      );
+    }
     // The query is embedded before a connection is taken — never under
     // `keyword`, which makes no query vector.
     let vector: number[] = [];

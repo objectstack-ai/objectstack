@@ -36,6 +36,10 @@ function recordingPool(): { pool: PgPoolLike; rankings: string[]; statements: st
 }
 
 async function searched(mode: 'vector' | 'keyword' | 'hybrid' | undefined, query = 'granite quarry') {
+  return searchedRaw(mode, query);
+}
+
+async function searchedRaw(mode: string | undefined, query = 'granite quarry') {
   const store = recordingPool();
   const embedder = new FakeEmbedder();
   const adapter = new PgvectorKnowledgeAdapter({ pool: store.pool, embedder });
@@ -43,7 +47,7 @@ async function searched(mode: 'vector' | 'keyword' | 'hybrid' | undefined, query
     source,
     topK: 5,
     index: { fingerprint: 'fp' },
-    ...(mode === undefined ? {} : { retrieval: { mode } }),
+    ...(mode === undefined ? {} : { retrieval: { mode: mode as 'hybrid' } }),
   });
   return { hits, embedder, rankings: store.rankings, statements: store.statements };
 }
@@ -94,6 +98,12 @@ describe('knowledge-pgvector retrieval modes', () => {
     // Equal keyword scores fall to the chunk id: the candidates carry no distance.
     expect(rankings[0]).toContain('0 AS distance');
     expect(embedder.calls).toBe(0);
+  });
+
+  it('a mode it does not list is refused before anything is embedded or ranked', async () => {
+    const refused = await searchedRaw('rerank').catch((e: unknown) => e);
+    expect(refused).toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
+    expect(String((refused as Error).message)).toContain("does not run the retrieval mode 'rerank'");
   });
 
   it('keyword with no term to match answers nothing and reads no passage', async () => {
