@@ -181,7 +181,7 @@ export const Account = ObjectSchema.create({
       label: 'Support Config Shape',
       description: 'Support config must declare a known tier and a positive seat count.',
       field: 'support_config',
-      message: 'Support Config must be { tier: standard|premium|enterprise, seats?: >=1 }.',
+      message: 'Support Config must name a tier (standard, premium or enterprise) and, if it sets seats, at least 1 seat.',
       schema: {
         type: 'object',
         properties: {
