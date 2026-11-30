@@ -1,5 +1,5 @@
 ---
-'@objectstack/cli': minor
+'@objectstack/cli': patch
 ---
 
 feat(cli): a lowered hook or action handler is granted `api.transaction` when it calls `ctx.api.transaction(…)`, and `api.read` when it reads through a bound object handle
