@@ -109,8 +109,65 @@ export function cellFaceHeadings(
   return { h1: CellHeading, h2: CellHeading, h3: CellHeading, h4: CellHeading, h5: CellHeading, h6: CellHeading };
 }
 
+/**
+ * The box a document-face table is drawn in, by both pipelines
+ * (objectstack#38702 for markdown, objectstack#38717 for html / richtext).
+ *
+ * A table sitting straight in the prose box has nowhere to go when it is
+ * wider than the text column: the typography scale gives it `width: 100%`, so
+ * the table layout first squeezes every column down to its min-content width
+ * (a CJK cell can break between any two characters, so 「考核内容」 is drawn
+ * one character per line), and a table whose min-content is still wider than
+ * the column overflows the prose box and scrolls the whole record page
+ * sideways, its header and tab bar with it.
+ *
+ * - `max-w-full overflow-x-auto` makes the box its own horizontal scroller,
+ *   bounded by the text column, so a wide table scrolls inside it and never
+ *   past it.
+ * - `min-w-[6em]` on every `th` / `td` is the floor a column is squeezed to:
+ *   four CJK characters after the cell padding, so a short phrase stays on one
+ *   line and a table with many columns becomes wider than the column, which is
+ *   what lets the box scroll instead of the cells breaking. A longer cell
+ *   still wraps at its own words; ordinary paragraphs keep `break-words`.
+ *
+ * The cell face draws no such box: a grid cell is one line of its own text.
+ * `@object-ui/plugin-markdown` (`MarkdownImpl.tsx`) draws the same box; the
+ * two packages do not depend on each other, so change the two together.
+ */
+export const DOCUMENT_TABLE_SCROLL_CLASS = 'max-w-full overflow-x-auto [&_td]:min-w-[6em] [&_th]:min-w-[6em]';
+
+type DocumentTableComponent = (
+  props: React.ComponentPropsWithoutRef<'table'> & { node?: unknown },
+) => React.ReactElement;
+
+/**
+ * The element map the document face draws tables with: every `table` inside
+ * its own {@link DOCUMENT_TABLE_SCROLL_CLASS} box, the box carrying `marker`
+ * so the pipeline's own pins can find it. The markdown pipeline hands it to
+ * react-markdown; the HTML pipeline hands it to {@link renderSanitizedHtml},
+ * which applies it after the sanitiser has run, so the box changes how a kept
+ * table is drawn and never what is kept.
+ *
+ * Call it once per pipeline at module scope, for the reason
+ * {@link cellFaceHeadings} gives.
+ */
+export function documentFaceTables(
+  marker: 'data-markdown-table-scroll' | 'data-html-table-scroll',
+): { table: DocumentTableComponent } {
+  // react-markdown passes the hast `node`; it is not a DOM attribute.
+  const DocumentTable: DocumentTableComponent = ({ node: _node, ...rest }) => (
+    <div className={DOCUMENT_TABLE_SCROLL_CLASS} {...{ [marker]: '' }}>
+      <table {...rest} />
+    </div>
+  );
+  return { table: DocumentTable };
+}
+
 /** The HTML pipeline's cell-face headings. */
 const HTML_CELL_HEADINGS = cellFaceHeadings('data-html-heading');
+
+/** The HTML pipeline's document-face tables, each in its own scroll box. */
+const HTML_DOCUMENT_TABLES = documentFaceTables('data-html-table-scroll');
 
 /**
  * The text a rich-content cell formats, or `undefined` when the record holds
@@ -209,7 +266,9 @@ export function MarkdownCellRenderer({ value, inGridColumn }: CellRendererProps)
  * is drawn with; what the sanitiser keeps and drops is the same in both
  * faces. Every other caller — the record page, a readonly form field — keeps
  * the `document` face and its heading elements, at the face's sizes
- * (objectstack#37801).
+ * (objectstack#37801), and draws each stored table in its own horizontal
+ * scroll box ({@link documentFaceTables}, objectstack#38717), the box the
+ * markdown document face draws too.
  *
  * The parse is memoised on the text and the face for cost only (a grid
  * renders many cells); nothing depends on the identity of the memoised value.
@@ -221,7 +280,7 @@ export function HtmlCellRenderer({ value, inGridColumn }: CellRendererProps): Re
     () =>
       text === undefined
         ? undefined
-        : renderSanitizedHtml(text, face === 'cell' ? HTML_CELL_HEADINGS : undefined),
+        : renderSanitizedHtml(text, face === 'cell' ? HTML_CELL_HEADINGS : HTML_DOCUMENT_TABLES),
     [text, face],
   );
   if (text === undefined) return <EmptyValue />;
