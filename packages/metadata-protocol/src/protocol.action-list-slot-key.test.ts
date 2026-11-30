@@ -9,7 +9,8 @@
  * Each cell names its FROM (the list slotted every action by name) and its TO.
  * A package-less row on a package's object is that package's customization
  * and shares its slot; a package-less row on no package's object is the
- * environment's own item and is listed beside the packages'. Package-less
+ * environment's own item and is listed beside the packages', as is a platform
+ * action (no package) at a key no package's action binds. Package-less
  * contributions with no package holding the name keep one slot, which the
  * action route reads as the platform item's key
  * (runtime `action-package-addressing.test.ts`).
@@ -63,7 +64,27 @@ describe('[#33904] the list slots an action at its key where a package binds the
         expect(listed(out)).toEqual([['p', 'account', 'P'], ['env', null, null]]);
     });
 
+    it('a platform action (no package) on `lead`, a code package\'s OBJECT-LESS action: both listed (BASE, on `main` and the first list fix: P\'s item only)', () => {
+        const out = mergePackageAwareOverlay('action', [action('platform', 'lead'), action('p', undefined, 'P')], []);
+        expect(listed(out)).toEqual([['platform', 'lead', null], ['p', null, 'P']]);
+    });
+
+    it('a platform action on `lead`, a code package on `account`: both listed (BASE: P\'s item only)', () => {
+        const out = mergePackageAwareOverlay('action', [action('platform', 'lead'), action('p', 'account', 'P')], []);
+        expect(listed(out)).toEqual([['platform', 'lead', null], ['p', 'account', 'P']]);
+    });
+
+    it('an OBJECT-LESS platform action, a code package on `account`: both listed (BASE: P\'s item only)', () => {
+        const out = mergePackageAwareOverlay('action', [action('platform'), action('p', 'account', 'P')], []);
+        expect(listed(out)).toEqual([['platform', null, null], ['p', 'account', 'P']]);
+    });
+
     describe('CONTROLs (unchanged)', () => {
+        it('a platform action on the object a package binds shares its slot', () => {
+            const out = mergePackageAwareOverlay('action', [action('platform', 'lead'), action('p', 'lead', 'P')], []);
+            expect(listed(out)).toEqual([['p', 'lead', 'P']]);
+        });
+
         it('a package-less row on the object a package binds is its customization', () => {
             const out = mergePackageAwareOverlay('action', [action('p', 'account', 'P')], [row(action('env', 'account'))]);
             expect(listed(out)).toEqual([['env', 'account', 'P']]);
