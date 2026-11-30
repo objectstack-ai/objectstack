@@ -122,16 +122,18 @@
           }
         },
         "retrieval": {
-          "status": "planned",
+          "status": "live",
           "verifiedAt": "2026-11-30",
-          "authorWarn": true,
-          "authorHint": "Keep it, but nothing reads it yet: until the knowledge service reads it, a source is searched in its store's default mode whatever it declares, and a mode the store does not run is not refused.",
-          "note": "PLANNED RECORD (ruling 7270218011 on #38692, phase 1a; ADR-0161, the dated note of 2026-11-30 under K8): `retrieval: { mode }`, how a source is searched. CARRIED today: it parses at every door (strict, `retrieval: {}` allowed) and is kept by the parse. ACTED ON by nothing yet: the knowledge service resolves the effective mode (the source's declaration, else the adapter's `capabilities.retrieval.default`), refuses a mode the adapter does not list at the four points the ruling names, and hands it to the adapter as `AdapterSearchOptions.retrieval`; knowledge-turso and knowledge-pgvector run one leg or both. Those are the phase-1a PRs that follow this one. Flip to `live` on the commit that lands the service's reader, citing it, and drop `authorWarn` / `authorHint` in that same edit (a warned `live` row reds this gate). Enters neither the index fingerprint nor the recipe hash.",
+          "evidenceScope": "in-repo",
+          "evidence": "packages/services/service-knowledge/src/knowledge-retrieval-mode.ts#resolveRetrievalMode — the effective mode: the source's declaration, else the adapter's `capabilities.retrieval.default`; packages/services/service-knowledge/src/knowledge-service-search.ts#planSearches — every search resolves it, hands it to the adapter as `AdapterSearchOptions.retrieval` (`searchRound`) and refuses a mode the adapter does not list in `refused` (SERVICE_UNAVAILABLE); packages/services/service-knowledge/src/knowledge-service-admission.ts#admitAuthoredSource — the save refuses it (400 VALIDATION_ERROR, listing the modes the store runs); packages/services/service-knowledge/src/knowledge-service-sources.ts#registerSource — registration in code refuses it when the adapter already resolves (a published item is registered and indexed through #registerMetadataSource, and the next two refuse it); packages/services/service-knowledge/src/knowledge-service-sources.ts#reportUnsupportedRetrieval — the boot's reading names it at `error`.",
+          "producer": "packages/metadata/src/plugin.ts — the stack's `knowledgeSources` collection reaches the metadata service as `knowledge_source` items; packages/services/service-knowledge/src/knowledge-service-plugin.ts#readPublishedSources reads the published items back and packages/services/service-knowledge/src/knowledge-source-loader.ts#KnowledgeSourceLoader registers each as a source (boot, a published change, a metadata reload).",
+          "note": "Ruling 7270218011 on #38692, phase 1a (ADR-0161, the dated note of 2026-11-30 under K8). Strict, `retrieval: {}` allowed. Read by search alone: enters neither the index fingerprint nor the recipe hash, so changing it rebuilds nothing, and a source whose mode is refused still indexes. knowledge-turso and knowledge-pgvector run each mode; an adapter that reports no modes (knowledge-memory) takes a source that leaves the mode out.",
           "children": {
             "mode": {
-              "status": "planned",
+              "status": "live",
               "verifiedAt": "2026-11-30",
-              "note": "Planned with its container `retrieval` (see that row): `vector`, `keyword` or `hybrid`; omitted means the adapter's default."
+              "evidenceScope": "in-repo",
+              "evidence": "packages/services/service-knowledge/src/knowledge-retrieval-mode.ts#resolveRetrievalMode — `vector`, `keyword` or `hybrid`, handed to the adapter as `AdapterSearchOptions.retrieval.mode`; omitted means the adapter's default."
             }
           }
         },

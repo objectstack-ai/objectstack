@@ -499,14 +499,12 @@ describe('[#33214] lowerCallables — a handler hook\'s refusal catalogue', () =
   });
 });
 
-// [#38653] `@objectstack/lint` tells an action body the build lowered from an
-// inline `target` function apart from an authored one by its shape alone — a
-// non-empty string `target` beside a body record (`isLoweredTargetBody` in
-// `validate-action-body-capabilities.ts`) — and judges only the first for
-// `api.write`. Its own pins build that shape by hand; this one holds it to what
-// `lowerActionCallable` really emits, top-level and object-owned, so a lowering
-// that stopped leaving the string ref would surface here, not as lint judging
-// inferred grants as authored ones.
+// [#38653] An action the build lowered from an inline `target` function keeps
+// that shape — a non-empty string `target` beside a body record carrying the
+// inferred grant. `@objectstack/lint`'s capability pins build the shape by
+// hand (since #38690 the rule judges such a body like an authored one); this
+// one holds it to what `lowerActionCallable` really emits, top-level and
+// object-owned.
 describe('[#38653] lowerCallables — a lowered action keeps a string `target` beside its minted body', () => {
   const target = async (ctx: any) => {
     await ctx.api.object('doc').updateById(ctx.input.id, { stamped: true });

@@ -56,6 +56,13 @@ const fixture = vi.hoisted(() => ({
   packagesStatus: 200,
   /** How many times the package list was asked for. */
   packagesReads: 0,
+  /**
+   * The package list does not answer within the case: an order that waits on
+   * it is never ready. Each held answer is released after the case, so the
+   * shared package-list read never carries a held request into the next one.
+   */
+  packagesHang: false,
+  heldPackages: [] as Array<() => void>,
 }));
 
 const CLIENT = {
@@ -99,6 +106,9 @@ const fetchMock = vi.fn(async (url: string) => {
   const u = String(url);
   if (u === '/api/v1/packages') {
     fixture.packagesReads += 1;
+    if (fixture.packagesHang) {
+      return new Promise<Response>((resolve) => fixture.heldPackages.push(() => resolve(json(503, { success: false }))));
+    }
     if (fixture.packagesStatus !== 200) return json(fixture.packagesStatus, { success: false });
     return json(200, {
       success: true,
@@ -134,9 +144,12 @@ beforeEach(() => {
   fixture.locale = 'en-US';
   fixture.packagesStatus = 200;
   fixture.packagesReads = 0;
+  fixture.packagesHang = false;
 });
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  for (const release of fixture.heldPackages.splice(0)) release();
+  await new Promise((resolve) => setTimeout(resolve, 0));
   vi.unstubAllGlobals();
 });
 
@@ -298,6 +311,19 @@ describe('on /studio/~all/metadata/flow, the source filter and ‹ › agree wit
     fixture.packagesStatus = 500;
     expect(await orderedNames('?source=artifact')).toEqual(['authored_flow', ...SYSTEM]);
     expect(await orderedNames('?source=runtime')).toEqual(['loose_flow']);
+  });
+});
+
+describe('objectstack#38620 — ‹ › under "Loose" never ask for the package list', () => {
+  it('source=loose walks the package-less flows with no package-list request, and does not wait on one', async () => {
+    fixture.packagesHang = true;
+    expect(await orderedNames('?source=loose')).toEqual(['loose_flow']);
+    expect(fixture.packagesReads).toBe(0);
+  });
+
+  it('CONTROL — a source value the package verdict narrows still asks for the package list', async () => {
+    expect(await orderedNames('?source=runtime')).toEqual(['authored_flow', 'loose_flow']);
+    expect(fixture.packagesReads).toBeGreaterThan(0);
   });
 });
 

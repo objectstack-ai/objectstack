@@ -2,7 +2,7 @@
 
 import type { SemanticMigration } from '../../types.js';
 
-// #37815 — an authored L2 hook body that calls a member the QuickJS sandbox gates
+// #37815 — an L2 hook body that calls a member the QuickJS sandbox gates
 // without that member's token in `body.capabilities`, and an L2 action body
 // that does so for a token other than `api.write`, are refused at error as
 // `hook-body-capability-undeclared` / `action-body-capability-undeclared`
@@ -18,9 +18,8 @@ export const entry: SemanticMigration = {
     'hooks[].body and actions[].body (an object\'s inline actions[] included) whose body.language is js, on a hook '
     + 'or action saved or published through the metadata doors (PUT /api/v1/meta/hook/NAME, PUT '
     + '/api/v1/meta/action/NAME, an object write, POST /api/v1/packages/PKG/publish-drafts and the per-item publish) '
-    + 'or loaded by os validate / os build / os lint, only a body the author wrote (a hook body lowered from an '
-    + 'inline handler is not judged, and an action body lowered from an inline target function is judged for its '
-    + 'writes alone, as before): a source '
+    + 'or loaded by os validate / os build / os lint, whether the author wrote the body or os build lowered it from '
+    + 'an inline handler or target function: a source '
     + 'that calls a member the sandbox gates without its token in body.capabilities. The gates: the '
     + 'ctx.api.object(…) read leaves (api.read), its write leaves (api.write), ctx.api.transaction (api.transaction), '
     + 'ctx.log.debug / info / warn / error (log), ctx.crypto.randomUUID (crypto.uuid), ctx.email.send (email.send), '
@@ -32,18 +31,20 @@ export const entry: SemanticMigration = {
     + 'Refused at error as `hook-body-capability-undeclared` or `action-body-capability-undeclared` (422 '
     + 'INVALID_METADATA at the hook and action doors); an action body\'s write without api.write stays '
     + '`action-body-write-capability-undeclared`. A hook written as a handler, or an action written as a target '
-    + 'function, needs no change for the other tokens: its lowered body is not judged for them (a later '
-    + 'change carries the lowered reading).',
+    + 'function, needs no change: os build infers the grant from each gated call in each spelling the rule reads '
+    + '(?., whitespace or a comment between steps, the optional call), so the body it lowers carries the token, and '
+    + 'that lowered body is judged like an authored one.',
   reason:
     'The sandbox installs each gated member behind its token and refuses a call the body was not granted with 403 '
     + 'INSUFFICIENT_PRIVILEGES at the call site. Every authoring door accepted such a body (only an action body\'s '
     + 'writes were judged), so it deployed clean and then failed at the call every time the hook or action reached '
     + 'it; under a hook\'s default onError abort, the write that ran the hook failed with it. The rule reads the '
     + 'source with strings and comments blanked, without parsing or running it, and judges exactly the gates the '
-    + 'sandbox runner installs. A hook body os build lowered from an inline handler is not judged, and an action '
-    + 'body it lowered from an inline target function is judged only for api.write, as before: such a grant is the '
-    + 'build\'s inference, not the author\'s, and the inference does not yet read every gated shape, so a hook '
-    + 'written as a handler and an action written as a target function are unchanged. Stored metadata is not rewritten or '
+    + 'sandbox runner installs. A hook body os build lowered from an inline handler, and an action body it lowered '
+    + 'from an inline target function, are judged the same way: their grant is the build\'s inference, which reads '
+    + 'each gated call in each spelling the rule reads, pinned spelling by spelling against the rule, so a hook '
+    + 'written as a handler and an action written as a target function build clean. Stored metadata is not '
+    + 'rewritten or '
     + 'refused at boot; the next publish of the hook, action or object is refused with the token named. Such a call '
     + 'never succeeded, so no stored row changes shape. There is no mechanical rewrite: granting a token widens what '
     + 'the body may do, which is the author\'s decision.',

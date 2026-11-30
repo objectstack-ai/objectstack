@@ -22,7 +22,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
-import { ObjectStackProtocolImplementation, resetEnvWritableMetadataTypes } from '@objectstack/metadata-protocol';
+import { ObjectStackProtocolImplementation, applyStoredFormsOf, listStoredFormsOf, resetEnvWritableMetadataTypes } from '@objectstack/metadata-protocol';
 import {
   SysMetadataAuditObject,
   SysMetadataCommitObject,
@@ -928,6 +928,17 @@ describe('[ADR-0159 card ② item 2, D5, ADR-0029 D9.2a] the `/meta/form` read: 
   const CAP = 'ftt.legal_desk';
   const holder = { systemPermissions: [CAP] };
   const stranger = { systemPermissions: [] as string[] };
+  // The first served `view` read in a worker loads `@objectstack/lint` cold
+  // (metadata-diagnostics.ts attaches its lint warnings lazily, the cause
+  // meta-qualified-item-route.test.ts records): ~1s of this file's first such
+  // read on an idle box, past 5s on a loaded CI runner. It is a one-off load of
+  // the worker, not part of the read a test below asserts on, so the load is
+  // taken here, once, and each test's budget is for its own reads.
+  beforeAll(async () => {
+    const b = await booted({});
+    await b.seedRow('view', NAME, null, viewItem(true));
+    expect((await b.meta('view', NAME, holder)).status).toBe(200);
+  });
 
   it('a caller refused a form\'s document at `/api/v1/meta/view/NAME` is refused it at `/api/v1/meta/form/NAME`; its holder is served both', async () => {
     // A view item's own audience gate travels with the form it projects. On
@@ -1332,4 +1343,454 @@ describe('[#38626] `409 FORM_ADDRESS_TAKEN` carries the holding form as data on 
     expect([answer.status, answer.code]).toEqual([409, 'FORM_ADDRESS_TAKEN']);
     expect(answer.details?.holder).toEqual({ name: NAME, packageId: BASE });
   });
+});
+
+/**
+ * [ADR-0159 D7, card ⑤a "Done when"; ruling records 7142585849, 7250977204,
+ * 7249158572 and 7265816895] The stored-form ceremony's write half
+ * (`applyStoredFormsOf`, the `--apply` the major's upgrade command calls),
+ * through BOTH doors before and after the run: the move, the fold and the
+ * removal change what no door answers, except a form the report names newly
+ * closed. Each pin asserts status, `code` and that no record was written
+ * (`closedOnBothDoors`). The ablation each pin names was run by hand and is
+ * recorded on the PR.
+ */
+describe('[ADR-0159 D7] the stored-form ceremony\'s --apply through both doors', () => {
+  const engines: ObjectQL[] = [];
+  const savedWritable = process.env.OS_METADATA_WRITABLE;
+  beforeAll(() => { delete process.env.OS_METADATA_WRITABLE; });
+  beforeEach(() => {
+    ObjectStackProtocolImplementation.resetEnvWritableCache();
+    resetEnvWritableMetadataTypes();
+  });
+  afterAll(async () => {
+    if (savedWritable === undefined) delete process.env.OS_METADATA_WRITABLE;
+    else process.env.OS_METADATA_WRITABLE = savedWritable;
+    ObjectStackProtocolImplementation.resetEnvWritableCache();
+    resetEnvWritableMetadataTypes();
+    for (const engine of engines) await engine.destroy().catch(() => {});
+  });
+  const booted = async (ships: { forms?: unknown[]; views?: unknown[] }): Promise<Booted> => {
+    const b = await boot(ships);
+    engines.push(b.engine);
+    return b;
+  };
+  const apply = (b: Booted): Promise<any> => applyStoredFormsOf(b.protocol, { actor: null });
+  /** Every stored row, as the store holds it: the bytes a refused run must leave. */
+  const allRows = async (b: Booted) => JSON.stringify(((await b.engine.find('sys_metadata', {}, { context: { isSystem: true } })) as any[])
+    .map((r) => [r.type, r.name, r.package_id ?? null, r.state, typeof r.metadata === 'string' ? r.metadata : JSON.stringify(r.metadata), r.checksum])
+    .sort((a, c) => JSON.stringify(a).localeCompare(JSON.stringify(c))));
+  const activeBodies = async (b: Booted, type: string, name: string, packageId: string | null) =>
+    (await rawRows(b, type, name, packageId)).map((r) => JSON.parse(r.metadata));
+
+  /** The record-form slot: a container's default `form`, served as `OBJECT.form`. */
+  const DFORM = `${OBJECT}.form`;
+  const fields = { type: 'simple', sections: [{ fields: ['name', 'email'] }] };
+  const switchedOff = { enabled: false, allowAnonymous: true, publicLink: `/forms/${SLUG}` };
+  const baseDefaultForm = (sharingBlock: Record<string, unknown> | null) => ({ object: OBJECT, form: { ...fields, ...(sharingBlock ? { sharing: sharingBlock } : {}) } });
+  const slotItem = (sharingBlock: Record<string, unknown> | null, extra: Record<string, unknown> = {}) => ({
+    name: DFORM, object: OBJECT, viewKind: 'form', isDefault: true, label: 'In the slot',
+    config: { ...fields, data: { provider: 'object', object: OBJECT }, ...(sharingBlock ? { sharing: sharingBlock } : {}) },
+    ...extra,
+  });
+
+  for (const listers of [0, 1, 2] as const) {
+    it(`a package-less form at the environment's own address is served today where the read seats it: with ${listers} package(s) shipping a list of the name, both doors serve it before --apply, it moves into the environment, and both doors serve it after (ablate: read the environment's own address only at the environment)`, async () => {
+      const b = await booted({});
+      for (let i = 0; i < listers; i++) {
+        b.engine.registerApp({
+          id: `com.example.lister37111n${i}`, name: `lister37111n${i}`, version: '1.0.0', namespace: `lsn${i}`,
+          views: [{ object: OBJECT, listViews: { contact: { type: 'grid', columns: ['name'], data: { provider: 'object', object: OBJECT } } } }],
+        } as any);
+      }
+      await b.engine.syncSchemas();
+      await b.seedRow('view', NAME, null, viewItem(true));
+      const doors = async () => [answered(await b.get()), answered(await b.post())];
+      const answers = await doors();
+      expect(answers[0]![0]).toBe(200);
+      expect(answers[1]![0]).not.toBe(404);
+      const result = await apply(b);
+      expect(result.census.forms.filter((f: any) => f.form === NAME).map((f: any) => [f.address, f.outcome, f.destination?.kind])).toEqual([
+        [{ kind: 'environment' }, 'move', 'environment_form'],
+      ]);
+      expect(result).toMatchObject({ applied: true });
+      expect(result.written.map((w: any) => [w.form, w.row.type, w.row.packageId ?? null])).toEqual([[NAME, 'form', null]]);
+      expect(await doors()).toEqual(answers);
+    });
+  }
+
+  describe('on a database that cannot roll back a transaction, --apply is refused before anything is written', () => {
+    const bootedNoRollBack = async (ships: { forms?: unknown[]; views?: unknown[] }): Promise<Booted> => {
+      const b = await boot(ships, { canRollBack: false });
+      engines.push(b.engine);
+      expect((b.protocol as any).engine.getDriverByName((b.protocol as any).engine.getDefaultDriverName())?.supports?.transactionsUnsupported).toBe(true);
+      return b;
+    };
+
+    it('a row the census moves: the refusal names the driver and what to do, no pair is ensured, every stored row byte-equal, and both doors answer the same before and after (ablate: the refusal of --apply on an engine that cannot roll back)', async () => {
+      const b = await bootedNoRollBack({});
+      await b.seedRow('view', NAME, BASE, viewItem(true));
+      const census = await listStoredFormsOf(b.protocol);
+      expect(census.forms.filter((f: any) => f.form === NAME).map((f: any) => f.outcome)).toEqual(['move']);
+      expect(census.precheck.canSwitch).toBe(true);
+      const doors = async () => [answered(await b.get()), answered(await b.post())];
+      const before = await allRows(b);
+      const answers = await doors();
+      const driver = (b.protocol as any).engine.getDefaultDriverName();
+      const refused = await apply(b).then(() => undefined, (error: unknown) => error as Error);
+      expect(refused).toBeInstanceOf(Error);
+      expect(refused!.message).toContain(`'${driver}' cannot roll back`);
+      expect(refused!.message).toContain('Nothing was written');
+      expect(refused!.message).toContain('supports transactions');
+      expect(refused!.message).toContain('os migrate stored-forms');
+      expect((b.engine as any).registry?.getPackage?.(PAIR)).toBeFalsy();
+      expect(await allRows(b)).toBe(before);
+      expect(await doors()).toEqual(answers);
+    });
+
+    it('CONTROL: a run with nothing to write or take is not refused there', async () => {
+      const b = await bootedNoRollBack({ forms: [formItem(true)] });
+      const result = await apply(b);
+      expect(result).toMatchObject({ applied: true, written: [], removed: [], rowsChanged: [], pairsEnsured: [] });
+    });
+  });
+
+  it('the switched-off form in a record-form slot, the stored twin: moved with its switch, not listed for removal, closed before and after (ablate: judge "public" by `sharing.enabled === true`)', async () => {
+    const b = await booted({ views: [baseDefaultForm(sharing(true))] });
+    await b.install(PAIR);
+    await b.saveBeforeTheGate('view', PAIR, slotItem(switchedOff, overrides), DFORM);
+    await closedOnBothDoors(b);
+    const result = await apply(b);
+    expect(result.applied).toBe(true);
+    expect(result.removed).toEqual([]);
+    expect(result.written.map((w: any) => [w.form, w.row.type, w.row.packageId])).toEqual([[DFORM, 'form', PAIR]]);
+    expect(await activeBodies(b, 'form', DFORM, PAIR)).toEqual([expect.objectContaining({ sharing: switchedOff, overrides: overrides.overrides })]);
+    await closedOnBothDoors(b);
+  });
+
+  for (const shape of ['a `.custom` override', 'a package-less row'] as const) {
+    it(`its twin, the link-less row over an open base, as ${shape}: a \`form\` row with no link, never listed for removal, closed before and after (ablate: class the row by its own body alone)`, async () => {
+      const b = await booted({ views: [baseDefaultForm(sharing(true))] });
+      if (shape === 'a `.custom` override') {
+        await b.install(PAIR);
+        await b.saveBeforeTheGate('view', PAIR, slotItem(null, overrides), DFORM);
+      } else {
+        await b.seedRow('view', DFORM, null, slotItem(null));
+      }
+      await closedOnBothDoors(b);
+      const census = (await apply(b)).census;
+      expect(census.forms.filter((f: any) => f.form === DFORM).map((f: any) => f.outcome)).toEqual(['move']);
+      const [moved] = await activeBodies(b, 'form', DFORM, PAIR);
+      expect(moved).toBeDefined();
+      expect(moved.sharing).toBeUndefined();
+      await closedOnBothDoors(b);
+    });
+  }
+
+  for (const shape of ['a `.custom` switch-only override', 'a member of a stored container'] as const) {
+    it(`the ceremony keeps a withdrawal closed: withdrawn by ${shape}, the form answers 404 after it, the moved row carries the stored body without the read's provenance, and a second run finds nothing (ablate: the provenance strip; the emptied container's deletion)`, async () => {
+      const b = await booted({ views: [container(true)] });
+      if (shape === 'a `.custom` switch-only override') {
+        await b.install(PAIR);
+        await b.saveBeforeTheGate('view', PAIR, viewItem(false, overrides));
+      } else {
+        await b.seedRow('view', OBJECT, null, { name: OBJECT, ...container(false) });
+      }
+      await closedOnBothDoors(b);
+      expect((await apply(b)).applied).toBe(true);
+      expect(await rawRows(b, 'view', shape === 'a member of a stored container' ? OBJECT : NAME, shape === 'a member of a stored container' ? null : PAIR)).toEqual([]);
+      // The moved row carries the withdrawal as stored, and none of the provenance the read's expansion wears from the base.
+      const [moved] = await activeBodies(b, 'form', NAME, PAIR);
+      expect(moved).toMatchObject({ sharing: sharing(false), overrides: overrides.overrides });
+      for (const key of ['_packageId', '_packageVersion', '_provenance']) expect(moved).not.toHaveProperty(key);
+      await closedOnBothDoors(b);
+      // Idempotent: nothing of the emptied container is left to hold the next run.
+      expect(await apply(b)).toMatchObject({ applied: true, written: [], removed: [], rowsChanged: [] });
+      await closedOnBothDoors(b);
+    });
+  }
+
+  it('a `.custom` view override that withdraws a form the base ships as a `form` item: moved into the pair as that form\'s declared override, written as the pair\'s own row and not as an edit of the shipped item, closed before and after (ablate: judge the declared override\'s write as an override of the shipped item)', async () => {
+    const b = await booted({ forms: [formItem(true)] });
+    await b.install(PAIR);
+    await b.saveBeforeTheGate('view', PAIR, viewItem(false, overrides));
+    await closedOnBothDoors(b);
+    const result = await apply(b);
+    expect(result.written.map((w: any) => [w.form, w.row.type, w.row.packageId, w.destination.kind])).toEqual([[NAME, 'form', PAIR, 'pair_override']]);
+    expect(await activeBodies(b, 'form', NAME, PAIR)).toEqual([expect.objectContaining({ sharing: sharing(false), overrides: overrides.overrides })]);
+    expect(await rawRows(b, 'view', NAME, PAIR)).toEqual([]);
+    await closedOnBothDoors(b);
+  });
+
+  it('the fold keeps the served body and only narrows: an open override in the pair beside a package-less row that withdraws the form is closed before and after, and the destination keeps its link with the switch off (ablate: the carry of the folded row\'s switch)', async () => {
+    const b = await booted({ views: [container(true)] });
+    await b.install(PAIR);
+    await b.saveBeforeTheGate('view', PAIR, viewItem(true, overrides));
+    await b.seedRow('view', NAME, null, viewItem(false));
+    await closedOnBothDoors(b);
+    const result = await apply(b);
+    expect(result.written).toEqual([expect.objectContaining({ form: NAME, switchedOff: SLUG })]);
+    expect(await activeBodies(b, 'form', NAME, PAIR)).toEqual([expect.objectContaining({ sharing: expect.objectContaining({ publicLink: `/forms/${SLUG}`, enabled: false }) })]);
+    expect(await rawRows(b, 'view', NAME, null)).toEqual([]);
+    await closedOnBothDoors(b);
+  });
+
+  it('the fold: a link-less row bound to the read-only base, over its open form, beside an open package-less row, is closed before and after, and the pair\'s override has no link (ablate: take the package-less row first)', async () => {
+    const b = await booted({ views: [container(true)] });
+    await b.seedRow('view', NAME, BASE, viewItem(null));
+    await b.seedRow('view', NAME, null, viewItem(true));
+    await closedOnBothDoors(b);
+    expect((await apply(b)).applied).toBe(true);
+    const [moved] = await activeBodies(b, 'form', NAME, PAIR);
+    expect(moved).toMatchObject({ overrides: overrides.overrides });
+    expect(moved.sharing).toBeUndefined();
+    await closedOnBothDoors(b);
+  });
+
+  it('the fold, the writable-base twin: a writable package\'s own open row beside a package-less row that withdraws the form is open before and closed after, and the report names it newly closed (ablate: the report\'s line for a newly closed form)', async () => {
+    const b = await booted({});
+    await b.install(DEPENDENT);
+    await b.saveInto('view', DEPENDENT, viewItem(true));
+    await b.seedRow('view', NAME, null, viewItem(false));
+    await openOnBothDoors(b);
+    const result = await apply(b);
+    expect(result.census.forms.filter((f: any) => f.form === NAME)).toEqual([expect.objectContaining({
+      address: { kind: 'package', packageId: DEPENDENT }, outcome: 'move', newlyClosed: true,
+    })]);
+    await closedOnBothDoors(b);
+  });
+
+  it('the fold, a writable package\'s list ahead of a package-less form row: closed before and after, no `form` row of the name, the list byte-equal, the row left in place and not holding (ablate: fold the package-less row into the package\'s own `form` row)', async () => {
+    const b = await booted({});
+    await b.install(DEPENDENT);
+    await b.saveInto('view', DEPENDENT, LIST);
+    await b.seedRow('view', NAME, null, viewItem(true));
+    const list = await rawRows(b, 'view', NAME, DEPENDENT);
+    await closedOnBothDoors(b);
+    const result = await apply(b);
+    expect(result.census.precheck.canSwitch).toBe(true);
+    expect(result.census.forms.filter((f: any) => f.form === NAME).map((f: any) => [f.outcome, f.reason])).toEqual([['left_in_place', 'served_no_form']]);
+    expect(await rawRows(b, 'form', NAME, DEPENDENT)).toEqual([]);
+    expect(await rawRows(b, 'view', NAME, DEPENDENT)).toEqual(list);
+    expect(await rawRows(b, 'view', NAME, null)).toHaveLength(1);
+    await closedOnBothDoors(b);
+  });
+
+  it('the fold, a no-form row ahead of a form row: a list bound to the base, over its open form, beside an open package-less form row, is closed before and after, the pair holds no row of the name (ablate: find the served row among form rows only)', async () => {
+    const b = await booted({ views: [container(true)] });
+    await b.seedRow('view', NAME, BASE, LIST);
+    await b.seedRow('view', NAME, null, viewItem(true));
+    const before = await allRows(b);
+    await closedOnBothDoors(b);
+    const result = await apply(b);
+    expect(result.census.precheck.canSwitch).toBe(true);
+    expect(result.census.forms.filter((f: any) => f.form === NAME).map((f: any) => f.outcome)).toEqual(['left_in_place']);
+    expect(await rawRows(b, 'form', NAME, PAIR)).toEqual([]);
+    expect(await allRows(b)).toBe(before);
+    await closedOnBothDoors(b);
+  });
+
+  it('the retired form and its successor on one address: both rows are moved as written, not through the `form` save door, the successor answers before and after, and the report names the pair (ablate: move the rows through the `form` save door)', async () => {
+    const b = await booted({});
+    const RETIRED = `${OBJECT}.retired`;
+    await b.seedRow('view', RETIRED, null, { ...viewItem(false), name: RETIRED, label: 'Retired' });
+    await b.seedRow('view', NAME, null, viewItem(true));
+    await openOnBothDoors(b);
+    const result = await apply(b);
+    expect(result.census.sharedSlugs).toEqual([{ slug: SLUG, forms: [RETIRED, NAME].sort() }]);
+    expect(result.written.map((w: any) => [w.form, w.row.type, w.row.packageId ?? null]).sort()).toEqual([[NAME, 'form', null], [RETIRED, 'form', null]].sort());
+    expect(await rawRows(b, 'view', NAME, null)).toEqual([]);
+    expect(await rawRows(b, 'view', RETIRED, null)).toEqual([]);
+    await openOnBothDoors(b);
+    expect((await b.get()).body).toMatchObject({ slug: SLUG, label: 'Contact us' });
+  });
+
+  it('all or nothing: with a row that holds the upgrade stored beside movable rows, --apply writes nothing, every stored row byte-equal, and both doors answer the same before and after (ablate: move what can be moved and report the rest)', async () => {
+    const b = await booted({ views: [container(true)] });
+    await b.install(PAIR);
+    await b.saveBeforeTheGate('view', PAIR, viewItem(false, overrides));
+    const BROKEN = `${OBJECT}.broken`;
+    await b.seedRow('view', BROKEN, null, { name: BROKEN, viewKind: 'form', sharing: sharing(true) });
+    const before = await allRows(b);
+    await closedOnBothDoors(b);
+    const result = await apply(b);
+    expect(result).toMatchObject({ applied: false, written: [], removed: [], rowsChanged: [], pairsEnsured: [] });
+    expect(result.census.precheck.holds).toEqual([expect.objectContaining({ cause: 'unreadable' })]);
+    expect(await allRows(b)).toBe(before);
+    await closedOnBothDoors(b);
+  });
+
+  it('internal record forms are removed, and only those: an unlinked default form in a stored container with a list goes, the container is re-saved with its list byte-equal, the report carries its body (ablate: the base half of the internal test)', async () => {
+    const b = await booted({ views: [{ object: OBJECT, form: fields, formViews: { contact: { ...body(true), data: { provider: 'object', object: OBJECT } } } }] });
+    const LIST_BODY = { type: 'grid', columns: ['name'], data: { provider: 'object', object: OBJECT } };
+    await b.seedRow('view', OBJECT, null, { name: OBJECT, object: OBJECT, list: LIST_BODY, form: { ...fields, label: 'Edited' } });
+    await openOnBothDoors(b);
+    const result = await apply(b);
+    expect(result.removed).toEqual([expect.objectContaining({ form: DFORM, object: OBJECT, body: expect.objectContaining({ label: 'Edited' }) })]);
+    const [kept] = await activeBodies(b, 'view', OBJECT, null);
+    expect(kept).toEqual({ name: OBJECT, object: OBJECT, list: LIST_BODY });
+    await openOnBothDoors(b);
+  });
+
+  it('the pair\'s own item (ruling 7250977204): a row bound to a read-only package that ships no form of the name moves into the pair declaring no `overrides`, and the public address answers byte-equal before and after', async () => {
+    const b = await booted({});
+    await b.seedRow('view', NAME, BASE, viewItem(true));
+    const before = await b.get();
+    expect(before.status).toBe(200);
+    const result = await apply(b);
+    expect(result.written).toEqual([expect.objectContaining({ destination: { kind: 'pair_form', base: BASE, pair: PAIR } })]);
+    const [moved] = await activeBodies(b, 'form', NAME, PAIR);
+    expect(moved).toBeDefined();
+    expect(moved).not.toHaveProperty('overrides');
+    expect(JSON.stringify(await b.get())).toBe(JSON.stringify(before));
+  });
+
+  it('the census and the run agree where the store seals the destination: the pair\'s own item for a row bound to a read-only package that ships no form of the name, where another package ships the name as a `form` item, holds the upgrade in the census, and --apply writes nothing (ablate: the census read of the store\'s seal)', async () => {
+    const b = await booted({});
+    const SHIPPER = 'com.example.shipper37111';
+    b.engine.registerApp({
+      id: SHIPPER, name: 'shipper37111', version: '1.0.0', type: 'app', namespace: 'fts',
+      dependencies: { [BASE]: '^1.0.0' },
+      forms: [formItem(true, {}, OTHER_SLUG)],
+    } as any);
+    await b.engine.syncSchemas();
+    await b.seedRow('view', NAME, BASE, viewItem(true));
+    const doors = async () => [answered(await b.get()), answered(await b.post()), answered(await b.get(OTHER_SLUG))];
+    const before = await allRows(b);
+    const answers = await doors();
+    const census = await listStoredFormsOf(b.protocol);
+    const plans = census.forms.filter((f: any) => f.form === NAME).map((f: any) => [f.address, f.outcome, (f as any).cause ?? null]);
+    expect(plans).toEqual([[{ kind: 'base', packageId: BASE }, 'hold', 'app_author']]);
+    expect(census.precheck.canSwitch).toBe(false);
+    expect(census.precheck.holds).toEqual([expect.objectContaining({ row: expect.objectContaining({ name: NAME, packageId: BASE }), cause: 'app_author' })]);
+    expect(census.precheck.holds[0]!.refusal).toContain(`'${SHIPPER}'`);
+    const result = await apply(b);
+    expect(result).toMatchObject({ applied: false, written: [], removed: [], rowsChanged: [], pairsEnsured: [] });
+    expect(await allRows(b)).toBe(before);
+    expect(await doors()).toEqual(answers);
+  });
+
+  it('the census and the run agree where the store seals a kept row the run writes: a `form` row kept in a package the environment writes, carrying the withdrawal of an old-shape row folded into it, where another package ships the name as a `form` item, holds the upgrade in the census, and --apply writes nothing (ablate: the census read of the store\'s seal for a kept row)', async () => {
+    const b = await booted({});
+    await b.install(DEPENDENT);
+    const SHIPPER = 'com.example.shipper37111';
+    b.engine.registerApp({
+      id: SHIPPER, name: 'shipper37111', version: '1.0.0', type: 'app', namespace: 'fts',
+      dependencies: { [BASE]: '^1.0.0' },
+      forms: [formItem(true, {}, OTHER_SLUG)],
+    } as any);
+    await b.engine.syncSchemas();
+    await b.seedRow('form', NAME, DEPENDENT, formItem(true));
+    await b.seedRow('view', NAME, DEPENDENT, viewItem(false));
+    const before = await allRows(b);
+    const census = await listStoredFormsOf(b.protocol);
+    const plans = census.forms.filter((f: any) => f.form === NAME && f.address.packageId === DEPENDENT).map((f: any) => [f.outcome, (f as any).cause ?? null]);
+    expect(plans).toEqual([['hold', 'app_author']]);
+    expect(census.precheck.canSwitch).toBe(false);
+    expect(census.precheck.holds.map((h: any) => h.refusal).join('\n')).toContain(`'${SHIPPER}'`);
+    const result = await apply(b);
+    expect(result).toMatchObject({ applied: false, written: [], removed: [], rowsChanged: [], pairsEnsured: [] });
+    expect(await allRows(b)).toBe(before);
+  });
+
+  it('a form no door serves today is left in place by the upgrade: the row stays as stored, nothing is written, and both doors answer 404 before --apply and after it (ablate: the census read of the form served today)', async () => {
+    const b = await booted({});
+    b.engine.registerApp({
+      id: 'com.example.lister37111', name: 'lister37111', version: '1.0.0', namespace: 'lst',
+      views: [{ object: OBJECT, listViews: { contact: { type: 'grid', columns: ['name'], data: { provider: 'object', object: OBJECT } } } }],
+    } as any);
+    await b.engine.syncSchemas();
+    await b.seedRow('view', NAME, BASE, viewItem(true));
+    const before = await allRows(b);
+    const doors = async () => [answered(await b.get()), answered(await b.post())];
+    expect(await doors()).toEqual([[404, 'FORM_NOT_FOUND'], [404, 'FORM_NOT_FOUND']]);
+    const result = await apply(b);
+    expect(result.census.forms.filter((f: any) => f.form === NAME).map((f: any) => [f.address, f.outcome, f.reason])).toEqual([
+      [{ kind: 'base', packageId: BASE }, 'left_in_place', 'served_by_no_door'],
+    ]);
+    expect(result).toMatchObject({ applied: true, written: [], removed: [], rowsChanged: [] });
+    expect(await allRows(b)).toBe(before);
+    expect(await doors()).toEqual([[404, 'FORM_NOT_FOUND'], [404, 'FORM_NOT_FOUND']]);
+  });
+
+  for (const [shape, pkg, extra] of [
+    ['bound to a package the environment writes', DEPENDENT, {}],
+    ['the pair\'s own row', PAIR, {}],
+    ['the pair\'s declared override of a base that ships no form of the name', PAIR, overrides],
+  ] as const) {
+    it(`a form no door serves today is left in place by the upgrade, whatever package its row is bound to: ${shape} (ablate: the census read of the form served today, at the address each plan is made at)`, async () => {
+      const b = await booted({});
+      await b.install(pkg);
+      b.engine.registerApp({
+        id: 'com.example.lister37111', name: 'lister37111', version: '1.0.0', namespace: 'lst',
+        views: [{ object: OBJECT, listViews: { contact: { type: 'grid', columns: ['name'], data: { provider: 'object', object: OBJECT } } } }],
+      } as any);
+      await b.engine.syncSchemas();
+      await b.seedRow('view', NAME, pkg, viewItem(true, extra));
+      const before = await allRows(b);
+      const doors = async () => [answered(await b.get()), answered(await b.post())];
+      expect(await doors()).toEqual([[404, 'FORM_NOT_FOUND'], [404, 'FORM_NOT_FOUND']]);
+      const result = await apply(b);
+      const plans = result.census.forms.filter((f: any) => f.form === NAME);
+      expect(plans.length).toBeGreaterThan(0);
+      expect(plans.map((f: any) => [f.outcome, f.reason])).toEqual(plans.map(() => ['left_in_place', 'served_by_no_door']));
+      expect(result.written.filter((w: any) => w.form === NAME)).toEqual([]);
+      expect(await allRows(b)).toBe(before);
+      expect(await doors()).toEqual([[404, 'FORM_NOT_FOUND'], [404, 'FORM_NOT_FOUND']]);
+    });
+  }
+
+  for (const [shape, overrideOpen, boundOpen] of [
+    ['the pair\'s override withdraws the form, the bound row is open', false, true],
+    ['the pair\'s override is open, the bound row withdraws the form (read today: closed, the withdrawal carried)', true, false],
+  ] as const) {
+    it(`M3 through both doors: no package ships the name, a row bound to the read-only base beside the pair's declared override of it; ${shape}: one \`form\` row in the pair, the override's body kept, and both doors answer as before (ablate: plan the pair's override at the pair's own address)`, async () => {
+      const b = await booted({});
+      await b.install(PAIR);
+      await b.saveBeforeTheGate('view', PAIR, viewItem(overrideOpen, overrides));
+      await b.seedRow('view', NAME, BASE, viewItem(boundOpen));
+      await closedOnBothDoors(b);
+      const result = await apply(b);
+      expect(result.applied).toBe(true);
+      expect(result.written.map((w: any) => [w.form, w.row.type, w.row.packageId])).toEqual([[NAME, 'form', PAIR]]);
+      const [kept] = await activeBodies(b, 'form', NAME, PAIR);
+      // The override's body is the one kept; a withdrawal the bound row carried narrows it to switched off.
+      expect(kept.sharing).toEqual(overrideOpen ? { ...sharing(true), enabled: false } : sharing(false));
+      expect(await rawRows(b, 'view', NAME, BASE)).toEqual([]);
+      expect(await rawRows(b, 'view', NAME, PAIR)).toEqual([]);
+      await closedOnBothDoors(b);
+    });
+  }
+
+  for (const open of [false, true]) {
+    it(`a row the read serves at another address than the package it is bound to (ruling record 7254350842): a module ships the form on its own object, the row bound to its App is ${open ? 'open' : 'switched off'}; it moves into the pair as the module's declared override, and both doors answer as before (ablate: plan the row at the package it is bound to)`, async () => {
+      const b = await booted({});
+      const MODULE = `${BASE}.desk`;
+      const TICKET = 'ftt_ticket';
+      const TICKET_FORM = `${TICKET}.contact`;
+      const TICKET_SLUG = 'ticket-37111';
+      const data = { provider: 'object', object: TICKET };
+      // The base as an App, as an installed App's manifest states it: its module's App.
+      b.engine.registerApp({ id: BASE, name: 'forms37086', version: '1.0.0', type: 'app', namespace: 'ftt', objects: [INQUIRY] } as any);
+      b.engine.registerApp({
+        id: MODULE, name: 'forms37086-desk', version: '1.1.0', type: 'module', namespace: 'ftt',
+        dependencies: { [BASE]: '^1.0.0' },
+        objects: [{ ...INQUIRY, name: TICKET, label: 'Ticket' }],
+        views: [{ object: TICKET, formViews: { contact: { ...body(true, TICKET_SLUG), data } } }],
+      } as any);
+      await b.engine.syncSchemas();
+      await b.seedRow('view', TICKET_FORM, BASE, { name: TICKET_FORM, object: TICKET, viewKind: 'form', label: 'Stored', config: { ...body(open, TICKET_SLUG), data } });
+      const doors = async () => [answered(await b.get(TICKET_SLUG)), (await b.get(TICKET_SLUG)).body?.label ?? null];
+      const before = await doors();
+      expect(before).toEqual(open ? [[200, undefined], 'Stored'] : [[404, 'FORM_NOT_FOUND'], null]);
+      const result = await apply(b);
+      expect(result.census.forms.filter((f: any) => f.form === TICKET_FORM).map((f: any) => [f.address.packageId, f.outcome, f.destination?.kind])).toEqual([[MODULE, 'move', 'pair_override']]);
+      const [moved] = await activeBodies(b, 'form', TICKET_FORM, PAIR);
+      expect(moved).toMatchObject({ overrides: { package: MODULE } });
+      expect(await rawRows(b, 'view', TICKET_FORM, BASE)).toEqual([]);
+      expect(await doors()).toEqual(before);
+      if (open) expect(answered(await b.post(TICKET_SLUG))).not.toEqual([404, 'FORM_NOT_FOUND']);
+      else expect(answered(await b.post(TICKET_SLUG))).toEqual([404, 'FORM_NOT_FOUND']);
+    });
+  }
 });

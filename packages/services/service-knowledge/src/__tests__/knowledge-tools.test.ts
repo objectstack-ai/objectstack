@@ -258,11 +258,14 @@ describe('search_knowledge — a refused source (ADR-0161 K7, rule 5)', () => {
     });
   });
 
-  it('control: a failure without a code is logged and skipped as before, and carries no refused list', async () => {
+  it('a failure without a code refuses its source as SERVICE_UNAVAILABLE, its own text withheld — never no hits', async () => {
     const answer = await createKnowledgeTools(twoSources(['policy_clauses'], () => new Error('socket hang up')))
       .searchKnowledge({ query: 'q' }, caller);
     expect(answer.hits.map((h) => h.sourceId)).toEqual(['faq']);
-    expect(answer).not.toHaveProperty('refused');
+    expect(answer.refused).toEqual([
+      { sourceId: 'policy_clauses', code: 'SERVICE_UNAVAILABLE', message: expect.stringContaining("source 'policy_clauses'") },
+    ]);
+    expect(answer.refused?.[0].message).not.toContain('socket hang up');
   });
 
   it('an answer with nothing refused carries no refused list', async () => {
