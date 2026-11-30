@@ -415,12 +415,12 @@ export function mergePackageAwareOverlay(
     // naming no package and the action route serve it, and never stands in
     // for the package's slot on another object. Slotted by name alone, the
     // list dropped it. The object joins the slot only where a PACKAGE's
-    // contribution of the name binds it (object-less is its own key): a
-    // package-less row there is that package's customization and shares its
-    // slot, and package-less contributions on no package's object keep the
-    // name's slot, as before (a platform item and the environment's
-    // object-less row of its name stay one slot, which the action route reads
-    // as the platform item's key).
+    // contribution of the name binds it, object-less being a key of its own
+    // (`\u0001` alone): a package-less row there is that package's
+    // customization and shares its slot, and package-less contributions on no
+    // package's object keep the name's slot, as before (a platform item and
+    // the environment's object-less row of its name stay one slot, which the
+    // action route reads as the platform item's key).
     const canonicalSlotType = canonicalMetaUrlType(type);
     const actionObjectOf = (item: unknown): string => boundObjectOf(item) ?? '';
     const packageHeldObjects = new Map<string, Set<string>>();
@@ -439,7 +439,7 @@ export function mergePackageAwareOverlay(
     const actionSlotSuffix = (item: unknown, name: unknown): string => {
         if (canonicalSlotType !== 'action') return '';
         const object = actionObjectOf(item);
-        return object !== '' && packageHeldObjects.get(String(name))?.has(object) === true ? `\u0001${object}` : '';
+        return packageHeldObjects.get(String(name))?.has(object) === true ? `\u0001${object}` : '';
     };
     const slotOf = (item: unknown, name: unknown): string => {
         const disc = itemDiscriminator(type, item);

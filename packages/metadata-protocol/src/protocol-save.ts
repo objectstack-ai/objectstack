@@ -3641,10 +3641,15 @@ export async function packagelessRowHeldBaseDraftAddress(
  *    leave to the write), a type the registry does not read by package, or a
  *    registry without the reads.
  *
- * [#34346] With an enabled and a disabled holder, the draft save and the
- * delete take their address from the rows, so their refusal of rows bound to
- * two or more packages is judged by {@link disabledRowHoldersRefusal}, which
- * never names the disabled package.
+ * [#34346] With two or more ENABLED shippers and a disabled holder, the draft
+ * save and the delete take their address from the rows, so their refusal of
+ * rows bound to two or more packages is judged by
+ * {@link disabledRowHoldersRefusal}, which never names the disabled package.
+ *
+ * Known gap (#38769): with ONE enabled shipper and the rows bound to it and to
+ * a disabled package, that helper answers `undefined` and the draft save and
+ * the delete still refuse `409` naming the disabled package, where the read
+ * serves the enabled shipper and the publish save writes its row.
  */
 export function packagelessHolderRefusal(
     host: Pick<ProtocolHost, 'engine' | 'shippedArtifactsOf'>,

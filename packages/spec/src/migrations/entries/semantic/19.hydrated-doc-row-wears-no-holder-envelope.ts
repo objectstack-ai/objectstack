@@ -14,8 +14,8 @@ import type { SemanticMigration } from '../../types.js';
 export const entry: SemanticMigration = {
   id: 'hydrated-doc-row-wears-no-holder-envelope',
   surface:
-    'After a restart (the stored rows hydrated after the packages registered), the read of a doc two or more enabled '
-    + 'packages ship while the environment stores its own package-less doc row of the same name: '
+    'After a restart (the stored rows hydrated after the packages registered), the read of a doc two or more packages '
+    + 'ship (a disabled one counted) while the environment stores its own package-less doc row of the same name: '
     + 'GET /api/v1/meta/doc/NAME, /layers and /published naming no package, and the same reads with '
     + '?package=PACKAGE of the holder registered first',
   replacement:

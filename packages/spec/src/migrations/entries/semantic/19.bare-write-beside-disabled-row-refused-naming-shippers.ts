@@ -18,7 +18,7 @@ export const entry: SemanticMigration = {
     'The save that names no package (PUT /api/v1/meta/TYPE/NAME, as a publish save and as a draft save, and the '
     + 'in-process save with no packageId) and the delete that names no package (DELETE /api/v1/meta/TYPE/NAME and the '
     + 'in-process delete with no packageId) of a name two or more enabled packages ship while its stored rows are '
-    + 'bound to a disabled package and to one of the shippers',
+    + 'bound to a disabled package and to one of the shippers, and no package-less row of the name is stored',
   replacement:
     'Name the package: PUT or DELETE /api/v1/meta/TYPE/NAME?package=PACKAGE (and the in-process save and delete with '
     + 'packageId) writes or removes that enabled package\'s row, as before. The write that names no package answers '
