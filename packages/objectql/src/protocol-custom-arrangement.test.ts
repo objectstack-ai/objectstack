@@ -311,3 +311,73 @@ describe('objectstack#36366 — `actionLayout` is the pair\'s third arrangement 
     expect((engine.registry.getObject(OBJ) as any).actionLayout).toEqual(PAIR_LAYOUT.actionLayout);
   });
 });
+
+/**
+ * The maintainer's ruling on a `.custom` package that is not the object's pair,
+ * verbatim: 「保存和安装都拒绝」. Through the real protocol and the real
+ * registry's pair lookup (`pairsOf` of the owner, the one the fold serves by):
+ * the save door refuses it naming the pair, and a package duplicate, whose
+ * every row goes through that door, refuses a copied arrangement key in a
+ * target that is not the object's pair — a plain package or another `.custom`
+ * one alike — per row in `failed[]`, storing nothing for it.
+ */
+describe('ADR-0146 D10 — a `.custom` package that is not the object\'s pair is refused, through the protocol', () => {
+  const ADDON_PAIR = `${ADDON}.custom`;
+  const GROUPS = { fieldGroups: [{ key: 'addon', label: 'Addon', fields: ['name'] }] };
+  const rowsIn = (stores: Map<string, Map<string, Record<string, unknown>>>, packageId: string) =>
+    Array.from(stores.get('sys_metadata')?.values() ?? []).filter((r) => r.type === 'object_extension' && r.package_id === packageId);
+
+  it('the save door refuses another App\'s pair writing the object\'s arrangement, naming the object\'s pair; nothing is stored or served', async () => {
+    const { protocol, stores } = await boot();
+    await protocol.installPackage({ manifest: { id: ADDON_PAIR, name: 'addon-custom', version: '0.1.0', type: 'app', namespace: 'addon_custom', dependencies: { [ADDON]: '^0' } } });
+    for (const body of [GROUPS, { relatedLists: ['crm_event'] }, { actionLayout: { record: { pinned: ['log_call'] } } }]) {
+      const refused = await outcome(() => saveExtension(protocol, ADDON_PAIR, body));
+      expect(refused, JSON.stringify(body)).toMatchObject({ ok: false, code: 'VALIDATION_ERROR', status: 400, issues: 1 });
+      expect((refused as any).message.split('(ADR-0146 D10)')[0], 'the first sentence names the pair').toContain(`is '${PAIR}'`);
+    }
+    expect(rowsIn(stores, ADDON_PAIR), 'no row was written').toEqual([]);
+    const item = await servedObject(protocol);
+    expect(layout(item)).toEqual(STEPS_1_2.layout);
+    expect(item.relatedLists).toEqual(STEPS_1_2.relatedLists);
+    // CONTROL: the same package's extension without the keys is admitted by the same door.
+    expect(await outcome(() => saveExtension(protocol, ADDON_PAIR, { fields: { addon_score__c: text('addon_score__c', 'Score') } }))).toEqual({ ok: true });
+  });
+
+  it('a package duplicate refuses the copied arrangement in a plain target and in another App\'s pair, per row; CONTROL: the copy of a row without the keys lands', async () => {
+    const { protocol, stores } = await boot();
+    // No `__c` field in the row: the copy into a plain package is refused for the arrangement alone.
+    const OWNERS_ONLY = { fieldGroups: [{ key: 'basic', label: 'Basic', fields: ['name', 'company'] }], relatedLists: ARRANGEMENT.relatedLists };
+    expect(await outcome(() => saveExtension(protocol, PAIR, OWNERS_ONLY))).toEqual({ ok: true });
+    expect(rowsIn(stores, PAIR), 'precondition: the pair holds its arrangement row').toHaveLength(1);
+    // A duplicate's `.custom` target is the pair of a base the source declares,
+    // so the source here declares two: the base and another App on it. Its row
+    // is the pair's, stored before the rule (a copy of the stored row).
+    const SVC = 'com.example.svc';
+    const SRC = 'com.example.src';
+    await protocol.installPackage({ manifest: { id: SVC, name: 'svc', version: '0.1.0', type: 'app', namespace: 'svc', dependencies: { [BASE]: '^1' } } });
+    await protocol.installPackage({ manifest: { id: SRC, name: 'src', version: '0.1.0', type: 'app', namespace: 'src', dependencies: { [BASE]: '^1', [SVC]: '^0' } } });
+    const [pairRow] = rowsIn(stores, PAIR);
+    stores.get('sys_metadata')!.set('r_residue', { ...pairRow!, id: 'r_residue', package_id: SRC });
+
+    for (const [target, targetNamespace] of [['com.example.plain', undefined], [`${SVC}.custom`, 'svc_custom']] as const) {
+      const res = await protocol.duplicatePackage({ sourcePackageId: SRC, targetPackageId: target, ...(targetNamespace ? { targetNamespace } : {}) });
+      const failed = (res.failed ?? []).filter((f: any) => f.type === 'object_extension');
+      expect(failed.map((f: any) => f.name), target).toEqual([OBJ]);
+      expect(String(failed[0].error), target).toContain('`fieldGroups`');
+      if (target.endsWith('.custom')) expect(String(failed[0].error), target).toContain(`is '${PAIR}'`);
+      else expect(String(failed[0].error), target).toContain('`place`');
+      expect(rowsIn(stores, target), `${target}: nothing stored`).toEqual([]);
+    }
+
+    // CONTROL: the same duplicate of a source whose row writes no arrangement
+    // key is not refused for an arrangement. (Measured on this tree: the copy
+    // still fails, on the copy's own `name` the duplicate sets on every item,
+    // which the strict extension schema refuses; that is outside this rule.)
+    stores.get('sys_metadata')!.set('r_residue', { ...pairRow!, id: 'r_residue', package_id: SRC, metadata: JSON.stringify({ extend: OBJ }) });
+    const res = await protocol.duplicatePackage({ sourcePackageId: SRC, targetPackageId: `${SVC}.custom`, targetNamespace: 'svc_custom' });
+    const errors = (res.failed ?? []).filter((f: any) => f.type === 'object_extension').map((f: any) => String(f.error));
+    const copied = (res.copied ?? []).filter((c: any) => c.type === 'object_extension');
+    expect(errors.length + copied.length, 'precondition: the row was copied or tried').toBe(1);
+    for (const error of errors) expect(error).not.toContain('ADR-0146 D10');
+  });
+});
