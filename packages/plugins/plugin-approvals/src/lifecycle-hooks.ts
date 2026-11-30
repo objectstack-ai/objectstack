@@ -713,7 +713,7 @@ async function passageRequestsFor(
   try {
     const rows = await engine.find('sys_approval_request', {
       where, limit: PENDING_LOCK_LIMIT + 1, context: { ...SYSTEM_CTX },
-    } as any);
+    });
     return Array.isArray(rows) ? rows : [];
   } catch {
     return [];
@@ -766,7 +766,7 @@ async function approvalInPassage(engine: Pick<MinimalEngine, 'find'>, marked: an
       where: { root_run_id: marked.root_run_id, object_name: marked.object_name, record_id: marked.record_id },
       fields: ['id', 'status', 'created_at', 'unjudged_since', 'node_config_json'],
       limit: 500, context: { ...SYSTEM_CTX },
-    } as any);
+    });
     rows = Array.isArray(found) ? found : [];
   } catch {
     return true;
