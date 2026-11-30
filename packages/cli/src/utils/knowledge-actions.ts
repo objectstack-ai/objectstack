@@ -75,6 +75,30 @@ export interface KnowledgeSourceView {
   syncStateError?: string;
 }
 
+/**
+ * The knowledge service's state in an `index_status` answer: present only
+ * while the server's boot read the service as not enabled, so that every
+ * source is held (listed, never built, synced or searched). Absent on a
+ * server whose service serves, as on a server that predates it.
+ */
+export interface KnowledgeEnablementView {
+  state?: 'not-enabled';
+  /** Why, naming each missing half and the remedy. */
+  reason?: string;
+  /** Set when no embedder is available: the settings that are missing. */
+  embedder?: string;
+  /** Set when the deployment's store is not mounted: its adapter id. */
+  store?: string;
+  /** How many sources the service holds. */
+  heldSources?: number;
+}
+
+/** One line of the knowledge service's state, from an `index_status` answer's `enablement`. */
+export function describeEnablement(enablement: KnowledgeEnablementView): string {
+  const held = enablement.heldSources === undefined ? '' : ` — ${enablement.heldSources} source(s) held, none built, synced or searched`;
+  return `knowledge service: ${enablement.state === 'not-enabled' ? 'not enabled' : (enablement.state ?? 'unknown')}${held}`;
+}
+
 /** The record-sync queue of an `index_status` answer. */
 export interface KnowledgeQueueView {
   queue?: string;

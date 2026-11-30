@@ -3,9 +3,11 @@
 import { Args, Command, Flags } from '@oclif/core';
 import {
   describeBuild,
+  describeEnablement,
   describeFailures,
   resolveKnowledgeTarget,
   runKnowledgeAction,
+  type KnowledgeEnablementView,
   type KnowledgeQueueView,
   type KnowledgeSourceView,
 } from '../../utils/knowledge-actions.js';
@@ -22,6 +24,12 @@ import {
  * node answers and kept across restarts. The index state is the store's own:
  * the same on every node when the adapter's store is shared, and per node on
  * the `memory` adapter, whose index lives in each process.
+ *
+ * Where the server's boot read the knowledge service as not enabled (no
+ * embedder, or the deployment's store not mounted), the answer says so, and
+ * the command prints it first: the state, the number of held sources, and
+ * the reason with its remedy. Every source is then held: listed, never built,
+ * synced or searched.
  */
 export default class KnowledgeStatus extends Command {
   static override description =
@@ -48,6 +56,11 @@ export default class KnowledgeStatus extends Command {
     if (!answer.ok) {
       this.error(answer.message, { exit: 1 });
       return;
+    }
+    const enablement = answer.details.enablement as KnowledgeEnablementView | undefined;
+    if (enablement && typeof enablement === 'object') {
+      this.log(describeEnablement(enablement));
+      if (enablement.reason) this.log(`  ${enablement.reason}`);
     }
     const sources = Array.isArray(answer.details.sources) ? (answer.details.sources as KnowledgeSourceView[]) : [];
     if (sources.length === 0) {
