@@ -16,8 +16,11 @@
  *   end is resumable with resumes left, nothing streams, the view is
  *   interactive and the host takes the resume.
  * - Pressing it, through the real chat runtime, sends `resume: { turnId }` with
- *   the conversation as it stands (no user message) and streams the rest of
- *   the answer into the same message; the new turn end then hides it.
+ *   the conversation as it stands (no user message), the answer's id as
+ *   `messageId` and no top-level `turnId` (a resume names its turn itself),
+ *   and streams the rest of the answer into the same message; the new turn end
+ *   then hides it. That holds when the stream's `start` carries the request's
+ *   `messageId` or none; a `start` naming another id is a second answer.
  * - A restored answer keeps its turn end through API mode's store rebuild, so
  *   Continue survives a refresh.
  */
@@ -128,17 +131,28 @@ describe('where Continue is drawn (objectstack#38609)', () => {
 });
 
 describe('the resume request (objectstack#38609)', () => {
-  it('adds `resume` to the body the transport sends, beside the usual messages and turn id', () => {
-    const messages = [{ id: 'u1', role: 'user' }, { id: 'a1', role: 'assistant' }];
+  const messages = [{ id: 'u1', role: 'user' }, { id: 'a1', role: 'assistant' }];
+
+  it('adds `resume` to the body the transport sends, with the answer as `messageId` and no top-level turn id', () => {
     const { body } = withTurnId({ id: 'c1', messages, trigger: 'submit-message', messageId: 'a1', body: resumeTurnRequest('u1').body });
-    expect(body).toMatchObject({ resume: { turnId: 'u1' }, turnId: 'u1', messages });
+    expect(body).toMatchObject({ resume: { turnId: 'u1' }, messageId: 'a1', messages });
+    expect(body).not.toHaveProperty('turnId');
+  });
+
+  it('CONTROL: the same request without `resume` is stamped with the turn id as before', () => {
+    const { body } = withTurnId({ id: 'c1', messages, trigger: 'submit-message', messageId: 'a1' });
+    expect(body).toMatchObject({ turnId: 'u1', messageId: 'a1' });
+    expect(body).not.toHaveProperty('resume');
   });
 });
 
-/** A UI message stream: the rest of the answer, then a turn end with none to offer. */
-function resumedStream(): Response {
+/**
+ * A UI message stream: the rest of the answer, then a turn end with none to
+ * offer. `startMessageId` is what the stream's `start` chunk names, if anything.
+ */
+function resumedStream(startMessageId?: string): Response {
   const lines = [
-    { type: 'start' },
+    { type: 'start', ...(startMessageId ? { messageId: startMessageId } : {}) },
     { type: 'text-start', id: 't2' },
     { type: 'text-delta', id: 't2', delta: ' The other two exclude contractors.' },
     { type: 'text-end', id: 't2' },
@@ -187,9 +201,17 @@ describe('Continue through the chat runtime (objectstack#38609)', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
 
     const init = (fetchMock.mock.calls[0] as unknown[])[1] as { body: string };
-    const sent = JSON.parse(init.body) as { resume?: unknown; turnId?: unknown; messages: Array<{ id: string; role: string }> };
+    const sent = JSON.parse(init.body) as {
+      resume?: unknown;
+      turnId?: unknown;
+      messageId?: unknown;
+      messages: Array<{ id: string; role: string }>;
+    };
     expect(sent.resume).toEqual({ turnId: 'u1' });
-    expect(sent.turnId).toBe('u1');
+    // A resume names its turn itself: no top-level idempotency key rides along.
+    expect(sent).not.toHaveProperty('turnId');
+    // The answer being carried on, which the stream's `start` may name.
+    expect(sent.messageId).toBe('a1');
     // No user message was added: the conversation went as it stood.
     expect(sent.messages.map((m) => [m.id, m.role])).toEqual([['u1', 'user'], ['a1', 'assistant']]);
 
@@ -197,5 +219,27 @@ describe('Continue through the chat runtime (objectstack#38609)', () => {
     await waitFor(() => expect(screen.getByText(/The other two exclude contractors\./)).toBeInTheDocument());
     expect(screen.queryAllByText(QUESTION.content)).toHaveLength(1);
     await waitFor(() => expect(screen.queryByTestId('continue-turn')).toBeNull());
+  });
+
+  /** Press Continue against a stream whose `start` names `startMessageId`, and wait for the rest. */
+  async function resumeWithStart(startMessageId: string): Promise<void> {
+    vi.stubGlobal('fetch', vi.fn(async () => resumedStream(startMessageId)));
+    render(<Host />);
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('continue-turn-button'));
+    });
+    await waitFor(() => expect(screen.getAllByText(/The other two exclude contractors\./).length).toBeGreaterThan(0));
+    await waitFor(() => expect(screen.queryByTestId('continue-turn')).toBeNull());
+  }
+
+  it("a `start` that names the request's `messageId` keeps the answer one bubble", async () => {
+    await resumeWithStart('a1');
+    expect(screen.getAllByText(/Partial answer: three of the five policies/)).toHaveLength(1);
+    expect(screen.getAllByText(/The other two exclude contractors\./)).toHaveLength(1);
+  });
+
+  it('CONTROL: a `start` that names another id draws the rest as a second answer (what the contract rules out)', async () => {
+    await resumeWithStart('a-other');
+    expect(screen.getAllByText(/Partial answer: three of the five policies/)).toHaveLength(2);
   });
 });

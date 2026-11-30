@@ -140,6 +140,12 @@ export async function sendAwareFetch(
  * reconstruct exactly what the default transport would send and only ADD
  * `turnId`; otherwise the server receives no `messages` array (400).
  *
+ * A resume (`body.resume`, `AiChatRequestSchema.resume`) gets NO `turnId`: it
+ * names its turn itself, and the top-level key is not read on a resume. Here
+ * it would be wrong besides: live it is the id of the very turn being resumed,
+ * which the D1 dedup answers from store instead of running, and after a reload
+ * it is a store row id, not a turn id.
+ *
  * Exported for unit testing.
  */
 export function withTurnId(req: {
@@ -150,6 +156,7 @@ export function withTurnId(req: {
   messageId?: string;
 }): { body: Record<string, unknown> } {
   const lastUser = [...req.messages].reverse().find((m) => m.role === 'user');
+  const resuming = typeof req.body?.resume === 'object' && req.body.resume !== null;
   return {
     body: {
       // Replicate the transport's default body (see HttpChatTransport.sendMessages)…
@@ -158,8 +165,8 @@ export function withTurnId(req: {
       messages: req.messages,
       trigger: req.trigger,
       messageId: req.messageId,
-      // …then add the per-turn idempotency key.
-      ...(lastUser ? { turnId: lastUser.id } : {}),
+      // …then add the per-turn idempotency key (never on a resume).
+      ...(lastUser && !resuming ? { turnId: lastUser.id } : {}),
     },
   };
 }

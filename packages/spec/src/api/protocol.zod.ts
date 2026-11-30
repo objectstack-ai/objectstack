@@ -4596,7 +4596,7 @@ export const AiChatRequestSchema = lazySchema(() => z.object({
   maxTokens: z.number().int().positive().optional().describe('Maximum tokens to generate'),
   stream: z.boolean().optional().describe('false → JSON response; otherwise the UI Message Stream Protocol'),
   conversationId: z.string().optional().describe('Conversation to persist this turn into (auto-created when omitted)'),
-  turnId: z.string().optional().describe('Stable per-turn idempotency key (ADR-0013 D1)'),
+  turnId: z.string().optional().describe('Stable per-turn idempotency key (ADR-0013 D1); not read on a resume (`resume`)'),
   resume: strictObject(
     {
       surface: 'a chat resume request',
@@ -4610,7 +4610,12 @@ export const AiChatRequestSchema = lazySchema(() => z.object({
   ).optional().describe(
     'Carry a stopped turn on instead of starting a new one: the server rebuilds the named turn from what it stored '
     + 'and streams the rest of its answer into that turn. Sent with no new user message. The server accepts it only '
-    + 'for a turn whose last turn end said `resumable: true` with resumes left, and refuses it otherwise',
+    + 'for a turn whose last turn end said `resumable: true` with resumes left, and refuses it otherwise. A resume '
+    + 'names its turn itself: the request\'s top-level `turnId` is not read on a resume (the console sends none), so '
+    + 'the ADR-0013 D1 dedup never answers a resume from store. The chat sends the id of the answer being carried on '
+    + 'as the request\'s `messageId` (the UI-message-stream transport\'s key, not declared here); the resume stream\'s '
+    + '`start` chunk carries that id or none, because a `start` naming any other id makes the chat draw the rest as a '
+    + 'second answer',
   ),
   options: z.record(z.string(), z.unknown()).optional().describe('Legacy nested request options'),
 }));

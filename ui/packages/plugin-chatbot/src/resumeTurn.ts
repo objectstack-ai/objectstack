@@ -15,7 +15,11 @@
  * and streams the answer into the last assistant message, which is the answer
  * the turn end sat under. The body rides through `withTurnId`, which spreads a
  * request's own body into what it sends, so the server receives
- * `resume: { turnId }` beside the usual `messages` and `turnId`.
+ * `resume: { turnId }` beside the usual `messages` and `messageId` (the
+ * answer's id), and no top-level `turnId`: a resume names its turn itself.
+ * The answer stays one message only when the resume stream's `start` chunk
+ * carries that `messageId` or none (the contract on
+ * `AiChatRequestSchema.resume`).
  */
 export function resumeTurnRequest(turnId: string): { body: { resume: { turnId: string } } } {
   return { body: { resume: { turnId } } };

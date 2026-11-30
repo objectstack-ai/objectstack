@@ -30,9 +30,12 @@ offers a Continue control when `resumable` is `true` and `resumesLeft` is
 above zero. Pressing it sends a chat request carrying
 `resume: { turnId }` (`AiChatRequestSchema.resume`) and no new user message;
 the server rebuilds the stopped turn from what it stored and streams the
-rest of the answer into the same turn. Whether a turn may be resumed is the
-server's decision alone: the chat never infers it from `reason`, and the
-server refuses a resume it did not offer.
+rest of the answer into the same turn. The request carries no top-level
+`turnId` (a resume names its turn itself), and its `messageId` is the
+answer's id: the resume stream's `start` chunk carries that id or none, or
+the chat draws the rest as a second answer. Whether a turn may be resumed
+is the server's decision alone: the chat never infers it from `reason`, and
+the server refuses a resume it did not offer.
 
 <Callout type="info">
 **Source:** `packages/spec/src/ai/turn-end.zod.ts`

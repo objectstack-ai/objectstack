@@ -115,8 +115,8 @@ const result = AiAgentCapabilitiesSchema.parse(data);
 | **maxTokens** | `integer` | optional | Maximum tokens to generate |
 | **stream** | `boolean` | optional | false → JSON response; otherwise the UI Message Stream Protocol |
 | **conversationId** | `string` | optional | Conversation to persist this turn into (auto-created when omitted) |
-| **turnId** | `string` | optional | Stable per-turn idempotency key (ADR-0013 D1) |
-| **resume** | `{ turnId: string }` | optional | Carry a stopped turn on instead of starting a new one: the server rebuilds the named turn from what it stored and streams the rest of its answer into that turn. Sent with no new user message. The server accepts it only for a turn whose last turn end said `resumable: true` with resumes left, and refuses it otherwise |
+| **turnId** | `string` | optional | Stable per-turn idempotency key (ADR-0013 D1); not read on a resume (`resume`) |
+| **resume** | `{ turnId: string }` | optional | Carry a stopped turn on instead of starting a new one: the server rebuilds the named turn from what it stored and streams the rest of its answer into that turn. Sent with no new user message. The server accepts it only for a turn whose last turn end said `resumable: true` with resumes left, and refuses it otherwise. A resume names its turn itself: the request's top-level `turnId` is not read on a resume (the console sends none), so the ADR-0013 D1 dedup never answers a resume from store. The chat sends the id of the answer being carried on as the request's `messageId` (the UI-message-stream transport's key, not declared here); the resume stream's `start` chunk carries that id or none, because a `start` naming any other id makes the chat draw the rest as a second answer |
 | **options** | `Record<string, any>` | optional | Legacy nested request options |
 
 ### Nested Shape: `AiChatRequest.messages[number]`
