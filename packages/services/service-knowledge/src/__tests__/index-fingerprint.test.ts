@@ -170,3 +170,17 @@ describe('recipe hash (ADR-0161 K7)', () => {
     expect(computeRecipeHash({ source: source({ content: ['body'] }), schema })).toBe(computeRecipeHash({ source: source(), schema }));
   });
 });
+
+// `source.retrieval` is read on every search and by no build (ADR-0161, the
+// dated note of 2026-11-30 under K8): neither hash moves with it, so changing a
+// source's retrieval mode rebuilds nothing.
+describe('retrieval mode (ADR-0161, the dated note of 2026-11-30 under K8)', () => {
+  it('changes neither the index fingerprint nor the recipe hash', () => {
+    const fingerprint = computeIndexFingerprint({ source: source(), embedding, split });
+    const recipe = computeRecipeHash({ source: source() });
+    for (const retrieval of [{}, { mode: 'vector' }, { mode: 'keyword' }, { mode: 'hybrid' }]) {
+      expect(computeIndexFingerprint({ source: source({ retrieval }), embedding, split })).toBe(fingerprint);
+      expect(computeRecipeHash({ source: source({ retrieval }) })).toBe(recipe);
+    }
+  });
+});

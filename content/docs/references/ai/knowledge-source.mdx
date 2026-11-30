@@ -23,8 +23,8 @@ See `content/docs/protocol/knowledge.mdx` for the design.
 ## TypeScript Usage
 
 ```typescript
-import { KnowledgeAffinityCallerSchema, KnowledgeAffinityEntrySchema, KnowledgeAffinityModeSchema, KnowledgeRefreshPolicySchema, KnowledgeSourceSchema, KnowledgeSplitSchema, KnowledgeSplitStrategySchema, ObjectKnowledgeSourceSchema } from '@objectstack/spec/ai';
-import type { KnowledgeAffinityCaller, KnowledgeAffinityEntry, KnowledgeAffinityMode, KnowledgeRefreshPolicy, KnowledgeSource, KnowledgeSplit, KnowledgeSplitStrategy, ObjectKnowledgeSource } from '@objectstack/spec/ai';
+import { KnowledgeAffinityCallerSchema, KnowledgeAffinityEntrySchema, KnowledgeAffinityModeSchema, KnowledgeRefreshPolicySchema, KnowledgeRetrievalSchema, KnowledgeRetrievalModeSchema, KnowledgeSourceSchema, KnowledgeSplitSchema, KnowledgeSplitStrategySchema, ObjectKnowledgeSourceSchema } from '@objectstack/spec/ai';
+import type { KnowledgeAffinityCaller, KnowledgeAffinityEntry, KnowledgeAffinityMode, KnowledgeRefreshPolicy, KnowledgeRetrieval, KnowledgeRetrievalMode, KnowledgeSource, KnowledgeSplit, KnowledgeSplitStrategy, ObjectKnowledgeSource } from '@objectstack/spec/ai';
 
 // Validate data
 const result = KnowledgeAffinityCallerSchema.parse(data);
@@ -78,6 +78,28 @@ const result = KnowledgeAffinityCallerSchema.parse(data);
 
 ---
 
+## KnowledgeRetrieval
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **mode** | `Enum<'vector' \| 'keyword' \| 'hybrid'>` | optional | Which legs a search runs: vector, keyword or hybrid; omitted means the store's default |
+
+
+---
+
+## KnowledgeRetrievalMode
+
+### Allowed Values
+
+* `vector`
+* `keyword`
+* `hybrid`
+
+
+---
+
 ## KnowledgeSource
 
 ### Properties
@@ -116,6 +138,7 @@ const result = KnowledgeAffinityCallerSchema.parse(data);
 | **where** | `Record<string, any>` | optional |  |
 | **split** | `{ strategy: Enum<'whole' \| 'recursive' \| 'markdown'>; maxChars?: integer; minChars?: integer }` | optional | How the service cuts this object's documents into passages; omitted means recursive |
 | **affinity** | `{ field: string; caller: Enum<'user' \| 'business_unit'>; mode: Enum<'boost' \| 'nearest'>; places?: integer }[]` | optional | How this source's hits are ordered for the caller: boost (by places) or nearest (own business unit first), by position, never by score |
+| **retrieval** | `{ mode?: Enum<'vector' \| 'keyword' \| 'hybrid'> }` | optional | How this source is searched: mode vector, keyword or hybrid; omitted means the store's default, and changing it rebuilds nothing |
 
 ### Nested Shape: `KnowledgeSource.refresh`
 
@@ -166,6 +189,7 @@ const result = KnowledgeAffinityCallerSchema.parse(data);
 | **where** | `Record<string, any>` | optional |  |
 | **split** | `{ strategy: Enum<'whole' \| 'recursive' \| 'markdown'>; maxChars?: integer; minChars?: integer }` | optional | How the service cuts this object's documents into passages; omitted means recursive |
 | **affinity** | `{ field: string; caller: Enum<'user' \| 'business_unit'>; mode: Enum<'boost' \| 'nearest'>; places?: integer }[]` | optional | How this source's hits are ordered for the caller: boost (by places) or nearest (own business unit first), by position, never by score |
+| **retrieval** | `{ mode?: Enum<'vector' \| 'keyword' \| 'hybrid'> }` | optional | How this source is searched: mode vector, keyword or hybrid; omitted means the store's default, and changing it rebuilds nothing |
 
 ### Nested Shape: `ObjectKnowledgeSource.split`
 
@@ -183,6 +207,12 @@ const result = KnowledgeAffinityCallerSchema.parse(data);
 | **caller** | `Enum<'user' \| 'business_unit'>` | ✅ | The caller fact compared: user or business_unit |
 | **mode** | `Enum<'boost' \| 'nearest'>` | ✅ | boost lifts a match by places; nearest puts the caller's own unit first, then its parents |
 | **places** | `integer` | optional | boost only: how many non-matching hits a match may pass, 1 to 20 |
+
+### Nested Shape: `ObjectKnowledgeSource.retrieval`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **mode** | `Enum<'vector' \| 'keyword' \| 'hybrid'>` | optional | Which legs a search runs: vector, keyword or hybrid; omitted means the store's default |
 
 
 ---

@@ -3569,6 +3569,19 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "質問者に合わせた並び順",
         helpText: "任意。質問者に関係するヒットを上位に移すエントリを並べます。例：[{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] は質問者自身の部門を先頭に、次に上位部門を順に、最後にその他を並べ、[{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] は質問者が所有するヒットを最大 3 件分上に移します（1〜20）。各フィールドはフィルターフィールドに含まれ、ユーザー（caller が user）またはビジネスユニット（caller が business_unit）を指す必要があります。nearest は 1 つまでです。ヒットを除外することもスコアを変えることもなく、設定しても再構築は行われません。\", \"places\": 3}] lets a hit they own pass up to 3 others (1 to 20). Each field must be in Filter fields and point at users (caller user) or business units (caller business_unit); at most one nearest. Nothing is dropped or scored differently, and setting it rebuilds nothing."
       },
+      "source.retrieval": {
+        label: "検索",
+        helpText: "このソースを検索するときのパッセージの探し方。空欄にするとストアの既定になります。変更しても再構築は行われません。"
+      },
+      "source.retrieval.mode": {
+        label: "検索モード",
+        helpText: "空欄：ストアの既定（turso と pgvector ではハイブリッド）。ベクトルは意味でパッセージを順位付けし、キーワードは含まれる語句で順位付けします（埋め込みプロバイダーは呼び出さないため、文書番号や条項番号に向いています）。ハイブリッドは両方を統合します。ストアが実行しないモードは保存時に拒否されます。",
+        options: {
+          vector: "ベクトルのみ（意味で）",
+          keyword: "キーワードのみ（語句で）",
+          hybrid: "ハイブリッド（両方）"
+        }
+      },
       "source.where": {
         label: "インデックス化するレコード",
         helpText: "オブジェクトに対する ObjectQL フィルター。例：{\"status\": {\"$ne\": \"done\"}}。一致するレコードだけがインデックス化されます。空欄：すべてのレコード。"
