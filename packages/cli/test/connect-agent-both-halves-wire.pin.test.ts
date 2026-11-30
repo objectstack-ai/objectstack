@@ -295,6 +295,20 @@ describe('#17647 — Connect-an-Agent visibility: BOTH halves, over the wire', (
         expect(allowedIds).toContain('nav_packages');
         expect(groupChildren(setupAllowed.body?.item, 'group_apps')).toEqual(['nav_packages']);
         expect(allowedIds).toContain('nav_public_forms');
+        // #37087 — the id is Setup's alone now: Studio's entry of the same id
+        // is retired with the console page it opened (`developer:public-forms`).
+        // What Setup serves under it is its own page, once.
+        const publicForms: AnyRec[] = [];
+        const collect = (items: AnyRec[] | undefined) => {
+            for (const item of items ?? []) {
+                if (item?.id === 'nav_public_forms') publicForms.push(item);
+                if (Array.isArray(item?.children)) collect(item.children);
+            }
+        };
+        collect(setupAllowed.body?.item?.navigation);
+        expect(publicForms).toHaveLength(1);
+        expect(publicForms[0]).toMatchObject({ type: 'component', componentRef: 'forms:public-forms' });
+        expect(JSON.stringify(setupAllowed.body)).not.toContain('developer:public-forms');
         expect(allowedIds).toContain('nav_work_calendars');
         expect(allowedIds).toContain('nav_work_calendar_exceptions');
         expect(allowedIds).not.toContain('nav_packaged_actions');

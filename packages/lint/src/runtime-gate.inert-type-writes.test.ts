@@ -1035,9 +1035,10 @@ describe('#19542 — DARK: what the five crossings did NOT widen', () => {
   });
 
   it('crossing these five widened no OTHER type s roster', () => {
-    // The card is six metadata types, five of them wired. `translation` is the standing
-    // ungated control — its own ruling group (B) reads first.
-    expect(runtimeAuthoringRulesFor('translation')).toEqual([]);
+    // The card is six metadata types, five of them wired. `translation` stood here as
+    // the standing ungated control until its own group B reading crossed it (#38623);
+    // the control is now `capability`, a runtime-creatable type no rule gates.
+    expect(runtimeAuthoringRulesFor('capability')).toEqual([]);
     expect(runtimeAuthoringRulesFor('doc')).toEqual([]);
     expect(runtimeAuthoringRulesFor('external_catalog')).toEqual([]);
     expect(runtimeAuthoringRulesFor('tool')).toEqual([]);

@@ -846,6 +846,15 @@ export class ProtocolPackageCommitsFacet {
         await host.installPackage({ manifest: plan.baseManifest, onStoredRow } as InstallPackageRequest & InstallPackageStoredRowHook);
 
         const copied: Array<{ type: string; name: string }> = [];
+        // [#35143] Every flow this install writes: the items go in one at a
+        // time, in the package's order, so a flow whose `subflow` / `map` step
+        // calls a sibling declared after it would meet a publish gate that
+        // holds no such flow yet. Stated on each flow write
+        // (`copyPlanFlowNames`), the sibling resolves, as a flow of a
+        // `publishPackageDrafts` batch does.
+        const copyPlanFlowNames = prepared
+            .filter((p) => (PLURAL_TO_SINGULAR[p.type] ?? p.type) === 'flow')
+            .map((p) => p.name);
         for (const item of prepared) {
             try {
                 await host.saveMetaItem({
@@ -859,6 +868,7 @@ export class ProtocolPackageCommitsFacet {
                     // [#30319] No `inheritedGrantObjects`, deliberately: the
                     // package is the request's body, not a stored row, so its
                     // permission sets are new writes and every grant is judged.
+                    ...((PLURAL_TO_SINGULAR[item.type] ?? item.type) === 'flow' ? { copyPlanFlowNames } : {}),
                     ...(actor ? { actor } : {}),
                 });
                 copied.push({ type: item.type, name: item.name });

@@ -573,3 +573,124 @@ describe('/packages duplicate and /meta save on a real kernel running KnowledgeS
         });
     }
 });
+
+/**
+ * [ADR-0161 K8, the dated note on item 12: ◆ an author's save, points 1 and 4]
+ * A real kernel runs the platform's `KnowledgeServicePlugin` as the runtime
+ * composes it (`runtimeComposed`), with no embedder: the boot reads the
+ * service as not enabled and holds its sources. Each door that saves an
+ * author's source refuses it with the service's sentence, naming the missing
+ * half and the ruled remedy, and writes nothing: the `/meta` save and the
+ * package move-in of a package-less source (an author's save, with the save's
+ * remedy). The package duplicate is not refused for it: its copies are held
+ * like every other source. The engine's own call is not asked.
+ */
+describe('a runtime-composed knowledge service held for want of an embedder: the save doors refuse, the duplicate copies', () => {
+    const ARTICLE = { name: 'article', fields: { id: { type: 'text' }, title: { type: 'text' }, body: { type: 'textarea' } } };
+    const SOURCE = { name: 'faq', label: 'FAQ', source: { kind: 'object', object: 'article', content: ['body'] } };
+    const HELD = /^The knowledge source "faq" was not saved: the knowledge service is not enabled on this deployment: no embedder is configured \(/;
+    const REMEDY = 'To have it served, save an embedder provider, restart, then save the source. Nothing was written.';
+
+    async function bootHeld(runtimeComposed: { declared: boolean } | undefined) {
+        const s = make({ items: [SOURCE] });
+        const saveMetaItem = vi.fn(async ({ name }: any) => ({ success: true, name }));
+        // The loose source the move-in reads before it moves it.
+        const getMetaItem = vi.fn(async () => ({ item: JSON.parse(JSON.stringify(SOURCE)) }));
+        Object.assign(s.protocol, { saveMetaItem, getMetaItem });
+        Object.assign(s.kernelServices.objectql, {
+            getSchema: (name: string) => (name === 'article' ? ARTICLE : undefined),
+            find: vi.fn(async () => []),
+        });
+        const fields = Object.keys(ARTICLE.fields);
+        const security = { getQueryableFields: vi.fn(async () => fields), getReadableFields: vi.fn(async () => fields) };
+        const doubles: Record<string, unknown> = { ...s.kernelServices, security };
+        const host: Plugin = {
+            name: 'test.held-knowledge.host',
+            version: '1.0.0',
+            type: 'standard',
+            async init(ctx: PluginContext) {
+                for (const [name, service] of Object.entries(doubles)) ctx.registerService(name, service);
+            },
+        } as Plugin;
+        const kernel = new ObjectKernel({ gracefulShutdown: false, skipSystemValidation: true });
+        await kernel.use(host);
+        await kernel.use(new KnowledgeServicePlugin({ enableEventSync: false, buildAtBoot: false, ...(runtimeComposed ? { runtimeComposed } : {}) }));
+        await kernel.bootstrap();
+        const knowledge = kernel.getService<KnowledgeService>('knowledge');
+        const dispatcher = new HttpDispatcher(kernel as any);
+        const moveIn = (caller: any) =>
+            dispatcher.handlePackages('/pkg-a/move-in', 'POST', { items: [{ type: 'knowledge_source', name: 'faq' }] }, {}, caller);
+        return {
+            ...s, kernel, knowledge, saveMetaItem,
+            save: (caller: any) => dispatcher.handleMetadata('/knowledge_source/faq', caller, 'PUT', JSON.parse(JSON.stringify(SOURCE))),
+            moveIn,
+            duplicate: (caller: any) => dispatcher.handlePackages('/pkg-a/duplicate', 'POST', { targetPackageId: 'pkg-b' }, {}, caller),
+        };
+    }
+
+    it('the boot reads the service as held: no embedder', async () => {
+        const stack = await bootHeld({ declared: false });
+        try {
+            expect(stack.knowledge.heldReading()?.embedder).toBeDefined();
+        } finally {
+            await stack.kernel.shutdown();
+        }
+    });
+
+    it('PUT /meta/knowledge_source/:name: refused 503 SERVICE_UNAVAILABLE with the ruled remedy, and nothing is saved', async () => {
+        const stack = await bootHeld({ declared: false });
+        try {
+            const r = await stack.save(authed(BOTH));
+            expect(r.response?.status).toBe(503);
+            expect(r.response?.body?.error?.code).toBe('SERVICE_UNAVAILABLE');
+            expect(r.response?.body?.error?.message).toMatch(HELD);
+            expect(r.response?.body?.error?.message).toContain(REMEDY);
+            expect(stack.saveMetaItem).not.toHaveBeenCalled();
+        } finally {
+            await stack.kernel.shutdown();
+        }
+    });
+
+    it('POST /packages/:id/move-in of a package-less source is an author\'s save: refused with the save\'s remedy, and nothing is moved', async () => {
+        const stack = await bootHeld({ declared: false });
+        try {
+            const r = await stack.moveIn(authed(BOTH));
+            expect(r.response?.status).toBe(503);
+            expect(r.response?.body?.error?.code).toBe('SERVICE_UNAVAILABLE');
+            const message: string = r.response?.body?.error?.message;
+            expect(message.startsWith('Nothing was moved into package "pkg-a": knowledge_source \'faq\' — The knowledge source "faq" was not saved: the knowledge service is not enabled'), message).toBe(true);
+            expect(message).toContain(REMEDY);
+            expect(stack.protocol.moveIntoPackage).not.toHaveBeenCalled();
+            // The engine's own move is not asked.
+            expect((await stack.moveIn(system())).response?.status).not.toBe(503);
+            expect(stack.protocol.moveIntoPackage).toHaveBeenCalledTimes(1);
+        } finally {
+            await stack.kernel.shutdown();
+        }
+    });
+
+    it('POST /packages/:id/duplicate is not refused for the held state: the package is copied', async () => {
+        const stack = await bootHeld({ declared: false });
+        try {
+            const r = await stack.duplicate(authed(BOTH));
+            expect(r.response?.status).not.toBe(503);
+            expect(r.response?.body?.error?.message ?? '').not.toContain('not enabled');
+            expect(stack.protocol.duplicatePackage).toHaveBeenCalled();
+        } finally {
+            await stack.kernel.shutdown();
+        }
+    });
+
+    it('CONTROL: a knowledge service a host mounts itself (no runtimeComposed) is never held, and the same save and move-in go on', async () => {
+        const stack = await bootHeld(undefined);
+        try {
+            expect(stack.knowledge.heldReading()).toBeUndefined();
+            expect((await stack.save(authed(BOTH))).response?.status).toBe(200);
+            expect(stack.saveMetaItem).toHaveBeenCalledTimes(1);
+            expect((await stack.moveIn(authed(BOTH))).response?.status).not.toBe(503);
+            expect(stack.protocol.moveIntoPackage).toHaveBeenCalledTimes(1);
+        } finally {
+            await stack.kernel.shutdown();
+        }
+    });
+});
