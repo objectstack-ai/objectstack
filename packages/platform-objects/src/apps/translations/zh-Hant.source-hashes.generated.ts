@@ -92,6 +92,8 @@ export const zhHantGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "metadataForms.knowledge_source.sections.records.label": "9e5814dbd123f1c1",
   "metadataForms.knowledge_source.sections.refresh.description": "79311cb3f9e55b89",
   "metadataForms.knowledge_source.sections.refresh.label": "1b63ae2e002930a6",
+  "metadataForms.object.fields.pinOverview.helpText": "768f0157c04d4ee2",
+  "metadataForms.object.fields.pinOverview.label": "901b14e51cd49243",
   "metadataForms.report.fields.dateRange.allowCustomRange.helpText": "eb95a6b1536e22fd",
   "metadataForms.report.fields.dateRange.allowCustomRange.label": "a1fb0e1cf5fe5d8e",
   "metadataForms.report.fields.dateRange.defaultRange.helpText": "03ccdb24491c9b5f",
