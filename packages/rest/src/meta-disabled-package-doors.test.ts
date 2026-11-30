@@ -1079,6 +1079,29 @@ describe('[#34440] RestServer: a package-less row beside a disabled holder\'s ro
             const withheld = await host.plainWith('dashboard', 'pl_one_dash', { package: PKG });
             expect(withheld.status, JSON.stringify(withheld.body)).toBe(404);
         }, 60_000);
+
+    // [#34440 contract review S2] CONTROL: beside rows bound to ONE package (an
+    // enabled package's row and a package-less row), with the disabled package
+    // holding the name only as code, the read is left as it was on `main`:
+    // every bare door answers 404, with or without an environment item in the
+    // registry's bare slot. The judgment above is the one beside rows bound to
+    // two or more packages. (With the guard removed these doors served the
+    // enabled package's row, a move outside the declared surface.)
+    it.each(ORDERS)('CONTROL %s: one bound package beside a disabled code holder is left as it was, whatever the bare slot holds', async (_order, packages) => {
+        for (const environmentItem of [false, true]) {
+            const host = setup();
+            for (const pkg of packages) host.registry.installPackage({ id: pkg, name: pkg, version: '1.0.0' } as any, 'code');
+            host.registry.registerItem('dashboard', { name: 'pl_s2_dash', label: 'disabled code', widgets: [] } as any, 'name', PKG);
+            for (const pkg of [OTHER_PKG, null]) await lay(host, 'pl_s2_dash', pkg);
+            if (environmentItem) host.registry.registerItem('dashboard', { name: 'pl_s2_dash', label: 'package-less row', widgets: [] } as any, 'name');
+            host.registry.disablePackage(PKG);
+            const read = await host.plain('dashboard', 'pl_s2_dash');
+            const layers = await host.layers('dashboard', 'pl_s2_dash');
+            const published = await host.published('dashboard', 'pl_s2_dash');
+            expect([environmentItem, read.status, layers.status, published.status], JSON.stringify([read.body, layers.body, published.body]))
+                .toEqual([environmentItem, 404, 404, 404]);
+        }
+    }, 60_000);
 });
 
 /**

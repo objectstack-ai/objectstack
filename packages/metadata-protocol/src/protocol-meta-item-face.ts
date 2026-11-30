@@ -370,6 +370,12 @@ export async function servedRowHolderOf(
     // [#33210] The no-disabled arm judges a package-less row itself
     // ({@link storedRowHoldersRefusal}).
     if (!anyDisabled) return options.refuseWithoutDisabled === true ? storedRowHoldersRefusal(host, type, name, member, every, activeRows, rows.candidates) : undefined;
+    // [#34440 contract review S2] Beside rows bound to one package or none, a
+    // package-less row leaves the read as it was, as its twin
+    // {@link storedRowHoldersRefusal} leaves it (`holding.unbound` with fewer
+    // than two candidates): whether the bare slot holds an environment item
+    // then moves no answer.
+    if (rows.unbound && rows.candidates.length < 2) return undefined;
     // [#34440, ADR-0150 D3] Beside a disabled holder a package-less row is
     // judged over the served set as it is with no disabled holder (#33210):
     // two or more served holders are refused naming only them, one is served
