@@ -161,6 +161,10 @@ const FLOWS = [
   flow('child_named_final', [mark('final')], [edge('start', 'final'), edge('final', 'end')]),
   flow('gate_sub_final', [step('gate', 'approver'), { id: 'sub', type: 'subflow', label: 'Sub', config: { flowName: 'child_named_final' } }, step('final', 'approver2')],
     [edge('start', 'gate'), edge('gate', 'sub', 'approve'), edge('gate', 'end', 'reject'), edge('sub', 'final'), ...decided('final', 'end')]),
+  // ── The fixture of the patch on delta review 7269135624 ──
+  // A wait between the two steps that outlasts the age bound by design, then a node before the second step.
+  flow('wait_between', [step('first', 'approver'), WAIT, mark('probe'), step('second', 'approver2')],
+    [edge('start', 'first'), edge('first', 'hold', 'approve'), edge('first', 'end', 'reject'), edge('hold', 'probe'), edge('probe', 'second'), ...decided('second', 'end')]),
 ];
 
 describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges what no door did', () => {
@@ -170,6 +174,8 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
   let svc: ApprovalService;
   /** Nodes of type `mark` that throw, by id. */
   let throwOn: Set<string>;
+  /** What runs while a node of type `mark` executes, by id: inside the passage that reached it. */
+  let during: Map<string, () => Promise<void>>;
   /** What each `read` node saw on the record's field. */
   let seen: unknown[];
   let notices: Array<{ topic: string; audience: string[] }>;
@@ -181,6 +187,7 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
 
   beforeEach(async () => {
     throwOn = new Set();
+    during = new Map();
     seen = [];
     notices = [];
     kernel = new ObjectKernel({ logger: { level: 'silent' } } as any);
@@ -220,6 +227,7 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
       descriptor: { type: 'mark', supportsPause: false },
       async execute(node: any, _variables: any, context: any) {
         if (throwOn.has(node.id)) throw new Error(`${node.id} failed`);
+        await during.get(node.id)?.();
         if (node.id === 'read') {
           const id = context?.record?.id;
           seen.push((await ql.find(context?.object ?? 'crm_invoice', { where: { id }, context: SYS }))[0]?.approval_status);
@@ -1537,6 +1545,113 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
           // 201 runs of the child flow through the real engine and its store:
           // well over the default timeout on a loaded runner (12 s measured in CI).
         }, 60_000);
+
+        describe('the patch on delta review 7269135624: past the bound, a run is placed only once two judgements in a row read it the same', () => {
+          // An object that closes on its approval field admits no pause
+          // between two steps (the opening check refuses the flow), so the
+          // approvals that wait there by design are those that hold nothing
+          // back: a ticket, which closes on another field.
+          it('[S14] a run the engine is resuming past the bound is not placed: its approval waited longer than the bound between two steps, by design', async () => {
+            await start('wait_between', 'crm_ticket', 't_s14_live');
+            await decide('t_s14_live', 'approve', 'approver');
+            const [first] = await requestsOn('t_s14_live');
+            const runId = String(first.record_run_id);
+            expect((await automation.suspensionOf(runId))?.nodeId, 'parked at the wait, between the two steps').toBe('hold');
+            expect(await marks('t_s14_live')).toEqual([true]);
+            // The wait outlasts the bound, and a sweep in that time reads the run as in progress.
+            await age('t_s14_live');
+            expect((await svc.reconcileMarkedApprovals()).judged).toEqual({ in_progress: 1 });
+
+            // The wait ends and the engine resumes the run. The sweep of
+            // another process reads the run inside that passage: its pause is
+            // consumed, and it has not parked again.
+            let inside: unknown;
+            during.set('probe', async () => {
+              const readAs = [(await automation.getRun(runId))?.status, (await automation.suspensionOf(runId))?.nodeId];
+              const judged = (await svc.reconcileMarkedApprovals()).judged;
+              inside = { readAs, judged, marks: await marks('t_s14_live') };
+            });
+            await automation.resume(runId);
+            expect(inside, 'inside the passage the run reports paused with its pause gone, and the first judgement to read it so cannot tell').toEqual({
+              readAs: ['paused', undefined], judged: { undetermined: 1 }, marks: [true],
+            });
+            expect(await steps('t_s14_live'), 'the run went on to its second step').toEqual([['first', 'approved'], ['second', 'pending']]);
+            expect(await marks('t_s14_live'), 'the approval is still held').toEqual([true, false]);
+            expect((await svc.reconcileMarkedApprovals()).judged, 'the second step is pending').toEqual({ in_progress: 1 });
+          });
+
+          it('[S14] a run with no row on one judgement and back on the next is not placed; one that stays without a row is placed by the judgement after', async () => {
+            await start('wait_between', 'crm_ticket', 't_s14_norow');
+            await decide('t_s14_norow', 'approve', 'approver');
+            const [first] = await requestsOn('t_s14_norow');
+            const runId = String(first.record_run_id);
+            await age('t_s14_norow');
+            expect((await svc.reconcileMarkedApprovals()).judged).toEqual({ in_progress: 1 });
+
+            // A process that does not hold the run reads no row for it while another advances it.
+            trimmed.add(runId);
+            expect((await svc.reconcileMarkedApprovals()).judged, 'the first judgement to read no row cannot tell').toEqual({ undetermined: 1 });
+            expect(await marks('t_s14_norow')).toEqual([true]);
+            trimmed.delete(runId);
+            expect((await svc.reconcileMarkedApprovals()).judged, 'the run is back, parked between two steps').toEqual({ in_progress: 1 });
+
+            // The row goes again and stays gone: the judgement that reads it
+            // so starts over, and the one after it places the run.
+            trimmed.add(runId);
+            expect((await svc.reconcileMarkedApprovals()).judged, 'read so anew: the earlier reading does not count').toEqual({ undetermined: 1 });
+            expect(await marks('t_s14_norow')).toEqual([true]);
+            expect((await svc.reconcileMarkedApprovals()).judged, 'read the same twice in a row: the hold ends').toEqual({ ended: 1 });
+            expect(await marks('t_s14_norow')).toEqual([false]);
+          });
+
+          it('[S14] where the approval holds a decision back, the judgement that first reads a run as stopped past the bound writes nothing, and the next one puts the record back', async () => {
+            await start('two_step', 'crm_invoice', 'i_s14_held');
+            const [first] = await requestsOn('i_s14_held');
+            // Decided, marked, and a run that reports paused with no pause;
+            // no judgement read it before the bound passed.
+            await ql.update('sys_approval_request', { id: first.id, status: 'approved', unjudged_since: new Date().toISOString() }, { context: SYS });
+            const runId = String(first.flow_run_id);
+            const suspensionOf = (automation as any).suspensionOf.bind(automation);
+            (automation as any).suspensionOf = async (id: string) => (id === runId ? undefined : suspensionOf(id));
+            await age('i_s14_held');
+            notices.length = 0;
+
+            expect((await svc.reconcileMarkedApprovals()).judged, 'the first judgement to read it so').toEqual({ undetermined: 1 });
+            expect(await field('crm_invoice', 'i_s14_held'), 'nothing is put back').toBe('pending');
+            expect(await marks('i_s14_held')).toEqual([true]);
+            expect(notified('approval.abandoned'), 'and nobody is told to submit again').toEqual([]);
+
+            expect((await svc.reconcileMarkedApprovals()).judged, 'read the same twice in a row').toEqual({ abandoned: 1 });
+            expect(await field('crm_invoice', 'i_s14_held')).toBe('recalled');
+            expect(await marks('i_s14_held')).toEqual([false]);
+          });
+
+          it('[S14] a batch over records parked on an item that has just ended is not placed by the first judgement that reads it so, and goes on when the engine resumes it', async () => {
+            await seedLines();
+            await start('first_then_records', 'crm_ticket', 't_s14');
+            await withoutDoor(() => decide('t_s14', 'approve', 'approver'));
+            const [first] = await requestsOn('t_s14');
+            const batch = String(first.record_run_id);
+            const item = await itemOf(batch);
+            // The item waits for its own approval longer than the bound.
+            await age('t_s14');
+            expect((await svc.reconcileMarkedApprovals()).judged, 'the item has not ended').toEqual({ in_progress: 1 });
+
+            // The item's run ends, and the engine has not resumed the batch yet.
+            await automation.cancelRun(item);
+            expect([await statusOf(item), await statusOf(batch)]).toEqual(['cancelled', 'paused']);
+            expect((await svc.reconcileMarkedApprovals()).judged, 'the first judgement to read the item as ended does not place the batch').toEqual({ in_progress: 1 });
+            expect(await marks('t_s14')).toEqual([true]);
+
+            // The engine resumes the batch, which goes on to its next item.
+            await automation.resume(batch);
+            const next = await itemOf(batch);
+            expect(next, 'the batch waits on another item').not.toBe(item);
+            expect(await statusOf(next)).toBe('paused');
+            expect((await svc.reconcileMarkedApprovals()).judged, 'parked on an item that has not ended').toEqual({ in_progress: 1 });
+            expect(await marks('t_s14')).toEqual([true]);
+          });
+        });
       });
     });
   });
