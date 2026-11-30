@@ -84,6 +84,18 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Pin Overview",
         helpText: "Whether the wide desktop record page pins the overview (the record's own fields) to a left column beside the other tabs. Unset: it pins as before wherever the page is wide enough and has other tabs; an untouched switch writes nothing, so it reads off while the page still pins. Off once set: the desktop full page never pins, at any width, and the overview is its first tab, open by default, its fields laid out by width in up to three columns, also when the overview holds a related table. The side preview and a phone draw the same either way."
       },
+      fieldTabs: {
+        label: "Field Tabs",
+        helpText: "Field groups drawn as tabs of the standard record page, right after the overview, in this order, before the related lists. Each tab names the groups it draws, in order; the overview keeps the groups no tab names and the fields in no group. The tab takes its title and icon from its first group. The entry form, print pages and authored pages are unchanged. A group named twice, a group no Field Groups entry declares, and a related-list group are refused."
+      },
+      "fieldTabs.key": {
+        label: "키",
+        helpText: "Machine key in snake_case, unique among this object's field tabs; the tab's address on the record page (fields:key)."
+      },
+      "fieldTabs.groups": {
+        label: "그룹",
+        helpText: "The field group keys this tab draws, in order (at least one). A group a related list fills stays in the overview and is refused here."
+      },
       searchableFields: {
         label: "검색 가능 필드",
         helpText: "$search 쿼리가 일치시키는 필드 이름입니다(ADR-0061). 레코드 선택기, 목록 빠른 검색, 전역 검색의 기본값이며 뷰에서 좁힐 수 있습니다. 설정하지 않으면 이름/제목 필드와 짧은 텍스트 필드로 검색합니다. 각 항목은 이 객체의 저장된 필드를 지정해야 하며, 알 수 없는 이름이나 가상 수식 필드는 게시할 때 거부됩니다."

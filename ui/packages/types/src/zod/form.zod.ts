@@ -1287,7 +1287,16 @@ const FormFieldTabEntrySchema = z.looseObject({
   key: z.string().describe('Stable tab key (the Radix Tabs value)'),
   label: z.string().optional().describe('Tab trigger text; falls back to key'),
   description: z.string().optional().describe('Blurb rendered above the tab fields'),
-  fields: z.array(z.string()).describe('Names of the fields (from FormSchema.fields) this tab renders, in order'),
+  fields: z.array(z.string(), {
+    // ADR-0085's Note of 2026-11-27 — the object-level `ObjectSchema.fieldTabs`
+    // (`@objectstack/spec`) shares this key name and names field GROUPS; an
+    // entry written in that shape here lacks `fields`, so the refusal names it.
+    error: (issue) => issue.input === undefined
+      ? 'A form\'s fieldTabs entry lists the fields it renders in `fields` (field names from FormSchema.fields). '
+        + 'Naming field groups in `groups` is the object-level `ObjectSchema.fieldTabs` (the record page\'s field tabs), '
+        + 'declared on the object, not on a form.'
+      : undefined,
+  }).describe('Names of the fields (from FormSchema.fields) this tab renders, in order'),
   containerClass: z.string().optional().describe('Field-grid classes for this tab panel'),
   visibleWhen: ExpressionWireSchema.optional()
     .describe('Predicate gating the tab: a bare string or the { dialect?, source } envelope; a hidden tab still submits'),

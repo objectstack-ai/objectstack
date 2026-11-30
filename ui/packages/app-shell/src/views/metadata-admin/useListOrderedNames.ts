@@ -110,9 +110,12 @@ export function useListOrderedNames(type: string): ListOrderedNames {
     return pair.ok ? pair.value : null;
   }, [host?.packageId, envScope]);
   const customizations = usePackageCustomizations(host?.packageId ?? null);
-  // objectstack#38150 — the Studio list's Source reads whether a row's package
-  // is one the author can write; asked only when the order is narrowed by it.
-  const sourceNarrowed = studioList && state.source !== 'all';
+  // objectstack#38150 — the Studio list's Source reads a row's customization
+  // mark and whether its package is one the author can write, so both reads
+  // are asked for, and waited on, only when the order filters on that Source
+  // (`artifact` / `runtime`). "Loose" (`source=loose`) never reads it: its
+  // filter asks only whether a row names a package (`isPackageLessItem`).
+  const sourceNarrowed = studioList && (state.source === 'artifact' || state.source === 'runtime');
   const writablePackages = useWritablePackageIds(sourceNarrowed);
 
   const [rows, setRows] = React.useState<{ type: string; rows: Row[] } | 'error' | null>(null);

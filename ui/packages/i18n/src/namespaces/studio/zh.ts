@@ -1608,6 +1608,13 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.form.invalid': '（无效）',
   'engine.form.notPublished': '（未发布）',
   'engine.form.flaggedValue': '{value}{flag}',
+  'engine.form.retrievalMode.vector': '仅向量（按意思）',
+  'engine.form.retrievalMode.keyword': '仅关键词（按字词）',
+  'engine.form.retrievalMode.hybrid': '混合（两者都用）',
+  'engine.form.retrievalMode.default': '存储默认',
+  'engine.form.retrievalMode.defaultIs': '存储默认（{mode}）',
+  'engine.form.retrievalMode.notRun': '（此存储不支持）',
+  'engine.form.retrievalMode.undeclared': '驱动未声明检索方式（{store}），此项请留空。',
   'engine.form.searchIcons': '搜索图标…',
   'engine.form.chooseIcon': '选择图标',
   // objectstack#35985: the object colour palette in the icon picker.

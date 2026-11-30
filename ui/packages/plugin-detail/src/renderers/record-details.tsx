@@ -27,19 +27,18 @@ import {
   resolveAffordance,
   type FieldRulePredicate,
   recordDisplayValueAt,
-  evalFieldPredicate,
   resolveNameField,
   withoutDeniedFields,
 } from '@object-ui/core';
 import { DetailView } from '../DetailView';
 import { hasCellValue } from '../emptiness';
-import { EmptySectionsLineContext } from '../defaultRecordPage';
+import { EmptySectionsLineContext, FieldTabTitledGroupContext } from '../defaultRecordPage';
 import { RecordPageProvenanceContext } from '../recordPageProvenance';
 import { RecordFieldAccessForRecord } from '../recordFieldAccess';
 import { deriveFieldGroupDetailEntries, type FieldGroupDetailEntry } from '../synth/buildDefaultPageSchema';
 import { useRecordAriaProps } from './recordComponentAria';
 import { recordBindingBlock } from './recordBinding';
-import { dropFieldPredicateHidden, lazyPredicateRecord } from '../fieldPredicateVisibility';
+import { dropFieldPredicateHidden, fieldGroupPredicateVisible, lazyPredicateRecord } from '../fieldPredicateVisibility';
 
 /** Normalize a field entry (string | {field} | {name}) to its machine name. */
 const fieldName = (entry: any): string | null => columnIdentity(entry) ?? null;
@@ -225,9 +224,7 @@ function sectionPredicateVisible(
   scope: Record<string, unknown>,
   where: string,
 ): boolean {
-  return evalFieldPredicate(visibleWhen, record, false, record, scope, {
-    context: `visibleWhen of ${where} — fail-closed, the group is hidden`,
-  });
+  return fieldGroupPredicateVisible(visibleWhen, record, scope, where);
 }
 
 /**
@@ -365,6 +362,9 @@ const RecordDetailsBody: React.FC<RecordDetailsRendererProps> = ({
   // same predicate (objectui#11630). Called here with the other hooks because
   // the returns below are conditional.
   const predicateScope = usePredicateScope();
+  // objectstack#37802 — the group a one-group field tab is titled by: drawn
+  // without its own heading (`FieldTabTitledGroupContext`).
+  const tabTitledGroup = React.useContext(FieldTabTitledGroupContext);
 
   // Phase N.4b: field names registered live by a mounted `record:highlights`
   // instance via HighlightFieldsContext (used to dedupe them out of the grid).
@@ -1090,7 +1090,12 @@ const RecordDetailsBody: React.FC<RecordDetailsRendererProps> = ({
         hideEmpty: s.hideEmpty ?? true,
         fields: dropPredicateHidden(dropHidden(normaliseList(filterList(s.fields)))),
       });
-      })
+      }).map((s) =>
+        // objectstack#37802 — the tab's title is this group's heading already:
+        // no second heading, card or fold under it.
+        tabTitledGroup !== null && s.name === tabTitledGroup
+          ? { ...s, title: undefined, showBorder: false, collapsible: false, defaultCollapsed: false }
+          : s)
     : schema.sections;
 
   // A pointer pair's type half is drawn by its id half's card, not as a row

@@ -77,6 +77,7 @@ export * from './attachment-doors-service.js';
 export * from './print-door-service.js';
 export * from './package-service.js';
 export * from './knowledge-service.js';
+export * from './reranker.js';
 export * from './knowledge-adapter.js';
 export * from './embedder.js';
 

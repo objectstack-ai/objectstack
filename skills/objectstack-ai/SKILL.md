@@ -239,8 +239,7 @@ in `@objectstack/spec/ai`). Ship it in a package (`knowledgeSources`,
 `KnowledgeServicePlugin({ sources })` and `registerSource` are a second door for
 the same schema. A source is identified by its package and `name`; the ☁️
 `search_knowledge` tool lists a package's source to agents as `NAMESPACE-NAME`
-(bare for one no package holds), and a code registration and an environment
-item of one name are one slot, the second refused. A shipped item mounts the
+(bare for one no package holds). A shipped item mounts the
 knowledge service and its store; where an app ships none, a run-time save is
 refused (`503 SERVICE_UNAVAILABLE`, nothing written) until you add
 `requires: ['knowledge']` to the stack and restart the server.
@@ -255,13 +254,14 @@ object or field, when you may not search that object or query a field it reads.
 |:----|:--------|
 | `name` | Snake_case source name |
 | `label` / `description` | Display metadata |
-| `adapter` | Store id (`pgvector`, `turso`, `memory`). Omitted: the deployment's store (`pgvector` on PostgreSQL, `turso` otherwise), else the only one registered; several and none the deployment's is refused, naming them. A run-time save naming one the deployment does not mount is refused (`400 VALIDATION_ERROR`, nothing written), naming the source, the adapter and the mounted ones: name a mounted one, or mount the store and save again |
+| `adapter` | Store id (`pgvector`, `turso`, `memory`). Omitted: the deployment's store (`pgvector` on PostgreSQL, `turso` otherwise), else the only one registered; several and none the deployment's is refused, naming them. A run-time save naming a store not mounted is refused (`400`), naming the mounted ones |
 | `source.kind` | `'object'`, the one kind |
 | `source.object` | The object whose records are indexed |
 | `source.content` | Non-empty list of the fields whose text is indexed, in order. `'*'` is refused: it would also send fields added later. Never ids or system fields |
 | `source.metadataFields` | Fields kept for search-time filtering (`status`, `owner_id`, `tags`) |
 | `source.where` | ObjectQL `where`: keeps drafts and archived rows out |
 | `source.split` | How documents are cut into passages (below) |
+| `source.retrieval.mode` | `'vector'` (by meaning), `'keyword'` (by words: codes, clause numbers) or `'hybrid'`; omitted: the store's default (`hybrid` on `turso`, `pgvector`). A mode the store lacks fails a run-time save; shipped, every search (503). `memory` runs none |
 | `refresh.onRecordChange` | Sync from record events (default `true`); `false` leaves the index to an external indexer |
 | `aiExposed` | May `search_knowledge` expose it (default `true`) |
 
@@ -347,8 +347,8 @@ Retired: the `knowledge.chunk_overlap` setting (`400 UNKNOWN_KEY`;
 passages never overlap) and `KnowledgeChunk.metadata` (parse error; a passage
 takes its document's `metadata`).
 
-`topK` is a `search_knowledge` argument. Rerank and hybrid weighting are no
-source key, and no shipped store has a setting for either.
+`topK` is a `search_knowledge` argument; rerank and leg weights are no source
+key.
 
 ---
 

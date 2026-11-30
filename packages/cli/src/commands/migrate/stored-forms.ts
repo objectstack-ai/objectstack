@@ -2,7 +2,7 @@
 
 import { Command, Flags } from '@oclif/core';
 import chalk from 'chalk';
-import { STACK_TIER_PRESETS } from '@objectstack/core';
+import { STACK_TIER_PRESETS, engineCanRollBack } from '@objectstack/core';
 import {
   printHeader,
   printSuccess,
@@ -36,6 +36,21 @@ const EMPTY: StoredFormCensus = {
   sharedSlugs: [],
   precheck: { canSwitch: true, holds: [], counts: { keep: 0, move: 0, remove: 0, hold: 0, left_in_place: 0 } },
 };
+
+/**
+ * [ADR-0159 D7] The sentence the report adds where the upgrade's run will be
+ * refused: it writes only on a database that can roll a transaction back, and
+ * this census plans a write or a removal. `undefined` otherwise.
+ */
+export function storedFormRunRefusal(census: StoredFormCensus, engine: unknown): string | undefined {
+  if (!census.precheck.canSwitch) return undefined;
+  const writes = census.forms.some((plan) => plan.outcome === 'move' || plan.outcome === 'remove'
+    || (plan.outcome === 'keep' && (plan.carries !== undefined || plan.behind.length > 0)));
+  if (!writes || engineCanRollBack(engine)) return undefined;
+  const driver = (engine as { getDefaultDriverName?: () => string | undefined } | null | undefined)?.getDefaultDriverName?.();
+  return `The upgrade's run will be refused on this database: the default driver${driver !== undefined ? ` '${driver}'` : ''} cannot roll back a transaction, and the upgrade moves stored forms all or nothing. `
+    + 'Run the upgrade against a database whose driver supports transactions, or stay on the release you are running.';
+}
 
 /** One row as the report names it. */
 export function storedFormRowText(row: StoredFormRowRef): string {
@@ -120,6 +135,8 @@ function storedFormPlanSentence(plan: StoredFormAddressPlan): string {
           return `left in place: ${storedFormRowText(plan.served)} is an internal record form, and it is not removed because ${plan.behind.filter((r) => r.link !== undefined).map(storedFormRowText).join('; ')}, which declares a public link, stands behind it; both rows stay as stored, and the address keeps answering 404`;
         case 'served_unreadable':
           return `waits: ${storedFormRowText(plan.served)} cannot be read (listed below)`;
+        case 'served_by_no_door':
+          return `left in place: ${storedFormRowText(plan.served)} is a form no door serves today, so the upgrade leaves it as stored and no row of it moves`;
       }
   }
 }
@@ -266,6 +283,7 @@ export default class MigrateStoredForms extends Command {
     const reads = absentTableReads(stack);
     const census = reads.absent('sys_metadata') ? EMPTY : await listStoredFormsOf(protocol as Parameters<typeof listStoredFormsOf>[0]);
     const { precheck } = census;
+    const runRefused = storedFormRunRefusal(census, (protocol as { engine?: unknown }).engine);
 
     if (json) {
       reads.notice(true);
@@ -273,6 +291,7 @@ export default class MigrateStoredForms extends Command {
         database: stack.dbLabel,
         hostConfig: stack.composition.hostConfigPath,
         canSwitch: precheck.canSwitch,
+        ...(runRefused !== undefined ? { runRefused } : {}),
         counts: precheck.counts,
         holds: precheck.holds,
         forms: census.forms,
@@ -312,7 +331,9 @@ export default class MigrateStoredForms extends Command {
     }
     const c = precheck.counts;
     printInfo(`${c.keep} kept, ${c.move} to move, ${c.remove} to remove, ${c.left_in_place} left in place, ${precheck.holds.length} holding the upgrade.`);
-    if (precheck.canSwitch) {
+    if (runRefused !== undefined) {
+      printWarning(runRefused);
+    } else if (precheck.canSwitch) {
       printSuccess(`The upgrade can switch: no stored row holds it ${chalk.dim(`(${timer.display()})`)}`);
     } else {
       // Each hold prints the action for its own cause; not every cause can be removed on this release (ADR-0159 D7-c).
