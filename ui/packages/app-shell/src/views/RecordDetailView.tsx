@@ -925,7 +925,6 @@ const ignoreArrangementChange = (): void => {};
 let lastCitedSectionOpen: { target: string; opened: string } | null = null;
 let mountedRecordPages = 0;
 
-/** Whether a cited-section open is a new one, and record it when it is. */
 /**
  * objectstack#37802 — opens the field tab a cited section sits in, once per
  * citation (`citation` spells the record, anchor and chip click, as the
@@ -949,6 +948,7 @@ function OpenCitedFieldTab({
   return null;
 }
 
+/** Whether a cited-section open is a new one, and record it when it is. */
 function claimCitedSectionOpen(target: string, opened: string): boolean {
   const last = lastCitedSectionOpen;
   if (last && last.target === target && (opened === '' || opened === last.opened)) return false;

@@ -31,20 +31,11 @@ describe('FormSchema.fieldTabs — the object-level shape is refused by name', (
     const result = FormSchema.safeParse(form([{ key: 'content', groups: ['content'] }]));
     expect(result.success).toBe(false);
     if (!result.success) {
-      // The missing `fields` is the one issue (a refinement does not run over
-      // a shape error), and it names the object-level key.
+      // The missing `fields` is the one issue, and it names the object-level
+      // key. (A `groups` list beside `fields` passes through the loose entry,
+      // as it did before: refusing it would narrow this published parse.)
       expect(result.error.issues).toHaveLength(1);
       expect(result.error.issues[0].path).toEqual(['fieldTabs', 0, 'fields']);
-      expect(result.error.issues[0].message).toContain('ObjectSchema.fieldTabs');
-    }
-  });
-
-  it('refuses groups beside fields: the loose entry would otherwise ignore it', () => {
-    const result = FormSchema.safeParse(form([{ key: 'content', fields: ['body'], groups: ['content'] }]));
-    expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(result.error.issues).toHaveLength(1);
-      expect(result.error.issues[0].path).toEqual(['fieldTabs', 0, 'groups']);
       expect(result.error.issues[0].message).toContain('ObjectSchema.fieldTabs');
     }
   });

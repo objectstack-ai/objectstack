@@ -1303,18 +1303,6 @@ const FormFieldTabEntrySchema = z.looseObject({
   // objectui#13055 — mirrored from `FormFieldTab.visibleWhenFault`.
   visibleWhenFault: z.enum(['hidden', 'shown']).optional()
     .describe("What a visibleWhen that cannot be evaluated does to the tab: 'hidden' hides it (a field group's fail-closed predicate); 'shown' or absent keeps the fail-open default"),
-}).superRefine((entry, ctx) => {
-  // ADR-0085's Note of 2026-11-27 — loose, so a `groups` list beside `fields`
-  // would otherwise pass and be ignored: it is the object-level shape.
-  if ((entry as Record<string, unknown>).groups !== undefined) {
-    ctx.addIssue({
-      code: 'custom',
-      path: ['groups'],
-      message:
-        '`groups` is not read on a form\'s fieldTabs entry: a form tab claims fields by name in `fields`. Field tabs that '
-        + 'name field groups are the object-level `ObjectSchema.fieldTabs` (the record page\'s field tabs), declared on the object.',
-    });
-  }
 });
 
 /**

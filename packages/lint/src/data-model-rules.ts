@@ -23,7 +23,9 @@ import {
   REFERENCE_VALUE_TYPES,
   isAggregateCompatibleWithFieldType,
   isApiOperationAllowed,
+  FIELD_GROUP_SYSTEM_FIELDS,
   fieldGroupsPlaceRelationship,
+  readFieldGroupMembership,
   isGroupPlaceableRelationship,
   masterDetailRequiredOmitted,
   referenceCarrierOf,
@@ -1466,10 +1468,17 @@ export function lintDataModel(objects: any[]): LintIssue[] {
         if (typeof group === 'string') fieldTabGroups.add(group);
       }
     }
+    // Membership is read the way the page reads it — a group's own `fields`
+    // list first, then a field's `group` (`readFieldGroupMembership`) — and
+    // only a field the overview would draw counts: not hidden, and, when
+    // ungrouped, not one of the system fields the layout never lists.
+    const membership = fieldTabGroups.size > 0 ? readFieldGroupMembership(obj) : undefined;
+    const drawn = fields.filter(({ name, def }) =>
+      def?.hidden !== true && (membership?.groupOf.has(name) || !FIELD_GROUP_SYSTEM_FIELDS.has(name)));
     if (
-      fieldTabGroups.size > 0
-      && fields.length > 0
-      && fields.every(({ def }) => typeof def?.group === 'string' && fieldTabGroups.has(def.group))
+      membership !== undefined
+      && drawn.length > 0
+      && drawn.every(({ name }) => fieldTabGroups.has(membership.groupOf.get(name) ?? ''))
     ) {
       issues.push({
         severity: 'warning',
