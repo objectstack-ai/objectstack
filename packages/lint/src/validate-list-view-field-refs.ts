@@ -163,13 +163,16 @@
  *    through `resolvePath(record, fieldName)`, which walks dots. Excluded.
  *  - **Every renderer binding** (`kanban` / `calendar` / `timeline` /
  *    `gallery` / `map` / `tree` scalars, `rowColor.field`, `hiddenFields`,
- *    `fieldOrder`, `grouping.fields`, `columns[].summary.field`, `kanban.summary.field`,
- *    `columns[].prefix.field`). These reach no door this card measured. A
+ *    `fieldOrder`, `columns[].summary.field`, `kanban.summary.field`,
+ *    `columns[].prefix.field`, and `grouping.fields` on every kind but a
+ *    grid). These reach no door this card measured. A
  *    dotted name at one of them is very likely still wrong — the gantt
  *    scalars, for instance, read `record[startDateField]` flat — but "likely
  *    wrong" is not the verdict a gate may invent (ADR-0072 D1), and the
  *    failure would be the SILENT class rather than this loud one. Recorded as
- *    a follow-up rather than guessed at here.
+ *    a follow-up rather than guessed at here. [#38654] A grid's
+ *    `grouping.fields[].field` was measured since: it reaches the aggregate
+ *    door, and is judged in its own section below.
  *
  * `sort[]` keeps its owner: `validate-sortable-fields.ts` records that it
  * "deliberately does not add a third finding" for a dotted name because the
@@ -360,7 +363,29 @@
  * ({@link LIST_VIEW_FIELD_UNKNOWN}), and a dotted name — the engine refuses
  * every dotted `groupBy` name on its own ground (a path, whatever the head
  * or the leaf), not by the storage class of the field it ends on, so this
- * verdict does not speak for it.
+ * verdict does not speak for it: the next section does.
+ *
+ * ## [#38654] A dotted `grouping.fields[].field` on a grid
+ *
+ * {@link LIST_VIEW_FIELD_DOTTED}, `error`, on the same kinds as the section
+ * above ({@link groupingReachesAggregate}). `engine.aggregate` refuses a
+ * `groupBy` entry naming a dotted name the object does not declare verbatim
+ * (`assertGroupByTargetsAreStored`, `400 INVALID_FIELD`), whatever its head or
+ * its leaf: a group key is one of the object's own columns by its bare name,
+ * 0 hops deep, and the header query compiles no join. The verdict asks that
+ * same condition, so `account.name` and `account.tags` are refused alike.
+ * Judged where the head resolves; a head that resolves to nothing is
+ * {@link LIST_VIEW_FIELD_UNKNOWN}. The fix line reads the head as the engine's
+ * message does: a single-valued relation head can be grouped by itself, one
+ * group per related record. Every other kind keeps its grouping unjudged for
+ * a dotted name, because no door fails its view: a kanban board with a
+ * swimlane does send `grouping.fields[0]` in its one grouped count read
+ * (`queryGroupHeaders`, when its counts are windowed), but the refusal is
+ * absorbed and the board keeps its page counts; the board and the gallery
+ * then read the name as a FLAT key of the fetched row (`card[swimlaneField]`,
+ * `item[field]`), walking no path, so a dotted name groups nothing rather than
+ * failing; calendar, timeline, gantt and map do not read grouping. That is
+ * the silent class the renderer-binding note above leaves to a follow-up.
  *
  * ## [#32449] `columns[].summary` — a function the aggregate door refuses
  *
@@ -1687,6 +1712,46 @@ export function validateListViewFieldRefs(
   };
 
   /**
+   * [#38654] A grid grouping level's dotted `field` — see the section of that
+   * name on this module. The engine's own condition (`assertGroupByTargetsAreStored`):
+   * a dotted name the object does not declare verbatim, refused whatever its
+   * head or leaf. Judged only where the head resolves: a head that resolves to
+   * nothing is already `list-view-field-unknown`, and an unjudgeable one stays
+   * unjudged.
+   */
+  const checkGroupFieldDotted = (
+    written: string,
+    object: string,
+    where: string,
+    path: string,
+    subject: string,
+  ): void => {
+    if (graph.get(object)?.names.has(written)) return;
+    const head = written.split('.')[0];
+    if (!head) return;
+    const verdict = resolveFieldPath(graph, object, head);
+    if (!verdict || verdict.kind !== 'ok') return;
+    // The engine's own reading of the head, for the remedy only: a
+    // single-valued relation can be grouped by itself, one group per related
+    // record; a multi-valued one cannot (`list-view-group-field-ungroupable`).
+    const meta = verdict.meta;
+    const relation = typeof meta?.type === 'string' && REFERENCE_VALUE_TYPES.has(meta.type);
+    const single = relation && !isMultiValueField({ type: meta?.type, multiple: meta?.multiple === true } as never);
+    findings.push({
+      severity: 'error',
+      rule: LIST_VIEW_FIELD_DOTTED,
+      where,
+      path,
+      message:
+        `${subject} "${written}" is a dotted path; the engine groups by the object's own fields by name, ` +
+        "so the grid's group header query answers 400 INVALID_FIELD and no group renders",
+      hint: single
+        ? `Group by "${head}" itself (one group per related record), or denormalise the value onto "${object}" and name that`
+        : `Group by a stored single-valued field of "${object}", or denormalise the value onto "${object}" and name that`,
+    });
+  };
+
+  /**
    * [#38433] One `grouping.fields[]` entry's `field` — see the section of that
    * name on this module: a declared field `engine.aggregate` does not group by.
    */
@@ -1700,7 +1765,11 @@ export function validateListViewFieldRefs(
   ): void => {
     if (!groupingReachesAggregate(listView)) return;
     const written = strName(entry.field);
-    if (!written || written.includes('.')) return;
+    if (!written) return;
+    if (written.includes('.')) {
+      checkGroupFieldDotted(written, object, where, path, subject);
+      return;
+    }
     const verdict = resolveFieldPath(graph, object, written);
     if (!verdict || verdict.kind !== 'ok') return;
     const refused = groupByRefusedClass(verdict.meta);
