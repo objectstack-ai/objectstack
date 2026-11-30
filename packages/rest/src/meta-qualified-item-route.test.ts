@@ -1272,7 +1272,7 @@ describe('#33456 — the bare action read grafts a holder\'s envelope only at it
      */
     describe('[#34258] the withhold of a package-less action row is judged at its key', () => {
         const withC = () => registry.installPackage({ id: C, name: C, version: '1.0.0', type: 'app', namespace: 'gamma' } as never, 'code');
-        it('A and B disabled on `account`, C enabled on `contact`, the environment\'s row on `account`: withheld (404), in both orders', async () => {
+        it('A and B disabled on `account`, C enabled on `contact`, the environment\'s row on `account`: withheld (404), in both orders (BASE: served 200, the name judged with C enabled)', async () => {
             for (const steps of bothOrders([() => shipAction(A, 'account'), () => shipAction(B, 'account'), () => shipAction(C, 'contact'), () => environmentAction('account')])) {
                 compose();
                 withC();

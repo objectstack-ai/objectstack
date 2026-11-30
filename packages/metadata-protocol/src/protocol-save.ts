@@ -3702,7 +3702,6 @@ export function packagelessHolderRefusal(
         : disabledHoldersOnlyRefusal(verb, shownType, name);
 }
 
-/** The registry reads {@link packagelessHolderRefusal} asks, each optional-called. */
 /**
  * The package-scoped resolver's own refusal of a name two or more ENABLED
  * packages hold (`resolveItem` naming no package, the judgment the by-name
@@ -3774,6 +3773,7 @@ export function disabledRowHoldersRefusal(
     return enabled.length > 1 ? packagelessAddressAmbiguityRefusal(verb, shownType, name, enabled) : undefined;
 }
 
+/** The registry reads {@link packagelessHolderRefusal} and the two refusals above ask, each optional-called. */
 interface HolderRegistry {
     readsByPackage?(type: string): boolean;
     getEnvironmentScopedItem?(type: string, name: string, member?: string): unknown;

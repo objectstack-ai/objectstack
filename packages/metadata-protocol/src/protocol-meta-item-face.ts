@@ -140,7 +140,9 @@ function isHoldersPairRow(engine: unknown, type: string, name: string, item: unk
  * (`overlayRowBinding`, every holder counted): `null` is the environment's
  * own item (D3 (a), no holder at its key, a same-name action on another
  * object included), served; one holder is withheld when it is disabled; two
- * or more are judged as the name's holders are ({@link disabledOnlyHolderOf}).
+ * or more are judged as the name's holders are ({@link disabledOnlyHolderOf}),
+ * except for an `action`, whose two or more are judged at its key
+ * ({@link actionKeyHoldersOf}).
  * The row itself is untouched, so it is served again on re-enable.
  * `undefined` when the item is not such a row, or the registry cannot bind
  * one (optional-called: such a registry hides nothing more).
