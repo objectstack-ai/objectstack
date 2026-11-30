@@ -155,7 +155,7 @@ export interface KnowledgeAdapterContractOptions {
      */
     keywordLeg?: boolean;
     /**
-     * `capabilities.retrieval` (ADR-0161, the dated note on retrieval modes):
+     * `capabilities.retrieval` (ADR-0161, the dated note of 2026-11-30 under K8):
      * the adapter reports the modes it runs and its default, and its search
      * honours `AdapterSearchOptions.retrieval`. The report is checked against
      * the three modes, and each listed mode is asserted by behaviour: `vector`
@@ -587,7 +587,7 @@ export function runKnowledgeAdapterContract(opts: KnowledgeAdapterContractOption
     }
 
     if (opts.implements.retrieval === true) {
-      describe('retrieval modes (ADR-0161, the dated note on retrieval modes)', () => {
+      describe('retrieval modes (ADR-0161, the dated note of 2026-11-30 under K8)', () => {
         it('reports the modes it runs, each once and each one of the three, and a default it lists', async () => {
           const adapter: IKnowledgeAdapter = await make();
           const report = adapter.capabilities?.retrieval;

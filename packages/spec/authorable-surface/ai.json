@@ -577,6 +577,11 @@
     "ai/Tool:protection",
     "ai/ToolCall:function",
     "ai/ToolCall:id",
-    "ai/ToolCall:type"
+    "ai/ToolCall:type",
+    "ai/TurnEnd:reason",
+    "ai/TurnEnd:resumable",
+    "ai/TurnEnd:resumesLeft",
+    "ai/TurnEnd:turnId",
+    "ai/TurnEnd:wrapUp"
   ]
 }
