@@ -221,7 +221,12 @@ export const ExecutionStepLogSchema = lazySchema(() => z.object({
   // a child's own log is a row of its own, and nothing else on the parent's
   // log names it once the parent has moved past the step.
   childRunIds: z.array(z.string()).optional()
-    .describe('Run ids of the child runs this step started: the one run of a `subflow`, and for a `map` the item runs this execution of the step started. Absent for a step that started none'),
+    .describe('Run ids of the child runs this step started: the one run of a `subflow`, and for a `map` the item runs this execution of the step started, at most 200, the first ones started. Absent for a step that started none, and where `childRunIdsTruncated` says the links were shed'),
+  // [ADR-0162 Execution item 8] Seat ruling 7258590209 on #37767: the list is
+  // bounded, and a step whose list is not whole says so, so a reader never
+  // takes a cut list, or a missing one, for every child run the step started.
+  childRunIdsTruncated: z.literal(true).optional()
+    .describe('Set when this step started more child runs than `childRunIds` names: its execution started more than 200, or the run\'s history row shed the step\'s links to fit its size limit, leaving `childRunIds` absent. Absent when `childRunIds` names every child run the step started'),
 }));
 export type ExecutionStepLog = z.input<typeof ExecutionStepLogSchema>;
 
