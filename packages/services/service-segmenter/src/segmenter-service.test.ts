@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { keywordTerms } from '@objectstack/core';
 import type { SegmenterEntry } from '@objectstack/spec/contracts';
 import { SegmenterService, createSegmenterService } from './segmenter-service.js';
-import { isNotInstalled, type SegmenterLoad } from './jieba-loader.js';
+import { isNotInstalled, jiebaLoader, type SegmenterLoad } from './jieba-loader.js';
 
 const jieba = await createSegmenterService();
 const failed: SegmenterLoad = { ok: false, reason: 'load_failed', error: 'Cannot find native binding' };
@@ -43,16 +43,42 @@ describe('SegmenterService — a Han run', () => {
   });
 
   it('never yields a sliding fragment of three characters', () => {
-    for (const q of ['我在集团干了12年了，一年有几天年假？', '出差住宿费超预算怎么办', '涉密人员脱密期是多久']) {
-      const terms = jieba.keywordTerms(q);
-      const fragments = keywordTerms(q).filter((t) => [...t].length === 3 && !terms.includes(t));
-      for (const fragment of fragments) expect(terms).not.toContain(fragment);
-      expect(terms.some((t) => ['我在集', '在集团', '集团干'].includes(t))).toBe(false);
-    }
+    // Of the windows' three-character pieces, only those that are dictionary words come back.
+    const shared = (q: string): string[] => {
+      const pieces = keywordTerms(q).filter((t) => [...t].length === 3);
+      expect(pieces.length, q).toBeGreaterThan(2);
+      return jieba.keywordTerms(q).filter((t) => pieces.includes(t));
+    };
+    expect(shared('我在集团干了12年了，一年有几天年假？')).toEqual([]);
+    expect(shared('涉密人员脱密期是多久')).toEqual(['脱密期']);
+    expect(shared('出差住宿费超预算怎么办')).toEqual(['住宿费', '超预算']);
   });
 
-  it('folds fullwidth letters and digits before it cuts (NFKC)', () => {
+  it('drops a stop word only as a whole word, never out of a word that holds it', () => {
+    // 年假 is a platform word, but jieba weighs it: 去年 | 假期 is the likelier cut.
+    expect(jieba.keywordTerms('去年假期多少天')).toEqual(['去年', '假期']);
+    // The stop word 还是 sits across 归还 | 是否; it removes neither.
+    expect(jieba.keywordTerms('设备归还是否需要审批')).toEqual(['设备', '归还', '审批']);
+    // The stop word 所以 sits across 场所 | 以外.
+    expect(jieba.keywordTerms('办公场所以外')).toEqual(['办公', '场所', '以外']);
+  });
+
+  it('folds fullwidth letters and digits before it cuts (NFKC), and a folded separator still separates', () => {
     expect(jieba.keywordTerms('ＡＢＣ１２３型号')).toEqual(['型号', 'ABC123']);
+    // … is a separator; NFKC folds it to ..., which is not. It still splits the two terms.
+    expect(jieba.keywordTerms('pump…valve')).toEqual(['pump', 'valve']);
+    expect(jieba.keywordTerms('pump…valve')).toEqual(keywordTerms('pump…valve'));
+  });
+});
+
+describe('SegmenterService — one jieba per process', () => {
+  it('shares one segmenter among every service and every loader call', async () => {
+    const [a, b] = await Promise.all([createSegmenterService(), createSegmenterService()]);
+    const segmenterOf = (s: SegmenterService): unknown => (s as unknown as { segmenter: unknown }).segmenter;
+    expect(segmenterOf(a)).toBeDefined();
+    expect(segmenterOf(a)).toBe(segmenterOf(b));
+    expect(segmenterOf(a)).toBe(segmenterOf(jieba));
+    expect(await jiebaLoader()()).toBe(await jiebaLoader('cut')());
   });
 });
 
@@ -96,10 +122,39 @@ describe('SegmenterService — supplied entries over the platform defaults', () 
     expect(jieba.keywordTerms('集团明规条款怎么查')).not.toContain('明规条款');
   });
 
-  it('withdraws a platform stop word or word with a disabled entry', () => {
+  it('withdraws a platform stop word, or an earlier entry, with a disabled entry', () => {
     expect(jieba.keywordTerms('是否报销')).toEqual(['报销']);
     expect(jieba.keywordTerms('是否报销', { entries: [{ term: '是否', kind: 'stop_word', enabled: false }] })).toEqual(['是否', '报销']);
+    const word: SegmenterEntry = { term: '明规条款', kind: 'word' };
+    expect(jieba.keywordTerms('明规条款', { entries: [word] })).toEqual(['明规条款']);
+    expect(jieba.keywordTerms('明规条款', { entries: [word, { ...word, enabled: false }] })).not.toContain('明规条款');
+    // A platform word lives in jieba's dictionary, which an entry does not reach (the contract says so).
     expect(jieba.keywordTerms('年假', { entries: [{ term: '年假', kind: 'word', enabled: false }] })).toEqual(['年假']);
+  });
+
+  it('keeps a supplied word whole in any script, wherever the question spells it', () => {
+    const entries: SegmenterEntry[] = [
+      { term: 'OA审批', kind: 'word' },
+      { term: '5g套餐', kind: 'word' },
+      { term: 'コーヒー代', kind: 'word' },
+      { term: 'sick leave', kind: 'word' },
+    ];
+    expect(jieba.keywordTerms('OA审批流程怎么走', { entries })).toEqual(['OA审批', '流程']);
+    // Matched after NFKC and case-insensitively: the fullwidth 5Ｇ folds, the case differs.
+    expect(jieba.keywordTerms('５Ｇ套餐多少钱', { entries })).toEqual(['5G套餐']);
+    expect(jieba.keywordTerms('コーヒー代は経費ですか', { entries })[0]).toBe('コーヒー代');
+    expect(jieba.keywordTerms('how many days of sick  leave', { entries })).toEqual(['sick leave', 'how', 'many', 'days', 'of']);
+    // A spaced-script edge touching another letter is not a match: OA is not found in OAuth.
+    expect(jieba.keywordTerms('OAuth登录', { entries: [{ term: 'OA', kind: 'word' }] })).toEqual(['登录', 'OAuth']);
+  });
+
+  it('reads the entries afresh on every call, an array changed in place included; empty is the same as absent', () => {
+    const entries: SegmenterEntry[] = [];
+    expect(jieba.keywordTerms('明规条款怎么查', { entries })).toEqual(jieba.keywordTerms('明规条款怎么查'));
+    entries.push({ term: '明规条款', kind: 'word' });
+    expect(jieba.keywordTerms('明规条款怎么查', { entries })).toEqual(['明规条款']);
+    entries[0] = { term: '明规条款', kind: 'stop_word' };
+    expect(jieba.keywordTerms('明规条款怎么查', { entries })).not.toContain('明规条款');
   });
 
   it('lets a later entry for the same term win, and ignores an entry for another purpose', () => {
@@ -143,6 +198,7 @@ describe('SegmenterService — purpose', () => {
 
 describe('isNotInstalled', () => {
   it('tells the package missing apart from the package failing to load', () => {
+    // Hand-built errors, spelled as Node spells them (measured: an ESM import and a require of a missing package).
     const missing = Object.assign(new Error("Cannot find package '@node-rs/jieba' imported from /x.js"), { code: 'ERR_MODULE_NOT_FOUND' });
     const nested = Object.assign(new Error("Cannot find module '@node-rs/jieba-linux-x64-gnu'"), { code: 'MODULE_NOT_FOUND' });
     expect(isNotInstalled(missing)).toBe(true);

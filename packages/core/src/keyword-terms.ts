@@ -32,7 +32,7 @@ export const MAX_KEYWORD_TERMS = 16;
  * 々 (U+3005), 〆 (U+3006) and 〇 (U+3007), named whatever their script (〆
  * belongs to none).
  */
-export const UNSEGMENTED_RUN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}々-〇ーｰ]+/gu;
+export const UNSEGMENTED_RUN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3005-\u3007\u30fc\uff70]+/gu;
 
 /**
  * Where the keyword leg splits a query into terms: white space, punctuation
@@ -44,7 +44,7 @@ export const UNSEGMENTED_RUN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Kata
  * repeat marks 〱–〵, 〼 and the Hangzhou numerals 〡–〩 and 〸–〺.
  * The same class as the libSQL and PostgreSQL stores'.
  */
-export const KEYWORD_SEPARATORS = /[\s,;:!?()[\]{}<>"'`|\\=*~^$%&　-〄〈-〠〪-〰〶〷〽-〿！-／：-＠［-｀｛-･‘-‟…]+/u;
+export const KEYWORD_SEPARATORS = /[\s,;:!?()[\]{}<>"'`|\\=*~^$%&\u3000-\u3004\u3008-\u3020\u302a-\u3030\u3036\u3037\u303d-\u303f\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65\u2018-\u201f\u2026]+/u;
 
 /**
  * The terms of a query for the keyword leg: split at white space and at

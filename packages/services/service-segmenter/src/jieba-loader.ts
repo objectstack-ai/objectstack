@@ -1,6 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import type { SegmenterFallbackReason } from '@objectstack/spec/contracts';
+import { PLATFORM_WORDS } from './platform-words.js';
 
 /** The part of a dictionary segmenter the service calls: a cut with the HMM off. */
 export interface DictionarySegmenter {
@@ -28,6 +29,7 @@ export type JiebaCutMode = 'cut' | 'cutForSearch';
 export const JIEBA_CUT_MODE: JiebaCutMode = 'cut';
 
 interface JiebaInstance {
+  loadDict(dict: Uint8Array): void;
   cut(sentence: string, hmm?: boolean): string[];
   cutForSearch(sentence: string, hmm?: boolean): string[];
 }
@@ -62,24 +64,60 @@ function cjsExports<T>(mod: unknown): T {
 }
 
 /**
- * Load `@node-rs/jieba` with its default dictionary, once: one read-only
- * instance for the process, with the HMM off (it guesses words a dictionary
- * does not hold, and invents some, such as 能付 and 黑后).
+ * The frequency each platform word is added to jieba's dictionary with: high
+ * enough that jieba keeps the word whole where the question holds it (一年有几天
+ * 年假 → 年假), low enough that a likelier split across it still wins (去年假期 →
+ * 去年 | 假期, never 去 | 年假 | 期). Measured on both kinds of sentence: 10
+ * splits 年假, and every value from 100 to 10000 cuts both as above.
+ */
+export const PLATFORM_WORD_FREQUENCY = 1000;
+
+/**
+ * The one load of jieba in this process, shared by every loader and every
+ * service built on it: one read-only instance, with its default dictionary and
+ * the platform words. A load that failed is not retried either.
+ */
+let processJieba: Promise<{ ok: true; jieba: JiebaInstance } | { ok: false; reason: SegmenterFallbackReason; error: string }> | undefined;
+
+async function loadProcessJieba(): Promise<{ ok: true; jieba: JiebaInstance } | { ok: false; reason: SegmenterFallbackReason; error: string }> {
+  try {
+    const { Jieba } = cjsExports<JiebaModule>(await import('@node-rs/jieba'));
+    const { dict } = cjsExports<JiebaDictModule>(await import('@node-rs/jieba/dict.js'));
+    const jieba = Jieba.withDict(dict);
+    jieba.loadDict(new TextEncoder().encode(PLATFORM_WORDS.map((w) => `${w} ${PLATFORM_WORD_FREQUENCY}`).join('\n')));
+    return { ok: true, jieba };
+  } catch (e) {
+    return {
+      ok: false,
+      reason: isNotInstalled(e) ? 'not_installed' : 'load_failed',
+      error: e instanceof Error ? e.message : String(e),
+    };
+  }
+}
+
+/** The segmenter of each cut mode, built once over the process's one jieba. */
+const segmenters = new Map<JiebaCutMode, Promise<SegmenterLoad>>();
+
+/**
+ * Load `@node-rs/jieba` with its default dictionary and the platform words
+ * ({@link PLATFORM_WORDS}), once per process: one read-only instance, with the
+ * HMM off (it guesses words a dictionary does not hold, and invents some, such
+ * as 能付 and 黑后). Every call of every loader answers the same segmenter for
+ * a cut mode, and the two cut modes share the one instance.
  */
 export function jiebaLoader(mode: JiebaCutMode = JIEBA_CUT_MODE): SegmenterLoader {
-  return async () => {
-    try {
-      const { Jieba } = cjsExports<JiebaModule>(await import('@node-rs/jieba'));
-      const { dict } = cjsExports<JiebaDictModule>(await import('@node-rs/jieba/dict.js'));
-      const jieba = Jieba.withDict(dict);
-      const cut = mode === 'cut' ? (text: string) => jieba.cut(text, false) : (text: string) => jieba.cutForSearch(text, false);
-      return { ok: true, segmenter: { name: 'jieba', cut } };
-    } catch (e) {
-      return {
-        ok: false,
-        reason: isNotInstalled(e) ? 'not_installed' : 'load_failed',
-        error: e instanceof Error ? e.message : String(e),
-      };
+  return () => {
+    let load = segmenters.get(mode);
+    if (!load) {
+      processJieba ??= loadProcessJieba();
+      load = processJieba.then((loaded): SegmenterLoad => {
+        if (!loaded.ok) return loaded;
+        const { jieba } = loaded;
+        const cut = mode === 'cut' ? (text: string) => jieba.cut(text, false) : (text: string) => jieba.cutForSearch(text, false);
+        return { ok: true, segmenter: Object.freeze({ name: 'jieba', cut }) };
+      });
+      segmenters.set(mode, load);
     }
+    return load;
   };
 }

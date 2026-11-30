@@ -9,9 +9,11 @@
 /**
  * Words kept whole, never cut: the terms of everyday policy text (leave,
  * expenses, procurement, confidentiality) that the segmenter's own dictionary
- * splits, or that a question names in a form it does not hold. Each is matched
- * by longest match before the segmenter runs, so it is kept whole on the
- * sliding-window fallback too.
+ * splits, or that a question names in a form it does not hold. They are added
+ * to jieba's own dictionary (`PLATFORM_WORD_FREQUENCY`), so jieba weighs them
+ * against the words around them: 一年有几天年假 keeps 年假, while 去年假期 still
+ * cuts 去年 | 假期. On the sliding-window fallback they are windowed like any
+ * other text.
  */
 export const PLATFORM_WORDS: readonly string[] = Object.freeze([
   // Leave and attendance
@@ -27,9 +29,11 @@ export const PLATFORM_WORDS: readonly string[] = Object.freeze([
 /**
  * Words dropped from every answer: the function words and question words of
  * a colloquial question, which nearly every passage holds or none answers
- * with. A word of one character is dropped before adjacent single characters
- * are joined; a longer one is also matched before the segmenter runs, so it
- * is dropped on the sliding-window fallback too.
+ * with. A segmenter word equal to one is dropped, compared whole, so a stop
+ * word never removes part of a word (还是 does not touch 归还 in 归还是否); a
+ * word of one character is dropped before adjacent single characters are
+ * joined. On the sliding-window fallback, the stop words of two characters or
+ * more are also taken out of a Han run before the windows run.
  */
 export const PLATFORM_STOP_WORDS: readonly string[] = Object.freeze([
   // One character

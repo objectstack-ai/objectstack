@@ -17,8 +17,8 @@ pnpm add @objectstack/service-segmenter
 
 `@node-rs/jieba` is an optional dependency with prebuilt binaries (Linux glibc and musl, macOS,
 Windows). Without it, or when it fails to load, the service still registers and answers by the
-sliding windows of `keywordTerms` from `@objectstack/core`, with the platform words and supplied
-words still kept whole. The boot log says which, and tells "not installed" apart from "failed to
+sliding windows of `keywordTerms` from `@objectstack/core`, with the supplied words still kept
+whole. The boot log says which, and tells "not installed" apart from "failed to
 load".
 
 ## Usage
@@ -40,17 +40,21 @@ segmenter.status(); // { engine: 'dictionary', segmenter: 'jieba', purposes: ['k
 
 ## The rule (purpose `knowledge`)
 
-1. NFKC normalisation: fullwidth letters and digits fold to ASCII.
-2. A run of Han characters: the layered words are matched first, by longest match (a word is kept
-   whole, a stop word of two or more characters is dropped); the rest is cut by jieba, stop words
-   dropped, and adjacent single characters joined into words of two (年|假 → 年假).
-3. A run of Thai, Lao, Khmer or Myanmar: cut by `Intl.Segmenter`.
-4. Everything else — English words, figures, document numbers, codes, and runs holding kana or
+1. NFKC normalisation between separators: fullwidth letters and digits fold to ASCII.
+2. The supplied `word` entries are taken out of the whole question by longest match, in any script
+   (明规条款, `OA审批`, `5G套餐`), and kept whole.
+3. A run of Han characters: cut by one process-wide jieba instance, with the platform words in its
+   dictionary. Words equal to a stop word are dropped (compared whole, so 还是 never eats 归还), and
+   adjacent single characters are joined into words of two (年|假 → 年假). Without jieba, the stop
+   words of two characters or more are taken out of the run and the rest is windowed.
+4. A run of Thai, Lao, Khmer or Myanmar: cut by `Intl.Segmenter`.
+5. Everything else — English words, figures, document numbers, codes, and runs holding kana or
    Hangul — exactly as `keywordTerms` from `@objectstack/core` cuts it.
 
 Two layers of words, the later one winning for a term: the platform's (`PLATFORM_WORDS`,
-`PLATFORM_STOP_WORDS`), then the `entries` the caller passes. An entry with `enabled: false`
-withdraws a platform word or stop word. The purpose `record_search` is reserved and refused with
+`PLATFORM_STOP_WORDS`), then the `entries` the caller passes, read afresh on every call. An entry
+with `enabled: false` withdraws a platform stop word or an earlier entry; the platform words live in
+jieba's dictionary and are not withdrawn. The purpose `record_search` is reserved and refused with
 `NOT_IMPLEMENTED`.
 
 ## Exports

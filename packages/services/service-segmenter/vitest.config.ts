@@ -18,9 +18,9 @@ export default defineConfig({
   },
   resolve: {
     alias: [
-      { find: /^@objectstack\/core$/, replacement: path.resolve(__dirname, '../../core/src/index.ts') },
-      { find: /^@objectstack\/spec\/api$/, replacement: path.resolve(__dirname, '../../spec/src/api/index.ts') },
-      { find: /^@objectstack\/spec\/contracts$/, replacement: path.resolve(__dirname, '../../spec/src/contracts/index.ts') },
+      { find: /^@objectstack\/core$/, replacement: path.resolve(import.meta.dirname, '../../core/src/index.ts') },
+      { find: /^@objectstack\/spec\/api$/, replacement: path.resolve(import.meta.dirname, '../../spec/src/api/index.ts') },
+      { find: /^@objectstack\/spec\/contracts$/, replacement: path.resolve(import.meta.dirname, '../../spec/src/contracts/index.ts') },
     ],
   },
 });

@@ -17,7 +17,7 @@ export interface SegmenterServicePluginOptions {
  * It loads its dictionary segmenter once, in init, and never retries: the
  * boot log says which segmentation the process runs, and `status()` answers
  * the same for its life. Without the segmenter the service still registers
- * and answers by sliding windows, with the layered words still kept whole; the
+ * and answers by sliding windows, with supplied words still kept whole; the
  * log tells "not installed" (install the optional `@node-rs/jieba`) apart
  * from "failed to load" (its error is named).
  *
@@ -46,13 +46,13 @@ export class SegmenterServicePlugin implements Plugin {
     } else if (status.fallbackReason === 'not_installed') {
       ctx.logger.warn(
         'SegmenterServicePlugin: @node-rs/jieba is not installed, so Han text is cut by sliding windows ' +
-          '(supplied and platform words are still kept whole). Install the optional dependency @node-rs/jieba ' +
+          '(supplied words are still kept whole). Install the optional dependency @node-rs/jieba ' +
           'to cut it into dictionary words.',
       );
     } else {
       ctx.logger.warn(
         `SegmenterServicePlugin: @node-rs/jieba is installed but failed to load (${status.error}), so Han text is ` +
-          'cut by sliding windows (supplied and platform words are still kept whole). Check that the prebuilt ' +
+          'cut by sliding windows (supplied words are still kept whole). Check that the prebuilt ' +
           'binary for this platform was installed.',
       );
     }

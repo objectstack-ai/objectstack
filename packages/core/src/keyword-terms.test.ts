@@ -67,6 +67,6 @@ describe('keywordTerms (sliding windows)', () => {
 
   it('splits with the same class as the libSQL and PostgreSQL stores', () => {
     // Both stores' tests pin the same literal against their own classes: keep the three pins, and so the three classes, identical.
-    expect(KEYWORD_SEPARATORS).toEqual(/[\s,;:!?()[\]{}<>"'`|\\=*~^$%&　-〄〈-〠〪-〰〶〷〽-〿！-／：-＠［-｀｛-･‘-‟…]+/u);
+    expect(KEYWORD_SEPARATORS).toEqual(/[\s,;:!?()[\]{}<>"'`|\\=*~^$%&\u3000-\u3004\u3008-\u3020\u302a-\u3030\u3036\u3037\u303d-\u303f\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65\u2018-\u201f\u2026]+/u);
   });
 });

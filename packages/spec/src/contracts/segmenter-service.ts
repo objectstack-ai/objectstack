@@ -37,8 +37,18 @@ export const DEFAULT_SEGMENTER_PURPOSE: SegmenterPurpose = 'knowledge';
 export type SegmenterEntryPurpose = SegmenterPurpose | 'both';
 
 /**
- * What an entry makes of its term. `word`: the term is kept whole, never cut.
- * `stop_word`: the term is dropped from every answer.
+ * What an entry makes of its term.
+ *
+ * - `word`: the term is kept whole wherever the question spells it (after NFKC
+ *   normalisation, case-insensitively), in any script: 明规条款, `OA审批`,
+ *   `5G套餐`, a kana or Hangul word, a phrase with one space. A term that
+ *   begins or ends with a letter or digit of a spaced script (Latin, Cyrillic,
+ *   digits …) is not found where that edge touches another such character, so
+ *   `OA` is not found inside `OAuth`.
+ * - `stop_word`: a term of the answer equal to it is dropped, compared whole;
+ *   a stop word never removes part of a word. (A provider answering by
+ *   sliding windows may also take a stop word out of an unspaced run before it
+ *   windows the run.)
  */
 export type SegmenterEntryKind = 'word' | 'stop_word';
 
@@ -50,9 +60,10 @@ export interface SegmenterEntry {
   /** The calls it applies to. Absent: {@link DEFAULT_SEGMENTER_PURPOSE}. */
   purpose?: SegmenterEntryPurpose;
   /**
-   * `false` withdraws the term from every layer below: a disabled `stop_word`
-   * entry keeps a platform stop word as a term, a disabled `word` entry stops
-   * protecting a platform word. Absent: `true`.
+   * `false` withdraws the same term of the same kind from below the entry: a
+   * platform stop word, or an earlier entry of the same layer. A provider's
+   * platform words may live inside its dictionary segmenter, where an entry
+   * cannot withdraw them. Absent: `true`.
    */
   enabled?: boolean;
 }
@@ -62,7 +73,11 @@ export interface SegmenterTermsOptions {
   purpose?: SegmenterPurpose;
   /**
    * The caller's layer, over the platform defaults. Within it a later entry
-   * for the same term wins over an earlier one.
+   * for the same term wins over an earlier one. Read afresh on every call, and
+   * never cached across calls: an entry changed, added or removed takes effect
+   * on the next call, whether the caller passes a new array or the same one
+   * changed in place. Absent and empty mean the same: the platform defaults
+   * alone.
    */
   entries?: readonly SegmenterEntry[];
 }
@@ -70,7 +85,7 @@ export interface SegmenterTermsOptions {
 /**
  * How a provider cuts a Han run. `dictionary`: by its dictionary segmenter.
  * `sliding_window`: by the sliding-window rule of `keywordTerms`, because the
- * dictionary segmenter is not available; supplied and platform words are still
+ * dictionary segmenter is not available; supplied `word` entries are still
  * kept whole.
  */
 export type SegmenterEngine = 'dictionary' | 'sliding_window';
