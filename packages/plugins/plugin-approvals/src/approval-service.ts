@@ -1937,10 +1937,18 @@ type RunStepRead = {
 
 /**
  * [ADR-0162 Execution item 8] How many runs one judgement of an approval
- * reads, at most, beside those it kept as ended and does not read again.
- * Past it the door answers that it cannot tell, and the approval keeps its
- * mark. It is also how many runs each list of the kept reading holds
+ * reads, at most, beside those it kept as ended and does not read again. It
+ * is also how many runs each list of the kept reading holds
  * ({@link RunsRead}).
+ *
+ * A tree of more runs is read over several judgements, each reading on from
+ * what the approval kept. Within the age bound such a judgement answers that
+ * it cannot tell, and the approval keeps its mark. Past the bound it answers
+ * so only while it keeps a run the approval had not kept; the judgement that
+ * keeps none cannot finish the tree, and the approval is placed by the step
+ * last decided ({@link RECONCILER_AGE_BOUND_MS}; S11 of contract review
+ * 7266979193). The kept list only grows and holds this many runs, so the
+ * judgements that read on are numbered.
  */
 const MAX_RUNS_READ_PER_APPROVAL = 200;
 
@@ -1948,16 +1956,23 @@ const MAX_RUNS_READ_PER_APPROVAL = 200;
  * [ADR-0162 Execution item 8] How long an approval's marks stand before the
  * reconciler reads a run that will not move again as stopped. It is measured
  * from the marks: every mark of the approval has stood this long. Within it
- * nothing is written for any of the five states it governs, at the
+ * nothing is written for any of the six states it governs, at the
  * approval's last step as at any other (ruling 3 on #37767). Past it:
  *
  *  - a run that reports paused while its pause is gone has stopped at the
  *    last step it logged;
  *  - a run parked at a `subflow` or a `map` whose child run has ended, has
- *    no row, or will not go on itself, has stopped at that node;
+ *    no row, or will not go on itself, has stopped at that node. An item
+ *    run of a `map` that carries another record is such a child once it is
+ *    in a terminal status (S12 of contract review 7266979193);
  *  - a run with no row that no run the plugin read speaks for,
  *  - a run whose step log does not name every child run it started
- *    ({@link stepLogCut}; seat ruling 7258590209), and
+ *    ({@link stepLogCut}; seat ruling 7258590209),
+ *  - a tree of more runs than one judgement reads, once a judgement keeps
+ *    no run the approval had not kept ({@link MAX_RUNS_READ_PER_APPROVAL};
+ *    S11 of that review: the runs it does not get to are runs the plugin
+ *    never read, and the cost is the one ruling 7258590209 accepted for a
+ *    truncated step), and
  *  - the latest request's own run still parked at the step its decision was
  *    recorded on, have each stopped at the step last decided (rulings A3 and
  *    B2 on #37767, one rule).
@@ -2091,9 +2106,10 @@ const KEEP_RUNS_READ_ATTEMPTS = 3;
  *  - `ended`: the runs a later judgement does not read again. A run enters
  *    it only once it was read to an end and every child run its steps name
  *    is in it too ({@link keptAsEnded}), so a run kept here never hides a
- *    run that was not read. An end is a terminal status; an item run of a
- *    `map` that carries another record; and a run with no row that a run
- *    the plugin read went on past ({@link childRunsOf});
+ *    run that was not read. An end is a terminal status, also for an item
+ *    run of a `map` that carries another record, whose steps are not read;
+ *    and a run with no row that a run the plugin read went on past
+ *    ({@link childRunsOf});
  *  - `open`: the runs read in a terminal status that are not in `ended`
  *    yet, because a child they name was not read to such an end. The next
  *    judgement starts from them as well, so they are read again while their
@@ -2176,9 +2192,10 @@ function keptAsEnded(
 /**
  * [ADR-0162 Execution item 8] What one reading of an approval's runs found,
  * for {@link runsReadAfter}: the runs read in a terminal status
- * (`terminal`), the item runs of another record (`foreign`), the runs with
- * no row (`noRow`), the runs a run that was read went on past (`passed`),
- * and the child runs each run that was read names (`childrenOf`).
+ * (`terminal`), the item runs of another record that are in a terminal
+ * status (`foreign`), the runs with no row (`noRow`), the runs a run that
+ * was read went on past (`passed`), and the child runs each run that was
+ * read names (`childrenOf`).
  */
 interface RunsFound {
   readonly terminal: Set<string>;
@@ -2234,7 +2251,10 @@ function runsReadAfter(prior: RunsRead, found: RunsFound, between: RunsRead['bet
  *
  *  - `undetermined`: it cannot be read or placed now;
  *  - `no_row`: the engine holds no row for it;
- *  - `foreign`: an item run of a `map` that carries another record;
+ *  - `foreign`: an item run of a `map` that carries another record. Its
+ *    steps are an approval of that record and are not read; `over`: it is
+ *    in a terminal status, so the batch parked on it has nothing left to
+ *    wait for;
  *  - `in_progress`: parked at a node of the set, on nothing the walk reads;
  *  - `waits`: parked at a node of the set (`node`) on a child run (`on`),
  *    which says what this run says (`ApprovalService.waitingRun`);
@@ -2249,7 +2269,7 @@ function runsReadAfter(prior: RunsRead, found: RunsFound, between: RunsRead['bet
 type ApprovalRunRead =
   | { answer: 'undetermined'; why: string }
   | { answer: 'no_row' }
-  | { answer: 'foreign' }
+  | { answer: 'foreign'; over: boolean }
   | { answer: 'in_progress'; children: ChildRunRef[]; cut?: string }
   | { answer: 'waits'; on: string; item: boolean; node: string; children: ChildRunRef[]; cut?: string }
   | { answer: 'own_node'; flow?: string; children: ChildRunRef[]; cut?: string }
@@ -5665,12 +5685,15 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *  - **abandoned**: a run ended between two steps ({@link abandonApproval}).
    *  - **cannot tell**: another process is advancing a run, a run or the
    *    table cannot be read, or, within the age bound, a run has no row, a
-   *    run's step log is cut, or the latest request's own run is still parked
-   *    at its own node. Nothing is written, and the mark stays for the
+   *    run's step log is cut, the approval's runs number more than one
+   *    judgement reads, or the latest request's own run is still parked at
+   *    its own node. Nothing is written, and the mark stays for the
    *    reconciler.
    *
-   * Past the age bound (`opts.ageBoundMs`, the reconciler's), the last three
-   * have stopped at the step last decided (rulings A3 and B2 on #37767): where
+   * Past the age bound (`opts.ageBoundMs`, the reconciler's), the last four
+   * have stopped at the step last decided (rulings A3 and B2 on #37767; a
+   * tree of more runs than one judgement reads, once a judgement keeps no
+   * run the approval had not kept, S11 of contract review 7266979193): where
    * a step can follow it, the approval is abandoned and a run still parked
    * there is cancelled, with the runs that wait on it ({@link cancelStoppedRun});
    * where none can, it is finished, and once its outcome is on the record the
@@ -5857,8 +5880,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *
    *  - A run that cannot be read because the store did not answer, that
    *    another process is advancing, or that reports paused with no pause to
-   *    be found (within the age bound), and a tree of more runs than one
-   *    judgement reads: `undetermined`.
+   *    be found (within the age bound): `undetermined`.
+   *  - A tree of more runs than one judgement reads
+   *    ({@link MAX_RUNS_READ_PER_APPROVAL}): `undetermined` within the age
+   *    bound, and past it while this reading keeps a run the approval had
+   *    not kept and that reading is on the request, so that the next
+   *    judgement reads on from it. The reading that keeps none cannot
+   *    finish the tree: it answers from the runs it did read, and where
+   *    they say nothing it is `placed`, as below.
    *  - Otherwise, a run parked at a node of the set that is not waiting on
    *    the step last decided: `in_progress`. A run parked there on a child
    *    run says what its child says ({@link ApprovalService.waitingRun}): the
@@ -5870,9 +5899,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *    `abandoned`.
    *  - Otherwise, a run with no row that no run read speaks for, a run whose
    *    step log is cut ({@link stepLogCut}: the runs it leaves out cannot be
-   *    read), or the latest request's own run still parked at its own node:
-   *    within the bound `undetermined`, past it `placed`: the run has stopped at the
-   *    step last decided (rulings A3 and B2 on #37767, one rule), and
+   *    read), a tree this reading could not finish, or the latest request's
+   *    own run still parked at its own node: within the bound
+   *    `undetermined`, past it `placed`: the run has stopped at the step
+   *    last decided (rulings A3 and B2 on #37767, one rule), and
    *    {@link judgeApprovalAfterDoor} ends the approval by whether a step can
    *    follow that step.
    *  - Otherwise `finished`.
@@ -5895,8 +5925,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * {@link RECONCILER_AGE_BOUND_MS}, so a run that has not moved since will
    * not move again. Then a run that reports paused while its pause is gone is
    * read as stopped at its last step, and a run parked at a `subflow` or a
-   * `map` whose child run has ended, has no row or will not go on itself, as
-   * stopped at that node.
+   * `map` whose child run has ended (an item run that carries another
+   * record included), has no row or will not go on itself, as stopped at
+   * that node.
    *
    * Every answer carries `kept`: the kept reading with what this reading
    * found ({@link runsReadAfter}), which the door writes on the latest
@@ -5940,16 +5971,18 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const read = new Map<string, ApprovalRunRead>();
     /** The first run read whose step log is cut ({@link stepLogCut}). */
     let cutLog: { runId: string; why: string } | undefined;
+    /** The first run this reading did not get to: the tree holds more runs than one judgement reads. */
+    let unread: string | undefined;
     while (queue.length > 0) {
       const next = queue.shift()!;
       const runId = next.id;
       if (next.passed) found.passed.add(runId);
       if (read.has(runId) || settled.has(runId)) continue;
       if (read.size >= MAX_RUNS_READ_PER_APPROVAL) {
-        return {
-          answer: 'undetermined', runId, kept: kept(),
-          why: `its runs number more than the ${MAX_RUNS_READ_PER_APPROVAL} one judgement reads; the runs read to their end are kept, and the next judgement reads on.`,
-        };
+        // No further run is read. The queue is still emptied, so that every
+        // run a run that was read went on past counts as passed.
+        unread ??= runId;
+        continue;
       }
       const one = await this.readApprovalRun(runId, {
         stamp, lastOpened, aged, item: next.item && !ownRuns.has(runId), latest,
@@ -5961,7 +5994,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         continue;
       }
       if (one.answer === 'foreign') {
-        found.foreign.add(runId);
+        // Kept as ended once it has ended. One that has not is not kept: the
+        // batch above it is read again, and reads it again.
+        if (one.over) found.foreign.add(runId);
         continue;
       }
       // A run whose log is cut names its children in part: they are read,
@@ -5973,8 +6008,29 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         if (one.endedWhy !== undefined && !between) between = { why: one.endedWhy, at: one.endedAt ?? null };
       }
       queue.push(...one.children);
-      // The child a parked run waits on is read as well, also where no step names it.
-      if (one.answer === 'waits') queue.push({ id: one.on, item: one.item, passed: false });
+      // The child a parked run waits on is read as well, also where no step
+      // names it; and it is read next, so that what a parked run waits on is
+      // read before the runs beside it use up the reading.
+      if (one.answer === 'waits') queue.unshift({ id: one.on, item: one.item, passed: false });
+    }
+
+    // [S11 of contract review 7266979193] A tree of more runs than one
+    // judgement reads has an end. Within the age bound the next judgement
+    // reads on. Past it, it reads on only where this reading kept a run the
+    // approval had not kept, and that reading is on the request: the kept
+    // list only grows and holds at most MAX_RUNS_READ_PER_APPROVAL runs, so
+    // the judgements that read on are numbered. The reading that keeps none
+    // cannot finish the tree, and answers below from the runs it did read.
+    if (unread !== undefined) {
+      const reading = kept();
+      const readsOn = !aged
+        || (reading.ended.length > prior.ended.length && await this.keepRunsRead(latest, approval, reading));
+      if (readsOn) {
+        return {
+          answer: 'undetermined', runId: unread, kept: reading,
+          why: `its runs number more than the ${MAX_RUNS_READ_PER_APPROVAL} one judgement reads; the runs read to their end are kept, and the next judgement reads on.`,
+        };
+      }
     }
 
     const missing = [...found.noRow].filter((id) => !passedWithNoRow(prior, found).has(id));
@@ -5990,8 +6046,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         endedWhy ??= one.endedWhy;
       } else if (one.answer === 'waits') {
         const says = this.waitingRun(runId, read, settled, aged);
-        if (says === 'moving') inProgress = true;
-        else if (says !== 'still') endedWhy ??= says.why;
+        // A child the reading did not get to says nothing of the run parked
+        // on it: in a tree that cannot be finished, it is not in progress.
+        if (says === 'moving' || (says === 'unread' && unread === undefined)) inProgress = true;
+        else if (typeof says !== 'string') endedWhy ??= says.why;
       }
     }
     if (inProgress) return { answer: 'in_progress', kept: kept() };
@@ -6005,12 +6063,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     }
     const failed = endedWhy ?? between?.why;
     if (failed) return { answer: 'abandoned', why: failed, kept: kept() };
-    if (parkedAtOwnNode || cutLog || missing.length > 0) {
+    if (parkedAtOwnNode || cutLog || unread !== undefined || missing.length > 0) {
       const what = parkedAtOwnNode
         ? `its run '${parkedAtOwnNode.runId}' is still parked at the step '${String(latest.flow_node_id ?? '')}' its decision was recorded on, so the run did not go on after it`
         : cutLog
           ? `the step log of its run '${cutLog.runId}' does not name every child run it started (${cutLog.why}), so the runs below it cannot all be read`
-          : `its run '${missing[0]}' has no row the automation engine can read, and no run that was read went on past it, so where it stopped cannot be read`;
+          : unread !== undefined
+            ? `its runs number more than the ${MAX_RUNS_READ_PER_APPROVAL} one judgement reads, and this judgement kept no further run as read to its end, so its runs (the run '${unread}' among them) cannot all be read`
+            : `its run '${missing[0]}' has no row the automation engine can read, and no run that was read went on past it, so where it stopped cannot be read`;
       if (!aged) {
         return {
           answer: 'undetermined', runId: parkedAtOwnNode?.runId ?? cutLog?.runId ?? missing[0], kept: kept(),
@@ -6051,16 +6111,22 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * does, so it says what the child says:
    *
    *  - `moving`: the child is in progress in its own right, is parked at a
-   *    pause that is not of the set, carries another record, or was not read;
-   *    or, within the age bound, the child has ended or has no row, and the
-   *    engine may still be resuming the parent. The approval is in progress.
+   *    pause that is not of the set, or carries another record and has not
+   *    ended; or, within the age bound, the child has ended or has no row,
+   *    and the engine may still be resuming the parent. The approval is in
+   *    progress.
+   *  - `unread`: the reading did not get to the child, so the parent says
+   *    nothing. The caller reads it as moving, except in a tree of more runs
+   *    than one judgement reads ({@link readCarryingRun}).
    *  - `still`: the child is the latest request's own run, parked at the step
    *    its decision was recorded on, or a run that waits on that run in turn.
    *    The parent says nothing of its own: the one rule places the approval
    *    by that step (B2 on #37767), at whatever depth the step sits.
    *  - `{ why }`: past the age bound, the child has ended, has no row, or
    *    reports paused at a pause that is gone, so nothing will resume the
-   *    parent, between two steps.
+   *    parent, between two steps. An item run of a `map` that carries
+   *    another record has ended once it is in a terminal status (S12 of
+   *    contract review 7266979193).
    */
   private waitingRun(
     runId: string,
@@ -6068,7 +6134,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     settled: ReadonlySet<string>,
     aged: boolean,
     above: ReadonlySet<string> = new Set(),
-  ): 'moving' | 'still' | { why: string } {
+  ): 'moving' | 'still' | 'unread' | { why: string } {
     const parent = read.get(runId);
     if (parent?.answer !== 'waits' || above.has(runId)) return 'moving';
     const child = read.get(parent.on);
@@ -6076,9 +6142,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       why: `its run '${runId}' is parked at '${parent.node}' on a child run that ${how}, so nothing will resume it, between two steps.`,
     });
     const ended = () => (aged ? stopped('has ended') : 'moving' as const);
-    if (!child) return settled.has(parent.on) ? ended() : 'moving';
+    if (!child) return settled.has(parent.on) ? ended() : 'unread';
     switch (child.answer) {
       case 'no_row': return ended();
+      case 'foreign': return child.over ? ended() : 'moving';
       case 'own_node': return 'still';
       case 'waits': {
         const says = this.waitingRun(parent.on, read, settled, aged, new Set([...above, runId]));
@@ -6098,7 +6165,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * it is over (a terminal status) and ended between two steps, and the
    * child runs to read next. `item`: the run is an item run of a `map` that
    * is not the run of a request of the approval; one that carries a record
-   * other than the approval's is `foreign`, and is not followed.
+   * other than the approval's is `foreign`: it is not followed, and only
+   * whether it has ended is read.
    */
   private async readApprovalRun(
     runId: string,
@@ -6131,7 +6199,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       const object = run.trigger?.object;
       const record = run.trigger?.recordId;
       if (record != null && record !== '' && (String(record) !== String(latest.record_id) || (object != null && String(object) !== String(latest.object_name)))) {
-        return { answer: 'foreign' };
+        return { answer: 'foreign', over: typeof run.status === 'string' && TERMINAL_RUN_STATUSES.has(run.status) };
       }
     }
     const status = typeof run.status === 'string' ? run.status : '';
@@ -6239,17 +6307,20 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * stale snapshot over another writer's note, whenever that note lands.
    *
    * Best-effort: a reading that is not kept leaves the runs to be read again.
+   * It answers whether `kept` is on the approval's rows now, which a
+   * judgement that relies on the next one reading on from it asks
+   * ({@link readCarryingRun}).
    */
-  private async keepRunsRead(latest: any, approval: readonly any[], kept: RunsRead | undefined): Promise<void> {
-    if (!kept || !latest?.id) return;
-    if (sameRunsRead(runsReadOf(approval), kept)) return;
+  private async keepRunsRead(latest: any, approval: readonly any[], kept: RunsRead | undefined): Promise<boolean> {
+    if (!kept || !latest?.id) return false;
+    if (sameRunsRead(runsReadOf(approval), kept)) return true;
     try {
       for (let attempt = 0; attempt < KEEP_RUNS_READ_ATTEMPTS; attempt++) {
         const rows = await this.engine.find('sys_approval_request', {
           where: { id: latest.id }, fields: ['id', 'node_config_json'], limit: 1, context: SYSTEM_CTX,
         });
         const current: any = Array.isArray(rows) ? rows[0] : undefined;
-        if (!current) return;
+        if (!current) return false;
         const before: unknown = current.node_config_json;
         const node_config_json = JSON.stringify({ ...parseJson<Record<string, unknown>>(before, {}), [RUNS_READ_KEY]: kept });
         // The predicate form: the engine answers how many rows it wrote.
@@ -6259,7 +6330,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         });
         if (Number(landed) > 0) {
           latest.node_config_json = node_config_json;
-          return;
+          return true;
         }
       }
       this.logger?.warn?.('[approvals] could not keep what was read of an approval\'s runs: its request\'s snapshot kept changing under the write; the next judgement reads them again', {
@@ -6270,6 +6341,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         request: latest.id, error: err?.message ?? String(err),
       });
     }
+    return false;
   }
 
   /**
@@ -6321,12 +6393,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           continue;
         }
         const record = run.trigger?.recordId;
+        const status = typeof run.status === 'string' ? run.status : '';
         if (item && !ownRuns.has(id) && record != null && record !== ''
           && (String(record) !== String(row.record_id) || (run.trigger?.object != null && String(run.trigger.object) !== String(row.object_name)))) {
-          found.foreign.add(id);
+          // An item run of another record is kept as ended once it has ended.
+          if (TERMINAL_RUN_STATUSES.has(status)) found.foreign.add(id);
           continue;
         }
-        const status = typeof run.status === 'string' ? run.status : '';
         const steps = (Array.isArray(run.steps) ? run.steps : []) as RunStepRead[];
         // A cut log names its children in part and speaks for none: its run is not kept as ended.
         const whole = stepLogCut(run, steps, TERMINAL_RUN_STATUSES.has(status)) === undefined;
@@ -12066,12 +12139,15 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * stood past {@link RECONCILER_AGE_BOUND_MS}, it also places a run that
    * will not move again (rulings A3 and B2 on #37767): a run that reports
    * paused while its pause is gone, a run parked at a `subflow` or a `map`
-   * whose child run has ended or has no row, and, as one rule, a run with no
-   * row that no run read speaks for, a run whose step log is cut
-   * ({@link stepLogCut}) and the latest request's own run still parked at
-   * the step its decision was recorded on (at whatever depth below the run
-   * that carries the record), each of which has stopped at the step last
-   * decided. Where a step can follow it, the approval is abandoned (and
+   * whose child run has ended or has no row (an item run of a `map` that
+   * carries another record included, once it is in a terminal status), and,
+   * as one rule, a run with no row that no run read speaks for, a run whose
+   * step log is cut ({@link stepLogCut}), a tree of more runs than one
+   * judgement reads once a judgement keeps no run the approval had not kept
+   * ({@link MAX_RUNS_READ_PER_APPROVAL}), and the latest request's own run
+   * still parked at the step its decision was recorded on (at whatever depth
+   * below the run that carries the record), each of which has stopped at the
+   * step last decided. Where a step can follow it, the approval is abandoned (and
    * a run still parked there is cancelled, with the runs that wait on it);
    * where none can, the outcome is written and, once it has landed, the
    * administrators are told that the flow did not go on after its last step.
@@ -12085,7 +12161,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * again; the mirror's notice to the administrators is keyed per request and
    * status, so it is sent once. For a record that was deleted, the marks of
    * its approval are cleared and nothing is written: no retry and no notice.
-   * An approval it cannot tell about keeps its marks for the next pass.
+   * An approval it cannot tell about keeps its marks for the next pass. Of
+   * the states it holds within the age bound, none is without an end: each
+   * is placed past it. What stays cannot tell at any age is a run that
+   * cannot be read (a store that does not answer, a run that reports a
+   * status the plugin does not place or that another process is advancing):
+   * it is read again on the next pass.
    *
    * Best-effort: one approval's failure costs only that approval.
    */
