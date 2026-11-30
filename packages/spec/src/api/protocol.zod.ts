@@ -80,6 +80,8 @@ import type {
 } from '../kernel/package-registry.zod';
 
 import { lazySchema } from '../shared/lazy-schema';
+import { strictObject } from '../shared/strict-object';
+import { TurnEndSchema } from '../ai/turn-end.zod';
 import { canonicalMetaUrlType } from '../meta-spelling/metadata-url-spelling';
 export const AutomationTriggerRequestSchema = lazySchema(() => z.object({
   trigger: z.string(),
@@ -4594,7 +4596,27 @@ export const AiChatRequestSchema = lazySchema(() => z.object({
   maxTokens: z.number().int().positive().optional().describe('Maximum tokens to generate'),
   stream: z.boolean().optional().describe('false → JSON response; otherwise the UI Message Stream Protocol'),
   conversationId: z.string().optional().describe('Conversation to persist this turn into (auto-created when omitted)'),
-  turnId: z.string().optional().describe('Stable per-turn idempotency key (ADR-0013 D1)'),
+  turnId: z.string().optional().describe('Stable per-turn idempotency key (ADR-0013 D1); not read on a resume (`resume`)'),
+  resume: strictObject(
+    {
+      surface: 'a chat resume request',
+      history: 'Declared closed from its first day: an unrecognized key is refused, never dropped.',
+    },
+    {
+      turnId: z.string().min(1).describe(
+        'The turn to carry on: the `turnId` of a turn end (`TurnEndSchema`) the server sent with `resumable: true`',
+      ),
+    },
+  ).optional().describe(
+    'Carry a stopped turn on instead of starting a new one: the server rebuilds the named turn from what it stored '
+    + 'and streams the rest of its answer into that turn. Sent with no new user message. The server accepts it only '
+    + 'for a turn whose last turn end said `resumable: true` with resumes left, and refuses it otherwise. A resume '
+    + 'names its turn itself: the request\'s top-level `turnId` is not read on a resume (the console sends none), so '
+    + 'the ADR-0013 D1 dedup never answers a resume from store. The chat sends the id of the answer being carried on '
+    + 'as the request\'s `messageId` (the UI-message-stream transport\'s key, not declared here); the resume stream\'s '
+    + '`start` chunk carries that id or none, because a `start` naming any other id makes the chat draw the rest as a '
+    + 'second answer',
+  ),
   options: z.record(z.string(), z.unknown()).optional().describe('Legacy nested request options'),
 }));
 
@@ -4649,12 +4671,18 @@ export const AiModelsResponseSchema = lazySchema(() => z.object({
 
 /**
  * One message of a persisted conversation, as the `/ai/conversations` routes
- * return it: {@link AiMessageSchema} plus the turn it belongs to.
+ * return it: {@link AiMessageSchema} plus the turn it belongs to, and on the
+ * turn's last message the turn's end.
  */
 export const AiConversationMessageSchema = lazySchema(() => AiMessageSchema.extend({
   turnId: z.string().nullable().optional().describe(
     'The turn the server stamped on the message: the `turnId` of the chat request that wrote it. '
     + 'Absent or null on a message stored with no turn',
+  ),
+  turnEnd: TurnEndSchema.nullable().optional().describe(
+    'Why the turn ended and whether it may be resumed (`TurnEndSchema`), on the turn\'s last message only: the same '
+    + 'object the streamed `data-turn-end` part carried, so a reloaded conversation can offer Continue again. '
+    + 'Absent or null on every other message, and on a turn stored with none',
   ),
 }));
 

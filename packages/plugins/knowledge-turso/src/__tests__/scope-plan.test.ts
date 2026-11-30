@@ -103,7 +103,8 @@ describe('knowledge-turso: a scoped search reads its passage table once a statem
   async function plansOf(at: Awaited<ReturnType<typeof built>>, opts: Partial<AdapterSearchOptions>, query = '我在集团干了几年 年假 住宿标准 w1x') {
     const from = at.statements.length;
     const hits = await at.adapter.search(query, { source: at.s, topK: 4, index: { fingerprint: FP.fingerprint }, ...opts });
-    const searches = at.statements.slice(from).filter((st) => /^\s*WITH\b/.test(st.sql));
+    // The search statements, not the estimate of a scope's share (`WITH RECURSIVE`, a sample of rows by rowid).
+    const searches = at.statements.slice(from).filter((st) => /^\s*WITH\b/.test(st.sql) && !/^\s*WITH RECURSIVE\b/.test(st.sql));
     expect(searches.length).toBeGreaterThan(0);
     const plans: PlanRow[][] = [];
     for (const st of searches) {
@@ -132,9 +133,11 @@ describe('knowledge-turso: a scoped search reads its passage table once a statem
           // keyword counts and the rows answered read the passages in scope by their key.
           expect(passes, JSON.stringify(passes)).toHaveLength(1);
           expect(passes[0].under).toContain('MATERIALIZE scope');
-          // The keyword candidates are read once, for the counts and the ranks both.
-          expect(plan.filter((r) => r.detail === 'MATERIALIZE cand')).toHaveLength(1);
         }
+        // The keyword candidates are read once a search, for the counts and the ranks both: by the
+        // first statement, and never again by a vector statement after it.
+        expect(plans.flat().filter((r) => r.detail === 'MATERIALIZE cand')).toHaveLength(1);
+        expect(plans[0].some((r) => r.detail === 'MATERIALIZE cand')).toBe(true);
       });
     }
   }
