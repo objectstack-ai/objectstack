@@ -974,7 +974,7 @@ export const CEILINGS = new Map([
   // 6090 -> 6088: the action `visible` / `disabled` paragraph says "a list row" where it wrote
   // the retired action location word `list_item` (-7 bytes); the row follows the measurement
   // down, 24384 bytes (24357 priced) -> 24377 (24350 priced) -> 6088 tokens.
-  // 6088 -> 2243 (#34770): the entry becomes a router. It keeps four first checks, one
+  // 6088 -> 2237 (#34770): the entry becomes a router. It keeps four first checks, one
   // type-checked block of the three tags, the roots and the advertised function names as one
   // list (`packages/formula/src/skill-catalog-sync.test.ts` reads them here), eight traps and a
   // routing table. This skill has no hand-authored reference file, so nothing MOVED: the rest
@@ -982,12 +982,12 @@ export const CEILINGS = new Map([
   // schema), to `os validate` / `os build` (syntax, unknown functions, `date-text-call`,
   // `list-equality` and the nullable-operand refusal are errors there) or to the published
   // formulas page. No row rises and no row is added. The file is 24377 bytes (24350 priced) ->
-  // 8998 (8971 priced) -> 2243 tokens, pinned AT the measurement; the sum of all ceilings falls
-  // by the same 3845.
+  // 8974 (8947 priced) -> 2237 tokens, pinned AT the measurement; the sum of all ceilings falls
+  // by the same 3851.
   // Authority: the ruling of record that orders the entry file down to router size, decision
   // record #34691 S3 = A.
-  //   ceil(($(wc -c < skills/objectstack-formula/SKILL.md) - 27) / 4) == ceil(8971 / 4)
-  ['skills/objectstack-formula/SKILL.md', 2243], //     -53 (was 6055), then -5 A2′ (was 6002), then +11 (was 5997), then +82 (was 6008), then -2 (was 6090), then -3845 (was 6088)
+  //   ceil(($(wc -c < skills/objectstack-formula/SKILL.md) - 27) / 4) == ceil(8947 / 4)
+  ['skills/objectstack-formula/SKILL.md', 2237], //     -53 (was 6055), then -5 A2′ (was 6002), then +11 (was 5997), then +82 (was 6008), then -2 (was 6090), then -3851 (was 6088)
   // 6333 -> 6315: the top-level group list gains `packages` (`name` / `description` by
   // `manifest.id`, the `os lint` warning `i18n/missing-package` and what clears it), and the
   // `_relatedLists` row's remedy names both routes under a `.custom` arrangement (the owner's

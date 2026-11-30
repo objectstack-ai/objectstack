@@ -83,12 +83,10 @@ metadata-form row), `current_user` (alias `user`), `os.user.id`, `os.org.id`, `o
    same branch. In a flow condition a bare `budget` is `record.budget` unless a flow variable
    or node id holds it; spell the guard `record.budget != null && record.budget > 200000`, or
    a null fails the run after the write that fired it has landed.
-2. **Client-side predicates are the exception.** Action `visible` / `disabled` read the row the
-   client holds, where a key can be absent and reading it faults: the action is hidden, or
-   left refused, silently. Guard `has(record.x) && record.x != null`, one `has()` per segment
-   of a nested path; `has()` alone is enough beside a literal `==` / `!=`. A form-view
-   `visibleWhen` is client-side too and faults OPEN (it renders for everyone): never access
-   control.
+2. **Action `visible` / `disabled` are the exception.** They read the row the client holds,
+   where a key can be absent and reading it faults: the action is hidden, or left refused,
+   silently. Guard `has(record.x) && record.x != null`, one `has()` per segment of a nested
+   path; `has()` alone is enough beside a literal `==` / `!=`.
 3. **A transition compares `previous`.** `record` is the state after the write, true on every
    later update too. `previous` is that row's pre-write row, per row on a bulk
    (`multi: true`) write (hooks in both phases, validation, record-change triggers); on
@@ -134,4 +132,5 @@ metadata-form row), `current_user` (alias `user`), `os.user.id`, `os.org.id`, `o
 | What a function returns, the cookbook, working days, the legacy table, formatters | https://objectstack.ai/docs/data-modeling/formulas |
 | Filter, sort or search: a `formula` field is virtual and all three refuse it (`400`); a view filter is a structured rule or date macro, not CEL | **objectstack-query** |
 | Fields, [conditional rules](../objectstack-data/SKILL.md#conditional-field-rules), validation, hooks (per-row rewrites), seeds, sharing | **objectstack-data** |
-| Flow conditions, schedules; view and action predicates | **objectstack-automation**; **objectstack-ui** |
+| Flow conditions, schedules | **objectstack-automation** |
+| View and action predicates; a form-view `visibleWhen` is client-side and faults OPEN (it renders for everyone), never access control | **objectstack-ui** |
