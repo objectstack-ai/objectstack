@@ -919,12 +919,18 @@ name suffixed, the base untouched (N-23c).
 > item 5, arm (c)), on the question 「非配对的定制包写页面排布，保存和安装时要不要当场拒绝？」, verbatim:
 > 「保存和安装都拒绝」. So at every door that can read the installed packages, a `.custom` package that is not the
 > object's pair is refused when its object extension writes `fieldGroups`, `relatedLists` or `actionLayout`: at the
-> save, the restore and the draft promotion of the item, and so at a package duplicate (`VALIDATION_ERROR` / 400), and
-> at marketplace install (`VALIDATION_ERROR` / 422, with nothing installed). The refusal names the object's pair in its
+> save, the restore and the draft promotion of the item (`VALIDATION_ERROR` / 400), and at marketplace install
+> (`VALIDATION_ERROR` / 422, with nothing installed). A package duplicate saves each copied row through the save door,
+> so it meets the same refusal row by row, and it answers in its own shape: the refused row is listed in the
+> duplicate's `failed[]` with the save door's sentence as its `error` and no code, and nothing is stored for that row
+> (`packages/metadata-protocol/src/protocol-package-commits.ts#duplicatePackage`; pinned in
+> `packages/objectql/src/protocol-custom-arrangement.test.ts`). The refusal names the object's pair in its
 > first sentence, or says that the object has none, and no error code is minted. The judge is the one the note above
 > names, now asked with the lookup the registry fold serves by
 > (`packages/metadata-core/src/customization-pair-lookup.ts#pairsOf`, of the object's owner). A per-package pair an
-> earlier version created stays admitted on its own package's objects.
+> earlier version created stays admitted on its own package's objects. A target whose owner the door does not know
+> (at install, neither the delivered artifact nor the registry names it) is not judged by role, by item 3 of the same
+> ruling; there the registry fold's skip is the backstop, as in the paragraph below.
 >
 > Where no door can read the installed packages, the sentence stands as written: `os validate` and `os build`, which
 > keep the suffix rule alone, a code-defined stack booted without them, and a stack that names no package id. There
