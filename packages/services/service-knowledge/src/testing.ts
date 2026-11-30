@@ -625,9 +625,12 @@ export function runKnowledgeAdapterContract(opts: KnowledgeAdapterContractOption
           if (!listed.includes('vector')) return;
           expect(opts.implements.keywordLeg, 'the vector case reads the keyword-leg fixture').toBe(true);
           const hits = await adapter.search(QUESTION, { source: a, topK: 3, retrieval: { mode: 'vector' } });
-          expect(hits.length).toBeGreaterThan(0);
           expect(hits.map((h) => h.documentId)).not.toContain(`${a.name}:clause`);
           nonIncreasing(hits);
+          // The vector leg still runs: a passage's own text ranks that passage first.
+          const own = await adapter.search('出 差 住 宿 费 超 标 部 门 经 理 审 批 情 况 c', { source: a, topK: 3, retrieval: { mode: 'vector' } });
+          expect(own[0]?.documentId).toBe(`${a.name}:spread_c`);
+          nonIncreasing(own);
         });
 
         it('`keyword` runs the keyword leg alone: only the passage holding the question\'s words is answered', async () => {
