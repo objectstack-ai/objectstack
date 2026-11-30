@@ -525,24 +525,23 @@ export class PlatformGlobalFacet {
     const owner = this.getPackagedObjectOwner(name);
     if (!owner) return undefined;
     const fqn = this.resolveObjectKey(name);
-    const contributors = (fqn === undefined ? undefined : this.objectContributors.get(fqn)) ?? [];
+    // A disabled package's extension is withheld from the served fold, so it
+    // adds nothing the served object carries: its rule and its field are no
+    // packaged ones. Filtered once, here, for every widening read below.
+    const contributors = ((fqn === undefined ? undefined : this.objectContributors.get(fqn)) ?? [])
+      .filter((c) => !(c.ownership === 'extend' && this.isPackageDisabled(c.packageId)));
     // [ADR-0029 D9.2a, 2026-10-30 note] By name, as the fold merges them: an
     // extender's rule of a name the owner already ships is one rule, not two.
     const extended = contributors.some((c) =>
       c.ownership === 'extend' && isCodeArtifactBody(c.definition)
       && Array.isArray(c.definition.validations) && c.definition.validations.length > 0);
-    // A disabled package's extension is withheld from the served fold, so it
-    // adds nothing the served object carries; its field is no packaged one.
-    const addedFields = packagedAddedFields(
-      owner.definition,
-      contributors.filter((c) => !(c.ownership === 'extend' && this.isPackageDisabled(c.packageId))),
-    );
+    const addedFields = packagedAddedFields(owner.definition, contributors);
     // [#36528] The record-page tabs a code extender's list placement (`place`)
     // splices into the owner's `relatedLists`, as the fold splices them, with
     // the same filter as the added fields; only the lists pass is read off.
     const placedLists = packagedPlacedRelatedLists(
       owner.definition,
-      contributors.filter((c) => c.ownership === 'extend' && isCodeArtifactBody(c.definition) && !this.isPackageDisabled(c.packageId)),
+      contributors.filter((c) => c.ownership === 'extend' && isCodeArtifactBody(c.definition)),
       (child) => {
         const childKey = this.resolveObjectKey(child);
         const childOwner = childKey === undefined ? undefined : this.getObjectOwner(childKey);

@@ -1190,6 +1190,19 @@ function queryRefusalAnswer(
 const DISABLED_HOLDERS_ONLY_REFUSAL = Symbol.for('objectstack.metadata-protocol.disabledHoldersOnlyRefusal');
 
 /**
+ * [#34261] The switches of the read the item read answers the caller, beyond
+ * the plain read: an ADMITTED draft switch (`?state=draft` is `state`,
+ * `?preview=draft` is `previewDrafts`, as `mayReadPendingDrafts` admits them),
+ * as the item read hands them to `getMetaItem`. The layered view (`?layers=`)
+ * adds none: its chain withholds every layer whenever the plain read withholds
+ * a disabled holder's item (`createMetaLayeredAnswer` step 1b).
+ */
+interface EnvironmentReadSwitches {
+    readonly state?: 'draft';
+    readonly previewDrafts?: true;
+}
+
+/**
  * [#33385] Admit `/meta/:type/_env/:name` for `request`, or throw the
  * protocol's refusal, as `RestServer`'s qualified route admits it. A refusal
  * marked {@link DISABLED_HOLDERS_ONLY_REFUSAL} is admitted when the read naming
@@ -1198,32 +1211,39 @@ const DISABLED_HOLDERS_ONLY_REFUSAL = Symbol.for('objectstack.metadata-protocol.
  * item or refuses, a package holds the name through a stored row the
  * registry has not read, and the refusal stands.
  *
- * [#33385, review S1] Only the read that judged the name is admitted this way.
- * `judged` is false when the read the caller is answered is not that plain
- * read: an ADMITTED draft switch (`?state=draft`, `?preview=draft`, as
- * `mayReadPendingDrafts` admits it) or the deprecated layered view
- * (`?layers=`). Then the marked refusal stands, as on `main`. A caller the
- * draft switches do not admit is answered the plain read, so it is judged.
- * `RestServer`'s qualified route passes the same judgment.
+ * [#34261, ADR-0150 2026-11-26 note] The read judged is the one the caller is
+ * answered (`switches`). An admitted draft read is admitted when the plain
+ * read AND that draft read withhold the name, so it answers its own 404
+ * (`404 NO_DRAFT` for `?state=draft`, as the by-name draft read answers); an
+ * enabled package's stored draft the plain read does not see keeps the
+ * refusal, and is never served at `_env`. The layered view and a caller the
+ * draft switches do not admit are judged by the plain read. `RestServer`'s
+ * qualified route passes the same judgment. The switches are the ones the
+ * call site declared with their admission; this judge derives none.
  */
 async function admitEnvironmentAddress(
     protocol: MetaDomainProtocol | undefined,
     request: { type: string; name: string; member?: string },
-    judged: boolean,
+    switches: EnvironmentReadSwitches,
 ): Promise<void> {
     try {
         protocol?.admitEnvironmentQualifier?.(request);
     } catch (refusal) {
         if ((refusal as Record<symbol, unknown> | null)?.[DISABLED_HOLDERS_ONLY_REFUSAL] !== true
-            || !judged
             || typeof protocol?.getMetaItem !== 'function') throw refusal;
-        let withheld: boolean;
-        try {
-            withheld = ((await protocol.getMetaItem(request as never)) as { item?: unknown } | undefined)?.item == null;
-        } catch {
-            throw refusal;
-        }
-        if (!withheld) throw refusal;
+        const getMetaItem = protocol.getMetaItem.bind(protocol);
+        const withholds = async (read: EnvironmentReadSwitches): Promise<boolean> => {
+            try {
+                return ((await getMetaItem({ ...request, ...read } as never)) as { item?: unknown } | undefined)?.item == null;
+            } catch (error) {
+                // The strict draft read's absence is its `404 NO_DRAFT` (no
+                // other read throws it); any other failure is no withheld name.
+                if ((error as { code?: unknown } | null)?.code === 'NO_DRAFT') return true;
+                return false;
+            }
+        };
+        if (!(await withholds({}))) throw refusal;
+        if (Object.keys(switches).length > 0 && !(await withholds(switches))) throw refusal;
     }
 }
 
@@ -2283,11 +2303,18 @@ export async function handleMetadataRequest(deps: DomainHandlerDeps, path: strin
             // environment's own item, or `409` naming every served holder —
             // judged here, after the gates above, then read as a caller with
             // no package (the resolver answers that caller environment-first;
-            // a name only disabled packages hold answers its 404, #33385).
+            // a name only disabled packages hold answers its 404, #33385, its
+            // draft and layered reads included, #34261).
             if (environmentQualified) {
                 const qualifierProtocol = await resolveProtocol(deps, _context);
-                await admitEnvironmentAddress(qualifierProtocol, { type: singularType, name, ...memberSelector },
-                    !isDraftRead && !previewDrafts && !wantsMetaItemLayers(query));
+                // [#34261] The read this caller is answered: the layered view
+                // when `?layers=` asks for it and the protocol has one (answered
+                // first, below), else the admitted draft switches.
+                const layeredView = wantsMetaItemLayers(query) && typeof qualifierProtocol?.getMetaItemLayered === 'function';
+                await admitEnvironmentAddress(qualifierProtocol, { type: singularType, name, ...memberSelector }, layeredView ? {} : {
+                    ...(isDraftRead ? { state: 'draft' as const } : {}),
+                    ...(previewDrafts ? { previewDrafts: true as const } : {}),
+                });
             }
 
             // [#5882 · #20478] The DEPRECATED spelling of the layered view,

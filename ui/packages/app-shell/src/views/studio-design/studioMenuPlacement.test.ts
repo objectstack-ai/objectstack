@@ -3,7 +3,8 @@
 /**
  * objectstack#37200 — Studio's menu placement table agrees with the registry
  * and with the ruled order (ruling on #37192; ADR-0084 amended 2026-11-26,
- * objectstack#37564: `dataset` and `position` placed in 常用 by name).
+ * objectstack#37564: `dataset` and `position` placed in 常用 by name;
+ * objectstack#37087: `form` listed, and placed in 常用 by name).
  *
  * Three holds:
  *  - against `DEFAULT_METADATA_TYPE_REGISTRY`: every type the directory can
@@ -65,10 +66,10 @@ describe('the menu placement table agrees with the registry (objectstack#37200)'
 });
 
 describe('the menu placement table holds the ruled order and tiers (objectstack#37200)', () => {
-  it('常用: object, dataset · app, page, dashboard, report · flow · permission, position · agent, tool, skill, in that order', () => {
+  it('常用: object, dataset · app, page, dashboard, report, form · flow · permission, position · agent, tool, skill, in that order', () => {
     expect(STUDIO_MENU_PLACEMENT.filter((row) => row.tier === 'common').map((row) => row.type)).toEqual([
       'object', 'dataset',
-      'app', 'page', 'dashboard', 'report',
+      'app', 'page', 'dashboard', 'report', 'form',
       'flow',
       'permission', 'position',
       'agent', 'tool', 'skill',
@@ -105,6 +106,27 @@ describe('the menu placement table holds the ruled order and tiers (objectstack#
     expect(STUDIO_MENU_PLACEMENT.find((row) => row.type === 'position')?.tier).toBe('common');
     expect(types.indexOf('dataset')).toBe(types.indexOf('object') + 1);
     expect(types.indexOf('position')).toBe(types.indexOf('permission') + 1);
+  });
+
+  // ADR-0084, amended 2026-11-26: 「表单放常用」, and item 11 of that amendment's
+  // list for the place — last of 界面 UI's 常用 types. objectstack#37087 takes the
+  // type off the directory's hidden types, so it owes a row here.
+  it('form is listed and common, placed by name: directly after report, and so directly before view (objectstack#37087)', () => {
+    const types = STUDIO_MENU_PLACEMENT.map((row) => row.type);
+    expect(HIDDEN_DIRECTORY_TYPES.has('form')).toBe(false);
+    expect(LISTABLE_TYPES).toContain('form');
+    expect(STUDIO_MENU_PLACEMENT.find((row) => row.type === 'form')?.tier).toBe('common');
+    expect(types.indexOf('form')).toBe(types.indexOf('report') + 1);
+    const ui = types.filter((type) => DOMAIN_OF.get(type) === 'ui');
+    expect(ui[ui.indexOf('form') + 1]).toBe('view');
+  });
+
+  // The two types the directory still hides, and why each draws no row.
+  it('CONTROL: field and package stay hidden, and neither has a row', () => {
+    expect([...HIDDEN_DIRECTORY_TYPES].sort()).toEqual(['field', 'package']);
+    const types = STUDIO_MENU_PLACEMENT.map((row) => row.type);
+    expect(types).not.toContain('field');
+    expect(types).not.toContain('package');
   });
 
   it('each row holds a type and a tier, and nothing else (the group stays the served domain)', () => {
@@ -190,10 +212,11 @@ describe('the groups the 2026-11-26 placements touch read as ADR-0084 lists them
     });
   });
 
-  // `form` joins the 常用 types here, after `report`, when its type is registered and listed (ADR-0159).
-  it('界面 UI closes up behind dataset: app · page · dashboard · report | view · action', () => {
+  // objectstack#37087 — `form` is registered `ui` (ADR-0159 D2) and listed, so it joins the 常用 types, after `report`.
+  it('界面 UI closes up behind dataset and gains form: app · page · dashboard · report · form | view · action', () => {
+    expect(DOMAIN_OF.get('form')).toBe('ui');
     expect(groupTiers('ui')).toEqual({
-      common: ['app', 'page', 'dashboard', 'report'],
+      common: ['app', 'page', 'dashboard', 'report', 'form'],
       advanced: ['view', 'action'],
     });
   });

@@ -4272,6 +4272,15 @@ export class KnowledgeService implements IKnowledgeService {
    * question, the save is refused `503 SERVICE_UNAVAILABLE`. The system
    * context is admitted, as it bypasses the gates at search.
    *
+   * [ADR-0161 K8, the dated note on item 12] While this boot read a service
+   * the runtime composed as not enabled ({@link settleEnablement}), an
+   * author's save is refused `503 SERVICE_UNAVAILABLE` ahead of the identity
+   * check and every gate, naming each half that is missing and its remedy
+   * ({@link heldSourceSaveText}): a source saved then would be held and
+   * never served. The package duplicate is not refused for it (its copies
+   * are held like every other source), and the engine's own write is
+   * admitted, so a shipped source still installs and is held.
+   *
    * `options.door` words the sentences for the door that asks (the gates and
    * the status and code are the same at both): `save`, the default, for a
    * door that saves one item; `duplicate` for the package duplicate, which
@@ -4317,6 +4326,15 @@ export class KnowledgeService implements IKnowledgeService {
         `${named}: whether you may search object '${object}' could not be judged (${why}), and an author must be ` +
           `allowed to search what their source indexes.${wording.tryAgain}`,
       );
+    // [ADR-0161 K8, the dated note on item 12, ◆ an author's save and point 4]
+    // A service the runtime composed and that this boot read as not enabled
+    // holds every source, so an author's save would be kept and never served:
+    // refused at each door that saves one, naming the half that is missing.
+    // The package duplicate (`door: 'duplicate'`) is not refused for it, and
+    // the engine's own write was admitted above.
+    if (this.held && options?.door !== 'duplicate') {
+      return refuse(503, 'SERVICE_UNAVAILABLE', `${named}: ${heldSourceSaveText(this.held)}`);
+    }
     if (!ctx) return refuse(403, 'PERMISSION_DENIED', `${named}: ${wording.act} carries no identity, and a missing identity is not a grant of authority.`);
     // [ADR-0161 K4 ◆] A source that names no adapter where this deployment
     // cannot place one is refused at its save as at its registration, so the
@@ -4901,6 +4919,34 @@ export function heldSourcesText(reading: KnowledgeHeldReading): string {
   return (
     `[knowledge] the knowledge service is not enabled on this deployment: ${missing.join(', and ')}. ` +
     `Its sources are held: none is built, synced or searched. To enable it, ${remedy.join(' and ')}, then restart.`
+  );
+}
+
+/**
+ * [ADR-0161 K8, the dated note on item 12, point 4] Why an author's save of a
+ * `knowledge_source` is refused while the service is not enabled, after the
+ * source's subject: each half that is missing, and the ruled remedy for it —
+ * "save an embedder provider, restart, then save" with no embedder, "mount the
+ * deployment's knowledge store, restart, then save" where the store is not
+ * mounted (whose reason the boot's log names), both when both are missing.
+ * The embedder half carries its cause (a provider saved without its key, for
+ * example) in parentheses, beside the ruled words.
+ */
+function heldSourceSaveText(reading: KnowledgeHeldReading): string {
+  const missing: string[] = [];
+  const remedy: string[] = [];
+  if (reading.embedder !== undefined) {
+    missing.push(`no embedder is configured (${reading.embedder})`);
+    remedy.push('save an embedder provider');
+  }
+  if (reading.store !== undefined) {
+    missing.push(`the deployment's knowledge store '${reading.store}' is not mounted, for the reason the boot's log names`);
+    remedy.push("mount the deployment's knowledge store");
+  }
+  return (
+    `the knowledge service is not enabled on this deployment: ${missing.join(', and ')}. A source saved now would be ` +
+    `held, never built, synced or searched. To have it served, ${remedy.join(' and ')}, restart, then save the source. ` +
+    'Nothing was written.'
   );
 }
 

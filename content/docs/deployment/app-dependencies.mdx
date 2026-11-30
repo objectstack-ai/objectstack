@@ -33,14 +33,27 @@ export default defineStack({
 
 The declaration does two things:
 
-- **It opens the reference.** The runtime save door judges a list view against
-  your package's own objects and those of the packages your manifest declares,
-  transitively; a view bound to an object outside that set is refused there,
-  `422`, and the fix it prints is this declaration. A dependency opens the
-  reference, not the data: users still see the other app's records under that
-  app's own permission sets and sharing rules.
+- **It opens the reference.** The runtime save door judges the bindings below
+  against your package's own objects and those of the packages your manifest
+  declares, transitively; a binding to an object outside that set is refused
+  there, `422`, and the fix it prints is this declaration. A dependency opens
+  the reference, not the data: users still see the other app's records under
+  that app's own permission sets and sharing rules.
 - **It is checked before install** — below.
 - **It lets your package share the depended-on app's namespace** — below.
+
+The bindings the save door judges this way, when the item is saved into a
+package, include:
+
+| You save | The binding judged |
+|:---|:---|
+| A flow | its trigger object |
+| A flow | the `objectName` of each `get_record`, `create_record`, `update_record` and `delete_record` node, and of a `screen` node that renders an object's form, nested nodes included |
+| A dataset | its base object |
+| A list view | its object |
+| A form | its object |
+| A knowledge source | its object |
+| A standalone action | its `objectName` |
 
 Every entry is required; there is no optional arm. Declare only the packages
 your app actually references. Two modules of one app need not declare each

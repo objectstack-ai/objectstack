@@ -322,6 +322,18 @@ const TYPE_TO_STACK_KEY: Readonly<Record<string, string>> = {
   // snapshot carries, and nothing into a sibling source. Unlike the
   // `ai_context` row, its errors refuse the publish (the rule is gating).
   knowledge_source: 'knowledgeSources',
+  // [#38623] `translation` — `allowRuntimeCreate: true`, so Studio, REST
+  // `/meta` and an MCP/AI author save translation items at runtime, and until
+  // this row such an item naming a key nothing declares was published `valid`
+  // while `os validate` refused it. ⛔ NOT a mapping ahead of its rule:
+  // `validateTranslationReferences` crosses with this row and opens on
+  // `stack.translations`. The written ITEM (one bundle entry plus its
+  // `locale`) lands there as the sole member, and the rule's save-door reading
+  // reads it as an item rather than a locale-keyed bundle. Not a context row:
+  // the rule resolves the item's keys into `objects` and `permissions`, which
+  // every snapshot already carries, and judges only the families those answer
+  // (apps and navigation are not judged here; see that reading).
+  translation: 'translations',
 };
 
 /**
@@ -1467,6 +1479,16 @@ export function runRuntimeAuthoringRules(args: {
    * same value in every pass. Omitted, a flow node's type is not judged.
    */
   flowNodeTypeVocabulary?: readonly string[];
+  /**
+   * On a `flow` write: the names of every flow the deployment holds, as the
+   * host read them (every installed package's flows, a disabled package's
+   * included, the stored flow rows in every state, the flows of the batch or
+   * package install, the automation engine's flows).
+   * Handed to the rules as `AuthoringRuleContext.deploymentFlowNames`, the
+   * same value in every pass, so it moves no baseline. Omitted, or empty, a
+   * `subflow` / `map` call to another flow is not judged at this door.
+   */
+  deploymentFlowNames?: readonly string[];
 }): RuntimeGateResult {
   const rules = runtimeAuthoringRulesFor(args.type);
   const empty: RuntimeGateResult = { errors: [], advisories: [], rulesRun: [] };
@@ -1538,6 +1560,11 @@ export function runRuntimeAuthoringRules(args: {
     // so it moves no baseline.
     ...(args.flowNodeTypeVocabulary !== undefined && args.flowNodeTypeVocabulary.length > 0
       ? { flowNodeTypeVocabulary: new Set(args.flowNodeTypeVocabulary) }
+      : {}),
+    // The deployment's flow names, stated by the host on a flow write; the
+    // same value in every pass, so it moves no baseline.
+    ...(args.deploymentFlowNames !== undefined && args.deploymentFlowNames.length > 0
+      ? { deploymentFlowNames: new Set(args.deploymentFlowNames) }
       : {}),
   };
   const added = addedFindings(rules, snapshots, ctx, args.type, args.item);

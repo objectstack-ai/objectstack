@@ -38,6 +38,18 @@
  *    `P`'s customization): a read naming any other package falls back to it
  *    too, and ⛔ such a package never addresses it.
  *
+ * [#37915, ADR-0150 D3] The history READ naming no package (`read: true`)
+ * first asks whether only disabled packages hold the name, by the judgment
+ * the writes naming no package ask (`packagelessHolderRefusal`, its
+ * disabled-holders arm: a registry holder, a code shipper or a stored row's
+ * binding, a disabled holder's customization pair counted as that holder).
+ * A disabled package holds no name, so the by-name read answers the missing
+ * name, and this read answers it too: `404 RESOURCE_NOT_FOUND`, before the
+ * two-holder refusal (which would name the disabled holders) and before any
+ * version is read. Re-enabled, the log is served as before. The writes of the
+ * family (the bare rollback) keep their own refusal, which names the remedy,
+ * and the read naming `P` is unchanged.
+ *
  * A version belongs to a slot by its history row's attribution
  * (`historyRowAttribution`, `@objectstack/metadata`). A version attributed to
  * no package (recorded before `sys_metadata_history.package_id` was written
@@ -64,7 +76,8 @@ import type { ProtocolHost } from './protocol-host.js';
 import { memberOption } from './protocol-bundle-members.js';
 import { shippingPackageIds } from './protocol-environment-rows.js';
 import type { HistoryVersionOwner } from './sys-metadata-repository.js';
-import { packagelessRowHeldBaseAddress } from './protocol-save.js';
+import { packagelessHolderRefusal, packagelessRowHeldBaseAddress } from './protocol-save.js';
+import { metadataItemNotFoundError } from './protocol-client-failures.js';
 
 /** What {@link historySlotOf} answers for a door of a by-package type. */
 export interface HistorySlot {
@@ -151,6 +164,28 @@ function refuseWhereBareReadRefuses(host: Pick<ProtocolHost, 'engine'>, type: st
 }
 
 /**
+ * [#37915, ADR-0150 D3] The bare history read of a name only disabled
+ * packages hold: the by-name read's absence, `404 RESOURCE_NOT_FOUND`. Judged
+ * as the writes naming no package judge it ({@link packagelessHolderRefusal},
+ * its disabled-holders arm), over the name's row slots; that judgment's
+ * verdict is read here, never its sentence (a write's remedy, which a read
+ * does not owe). `slots` are {@link rowSlotsOf}'s.
+ */
+function refuseDisabledHoldersOnlyRead(
+    host: Pick<ProtocolHost, 'engine' | 'shippedArtifactsOf'>,
+    type: string,
+    name: string,
+    member: string | undefined,
+    slots: ReadonlyArray<string | null>,
+): void {
+    const judged = packagelessHolderRefusal(host, 'save', type, type, name, member, {
+        candidates: slots.filter((slot): slot is string => slot !== null),
+        unbound: slots.includes(null),
+    }, 'disabled-holders');
+    if (judged !== undefined) throw metadataItemNotFoundError(type, name);
+}
+
+/**
  * The row slot a history or rollback request of `(type, name)` addresses —
  * see the module header. `type` is the canonical type key and `member` the
  * resolved bundle member.
@@ -166,6 +201,9 @@ function refuseWhereBareReadRefuses(host: Pick<ProtocolHost, 'engine'>, type: st
  * same request naming it does: the history, diff and rollback naming no
  * package read and restore the base's versions, never another holder's.
  *
+ * @throws a `404 RESOURCE_NOT_FOUND` for a bare `read` of a name only
+ *   disabled packages hold ({@link refuseDisabledHoldersOnlyRead}), before
+ *   any refusal below.
  * @throws {PackageScopedNameRefusedError} `ambiguous-in-environment` for a
  *   bare request of a name two or more row slots hold (other than a row-held
  *   base's, above), or the bare plain read's own refusal; `not-held-by-qualifier` for a package that neither
@@ -174,13 +212,26 @@ function refuseWhereBareReadRefuses(host: Pick<ProtocolHost, 'engine'>, type: st
  */
 export async function historySlotOf(
     host: Pick<ProtocolHost, 'declinesStoredRow' | 'engine' | 'findServedOverlayRow' | 'packagelessAddress' | 'readItemActiveRows' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'shippedArtifactsOf'>,
-    request: { type: string; name: string; member?: string; packageId?: string },
+    request: {
+        type: string;
+        name: string;
+        member?: string;
+        packageId?: string;
+        /**
+         * [#37915] The door is the history read: named bare, a name only
+         * disabled packages hold is the by-name read's absence. Omitted by
+         * the rollback, which refuses such a name with its remedy, and by
+         * the diff.
+         */
+        read?: boolean;
+    },
 ): Promise<HistorySlot | undefined> {
     const { type, name, member, packageId } = request;
     refusePackageSelectorOutsideSlottedTypes(type, packageId);
     if (!PACKAGE_SLOTTED_STORE_TYPES.has(type)) return undefined;
     const slots = await rowSlotsOf(host, type, name, member);
     if (packageId === undefined) {
+        if (request.read === true) refuseDisabledHoldersOnlyRead(host, type, name, member, slots);
         if (slots.length > 1) {
             const base = await packagelessRowHeldBaseAddress(host, type, name, member);
             if (base !== undefined) return historySlotOf(host, { ...request, packageId: base });

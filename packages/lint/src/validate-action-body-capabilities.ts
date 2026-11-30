@@ -8,8 +8,9 @@
  *
  * An action body runs in the QuickJS sandbox with exactly the capabilities its
  * `body.capabilities` grants (`HookBodyCapability`, `@objectstack/spec/data`).
- * The sandbox installs the six write leaves of `ctx.api.object(name)` —
- * `insert`, `update`, `delete`, `updateMany`, `deleteMany`, `upsert` — behind
+ * The sandbox installs the write leaves of `ctx.api.object(name)` —
+ * `insert`, `update`, `updateById`, `delete`, `updateMany`, `deleteMany`,
+ * `upsert` — behind
  * the `api.write` token (`installCtx`, `packages/runtime/src/sandbox/
  * quickjs-runner.ts`), and a call the body was not granted throws at the call
  * site: the action answers `403 INSUFFICIENT_PRIVILEGES` on every click that
@@ -67,6 +68,7 @@ export const ACTION_BODY_WRITE_CAPABILITY_UNDECLARED = 'action-body-write-capabi
 export const SANDBOX_API_WRITE_METHODS: readonly string[] = [
   'insert',
   'update',
+  'updateById',
   'delete',
   'updateMany',
   'deleteMany',
