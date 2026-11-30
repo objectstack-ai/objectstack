@@ -1560,4 +1560,58 @@ describe('[ADR-0159 D7] the stored-form ceremony\'s --apply through both doors',
     expect(moved).not.toHaveProperty('overrides');
     expect(JSON.stringify(await b.get())).toBe(JSON.stringify(before));
   });
+
+  for (const [shape, overrideOpen, boundOpen] of [
+    ['the pair\'s override withdraws the form, the bound row is open', false, true],
+    ['the pair\'s override is open, the bound row withdraws the form (read today: closed, the withdrawal carried)', true, false],
+  ] as const) {
+    it(`M3 through both doors: no package ships the name, a row bound to the read-only base beside the pair's declared override of it; ${shape}: one \`form\` row in the pair, the override's body kept, and both doors answer as before (ablate: plan the pair's override at the pair's own address)`, async () => {
+      const b = await booted({});
+      await b.install(PAIR);
+      await b.saveBeforeTheGate('view', PAIR, viewItem(overrideOpen, overrides));
+      await b.seedRow('view', NAME, BASE, viewItem(boundOpen));
+      await closedOnBothDoors(b);
+      const result = await apply(b);
+      expect(result.applied).toBe(true);
+      expect(result.written.map((w: any) => [w.form, w.row.type, w.row.packageId])).toEqual([[NAME, 'form', PAIR]]);
+      const [kept] = await activeBodies(b, 'form', NAME, PAIR);
+      // The override's body is the one kept; a withdrawal the bound row carried narrows it to switched off.
+      expect(kept.sharing).toEqual(overrideOpen ? { ...sharing(true), enabled: false } : sharing(false));
+      expect(await rawRows(b, 'view', NAME, BASE)).toEqual([]);
+      expect(await rawRows(b, 'view', NAME, PAIR)).toEqual([]);
+      await closedOnBothDoors(b);
+    });
+  }
+
+  for (const open of [false, true]) {
+    it(`a row the read serves at another address than the package it is bound to (ruling record 7254350842): a module ships the form on its own object, the row bound to its App is ${open ? 'open' : 'switched off'}; it moves into the pair as the module's declared override, and both doors answer as before (ablate: plan the row at the package it is bound to)`, async () => {
+      const b = await booted({});
+      const MODULE = `${BASE}.desk`;
+      const TICKET = 'ftt_ticket';
+      const TICKET_FORM = `${TICKET}.contact`;
+      const TICKET_SLUG = 'ticket-37111';
+      const data = { provider: 'object', object: TICKET };
+      // The base as an App, as an installed App's manifest states it: its module's App.
+      b.engine.registerApp({ id: BASE, name: 'forms37086', version: '1.0.0', type: 'app', namespace: 'ftt', objects: [INQUIRY] } as any);
+      b.engine.registerApp({
+        id: MODULE, name: 'forms37086-desk', version: '1.1.0', type: 'module', namespace: 'ftt',
+        dependencies: { [BASE]: '^1.0.0' },
+        objects: [{ ...INQUIRY, name: TICKET, label: 'Ticket' }],
+        views: [{ object: TICKET, formViews: { contact: { ...body(true, TICKET_SLUG), data } } }],
+      } as any);
+      await b.engine.syncSchemas();
+      await b.seedRow('view', TICKET_FORM, BASE, { name: TICKET_FORM, object: TICKET, viewKind: 'form', label: 'Stored', config: { ...body(open, TICKET_SLUG), data } });
+      const doors = async () => [answered(await b.get(TICKET_SLUG)), (await b.get(TICKET_SLUG)).body?.label ?? null];
+      const before = await doors();
+      expect(before).toEqual(open ? [[200, undefined], 'Stored'] : [[404, 'FORM_NOT_FOUND'], null]);
+      const result = await apply(b);
+      expect(result.census.forms.filter((f: any) => f.form === TICKET_FORM).map((f: any) => [f.address.packageId, f.outcome, f.destination?.kind])).toEqual([[MODULE, 'move', 'pair_override']]);
+      const [moved] = await activeBodies(b, 'form', TICKET_FORM, PAIR);
+      expect(moved).toMatchObject({ overrides: { package: MODULE } });
+      expect(await rawRows(b, 'view', TICKET_FORM, BASE)).toEqual([]);
+      expect(await doors()).toEqual(before);
+      if (open) expect(answered(await b.post(TICKET_SLUG))).not.toEqual([404, 'FORM_NOT_FOUND']);
+      else expect(answered(await b.post(TICKET_SLUG))).toEqual([404, 'FORM_NOT_FOUND']);
+    });
+  }
 });

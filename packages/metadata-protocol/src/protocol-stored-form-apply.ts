@@ -282,7 +282,9 @@ export async function applyStoredForms(host: StoredFormApplyHost, request: { act
             const { head } = await repo.headAt(ref, { state: 'active', packageId });
             const put = await repo.put(ref, body, {
                 parentVersion: head?.hash ?? null, actor: request.actor, source, message,
-                intent: intentOf('form', w.row.name), state: 'active', packageId,
+                // [ADR-0146 D2] A declared override writes the pair's own row and edits no
+                // managed item: the store judges it a runtime write, as the save door does.
+                intent: body.overrides !== undefined ? 'runtime-only' : intentOf('form', w.row.name), state: 'active', packageId,
             } as Parameters<typeof repo.put>[2]);
             // Step 3: read back at its own address.
             const back = await repo.headAt(ref, { state: 'active', packageId });
